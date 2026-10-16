@@ -2869,12 +2869,33 @@ public sealed class DqixViewerPreferences
                 stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
             }
             NoLinks(path); NoLinks(pending);
-            if (File.Exists(path)) File.Replace(pending, path, null); else File.Move(pending, path);
+            Publish(pending, path);
             Dark = dark; LastError = null;
         }
         finally
         {
             if (File.Exists(pending)) { NoLinks(pending); File.Delete(pending); }
         }
+    }
+
+    // Publishing rewrites an existing preference file. File.Replace intermittently fails with Win32
+    // error 1175 ("Unable to remove the file to be replaced") while an indexer, sync client or scanner
+    // briefly holds the destination, so retry and then fall back to a plain remove-and-move. The store
+    // stays a small best-effort local file; native assets, picks and manifests are never involved.
+    private static void Publish(string pending, string path)
+    {
+        for (int attempt = 1; attempt <= 10; attempt++)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Replace(pending, path, null); else File.Move(pending, path);
+                return;
+            }
+            catch (IOException) { if (attempt == 10) break; }
+            catch (UnauthorizedAccessException) { if (attempt == 10) break; }
+            System.Threading.Thread.Sleep(25 * attempt);
+        }
+        if (File.Exists(path)) File.Delete(path);
+        File.Move(pending, path);
     }
 }
