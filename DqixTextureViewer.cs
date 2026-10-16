@@ -733,6 +733,7 @@ public sealed class DqixTileGallery : ScrollableControl
     private Func<DqixTileItem, bool> checkSelector;
     private int tileWidth = 112, tileHeight = 132, gap = 6;
     private bool showChecks;
+    private bool showSubtitles;
     public DqixTileGallery()
     {
         DoubleBuffered = true; AutoScroll = true; BackColor = Color.FromArgb(45, 48, 54);
@@ -750,8 +751,16 @@ public sealed class DqixTileGallery : ScrollableControl
     }
     private void RepaintThumbs() { Invalidate(); }
     public bool ShowChecks { get { return showChecks; } set { showChecks = value; Invalidate(); } }
+    // Tiles normally paint only the identity line. A section whose identities carry an evidence
+    // class (the symbols grid: proven / candidate / diagnostic) turns this on and asks for taller
+    // tiles so the class line is visible without a click. Other sections are unaffected.
+    public bool ShowSubtitles { get { return showSubtitles; } set { showSubtitles = value; Invalidate(); } }
     public int TileWidth { get { return tileWidth; } set { tileWidth = Math.Max(64, value); UpdateExtent(); Invalidate(); } }
     public int TileHeight { get { return tileHeight; } set { tileHeight = Math.Max(72, value); UpdateExtent(); Invalidate(); } }
+    // The exact rectangle Draw() reserves for a tile image (5px margins plus the caption or
+    // caption/subtitle lines), so a backing thumbnail store can be sized to it and never resample
+    // twice.
+    public Size ImageArea { get { return new Size(Math.Max(1, tileWidth - 10), Math.Max(1, tileHeight - (showSubtitles ? 48 : 30))); } }
     public IList<DqixTileItem> Items { get { return items; } }
     public DqixTileItem SelectedItem { get { return selected; } }
     public Func<DqixTileItem, bool> CheckSelector { set { checkSelector = value; } }
@@ -850,7 +859,7 @@ public sealed class DqixTileGallery : ScrollableControl
     private void Draw(Graphics graphics, int index, DqixTileItem item, Rectangle bounds, bool isSelected)
     {
         using (Brush back = new SolidBrush(isSelected ? Color.FromArgb(64, 96, 140) : Color.FromArgb(30, 33, 39))) graphics.FillRectangle(back, bounds);
-        Rectangle area = new Rectangle(bounds.X + 5, bounds.Y + 5, bounds.Width - 10, bounds.Height - 30);
+        Rectangle area = new Rectangle(bounds.X + 5, bounds.Y + 5, bounds.Width - 10, bounds.Height - (showSubtitles ? 48 : 30));
         if (appearance != null) appearance.PaintBackground(graphics, area, area);
         if (item.Image != null)
         {
@@ -864,8 +873,12 @@ public sealed class DqixTileGallery : ScrollableControl
         graphics.DrawRectangle(isSelected ? SystemPens.Highlight : SystemPens.ControlDark, bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
         if (showChecks && item.ShowCheck) ControlPaint.DrawCheckBox(graphics, CheckBoxBounds(bounds), item.Checked ? ButtonState.Checked : ButtonState.Normal);
         string caption = item.Image != null || item.Error != null ? item.Title : item.Title + " ...";
-        TextRenderer.DrawText(graphics, caption ?? "", Font, new Rectangle(bounds.X + 4, bounds.Bottom - 23, bounds.Width - 8, 18),
+        bool classLine = showSubtitles && !String.IsNullOrEmpty(item.Subtitle);
+        TextRenderer.DrawText(graphics, caption ?? "", Font, new Rectangle(bounds.X + 4, bounds.Bottom - (classLine ? 41 : 23), bounds.Width - 8, 18),
             isSelected ? Color.White : Color.Gainsboro, TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+        if (classLine)
+            TextRenderer.DrawText(graphics, item.Subtitle, Font, new Rectangle(bounds.X + 4, bounds.Bottom - 21, bounds.Width - 8, 16),
+                isSelected ? Color.White : Color.FromArgb(168, 174, 184), TextFormatFlags.EndEllipsis | TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
         if (item.Error != null)
             TextRenderer.DrawText(graphics, "unavailable", Font, new Rectangle(bounds.X + 4, bounds.Y + area.Height / 2, bounds.Width - 8, 16),
                 Color.Salmon, TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);

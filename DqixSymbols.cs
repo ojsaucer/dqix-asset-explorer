@@ -51,6 +51,14 @@ public sealed class DqixSymbolLibrary
 {
     public const string GrayscaleContext = "user-authorized-grayscale-index-view";
     public const string UnresolvedMetadataContext = "__explicit-unresolved-metadata-only__";
+    // Third palette class. A candidate context is source-bound and pixel-proved exactly like any
+    // other context, but its palette was NOT admitted as the original game palette: it is the bank
+    // the cell encodes in the NCER attr2 field, which evidence shows the consumer resolves only
+    // when no positive signed palette override (+0x25) is written. A candidate is never a native
+    // consumer binding and never a game-colour claim; it is always listed alongside the other
+    // classes, is labelled as unadmitted wherever its pixels appear, and is never auto-selected over
+    // a proven context.
+    public const string CandidateStatus = "candidate-palette-unverified";
     public readonly DqixSymbolManifest Manifest;
     public readonly string ManifestSHA256;
     public readonly string SourceManifestJson;
@@ -134,7 +142,7 @@ public sealed class DqixSymbolLibrary
                 if (!Manifest.SyntheticFixture && context.Status == "proven-game-colors" && String.IsNullOrEmpty(expectedManifestSHA256))
                     throw new InvalidDataException("Real game-color contexts require an explicitly approved manifest SHA256; checksum receipts alone are not native proof.");
                 if (context == null || String.IsNullOrEmpty(context.Id) || !ids.Add(context.Id) ||
-                    (context.Status != "proven-game-colors" && context.Status != "diagnostic-palette-unverified") ||
+                    (context.Status != "proven-game-colors" && context.Status != "diagnostic-palette-unverified" && context.Status != CandidateStatus) ||
                     context.Bank < 0 || context.PaletteOffset < 0 || context.PaletteLength <= 0 || String.IsNullOrEmpty(context.PaletteEncoding) ||
                     String.IsNullOrEmpty(context.IndexZero) || String.IsNullOrEmpty(context.AlphaRule) || String.IsNullOrEmpty(context.ConsumerProof))
                     throw new InvalidDataException("Invalid symbol palette context.");
@@ -203,13 +211,14 @@ public sealed class DqixSymbolLibrary
         Verify(RelativeFile(package, "manifest.json"), ManifestSHA256);
         foreach (DqixSymbolFile file in files.Values) Verify(RelativeFile(workspace, file.Path), file.SHA256);
     }
-    private DqixSymbolContext Context(string id, string contextId, bool diagnostic)
+    private DqixSymbolContext Context(string id, string contextId, bool diagnostic, bool candidate)
     {
         DqixSymbolEntry entry;
         if (!ById.TryGetValue(id, out entry)) throw new ArgumentException("Unknown symbol identity.");
         foreach (DqixSymbolContext context in entry.Contexts) if (context.Id == contextId)
         {
             if (context.Status == "diagnostic-palette-unverified" && !diagnostic && !IsAuthorizedGrayscale(entry, context)) throw new InvalidOperationException("Diagnostic palette requires explicit opt-in.");
+            if (context.Status == CandidateStatus && !candidate) throw new InvalidOperationException("Candidate palette requires explicit opt-in; it is not an admitted game palette.");
             return context;
         }
         throw new ArgumentException("Select an explicit available symbol palette context; no default/substitution.");
@@ -328,9 +337,9 @@ public sealed class DqixSymbolLibrary
         return new { Kind = "native-assembled-context-png", RasterBounds = new { X = 0, Y = 0, Width = entry.Width, Height = entry.Height },
             SourceOrigin = origin, SourceLayout = layout, BoundsRule = boundsRule, DisplayBackgroundIncluded = false, DisplayZoomIncluded = false };
     }
-    private byte[] ReadBytes(string id, string contextId, bool diagnostic)
+    private byte[] ReadBytes(string id, string contextId, bool diagnostic, bool candidate = false)
     {
-        DqixSymbolContext context = Context(id, contextId, diagnostic); DqixSymbolEntry entry = ById[id];
+        DqixSymbolContext context = Context(id, contextId, diagnostic, candidate); DqixSymbolEntry entry = ById[id];
         VerifyInputs(); VerifyProof(entry, context);
         byte[] bytes = File.ReadAllBytes(RelativeFile(package, context.Png));
         if (!String.Equals(Hash(bytes), context.SHA256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Symbol PNG hash changed.");
@@ -344,9 +353,9 @@ public sealed class DqixSymbolLibrary
         }
         VerifyInputs(); VerifyProof(entry, context); return bytes;
     }
-    public Bitmap ReadNative(string id, string contextId, bool diagnostic)
+    public Bitmap ReadNative(string id, string contextId, bool diagnostic, bool candidate = false)
     {
-        byte[] bytes = ReadBytes(id, contextId, diagnostic);
+        byte[] bytes = ReadBytes(id, contextId, diagnostic, candidate);
         using (var stream = new MemoryStream(bytes)) using (var image = new Bitmap(stream)) return new Bitmap(image);
     }
     private Bitmap ReadDiagnostic(DqixSymbolEntry entry, DqixSymbolContext context, string tint)
@@ -355,10 +364,10 @@ public sealed class DqixSymbolLibrary
         Require(Array.IndexOf(entry.SourceIds, recipe.RootSourceId) >= 0, "Diagnostic root is not an identity input.");
         return RenderDiagnostic(File.ReadAllBytes(RelativeFile(workspace, files[recipe.RootSourceId].Path)), entry, recipe, tint);
     }
-    public Bitmap ReadNative(string id, string contextId, bool diagnostic, string tint)
+    public Bitmap ReadNative(string id, string contextId, bool diagnostic, string tint, bool candidate = false)
     {
-        byte[] bytes = ReadBytes(id, contextId, diagnostic);
-        var context = Context(id, contextId, diagnostic);
+        byte[] bytes = ReadBytes(id, contextId, diagnostic, candidate);
+        var context = Context(id, contextId, diagnostic, candidate);
         if (IsAuthorizedGrayscale(ById[id], context))
         {
             Bitmap result = ReadDiagnostic(ById[id], context, tint);
@@ -374,9 +383,9 @@ public sealed class DqixSymbolLibrary
     // and checks the exact packaged PNG bytes, geometry and RGBA pixel proof, so a changed context,
     // palette slice, proof receipt or package PNG is still rejected. Picks and exports keep using the
     // full ReadNative/ReadBytes path, which additionally re-hashes every source and evidence input.
-    public Bitmap ReadDisplay(string id, string contextId, bool diagnostic, string tint)
+    public Bitmap ReadDisplay(string id, string contextId, bool diagnostic, string tint, bool candidate = false)
     {
-        DqixSymbolContext context = Context(id, contextId, diagnostic);
+        DqixSymbolContext context = Context(id, contextId, diagnostic, candidate);
         DqixSymbolEntry entry = ById[id];
         VerifyProof(entry, context);
         if (IsAuthorizedGrayscale(entry, context)) return ReadDiagnostic(entry, context, tint);
@@ -396,11 +405,11 @@ public sealed class DqixSymbolLibrary
         if (!ById.ContainsKey(id)) throw new ArgumentException("Unknown symbol identity.");
         return json.Serialize(rawEntries[id]) + Environment.NewLine + Manifest.Coverage + "\r\nVerified colors do not establish native replacement readiness.";
     }
-    public string Export(Dictionary<string, string> picks, string parent, bool diagnostic)
+    public string Export(Dictionary<string, string> picks, string parent, bool diagnostic, bool candidate = false)
     {
-        return Export(picks, parent, diagnostic, new Dictionary<string, string>(StringComparer.Ordinal));
+        return Export(picks, parent, diagnostic, new Dictionary<string, string>(StringComparer.Ordinal), candidate);
     }
-    public string Export(Dictionary<string, string> picks, string parent, bool diagnostic, Dictionary<string, string> tints)
+    public string Export(Dictionary<string, string> picks, string parent, bool diagnostic, Dictionary<string, string> tints, bool candidate = false)
     {
         if (picks == null || picks.Count == 0) throw new InvalidOperationException("Select symbol identities and explicit contexts first.");
         parent = Path.GetFullPath(parent);
@@ -434,21 +443,21 @@ public sealed class DqixSymbolLibrary
             if (picks[id] == UnresolvedMetadataContext)
             {
                 DqixSymbolEntry unresolved;
-                if (!ById.TryGetValue(id, out unresolved) || unresolved.Contexts.Length != 0 || String.IsNullOrEmpty(unresolved.UnresolvedReason))
+                if (!ById.TryGetValue(id, out unresolved) || String.IsNullOrEmpty(unresolved.UnresolvedReason))
                     throw new ArgumentException("Metadata-only picks require an explicitly unresolved source identity.");
                 metadataOnly++;
                 metadata.Add(new { Entry = unresolved, SelectedContext = (string)null, OutputPng = (string)null,
                     MetadataOnly = true, Status = "palette-unresolved-metadata-only", Reason = unresolved.UnresolvedReason });
                 continue;
             }
-            DqixSymbolContext context = Context(id, picks[id], diagnostic);
+            DqixSymbolContext context = Context(id, picks[id], diagnostic, candidate);
             string name = "symbol-" + i.ToString("D3") + ".png";
-            byte[] payload = ReadBytes(id, context.Id, diagnostic);
+            byte[] payload = ReadBytes(id, context.Id, diagnostic, candidate);
             string tint = "grayscale";
             if (tints.ContainsKey(id)) tint = tints[id];
             bool custom = IsAuthorizedGrayscale(ById[id], context);
             if (custom)
-                using (Bitmap native = ReadNative(id, context.Id, diagnostic, tint))
+                using (Bitmap native = ReadNative(id, context.Id, diagnostic, tint, candidate))
                 using (var stream = new MemoryStream())
                 { native.Save(stream, System.Drawing.Imaging.ImageFormat.Png); payload = stream.ToArray(); }
             else Require(tint == "grayscale", "Non-diagnostic export cannot apply tint.");
@@ -459,13 +468,14 @@ public sealed class DqixSymbolLibrary
                 Status = context.Status, BindingSHA256 = BindingSHA256(ById[id], context), Composition = CompositionMetadata(id),
                 OutputSHA256 = Hash(payload), OutputRgbaSHA256 = outputRgba, SelectedTint = custom ? tint : null,
                 DiagnosticStatus = custom ? "USER DIAGNOSTIC COLORS — NOT GAME PALETTE PROOF" : null,
+                CandidateStatus = context.Status == CandidateStatus ? "CANDIDATE — NOT ADMITTED GAME PALETTE; encoded NCER attr2 bank, not a native consumer binding" : null,
                 Transformation = custom ? "4bpp index0=(0,0,0,0); index1..15 opaque; sRGB channel=(index*tintChannel+7)/15 integer division; grayscale tint=(255,255,255); native NCER mapping2 selector*128, tile order TL,TR,BL,BR" : null,
-                NativeIndexContext = custom ? json.DeserializeObject(context.ConsumerProof) : null });
+                NativeIndexContext = custom ? json.DeserializeObject(context.ConsumerProof) : (context.Status == CandidateStatus ? json.DeserializeObject(context.ConsumerProof) : null) });
         }
         string output = Path.Combine(parent, "symbols-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "INCOMPLETE.txt"), "Export incomplete; do not use.");
         foreach (var item in payloads) { File.WriteAllBytes(Path.Combine(output, item.Key), item.Value); Verify(Path.Combine(output, item.Key), Hash(item.Value)); }
-        foreach (string id in ids) if (picks[id] != UnresolvedMetadataContext) ReadBytes(id, picks[id], diagnostic);
+        foreach (string id in ids) if (picks[id] != UnresolvedMetadataContext) ReadBytes(id, picks[id], diagnostic, candidate);
         VerifyInputs();
         string metadataPath = Path.Combine(output, "symbol-export.json");
         File.WriteAllText(metadataPath, json.Serialize(new { SchemaVersion = 1, Kind = Manifest.Kind, SyntheticFixture = Manifest.SyntheticFixture,
@@ -485,7 +495,6 @@ public sealed class DqixSymbolBrowser : UserControl
     private readonly DqixTileGallery grid = new DqixTileGallery { Name = "SymbolTiles", Dock = DockStyle.Fill, Visible = false };
     private bool gridLayout;
     private readonly ComboBox contexts = new ComboBox { Name = "SymbolContext", DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
-    private readonly CheckBox diagnostic = new CheckBox { Name = "SymbolDiagnostic", Text = "Opt in: palette-unverified diagnostics", AutoSize = true };
     private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "SymbolPreview", Zoom = 4 };
     private readonly Label status = new Label { Name = "SymbolStatus", Dock = DockStyle.Top, AutoSize = true };
     private readonly TextBox details = new TextBox { Name = "SymbolDetails", Dock = DockStyle.Bottom, Height = 180, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Visible = false };
@@ -514,11 +523,14 @@ public sealed class DqixSymbolBrowser : UserControl
         entries.DrawItem += DrawEntry;
         thumbnails = new DqixThumbnailStore(entries, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
         thumbnails.Changed += RefreshGrid;
+        // Taller tiles with a second caption line, so every tile states its evidence class
+        // (proven game colours / candidate not admitted / diagnostic grayscale) at a glance.
+        grid.TileHeight = 150; grid.ShowSubtitles = true;
         grid.ItemActivated += delegate(DqixTileItem item) { DqixSymbolEntry entry = item.Tag as DqixSymbolEntry; if (entry != null) SelectEntry(entry.Id); };
         grid.TilePainted += OnTilePainted;
         var split = new SplitContainer { Dock = DockStyle.Fill, Width = 1000, SplitterDistance = 430 };
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
-        tools.Controls.Add(contexts); tools.Controls.Add(diagnostic); tools.Controls.Add(tintButton); tools.Controls.Add(grayButton);
+        tools.Controls.Add(contexts); tools.Controls.Add(tintButton); tools.Controls.Add(grayButton);
         tintButton.Click += delegate {
             using (var dialog = new ColorDialog { FullOpen = true, Color = Color.White })
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { SetDiagnosticTint("#" + dialog.Color.R.ToString("X2") + dialog.Color.G.ToString("X2") + dialog.Color.B.ToString("X2")); });
@@ -551,17 +563,6 @@ public sealed class DqixSymbolBrowser : UserControl
         catch (Exception error) { LastError = error.Message; status.Text = "Symbols unavailable: " + error.Message; tools.Enabled = false; return; }
         entries.SelectedIndexChanged += delegate { if (!filtering && entries.SelectedItem != null) SelectEntry(((DqixSymbolEntry)entries.SelectedItem).Id); };
         contexts.SelectedIndexChanged += delegate { if (!filtering && contexts.SelectedItem != null) SelectContext(((DqixSymbolContext)contexts.SelectedItem).Id); };
-        diagnostic.CheckedChanged += delegate {
-            if (!diagnostic.Checked)
-            {
-                var remove = new List<string>();
-                foreach (var pickValue in selected) foreach (DqixSymbolContext context in Library.ById[pickValue.Key].Contexts)
-                    if (context.Id == pickValue.Value && context.Status == "diagnostic-palette-unverified" &&
-                        !DqixSymbolLibrary.IsAuthorizedGrayscale(Library.ById[pickValue.Key], context)) remove.Add(pickValue.Key);
-                foreach (string id in remove) { selected.Remove(id); selectedTints.Remove(id); }
-            }
-            Filter();
-        };
         Filter();
     }
     private void Run(Action action)
@@ -573,21 +574,24 @@ public sealed class DqixSymbolBrowser : UserControl
         currentPng.Enabled = CurrentContextId != null && PreviewReady && canvas.Image != null;
         var current = contexts.SelectedItem as DqixSymbolContext;
         bool custom = CurrentEntryId != null && current != null && DqixSymbolLibrary.IsAuthorizedGrayscale(Library.ById[CurrentEntryId], current);
+        bool isCandidate = current != null && current.Status == DqixSymbolLibrary.CandidateStatus;
         tintButton.Enabled = grayButton.Enabled = custom && currentPng.Enabled;
         string contextStatus = "Choose an explicit palette context; unresolved sources have no preview. ";
         if (CurrentEntryId != null && Library.ById[CurrentEntryId].Contexts.Length == 0)
             contextStatus = "Palette unresolved: " + Library.ById[CurrentEntryId].UnresolvedReason + " ";
         else if (CurrentEntryId != null && contexts.Items.Count == 0)
-            contextStatus = "No proven palette context available; diagnostics remain opt-in. ";
+            contextStatus = "No palette context is available for this identity; it has no preview. ";
+        else if (CurrentEntryId != null && current == null && contexts.Items.Count > 1)
+            contextStatus = contexts.Items.Count + " explicit palette contexts are available; none is selected and none is a default. ";
         status.Text = (Library.Manifest.SyntheticFixture ? "SYNTHETIC FIXTURE — NOT GAME PALETTE PROOF. " : "") +
             (CurrentContextId == null ? contextStatus :
             ((DqixSymbolContext)contexts.SelectedItem).Status + " — " + CurrentContextId + ". ") +
             (custom ? "UNCATEGORIZED — USER DIAGNOSTIC COLORS — NOT GAME PALETTE PROOF. Tint: " + CurrentDiagnosticTint + ". " : "") +
+            (isCandidate ? "CANDIDATE — NOT AN ADMITTED GAME PALETTE AND NOT A NATIVE CONSUMER BINDING. " : "") +
             selected.Count + " separate symbol picks. Not native replacement ready.";
     }
     public void ShowDetails(bool value) { DetailsShown = value; details.Visible = value; }
     public void SetSharedQuery(string value) { if (query != value) { query = value; Filter(); } }
-    public void EnableDiagnostics(bool value) { diagnostic.Checked = value; }
     private void Filter()
     {
         if (Library == null) return;
@@ -619,8 +623,10 @@ public sealed class DqixSymbolBrowser : UserControl
         try
         {
             entries.SelectedItem = Library.ById[id]; contexts.Items.Clear(); CurrentEntryId = id; CurrentContextId = null; CurrentDiagnosticTint = "grayscale"; canvas.SetImage(null);
-            foreach (DqixSymbolContext context in Library.ById[id].Contexts)
-                if (context.Status == "proven-game-colors" || diagnostic.Checked || DqixSymbolLibrary.IsAuthorizedGrayscale(Library.ById[id], context)) contexts.Items.Add(context);
+            // Every context is listed: proven game colours, candidate banks and authorized grayscale
+            // diagnostics alike. The list is display-only, each context's own status stays on the row
+            // and in the status line, and nothing here admits a palette or substitutes one for another.
+            foreach (DqixSymbolContext context in Library.ById[id].Contexts) contexts.Items.Add(context);
             contexts.SelectedIndex = -1; details.Text = Library.Details(id); PreviewReady = true; UpdateStatus();
         }
         finally { filtering = false; }
@@ -650,7 +656,7 @@ public sealed class DqixSymbolBrowser : UserControl
         filtering = true; contexts.SelectedItem = chosen; filtering = false;
         CurrentContextId = null; CurrentDiagnosticTint = "grayscale"; canvas.SetImage(null);
         Run(delegate {
-            canvas.SetImage(Library.ReadDisplay(CurrentEntryId, contextId, diagnostic.Checked, "grayscale"));
+            canvas.SetImage(Library.ReadDisplay(CurrentEntryId, contextId, true, "grayscale", true));
             CurrentContextId = contextId; PreviewReady = true; UpdateStatus();
         });
     }
@@ -660,11 +666,13 @@ public sealed class DqixSymbolBrowser : UserControl
         if (contextId == DqixSymbolLibrary.UnresolvedMetadataContext)
         {
             DqixSymbolEntry entry;
-            if (id == null || !Library.ById.TryGetValue(id, out entry) || entry.Contexts.Length != 0 || String.IsNullOrEmpty(entry.UnresolvedReason))
+            // "Unresolved" is an explicit identity-level blocker, not merely an empty context list: an
+            // identity may carry an unadmitted candidate context and still have no admitted palette.
+            if (id == null || !Library.ById.TryGetValue(id, out entry) || String.IsNullOrEmpty(entry.UnresolvedReason))
                 throw new InvalidOperationException("Choose an unresolved source explicitly for metadata-only picks.");
             Library.VerifyInputs(); selected[id] = contextId; selectedTints.Remove(id); UpdateStatus(); return;
         }
-        using (Bitmap image = Library.ReadNative(id, contextId, diagnostic.Checked)) { }
+        using (Bitmap image = Library.ReadNative(id, contextId, true, true)) { }
         if (contextId == DqixSymbolLibrary.GrayscaleContext)
         {
             if (id != CurrentEntryId || contextId != CurrentContextId || !PreviewReady || canvas.Image == null)
@@ -690,7 +698,7 @@ public sealed class DqixSymbolBrowser : UserControl
     }
     public string ExportSelected(string parent)
     {
-        LastExportDirectory = Library.Export(selected, parent, diagnostic.Checked, selectedTints);
+        LastExportDirectory = Library.Export(selected, parent, true, selectedTints, true);
         status.Text = "Source-bound symbols export; diagnostic tints captured at pick time — NOT GAME PALETTE PROOF; unresolved picks metadata only: " + LastExportDirectory; return LastExportDirectory;
     }
     public string ExportCurrentPng(string parent)
@@ -700,14 +708,14 @@ public sealed class DqixSymbolBrowser : UserControl
         {
             if (Library == null || CurrentEntryId == null || CurrentContextId == null || !PreviewReady || canvas.Image == null)
                 throw new InvalidOperationException("Choose an available explicit palette context with a native assembled preview; unresolved or ambiguous sources cannot export a PNG.");
-            using (Bitmap native = Library.ReadNative(CurrentEntryId, CurrentContextId, diagnostic.Checked, CurrentDiagnosticTint))
+            using (Bitmap native = Library.ReadNative(CurrentEntryId, CurrentContextId, true, CurrentDiagnosticTint, true))
                 if (native.Width != canvas.Image.Width || native.Height != canvas.Image.Height || DqixSymbolLibrary.RgbaHash(native) != DqixSymbolLibrary.RgbaHash(canvas.Image))
                     throw new InvalidDataException("Current symbol preview is stale or differs from its source-bound native PNG.");
             var pick = new Dictionary<string, string>(StringComparer.Ordinal);
             pick.Add(CurrentEntryId, CurrentContextId);
             var tint = new Dictionary<string, string>(StringComparer.Ordinal);
             if (CurrentContextId == DqixSymbolLibrary.GrayscaleContext) tint.Add(CurrentEntryId, CurrentDiagnosticTint);
-            LastExportDirectory = Library.Export(pick, parent, diagnostic.Checked, tint);
+            LastExportDirectory = Library.Export(pick, parent, true, tint, true);
             status.Text = ((DqixSymbolContext)contexts.SelectedItem).Status +
                 (CurrentContextId == DqixSymbolLibrary.GrayscaleContext ? " — USER DIAGNOSTIC COLORS — NOT GAME PALETTE PROOF. Tint: " + CurrentDiagnosticTint : "") +
                 " — Current native-size assembled PNG + bound context metadata exported (display background/zoom excluded): " + LastExportDirectory;
@@ -737,22 +745,47 @@ public sealed class DqixSymbolBrowser : UserControl
         foreach (object value in entries.Items) grid.Items.Add(CreateTile((DqixSymbolEntry)value));
         grid.Finish();
     }
+    // One cache key per identity. Every context class is always available now, so the thumbnail for
+    // an identity no longer depends on which opt-in is set and the key is just the identity.
+    private string ThumbKey(string id)
+    {
+        return id;
+    }
     private DqixTileItem CreateTile(DqixSymbolEntry entry)
     {
-        Bitmap image = thumbnails.Get(entry.Id);
-        bool failed = thumbnails.IsFailed(entry.Id);
+        string key = ThumbKey(entry.Id);
+        Bitmap image = thumbnails.Get(key);
+        bool failed = thumbnails.IsFailed(key);
         return new DqixTileItem { Tag = entry, Title = entry.Id,
-            Subtitle = entry.Contexts.Length == 0 ? "palette unresolved — no preview" : entry.Contexts.Length + " contexts",
+            Subtitle = ContextSummary(entry, true),
             Image = image, ShowCheck = false, Error = failed ? "no preview" : null };
+    }
+    // One-line honesty label per identity. The list rows show the full wording; the narrow tiles
+    // show only the class word, because the tile's class is already stated in its subtitle and every
+    // non-proven class stays visibly caveated wherever the pixels are shown or exported.
+    private static string ContextSummary(DqixSymbolEntry entry, bool compact)
+    {
+        if (entry.Contexts.Length == 0) return "palette unresolved — no preview";
+        bool proven = false, candidateContext = false, diagnosticContext = false;
+        foreach (DqixSymbolContext context in entry.Contexts)
+        {
+            if (context.Status == "proven-game-colors") proven = true;
+            else if (context.Status == DqixSymbolLibrary.CandidateStatus) candidateContext = true;
+            else diagnosticContext = true;
+        }
+        var parts = new List<string>();
+        if (proven) parts.Add(compact ? "proven colours" : "proven game colours");
+        if (candidateContext) parts.Add(compact ? "candidate" : "candidate — not admitted");
+        if (diagnosticContext) parts.Add(compact ? "diagnostic grey" : "diagnostic grayscale — not game colours");
+        return String.Join(" + ", parts.ToArray());
     }
     // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
     private void OnTilePainted(DqixTileItem item)
     {
         if (!gridLayout || Library == null) return;
         DqixSymbolEntry entry = item.Tag as DqixSymbolEntry;
-        if (entry == null || item.Image != null || thumbnails.IsFailed(entry.Id)) return;
-        string id = entry.Id;
-        thumbnails.Request(id, delegate { return SymbolThumbnail(id); });
+        if (entry == null || item.Image != null || thumbnails.IsFailed(ThumbKey(entry.Id))) return;
+        RequestThumbnail(entry.Id);
     }
     private void RefreshGrid()
     {
@@ -761,38 +794,52 @@ public sealed class DqixSymbolBrowser : UserControl
         {
             DqixSymbolEntry entry = item.Tag as DqixSymbolEntry;
             if (entry == null) continue;
-            Bitmap image = thumbnails.Get(entry.Id);
-            if (image != null) item.Image = image;
-            else if (thumbnails.IsFailed(entry.Id)) item.Error = "no preview";
+            string key = ThumbKey(entry.Id);
+            item.Image = thumbnails.Get(key);
+            item.Error = thumbnails.IsFailed(key) ? "no preview" : null;
         }
         grid.Invalidate();
     }
-    // Display-only row thumbnails. Each identity resolves through its sole proven context (or an
-    // authorized grayscale diagnostic), once, in the background, through the display-only read so a
-    // long list does not re-hash every source/evidence input per row. Palette proof and exports are
-    // unchanged: unresolved identities still show "no preview" rather than a guessed image.
+    // Display-only row thumbnails. Each identity resolves through its sole proven context, else its
+    // first candidate, else an authorized grayscale diagnostic; resolution happens once, in the
+    // background, through the display-only read so a long list does not re-hash every
+    // source/evidence input per row. Palette proof and exports are unchanged: identities with no
+    // context still show "no preview" rather than a guess.
     private void DrawEntry(object sender, DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= entries.Items.Count) return;
         DqixSymbolEntry entry = (DqixSymbolEntry)entries.Items[e.Index];
-        Bitmap image = thumbnails.Get(entry.Id);
-        bool failed = thumbnails.IsFailed(entry.Id);
-        if (image == null && !failed && Library != null) thumbnails.Request(entry.Id, delegate { return SymbolThumbnail(entry.Id); });
+        string key = ThumbKey(entry.Id);
+        Bitmap image = thumbnails.Get(key);
+        bool failed = thumbnails.IsFailed(key);
+        if (image == null && !failed && Library != null) RequestThumbnail(entry.Id);
         DqixThumbnailList.PaintRow(e, canvas.Appearance, image, entry.Id,
-            entry.Contexts.Length == 0 ? "palette unresolved — no preview" : entry.Contexts.Length + " contexts",
+            ContextSummary(entry, false),
             false, CheckState.Unchecked, failed ? "no preview" : null, image == null && !failed);
     }
-    private Bitmap SymbolThumbnail(string id)
+    // The decision — which context to show — is made here on the UI thread and captured by the
+    // closure, so the cache key and the pixels it names always agree.
+    private DqixSymbolContext ThumbnailContext(DqixSymbolEntry entry)
     {
-        DqixSymbolEntry entry = Library.ById[id];
-        DqixSymbolContext chosen = null;
         foreach (DqixSymbolContext context in entry.Contexts)
-            if (context.Status == "proven-game-colors") { chosen = context; break; }
-        if (chosen == null)
-            foreach (DqixSymbolContext context in entry.Contexts)
-                if (DqixSymbolLibrary.IsAuthorizedGrayscale(entry, context)) { chosen = context; break; }
-        if (chosen == null) return null;
-        return Library.ReadDisplay(id, chosen.Id, diagnostic.Checked, "grayscale");
+            if (context.Status == "proven-game-colors") return context;
+        // A candidate outranks an authorized grayscale diagnostic, because a candidate is a
+        // real-palette composition while the diagnostic is a synthetic index ramp. An identity with
+        // none of the three shows nothing.
+        foreach (DqixSymbolContext context in entry.Contexts)
+            if (context.Status == DqixSymbolLibrary.CandidateStatus) return context;
+        foreach (DqixSymbolContext context in entry.Contexts)
+            if (DqixSymbolLibrary.IsAuthorizedGrayscale(entry, context)) return context;
+        return null;
+    }
+    private void RequestThumbnail(string id)
+    {
+        DqixSymbolContext chosen = ThumbnailContext(Library.ById[id]);
+        thumbnails.Request(ThumbKey(id), delegate
+        {
+            if (chosen == null) return null;
+            return Library.ReadDisplay(id, chosen.Id, true, "grayscale", true);
+        });
     }
     protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } } base.Dispose(disposing); }
 }

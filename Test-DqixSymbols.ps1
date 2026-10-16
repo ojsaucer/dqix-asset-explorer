@@ -152,10 +152,9 @@ try{
         Assert 'First filtered symbol loads automatically' ($diagBrowser.CurrentContextId -eq 'synthetic-variant-0' -and $null -ne $diagBrowser.Canvas.Image)
         $diagBrowser.SetSharedQuery('')
         $diagBrowser.SelectEntry($proof.EntryId)
-        Assert 'Sole proven context loads without choosing an opted-out diagnostic' ($diagBrowser.CurrentContextId -eq 'synthetic-variant-1' -and $diagBrowser.Canvas.Image.GetPixel(1,0).G -eq 255)
-        Reject 'Diagnostic variant is hidden initially' {$diagBrowser.SelectContext($diag.Id)} 'unavailable'
-        $diagBrowser.EnableDiagnostics($true);$diagBrowser.SelectEntry($proof.EntryId);$diagBrowser.SelectContext($diag.Id)
-        Assert 'Opted-in diagnostic preview is prominently palette-unverified' ($diagBrowser.StatusText.Contains('diagnostic-palette-unverified'))
+        Assert 'Sole proven context auto-loads even with a diagnostic also listed' ($diagBrowser.CurrentContextId -eq 'synthetic-variant-1' -and $diagBrowser.Canvas.Image.GetPixel(1,0).G -eq 255)
+        $diagBrowser.SelectContext($diag.Id)
+        Assert 'Diagnostic preview is listed by default and prominently palette-unverified' ($diagBrowser.CurrentContextId -eq $diag.Id -and $diagBrowser.StatusText.Contains('diagnostic-palette-unverified'))
         $diagnosticOutput=$diagBrowser.ExportCurrentPng("$run\exports")
         $diagnosticExport=Get-Content -LiteralPath "$diagnosticOutput\symbol-export.json" -Raw|ConvertFrom-Json
         Assert 'Explicit diagnostic current export retains unverified metadata/UI, never promotes game colors or adds picks' ($diagnosticExport.Entries.Count -eq 1 -and $diagnosticExport.Entries[0].Status -eq 'diagnostic-palette-unverified' -and $diagBrowser.StatusText.Contains('diagnostic-palette-unverified') -and $diagBrowser.SelectionCount -eq 0)

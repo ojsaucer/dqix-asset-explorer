@@ -75,19 +75,26 @@ and must identify an explicitly approved independent native evidence package.
 Checksum/ComputeBinding correspondence alone is not independent native proof.
 The private `Open-DqixTextureViewer.cmd` and `Open-DqixTextureViewer.vbs` launchers
 explicitly select the prepared
-`SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H` package and pin its approved
-manifest SHA256: 13 main-context vocation previews plus eight battle previews,
-with eight additional custom diagnostic previews and 24 identities without previews.
-Those eight diagnostics do not resolve their game palettes. This affects newly opened viewers only, not existing windows or
+`SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J` package and pin its approved
+manifest SHA256 `66FB16A8C417E37A8F87673DB8F139B29906C7F4D10BC17D0DD26502F56AF96A`.
+It carries over the 21 proven game-colour contexts and the eight diagnostic
+previews of `SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H` byte-identically and adds 58
+candidate palette-bank contexts for the 24 previously preview-less identities and
+their adjacent cells.
+This affects newly opened viewers only, not existing windows or
 the texture checkpoint. Direct script invocation without Symbols options still
 looks for `SYMBOL_LIBRARY`; pass the package and hash explicitly when using it.
 No checkpoint activation or owner-window restart is performed by these scripts.
-Selecting a source automatically loads its sole proven palette context, including
-the first result after filtering. Multiple proven contexts still require an
-explicit choice; previewing never adds export picks. There is no implicit choice
-between proven variants or guessed grayscale fallback. General diagnostic
-contexts require separate opt-in and display **palette-unverified**; they are
-not game colors. Synthetic fixture packages are prominently marked. Color
+Selecting a source automatically loads its context when only one is available, including
+the first result after filtering. When several contexts exist none is chosen for
+you: the pane lists every context with its evidence class, and previewing never
+adds export picks. There is no implicit choice
+between variants, candidate banks or a guessed grayscale fallback. Candidate and
+general diagnostic contexts are always listed and previewable by default, but each
+keeps its own status (**candidate-palette-unverified** or
+**palette-unverified**) and is never a game-colour claim; a candidate or diagnostic
+is never auto-selected over a proven context. Synthetic fixture packages are
+prominently marked. Color
 proof does not establish native replacement readiness. Backgrounds and 1/2/4/8x
 zoom are display-only; exports retain exact PNG bytes and alpha.
 For an unresolved source, **Pick unresolved metadata only** is a separate
@@ -95,25 +102,27 @@ explicit action: its export record includes the exact blocker and no PNG or
 selected palette context. This permits preserving all 53 identities in one
 export containing 13 verified-color PNGs and 40 explicitly unresolved
 metadata-only records; it does not resolve any of those 40 palettes. These
-13/40 counts describe the earlier main-only package; the normal launcher now
-selects the 21-proven/8-diagnostic/24-without-preview package described below.
+13/40 counts describe the earlier main-only package; the default launcher now
+selects the 21-proven/8-diagnostic/58-candidate package described below.
 
 #### User-authorized grayscale/tint package
 
 `SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H` is a fresh additive candidate, pinned to
 `1AE3776EBE13FAC099E09F92A9D37FCED4E87545FAFCA3728E1D3576F11EB573`.
-Parent verification is complete and the normal launcher now selects this package
-under the owner's standing additive approval. The package retains all **53 canonical identities,
+Parent verification is complete; this package was the launcher default before
+`SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J` superseded it, and its contexts are
+carried into the successor byte-identically. The package retains all **53 canonical identities,
 21 proven contexts and their exact PNG/proof bytes**. Only English battle
 cells **32..39** gain automatically viewable grayscale index diagnostics.
-The other **24 palette-unresolved identities** still have no guessed preview.
+The other **24 palette-unresolved identities** still have no guessed preview in
+this package; the successor package adds candidate previews for them below.
 Cell31's user review as stun is semantic confidence, not palette proof. Cells
 23/28/29 and 32..39 are shown as **UNCATEGORIZED**; no debug-tile or other new
 semantic certification is made.
 
 Selecting any designated cell immediately composes its original 4bpp NCGR
 indices using original NCER mapping2, selector byte scale128, native16x16
-OAM geometry and zero-index transparency. No global checkbox is needed for
+OAM geometry and zero-index transparency. No checkbox is needed for
 these eight specifically authorized cells. **Diagnostic tint...** opens one
 WinForms `ColorDialog` (not a 16-color palette editor); **Reset grayscale**
 restores the grayscale ramp. The prominent label is **USER DIAGNOSTIC COLORS —
@@ -154,6 +163,32 @@ Windows PowerShell `-STA` for all53 navigation, all21 unchanged native RGBA
 contexts, all8 grayscale/nontrivial-tint pixel/alpha comparisons, native bounds,
 both export routes, captured picks, filtering and corrupt-source/wrong-context
 rejection. This is private diagnostic verification, not new palette admission.
+
+#### Candidate palette-bank package (current default)
+
+`SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J` is the current launcher default,
+pinned to
+`66FB16A8C417E37A8F87673DB8F139B29906C7F4D10BC17D0DD26502F56AF96A`.
+It carries the 21 proven and eight diagnostic contexts over byte-identically and
+adds 58 candidate contexts: one encoded NCER attr2 bank for cells
+0..6,17..20,25,30,31; four HP-cascade banks (0,4,5,6) for cells 7..16, where which
+bank appears depends on the unit's HP ratio and so none of the four is chosen for
+you; and one bank-invariant composition for cells 36..39 that is byte-identical
+under every bank their consumer can reach. Candidates are source-bound and
+pixel-proved exactly like any other context, but they are not admitted game
+palettes and not native consumer bindings.
+
+There is no opt-in switch: the Symbols pane lists every proven, candidate and
+diagnostic context by default and each row and tile states its class. A cell with
+several candidates is never auto-resolved, so no bank is silently preferred;
+choosing a context is display-only until you explicitly pick it. Every candidate
+preview and export keeps `candidate-palette-unverified` and the **CANDIDATE — NOT
+AN ADMITTED GAME PALETTE AND NOT A NATIVE CONSUMER BINDING** label. The library
+still withholds a candidate from any caller that does not ask for one, so the
+provenance gate is unchanged. `Test-DqixSymbolCandidateBanks.ps1` verifies the
+carry-over, the per-cell candidate shape and rasters, the browser's default
+listing and tile priority, and the single default launcher pin; nothing there
+admits a palette or activates a package.
 
 #### Additive battle candidate (private, review before activation)
 
@@ -687,8 +722,9 @@ In **Symbols**, **Export current PNG...** copies a proven source-bound assembled
 context PNG byte-for-byte, with the existing palette/proof verification and export
 guards. It needs no pick and leaves custom batch picks unchanged. A sole proven
 context still auto-loads; unresolved or ambiguous contexts cannot export a PNG.
-Diagnostics are never silently selected as game colors: general diagnostic
-contexts require explicit opt-in/context selection. The eight user-authorized
+Diagnostics and candidates are never silently selected as game colors: they are
+listed alongside the proven contexts and require an explicit context selection.
+The eight user-authorized
 grayscale cells described above automatically preview as diagnostics and export
 the exact selected grayscale/tint, retaining `diagnostic-palette-unverified` and
 **NOT GAME PALETTE PROOF** in UI and metadata. Composition metadata retains native raster bounds and the

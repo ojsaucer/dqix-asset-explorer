@@ -1,12 +1,17 @@
 [CmdletBinding()]
 param(
     [string]$PackageRelative='SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H',
-    [Parameter(Mandatory=$true)][string]$ManifestSHA256
+    [Parameter(Mandatory=$true)][string]$ManifestSHA256,
+    # The serialized protected-input record read for the guard. Defaults to the package's own receipt;
+    # pass a refreshed record (see Correct-DqixSymbolDiagnosticProtectedInputRecord.ps1) when a
+    # protected input moved after the historical receipt was written.
+    [string]$RecordRelative
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Use fresh Windows PowerShell -STA.'}
 $root=$PSScriptRoot
+if([string]::IsNullOrWhiteSpace($RecordRelative)){$RecordRelative="$PackageRelative\verification.json"}
 $run=Join-Path $root ('TEST_SYMBOLS\diagnostic-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory("$run\exports")
 & "$root\Initialize-DqixSymbolsHelpers.ps1"
@@ -30,7 +35,15 @@ try {
         $protected[[DqixSymbolLibrary]::RelativeFile($root,$file.Path)]=$file.SHA256
     }
     foreach($file in Get-ChildItem -LiteralPath (Join-Path $root $PackageRelative) -File -Recurse){$protected[$file.FullName]=(Get-FileHash $file.FullName).Hash}
-    $candidateReceipt=Get-Content -LiteralPath (Join-Path $root "$PackageRelative\verification.json") -Raw|ConvertFrom-Json
+    $candidateReceipt=Get-Content -LiteralPath (Join-Path $root $RecordRelative) -Raw|ConvertFrom-Json
+    if($candidateReceipt.ManifestSHA256 -ine $ManifestSHA256){throw 'The protected-input record does not pin this manifest.'}
+    if($candidateReceipt.PSObject.Properties.Name -contains 'ProtectedInputRecordCorrection'){
+        $correction=$candidateReceipt.ProtectedInputRecordCorrection
+        if((Get-FileHash -LiteralPath (Join-Path $root $correction.HistoricalReceipt.Path) -Algorithm SHA256).Hash -ine $correction.HistoricalReceipt.SHA256){
+            throw 'The refreshed record''s historical receipt no longer matches its pin.'
+        }
+        Check 'Refreshed record supersedes exactly the launcher pair and still pins the historical receipt' (@($correction.SupersededPins).Count -eq 2 -and $correction.UnchangedPins -eq 327)
+    }
     foreach($property in $candidateReceipt.ProtectedInputs.PSObject.Properties){
         $protected[(Resolve-DqixProtectedInputPath $root $property.Name)]=$property.Value
     }
@@ -61,7 +74,7 @@ try {
             }}}finally{$image.Dispose()}
             continue
         }
-        Check "$($entry.Id) designated grayscale automatically visible without opt-in" ($browser.CurrentContextId -eq [DqixSymbolLibrary]::GrayscaleContext -and !$browser.Controls.Find('SymbolDiagnostic',$true)[0].Checked -and $button.Enabled -and $browser.StatusText.Contains('NOT GAME PALETTE PROOF') -and $browser.StatusText.Contains('UNCATEGORIZED'))
+        Check "$($entry.Id) designated grayscale automatically visible with no opt-in" ($browser.CurrentContextId -eq [DqixSymbolLibrary]::GrayscaleContext -and $button.Enabled -and $browser.StatusText.Contains('NOT GAME PALETTE PROOF') -and $browser.StatusText.Contains('UNCATEGORIZED'))
         $layout=@($raw['Entries']|Where-Object {$_['Id'] -eq $entry.Id})[0]['Layout']
         $part=$layout['Objects'][0]
         $attr=[int]$part['AttributeOffset']
@@ -111,8 +124,7 @@ try {
     }
     $browser.SetSharedQuery('obj-bt3-en-cell032')
     Check 'Filtered first diagnostic result auto-previews grayscale' ($browser.CurrentContextId -eq [DqixSymbolLibrary]::GrayscaleContext -and $browser.CurrentDiagnosticTint -eq 'grayscale')
-    $browser.EnableDiagnostics($true);$browser.EnableDiagnostics($false)
-    Check 'Designated diagnostic picks retained when optional general checkbox turned off' ($browser.SelectionCount -eq 8 -and $null -ne $browser.Canvas.Image)
+    Check 'Designated diagnostic picks retained for the filtered diagnostic preview' ($browser.SelectionCount -eq 8 -and $null -ne $browser.Canvas.Image)
     Reject 'Wrong explicit context never substitutes a diagnostic palette' {$library.ReadNative('obj-bt3-en-cell032','wrong-context',$false).Dispose()}
     $context=$library.ById['obj-bt3-en-cell032'].Contexts[0];$consumer=$context.ConsumerProof
     try{
@@ -133,7 +145,7 @@ try {
     Reject 'Empty filter cannot export stale diagnostic image' {$browser.ExportCurrentPng("$run\exports")}
     $validation=Confirm-DqixSerializedProtectedInputs $root $map $protected
     $hashes=@{};foreach($name in @('DqixSymbols.cs','Build-DqixSymbolDiagnostics.ps1','Test-DqixSymbolDiagnostics.ps1','DqixTextureExport.cs','DqixTextureViewer.cs')){$hashes[$name]=(Get-FileHash (Join-Path $root $name)).Hash}
-    $receipt=@{Status='passed-source-bound-native-diagnostic-preview-and-export';PackageRelative=$PackageRelative;ManifestSHA256=$ManifestSHA256;Assertions=$checks.Count;Checks=$checks.ToArray();CanonicalIdentitiesNavigated=$navigation;ProvenRgbaComparisons=$provenPixels;DiagnosticRgbaComparisons=$pixels;DiagnosticTransparentPixels=$transparent;DiagnosticOpaquePixels=$opaque;CurrentExports=$outputs.ToArray();CapturedTintBatchExport=$out.Substring($root.Length+1);ProtectedInputs=$map;ProtectedValidation=$validation;CodeHashes=$hashes;VisibleUiLaunched=$false;OwnerRestarted=$false;LauncherChanged=$false;NativePaletteProofAdded=$false}
+    $receipt=@{Status='passed-source-bound-native-diagnostic-preview-and-export';PackageRelative=$PackageRelative;ManifestSHA256=$ManifestSHA256;ProtectedInputRecordRelative=$RecordRelative;ProtectedInputRecordSHA256=(Get-FileHash -LiteralPath (Join-Path $root $RecordRelative) -Algorithm SHA256).Hash;Assertions=$checks.Count;Checks=$checks.ToArray();CanonicalIdentitiesNavigated=$navigation;ProvenRgbaComparisons=$provenPixels;DiagnosticRgbaComparisons=$pixels;DiagnosticTransparentPixels=$transparent;DiagnosticOpaquePixels=$opaque;CurrentExports=$outputs.ToArray();CapturedTintBatchExport=$out.Substring($root.Length+1);ProtectedInputs=$map;ProtectedValidation=$validation;CodeHashes=$hashes;VisibleUiLaunched=$false;OwnerRestarted=$false;LauncherChanged=$false;NativePaletteProofAdded=$false}
     [IO.File]::WriteAllText("$run\completion.private.json",($receipt|ConvertTo-Json -Depth 25),[Text.UTF8Encoding]::new($false))
     [pscustomobject]@{Status=$receipt.Status;Assertions=$checks.Count;CompletionRelative=$run.Substring($root.Length+1)+'\completion.private.json';CompletionSHA256=(Get-FileHash "$run\completion.private.json").Hash}
 }finally{$browser.Dispose()}
