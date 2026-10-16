@@ -9,10 +9,12 @@ CSV manifests, linking unchanged image folders. It never rebuilds the full libra
 #>
 [CmdletBinding()]
 param(
-    [string]$TestRoot = (Join-Path $PSScriptRoot 'TEST_LIBRARY'),
+    [string]$TestRoot,
     [switch]$MetadataBenchmark,
     [string]$GalleryBenchmarkLibrary
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$TestRoot){$TestRoot=(Join-Path $PSScriptRoot 'TEST_LIBRARY')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing

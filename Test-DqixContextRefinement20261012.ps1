@@ -1,9 +1,13 @@
 [CmdletBinding()]
 param(
-    [string]$InputDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\runtime-icon-audit-input'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests'),
-    [string]$EvidenceDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')
+    [string]$InputDirectory,
+    [string]$OutputDirectory,
+    [string]$EvidenceDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$InputDirectory){$InputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\runtime-icon-audit-input')}
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests')}
+if(!$EvidenceDirectory){$EvidenceDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -Path @("$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixContextRefinement20261012.cs")

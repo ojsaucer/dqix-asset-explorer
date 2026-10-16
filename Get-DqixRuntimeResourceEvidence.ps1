@@ -11,9 +11,12 @@ palette-bank associations, or permission to admit unresolved PNGs.
 #>
 [CmdletBinding()]
 param(
-    [string]$UnpackedDirectory = (Join-Path $PSScriptRoot 'UNPACKED'),
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'dqix-runtime-resource-evidence.json')
+    [string]$UnpackedDirectory,
+    [string]$OutputPath
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$UnpackedDirectory){$UnpackedDirectory=(Join-Path $PSScriptRoot 'UNPACKED')}
+if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'dqix-runtime-resource-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $unpacked = (Resolve-Path -LiteralPath $UnpackedDirectory).Path.TrimEnd('\')

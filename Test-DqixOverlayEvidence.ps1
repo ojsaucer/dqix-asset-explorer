@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
-    [string]$ArtifactDirectory = (Join-Path $PSScriptRoot 'TEST_OVERLAY_EVIDENCE')
+    [string]$ArtifactDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_OVERLAY_EVIDENCE')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -Path "$PSScriptRoot\DqixOverlayEvidence.cs"

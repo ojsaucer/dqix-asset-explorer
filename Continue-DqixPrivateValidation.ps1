@@ -9,9 +9,11 @@ Interrupted coverage output is preserved. No upload or publication is performed.
 #>
 [CmdletBinding()]
 param(
-    [string]$WorkDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work'),
+    [string]$WorkDirectory,
     [switch]$ValidationOnly
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$WorkDirectory){$WorkDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $work = (Resolve-Path -LiteralPath $WorkDirectory).Path

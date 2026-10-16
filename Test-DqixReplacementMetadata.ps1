@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param([string]$TestRoot=(Join-Path $PSScriptRoot 'TEST_REPLACEMENT_METADATA'))
+param([string]$TestRoot)
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$TestRoot){$TestRoot=(Join-Path $PSScriptRoot 'TEST_REPLACEMENT_METADATA')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $run=Join-Path $TestRoot ([guid]::NewGuid().ToString('N'))

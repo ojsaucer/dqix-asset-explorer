@@ -31,13 +31,16 @@ param(
     [string]$AdditionalResourcesPath,
     [switch]$AdditionalResourcesOnly,
     [switch]$FailedSpritesOnly,
-    [string]$TwoDimensionalDirectory = (Join-Path $PSScriptRoot 'TEXTURE_2D'),
+    [string]$TwoDimensionalDirectory,
     [switch]$TwoDimensionalOnly,
     [switch]$StaticMaterialBindingsOnly,
     [switch]$ObgOnly,
-    [string]$SpriteLayoutEvidencePath = (Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json'),
+    [string]$SpriteLayoutEvidencePath,
     [string[]]$TwoDimensionalSources=@()
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$TwoDimensionalDirectory){$TwoDimensionalDirectory=(Join-Path $PSScriptRoot 'TEXTURE_2D')}
+if(!$SpriteLayoutEvidencePath){$SpriteLayoutEvidencePath=(Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if($ObgOnly){

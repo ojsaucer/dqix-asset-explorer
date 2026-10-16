@@ -3,7 +3,9 @@
 Synthetic bounded verified-leaf tests. Does not run or modify coverage regressions.
 #>
 [CmdletBinding()]
-param([string]$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\verified-leaf-tests-'+[guid]::NewGuid().ToString('N'))))
+param([string]$OutputDirectory)
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\verified-leaf-tests-'+[guid]::NewGuid().ToString('N')))}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (('DqixCoverage' -as [type]) -or ('DqixGpcVerifier' -as [type])) {

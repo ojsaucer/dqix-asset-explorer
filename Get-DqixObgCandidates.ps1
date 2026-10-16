@@ -8,9 +8,12 @@ Unknown until full source contexts are reviewed. No guessed sheet dimensions.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [string]$InventoryPath=(Join-Path $PSScriptRoot 'TEXTURE_2D\files.csv'),
-    [string]$CoveragePath=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-audit-20261013\coverage.csv')
+    [string]$InventoryPath,
+    [string]$CoveragePath
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$InventoryPath){$InventoryPath=(Join-Path $PSScriptRoot 'TEXTURE_2D\files.csv')}
+if(!$CoveragePath){$CoveragePath=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-audit-20261013\coverage.csv')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing

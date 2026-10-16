@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Workspace=$PSScriptRoot,
+    [string]$Workspace,
     [string]$SourcePackageRelative='SYMBOL_LIBRARY_MERGED_BATTLE_CONTEXTS_20261014_F',
     [string]$SourceManifestSHA256='FFD0A9F7C43512DCCFE522063079EE22DCB200BB8FD648238608027F9E6C4D28',
     [string]$PackageRelative='SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H'

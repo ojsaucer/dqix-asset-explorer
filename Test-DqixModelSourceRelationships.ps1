@@ -1,10 +1,12 @@
 [CmdletBinding()]
 param(
-    [string]$Workspace=$PSScriptRoot,
+    [string]$Workspace,
     [Parameter(Mandatory=$true)][string]$CheckpointPath,
     [Parameter(Mandatory=$true)][string]$BaselineModelResults,
     [Parameter(Mandatory=$true)][string]$OutputDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$Workspace){$Workspace=$PSScriptRoot}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $Workspace=[IO.Path]::GetFullPath($Workspace).TrimEnd('\')

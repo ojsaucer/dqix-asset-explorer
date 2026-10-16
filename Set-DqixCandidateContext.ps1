@@ -9,9 +9,12 @@ Equipment slots are labels, not claims about individual item identities.
 param(
     [Parameter(Mandatory = $true)][string]$CandidateDirectory,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
-    [string]$RulesPath = (Join-Path $PSScriptRoot 'dqix-context-rules.json'),
-    [string]$LanguageEvidencePath = (Join-Path $PSScriptRoot 'dqix-language-evidence.json')
+    [string]$RulesPath,
+    [string]$LanguageEvidencePath
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot 'dqix-context-rules.json')}
+if(!$LanguageEvidencePath){$LanguageEvidencePath=(Join-Path $PSScriptRoot 'dqix-language-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 

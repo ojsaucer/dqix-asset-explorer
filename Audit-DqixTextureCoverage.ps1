@@ -29,12 +29,16 @@ read-only: it does not authorize editing or imply ROM write-back support.
 #>
 [CmdletBinding()]
 param(
-    [string]$WorkspaceDirectory = $PSScriptRoot,
-    [string]$LibraryDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY'),
-    [string]$CandidatePath = (Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv'),
+    [string]$WorkspaceDirectory,
+    [string]$LibraryDirectory,
+    [string]$CandidatePath,
     [Alias('RecoveryManifestPath')][string[]]$RecoveryManifestPaths = @(),
     [Parameter(Mandatory = $true)][string]$OutputDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$WorkspaceDirectory){$WorkspaceDirectory=$PSScriptRoot}
+if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
+if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not ('DqixCoverage' -as [type])) {

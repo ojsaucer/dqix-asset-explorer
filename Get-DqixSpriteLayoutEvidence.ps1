@@ -11,7 +11,9 @@ Original ARM9/overlay hashes, SDK footer, runtime table, instruction words,
 format strings and all twelve native sources are checked before writing.
 #>
 [CmdletBinding()]
-param([string]$OutputPath=(Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json'))
+param([string]$OutputPath)
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Sprite-layout evidence output must be fresh.' }

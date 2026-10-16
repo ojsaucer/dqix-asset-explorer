@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
-    [string]$TestRoot = (Join-Path $PSScriptRoot 'TEST_PRIVATE_VALIDATION')
+    [string]$TestRoot
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$TestRoot){$TestRoot=(Join-Path $PSScriptRoot 'TEST_PRIVATE_VALIDATION')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $TestRoot ([Guid]::NewGuid().ToString('N'))

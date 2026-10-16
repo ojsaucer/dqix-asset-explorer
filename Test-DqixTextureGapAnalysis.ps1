@@ -10,9 +10,11 @@ then independently proves each decoded native target remains represented.
 #>
 [CmdletBinding()]
 param(
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\gap-analysis-tests-' + [guid]::NewGuid().ToString('N'))),
+    [string]$OutputDirectory,
     [switch]$RealWrappedSources
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\gap-analysis-tests-' + [guid]::NewGuid().ToString('N')))}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (@('DqixAssetContainers','DqixGraphics','DqixTextureEvidence','DqixCoverage','DqixGpcVerifier','DqixTextureGapAnalysis') |

@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
-    [string]$ArtifactDirectory = (Join-Path $PSScriptRoot 'TEST_LANGUAGE_EVIDENCE')
+    [string]$ArtifactDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_LANGUAGE_EVIDENCE')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $ArtifactDirectory ([Guid]::NewGuid().ToString('N'))

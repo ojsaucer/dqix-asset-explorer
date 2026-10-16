@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param([string]$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_2D'))
+param([string]$ArtifactDirectory)
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot 'TEST_2D')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing

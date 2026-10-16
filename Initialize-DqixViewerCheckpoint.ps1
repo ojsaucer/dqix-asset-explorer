@@ -8,9 +8,11 @@ lineage, not a refresh of an old pipeline fingerprint or a full coverage claim.
 #>
 [CmdletBinding()]
 param(
-    [string]$BaseManifestDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\refined-cohort-20261012\manifests'),
+    [string]$BaseManifestDirectory,
     [Parameter(Mandatory=$true)][string]$OutputDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$BaseManifestDirectory){$BaseManifestDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\refined-cohort-20261012\manifests')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $base=(Resolve-Path -LiteralPath $BaseManifestDirectory).Path

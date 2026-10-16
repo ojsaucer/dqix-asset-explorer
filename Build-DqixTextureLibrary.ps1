@@ -18,8 +18,10 @@ inside OriginalReview. No raw exports are changed and no full extraction is perf
 param(
     [Parameter(Mandatory = $true)][Alias('CandidatesPath')][string]$CandidatePath,
     [string]$ReviewPath,
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')
+    [string]$OutputDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing

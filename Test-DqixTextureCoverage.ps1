@@ -5,11 +5,15 @@ followed by a real workspace audit. Fixtures/reports persist in a fresh director
 #>
 [CmdletBinding()]
 param(
-    [string]$ArtifactDirectory = (Join-Path $PSScriptRoot ('COVERAGE_TEST_' + [DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss'))),
+    [string]$ArtifactDirectory,
     [switch]$AuditWorkspace,
-    [string]$LibraryDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY'),
-    [string]$CandidatePath = (Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')
+    [string]$LibraryDirectory,
+    [string]$CandidatePath
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$ArtifactDirectory){$ArtifactDirectory=(Join-Path $PSScriptRoot ('COVERAGE_TEST_' + [DateTime]::UtcNow.ToString('yyyyMMdd_HHmmss')))}
+if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
+if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $artifact = [IO.Path]::GetFullPath($ArtifactDirectory)

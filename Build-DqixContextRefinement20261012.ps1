@@ -1,11 +1,16 @@
 [CmdletBinding()]
 param(
-    [string]$InputDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\runtime-icon-audit-input'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests'),
-    [string]$EvidenceDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence'),
-    [string]$RulesPath = (Join-Path $PSScriptRoot 'dqix-context-refinement-20261012.json'),
+    [string]$InputDirectory,
+    [string]$OutputDirectory,
+    [string]$EvidenceDirectory,
+    [string]$RulesPath,
     [datetime]$DeadlineUtc = [datetime]'2026-10-12T20:45:50Z'
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$InputDirectory){$InputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\runtime-icon-audit-input')}
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\manifests')}
+if(!$EvidenceDirectory){$EvidenceDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')}
+if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot 'dqix-context-refinement-20261012.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 function Assert-Time { if ([datetime]::UtcNow -ge $DeadlineUtc.ToUniversalTime()) { throw 'Context refinement deadline reached; inputs remain unchanged.' } }

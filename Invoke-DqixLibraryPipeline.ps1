@@ -8,13 +8,15 @@ are invalidated when code, configuration, or input-manifest hashes change.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [string]$BaselineCandidateDirectory=(Join-Path $PSScriptRoot 'TEXTURE_CANDIDATES_COMBINED'),
+    [string]$BaselineCandidateDirectory,
     [string]$SupplementalCandidateDirectory,
     [string]$RecoveryDirectory,
     [string]$RoundTripReportPath,
     [switch]$DiscoverWrappedResources,
     [switch]$Resume
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$BaselineCandidateDirectory){$BaselineCandidateDirectory=(Join-Path $PSScriptRoot 'TEXTURE_CANDIDATES_COMBINED')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $output=[IO.Path]::GetFullPath($OutputDirectory)

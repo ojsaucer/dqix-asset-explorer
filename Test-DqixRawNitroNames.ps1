@@ -1,8 +1,10 @@
 [CmdletBinding()]
 param(
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\raw-nitro-name-tests-' + [guid]::NewGuid().ToString('N'))),
+    [string]$OutputDirectory,
     [switch]$SevenCurrentSources
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\raw-nitro-name-tests-' + [guid]::NewGuid().ToString('N')))}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath($OutputDirectory)

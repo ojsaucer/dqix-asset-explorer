@@ -1,8 +1,11 @@
 [CmdletBinding()]
 param(
-    [string]$UnpackedDirectory = (Join-Path $PSScriptRoot 'UNPACKED'),
-    [string]$OutputDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')
+    [string]$UnpackedDirectory,
+    [string]$OutputDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$UnpackedDirectory){$UnpackedDirectory=(Join-Path $PSScriptRoot 'UNPACKED')}
+if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Evidence output must be fresh.' }

@@ -14,11 +14,14 @@ not a claim that every DQIX graphics format is supported.
 #>
 [CmdletBinding()]
 param(
-    [string]$InputPath = (Join-Path $PSScriptRoot 'UNPACKED\data'),
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'TEXTURE_EXPORT'),
+    [string]$InputPath,
+    [string]$OutputPath,
     [string]$FileFilter = '*',
     [switch]$Resume
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$InputPath){$InputPath=(Join-Path $PSScriptRoot 'UNPACKED\data')}
+if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'TEXTURE_EXPORT')}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

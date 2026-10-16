@@ -1,8 +1,11 @@
 [CmdletBinding()]
 param(
-    [string]$ResearchDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\research'),
-    [string]$OutputPath = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\public-reference-hashes.json')
+    [string]$ResearchDirectory,
+    [string]$OutputPath
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$ResearchDirectory){$ResearchDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\research')}
+if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\public-reference-hashes.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Reference-hash output must be fresh.' }

@@ -4,9 +4,12 @@ Checks curated image integrity and source mappings, not whole-game coverage.
 #>
 [CmdletBinding()]
 param(
-    [string]$LibraryDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY'),
-    [string]$SourceRoot = $PSScriptRoot
+    [string]$LibraryDirectory,
+    [string]$SourceRoot
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
+if(!$SourceRoot){$SourceRoot=$PSScriptRoot}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing

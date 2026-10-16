@@ -10,8 +10,10 @@ param(
     [Parameter(Mandatory=$true)][string]$CandidateDirectory,
     [Parameter(Mandatory=$true)][string]$ReviewPath,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
-    [string]$BaseManifestDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-integration-final-20261013\cohort\manifests')
+    [string]$BaseManifestDirectory
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$BaseManifestDirectory){$BaseManifestDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-integration-final-20261013\cohort\manifests')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $inputRoot=(Resolve-Path $CandidateDirectory).Path

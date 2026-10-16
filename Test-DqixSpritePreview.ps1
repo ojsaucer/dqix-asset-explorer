@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
-    [string]$EvidenceRoot = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\viewer-sprite-evidence')
+    [string]$EvidenceRoot
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$EvidenceRoot){$EvidenceRoot=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\viewer-sprite-evidence')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $EvidenceRoot ('run_' + [Guid]::NewGuid().ToString('N'))

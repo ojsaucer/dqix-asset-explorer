@@ -22,12 +22,16 @@ to a fresh output directory. See summary.json for limitations and input hashes.
 #>
 [CmdletBinding()]
 param(
-    [string]$WorkspaceDirectory = $PSScriptRoot,
-    [string]$CoveragePath = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\coverage-audit\coverage.csv'),
-    [string]$ManifestDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\cohort\manifests'),
+    [string]$WorkspaceDirectory,
+    [string]$CoveragePath,
+    [string]$ManifestDirectory,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [switch]$InspectRawNitroNames
 )
+# [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+if(!$WorkspaceDirectory){$WorkspaceDirectory=$PSScriptRoot}
+if(!$CoveragePath){$CoveragePath=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\coverage-audit\coverage.csv')}
+if(!$ManifestDirectory){$ManifestDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\cohort\manifests')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not ('DqixTextureGapAnalysis' -as [type]) -and
