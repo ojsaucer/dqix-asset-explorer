@@ -7,19 +7,23 @@ Run in a fresh Windows PowerShell STA process:
 Never runs the collector or changes originals, manifests, or existing selections.
 Metadata fixtures and reports stay in a fresh TEST_OBG_INTEGRATION run directory.
 Without -RequireCollection, missing collector outputs skip metadata/UI tests and
-produce a partial report; summary.json is the collector completion marker.
+produce a partial report; summary.json is the collector completion marker. If the
+research source-layout proof CSV is unavailable the corpus census is skipped; use
+-RequireCorpus to require it.
 #>
 [CmdletBinding()]
 param(
     [string]$CandidateDirectory,
     [string]$CheckpointPath,
-    [string]$ProofCsv = (Join-Path $PSScriptRoot 'regional-map-evidence\obg-source-layout-proof.csv'),
-    [switch]$RequireCollection
+    [string]$ProofCsv,
+    [switch]$RequireCollection,
+    [switch]$RequireCorpus
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (!$CandidateDirectory) { $CandidateDirectory = Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\candidates' }
 if (!$CheckpointPath) { $CheckpointPath = Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-checkpoint-20261013\viewer-checkpoint.json' }
+if (!$ProofCsv) { $ProofCsv = Join-Path $PSScriptRoot 'regional-map-evidence\obg-source-layout-proof.csv' }
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run with powershell.exe -STA.' }
 if ('DqixGraphics' -as [type]) { throw 'Run in a fresh PowerShell process.' }
 $run = Join-Path $PSScriptRoot ('TEST_OBG_INTEGRATION\run_' + [guid]::NewGuid().ToString('N'))
@@ -61,7 +65,7 @@ $helpers = @(
     'DqixGpcVerifier.cs', 'DqixCoverage.cs', 'DqixTextureGapAnalysis.cs',
     'DqixTextureCatalog.cs', 'DqixSpritePreview.cs', 'DqixTextureExport.cs',
     'DqixTextureViewer.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
-    'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixSymbols.cs'
+    'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixFonts.cs', 'DqixSymbols.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 Add-Type -Path $helpers -ReferencedAssemblies @(
     'System.Drawing', 'System.Windows.Forms', 'System.Core', 'System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml',
@@ -125,22 +129,29 @@ $changed[2] = 1
 Reject 'census rejects unsupported OBG mode' { Inspect $changed } 'Only OBG mode 0'
 Check 'synthetic census leaves input bytes untouched' ($bytes[3] -eq 0xbd -and $bytes[8] -eq 255 -and $bytes[72] -eq 0x21 -and $bytes[138] -eq 0)
 
-$proof = @(Import-Csv -LiteralPath $ProofCsv)
-Check 'research corpus has 268 source records' ($proof.Count -eq 268)
-foreach ($source in $proof) {
-    Remember $source.SourcePath
-    $nativeBytes = [IO.File]::ReadAllBytes($source.SourcePath)
-    $nativeInspection = [DqixTextureGapAnalysis]::Inspect($source.SourcePath, $nativeBytes, 'OBG')
-    $expectedCount = [int]$source.TileCount
-    Check "actual source census $($source.Source)" (
-        $nativeInspection.Targets.Count -eq $expectedCount -and
-        $nativeInspection.Targets[0].Offset -eq 40 -and
-        $nativeInspection.Targets[$expectedCount - 1].Offset -eq (40 + 32 * ($expectedCount - 1)) -and
-        $nativeInspection.Targets[$expectedCount - 1].Length -eq 32
-    )
-    $corpusSources++; $corpusTargets += $nativeInspection.Targets.Count
+if (Test-Path -LiteralPath $ProofCsv -PathType Leaf) {
+    $proof = @(Import-Csv -LiteralPath $ProofCsv)
+    Check 'research corpus has 268 source records' ($proof.Count -eq 268)
+    foreach ($source in $proof) {
+        Remember $source.SourcePath
+        $nativeBytes = [IO.File]::ReadAllBytes($source.SourcePath)
+        $nativeInspection = [DqixTextureGapAnalysis]::Inspect($source.SourcePath, $nativeBytes, 'OBG')
+        $expectedCount = [int]$source.TileCount
+        Check "actual source census $($source.Source)" (
+            $nativeInspection.Targets.Count -eq $expectedCount -and
+            $nativeInspection.Targets[0].Offset -eq 40 -and
+            $nativeInspection.Targets[$expectedCount - 1].Offset -eq (40 + 32 * ($expectedCount - 1)) -and
+            $nativeInspection.Targets[$expectedCount - 1].Length -eq 32
+        )
+        $corpusSources++; $corpusTargets += $nativeInspection.Targets.Count
+    }
+    Check 'actual corpus contains exactly 97930 native tile targets' ($corpusSources -eq 268 -and $corpusTargets -eq 97930)
+} elseif ($RequireCorpus) {
+    throw "Research source-layout proof CSV not accessible: $ProofCsv"
+} else {
+    Write-Warning "Corpus validation skipped: research source-layout proof CSV not accessible: $ProofCsv"
 }
-Check 'actual corpus contains exactly 97930 native tile targets' ($corpusSources -eq 268 -and $corpusTargets -eq 97930)
+if ($RequireCorpus) { Check 'required corpus validated' ($corpusSources -eq 268 -and $corpusTargets -eq 97930) }
 
 $collectionReady = (Test-Path -LiteralPath "$CandidateDirectory\summary.json" -PathType Leaf) -and
     (Test-Path -LiteralPath "$CandidateDirectory\candidates.csv" -PathType Leaf) -and

@@ -11,11 +11,12 @@ all 268 sources and all three research previews. No fixture files are written.
 #>
 [CmdletBinding()]
 param(
-    [string]$ProofCsv = (Join-Path $PSScriptRoot 'regional-map-evidence\obg-source-layout-proof.csv'),
+    [string]$ProofCsv,
     [switch]$RequireCorpus
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if (!$ProofCsv) { $ProofCsv = Join-Path $PSScriptRoot 'regional-map-evidence\obg-source-layout-proof.csv' }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixObg' -as [type])) {
     if ('DqixGraphics' -as [type]) {
