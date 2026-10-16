@@ -319,7 +319,7 @@ public static class DqixViewerStartup
                         using (var valid = Read(part, key, token)) { }
                         progress("Publishing verified catalog"); token.ThrowIfCancellationRequested();
                         NoLinks(cache); NoLinks(part); PrivateDirectory(directory);
-                        if (File.Exists(cache)) File.Replace(part, cache, null); else File.Move(part, cache);
+                        Publish(part, cache);
                         catalog = Read(cache, key, token); catalog.CacheState = "cold";
                     }
                     finally { if (File.Exists(part)) { NoLinks(part); File.Delete(part); } }
@@ -339,6 +339,26 @@ public static class DqixViewerStartup
             }
             finally { foreach (FileStream file in files) file.Dispose(); }
         }
+    }
+    // Publishing the cache replaces any prior catalog.bin. File.Replace intermittently fails with Win32
+    // error 1175 ("Unable to remove the file to be replaced") while an indexer, sync client or scanner
+    // briefly holds the destination, so retry and then fall back to a plain remove-and-move. The cache is
+    // re-read and hash-verified right after publishing, so a non-atomic publish cannot admit bad data.
+    private static void Publish(string part, string cache)
+    {
+        for (int attempt = 1; attempt <= 10; attempt++)
+        {
+            try
+            {
+                if (File.Exists(cache)) File.Replace(part, cache, null); else File.Move(part, cache);
+                return;
+            }
+            catch (IOException) { if (attempt == 10) break; }
+            catch (UnauthorizedAccessException) { if (attempt == 10) break; }
+            System.Threading.Thread.Sleep(25 * attempt);
+        }
+        if (File.Exists(cache)) File.Delete(cache);
+        File.Move(part, cache);
     }
     // Streaming adaptation of the existing strict context-refinement reader; no line/comma splitting.
     public static IEnumerable<string[]> Csv(TextReader reader, CancellationToken token)
