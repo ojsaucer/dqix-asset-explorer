@@ -600,6 +600,9 @@ public sealed class DqixThumbnailStore : IDisposable
     private readonly Queue<Work> queue = new Queue<Work>();
     private bool disposed;
     private int active;
+    // Raised on the UI thread after each thumbnail finishes, so a grid view sharing this store can
+    // refresh its tiles even though the store only repaints its primary (list) owner.
+    public event Action Changed;
     public DqixThumbnailStore(Control owner, int maxWidth, int maxHeight)
     {
         this.owner = owner; this.maxWidth = maxWidth; this.maxHeight = maxHeight;
@@ -652,7 +655,13 @@ public sealed class DqixThumbnailStore : IDisposable
         try
         {
             if (!owner.IsDisposed && owner.IsHandleCreated)
-                owner.BeginInvoke((MethodInvoker)delegate { if (!disposed && !owner.IsDisposed) owner.Invalidate(); });
+                owner.BeginInvoke((MethodInvoker)delegate
+                {
+                    if (disposed) return;
+                    try { if (Changed != null) Changed(); }
+                    catch (Exception error) { System.Diagnostics.Trace.TraceError("Thumbnail Changed: " + error.Message); }
+                    if (!owner.IsDisposed) owner.Invalidate();
+                });
         }
         catch (InvalidOperationException) { }
     }
@@ -678,6 +687,9 @@ public static class DqixThumbnailList
         Graphics graphics = e.Graphics;
         Rectangle bounds = e.Bounds;
         bool selected = (e.State & DrawItemState.Selected) != 0;
+        // The theme sets the ListBox background, so the row painter derives readable text colors
+        // from that background instead of assuming the default light system colors.
+        bool darkRow = (e.BackColor.R * 299 + e.BackColor.G * 587 + e.BackColor.B * 114) / 1000 < 128;
         using (Brush back = new SolidBrush(selected ? SystemColors.Highlight : e.BackColor)) graphics.FillRectangle(back, bounds);
         int left = bounds.Left + 3;
         if (showCheck)
@@ -700,12 +712,13 @@ public static class DqixThumbnailList
         }
         Rectangle text = new Rectangle(area.Right + 6, bounds.Top + 4, Math.Max(10, bounds.Right - area.Right - 9), Math.Max(14, bounds.Height - 8));
         int line = Math.Max(14, text.Height / 2);
-        Color titleColor = selected ? SystemColors.HighlightText : SystemColors.ControlText;
+        Color titleColor = selected ? SystemColors.HighlightText : darkRow ? Color.FromArgb(230, 232, 236) : SystemColors.ControlText;
         TextRenderer.DrawText(graphics, title ?? "", e.Font, new Rectangle(text.X, text.Y, text.Width, line), titleColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         string second = !String.IsNullOrEmpty(subtitle) ? subtitle : error != null ? error : pending ? "preview loading..." : "";
+        Color secondColor = selected ? SystemColors.HighlightText : error != null ? (darkRow ? Color.FromArgb(240, 130, 120) : Color.Firebrick) : darkRow ? Color.FromArgb(170, 175, 185) : SystemColors.GrayText;
         if (second.Length > 0)
             TextRenderer.DrawText(graphics, second, e.Font, new Rectangle(text.X, text.Y + line, text.Width, line),
-                selected ? SystemColors.HighlightText : error != null ? Color.Firebrick : SystemColors.GrayText, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                secondColor, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }
 
@@ -745,6 +758,9 @@ public sealed class DqixTileGallery : ScrollableControl
     public event Action<DqixTileItem> ItemActivated;
     public event Action<DqixTileItem> CheckChanged;
     public event Action<int> PageRequested;
+    // Raised for each tile painted into the current clip, so backing sections can load thumbnails
+    // lazily for visible tiles only (the list rows use the same on-demand pattern).
+    public event Action<DqixTileItem> TilePainted;
 
     public void Reset() { items.Clear(); selected = null; UpdateExtent(); Invalidate(); }
     public void SetSelected(DqixTileItem value) { selected = value; if (value != null) ScrollInto(value); Invalidate(); }
@@ -827,6 +843,7 @@ public sealed class DqixTileGallery : ScrollableControl
             bounds.Offset(scrollX, scrollY);
             if (!bounds.IntersectsWith(clip)) continue;
             Draw(e.Graphics, i, items[i], bounds, Object.ReferenceEquals(items[i], selected));
+            if (TilePainted != null) TilePainted(items[i]);
         }
         }
     }
@@ -936,8 +953,15 @@ public sealed class DqixTextureViewer : Form
     private readonly DqixTileGallery tileGallery = new DqixTileGallery { Name = "ResultTiles", Visible = false };
     private readonly CheckBox gridLayoutToggle = new CheckBox { Name = "GridLayout", AutoSize = true,
         Text = "Grid layout", Margin = new Padding(12, 6, 4, 4),
-        AccessibleName = "Grid layout", AccessibleDescription = "Show results as a paged grid of thumbnails instead of one row per asset." };
+        AccessibleName = "Grid layout", AccessibleDescription = "Show the current section as a grid of thumbnails instead of one row per entry." };
     private bool gridLayout;
+    private readonly CheckBox darkModeToggle = new CheckBox { Name = "DarkMode", AutoSize = true,
+        Text = "Dark mode", Margin = new Padding(12, 6, 4, 4),
+        AccessibleName = "Dark mode", AccessibleDescription = "Display-only dark theme for this viewer window; remembered for the next launch. Native PNGs, picks and exports are unchanged." };
+    private DqixViewerTheme theme = DqixViewerTheme.Light;
+    private DqixViewerPreferences preferences;
+    private bool applyingTheme;
+    private FlowLayoutPanel navigation;
     private readonly Label status = new Label(), nativeStatus = new Label(), spriteStatus = new Label();
     private readonly Label mapping = new Label(), selectionStatus = new Label(), animationDetails = new Label(), previewSpeed = new Label();
     private readonly TextBox provenance = new TextBox();
@@ -1105,11 +1129,7 @@ public sealed class DqixTextureViewer : Form
             relatedModels.Visible = index == 0;
             selectSpriteParts.Visible = index == 1;
             detailsToggle.Text = state.Details ? "Hide details" : "Details";
-            for (int i = 0; i < sectionButtons.Length; i++)
-            {
-                sectionButtons[i].BackColor = i == index ? Color.FromArgb(216, 233, 250) : SystemColors.Control;
-                sectionButtons[i].AccessibleDescription = i == index ? "Active section" : "Switch section; selection is retained";
-            }
+            UpdateSectionButtons();
             sectionHeading.Text = section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
@@ -1151,6 +1171,7 @@ public sealed class DqixTextureViewer : Form
                 SymbolBrowser.ShowDetails(state.Details);
                 status.Text = SymbolBrowser.StatusText;
             }
+            ApplyBrowserGrid();
         }
         finally { navigating = false; }
         using (DqixViewerTrace.Begin("navigation.selection-summary")) UpdateSelection();
@@ -1300,6 +1321,7 @@ public sealed class DqixTextureViewer : Form
         SymbolBrowser = browser;
         TabPage tab = new TabPage("Symbols") { Name = "SymbolTab" };
         tab.Controls.Add(browser); inspectorTabs.TabPages.Add(tab);
+        theme.Apply(tab);
     }
     private void EnsureFonts()
     {
@@ -1310,6 +1332,7 @@ public sealed class DqixTextureViewer : Form
         FontBrowser = browser;
         TabPage tab = new TabPage("Fonts") { Name = "FontTab" };
         tab.Controls.Add(browser); inspectorTabs.TabPages.Add(tab);
+        theme.Apply(tab);
     }
     public void OpenModels()
     {
@@ -1332,6 +1355,7 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.QueryChanged += delegate(string value) { SyncQuery(3, value); };
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
+            theme.Apply(tab);
         }
     }
     public void AttachMaps(PSObject[] sources)
@@ -1352,6 +1376,7 @@ public sealed class DqixTextureViewer : Form
         TabPage tab = new TabPage("Maps (derived preview)") { Name = "MapTab" };
         tab.Controls.Add(MapBrowser); tabs.TabPages.Add(tab);
         using (DqixViewerTrace.Begin("startup.map-control-handles")) MapBrowser.PrepareControls();
+        theme.Apply(tab);
     }
     private bool BrowsingSprites { get { return activeSection == 1; } }
     private int MatchCount { get { return BrowsingSprites ? spriteMatches.Count : matches.Count; } }
@@ -1381,6 +1406,8 @@ public sealed class DqixTextureViewer : Form
         }
         private readonly List<Source> sources = new List<Source>();
         private readonly ListBox choices = new ListBox();
+        private readonly DqixTileGallery grid = new DqixTileGallery { Name = "MapTiles", Dock = DockStyle.Fill, Visible = false };
+        private bool gridLayout;
         private readonly DqixThumbnailStore thumbnails;
         private readonly TextBox search = new TextBox(), details = new TextBox();
         private readonly DqixPixelCanvas canvas = new DqixPixelCanvas();
@@ -1456,6 +1483,9 @@ public sealed class DqixTextureViewer : Form
             choices.DrawMode = DrawMode.OwnerDrawFixed; choices.ItemHeight = DqixThumbnailList.RowHeight;
             choices.DrawItem += DrawSource;
             thumbnails = new DqixThumbnailStore(choices, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
+            thumbnails.Changed += RefreshGrid;
+            grid.ItemActivated += delegate(DqixTileItem item) { Source source = item.Tag as Source; if (source != null) choices.SelectedItem = source; };
+            grid.TilePainted += OnTilePainted;
             status.AutoSize = true; status.Text = "Choose a map. Assembled previews are not native export targets.";
             canvas.Dock = DockStyle.Fill;
             FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
@@ -1468,7 +1498,7 @@ public sealed class DqixTextureViewer : Form
             layout.Controls.Add(search, 0, 0); layout.Controls.Add(status, 0, 2);
             layout.Controls.Add(canvas, 0, 3); layout.Controls.Add(tools, 0, 4); layout.Controls.Add(details, 0, 5);
             SplitContainer split = new SplitContainer { Width = 900, Dock = DockStyle.Fill, SplitterDistance = 300 };
-            split.Panel1.Controls.Add(choices); split.Panel2.Controls.Add(layout); Controls.Add(split);
+            split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(layout); Controls.Add(split);
             choices.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin("map.choice.event")) LoadSelected(); };
             search.TextChanged += delegate { using (DqixViewerTrace.Begin("map.search.event")) { Filter(); if (QueryChanged != null) QueryChanged(search.Text); } };
             tile.ValueChanged += delegate { UpdateTile(); };
@@ -1493,6 +1523,7 @@ public sealed class DqixTextureViewer : Form
             }
             finally { choices.EndUpdate(); }
             choices.SelectedIndex = -1; ClearPreview();
+            if (gridLayout) BuildGrid();
             }
         }
         private void ClearPreview()
@@ -1507,10 +1538,10 @@ public sealed class DqixTextureViewer : Form
         public void SelectSource(string identity)
         {
             foreach (Source source in choices.Items)
-                if (source.Identity == identity) { choices.SelectedItem = source; return; }
+                if (source.Identity == identity) { choices.SelectedItem = source; SelectTile(identity); return; }
             search.Text = "";
             foreach (Source source in choices.Items)
-                if (source.Identity == identity) { choices.SelectedItem = source; return; }
+                if (source.Identity == identity) { choices.SelectedItem = source; SelectTile(identity); return; }
             throw new ArgumentException("Unknown map source.", "identity");
         }
         private void LoadSelected()
@@ -1572,6 +1603,61 @@ public sealed class DqixTextureViewer : Form
                 ", length 32; embedded RGB555 palette offset 8, length 32." + Environment.NewLine +
                 (inspect.Enabled ? "Admitted canonical asset: " + asset.Id : "Inspection only: this tile is not admitted.");
         }
+        // The grid/list preference is one in-session display choice shared with the viewer heading. The
+        // gallery reuses the same thumbnail store as the list; it never changes the source or its hash.
+        public bool GridLayout { get { return gridLayout; } }
+        public void SetGridLayout(bool value)
+        {
+            bool changed = gridLayout != value; gridLayout = value;
+            grid.Visible = value; choices.Visible = !value;
+            grid.Appearance = canvas.Appearance;
+            if (value && changed) BuildGrid();
+        }
+        private void BuildGrid()
+        {
+            grid.Reset();
+            grid.ShowChecks = false;
+            foreach (object value in choices.Items) grid.Items.Add(CreateTile((Source)value));
+            grid.Finish();
+        }
+        private DqixTileItem CreateTile(Source source)
+        {
+            Bitmap image = thumbnails.Get(source.Identity);
+            bool failed = thumbnails.IsFailed(source.Identity);
+            return new DqixTileItem { Tag = source, Title = source.Name,
+                Subtitle = source.Width + " x " + source.Height + "; " + source.Tiles + " tiles",
+                Image = image, ShowCheck = false, Error = failed ? "preview unavailable" : null };
+        }
+        // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
+        private void OnTilePainted(DqixTileItem item)
+        {
+            if (!gridLayout) return;
+            Source source = item.Tag as Source;
+            if (source == null || item.Image != null || thumbnails.IsFailed(source.Identity)) return;
+            Source pending = source;
+            thumbnails.Request(source.Identity, delegate { return RenderThumbnail(pending); });
+        }
+        private void RefreshGrid()
+        {
+            if (!gridLayout || grid.Items.Count == 0) return;
+            foreach (DqixTileItem item in grid.Items)
+            {
+                Source source = item.Tag as Source;
+                if (source == null) continue;
+                Bitmap image = thumbnails.Get(source.Identity);
+                if (image != null) item.Image = image;
+                else if (thumbnails.IsFailed(source.Identity)) item.Error = "preview unavailable";
+            }
+            grid.Invalidate();
+        }
+        private void SelectTile(string identity)
+        {
+            foreach (DqixTileItem item in grid.Items)
+            {
+                Source source = item.Tag as Source;
+                if (source != null && source.Identity == identity) { grid.SetSelected(item); return; }
+            }
+        }
         // Display-only list thumbnails. A map is decoded and downscaled once, in the background, and
         // only when the row is actually shown; the source file and its hash are never modified.
         private void DrawSource(object sender, DrawItemEventArgs e)
@@ -1601,7 +1687,7 @@ public sealed class DqixTextureViewer : Form
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { version++; canvas.SetImage(null); if (thumbnails != null) thumbnails.Dispose(); }
+            if (disposing) { version++; canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } }
             base.Dispose(disposing);
         }
     }
@@ -1614,6 +1700,10 @@ public sealed class DqixTextureViewer : Form
         nativeCanvas.Appearance = spriteCanvas.Appearance = previewAppearance;
         if (savedSelectionStore == null) throw new ArgumentNullException("savedSelectionStore");
         savedSelections = savedSelectionStore;
+        // The remembered display theme lives beside the saved-selection store. If that store is
+        // unavailable the viewer still opens on the current light look without persisting.
+        try { preferences = new DqixViewerPreferences(Path.Combine(Path.GetDirectoryName(savedSelections.SelectionDirectory), "preferences")); theme = DqixViewerTheme.For(preferences.Dark); }
+        catch { preferences = null; theme = DqixViewerTheme.Light; }
         Text = "DQIX private library - original images and previews";
         Name = "DqixTextureViewer"; Width = 1350; Height = 850; MinimumSize = new Size(980, 650);
         AutoScaleMode = AutoScaleMode.Font;
@@ -1741,7 +1831,7 @@ public sealed class DqixTextureViewer : Form
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        FlowLayoutPanel navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249) };
+        navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249) };
         string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
         string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
         for (int i = 0; i < sections.Length; i++)
@@ -1773,6 +1863,9 @@ public sealed class DqixTextureViewer : Form
             nativeGrid.Invalidate(); assembledGrid.Invalidate();
         };
         headingTools.Controls.Add(background);
+        darkModeToggle.Checked = theme.IsDark;
+        darkModeToggle.CheckedChanged += delegate { if (!applyingTheme) SetDarkMode(darkModeToggle.Checked); };
+        headingTools.Controls.Add(darkModeToggle);
         gridLayoutToggle.CheckedChanged += delegate { SetGridLayout(gridLayoutToggle.Checked); };
         headingTools.Controls.Add(gridLayoutToggle);
         detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true;
@@ -1873,6 +1966,7 @@ public sealed class DqixTextureViewer : Form
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
             else RefreshMatches();
         };
+        ApplyTheme();
     }
 
     private static Button MakeButton(string text, Action action)
@@ -1962,7 +2056,8 @@ public sealed class DqixTextureViewer : Form
         grid.Columns["Texture"].HeaderText = BrowsingSprites ? "Sprite file" : "Image";
         grid.Columns["Uses"].HeaderText = BrowsingSprites ? "Images" : "Uses";
     }
-    // The grid/list preference is a single in-session display choice shared by Textures and Sprites.
+    // The grid/list preference is a single in-session display choice shared by Textures, Sprites,
+    // Maps, Fonts and Symbols (Models keeps its own static preview).
     private void SetGridLayout(bool enabled)
     {
         gridLayout = enabled;
@@ -1975,8 +2070,51 @@ public sealed class DqixTextureViewer : Form
         tileGallery.Visible = tiles;
         nativeGrid.Visible = !tiles && activeSection != 1;
         assembledGrid.Visible = !tiles && activeSection == 1;
-        gridLayoutToggle.Visible = activeSection < 2;
+        gridLayoutToggle.Visible = activeSection != 3;
         if (tiles) SyncTileChecks();
+        ApplyBrowserGrid();
+    }
+    private void ApplyBrowserGrid()
+    {
+        if (activeSection == 2 && MapBrowser != null) MapBrowser.SetGridLayout(gridLayout);
+        else if (activeSection == 4 && FontBrowser != null) FontBrowser.SetGridLayout(gridLayout);
+        else if (activeSection == 5 && SymbolBrowser != null) SymbolBrowser.SetGridLayout(gridLayout);
+    }
+    // Whole-window display theme. This is an in-session look plus a remembered preference; it never
+    // touches native pixels, picks, saved groups, manifests, exports or cache files.
+    private void SetDarkMode(bool dark)
+    {
+        theme = DqixViewerTheme.For(dark);
+        if (preferences != null)
+        {
+            try { preferences.Save(dark); if (preferences.LastError != null) status.Text = "Theme preference not saved: " + preferences.LastError; }
+            catch (Exception error) { status.Text = "Theme preference not saved: " + error.Message; }
+        }
+        ApplyTheme();
+    }
+    private void ApplyTheme()
+    {
+        applyingTheme = true;
+        try
+        {
+            theme.Apply(this);
+            if (navigation != null) navigation.BackColor = theme.NavBackground;
+            UpdateSectionButtons();
+            if (darkModeToggle.Checked != theme.IsDark) darkModeToggle.Checked = theme.IsDark;
+            Invalidate(true);
+        }
+        finally { applyingTheme = false; }
+    }
+    private void UpdateSectionButtons()
+    {
+        Color active = theme.IsDark ? theme.Accent : Color.FromArgb(216, 233, 250);
+        for (int i = 0; i < sectionButtons.Length; i++)
+        {
+            sectionButtons[i].UseVisualStyleBackColor = !theme.IsDark;
+            sectionButtons[i].BackColor = i == activeSection ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
+            sectionButtons[i].ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
+            sectionButtons[i].AccessibleDescription = i == activeSection ? "Active section" : "Switch section; selection is retained";
+        }
     }
     private bool PageBack()
     {
@@ -2501,5 +2639,242 @@ public sealed class DqixTextureViewer : Form
             pageThumbnails.Clear();
         }
         base.Dispose(disposing);
+    }
+}
+
+// Whole-window display theme. Windows Forms has no native dark mode, so the standard controls are
+// recolored explicitly. This is a display-only preference: it never changes native PNG bytes, picks,
+// saved groups, manifests, exports or cache files. The 2D preview canvases and the tile gallery keep
+// their own inspection background so transparency and pixel values stay easy to judge.
+public sealed class DqixViewerTheme
+{
+    public static readonly DqixViewerTheme Light = new DqixViewerTheme(false);
+    public static readonly DqixViewerTheme Dark = new DqixViewerTheme(true);
+    public bool IsDark { get; private set; }
+    private DqixViewerTheme(bool dark) { IsDark = dark; }
+    public static DqixViewerTheme For(bool dark) { return dark ? Dark : Light; }
+
+    public Color Window { get { return IsDark ? Color.FromArgb(32, 34, 40) : SystemColors.Control; } }
+    public Color Field { get { return IsDark ? Color.FromArgb(38, 41, 47) : SystemColors.Window; } }
+    public Color ControlSurface { get { return IsDark ? Color.FromArgb(52, 56, 64) : SystemColors.Control; } }
+    public Color Text { get { return IsDark ? Color.FromArgb(230, 232, 236) : SystemColors.ControlText; } }
+    public Color Border { get { return IsDark ? Color.FromArgb(80, 86, 96) : SystemColors.ControlDark; } }
+    public Color Accent { get { return IsDark ? Color.FromArgb(64, 96, 140) : Color.FromArgb(216, 233, 250); } }
+    public Color NavBackground { get { return IsDark ? Color.FromArgb(28, 30, 35) : Color.FromArgb(244, 246, 249); } }
+    public Color GridLine { get { return IsDark ? Color.FromArgb(64, 68, 76) : SystemColors.ControlDark; } }
+    public Color SelectionBack { get { return IsDark ? Color.FromArgb(64, 96, 140) : SystemColors.Highlight; } }
+    public Color SelectionText { get { return IsDark ? Color.White : SystemColors.HighlightText; } }
+    public Color Hover { get { return IsDark ? Color.FromArgb(70, 76, 86) : SystemColors.ControlLight; } }
+    public Color Pressed { get { return IsDark ? Color.FromArgb(90, 100, 115) : SystemColors.ControlDark; } }
+
+    public void Apply(Control root)
+    {
+        if (root == null) return;
+        // The pixel canvases and the tile gallery own their inspection background already.
+        if (root is DqixPixelCanvas || root is DqixTileGallery) return;
+        ApplyControl(root);
+        foreach (Control child in root.Controls) Apply(child);
+    }
+
+    private void ApplyControl(Control control)
+    {
+        Form form = control as Form;
+        if (form != null) { form.BackColor = Window; form.ForeColor = Text; return; }
+        TabPage page = control as TabPage;
+        if (page != null) { page.UseVisualStyleBackColor = !IsDark; page.BackColor = Window; page.ForeColor = Text; return; }
+        TabControl tabs = control as TabControl;
+        if (tabs != null) { tabs.BackColor = Window; tabs.ForeColor = Text; return; }
+        SplitContainer split = control as SplitContainer;
+        if (split != null) { split.BackColor = Window; split.Panel1.BackColor = Window; split.Panel2.BackColor = Window; return; }
+        TableLayoutPanel table = control as TableLayoutPanel;
+        if (table != null) { table.BackColor = Window; table.ForeColor = Text; return; }
+        FlowLayoutPanel flow = control as FlowLayoutPanel;
+        if (flow != null) { flow.BackColor = Window; flow.ForeColor = Text; return; }
+        GroupBox group = control as GroupBox;
+        if (group != null) { group.BackColor = Window; group.ForeColor = Text; return; }
+        Panel panel = control as Panel;
+        if (panel != null) { panel.BackColor = Window; panel.ForeColor = Text; return; }
+        Button button = control as Button;
+        if (button != null) { ApplyButton(button); return; }
+        CheckBox check = control as CheckBox;
+        if (check != null) { check.UseVisualStyleBackColor = !IsDark; check.BackColor = Color.Transparent; check.ForeColor = Text; return; }
+        RadioButton radio = control as RadioButton;
+        if (radio != null) { radio.UseVisualStyleBackColor = !IsDark; radio.BackColor = Color.Transparent; radio.ForeColor = Text; return; }
+        LinkLabel link = control as LinkLabel;
+        if (link != null) { link.BackColor = Color.Transparent; link.ForeColor = Text; link.LinkColor = IsDark ? Color.FromArgb(140, 180, 230) : SystemColors.HotTrack; return; }
+        Label label = control as Label;
+        if (label != null) { label.BackColor = Color.Transparent; label.ForeColor = Text; return; }
+        TextBox text = control as TextBox;
+        if (text != null) { text.BackColor = Field; text.ForeColor = Text; text.BorderStyle = IsDark ? BorderStyle.FixedSingle : BorderStyle.Fixed3D; return; }
+        ComboBox combo = control as ComboBox;
+        if (combo != null) { combo.FlatStyle = IsDark ? FlatStyle.Flat : FlatStyle.Standard; combo.BackColor = Field; combo.ForeColor = Text; return; }
+        ListBox list = control as ListBox;
+        if (list != null) { list.BackColor = Field; list.ForeColor = Text; return; }
+        NumericUpDown number = control as NumericUpDown;
+        if (number != null) { number.BackColor = Field; number.ForeColor = Text; return; }
+        DataGridView grid = control as DataGridView;
+        if (grid != null) { ApplyGrid(grid); return; }
+    }
+
+    private void ApplyButton(Button button)
+    {
+        if (IsDark)
+        {
+            button.FlatStyle = FlatStyle.Flat;
+            button.UseVisualStyleBackColor = false;
+            button.BackColor = ControlSurface;
+            button.ForeColor = Text;
+            button.FlatAppearance.BorderColor = Border;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.MouseOverBackColor = Hover;
+            button.FlatAppearance.MouseDownBackColor = Pressed;
+        }
+        else
+        {
+            button.FlatStyle = FlatStyle.Standard;
+            button.UseVisualStyleBackColor = true;
+            button.BackColor = SystemColors.Control;
+            button.ForeColor = SystemColors.ControlText;
+        }
+    }
+
+    private void ApplyGrid(DataGridView grid)
+    {
+        if (IsDark)
+        {
+            grid.EnableHeadersVisualStyles = false;
+            grid.BackgroundColor = Window;
+            grid.GridColor = GridLine;
+            grid.BorderStyle = BorderStyle.None;
+            grid.DefaultCellStyle.BackColor = Field;
+            grid.DefaultCellStyle.ForeColor = Text;
+            grid.DefaultCellStyle.SelectionBackColor = SelectionBack;
+            grid.DefaultCellStyle.SelectionForeColor = SelectionText;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = ControlSurface;
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = Text;
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = ControlSurface;
+            grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = Text;
+            grid.RowHeadersDefaultCellStyle.BackColor = ControlSurface;
+            grid.RowHeadersDefaultCellStyle.ForeColor = Text;
+        }
+        else
+        {
+            grid.EnableHeadersVisualStyles = true;
+            grid.BackgroundColor = SystemColors.AppWorkspace;
+            grid.GridColor = SystemColors.ControlDark;
+            grid.BorderStyle = BorderStyle.FixedSingle;
+            grid.DefaultCellStyle.BackColor = Color.Empty;
+            grid.DefaultCellStyle.ForeColor = Color.Empty;
+            grid.DefaultCellStyle.SelectionBackColor = Color.Empty;
+            grid.DefaultCellStyle.SelectionForeColor = Color.Empty;
+            grid.ColumnHeadersDefaultCellStyle.BackColor = Color.Empty;
+            grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.Empty;
+            grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.Empty;
+            grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = Color.Empty;
+            grid.RowHeadersDefaultCellStyle.BackColor = Color.Empty;
+            grid.RowHeadersDefaultCellStyle.ForeColor = Color.Empty;
+        }
+    }
+}
+
+// Persistent viewer preferences (currently just the display theme). Stored in a dedicated local
+// directory, by default a sibling of the saved-selection store. Loading and saving are best-effort:
+// an unavailable or unsafe store never blocks the viewer, and never changes native assets or picks.
+public sealed class DqixViewerPreferences
+{
+    private const int SchemaVersionNumber = 1;
+    private const int MaxBytes = 64 * 1024;
+    private const string FileNameOnly = "viewer-preferences.json";
+    private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
+    private readonly string directory;
+    public bool Dark { get; private set; }
+    public string LastError { get; private set; }
+    public string StoreDirectory { get { return directory; } }
+
+    public DqixViewerPreferences(string dedicatedDirectory)
+    {
+        if (String.IsNullOrWhiteSpace(dedicatedDirectory)) throw new ArgumentException("Preferences directory is empty.", "dedicatedDirectory");
+        directory = Path.GetFullPath(dedicatedDirectory).TrimEnd('\\');
+        if (directory.Length < 3 || directory.StartsWith("\\\\", StringComparison.Ordinal))
+            throw new IOException("Viewer preferences require a dedicated local directory.");
+        CheckDirectory();
+        Load();
+    }
+
+    private static void NoLinks(string path)
+    {
+        for (string p = Path.GetFullPath(path); !String.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
+        {
+            try { if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) throw new IOException("Reparse-point paths are not allowed for viewer preferences: " + p); }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+    }
+
+    private void CheckDirectory()
+    {
+        NoLinks(directory);
+        for (string p = directory; !String.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
+        {
+            string name = Path.GetFileName(p);
+            if ((name.StartsWith("TEXTURE_", StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".work", StringComparison.OrdinalIgnoreCase)) ||
+                name.Equals("UNPACKED", StringComparison.OrdinalIgnoreCase) || name.Equals("native", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("sources", StringComparison.OrdinalIgnoreCase) || name.Equals("library", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("manifests", StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Viewer preferences cannot be stored inside a protected source/library tree.");
+            if (File.Exists(Path.Combine(p, "assets.csv")) || File.Exists(Path.Combine(p, "occurrences.csv")) || File.Exists(Path.Combine(p, "export-report.json")))
+                throw new IOException("Viewer preferences cannot be stored inside a verified manifest/export directory.");
+        }
+    }
+
+    private void Load()
+    {
+        try
+        {
+            string path = Path.Combine(directory, FileNameOnly);
+            if (!File.Exists(path)) return;
+            NoLinks(path);
+            byte[] bytes;
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                if (stream.Length == 0 || stream.Length > MaxBytes) throw new InvalidDataException("Viewer preferences file is empty or overlong.");
+                bytes = new byte[(int)stream.Length];
+                int offset = 0, n;
+                while (offset < bytes.Length && (n = stream.Read(bytes, offset, bytes.Length - offset)) != 0) offset += n;
+                if (offset != bytes.Length) throw new EndOfStreamException("Viewer preferences changed during reading.");
+            }
+            var serializer = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = MaxBytes, RecursionLimit = 4 };
+            Dictionary<string, object> obj = serializer.DeserializeObject(Utf8.GetString(bytes)) as Dictionary<string, object>;
+            if (obj == null || obj.Count != 2 || !obj.ContainsKey("SchemaVersion") || !obj.ContainsKey("DarkMode") ||
+                !(obj["SchemaVersion"] is int) || (int)obj["SchemaVersion"] != SchemaVersionNumber || !(obj["DarkMode"] is bool))
+                throw new InvalidDataException("Invalid viewer-preferences schema.");
+            Dark = (bool)obj["DarkMode"];
+        }
+        catch (Exception error) { Dark = false; LastError = error.Message; }
+    }
+
+    public void Save(bool dark)
+    {
+        CheckDirectory();
+        Directory.CreateDirectory(directory);
+        CheckDirectory();
+        string path = Path.Combine(directory, FileNameOnly);
+        NoLinks(path);
+        byte[] bytes = Utf8.GetBytes("{\"SchemaVersion\":1,\"DarkMode\":" + (dark ? "true" : "false") + "}");
+        string pending = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".pending");
+        try
+        {
+            using (FileStream stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes, 0, bytes.Length); stream.Flush(true);
+            }
+            NoLinks(path); NoLinks(pending);
+            if (File.Exists(path)) File.Replace(pending, path, null); else File.Move(pending, path);
+            Dark = dark; LastError = null;
+        }
+        finally
+        {
+            if (File.Exists(pending)) { NoLinks(pending); File.Delete(pending); }
+        }
     }
 }

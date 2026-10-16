@@ -33,6 +33,9 @@ $lastPhase=''
 try {
     if(!$ValidateOnly){
         [Windows.Forms.Application]::EnableVisualStyles()
+        if(!('DqixViewerShell.WindowNative' -as [type])){
+            Add-Type -Namespace DqixViewerShell -Name WindowNative -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);'
+        }
         $shell=[Windows.Forms.Form]::new()
         $shell.Text='DQIX private viewer — loading';$shell.Width=620;$shell.Height=195;$shell.StartPosition='CenterScreen'
         $label=[Windows.Forms.Label]::new();$label.SetBounds(14,14,575,65);$label.Text=$state.Phase
@@ -45,6 +48,10 @@ try {
         })
         $shell.Controls.AddRange([Windows.Forms.Control[]]@($label,$bar,$cancel))
         $shell.Show();$shell.Refresh();[Windows.Forms.Application]::DoEvents()
+        # A hidden launcher sets the process startup state to SW_HIDE, which Windows applies
+        # to this window's first ShowWindow call. Re-show explicitly so the loading UI is
+        # always visible; this is a no-op when the window is already visible.
+        [void][DqixViewerShell.WindowNative]::ShowWindow($shell.Handle,5);[Windows.Forms.Application]::DoEvents()
     }
     $worker=[PowerShell]::Create()
     [void]$worker.AddCommand((Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1')).AddParameter('CheckpointPath',$CheckpointPath).AddParameter('ManifestDirectory',$ManifestDirectory).AddParameter('CacheDirectory',$CacheDirectory).AddParameter('ProgressState',$state).AddParameter('CancellationToken',$cancellation.Token)

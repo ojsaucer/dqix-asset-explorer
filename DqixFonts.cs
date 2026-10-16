@@ -175,6 +175,8 @@ public sealed class DqixFontBrowser : UserControl
     public readonly DqixFontLibrary Library;
     private readonly ListBox entries = new ListBox { Dock = DockStyle.Fill, Name = "FontEntries", HorizontalScrollbar = true };
     private readonly DqixThumbnailStore thumbnails;
+    private readonly DqixTileGallery grid = new DqixTileGallery { Name = "FontTiles", Dock = DockStyle.Fill, Visible = false };
+    private bool gridLayout;
     private readonly HashSet<string> selected = new HashSet<string>(StringComparer.Ordinal);
     private readonly ComboBox bank = new ComboBox { Name = "FontBank", DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "FontMaskPreview", Zoom = 8 };
@@ -197,6 +199,14 @@ public sealed class DqixFontBrowser : UserControl
         entries.DrawMode = DrawMode.OwnerDrawFixed; entries.ItemHeight = DqixThumbnailList.RowHeight;
         entries.DrawItem += DrawEntry;
         thumbnails = new DqixThumbnailStore(entries, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
+        thumbnails.Changed += RefreshGrid;
+        grid.ItemActivated += delegate(DqixTileItem item) { DqixFontEntry entry = item.Tag as DqixFontEntry; if (entry != null) SelectEntry(entry.Id); };
+        grid.TilePainted += OnTilePainted;
+        grid.CheckChanged += delegate(DqixTileItem item) {
+            DqixFontEntry entry = item.Tag as DqixFontEntry; if (entry == null) return;
+            if (item.Checked) selected.Add(entry.Id); else selected.Remove(entry.Id);
+            entries.Invalidate();
+        };
         var split = new SplitContainer { Dock = DockStyle.Fill, Width = 1000, SplitterDistance = 430 };
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
         bank.Items.AddRange(new object[] { "All banks", "s7", "me", "f8" }); bank.SelectedIndex = 0;
@@ -213,7 +223,7 @@ public sealed class DqixFontBrowser : UserControl
         var clear = new Button { Name = "ClearFontSelection", Text = "Clear font picks", AutoSize = true };
         clear.Click += delegate { selected.Clear(); Filter(); };
         tools.Controls.Add(export); tools.Controls.Add(clear);
-        split.Panel1.Controls.Add(entries); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
+        split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
         Controls.Add(split); Controls.Add(tools);
         entries.SelectedIndexChanged += delegate { if (!filtering && entries.SelectedItem != null) Inspect(((DqixFontEntry)entries.SelectedItem).Id); };
         // A plain ListBox has no built-in check state, so DrawEntry paints the pick box and it is
@@ -243,8 +253,17 @@ public sealed class DqixFontBrowser : UserControl
     public void ShowDetails(bool value) { DetailsShown = value; details.Visible = value; }
     public void SelectEntry(string id)
     {
-        for (int i = 0; i < entries.Items.Count; i++) if (((DqixFontEntry)entries.Items[i]).Id == id) { entries.SelectedIndex = i; Inspect(id); return; }
+        for (int i = 0; i < entries.Items.Count; i++) if (((DqixFontEntry)entries.Items[i]).Id == id)
+        { entries.SelectedIndex = i; Inspect(id); SelectTile(id); return; }
         throw new ArgumentException("Font entry is not in the current filter.");
+    }
+    private void SelectTile(string id)
+    {
+        foreach (DqixTileItem item in grid.Items)
+        {
+            DqixFontEntry entry = item.Tag as DqixFontEntry;
+            if (entry != null && entry.Id == id) { grid.SetSelected(item); return; }
+        }
     }
     public void SetSelected(string id, bool value)
     {
@@ -254,7 +273,7 @@ public sealed class DqixFontBrowser : UserControl
     private void TogglePick(string id)
     {
         if (!selected.Remove(id)) selected.Add(id);
-        entries.Invalidate();
+        entries.Invalidate(); grid.SyncChecks();
     }
     public string ExportSelected(string parent)
     {
@@ -276,6 +295,7 @@ public sealed class DqixFontBrowser : UserControl
         CurrentEntryId = null; canvas.SetImage(null); details.Text = ""; PreviewReady = true;
         status.Text = "White / transparent inspection masks — NOT game colors. " + entries.Items.Count + " entries; font picks are separate from textures. Palette investigation deferred.";
         if (previous != null) foreach (DqixFontEntry entry in entries.Items) if (entry.Id == previous) { SelectEntry(previous); break; }
+        if (gridLayout) BuildGrid();
     }
     private void Inspect(string id)
     {
@@ -287,6 +307,55 @@ public sealed class DqixFontBrowser : UserControl
                 entry.Width + " × " + entry.Height + " native mask; nearest-neighbor display only. White / transparent inspection mask — NOT game colors.";
             PreviewReady = true;
         });
+    }
+    // The grid/list preference is one in-session display choice shared with the viewer heading. The
+    // gallery reuses the same thumbnail store and pick set as the list; nothing is exported from it.
+    public bool GridLayout { get { return gridLayout; } }
+    public void SetGridLayout(bool value)
+    {
+        bool changed = gridLayout != value; gridLayout = value;
+        grid.Visible = value; entries.Visible = !value;
+        grid.Appearance = canvas.Appearance;
+        if (value && changed) BuildGrid();
+    }
+    private void BuildGrid()
+    {
+        grid.Reset();
+        grid.ShowChecks = true;
+        grid.CheckSelector = delegate(DqixTileItem item) { DqixFontEntry entry = item.Tag as DqixFontEntry; return entry != null && selected.Contains(entry.Id); };
+        foreach (object value in entries.Items) grid.Items.Add(CreateTile((DqixFontEntry)value));
+        grid.Finish();
+    }
+    private DqixTileItem CreateTile(DqixFontEntry entry)
+    {
+        Bitmap image = entry.MetadataOnly ? null : thumbnails.Get(entry.Id);
+        bool failed = !entry.MetadataOnly && thumbnails.IsFailed(entry.Id);
+        return new DqixTileItem { Tag = entry, Title = entry.ToString(),
+            Subtitle = entry.MetadataOnly ? "metadata only — no PNG" : entry.Width + " x " + entry.Height,
+            Image = image, Checked = selected.Contains(entry.Id), ShowCheck = true,
+            Error = failed ? "mask unavailable" : null };
+    }
+    // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
+    private void OnTilePainted(DqixTileItem item)
+    {
+        if (!gridLayout) return;
+        DqixFontEntry entry = item.Tag as DqixFontEntry;
+        if (entry == null || entry.MetadataOnly || item.Image != null || thumbnails.IsFailed(entry.Id)) return;
+        string id = entry.Id;
+        thumbnails.Request(id, delegate { return Library.ReadThumbnail(id); });
+    }
+    private void RefreshGrid()
+    {
+        if (!gridLayout || grid.Items.Count == 0) return;
+        foreach (DqixTileItem item in grid.Items)
+        {
+            DqixFontEntry entry = item.Tag as DqixFontEntry;
+            if (entry == null || entry.MetadataOnly) continue;
+            Bitmap image = thumbnails.Get(entry.Id);
+            if (image != null) item.Image = image;
+            else if (thumbnails.IsFailed(entry.Id)) item.Error = "mask unavailable";
+        }
+        grid.Invalidate();
     }
     // Display-only row thumbnails. Masks load once, in the background, only for rows actually shown;
     // the native PNG bytes and font exports are unchanged by the preview.
@@ -302,5 +371,5 @@ public sealed class DqixFontBrowser : UserControl
         DqixThumbnailList.PaintRow(e, canvas.Appearance, image, entry.ToString(), subtitle, true, check,
             failed ? "mask unavailable" : null, !entry.MetadataOnly && image == null && !failed);
     }
-    protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) thumbnails.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } } base.Dispose(disposing); }
 }

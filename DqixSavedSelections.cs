@@ -22,6 +22,7 @@ public sealed class DqixSavedSelections
     private readonly string directory;
     private readonly HashSet<string> protectedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Entry> canonical = new Dictionary<string, Entry>(StringComparer.Ordinal);
+    public string SelectionDirectory { get { return directory; } }
 
     private sealed class Entry
     {

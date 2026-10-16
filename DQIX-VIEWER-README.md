@@ -1,8 +1,12 @@
 # Private DQIX texture viewer
 
-Double-click **Open-DqixTextureViewer.cmd** to open the Windows desktop app.
-It uses Windows PowerShell and Windows Forms already available on this machine.
-No new SDK, web server, internet connection, or upload is required.
+Double-click **Open-DqixTextureViewer.cmd** (or **Open-DqixTextureViewer.vbs**) to open
+the Windows desktop app. The launcher starts the viewer without leaving a console
+window open; the brief loading window appears while the catalog is verified, and a
+startup failure is reported in a dialog plus a diagnostic under
+`VIEWER_USER_DATA\startup-cache`. It uses Windows PowerShell and Windows Forms already
+available on this machine. No new SDK, web server, internet connection, or upload is
+required.
 
 ## Owner-approved navigation redesign
 
@@ -69,8 +73,9 @@ The launcher accepts `-SymbolPackageRelative` (default `SYMBOL_LIBRARY`) and
 `-SymbolManifestSHA256`, which is required for real proven-game-color contexts
 and must identify an explicitly approved independent native evidence package.
 Checksum/ComputeBinding correspondence alone is not independent native proof.
-The private `Open-DqixTextureViewer.cmd` launcher explicitly selects the prepared
-`SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H` package and pins its approved
+The private `Open-DqixTextureViewer.cmd` and `Open-DqixTextureViewer.vbs` launchers
+explicitly select the prepared
+`SYMBOL_LIBRARY_DIAGNOSTIC_20261014_H` package and pin its approved
 manifest SHA256: 13 main-context vocation previews plus eight battle previews,
 with eight additional custom diagnostic previews and 24 identities without previews.
 Those eight diagnostics do not resolve their game palettes. This affects newly opened viewers only, not existing windows or
@@ -190,7 +195,8 @@ actual hidden startup and all six sections. Generated caches/selections remain
 inside the test run. The old evidence-integration test deliberately remains
 bounded to its 13-main/40-unresolved proof.
 
-Neither merge nor tests change `Open-DqixTextureViewer.cmd`, launcher defaults,
+Neither merge nor tests change `Open-DqixTextureViewer.cmd`,
+`Open-DqixTextureViewer.vbs`, launcher defaults,
 checkpoint/package pins, existing owner windows or owner selections. Parent
 review and any normal-launch switch are a **separate activation step**. The owner
 has preapproved verified additive unique assets for activation without another
@@ -202,9 +208,12 @@ never public-release content; only our own reusable code may be released.
 Exports use a fresh child directory and `INCOMPLETE.txt` until PNG/source/proof
 verification and metadata finish. Sources, packages, owner selections, library
 inputs, helper destinations, path traversal, UNC paths and reparse points are
-guarded. Every preview/export rechecks the manifest and all palette-context
-sources/evidence; no stale image cache bypasses these checks. Separate picks,
-search, details and context survive section navigation without touching Fonts'
+guarded. Every preview re-resolves the explicit context and re-checks the exact
+packaged PNG bytes, geometry, RGBA pixel proof and palette/proof binding without
+re-hashing the large original sources; picks and exports additionally recheck the
+manifest and all palette-context sources/evidence. No stale image cache bypasses
+these checks. Separate picks, search, details and context survive section
+navigation without touching Fonts'
 immutable manifest or saved texture groups.
 
 Run `powershell.exe -NoProfile -STA -File .\Test-DqixSymbols.ps1
@@ -379,6 +388,41 @@ Fresh background implementation/test/fingerprint receipts:
 startup helper fingerprint detects this update; visual asset/cache identities
 are not changed or regenerated.
 
+## Dark mode
+
+Tick **Dark mode** beside the 2D background selector to recolor the whole viewer
+window for easier viewing: the form, section navigation, filter and action bars,
+buttons, search and details fields, drop-downs, result lists/grids, and the Maps,
+Models, Fonts and Symbols section controls. It is a **display-only** look plus a
+**remembered preference**: the next launch restores it.
+
+The choice is stored as a small `viewer-preferences.json` in a dedicated
+`preferences` directory beside the saved-selection store (default
+`VIEWER_USER_DATA\preferences`, so it remains separate from native assets,
+manifests and saved groups and is git-ignored). Only a dedicated local,
+current-user, non-reparse directory that is not inside a protected
+source/library/manifest tree is used; loading and saving are best-effort, so an
+unavailable or unsafe store never blocks the viewer and simply does not persist.
+The loading window shown before the main window is not themed, and no new
+launcher switch is required.
+
+Dark mode never changes native PNG bytes, pixels/alpha, thumbnail/cache files,
+picks, saved groups, manifests or exports, and it survives section switches. The
+2D preview canvases, the tile gallery and the Model viewport keep their own
+inspection backgrounds, so checkerboard transparency, font mask white pixels and
+model pixels stay easy to judge; only the surrounding chrome changes. Owner-drawn
+list rows derive their readable text colors from the active background, so Maps,
+Fonts and Symbols rows remain legible in either mode. As with any source change,
+the existing startup helper fingerprint detects this update; visual asset/cache
+identities are not changed or regenerated.
+
+Run `powershell.exe -NoProfile -STA -File .\Test-DqixDarkMode.ps1`: 17 assertions
+cover the preference store (fresh default, round-trip, fail-closed malformed or
+unsupported schema, protected-tree rejection) and the live toggle (dark chrome,
+untouched preview canvas and grid thumbnail column, exact light restore,
+persistence, survival of section switches and unchanged native PNG bytes). Only a
+tiny immutable fixture is written under a fresh `TEST_DARK_MODE` run.
+
 ### Accepted measurements and remaining limits
 
 The unchanged full-readiness observer measured three fresh sequential warm runs
@@ -423,27 +467,30 @@ use owner-drawn rows with a 44×44 preview, the entry label and a secondary
 geometry/context line. These preview surfaces follow the same **2D background**
 display preference described above.
 
-Textures and Sprites also offer a **Grid layout** check box beside the 2D background
-selector. The one-row-per-asset list remains the default; turning the box on shows a
-paged gallery of the same 100-item page as thumbnail tiles, with the same export
-pick boxes as the list. The choice is an **in-session** display preference (not
-saved for the next launch) and the check box is hidden on the non-paged Maps, Models,
-Fonts and Symbols sections.
+**Grid layout** (the check box beside the 2D background selector) applies to every
+thumbnail section except Models. Textures and Sprites keep their 100-item paging and
+show the same page as thumbnail tiles with the same export pick boxes as the list.
+Maps, Fonts and Symbols switch their entire filtered entry list to an unpaged tile
+gallery that reuses the same thumbnails, picks and search. The choice is one
+**in-session** display preference (not saved for the next launch) shared across those
+sections; it is hidden on Models, which keeps its own static preview.
 
 While the active results list or grid has focus, **Left** and **Right** page the
 Textures/Sprites results, exactly like the Previous/Next buttons. They do nothing
 while a text box is being edited, so typing, search and filters are unaffected.
-Up/Down move within the tile grid and Space toggles the focused tile's export pick.
+Up/Down move within any tile grid and Space toggles the focused tile's export pick
+(where a pick box applies).
 
 Thumbnails are derivatives only: nothing is exported from them and no native PNG
 bytes, pixels/alpha, picks, zoom or cache files change. Maps decode OBG previews in
 bounded background work; Symbols resolve only a sole proven context or an authorized
 grayscale diagnostic, and unresolved identities show "no preview" rather than a
-guessed palette. Fonts read each visible mask through a display-only thumbnail path
-(the sealed package was already hash-verified at load), so browsing does not re-hash
-original sources; font exports still re-verify exact mask bytes through the native
-read. Thumbnail work is queued and processed one item at a time, and failed keys are
-remembered and never retried. Font rows keep their separate, session-local pick
+guessed palette. Fonts and Symbols read each visible mask/preview through a
+display-only path (the sealed package was already hash-verified at load), so
+browsing does not re-hash original sources; their exports still re-verify exact
+mask/PNG bytes through the native read. Thumbnail work is queued and processed one
+item at a time, and failed keys are remembered and never retried. Font rows keep
+their separate, session-local pick
 boxes (drawn on the owner-drawn list) and are toggled by clicking the box or
 pressing Space.
 

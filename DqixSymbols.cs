@@ -367,6 +367,30 @@ public sealed class DqixSymbolLibrary
         Require(tint == null || tint == "grayscale", "Tint is available only for authorized diagnostic cells32..39.");
         using (var stream = new MemoryStream(bytes)) using (var image = new Bitmap(stream)) return new Bitmap(image);
     }
+    // Display-only read used by the list thumbnails and the interactive preview. The package and every
+    // source/evidence input were hash-verified when the library loaded, so this avoids re-hashing the
+    // large original sources (including the 256 MB owner ROM) for each visible row or reselection.
+    // It still resolves the explicit context, re-verifies the palette slice/proof binding, and re-reads
+    // and checks the exact packaged PNG bytes, geometry and RGBA pixel proof, so a changed context,
+    // palette slice, proof receipt or package PNG is still rejected. Picks and exports keep using the
+    // full ReadNative/ReadBytes path, which additionally re-hashes every source and evidence input.
+    public Bitmap ReadDisplay(string id, string contextId, bool diagnostic, string tint)
+    {
+        DqixSymbolContext context = Context(id, contextId, diagnostic);
+        DqixSymbolEntry entry = ById[id];
+        VerifyProof(entry, context);
+        if (IsAuthorizedGrayscale(entry, context)) return ReadDiagnostic(entry, context, tint);
+        Require(tint == null || tint == "grayscale", "Tint is available only for authorized diagnostic cells32..39.");
+        byte[] bytes = File.ReadAllBytes(RelativeFile(package, context.Png));
+        if (!String.Equals(Hash(bytes), context.SHA256, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Symbol PNG hash changed.");
+        using (var stream = new MemoryStream(bytes)) using (var image = new Bitmap(stream))
+        {
+            if (image.Width != entry.Width || image.Height != entry.Height || !String.Equals(RgbaHash(image), context.RgbaSHA256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Symbol RGBA/geometry differs from independent pixel proof.");
+            return new Bitmap(image);
+        }
+    }
+    public Bitmap ReadDisplay(string id, string contextId, bool diagnostic) { return ReadDisplay(id, contextId, diagnostic, "grayscale"); }
     public string Details(string id)
     {
         if (!ById.ContainsKey(id)) throw new ArgumentException("Unknown symbol identity.");
@@ -458,6 +482,8 @@ public sealed class DqixSymbolBrowser : UserControl
     public readonly DqixSymbolLibrary Library;
     private readonly ListBox entries = new ListBox { Dock = DockStyle.Fill, Name = "SymbolEntries", HorizontalScrollbar = true };
     private readonly DqixThumbnailStore thumbnails;
+    private readonly DqixTileGallery grid = new DqixTileGallery { Name = "SymbolTiles", Dock = DockStyle.Fill, Visible = false };
+    private bool gridLayout;
     private readonly ComboBox contexts = new ComboBox { Name = "SymbolContext", DropDownStyle = ComboBoxStyle.DropDownList, Width = 280 };
     private readonly CheckBox diagnostic = new CheckBox { Name = "SymbolDiagnostic", Text = "Opt in: palette-unverified diagnostics", AutoSize = true };
     private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "SymbolPreview", Zoom = 4 };
@@ -487,6 +513,9 @@ public sealed class DqixSymbolBrowser : UserControl
         entries.DrawMode = DrawMode.OwnerDrawFixed; entries.ItemHeight = DqixThumbnailList.RowHeight;
         entries.DrawItem += DrawEntry;
         thumbnails = new DqixThumbnailStore(entries, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
+        thumbnails.Changed += RefreshGrid;
+        grid.ItemActivated += delegate(DqixTileItem item) { DqixSymbolEntry entry = item.Tag as DqixSymbolEntry; if (entry != null) SelectEntry(entry.Id); };
+        grid.TilePainted += OnTilePainted;
         var split = new SplitContainer { Dock = DockStyle.Fill, Width = 1000, SplitterDistance = 430 };
         var tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
         tools.Controls.Add(contexts); tools.Controls.Add(diagnostic); tools.Controls.Add(tintButton); tools.Controls.Add(grayButton);
@@ -516,7 +545,7 @@ public sealed class DqixSymbolBrowser : UserControl
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportCurrentPng(dialog.SelectedPath); });
         };
         tools.Controls.Add(currentPng);
-        split.Panel1.Controls.Add(entries); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
+        split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
         Controls.Add(split); Controls.Add(tools);
         try { Library = new DqixSymbolLibrary(workspace, packageRelative, expectedHash, textures); }
         catch (Exception error) { LastError = error.Message; status.Text = "Symbols unavailable: " + error.Message; tools.Enabled = false; return; }
@@ -579,6 +608,7 @@ public sealed class DqixSymbolBrowser : UserControl
         }
         if (CurrentEntryId == null && entries.Items.Count > 0)
             SelectEntry(((DqixSymbolEntry)entries.Items[0]).Id);
+        if (gridLayout) BuildGrid();
     }
     public void SelectEntry(string id)
     {
@@ -601,6 +631,15 @@ public sealed class DqixSymbolBrowser : UserControl
         if (proven == 1) SelectContext(automatic.Id);
         else if (proven == 0 && contexts.Items.Count == 1)
             SelectContext(((DqixSymbolContext)contexts.Items[0]).Id);
+        SelectTile(id);
+    }
+    private void SelectTile(string id)
+    {
+        foreach (DqixTileItem item in grid.Items)
+        {
+            DqixSymbolEntry entry = item.Tag as DqixSymbolEntry;
+            if (entry != null && entry.Id == id) { grid.SetSelected(item); return; }
+        }
     }
     public void SelectContext(string contextId)
     {
@@ -611,7 +650,7 @@ public sealed class DqixSymbolBrowser : UserControl
         filtering = true; contexts.SelectedItem = chosen; filtering = false;
         CurrentContextId = null; CurrentDiagnosticTint = "grayscale"; canvas.SetImage(null);
         Run(delegate {
-            canvas.SetImage(Library.ReadNative(CurrentEntryId, contextId, diagnostic.Checked));
+            canvas.SetImage(Library.ReadDisplay(CurrentEntryId, contextId, diagnostic.Checked, "grayscale"));
             CurrentContextId = contextId; PreviewReady = true; UpdateStatus();
         });
     }
@@ -641,7 +680,7 @@ public sealed class DqixSymbolBrowser : UserControl
         {
             if (CurrentEntryId == null || CurrentContextId != DqixSymbolLibrary.GrayscaleContext)
                 throw new InvalidOperationException("Select an authorized diagnostic cell32..39 first.");
-            using (var image = Library.ReadNative(CurrentEntryId, CurrentContextId, false, tint))
+            using (var image = Library.ReadDisplay(CurrentEntryId, CurrentContextId, false, tint))
                 canvas.SetImage(new Bitmap(image));
             CurrentDiagnosticTint = tint == null ? "grayscale" : tint.ToUpperInvariant();
             if (CurrentDiagnosticTint == "GRAYSCALE") CurrentDiagnosticTint = "grayscale";
@@ -680,8 +719,57 @@ public sealed class DqixSymbolBrowser : UserControl
             throw;
         }
     }
+    // The grid/list preference is one in-session display choice shared with the viewer heading. The
+    // gallery reuses the same thumbnail store as the list; picks still go through the explicit button.
+    public bool GridLayout { get { return gridLayout; } }
+    public void SetGridLayout(bool value)
+    {
+        if (Library == null) { gridLayout = false; grid.Visible = false; entries.Visible = true; return; }
+        bool changed = gridLayout != value; gridLayout = value;
+        grid.Visible = value; entries.Visible = !value;
+        grid.Appearance = canvas.Appearance;
+        if (value && changed) BuildGrid();
+    }
+    private void BuildGrid()
+    {
+        grid.Reset();
+        grid.ShowChecks = false;
+        foreach (object value in entries.Items) grid.Items.Add(CreateTile((DqixSymbolEntry)value));
+        grid.Finish();
+    }
+    private DqixTileItem CreateTile(DqixSymbolEntry entry)
+    {
+        Bitmap image = thumbnails.Get(entry.Id);
+        bool failed = thumbnails.IsFailed(entry.Id);
+        return new DqixTileItem { Tag = entry, Title = entry.Id,
+            Subtitle = entry.Contexts.Length == 0 ? "palette unresolved — no preview" : entry.Contexts.Length + " contexts",
+            Image = image, ShowCheck = false, Error = failed ? "no preview" : null };
+    }
+    // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
+    private void OnTilePainted(DqixTileItem item)
+    {
+        if (!gridLayout || Library == null) return;
+        DqixSymbolEntry entry = item.Tag as DqixSymbolEntry;
+        if (entry == null || item.Image != null || thumbnails.IsFailed(entry.Id)) return;
+        string id = entry.Id;
+        thumbnails.Request(id, delegate { return SymbolThumbnail(id); });
+    }
+    private void RefreshGrid()
+    {
+        if (!gridLayout || grid.Items.Count == 0) return;
+        foreach (DqixTileItem item in grid.Items)
+        {
+            DqixSymbolEntry entry = item.Tag as DqixSymbolEntry;
+            if (entry == null) continue;
+            Bitmap image = thumbnails.Get(entry.Id);
+            if (image != null) item.Image = image;
+            else if (thumbnails.IsFailed(entry.Id)) item.Error = "no preview";
+        }
+        grid.Invalidate();
+    }
     // Display-only row thumbnails. Each identity resolves through its sole proven context (or an
-    // authorized grayscale diagnostic), once, in the background. Palette proof and exports are
+    // authorized grayscale diagnostic), once, in the background, through the display-only read so a
+    // long list does not re-hash every source/evidence input per row. Palette proof and exports are
     // unchanged: unresolved identities still show "no preview" rather than a guessed image.
     private void DrawEntry(object sender, DrawItemEventArgs e)
     {
@@ -704,7 +792,7 @@ public sealed class DqixSymbolBrowser : UserControl
             foreach (DqixSymbolContext context in entry.Contexts)
                 if (DqixSymbolLibrary.IsAuthorizedGrayscale(entry, context)) { chosen = context; break; }
         if (chosen == null) return null;
-        return Library.ReadNative(id, chosen.Id, diagnostic.Checked);
+        return Library.ReadDisplay(id, chosen.Id, diagnostic.Checked, "grayscale");
     }
-    protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) thumbnails.Dispose(); } base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } } base.Dispose(disposing); }
 }
