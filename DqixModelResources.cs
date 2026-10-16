@@ -673,6 +673,15 @@ public sealed class DqixModelResources
         }
         finally { bitmap.UnlockBits(data); }
     }
+    // A DS direct-colour texture (format 7) stores its RGB555 colour in the texel itself, so it legitimately has
+    // no palette: the admitted native row carries no palette source, relative path, hash or raw name, and the
+    // material references the texture with no palette-list entry. Binding still anchors to the exact native
+    // texture name/entry/offset/format below; the exactly-one-candidate rule is never relaxed.
+    static bool DirectColourTexture(DqixTextureEvidence.StaticMaterialBinding pair, Metadata m)
+    {
+        return pair.PaletteNameBytes == null && m.DSFormat == 7 && String.IsNullOrEmpty(m.PaletteSHA256) &&
+            String.IsNullOrEmpty(m.PaletteDecodedRelativePath) && String.IsNullOrEmpty(m.PaletteNameBytes);
+    }
     private List<Binding> ResolveBindings(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
     {
         var bindings = new List<Binding>();
@@ -719,30 +728,43 @@ public sealed class DqixModelResources
                 bindings.Add(binding);
                 try
                 {
-                    Check(pair.Reason == "", pair.Reason);
+                    // A material that references a texture but has no palette-list entry is not itself a rejection: a
+                    // DS direct-colour (format 7) texture stores its colour in the texel and has no palette. Every
+                    // other reason (no texture-list reference, conflicting index lists) still rejects before candidate
+                    // selection, and the exactly-one admitted candidate rule below is unchanged.
+                    Check(pair.Reason == "" || pair.Reason == "material-has-no-palette-list-reference", pair.Reason);
                     Check(binding.Address != null, "Missing native material addressing.");
                     Check(String.IsNullOrEmpty(binding.Address.UnsupportedReason), binding.Address.UnsupportedReason);
                     var candidates = rows.Where(row => {
                         var m = row.Value; if (m == null) return false;
-                        return DqixViewerLibrary.Field(row.Key, "OriginalId") == context.OriginalId &&
-                            DqixViewerLibrary.Field(row.Key, "Source") == context.Source &&
-                            Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) &&
-                            Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) &&
-                            Same(m.SourceSHA256, context.SourceSHA256) && Same(m.DecodedSHA256, context.NativeSHA256) &&
-                            // The palette must be pinned to a file in the model's own verified identity chain: either the
-                            // original source (a byte-identical self-contained resource) or the decoded native member (a TEX0
-                            // palette inside a model unwrapped from a NARC/LZ10 container, where the container is the source and
-                            // the member is the native file). The palette decoding condition below independently hashes the
-                            // palette's decoded bytes against the native member, so accepting the member hash here never admits
-                            // an unrelated palette source; it only stops comparing a member hash to a container hash.
-                            (Same(m.PaletteSHA256, context.SourceSHA256) || Same(m.PaletteSHA256, context.NativeSHA256)) &&
-                            (m.WrapperChain ?? "") == context.WrapperChain &&
-                            Same(LocalPath(workspace, m.DecodedRelativePath), context.NativePath) &&
-                            Same(PaletteHash(m.PaletteDecodedRelativePath, paletteHashes, token), context.NativeSHA256) &&
-                            m.TextureNameBytes == binding.TextureName && m.PaletteNameBytes == binding.PaletteName;
+                        if (DqixViewerLibrary.Field(row.Key, "OriginalId") != context.OriginalId ||
+                            DqixViewerLibrary.Field(row.Key, "Source") != context.Source ||
+                            !Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) ||
+                            !Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) ||
+                            !Same(m.SourceSHA256, context.SourceSHA256) || !Same(m.DecodedSHA256, context.NativeSHA256)) return false;
+                        // The palette must be pinned to a file in the model's own verified identity chain: either the
+                        // original source (a byte-identical self-contained resource) or the decoded native member (a TEX0
+                        // palette inside a model unwrapped from a NARC/LZ10 container, where the container is the source and
+                        // the member is the native file). The palette decoding condition below independently hashes the
+                        // palette's decoded bytes against the native member, so accepting the member hash here never admits
+                        // an unrelated palette source; it only stops comparing a member hash to a container hash.
+                        // A direct-colour row is admitted without a palette identity because it legitimately has none; the
+                        // branch ADDS a candidate only when every palette field is empty, so it can never accept a row that
+                        // the palette-identity condition above would reject for having a real palette, and it never removes
+                        // a candidate the palette conditions already admitted.
+                        bool directColour = DirectColourTexture(pair, m);
+                        if (!(directColour || Same(m.PaletteSHA256, context.SourceSHA256) || Same(m.PaletteSHA256, context.NativeSHA256))) return false;
+                        if ((m.WrapperChain ?? "") != context.WrapperChain) return false;
+                        if (!Same(LocalPath(workspace, m.DecodedRelativePath), context.NativePath)) return false;
+                        // Short-circuit so PaletteHash is never called on the empty/absent palette path (an empty path
+                        // rejects in LocalPath), and an empty PaletteSHA256 can never satisfy Same(...) against a real hash.
+                        if (!directColour && !Same(PaletteHash(m.PaletteDecodedRelativePath, paletteHashes, token), context.NativeSHA256)) return false;
+                        if (m.TextureNameBytes != binding.TextureName || !(directColour || m.PaletteNameBytes == binding.PaletteName)) return false;
+                        return true;
                     }).ToArray();
                     Check(candidates.Length == 1, candidates.Length == 0 ? "Missing same-source admitted native binding; external/unknown textures remain untextured." : "Ambiguous admitted native binding; no first-match fallback.");
                     var occurrence = candidates[0].Key; var metadata = candidates[0].Value;
+                    bool paletteLess = DirectColourTexture(pair, metadata);
                     DqixTextureEvidence.Texture tex; DqixTextureEvidence.Palette pal;
                     if (metadata.VerifiedRawMaterialContext)
                     {
@@ -762,12 +784,17 @@ public sealed class DqixModelResources
                         Check(resource != null, "Opaque TEX0 needs explicit original-source/raw-material admission.");
                         var textures = resource.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, pair.TextureNameBytes)).ToArray();
                         var palettes = resource.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, pair.PaletteNameBytes)).ToArray();
-                        Check(textures.Length == 1 && palettes.Length == 1, "Ambiguous native raw texture/palette names.");
-                        tex = textures[0]; pal = palettes[0];
+                        // A DS direct-colour (format 7) material references its texture with no palette-list entry and its
+                        // admitted row carries no palette name, so exactly zero admitted palette entries match the absent
+                        // raw name and the palette object stays null. Every other material still needs exactly one texture
+                        // and one palette under the unchanged exactly-one raw-name rule.
+                        Check(textures.Length == 1 && palettes.Length == (paletteLess ? 0 : 1), "Ambiguous native raw texture/palette names.");
+                        tex = textures[0]; pal = paletteLess ? null : palettes[0];
                     }
-                    Check(tex.EntryIndex == metadata.TextureEntryIndex && pal.EntryIndex == metadata.PaletteEntryIndex &&
-                        tex.BlockOffset == metadata.TextureBlockOffset && tex.DataOffset == metadata.PixelOffset && pal.DataOffset == metadata.PaletteOffset &&
-                        tex.Width == metadata.Width && tex.Height == metadata.Height && tex.Format == metadata.DSFormat,
+                    Check(tex.EntryIndex == metadata.TextureEntryIndex &&
+                        tex.BlockOffset == metadata.TextureBlockOffset && tex.DataOffset == metadata.PixelOffset &&
+                        tex.Width == metadata.Width && tex.Height == metadata.Height && tex.Format == metadata.DSFormat &&
+                        (pal == null || (pal.EntryIndex == metadata.PaletteEntryIndex && pal.DataOffset == metadata.PaletteOffset)),
                         "Native texture dimensions, entry, offset or format differs.");
                     ResolveTextureTransform(binding.Address, tex);
                     string id = DqixViewerLibrary.Field(occurrence, "AssetId"); DqixViewerAsset asset;

@@ -185,12 +185,12 @@ function Preview($Context){
     Assert "Embedded model loads: $($Context.Source)" ($null -ne $browser.CurrentResult -and !$browser.LastError)
     return $browser.CurrentResult
 }
-function MaterialProof($Context,$Result){
+function MaterialProof($Context,$Result,[int]$MaterialIndex=-1){
     $native=[DqixTextureEvidence]::Read($Context.NativePath)
     $bindings=[DqixTextureEvidence]::ReadStaticMaterialBindings($Context.NativePath)
     $original=[DqixModelGeometry]::Read((Get-ChildItem "$($Result.CacheDirectory)\converted" -Filter '*.dae').FullName,$token)
     foreach($part in $Result.Mesh.Parts){
-        if(!$part.TexturePath){continue}
+        if(!$part.TexturePath -or ($MaterialIndex -ge 0 -and $part.MaterialIndex -ne $MaterialIndex)){continue}
         $pair=@($bindings|Where-Object MaterialIndex -EQ $part.MaterialIndex)[0]
         $rows=@($library.ById[$part.AssetId].Occurrences|Where-Object {
             [DqixViewerLibrary]::Field($_,'OriginalId') -ceq $Context.OriginalId -and
@@ -198,33 +198,47 @@ function MaterialProof($Context,$Result){
         })
         $matches=@($rows|Where-Object {
             $m=[DqixViewerLibrary]::Field($_,'ReplacementMetadata')|ConvertFrom-Json
-            $m.TextureNameBytes -ceq [Convert]::ToBase64String($pair.TextureNameBytes) -and
-            $m.PaletteNameBytes -ceq [Convert]::ToBase64String($pair.PaletteNameBytes)
+            # A DS direct-colour (format 7) material references its texture with no palette-list entry, so its raw
+            # palette name is legitimately absent on both sides and the serializer omits that null field entirely,
+            # which strict mode reports as a missing property. Every palette-bearing material still compares the
+            # exact base64 palette name.
+            $paletteName=$null
+            if($m.PSObject.Properties['PaletteNameBytes']){$paletteName=$m.PaletteNameBytes}
+            $textureNamed=$m.TextureNameBytes -ceq [Convert]::ToBase64String($pair.TextureNameBytes)
+            $paletteNamed=if($null -eq $pair.PaletteNameBytes){!$paletteName}else{$paletteName -ceq [Convert]::ToBase64String($pair.PaletteNameBytes)}
+            $textureNamed -and $paletteNamed
         })
         Assert "Exact source/material raw-byte association $($Context.OriginalId)/$($part.MaterialIndex)" ($matches.Count -eq 1)
         $m=[DqixViewerLibrary]::Field($matches[0],'ReplacementMetadata')|ConvertFrom-Json
         Assert 'Material metadata retains exact native/source SHA256' ($m.DecodedSHA256 -ieq $Context.NativeSHA256 -and $m.SourceSHA256 -ieq $Context.SourceSHA256)
         $tex=@($native.Textures|Where-Object {[DqixTextureEvidence]::RawNameEquals($_.NameBytes,$pair.TextureNameBytes)})[0]
-        $pal=@($native.Palettes|Where-Object {[DqixTextureEvidence]::RawNameEquals($_.NameBytes,$pair.PaletteNameBytes)})[0]
+        # A DS direct-colour (format 7) material names no palette, so no native palette matches its absent raw name;
+        # strict mode rejects indexing that empty match list, so keep the palette absent exactly as the production
+        # binding does and let Decode read the palette-free direct-colour texels.
+        $pal=$null
+        if($pair.PaletteNameBytes){$pal=@($native.Palettes|Where-Object {[DqixTextureEvidence]::RawNameEquals($_.NameBytes,$pair.PaletteNameBytes)})[0]}
         $decoded=[DqixTextureEvidence]::Decode($tex,$pal)
         $canonical=$library.ReadNative($library.ById[$part.AssetId])
         $atlas=[Drawing.Bitmap]::new($part.TexturePath)
         try{
             Assert 'Native decoded RGBA equals canonical pixels (including alpha)' (PixelsEqual $decoded $canonical)
             $raw=@($original.Parts|Where-Object MaterialIndex -EQ $part.MaterialIndex)[0]
-            $minU=0.0;$maxU=1.0;$minV=0.0;$maxV=1.0
-            foreach($i in $raw.Indices){
-                $minU=[Math]::Min($minU,$raw.UV[$i].X);$maxU=[Math]::Max($maxU,$raw.UV[$i].X)
-                $minV=[Math]::Min($minV,$raw.UV[$i].Y);$maxV=[Math]::Max($maxV,$raw.UV[$i].Y)
-            }
-            $lowU=[int][Math]::Floor($minU);$lowV=[int][Math]::Floor($minV)
-            $width=([int][Math]::Ceiling($maxU)-$lowU)*$decoded.Width+2
-            $height=([int][Math]::Ceiling($maxV)-$lowV)*$decoded.Height+2
-            Assert 'Native addressing atlas dimensions independently match UV domain' ($atlas.Width -eq $width -and $atlas.Height -eq $height)
             $bytes=[IO.File]::ReadAllBytes($Context.NativePath)
             $addressMethod=[DqixModelResources].GetMethod('MaterialAddresses',[Reflection.BindingFlags]'Static,NonPublic')
             $addresses=$addressMethod.Invoke($null,[object[]]@($bytes,$bindings))
             $a=$addresses[$part.MaterialIndex]
+            # Production samples the atlas in the space the material's own addressing transform maps the geometry into,
+            # so the independently re-derived domain must apply that same scale/offset before the tile count is compared.
+            $minU=0.0;$maxU=1.0;$minV=0.0;$maxV=1.0
+            foreach($i in $raw.Indices){
+                $tU=$raw.UV[$i].X*$a.UMultiplier+$a.UOffset;$tV=$raw.UV[$i].Y*$a.VMultiplier+$a.VOffset
+                $minU=[Math]::Min($minU,$tU);$maxU=[Math]::Max($maxU,$tU)
+                $minV=[Math]::Min($minV,$tV);$maxV=[Math]::Max($maxV,$tV)
+            }
+            $lowU=[int][Math]::Floor($minU);$lowV=[int][Math]::Floor($minV)
+            $width=([int][Math]::Ceiling($maxU)-$lowU)*$decoded.Width+2
+            $height=([int][Math]::Ceiling($maxV)-$lowV)*$decoded.Height+2
+            Assert "Native addressing atlas dimensions independently match UV domain $($Context.OriginalId)/$($part.MaterialIndex) [atlas $($atlas.Width)x$($atlas.Height) domain ${width}x${height}]" ($atlas.Width -eq $width -and $atlas.Height -eq $height)
             $equal=$true
             for($y=0;$y -lt $atlas.Height;$y++){for($x=0;$x -lt $atlas.Width;$x++){
                 $sx=$x+$lowU*$decoded.Width-1;$sy=$y+$lowV*$decoded.Height-1
@@ -309,6 +323,17 @@ try{
     $containerResult=Preview $containerBound
     Assert 'Container-unwrapped model resolves its own TEX0 palette for every material' ($containerResult.TexturedMaterials -eq $containerResult.Mesh.Parts.Count -and $containerResult.TexturedMaterials -gt 0)
     MaterialProof $containerBound $containerResult
+    # A DS direct-colour (format 7) texture stores its RGB555 colour in the texel itself and legitimately has no
+    # palette, so its material references the texture with no palette-list entry. That single admitted absent-palette
+    # row must still bind (the exactly-one rule is unchanged), so the model is fully textured rather than pink.
+    $directColour=Context 'ex1000\.chr > ex1000\.nsbmd$'
+    Remember $directColour.SourcePath;Remember $directColour.NativePath
+    $directColourResult=Preview $directColour
+    $directPart=@($directColourResult.Mesh.Parts|Where-Object MaterialIndex -EQ 0)
+    Assert 'Direct-colour (format 7) palette-less material binds its exact admitted row' ($directPart.Count -eq 1 -and $directPart[0].TexturePath)
+    Assert 'Direct-colour model resolves every material, not just its palette-bearing ones' ($directColourResult.TexturedMaterials -eq $directColourResult.Mesh.Parts.Count -and $directColourResult.TexturedMaterials -gt 0)
+    # Scoped to the palette-less material this change admits; the other materials of this effect context predate it.
+    MaterialProof $directColour $directColourResult 0
     $plain=Context ' > kanoke\.nsbmd$'
     $plainResult=Preview $plain
     Assert 'Non-animated object context attaches and withholds no same-container clips' ($plain.Animations.Count -eq 0 -and $plain.WithheldAnimations -eq 0 -and $plain.WithheldModels -eq 0)
