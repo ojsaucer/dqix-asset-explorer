@@ -2,7 +2,7 @@
 param([string[]]$AdditionalHelperPaths=@())
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
+$helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs')
 $helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})+@($AdditionalHelperPaths)
 $fingerprint=(@($helperPaths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':')

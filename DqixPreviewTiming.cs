@@ -1,0 +1,155 @@
+using System;
+
+// Shared inspection-timing profile for model and sprite previews (M1).
+//
+// One versioned profile plus a user multiplier u (UI default and Normal are
+// both u=1). Authored source timestamps/ticks are never rewritten; the profile
+// only maps wall-clock time to a source position for inspection:
+//
+// - Models: sourceSeconds = startSourceSeconds + elapsedWallSeconds * 0.5 * u.
+//   New 1x therefore plays at half the previous speed: new 2x matches old 1x
+//   and new 0.5x matches old 0.25x. This is an owner-requested inspection
+//   baseline, not newly established native game timing. Source rate and the
+//   effective inspection rate are reported as distinct fields.
+// - Sprites: the inspection baseline becomes 15 * u ticks/s instead of
+//   30 * u. DurationTicks records keep their raw unsigned source values and
+//   the strict elapsed > duration step rule, link order and terminal holds
+//   are preserved. No milliseconds conversion is claimed.
+//
+// Timers request repaint; they never define animation time. Callers anchor a
+// monotonic clock (Stopwatch) and re-anchor it on pause/resume, seek, speed
+// change, clip change and tab suspension so stalled ticks cannot accumulate
+// drift or jumps. All timing stays marked approximate.
+public static class DqixPreviewTiming
+{
+    // Versioned inspection profile. Future natively verified timing uses a new
+    // profile version, never a hidden blanket correction of this one.
+    public const string ProfileVersion = "inspect-v1";
+    public const string TimingNote = "approximate inspection timing, not native tick proof";
+    public const int TimingSchemaVersion = 1;
+
+    // Models advance source time at half the authored rate at Normal.
+    public const double ModelInspectionScale = 0.5;
+    // Sprites advance 15 inspection ticks per wall second at Normal (was 30).
+    public const double SpriteInspectionTicksPerSecond = 15.0;
+    public const double SpriteLegacyTicksPerSecond = 30.0;
+    // Display cadence target, independent of source key density and speed.
+    public const double DisplayTargetHz = 60.0;
+    public const int DisplayIntervalMilliseconds = 16;
+
+    public const double MinUserMultiplier = 0.25;
+    public const double MaxUserMultiplier = 4.0;
+
+    public static double ClampUserMultiplier(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) return 1.0;
+        if (value < MinUserMultiplier) return MinUserMultiplier;
+        if (value > MaxUserMultiplier) return MaxUserMultiplier;
+        return value;
+    }
+
+    // Models: fractional source position after elapsedWallSeconds of wall time.
+    public static double ModelSourceSeconds(double startSourceSeconds, double elapsedWallSeconds, double userMultiplier)
+    {
+        if (!(startSourceSeconds >= 0)) return 0;
+        if (!(elapsedWallSeconds > 0)) return startSourceSeconds;
+        return startSourceSeconds + elapsedWallSeconds * ModelInspectionScale * ClampUserMultiplier(userMultiplier);
+    }
+
+    // Half-open loop interval [0, duration): the endpoint is never duplicated,
+    // so preview and export agree on loop wrapping with no invented seam blend.
+    public static double ModelWrapTime(double sourceSeconds, double durationSeconds)
+    {
+        if (!(durationSeconds > 0)) return Math.Max(0, sourceSeconds);
+        double wrapped = sourceSeconds % durationSeconds;
+        if (wrapped < 0) wrapped += durationSeconds;
+        return wrapped;
+    }
+
+    // Integer source-frame label for a fractional source time. Authored keys
+    // stay exact; smooth mode still poses at the fractional time itself.
+    public static int ModelQuantizeFrame(double sourceSeconds, double sourceRate, int frames)
+    {
+        int frame = (int)Math.Floor(sourceSeconds * sourceRate + 1e-6);
+        if (frame < 0) return 0;
+        return frame > frames - 1 ? frames - 1 : frame;
+    }
+
+    // Effective inspection rate beside the untouched authored source rate.
+    // A measured 60 Hz source at Normal inspects at 30 Hz effective; the
+    // source is never relabelled as a 30 Hz source.
+    public static double ModelEffectiveRate(double sourceRate, double userMultiplier)
+    {
+        if (!(sourceRate > 0)) return 0;
+        return sourceRate * ModelInspectionScale * ClampUserMultiplier(userMultiplier);
+    }
+
+    // Sprites: inspection ticks per wall second at multiplier u.
+    public static double SpriteTicksPerSecond(double userMultiplier)
+    {
+        return SpriteInspectionTicksPerSecond * ClampUserMultiplier(userMultiplier);
+    }
+
+    public static double SpriteTicksFromWallSeconds(double wallSeconds, double userMultiplier)
+    {
+        if (!(wallSeconds > 0)) return 0;
+        return wallSeconds * SpriteTicksPerSecond(userMultiplier);
+    }
+
+    // Per-step dwell for bounded inspection playback. DurationTicks is the raw
+    // source value; only the inspection baseline changed (15 instead of 30).
+    public static double SpriteStepDurationSeconds(uint durationTicks, double userMultiplier)
+    {
+        return ((double)durationTicks + 1.0) / SpriteTicksPerSecond(userMultiplier);
+    }
+
+    // Strict elapsed > duration, matching the pinned runtime comparison. An
+    // elapsed count exactly equal to the stored duration does not advance.
+    public static bool SpriteElapsedExceedsDuration(double elapsedTicks, uint durationTicks)
+    {
+        if (!(elapsedTicks >= 0)) return false;
+        return elapsedTicks > (double)durationTicks;
+    }
+
+    // Link-order step rule with terminal holds preserved: a self-link ends the
+    // run and a non-looping clip stops instead of wrapping to step 0.
+    public static bool SpriteContinuePlayback(int nextStepIndex, int currentStepIndex, bool loop)
+    {
+        if (nextStepIndex == currentStepIndex) return false;
+        if (!loop && nextStepIndex == 0) return false;
+        return true;
+    }
+
+    public static double SpriteMultiplierFromRate(double updatesPerSecond)
+    {
+        if (!(updatesPerSecond > 0)) return 1.0;
+        return ClampUserMultiplier(updatesPerSecond / SpriteInspectionTicksPerSecond);
+    }
+
+    public static double SpriteRateFromMultiplier(double userMultiplier)
+    {
+        return SpriteTicksPerSecond(userMultiplier);
+    }
+
+    // Migration of stored pre-rebase speeds. Implicit defaults move to the new
+    // Normal (u=1); explicitly chosen speeds are doubled in multiplier terms
+    // so their physical playback speed is preserved (new 2x == old 1x).
+    // Stored values carry TimingSchemaVersion; version 0 means pre-rebase.
+    public static double MigrateLegacyModelMultiplier(double storedFactor, bool wasExplicit, int storedSchemaVersion)
+    {
+        if (storedSchemaVersion >= TimingSchemaVersion)
+            return ClampUserMultiplier(storedFactor);
+        if (!wasExplicit) return 1.0;
+        return ClampUserMultiplier(storedFactor * 2.0);
+    }
+
+    public static double MigrateLegacySpriteRate(double storedUpdatesPerSecond, bool wasExplicit, int storedSchemaVersion)
+    {
+        if (storedSchemaVersion >= TimingSchemaVersion)
+            return Math.Max(1.0, Math.Min(120.0, storedUpdatesPerSecond));
+        if (!wasExplicit) return SpriteInspectionTicksPerSecond;
+        // Same numeric rate keeps the same physical dwell; only the baseline
+        // (and therefore the displayed multiplier) changed.
+        return Math.Max(1.0, Math.Min(120.0, storedUpdatesPerSecond));
+    }
+}

@@ -21,7 +21,7 @@ try {
     if(!$ManifestDirectory){$ManifestDirectory=$checkpoint.ManifestDirectory}
     $manifests=(Resolve-Path -LiteralPath $ManifestDirectory).Path.TrimEnd('\')
     if($manifests -ine [IO.Path]::GetFullPath($checkpoint.ManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
-    $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
+    $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
         'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
     $hashes=@{}

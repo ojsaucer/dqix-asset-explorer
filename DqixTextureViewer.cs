@@ -2580,6 +2580,26 @@ public sealed class DqixTextureViewer : Form
             foreach (PSPropertyInfo property in occurrence.Properties) text.Append(property.Name).Append(": ").AppendLine(Convert.ToString(property.Value));
             text.AppendLine();
         }
+        // BG member roles (NewDevelopmentLead #6: ov003 func_0216e714 via
+        // data/ani/gl.gp2 + gl_<LG>.pac). Member 0 is a writable text canvas
+        // (never a counted texture); member 2 uploads to main BG3 screen data.
+        // Label only; never approves bg_qm.pac / bg_lv5.pac or pixel content.
+        try
+        {
+            bool glSeen = false;
+            foreach (PSObject occurrence in item.Occurrences)
+                foreach (PSPropertyInfo property in occurrence.Properties)
+                {
+                    string value = Convert.ToString(property.Value);
+                    if (!String.IsNullOrEmpty(value) && value.IndexOf("gl.gp2", StringComparison.OrdinalIgnoreCase) >= 0) { glSeen = true; break; }
+                }
+            if (glSeen)
+                text.AppendLine("BG archive: " + DqixBgArchiveRoles.OuterArchivePath + " + " + DqixBgArchiveRoles.LocalizedMemberPattern)
+                    .AppendLine("BG member 0: " + DqixBgArchiveRoles.GetMemberRole(0))
+                    .AppendLine("BG member 2: " + DqixBgArchiveRoles.GetMemberRole(2))
+                    .AppendLine("Not this archive: " + DqixBgArchiveRoles.NotThisArchiveA + ", " + DqixBgArchiveRoles.NotThisArchiveB).AppendLine();
+        }
+        catch { }
         provenance.Text = text.ToString();
         spriteSource.Items.Clear();
         HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);

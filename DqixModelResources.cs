@@ -1490,4 +1490,26 @@ public sealed class DqixModelResources
             "Donor TEX0 carries no texture with the associated raw name; external/unknown textures remain untextured." :
             "Ambiguous donor TEX0 raw texture name; no first-match fallback.");
     }
+    // Monster model linkage (dqix-decomp commit bde5d45, NewDevelopmentLead #1:
+    // include/Resource/MonsterDefinition.h 7-20,43-50; Overlay 14 modelName->GP2
+    // loader via Object3D::LoadFromCCHROrCMOTArchive). Bestiary builds "%s.mon"
+    // from modelName and loads it through data/pack_lv5/enemy.gp2 (GPC2, 601 .mon
+    // members) then a NARC into BMD0+BCA0. Numeric monster ids are never mapped
+    // here: pass the modelName stem (observed .mon stem charset is ASCII
+    // alphanumerics/underscore). Mirrors Resolve-DqixMonsterModel in
+    // Get-DqixMonsterModelEvidence.ps1; member-existence proof stays with the
+    // GPC2 reader, not this pure filename constructor.
+    public const string MonsterArchiveSelector = "data/pack_lv5/enemy.gp2";
+    public const string MonsterMemberFormat = "{0}.mon";
+    public static string ResolveMonsterModel(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) throw new ArgumentException("Monster model name is required.");
+        foreach (char c in modelName)
+        {
+            bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+            if (!ok) throw new ArgumentException("ModelName must be ASCII alphanumerics/underscore (observed .mon stem charset).");
+        }
+        string member = string.Format(MonsterMemberFormat, modelName);
+        return MonsterArchiveSelector + " > " + member;
+    }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -52,11 +53,31 @@ public sealed class DqixModelBrowser : Forms.UserControl
     bool changingClip, animating, smoothMotion = true;
     int clipIndex = -1;
     double clipTime, animationSpeedFactor = 1.0;
+    // Wall-clock playback state (M1 inspect-v1 profile). clipTime is the source
+    // position; the monotonic clock maps wall time to source time so timer
+    // jitter never defines animation time. Re-anchored on pause/resume, seek,
+    // speed change, clip change and tab suspension.
+    readonly Stopwatch playbackClock = new Stopwatch();
+    double anchorSourceSeconds, anchorMultiplier = 1.0;
     int lastQuantizedFrame = -1;
     Point3D[][] restPositions;
     CancellationTokenSource cancellation;
     int version, activeWorkers;
     bool changing, disposed, indexing, active;
+    // M2 common browsing: owner-draw list rows plus a shared tile gallery share one
+    // interaction (stable identity, display label, thumbnail request, preview
+    // description, capability flags). Row/tile sizing reuses the existing shared
+    // constants (52px rows / 44px images, 112x132 tiles); nothing is stretched.
+    // Thumbnails are rest-pose, neutral-background derivatives; a click still opens
+    // the full interactive preview. No animated grid tiles.
+    readonly DqixTileGallery modelGrid = new DqixTileGallery { Name = "ModelTiles", Dock = Forms.DockStyle.Fill, Visible = false };
+    DqixThumbnailStore listThumbs, gridThumbs;
+    DqixModelThumbnailCache thumbCache;
+    readonly DqixBrowserMetrics thumbMetrics = new DqixBrowserMetrics();
+    DqixPreviewAppearance previewAppearance = new DqixPreviewAppearance();
+    bool modelGridLayout;
+    int filterVersion;
+    string pendingGridSelect;
     DqixModelIndex index;
     ElementHost host;
     System.Windows.Controls.Grid wpf;
@@ -175,6 +196,23 @@ public sealed class DqixModelBrowser : Forms.UserControl
         selectedOnly.Text = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; filters.Controls.Add(selectedOnly);
         var all = Button("All model files", "AllModels", delegate { selectedOnly.Checked = false; }); filters.Controls.Add(all);
         var refresh = Button("Refresh model list", "RefreshModels", delegate { StartIndex(); }); filters.Controls.Add(refresh);
+        var monsterBox = new Forms.TextBox { Width = 110, Name = "MonsterModelName", AccessibleName = "Monster model name" };
+        monsterBox.AccessibleDescription = "Bestiary modelName stem (ASCII letters/digits/underscore); resolves to data/pack_lv5/enemy.gp2 > <name>.mon. Numeric monster ids are not mapped.";
+        filters.Controls.Add(new Forms.Label { Text = "Monster", AutoSize = true, Margin = new Forms.Padding(6, 7, 3, 3) });
+        filters.Controls.Add(monsterBox);
+        filters.Controls.Add(Button("Find monster model", "FindMonsterModel", delegate {
+            try
+            {
+                string stem = monsterBox.Text == null ? "" : monsterBox.Text.Trim();
+                string resolved = DqixModelResources.ResolveMonsterModel(stem);
+                string member = stem + ".mon";
+                selectedOnly.Checked = false;
+                query.Text = member;
+                SetStatus("Monster model: " + resolved + ". Filter set to " + member + "; member existence is proven by the GPC2 reader, not by this name.");
+                Filter();
+            }
+            catch (Exception ex) { SetStatus("Monster lookup rejected: " + ex.Message); }
+        }));
         layout.Controls.Add(filters, 0, 0);
         animationStrip.Dock = Forms.DockStyle.Fill; animationStrip.AutoSize = true; animationStrip.ColumnCount = 1; animationStrip.RowCount = 2;
         animationStrip.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
@@ -213,6 +251,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
         layout.Controls.Add(animationStrip, 0, 1);
         choices.Dock = Forms.DockStyle.Fill; choices.Name = "ModelSource"; choices.HorizontalScrollbar = true; choices.IntegralHeight = false;
         choices.AccessibleName = "Model files";
+        choices.AccessibleDescription = "Model files. List and grid layouts show the same entries; thumbnails are rest-pose derivatives and a click opens the full preview.";
+        // Shared list styling: 52px owner-draw rows with 44px thumbnails, exactly like
+        // the Maps/Fonts/Symbols sections. Plain-text rendering is unchanged.
+        choices.DrawMode = Forms.DrawMode.OwnerDrawFixed; choices.ItemHeight = DqixThumbnailList.RowHeight;
+        choices.DrawItem += DrawChoice;
+        listThumbs = new DqixThumbnailStore(choices, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
+        listThumbs.Changed += RefreshGridTiles;
+        modelGrid.Appearance = previewAppearance;
+        modelGrid.ItemActivated += delegate(DqixTileItem item) {
+            DqixModelContext context = item == null ? null : item.Tag as DqixModelContext;
+            if (context != null) { pendingGridSelect = context.Id; choices.SelectedItem = context; }
+        };
+        modelGrid.TilePainted += OnTilePainted;
+        modelGrid.AccessibleName = "Model tiles";
+        modelGrid.AccessibleDescription = "Model files as a grid of rest-pose thumbnails. Same entries and selection as the list.";
+        try
+        {
+            string cacheRoot = options != null && options.CacheDirectory != null &&
+                Path.IsPathRooted(options.CacheDirectory) ? options.CacheDirectory :
+                Path.Combine(options == null ? Environment.CurrentDirectory : options.Workspace, options == null ? "model-cache" : options.CacheDirectory);
+            thumbCache = new DqixModelThumbnailCache(cacheRoot);
+        }
+        catch (Exception) { thumbCache = null; }
         canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); layout.Controls.Add(canvas, 0, 2);
         var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
         load.Text = "Retry model"; load.Name = "LoadModel"; load.AutoSize = true; load.Enabled = false; load.Click += delegate { StartPreview(false); };
@@ -237,7 +298,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         details.Controls.Add(provenance); details.Controls.Add(detailTools);
         layout.Controls.Add(details, 0, 4);
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 300 };
-        split.Panel1.Controls.Add(choices); split.Panel2.Controls.Add(layout); Controls.Add(split);
+        split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(layout); Controls.Add(split);
         searchTimer.Interval = 200; searchTimer.Tick += delegate { searchTimer.Stop(); Filter(); };
         query.TextChanged += delegate {
             if (changing) return;
@@ -260,7 +321,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         fasterAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 2); }); };
         advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
         animationFrame.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame((int)animationFrame.Value); }); };
-        animationTimer.Interval = 33; animationTimer.Tick += delegate { GuardAnimation(AdvanceAnimation); };
+        animationTimer.Interval = DqixPreviewTiming.DisplayIntervalMilliseconds; animationTimer.Tick += delegate { GuardAnimation(AdvanceAnimation); };
     }
     static Forms.Button Button(string text, string name, EventHandler action)
     {
@@ -301,7 +362,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     public void Suspend()
     {
-        active = false; searchTimer.Stop(); StopAnimationTimer(); UpdateAnimationControls();
+        active = false; searchTimer.Stop(); FreezePlaybackTime(); StopAnimationTimer(); UpdateAnimationControls();
         if (IsBusy) CancelPending();
     }
     public void SetSelectedAsset(string id)
@@ -340,6 +401,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void Filter(string contextId = null)
     {
         if (disposed) return;
+        string keepId = contextId;
+        DqixModelContext kept = choices.SelectedItem as DqixModelContext;
+        if (keepId == null && kept != null) keepId = kept.Id;
+        if (keepId == null) keepId = pendingGridSelect;
+        filterVersion++;
+        int generation = filterVersion;
         string text = query.Text.Trim();
         changing = true;
         try
@@ -351,12 +418,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         (text == "" || context.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || context.OriginalId.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0))
                         choices.Items.Add(context);
             choices.SelectedIndex = choices.Items.Count == 0 ? -1 : 0;
+            if (keepId != null)
+                foreach (DqixModelContext context in choices.Items)
+                    if (context.Id == keepId) { choices.SelectedItem = context; break; }
             if (contextId != null)
                 foreach (DqixModelContext context in choices.Items)
                     if (context.Id == contextId) { choices.SelectedItem = context; break; }
             choices.EndUpdate();
         }
         finally { changing = false; }
+        DqixModelContext current = choices.SelectedItem as DqixModelContext;
+        if (current != null) pendingGridSelect = current.Id;
+        if (modelGridLayout) BuildGrid(pendingGridSelect);
+        if (generation != filterVersion) return;
         load.Enabled = rebuild.Enabled = choices.SelectedItem != null && !IsBusy;
         if (index != null)
         {
@@ -366,6 +440,282 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 verified + " with all textures, " + unavailable + " unavailable. Unopened files are not verified previews. Selecting a file starts its preview.");
         }
         if (!indexing) PreviewSelection();
+    }
+    // ---- M2 common browsing: list/grid parity (section 2 rules 3-7, section 3) ----
+    public DqixPreviewAppearance PreviewAppearance
+    {
+        get { return previewAppearance; }
+        set
+        {
+            if (value == null) throw new ArgumentNullException("value");
+            previewAppearance = value;
+            if (modelGrid != null) modelGrid.Appearance = value;
+            if (!disposed && !IsDisposed) Invalidate(true);
+        }
+    }
+    public bool GridLayout { get { return modelGridLayout; } }
+    // Toggling layout preserves the selected source/context, query, filters and the
+    // loaded preview; only the presentation switches. Scroll position is restored
+    // to the selected entry.
+    public void SetGridLayout(bool value)
+    {
+        DqixModelContext keep = choices.SelectedItem as DqixModelContext;
+        if (keep == null && pendingGridSelect != null && index != null)
+            keep = index.Contexts.FirstOrDefault(c => c.Id == pendingGridSelect);
+        modelGridLayout = value;
+        choices.Visible = !value;
+        modelGrid.Visible = value;
+        modelGrid.Appearance = previewAppearance;
+        if (value) BuildGrid(keep == null ? null : keep.Id);
+        else if (keep != null)
+        {
+            changing = true;
+            try { choices.SelectedItem = keep; }
+            finally { changing = false; }
+        }
+        if (keep != null) pendingGridSelect = keep.Id;
+    }
+    DqixBrowserItemDescriptor Describe(DqixModelContext context)
+    {
+        DqixBrowserItemDescriptor item = new DqixBrowserItemDescriptor();
+        if (context == null) return item;
+        item.Identity = context.Id ?? "";
+        item.Label = context.Source ?? "";
+        string state = context.LastDisposition ?? "";
+        if (state.StartsWith("Unavailable", StringComparison.Ordinal))
+        {
+            item.State = DqixBrowserItemState.Unavailable;
+            item.UnavailableReason = state;
+            item.Subtitle = "preview unavailable";
+            item.Capabilities = DqixBrowserCapability.MetadataOnly;
+        }
+        else if (state.StartsWith("Verified", StringComparison.Ordinal))
+        {
+            item.State = DqixBrowserItemState.PreviewOnly;
+            item.Subtitle = "preview only";
+            item.Capabilities = DqixBrowserCapability.StillImage | DqixBrowserCapability.TimedPreview | DqixBrowserCapability.InterpolatedSampling;
+        }
+        else if (!String.IsNullOrEmpty(context.IndexError))
+        {
+            item.State = DqixBrowserItemState.MetadataOnly;
+            item.Subtitle = "metadata only";
+            item.Capabilities = DqixBrowserCapability.MetadataOnly;
+        }
+        else
+        {
+            item.State = DqixBrowserItemState.Loading;
+            item.Subtitle = "not loaded";
+            item.Capabilities = DqixBrowserCapability.StillImage;
+        }
+        item.Detail = context.OriginalId ?? "";
+        return item;
+    }
+    private void DrawChoice(object sender, Forms.DrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= choices.Items.Count) return;
+        DqixModelContext context = choices.Items[e.Index] as DqixModelContext;
+        if (context == null) return;
+        int generation = filterVersion;
+        DqixBrowserItemDescriptor described = Describe(context);
+        Bitmap image = listThumbs == null ? null : listThumbs.Get(context.Id);
+        bool failed = listThumbs != null && listThumbs.IsFailed(context.Id);
+        if (image == null && !failed && listThumbs != null && String.IsNullOrEmpty(context.IndexError))
+        {
+            DqixModelContext pending = context;
+            int width = DqixThumbnailList.ImageSize.Width, height = DqixThumbnailList.ImageSize.Height;
+            listThumbs.Request(context.Id, delegate { return RenderModelThumbnail(pending, width, height, generation); });
+        }
+        string subtitle = failed ? "preview unavailable" : described.Subtitle;
+        string error = failed ? "preview unavailable" : null;
+        bool untextured = !failed && described.State == DqixBrowserItemState.PreviewOnly &&
+            CurrentContext == context && CurrentResult != null &&
+            CurrentResult.TexturedMaterials == 0 && CurrentResult.FlatColorMaterials == 0;
+        if (untextured) subtitle = "explicitly untextured";
+        DqixThumbnailList.PaintRow(e, previewAppearance, image, context.Source, subtitle,
+            false, Forms.CheckState.Unchecked, error, image == null && !failed);
+    }
+    private void BuildGrid(string keepId)
+    {
+        modelGrid.Reset();
+        modelGrid.ShowChecks = false;
+        modelGrid.ShowSubtitles = false;
+        System.Drawing.Size area = modelGrid.ImageArea;
+        if (gridThumbs == null || gridThumbs.ThumbnailWidth != area.Width || gridThumbs.ThumbnailHeight != area.Height)
+        {
+            if (gridThumbs != null) { gridThumbs.Changed -= RefreshGridTiles; gridThumbs.Dispose(); }
+            gridThumbs = new DqixThumbnailStore(modelGrid, area.Width, area.Height);
+            gridThumbs.Changed += RefreshGridTiles;
+        }
+        foreach (object value in choices.Items) modelGrid.Items.Add(CreateTile((DqixModelContext)value));
+        modelGrid.Finish();
+        // Prioritize visible entries, then a small adjacent-page prefetch. Visible
+        // tiles request on paint; prefetch only the next few so fast scrolling or a
+        // new search cannot flood the bounded single-item worker queue.
+        int prefetch = Math.Min(modelGrid.Items.Count, 12);
+        for (int i = 0; i < prefetch; i++)
+        {
+            DqixTileItem tile = modelGrid.Items[i];
+            DqixModelContext context = tile.Tag as DqixModelContext;
+            if (context == null || tile.Image != null || gridThumbs.IsFailed(context.Id) || !String.IsNullOrEmpty(context.IndexError)) continue;
+            DqixModelContext pending = context;
+            int generation = filterVersion;
+            gridThumbs.Request(context.Id, delegate { return RenderModelThumbnail(pending, area.Width, area.Height, generation); });
+        }
+        if (keepId != null) SelectTile(keepId);
+        else if (pendingGridSelect != null) SelectTile(pendingGridSelect);
+    }
+    private DqixTileItem CreateTile(DqixModelContext context)
+    {
+        Bitmap image = gridThumbs == null ? null : gridThumbs.Get(context.Id);
+        bool failed = gridThumbs != null && gridThumbs.IsFailed(context.Id);
+        DqixBrowserItemDescriptor described = Describe(context);
+        return new DqixTileItem
+        {
+            Tag = context, Title = context.Source,
+            Subtitle = described.Subtitle, Image = image, ShowCheck = false,
+            Error = failed ? "preview unavailable" : null
+        };
+    }
+    // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
+    private void OnTilePainted(DqixTileItem item)
+    {
+        if (!modelGridLayout || gridThumbs == null) return;
+        DqixModelContext context = item == null ? null : item.Tag as DqixModelContext;
+        if (context == null || item.Image != null || gridThumbs.IsFailed(context.Id) || !String.IsNullOrEmpty(context.IndexError)) return;
+        DqixModelContext pending = context;
+        System.Drawing.Size area = modelGrid.ImageArea;
+        int generation = filterVersion;
+        gridThumbs.Request(context.Id, delegate { return RenderModelThumbnail(pending, area.Width, area.Height, generation); });
+    }
+    private void RefreshGridTiles()
+    {
+        // Generation guard: stale completions stay in the keyed cache (harmless and
+        // reusable) but never repaint a page the user has already left.
+        int generation = filterVersion;
+        if (disposed || IsDisposed) return;
+        if (!modelGridLayout || modelGrid.Items.Count == 0 || gridThumbs == null) return;
+        foreach (DqixTileItem item in modelGrid.Items)
+        {
+            DqixModelContext context = item.Tag as DqixModelContext;
+            if (context == null) continue;
+            Bitmap image = gridThumbs.Get(context.Id);
+            if (image != null) item.Image = image;
+            else if (gridThumbs.IsFailed(context.Id)) item.Error = "preview unavailable";
+        }
+        if (generation == filterVersion && !IsDisposed) modelGrid.Invalidate();
+        if (!choices.IsDisposed) choices.Invalidate();
+    }
+    private void SelectTile(string identity)
+    {
+        if (String.IsNullOrEmpty(identity)) return;
+        foreach (DqixTileItem item in modelGrid.Items)
+        {
+            DqixModelContext context = item.Tag as DqixModelContext;
+            if (context != null && context.Id == identity) { modelGrid.SetSelected(item); return; }
+        }
+    }
+    // Deterministic rest-pose thumbnail: fixed neutral lighting/background, fitted
+    // canonical camera, fixed aspect, small bounded render size. Uses an isolated
+    // Load (never the live CurrentResult mesh or its pose buffers) and shares the
+    // verified render/cache pipeline rather than a second converter. ROM-scoped
+    // disk cache keyed by exact dependencies plus recipe versions and dimensions.
+    private Bitmap RenderModelThumbnail(DqixModelContext context, int maxWidth, int maxHeight, int generation)
+    {
+        if (context == null || resources == null) return null;
+        if (!String.IsNullOrEmpty(context.IndexError)) return null;
+        maxWidth = Math.Max(1, Math.Min(256, maxWidth));
+        maxHeight = Math.Max(1, Math.Min(256, maxHeight));
+        Stopwatch clock = Stopwatch.StartNew();
+        string key = null;
+        try
+        {
+            key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, "",
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+        }
+        catch (Exception) { return null; }
+        try
+        {
+            if (thumbCache != null)
+            {
+                Bitmap remembered = thumbCache.GetMemory(key);
+                if (remembered != null)
+                {
+                    try
+                    {
+                        Bitmap copy = new Bitmap(remembered);
+                        thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
+                        return copy;
+                    }
+                    catch (Exception) { }
+                }
+                Bitmap disk = thumbCache.ReadDisk(key);
+                if (disk != null)
+                {
+                    // Revalidate against the live source/context before serving a disk hit.
+                    try { DqixModelResources.Hash(context.SourcePath, CancellationToken.None); }
+                    catch (Exception) { try { disk.Dispose(); } catch (ObjectDisposedException) { } return null; }
+                    thumbCache.PutMemory(key, disk);
+                    thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
+                    try { return new Bitmap(disk); }
+                    catch (Exception) { return null; }
+                }
+            }
+            // Keyed by exact dependencies, so a stale search's completed work is reusable
+            // rather than harmful; RefreshGridTiles still guards repaints by generation.
+            DqixModelResult result = resources.Load(context, false, CancellationToken.None, null);
+            // Isolated worker result: the live CurrentResult mesh and its pose buffers
+            // are never touched; rest pose needs no Pose() call at all.
+            if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0) return null;
+                var bounds = result.Mesh.Bounds;
+                Point3D center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+                double radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
+                DqixModelCamera camera = new DqixModelCamera { Center = center, Radius = radius,
+                    Yaw = DqixModelThumbnailRecipe.CanonicalYaw, Pitch = DqixModelThumbnailRecipe.CanonicalPitch };
+                camera.Fit(maxWidth / (double)Math.Max(1, maxHeight));
+                DqixModelRasterOptions rasterOptions = new DqixModelRasterOptions
+                {
+                    Sampling = DqixModelSampling.Nearest, TwoSided = true, Supersample = 1,
+                    BackgroundR = DqixModelThumbnailRecipe.NeutralR,
+                    BackgroundG = DqixModelThumbnailRecipe.NeutralG,
+                    BackgroundB = DqixModelThumbnailRecipe.NeutralB
+                };
+                Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
+                foreach (var part in result.Mesh.Parts)
+                {
+                    if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) continue;
+                    try
+                    {
+                        if (!String.IsNullOrEmpty(part.TextureSHA256) &&
+                            !String.Equals(DqixModelResources.Hash(part.TexturePath, CancellationToken.None), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        textures[part.MaterialIndex] = DqixModelTexture.FromFile(part.TexturePath);
+                    }
+                    catch (Exception) { }
+                }
+                DqixModelFrame frame = new DqixModelFrame(maxWidth, maxHeight,
+                    rasterOptions.BackgroundR, rasterOptions.BackgroundG, rasterOptions.BackgroundB);
+                DqixModelRasterizer.Render(frame, camera, result.Mesh.Parts,
+                    delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
+                    rasterOptions, CancellationToken.None);
+                Bitmap bitmap = frame.ToBitmap();
+                if (thumbCache != null)
+                {
+                    try { thumbCache.WriteDisk(key, bitmap); } catch (Exception) { }
+                    try { thumbCache.PutMemory(key, new Bitmap(bitmap)); } catch (Exception) { }
+                }
+                thumbMetrics.RecordCold(clock.Elapsed.TotalMilliseconds);
+                return bitmap;
+        }
+        catch (Exception error)
+        {
+            Trace.TraceError("Model thumbnail " + context.Source + ": " + error.Message);
+            return null;
+        }
+    }
+    public string ThumbnailMetrics()
+    {
+        long bytes = thumbCache == null ? 0 : thumbCache.DiskBytes();
+        return thumbMetrics.Summarize(bytes);
     }
     void PreviewSelection()
     {
@@ -685,6 +1035,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
     }
     public bool IsAnimating { get { return animating; } }
+    // User playback multiplier u in the shared inspect-v1 profile (Normal = 1).
+    public double AnimationMultiplier { get { return animationSpeedFactor; } }
+    public string TimingProfileVersion { get { return DqixPreviewTiming.ProfileVersion; } }
+    // Effective inspection rate beside the untouched authored source rate.
+    public double EffectiveInspectionRate
+    {
+        get
+        {
+            var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+            if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count) return 0;
+            return DqixPreviewTiming.ModelEffectiveRate(DqixModelSkin.SampleRate(mesh.Clips[clipIndex]), animationSpeedFactor);
+        }
+    }
     // Smooth sampling interpolates between the clip's linear source keys; cleared, it reproduces the
     // raw step samples. Display-side only: changing it never alters clip selection, the current time
     // or playback state, and the static (no clip) path never evaluates a pose.
@@ -724,6 +1087,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     public void PauseAnimation()
     {
+        FreezePlaybackTime();
         StopAnimationTimer();
         UpdateAnimationControls();
         SetStatus(statusBase);
@@ -753,9 +1117,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var mesh = CurrentResult.Mesh;
         DqixModelResources.Check(DqixModelSkin.Supported(mesh), "Skeletal pose is unavailable for this scene.");
         int priorIndex = clipIndex;
-        double priorTime = clipTime;
         bool wasAnimating = animating;
+        if (wasAnimating) FreezePlaybackTime();
+        double priorTime = clipTime;
         animationTimer.Stop();
+        playbackClock.Stop();
         try
         {
             DqixModelSkin.Pose(mesh, priorIndex, seconds, smoothMotion);
@@ -765,18 +1131,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
         finally
         {
             DqixModelSkin.Pose(mesh, priorIndex, priorTime, smoothMotion);
+            clipTime = priorTime;
             lastQuantizedFrame = CurrentFrame(mesh);
             if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
             animating = wasAnimating;
-            if (wasAnimating) animationTimer.Start();
+            if (wasAnimating) { ReanchorPlaybackClock(); animationTimer.Start(); }
             UpdateAnimationControls();
         }
     }
     static int QuantizeFrame(double time, double rate, int frames)
     {
-        int frame = (int)Math.Floor(time * rate + 1e-6);
-        if (frame < 0) return 0;
-        return frame > frames - 1 ? frames - 1 : frame;
+        return DqixPreviewTiming.ModelQuantizeFrame(time, rate, frames);
     }
     static string DurationText(double seconds) { return seconds.ToString("0.###", CultureInfo.InvariantCulture); }
     static string NumberText(double value) { return value.ToString("0.###", CultureInfo.InvariantCulture); }
@@ -797,7 +1162,28 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void StopAnimationTimer()
     {
         try { animationTimer.Stop(); } catch (ObjectDisposedException) { }
+        playbackClock.Stop();
         animating = false;
+    }
+    // Anchors the monotonic clock at the current source position. Every
+    // pause/resume, seek, speed, clip and tab-suspend path goes through a
+    // freeze or a fresh anchor so stalled ticks never accumulate drift.
+    void ReanchorPlaybackClock()
+    {
+        anchorSourceSeconds = clipTime;
+        anchorMultiplier = animationSpeedFactor;
+        playbackClock.Reset();
+        playbackClock.Start();
+    }
+    double CurrentPlaybackSourceSeconds()
+    {
+        if (!animating || !playbackClock.IsRunning) return clipTime;
+        return DqixPreviewTiming.ModelSourceSeconds(anchorSourceSeconds, playbackClock.Elapsed.TotalSeconds, animationSpeedFactor);
+    }
+    void FreezePlaybackTime()
+    {
+        if (animating && playbackClock.IsRunning) clipTime = CurrentPlaybackSourceSeconds();
+        playbackClock.Stop();
     }
     void RenderPose()
     {
@@ -825,7 +1211,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
         if (mesh == null || mesh.Clips.Count == 0) return "";
-        string text = " " + mesh.Clips.Count + " same-container clips (" + (smoothMotion ? "smooth" : "stepped") + " at source rate; approximate timing).";
+        string text = " " + mesh.Clips.Count + " same-container clips (" + (smoothMotion ? "smooth" : "stepped") +
+            " at inspection rate, Normal = half source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
         if (!Poseable(mesh)) return text + " Pose playback is unavailable for this scene; showing the rest pose.";
         if (clipIndex < 0 || clipIndex >= mesh.Clips.Count) return text;
         var clip = mesh.Clips[clipIndex];
@@ -865,9 +1252,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     void SetAnimationSpeed(double value)
     {
-        if (value < MinAnimationSpeed) value = MinAnimationSpeed;
-        if (value > MaxAnimationSpeed) value = MaxAnimationSpeed;
+        value = DqixPreviewTiming.ClampUserMultiplier(value);
+        if (animating) FreezePlaybackTime();
         animationSpeedFactor = value;
+        if (animating) ReanchorPlaybackClock();
         UpdateAnimationControls();
         SetStatus(statusBase);
     }
@@ -881,6 +1269,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (frames <= 1 || rate == 0) { UpdateAnimationControls(); SetStatus(statusBase); return; }
         lastQuantizedFrame = CurrentFrame(mesh);
         animating = true;
+        ReanchorPlaybackClock();
         animationTimer.Start();
         UpdateAnimationControls();
         SetStatus(statusBase);
@@ -893,10 +1282,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         int frames = DqixModelSkin.Frames(clip);
         double rate = DqixModelSkin.SampleRate(clip);
         if (frames <= 1 || rate == 0) return;
-        clipTime += animationSpeedFactor * 0.033;
-        if (clip.Duration > 0) clipTime %= clip.Duration;
-        int frame = QuantizeFrame(clipTime, rate, frames);
-        if (frame == lastQuantizedFrame) return;
+        clipTime = CurrentPlaybackSourceSeconds();
+        if (clip.Duration > 0) clipTime = DqixPreviewTiming.ModelWrapTime(clipTime, clip.Duration);
+        // Keep the anchor beside the playhead so elapsed time stays small and
+        // loop wraps stay exact across long inspection sessions.
+        ReanchorPlaybackClock();
+        int frame = DqixPreviewTiming.ModelQuantizeFrame(clipTime, rate, frames);
+        // Smooth mode poses at the fractional source time on every display
+        // tick, exposing mid-key poses inside one integer source-frame
+        // interval. Only stepped mode may skip an unchanged source sample.
+        if (!smoothMotion && frame == lastQuantizedFrame) return;
         lastQuantizedFrame = frame;
         ApplyPose(clipIndex, clipTime);
         SyncFrameStepper(frame, frames);
@@ -951,10 +1346,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
             return;
         }
         var clip = mesh.Clips[clipIndex];
+        double sourceRate = DqixModelSkin.SampleRate(clip);
         animationDetails.Text = "Clip '" + clip.Name + "': " + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) +
             " s, " + clip.Tracks.Count + " joint track(s). " + (smoothMotion ? "Smooth-sampled" : "Step-sampled") +
-            " at the measured source rate; approximate timing, not certified game-time assignment.";
-        animationSampleRate.Text = "Source rate " + NumberText(DqixModelSkin.SampleRate(clip)) + "/s";
+            " at inspection rate " + NumberText(DqixPreviewTiming.ModelEffectiveRate(sourceRate, animationSpeedFactor)) +
+            "/s (source " + NumberText(sourceRate) + "/s, user " + NumberText(animationSpeedFactor) +
+            "x, Normal = half source speed); " + DqixPreviewTiming.ProfileVersion +
+            " approximate timing, not certified game-time assignment.";
+        animationSampleRate.Text = "Source rate " + NumberText(sourceRate) + "/s; inspection " +
+            NumberText(DqixPreviewTiming.ModelEffectiveRate(sourceRate, animationSpeedFactor)) + "/s";
     }
     void UpdateAnimationControls()
     {
