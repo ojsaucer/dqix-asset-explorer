@@ -301,6 +301,14 @@ try{
         $models.Add([pscustomobject]@{Role=$sample.Role;Context=$c.Id;Source=$c.Source;OriginalId=$c.OriginalId;SourceSHA256=$c.SourceSHA256;NativeSHA256=$c.NativeSHA256;Vertices=$result.Mesh.Vertices;Triangles=$result.Mesh.Triangles;RenderedTriangles=$renderedTriangles;Materials=$result.Mesh.Parts.Count;TexturedMaterials=$result.TexturedMaterials;Joints=$result.Mesh.Joints;BindResidual=$result.Mesh.BindResidual;NonplanarQuads=$result.Mesh.NonplanarQuads;ForegroundPixels=$foreground;Capture=$capture;Cache=$result.CacheDirectory;CacheKey=$result.CacheKey})
         if(!$firstContext){$firstContext=$c;$firstResult=$result}
     }
+    # A model unwrapped from a same-container archive (.chr NARC / LZ10 member) keeps its TEX0 palette inside the
+    # decoded member, so the admitted palette hash is the native member hash while the declared source hash is the
+    # container's. Both must bind, because the palette's decoded bytes are independently hashed against that member.
+    $containerBound=Context 'btarc\.nsarc > eb0321\.chr > eb0321\.nsbmd$'
+    Assert 'Container-unwrapped source hash differs from its decoded native member hash' ($containerBound.SourceSHA256 -cne $containerBound.NativeSHA256)
+    $containerResult=Preview $containerBound
+    Assert 'Container-unwrapped model resolves its own TEX0 palette for every material' ($containerResult.TexturedMaterials -eq $containerResult.Mesh.Parts.Count -and $containerResult.TexturedMaterials -gt 0)
+    MaterialProof $containerBound $containerResult
     $plain=Context ' > kanoke\.nsbmd$'
     $plainResult=Preview $plain
     Assert 'Non-animated object context attaches and withholds no same-container clips' ($plain.Animations.Count -eq 0 -and $plain.WithheldAnimations -eq 0 -and $plain.WithheldModels -eq 0)

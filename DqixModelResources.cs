@@ -608,6 +608,32 @@ public sealed class DqixModelResources
         }
         mode.Parameters = parameters; mode.TransformResolved = true;
     }
+    // Byte-exact 32bppArgb copy. `new Bitmap(source)` round-trips through GDI+'s premultiplied
+    // compositing path, which zeroes the colour of fully transparent texels and rounds partial-alpha
+    // texels by one step. SamplingAtlas samples these bytes directly, so the derived native-addressing
+    // atlas must carry the admitted pixels unchanged rather than a compositing reconstruction of them.
+    static Bitmap CopyPixels(Bitmap source)
+    {
+        var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+        var area = new Rectangle(0, 0, source.Width, source.Height);
+        var from = source.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var target = copy.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                byte[] line = new byte[source.Width * 4];
+                for (int y = 0; y < source.Height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(from.Scan0, y * from.Stride), line, 0, line.Length);
+                    Marshal.Copy(line, 0, IntPtr.Add(target.Scan0, y * target.Stride), line.Length);
+                }
+            }
+            finally { copy.UnlockBits(target); }
+        }
+        finally { source.UnlockBits(from); }
+        return copy;
+    }
     static bool EqualPixels(Bitmap first, Bitmap second, CancellationToken token)
     {
         if (first.Width != second.Width || first.Height != second.Height) return false;
@@ -703,7 +729,13 @@ public sealed class DqixModelResources
                             Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) &&
                             Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) &&
                             Same(m.SourceSHA256, context.SourceSHA256) && Same(m.DecodedSHA256, context.NativeSHA256) &&
-                            Same(m.PaletteSHA256, context.SourceSHA256) &&
+                            // The palette must be pinned to a file in the model's own verified identity chain: either the
+                            // original source (a byte-identical self-contained resource) or the decoded native member (a TEX0
+                            // palette inside a model unwrapped from a NARC/LZ10 container, where the container is the source and
+                            // the member is the native file). The palette decoding condition below independently hashes the
+                            // palette's decoded bytes against the native member, so accepting the member hash here never admits
+                            // an unrelated palette source; it only stops comparing a member hash to a container hash.
+                            (Same(m.PaletteSHA256, context.SourceSHA256) || Same(m.PaletteSHA256, context.NativeSHA256)) &&
                             (m.WrapperChain ?? "") == context.WrapperChain &&
                             Same(LocalPath(workspace, m.DecodedRelativePath), context.NativePath) &&
                             Same(PaletteHash(m.PaletteDecodedRelativePath, paletteHashes, token), context.NativeSHA256) &&
@@ -745,7 +777,7 @@ public sealed class DqixModelResources
                     using (var admitted = library.ReadNative(asset))
                     {
                         Check(EqualPixels(decoded, admitted, token), "Exact native material pixels differ from admitted canonical pixels.");
-                        binding.Pixels = new Bitmap(admitted);
+                        binding.Pixels = CopyPixels(admitted);
                         binding.Alpha = HasTransparentPixel(admitted);
                     }
                     Check(Same(Hash(binding.PNGPath, token), binding.PNGHash), "Canonical PNG changed during binding.");
