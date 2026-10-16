@@ -64,6 +64,23 @@ public sealed class DqixViewerLibrary
     // Canonical asset IDs that an assembled Sprite source contributes; used to exclude those
     // original images from the Textures section without changing exports, picks or manifests.
     public readonly HashSet<string> SpriteAssetIds = new HashSet<string>(StringComparer.Ordinal);
+    // Canonical asset IDs that an admitted source-bound 3D model contributes. Unlike the sprite set
+    // this is derived on demand (never during startup) and memoized, because the source scan has to
+    // read one recorded decoded path per model source group; the Textures section derives it the
+    // first time its exclusion option is used. It never changes exports, picks or manifests.
+    private HashSet<string> modelAssetIds;
+    private readonly object modelAssetGate = new object();
+    public bool HasModelAssetIds { get { lock (modelAssetGate) return modelAssetIds != null; } }
+    public HashSet<string> ModelAssetIds
+    {
+        get { lock (modelAssetGate) { if (modelAssetIds == null) throw new InvalidOperationException("The 3D-model image set has not been derived yet."); return modelAssetIds; } }
+    }
+    public HashSet<string> DeriveModelAssetIds(CancellationToken token, Action<string> progress)
+    {
+        lock (modelAssetGate) { if (modelAssetIds != null) return modelAssetIds; }
+        HashSet<string> derived = DqixModelResources.ModelAssetIds(occurrenceRecords, token, progress);
+        lock (modelAssetGate) { if (modelAssetIds == null) modelAssetIds = derived; return modelAssetIds; }
+    }
     public readonly HashSet<string> Categories = new HashSet<string>(StringComparer.Ordinal);
     public readonly HashSet<string> Subcategories = new HashSet<string>(StringComparer.Ordinal);
     public readonly HashSet<string> Sources = new HashSet<string>(StringComparer.Ordinal);
@@ -305,6 +322,19 @@ public sealed class DqixViewerLibrary
 
     public List<DqixViewerAsset> Filter(string query, string category, string subcategory, string source, bool excludeSpriteTextures)
     {
+        return Filter(query, category, subcategory, source, excludeSpriteTextures, false);
+    }
+
+    public List<DqixViewerAsset> Filter(string query, string category, string subcategory, string source, bool excludeSpriteTextures, bool excludeModelTextures)
+    {
+        HashSet<string> modelAssets = null;
+        if (excludeModelTextures)
+        {
+            // The caller requests the 3D-model exclusion only after DeriveModelAssetIds has
+            // completed, so a missing set is a programming error rather than an empty filter.
+            lock (modelAssetGate) modelAssets = modelAssetIds;
+            if (modelAssets == null) throw new InvalidOperationException("Derive the 3D-model image set before excluding it.");
+        }
         List<DqixViewerAsset> result = new List<DqixViewerAsset>();
         query = (query ?? "").ToLowerInvariant();
         foreach (DqixViewerAsset item in Items)
@@ -312,7 +342,8 @@ public sealed class DqixViewerLibrary
                 (category == "" || item.Categories.Contains(category)) &&
                 (subcategory == "" || item.Subcategories.Contains(subcategory)) &&
                 (source == "" || item.Sources.Contains(source)) &&
-                (!excludeSpriteTextures || !SpriteAssetIds.Contains(item.Id))) result.Add(item);
+                (!excludeSpriteTextures || !SpriteAssetIds.Contains(item.Id)) &&
+                (modelAssets == null || !modelAssets.Contains(item.Id))) result.Add(item);
         return result;
     }
 
@@ -562,9 +593,14 @@ public sealed class DqixTileItem
     public string Error;
 }
 
-// Downscales a source bitmap into a separate display-only thumbnail. Nearest-neighbour keeps the
-// pixels honest and matches the existing display rule (the DS has no texture filter); the source
-// bitmap is never modified, so native PNG bytes and exports are unchanged.
+// Downscales a source bitmap into a separate display-only thumbnail. A bitmap that already fits
+// its box is copied 1:1 with nearest-neighbour (the DS has no texture filter, so nothing is
+// resampled at native size); a bitmap that must shrink is reduced with a premultiplied area
+// average over each output pixel's exact source rectangle. Nearest-neighbour shrinking is not
+// used because it keeps only a fraction of the source pixels (a 44px map thumbnail saw roughly
+// one pixel in fourteen) and that decimation - not any image compression - is what made the map
+// thumbnails look degraded while the native-size preview stayed sharp. The source bitmap is never
+// modified, so native PNG bytes and exports are unchanged.
 public static class DqixThumbnailImage
 {
     public static Bitmap Fit(Bitmap source, int maxWidth, int maxHeight)
@@ -573,14 +609,81 @@ public static class DqixThumbnailImage
         double scale = Math.Min(1.0, Math.Min(Math.Max(1, maxWidth) / (double)source.Width, Math.Max(1, maxHeight) / (double)source.Height));
         int width = Math.Max(1, (int)Math.Round(source.Width * scale));
         int height = Math.Max(1, (int)Math.Round(source.Height * scale));
-        Bitmap result = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-        using (Graphics graphics = Graphics.FromImage(result))
+        if (width == source.Width && height == source.Height)
         {
-            graphics.CompositingMode = CompositingMode.SourceCopy;
-            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-            graphics.PixelOffsetMode = PixelOffsetMode.Half;
-            graphics.DrawImage(source, new Rectangle(0, 0, width, height), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
+            Bitmap copy = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+            using (Graphics graphics = Graphics.FromImage(copy))
+            {
+                graphics.CompositingMode = CompositingMode.SourceCopy;
+                graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                graphics.PixelOffsetMode = PixelOffsetMode.Half;
+                graphics.DrawImage(source, new Rectangle(0, 0, width, height), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
+            }
+            return copy;
         }
+        return Reduce(source, width, height);
+    }
+
+    // Overlap-weighted, premultiplied average so partially covered and transparent source pixels
+    // contribute exactly their share without dark halos; fully transparent results stay transparent.
+    private static Bitmap Reduce(Bitmap source, int width, int height)
+    {
+        int sourceWidth = source.Width, sourceHeight = source.Height;
+        int[] sourcePixels = ReadPixels(source);
+        int[] pixels = new int[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            double top = y * sourceHeight / (double)height, bottom = (y + 1) * sourceHeight / (double)height;
+            int firstRow = Math.Max(0, (int)Math.Floor(top));
+            int lastRow = Math.Min(sourceHeight - 1, (int)Math.Ceiling(bottom) - 1);
+            for (int x = 0; x < width; x++)
+            {
+                double left = x * sourceWidth / (double)width, right = (x + 1) * sourceWidth / (double)width;
+                int firstColumn = Math.Max(0, (int)Math.Floor(left));
+                int lastColumn = Math.Min(sourceWidth - 1, (int)Math.Ceiling(right) - 1);
+                double alpha = 0, red = 0, green = 0, blue = 0, weight = 0;
+                for (int row = firstRow; row <= lastRow; row++)
+                {
+                    double rowWeight = Math.Min(row + 1, bottom) - Math.Max(row, top);
+                    if (rowWeight <= 0) continue;
+                    for (int column = firstColumn; column <= lastColumn; column++)
+                    {
+                        double columnWeight = Math.Min(column + 1, right) - Math.Max(column, left);
+                        if (columnWeight <= 0) continue;
+                        int pixel = sourcePixels[row * sourceWidth + column];
+                        double coverage = ((pixel >> 24) & 255) / 255.0 * columnWeight * rowWeight;
+                        red += ((pixel >> 16) & 255) * coverage;
+                        green += ((pixel >> 8) & 255) * coverage;
+                        blue += (pixel & 255) * coverage;
+                        alpha += coverage;
+                        weight += columnWeight * rowWeight;
+                    }
+                }
+                if (alpha <= 0 || weight <= 0) continue;
+                pixels[y * width + x] = (Math.Min(255, (int)Math.Round(255 * alpha / weight)) << 24) |
+                    ((int)Math.Round(red / alpha) << 16) | ((int)Math.Round(green / alpha) << 8) |
+                    (int)Math.Round(blue / alpha);
+            }
+        }
+        return FromPixels(width, height, pixels);
+    }
+
+    private static int[] ReadPixels(Bitmap source)
+    {
+        int width = source.Width, height = source.Height;
+        int[] pixels = new int[width * height];
+        BitmapData bits = source.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try { for (int y = 0; y < height; y++) Marshal.Copy(IntPtr.Add(bits.Scan0, y * bits.Stride), pixels, y * width, width); }
+        finally { source.UnlockBits(bits); }
+        return pixels;
+    }
+
+    private static Bitmap FromPixels(int width, int height, int[] pixels)
+    {
+        Bitmap result = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        BitmapData bits = result.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try { for (int y = 0; y < height; y++) Marshal.Copy(pixels, y * width, IntPtr.Add(bits.Scan0, y * bits.Stride), width); }
+        finally { result.UnlockBits(bits); }
         return result;
     }
 }
@@ -615,6 +718,10 @@ public sealed class DqixThumbnailStore : IDisposable
     }
     public bool IsFailed(string key) { lock (gate) return failed.Contains(key); }
     public bool IsPending(string key) { lock (gate) return pending.Contains(key); }
+    // Drops cached failures when the availability of a thumbnail source can change within a session;
+    // otherwise a sticky failed set would keep a now-available preview blank for the rest of the
+    // session. Loaded thumbnails are left alone so no control can keep painting a bitmap this method disposed.
+    public void ForgetFailures() { lock (gate) failed.Clear(); }
     public void Request(string key, Func<Bitmap> factory)
     {
         if (String.IsNullOrEmpty(key) || factory == null) return;
@@ -961,6 +1068,7 @@ public sealed class DqixTextureViewer : Form
     private readonly Button selectSpriteParts = new Button();
     private readonly ComboBox category = new ComboBox(), subcategory = new ComboBox(), sourceFilter = new ComboBox();
     private readonly CheckBox excludeSpriteTextures = new CheckBox();
+    private readonly CheckBox excludeModelTextures = new CheckBox();
     private readonly DataGridView nativeGrid = new ResultGrid(), assembledGrid = new ResultGrid();
     private DataGridView grid { get { return activeSection == 1 ? assembledGrid : nativeGrid; } }
     private readonly DqixTileGallery tileGallery = new DqixTileGallery { Name = "ResultTiles", Visible = false };
@@ -1006,6 +1114,7 @@ public sealed class DqixTextureViewer : Form
         public decimal Speed = 30;
         public bool Advanced, Details;
         public bool ExcludeSpriteTextures;
+        public bool ExcludeModelTextures;
         public int PreviewTab;
         public Point NativeScroll, SpriteScroll;
         public Size SpriteSize;
@@ -1033,6 +1142,9 @@ public sealed class DqixTextureViewer : Form
     private SplitContainer browserSplit;
     private TabControl inspectorTabs;
     private bool navigating, restoring;
+    // Guards the one-time derivation of the 3D-model image set so the error path unchecking the
+    // option cannot re-enter the option's own CheckedChanged handler.
+    private bool derivingModelAssets;
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
@@ -1131,6 +1243,8 @@ public sealed class DqixTextureViewer : Form
             category.Enabled = subcategory.Enabled = sourceFilter.Enabled = index < 2;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
             excludeSpriteTextures.Visible = index == 0;
+            excludeModelTextures.Checked = state.ExcludeModelTextures;
+            excludeModelTextures.Visible = index == 0;
             }
             using (DqixViewerTrace.Begin("navigation.browser-collapse"))
             { browserSplit.Panel1Collapsed = index >= 2; }
@@ -1197,6 +1311,7 @@ public sealed class DqixTextureViewer : Form
         state.Dispose();
         state.Query = search.Text; state.Category = FilterValue(category); state.Subcategory = FilterValue(subcategory); state.Source = FilterValue(sourceFilter);
         state.ExcludeSpriteTextures = excludeSpriteTextures.Checked;
+        state.ExcludeModelTextures = excludeModelTextures.Checked;
         state.Details = inspectorTabs.SelectedIndex == 2; state.PreviewTab = inspectorTabs.SelectedIndex == 1 ? 1 : activeSection;
         state.Error = LastError;
         state.Page = page; state.Matches = matches; state.SpriteMatches = spriteMatches;
@@ -1422,6 +1537,9 @@ public sealed class DqixTextureViewer : Form
         private readonly DqixTileGallery grid = new DqixTileGallery { Name = "MapTiles", Dock = DockStyle.Fill, Visible = false };
         private bool gridLayout;
         private readonly DqixThumbnailStore thumbnails;
+        // The grid tiles paint at the tile's own size, so they use a second display-only store
+        // sized to that area instead of reusing the 44x44 row thumbnails stretched to fit.
+        private DqixThumbnailStore gridThumbnails;
         private readonly TextBox search = new TextBox(), details = new TextBox();
         private readonly DqixPixelCanvas canvas = new DqixPixelCanvas();
         private readonly NumericUpDown tile = new NumericUpDown();
@@ -1616,8 +1734,9 @@ public sealed class DqixTextureViewer : Form
                 ", length 32; embedded RGB555 palette offset 8, length 32." + Environment.NewLine +
                 (inspect.Enabled ? "Admitted canonical asset: " + asset.Id : "Inspection only: this tile is not admitted.");
         }
-        // The grid/list preference is one in-session display choice shared with the viewer heading. The
-        // gallery reuses the same thumbnail store as the list; it never changes the source or its hash.
+        // The grid/list preference is one in-session display choice shared with the viewer heading.
+        // The gallery keeps its own display-only store sized to the tile area; it never changes the
+        // source or its hash.
         public bool GridLayout { get { return gridLayout; } }
         public void SetGridLayout(bool value)
         {
@@ -1630,13 +1749,23 @@ public sealed class DqixTextureViewer : Form
         {
             grid.Reset();
             grid.ShowChecks = false;
+            // Maps are already small (median source 176x184), so tiles are rendered from the native
+            // map at the tile's own area; a map that fits the area is shown 1:1 and nothing is
+            // upscaled. The store is recreated only if the tile geometry changed.
+            Size area = grid.ImageArea;
+            if (gridThumbnails == null || gridThumbnails.ThumbnailWidth != area.Width || gridThumbnails.ThumbnailHeight != area.Height)
+            {
+                if (gridThumbnails != null) { gridThumbnails.Changed -= RefreshGrid; gridThumbnails.Dispose(); }
+                gridThumbnails = new DqixThumbnailStore(grid, area.Width, area.Height);
+                gridThumbnails.Changed += RefreshGrid;
+            }
             foreach (object value in choices.Items) grid.Items.Add(CreateTile((Source)value));
             grid.Finish();
         }
         private DqixTileItem CreateTile(Source source)
         {
-            Bitmap image = thumbnails.Get(source.Identity);
-            bool failed = thumbnails.IsFailed(source.Identity);
+            Bitmap image = gridThumbnails.Get(source.Identity);
+            bool failed = gridThumbnails.IsFailed(source.Identity);
             return new DqixTileItem { Tag = source, Title = source.Name,
                 Subtitle = source.Width + " x " + source.Height + "; " + source.Tiles + " tiles",
                 Image = image, ShowCheck = false, Error = failed ? "preview unavailable" : null };
@@ -1644,22 +1773,22 @@ public sealed class DqixTextureViewer : Form
         // Thumbnails load lazily only for tiles actually painted, exactly like the list rows.
         private void OnTilePainted(DqixTileItem item)
         {
-            if (!gridLayout) return;
+            if (!gridLayout || gridThumbnails == null) return;
             Source source = item.Tag as Source;
-            if (source == null || item.Image != null || thumbnails.IsFailed(source.Identity)) return;
+            if (source == null || item.Image != null || gridThumbnails.IsFailed(source.Identity)) return;
             Source pending = source;
-            thumbnails.Request(source.Identity, delegate { return RenderThumbnail(pending); });
+            gridThumbnails.Request(source.Identity, delegate { return RenderThumbnail(pending); });
         }
         private void RefreshGrid()
         {
-            if (!gridLayout || grid.Items.Count == 0) return;
+            if (!gridLayout || grid.Items.Count == 0 || gridThumbnails == null) return;
             foreach (DqixTileItem item in grid.Items)
             {
                 Source source = item.Tag as Source;
                 if (source == null) continue;
-                Bitmap image = thumbnails.Get(source.Identity);
+                Bitmap image = gridThumbnails.Get(source.Identity);
                 if (image != null) item.Image = image;
-                else if (thumbnails.IsFailed(source.Identity)) item.Error = "preview unavailable";
+                else if (gridThumbnails.IsFailed(source.Identity)) item.Error = "preview unavailable";
             }
             grid.Invalidate();
         }
@@ -1700,7 +1829,11 @@ public sealed class DqixTextureViewer : Form
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { version++; canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } }
+            if (disposing) {
+                version++; canvas.SetImage(null);
+                if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); }
+                if (gridThumbnails != null) { gridThumbnails.Changed -= RefreshGrid; gridThumbnails.Dispose(); }
+            }
             base.Dispose(disposing);
         }
     }
@@ -1739,6 +1872,11 @@ public sealed class DqixTextureViewer : Form
         excludeSpriteTextures.AccessibleName = "Exclude assembled-sprite textures from original images";
         excludeSpriteTextures.AccessibleDescription = "Textures only: hides original images that an assembled sprite uses. Picks, saved groups, exports and manifests are unchanged.";
         filters.Controls.Add(excludeSpriteTextures);
+        excludeModelTextures.Name = "ExcludeModelTextures"; excludeModelTextures.AutoSize = true;
+        excludeModelTextures.Text = "Hide images used by 3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeModelTextures.AccessibleName = "Exclude 3D-model textures from original images";
+        excludeModelTextures.AccessibleDescription = "Textures only: hides original images that an admitted source-bound 3D model uses. The model set is derived on first use; picks, saved groups, exports and manifests are unchanged.";
+        filters.Controls.Add(excludeModelTextures);
         layout.Controls.Add(filters, 0, 0);
         SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 650 };
         browserSplit = split;
@@ -1809,8 +1947,8 @@ public sealed class DqixTextureViewer : Form
         provenance.WordWrap = false; provenance.Dock = DockStyle.Fill; provenance.Font = new Font(FontFamily.GenericMonospace, 9);
         provenanceTab.Controls.Add(provenance);
         tabs.TabPages.Add(nativeTab); tabs.TabPages.Add(spriteTab); tabs.TabPages.Add(provenanceTab);
-        TabPage modelTab = new TabPage("3D models (static preview)") { Name = "ModelTab" };
-        modelTab.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Open this tab to discover source-bound individual models. No model scan or conversion runs during startup.\r\nDerived static approximations are not native picks or replacement/export assets.", Padding = new Padding(12) });
+        TabPage modelTab = new TabPage("3D models") { Name = "ModelTab" };
+        modelTab.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Open this tab to discover source-bound individual models. No model scan or conversion runs during startup.\r\nModels whose source container also holds NSBCA animation members can play those same-container clips in the preview: sampled at the source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, not certified game-time assignment.\r\nDerived static approximations are not native picks or replacement/export assets.", Padding = new Padding(12) });
         tabs.TabPages.Add(modelTab);
         tabs.SelectedIndexChanged += delegate {
             if (navigating) return;
@@ -1905,6 +2043,15 @@ public sealed class DqixTextureViewer : Form
         subcategory.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.subcategory.event-suppressed" : "chrome.subcategory.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
         sourceFilter.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.source.event-suppressed" : "chrome.source.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
         excludeSpriteTextures.CheckedChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.exclude-sprites.event-suppressed" : "chrome.exclude-sprites.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
+        excludeModelTextures.CheckedChanged += delegate {
+            using (DqixViewerTrace.Begin(navigating ? "chrome.exclude-models.event-suppressed" : "chrome.exclude-models.event"))
+            {
+                if (navigating || derivingModelAssets) return;
+                debounce.Stop();
+                if (excludeModelTextures.Checked && !library.HasModelAssetIds && !DeriveModelAssets()) return;
+                RefreshMatches();
+            }
+        };
         previous.Click += delegate { PageBack(); };
         next.Click += delegate { PageForward(); };
         ((ResultGrid)nativeGrid).PageRequested = PageRequested;
@@ -2059,9 +2206,31 @@ public sealed class DqixTextureViewer : Form
         }
         page = 0;
         if (BrowsingSprites) spriteMatches = library.FilterSprites(search.Text, FilterValue(category), FilterValue(subcategory), FilterValue(sourceFilter));
-        else matches = library.Filter(search.Text, FilterValue(category), FilterValue(subcategory), FilterValue(sourceFilter), excludeSpriteTextures.Checked);
+        else matches = library.Filter(search.Text, FilterValue(category), FilterValue(subcategory), FilterValue(sourceFilter),
+            excludeSpriteTextures.Checked, excludeModelTextures.Checked && library.HasModelAssetIds);
         RenderPage();
         }
+    }
+    // The 3D-model image set is derived once, on first use, and never during startup: one bounded
+    // pass over the admitted occurrence rows mirrors the Models section's own source identity, then
+    // the library memoizes it so later toggles are instant. The scan reports through the status line
+    // and any failure unchecks the option instead of silently filtering the wrong set.
+    private bool DeriveModelAssets()
+    {
+        derivingModelAssets = true;
+        try
+        {
+            status.Text = "Deriving images used by 3D models (one-time admitted-source scan)...";
+            library.DeriveModelAssetIds(CancellationToken.None, null);
+            return true;
+        }
+        catch (Exception error)
+        {
+            excludeModelTextures.Checked = false;
+            ShowError(error);
+            return false;
+        }
+        finally { derivingModelAssets = false; }
     }
     private void ConfigureResultColumns()
     {

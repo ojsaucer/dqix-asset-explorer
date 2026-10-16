@@ -46,14 +46,14 @@ $frame=Join-Path $run 'fixture-frame.bin'
 [IO.File]::WriteAllBytes($frame,[byte[]]@(1,2,3,4))
 $dependency=Join-Path $run 'fixture-canonical.bin'
 [IO.File]::WriteAllBytes($dependency,[byte[]]@(1,2,3,4))
-$prior=[pscustomobject]@{SchemaVersion=1;InputKey='exact';Complete=$true;Dependencies=@([pscustomobject]@{Path=$dependency;SHA256=(Hash $dependency)});FramePath=$frame;FrameSHA256=(Hash $frame);ActualOffscreenRendered=$true}
+$prior=[pscustomobject]@{SchemaVersion=2;InputKey='exact';Complete=$true;Dependencies=@([pscustomobject]@{Path=$dependency;SHA256=(Hash $dependency)});FramePath=$frame;FrameSHA256=(Hash $frame);ActualOffscreenRendered=$true}
 Assert 'Exact complete receipt with hash-matching frame is reusable' (CanResume $prior 'exact' $frame)
 Assert 'Changed fingerprint invalidates receipt' (!(CanResume $prior 'changed' $frame))
 $prior.Complete=$false
 Assert 'Incomplete receipt is not reusable' (!(CanResume $prior 'exact' $frame))
-$prior.Complete=$true;$prior.SchemaVersion=2
+$prior.Complete=$true;$prior.SchemaVersion=3
 Assert 'Unknown receipt schema is not reused' (!(CanResume $prior 'exact' $frame))
-$prior.SchemaVersion=1
+$prior.SchemaVersion=2
 Assert 'Frame cannot be redirected to another path' (!(CanResume $prior 'exact' (Join-Path $run 'different.bin')))
 [IO.File]::WriteAllBytes($dependency,[byte[]]@(4,3,2,1))
 Assert 'Changed canonical texture dependency invalidates receipt' (!(CanResume $prior 'exact' $frame))

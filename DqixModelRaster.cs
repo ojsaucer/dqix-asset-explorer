@@ -392,3 +392,300 @@ public static class DqixModelRasterizer
         return value >= dimension ? dimension - 1 : value;
     }
 }
+
+// Applies one verified joint clip (or the rest pose) to a skinned DqixModelMesh and writes the posed
+// points back into every part, in place. Matrix3D is row-vector (p' = p . M) and Append(n) mutates
+// to m . n, so a joint chain is composed local-first exactly like the parser's World() helper.
+// Sampling is smooth (per-joint SRT slerp) by default; the step path holds the last sample at or
+// before the query time and never interpolates. Authored samples are used verbatim in both modes,
+// so smooth and step agree bit-for-bit on every key.
+public static class DqixModelSkin
+{
+    // The only "is this mesh poseable" gate callers need. The influence table's null-ness is the
+    // single signal the parser guarantees (section 2.4); the remaining skin arrays are non-null
+    // whenever it is.
+    public static bool Supported(DqixModelMesh mesh)
+    {
+        return mesh != null && mesh.InfluenceCount != null && mesh.BindPositions != null
+            && mesh.JointParent != null;
+    }
+
+    // Maximum sample count over the clip's tracks, or 0 when the clip has none.
+    public static int Frames(DqixModelClip clip)
+    {
+        if (clip == null || clip.Tracks == null) return 0;
+        int frames = 0;
+        foreach (var track in clip.Tracks)
+            if (track.Times.Length > frames) frames = track.Times.Length;
+        return frames;
+    }
+
+    // The dialect writes one uniform source rate shared by every track, so the first track with a
+    // real interval defines it. 0 means there is no measurable rate (a still pose).
+    public static double SampleRate(DqixModelClip clip)
+    {
+        if (clip == null || clip.Tracks == null) return 0;
+        foreach (var track in clip.Tracks)
+            if (track.Times.Length >= 2) return 1.0 / (track.Times[1] - track.Times[0]);
+        return 0;
+    }
+
+    // Smooth (interpolated) sampling is the default: the three-argument form is exactly the
+    // four-argument form with smooth: true.
+    public static void Pose(DqixModelMesh mesh, int clipIndex, double seconds)
+    {
+        Pose(mesh, clipIndex, seconds, true);
+    }
+
+    public static void Pose(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth)
+    {
+        Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
+        Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
+
+        int joints = mesh.JointParent.Length;
+        var local = new Matrix3D[joints];
+        // Rest is the base pose; a sampled track overrides its joint. Bodies without a track
+        // stay at rest, which is the only verified value available for them.
+        for (int j = 0; j < joints; j++) local[j] = mesh.JointRestLocal[j];
+        if (clipIndex != -1)
+        {
+            Check(clipIndex >= 0 && clipIndex < mesh.Clips.Count, "Animation clip ordinal bound.");
+            foreach (var track in mesh.Clips[clipIndex].Tracks)
+                local[track.Joint] = smooth ? SampleSmooth(track, seconds) : SampleStep(track, seconds);
+        }
+
+        // World matrices, parent before child, iteratively (no recursion): each joint's parent is a
+        // strict tree ancestor, so ordinal order is not safe.
+        var world = new Matrix3D[joints];
+        var done = new bool[joints];
+        for (int j = 0; j < joints; j++)
+        {
+            if (done[j]) continue;
+            var chain = new List<int>();
+            int n = j;
+            while (!done[n])
+            {
+                chain.Add(n);
+                int parent = mesh.JointParent[n];
+                if (parent < 0) break;
+                n = parent;
+            }
+            for (int c = chain.Count - 1; c >= 0; c--)
+            {
+                int index = chain[c];
+                var w = local[index];
+                w.Append(mesh.JointParent[index] >= 0 ? world[mesh.JointParent[index]] : mesh.JointStaticAbove[index]);
+                world[index] = w;
+                done[index] = true;
+            }
+        }
+
+        // Skin matrices S[j] = inverse bind . world.
+        var skin = new Matrix3D[joints];
+        for (int j = 0; j < joints; j++)
+        {
+            skin[j] = mesh.JointInverseBind[j];
+            skin[j].Append(world[j]);
+        }
+
+        int count = mesh.BindPositions.Length;
+        var posed = new Point3D[count];
+        for (int v = 0; v < count; v++)
+        {
+            Point3D bind = mesh.BindPositions[v];
+            int influences = mesh.InfluenceCount[v];
+            int offset = v * 5;
+            double x = 0, y = 0, z = 0;
+            for (int i = 0; i < influences; i++)
+            {
+                double weight = mesh.InfluenceWeight[offset + i];
+                Point3D p = skin[mesh.InfluenceJoint[offset + i]].Transform(bind);
+                x += weight * p.X;
+                y += weight * p.Y;
+                z += weight * p.Z;
+            }
+            var point = new Point3D(x, y, z);
+            if (!mesh.InstanceWorld.IsIdentity) point = mesh.InstanceWorld.Transform(point);
+            Check(IsFinite(point.X) && IsFinite(point.Y) && IsFinite(point.Z), "Posed geometry exceeds finite coordinate bounds.");
+            posed[v] = point;
+        }
+
+        // Every part shares vertex count and ordering; write the posed points into all of them.
+        foreach (var part in mesh.Parts)
+        {
+            if (part == null) continue;
+            Check(part.Positions != null && part.Positions.Count == count, "Posed mesh vertex count mismatch.");
+            for (int v = 0; v < count; v++) part.Positions[v] = posed[v];
+        }
+    }
+
+    // True when every frame of this track can be decomposed, i.e. the track is safe to interpolate.
+    public static bool Smooth(DqixModelJointTrack track)
+    {
+        if (track == null || track.Frames == null) return false;
+        foreach (var frame in track.Frames)
+        {
+            double sx, sy, sz; Vector3D translation; Matrix3D rotation;
+            if (!Decompose(frame, out sx, out sy, out sz, out translation, out rotation)) return false;
+        }
+        return true;
+    }
+
+    // Step sampling: the last index with Times[k] <= seconds, clamped to the final sample.
+    static Matrix3D SampleStep(DqixModelJointTrack track, double seconds)
+    {
+        int k = 0;
+        var times = track.Times;
+        for (int i = 0; i < times.Length; i++)
+        {
+            if (times[i] > seconds) break;
+            k = i;
+        }
+        return track.Frames[k];
+    }
+
+    // Smooth sampling: interpolate the two neighbouring frames per joint. At an authored sample the
+    // stored frame is returned verbatim (no reconstruct round-trip), and a joint whose neighbours
+    // cannot be decomposed falls back to step for that joint only.
+    static Matrix3D SampleSmooth(DqixModelJointTrack track, double seconds)
+    {
+        var times = track.Times;
+        int k = 0;
+        for (int i = 0; i < times.Length; i++)
+        {
+            if (times[i] > seconds) break;
+            k = i;
+        }
+        if (k >= times.Length - 1 || seconds == times[k]) return track.Frames[k];
+        double sx0, sy0, sz0, sx1, sy1, sz1;
+        Vector3D t0, t1;
+        Matrix3D r0, r1;
+        if (!Decompose(track.Frames[k], out sx0, out sy0, out sz0, out t0, out r0) ||
+            !Decompose(track.Frames[k + 1], out sx1, out sy1, out sz1, out t1, out r1))
+            return track.Frames[k];
+        double u = (seconds - times[k]) / (times[k + 1] - times[k]);
+        double sx = sx0 + (sx1 - sx0) * u, sy = sy0 + (sy1 - sy0) * u, sz = sz0 + (sz1 - sz0) * u;
+        double tx = t0.X + (t1.X - t0.X) * u, ty = t0.Y + (t1.Y - t0.Y) * u, tz = t0.Z + (t1.Z - t0.Z) * u;
+        Matrix3D rotation = Slerp(r0, r1, u);
+        // Rebuild the row-scaled local A' = diag(s') . R' and restore the interpolated offsets.
+        var lower = track.Frames[k];
+        return new Matrix3D(
+            sx * rotation.M11, sx * rotation.M12, sx * rotation.M13, lower.M14,
+            sy * rotation.M21, sy * rotation.M22, sy * rotation.M23, lower.M24,
+            sz * rotation.M31, sz * rotation.M32, sz * rotation.M33, lower.M34,
+            tx, ty, tz, lower.M44);
+    }
+
+    // The reference dialect's local is row-scaled: the upper-left 3x3 is diag(s) . R, so each row is
+    // one per-axis scale times a rotation row. Measured over all 1926 joint frames of the reference
+    // DAE: row-scaled orthogonality residual 2.6e-4 (det in [0.99999997, 1.0]) versus 1.3e-1 for the
+    // column reading. Non-decomposable means a row norm <= 1e-12, a non-positive determinant (mirror),
+    // or a non-finite component.
+    static bool Decompose(Matrix3D frame, out double sx, out double sy, out double sz,
+        out Vector3D translation, out Matrix3D rotation)
+    {
+        sx = 0; sy = 0; sz = 0;
+        translation = new Vector3D();
+        rotation = Matrix3D.Identity;
+        double[] components = { frame.M11, frame.M12, frame.M13, frame.M21, frame.M22, frame.M23,
+            frame.M31, frame.M32, frame.M33, frame.OffsetX, frame.OffsetY, frame.OffsetZ };
+        for (int i = 0; i < components.Length; i++) if (!IsFinite(components[i])) return false;
+        sx = Math.Sqrt(frame.M11 * frame.M11 + frame.M12 * frame.M12 + frame.M13 * frame.M13);
+        sy = Math.Sqrt(frame.M21 * frame.M21 + frame.M22 * frame.M22 + frame.M23 * frame.M23);
+        sz = Math.Sqrt(frame.M31 * frame.M31 + frame.M32 * frame.M32 + frame.M33 * frame.M33);
+        if (!(sx > 1e-12) || !(sy > 1e-12) || !(sz > 1e-12)) return false;
+        double determinant = frame.M11 * (frame.M22 * frame.M33 - frame.M23 * frame.M32)
+            - frame.M12 * (frame.M21 * frame.M33 - frame.M23 * frame.M31)
+            + frame.M13 * (frame.M21 * frame.M32 - frame.M22 * frame.M31);
+        if (!IsFinite(determinant) || determinant < 0) return false;
+        translation = new Vector3D(frame.OffsetX, frame.OffsetY, frame.OffsetZ);
+        rotation = new Matrix3D(
+            frame.M11 / sx, frame.M12 / sx, frame.M13 / sx, 0,
+            frame.M21 / sy, frame.M22 / sy, frame.M23 / sy, 0,
+            frame.M31 / sz, frame.M32 / sz, frame.M33 / sz, 0,
+            0, 0, 0, 1);
+        return true;
+    }
+
+    // Shortest-arc slerp of two rotations, via the standard matrix <-> quaternion trace branch.
+    static Matrix3D Slerp(Matrix3D a, Matrix3D b, double u)
+    {
+        double ax, ay, az, aw, bx, by, bz, bw;
+        ToQuaternion(a, out ax, out ay, out az, out aw);
+        ToQuaternion(b, out bx, out by, out bz, out bw);
+        double dot = ax * bx + ay * by + az * bz + aw * bw;
+        if (dot < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; dot = -dot; }
+        if (dot > 1) dot = 1;
+        double cx, cy, cz, cw;
+        if (dot > 0.9995)
+        {
+            // Nearly identical: a normalized lerp is numerically safer than dividing by sin(theta0).
+            cx = ax + (bx - ax) * u; cy = ay + (by - ay) * u;
+            cz = az + (bz - az) * u; cw = aw + (bw - aw) * u;
+            double length = Math.Sqrt(cx * cx + cy * cy + cz * cz + cw * cw);
+            if (!(length > 0)) return a;
+            cx /= length; cy /= length; cz /= length; cw /= length;
+        }
+        else
+        {
+            double theta0 = Math.Acos(dot);
+            double theta = theta0 * u;
+            double sinTheta = Math.Sin(theta), sinTheta0 = Math.Sin(theta0);
+            double scale0 = Math.Cos(theta) - dot * sinTheta / sinTheta0;
+            double scale1 = sinTheta / sinTheta0;
+            cx = ax * scale0 + bx * scale1; cy = ay * scale0 + by * scale1;
+            cz = az * scale0 + bz * scale1; cw = aw * scale0 + bw * scale1;
+        }
+        return FromQuaternion(cx, cy, cz, cw);
+    }
+
+    // Exact inverse of FromQuaternion for this file's matrix layout. The parser transposes the DAE
+    // matrix (DqixModelGeometry), so a joint's stored 3x3 is the transpose of the textbook
+    // column-vector rotation form. The vector part must therefore be read with the opposite sign to
+    // the column-vector formula: reading it with those signs returns the conjugate, which makes
+    // FromQuaternion(ToQuaternion(R)) == R^T and Slerp transpose its own inputs (measured endpoint
+    // error 0.5176 before this sign correction; 0 after).
+    static void ToQuaternion(Matrix3D m, out double x, out double y, out double z, out double w)
+    {
+        double trace = m.M11 + m.M22 + m.M33;
+        if (trace > 0)
+        {
+            double s = Math.Sqrt(trace + 1.0) * 2.0;
+            w = 0.25 * s; x = (m.M32 - m.M23) / s; y = (m.M13 - m.M31) / s; z = (m.M21 - m.M12) / s;
+        }
+        else if (m.M11 > m.M22 && m.M11 > m.M33)
+        {
+            double s = Math.Sqrt(1.0 + m.M11 - m.M22 - m.M33) * 2.0;
+            w = (m.M32 - m.M23) / s; x = 0.25 * s; y = (m.M12 + m.M21) / s; z = (m.M13 + m.M31) / s;
+        }
+        else if (m.M22 > m.M33)
+        {
+            double s = Math.Sqrt(1.0 + m.M22 - m.M11 - m.M33) * 2.0;
+            w = (m.M13 - m.M31) / s; x = (m.M12 + m.M21) / s; y = 0.25 * s; z = (m.M23 + m.M32) / s;
+        }
+        else
+        {
+            double s = Math.Sqrt(1.0 + m.M33 - m.M11 - m.M22) * 2.0;
+            w = (m.M21 - m.M12) / s; x = (m.M13 + m.M31) / s; y = (m.M23 + m.M32) / s; z = 0.25 * s;
+        }
+    }
+
+    static Matrix3D FromQuaternion(double x, double y, double z, double w)
+    {
+        double xx = x * x, yy = y * y, zz = z * z;
+        double xy = x * y, xz = x * z, yz = y * z;
+        double wx = w * x, wy = w * y, wz = w * z;
+        return new Matrix3D(
+            1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy), 0,
+            2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx), 0,
+            2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy), 0,
+            0, 0, 0, 1);
+    }
+
+    static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    private static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
+}

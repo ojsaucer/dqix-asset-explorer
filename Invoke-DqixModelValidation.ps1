@@ -58,7 +58,7 @@ function ErrorText($Record){
     return $error.Message
 }
 function CanResume($Prior,[string]$Key,[string]$ExpectedFrame){
-    if(!$Prior.PSObject.Properties['SchemaVersion'] -or $Prior.SchemaVersion -ne 1){return $false}
+    if(!$Prior.PSObject.Properties['SchemaVersion'] -or $Prior.SchemaVersion -ne 2){return $false}
     if($Prior.InputKey -cne $Key -or !$Prior.Complete){return $false}
     if(!$Prior.PSObject.Properties['Dependencies']){return $false}
     foreach($dependency in $Prior.Dependencies){
@@ -160,7 +160,7 @@ public static class DqixModelFrameChecks
             [DqixViewerStartup]::NoLinks($asset.Path)
             $dependencies+=[pscustomobject]@{Path=$asset.Path;SHA256=if(Test-Path -LiteralPath $asset.Path -PathType Leaf){Hash $asset.Path}else{'missing'}}
         }
-        $row=[ordered]@{SchemaVersion=1;ContextId=$context.Id;OriginalId=$context.OriginalId;Source=$context.Source;SourceSHA256=$actualSource;NativeSHA256=$actualNative;InputKey=$itemKey;Dependencies=$dependencies;SourceVerified=$false;GeometryReady=$false;GeometryStatus='not-verified';SceneConstructed=$false;ActualOffscreenRendered=$false;TextureCoverage='not-attempted';Materials=0;TexturedMaterials=0;Vertices=0;Triangles=0;ForegroundPixels=0;FramePath='';FrameSHA256='';Disposition='not-attempted';Error='';Complete=$false}
+        $row=[ordered]@{SchemaVersion=2;ContextId=$context.Id;OriginalId=$context.OriginalId;Source=$context.Source;SourceSHA256=$actualSource;NativeSHA256=$actualNative;InputKey=$itemKey;Dependencies=$dependencies;SourceVerified=$false;GeometryReady=$false;GeometryStatus='not-verified';SceneConstructed=$false;ActualOffscreenRendered=$false;TextureCoverage='not-attempted';Materials=0;TexturedMaterials=0;Vertices=0;Triangles=0;ForegroundPixels=0;FramePath='';FrameSHA256='';Animations=$context.Animations.Count;WithheldAnimations=$context.WithheldAnimations;WithheldModels=$context.WithheldModels;Clips=0;AnimationCoverage=$(if($context.Animations.Count -gt 0){'same-container'}elseif($context.WithheldAnimations -gt 0){'withheld'}else{'none'});AnimationDisposition='';AnimatedFramePath='';AnimatedFrameSHA256='';AnimatedFrameDisposition='none';Disposition='not-attempted';Error='';Complete=$false}
         $itemClock=[Diagnostics.Stopwatch]::StartNew()
         try{
             $null=$verifyNative.Invoke($resources,[object[]]@($context,$token))
@@ -197,6 +197,23 @@ public static class DqixModelFrameChecks
             if($foreground -le 100){throw 'Offscreen frame has no meaningful model foreground below the text overlay.'}
             $row.FramePath=$frame;$row.FrameSHA256=Hash $frame
             $row.ActualOffscreenRendered=$true;$row.Disposition='rendered-static-approximation'
+            if($result.Mesh.Clips.Count -gt 0){
+                $row.Clips=$result.Mesh.Clips.Count
+                $row.AnimationDisposition=$result.AnimationDisposition
+                $clip=$result.Mesh.Clips[0]
+                $null=$browser.SelectClip($clip.Name)
+                $animatedStart=$browser.CaptureFrameAt(($context.Id+'-animated-0.png'),[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight,0.0)
+                $animatedStartFrame=Join-Path $output ('frames\'+$context.Id+'-animated-0.png')
+                Copy-Item -LiteralPath $animatedStart -Destination $animatedStartFrame -Force
+                $animatedMid=$browser.CaptureFrameAt(($context.Id+'-animated-1.png'),[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight,($clip.Duration/2.0))
+                $animatedMidFrame=Join-Path $output ('frames\'+$context.Id+'-animated-1.png')
+                Copy-Item -LiteralPath $animatedMid -Destination $animatedMidFrame -Force
+                $row.AnimatedFramePath=$animatedMidFrame;$row.AnimatedFrameSHA256=Hash $animatedMidFrame
+                $row.AnimatedFrameDisposition=if($clip.Duration -le 0 -or [DqixModelSkin]::Frames($clip) -le 1){'still-clip'}elseif($row.AnimatedFrameSHA256 -cne (Hash $animatedStartFrame)){'moved'}else{'rendered-no-visible-movement'}
+                $browser.ClearClip()
+            }else{
+                $row.AnimationDisposition=$result.AnimationDisposition
+            }
         }catch{
             $row.Error=ErrorText $_;$row.Disposition='unavailable'
             $browser.CancelPending();WaitWorkers 30
@@ -212,7 +229,7 @@ public static class DqixModelFrameChecks
     }
     foreach($name in $hashes.Keys){if((Hash (LocalPath $name)) -ne $hashes[$name]){throw "Helper/tool/policy changed during validation: $name"}}
     if((Hash $checkpoint) -ne $checkpointHash -or (Hash $contextsFile) -ne $contextHash){throw 'Selected checkpoint or validation targets changed during the run.'}
-    $records|Select-Object ContextId,OriginalId,Source,SourceVerified,GeometryReady,GeometryStatus,SceneConstructed,ActualOffscreenRendered,TextureCoverage,Materials,TexturedMaterials,Triangles,ForegroundPixels,Disposition,Error|
+    $records|Select-Object ContextId,OriginalId,Source,SourceVerified,GeometryReady,GeometryStatus,SceneConstructed,ActualOffscreenRendered,TextureCoverage,Materials,TexturedMaterials,Triangles,ForegroundPixels,Disposition,Error,Animations,Clips,AnimationCoverage,AnimationDisposition,AnimatedFrameDisposition|
         Export-Csv -LiteralPath (Join-Path $output 'model-results.csv') -NoTypeInformation -Encoding UTF8
     $summary=[pscustomobject]@{
         Status=if($records.Count -eq $targets.Count){'complete'}else{'bounded-incomplete'}
@@ -224,8 +241,13 @@ public static class DqixModelFrameChecks
         RenderedPartlyTextured=@($records|Where-Object {$_.ActualOffscreenRendered -and $_.TextureCoverage -eq 'partly-source-bound'}).Count
         RenderedUntextured=@($records|Where-Object {$_.ActualOffscreenRendered -and $_.TextureCoverage -eq 'explicitly-untextured'}).Count
         Unavailable=@($records|Where-Object Disposition -eq 'unavailable').Count
+        Animations=@($records|Where-Object {$_.Animations -gt 0}).Count
+        Clips=@($records|Where-Object {$_.Clips -gt 0}).Count
+        AnimationCoverage=@($records|Where-Object {$_.AnimationCoverage -eq 'same-container'}).Count
+        AnimationDisposition=@($records|Where-Object {$_.AnimationDisposition -like '*same-container-source-bound*'}).Count
+        AnimatedFrameDisposition=@($records|Where-Object {$_.AnimatedFrameDisposition -eq 'moved'}).Count
         ElapsedSeconds=$clock.Elapsed.TotalSeconds;OwnerWindowActions=$false;DefaultActivation=$false;PointFilteringAcceptanceMet=($browser.RendererName -eq 'software')
-        Qualification='Selected source contexts only; actual offscreen renderer frames, not hardware/screen or native-command fidelity. Unaffected models untested by this run.'
+        Qualification='Selected source contexts only; actual offscreen renderer frames, not hardware/screen or native-command fidelity. Unaffected models untested by this run. Animation evidence is same-container only: clips are captured at a single mid-clip time with smooth SRT interpolation by default (stepped mode optional) and approximate timing, not certified game-time assignment.'
     }
     AtomicJson (Join-Path $output 'completion.json') $summary
     $summary|ConvertTo-Json -Depth 5

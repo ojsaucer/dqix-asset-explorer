@@ -1,11 +1,15 @@
 <#
 .SYNOPSIS
-Validates the production, source-bound static model loader and embedded WPF UI.
+Validates the production, source-bound model loader with same-container skeletal clip playback and embedded WPF UI.
 .DESCRIPTION
 Run in a fresh Windows PowerShell 5.1 STA process. Uses the verified checkpoint
 and actual native NPC, enemy, object and wolf models. Only fresh test caches,
 fixtures, captures and reports are written; native assets and saved picks are
-never changed. Nonunit skinning remains an explicit production rejection.
+never changed. The default view stays at rest and byte-identical; attached
+same-container clips are sampled at the measured source rate, smooth (SRT slerp)
+by default with an optional stepped mode, and are
+same-container evidence only, not certified game-time assignment. Nonunit
+skinning remains an explicit production rejection.
 #>
 [CmdletBinding()]
 param([string]$CheckpointPath,[string]$TestRoot)
@@ -65,11 +69,101 @@ function DaeReject([string]$Name,[string]$Text,[string]$Pattern){
     $p=Fixture $Name $Text
     Reject $Name {[DqixModelGeometry]::Read($p,$token)} $Pattern
 }
+function AnimatedFixture([int]$Samples,[string]$RootLast=''){
+    # Hand-computable two-joint skin: joint0 (root) and joint1 (its child) both rest at identity,
+    # a unit-weight triangle (v0,v1 on joint0; v2 on joint1), clip skillA moves joint0 +X and
+    # clip skillB moves joint1 +Z. Parameterised so the sample-count bound can be exercised.
+    # $RootLast overrides joint0's final sample, so a rotation (not just a translation) can be
+    # exercised: a translating-only fixture cannot detect a transposed rotation interpolation.
+    $time=((0..($Samples-1)) -join ' ')
+    $linear=((1..$Samples|ForEach-Object {'LINEAR'}) -join ' ')
+    $identity=(1..$Samples|ForEach-Object {'1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1'})
+    $lastRoot='1 0 0 10 0 1 0 0 0 0 1 0 0 0 0 1'
+    if($RootLast){$lastRoot=$RootLast}
+    $root=$identity.Clone();$root[$Samples-1]=$lastRoot
+    $child=$identity.Clone();$child[$Samples-1]='1 0 0 0 0 1 0 0 0 0 1 20 0 0 0 1'
+    $frames=$Samples*16;$end=$Samples-1
+    @"
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>
+<library_materials><material id="material0" name="native-material"/></library_materials>
+<library_geometries><geometry id="geometry0"><mesh>
+<source id="pos"><float_array id="pa" count="9">0 0 0 4 0 0 0 4 0</float_array><technique_common><accessor source="#pa" count="3" stride="3"/></technique_common></source>
+<vertices id="verts"><input semantic="POSITION" source="#pos"/></vertices>
+<triangles count="1" material="m"><input semantic="VERTEX" source="#verts" offset="0"/><p>0 1 2</p></triangles>
+</mesh></geometry></library_geometries>
+<library_controllers><controller id="controller0"><skin source="#geometry0">
+<bind_shape_matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</bind_shape_matrix>
+<source id="jointnames"><Name_array id="jointnames-a" count="2">joint0 joint1</Name_array><technique_common><accessor source="#jointnames-a" count="2" stride="1"/></technique_common></source>
+<source id="invbind"><float_array id="invbind-a" count="32">1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</float_array><technique_common><accessor source="#invbind-a" count="2" stride="16"/></technique_common></source>
+<source id="weights"><float_array id="weights-a" count="3">1 1 1</float_array><technique_common><accessor source="#weights-a" count="3" stride="1"/></technique_common></source>
+<joints><input semantic="JOINT" source="#jointnames"/><input semantic="INV_BIND_MATRIX" source="#invbind"/></joints>
+<vertex_weights count="3"><input semantic="JOINT" source="#jointnames" offset="0"/><input semantic="WEIGHT" source="#weights" offset="1"/><vcount>1 1 1</vcount><v>0 0 0 0 1 2</v></vertex_weights>
+</skin></controller></library_controllers>
+<library_animations>
+<animation id="a0">
+<source id="a0-time"><float_array id="a0-time-a" count="$Samples">$time</float_array><technique_common><accessor source="#a0-time-a" count="$Samples" stride="1"/></technique_common></source>
+<source id="a0-mat"><float_array id="a0-mat-a" count="$frames">$($root -join ' ')</float_array><technique_common><accessor source="#a0-mat-a" count="$Samples" stride="16"/></technique_common></source>
+<source id="a0-int"><Name_array id="a0-int-a" count="$Samples">$linear</Name_array><technique_common><accessor source="#a0-int-a" count="$Samples" stride="1"/></technique_common></source>
+<sampler id="a0-sampler"><input semantic="INPUT" source="#a0-time"/><input semantic="OUTPUT" source="#a0-mat"/><input semantic="INTERPOLATION" source="#a0-int"/></sampler>
+<channel source="#a0-sampler" target="joint0/transform"/>
+</animation>
+<animation id="a1">
+<source id="a1-time"><float_array id="a1-time-a" count="$Samples">$time</float_array><technique_common><accessor source="#a1-time-a" count="$Samples" stride="1"/></technique_common></source>
+<source id="a1-mat"><float_array id="a1-mat-a" count="$frames">$($child -join ' ')</float_array><technique_common><accessor source="#a1-mat-a" count="$Samples" stride="16"/></technique_common></source>
+<source id="a1-int"><Name_array id="a1-int-a" count="$Samples">$linear</Name_array><technique_common><accessor source="#a1-int-a" count="$Samples" stride="1"/></technique_common></source>
+<sampler id="a1-sampler"><input semantic="INPUT" source="#a1-time"/><input semantic="OUTPUT" source="#a1-mat"/><input semantic="INTERPOLATION" source="#a1-int"/></sampler>
+<channel source="#a1-sampler" target="joint1/transform"/>
+</animation>
+</library_animations>
+<library_animation_clips>
+<animation_clip id="anim0" name="skillA" end="$end"><instance_animation url="#a0"/></animation_clip>
+<animation_clip id="anim1" name="skillB" end="$end"><instance_animation url="#a1"/></animation_clip>
+</library_animation_clips>
+<library_visual_scenes><visual_scene id="scene0" name="unit">
+<node id="node"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+<instance_controller url="#controller0"><bind_material><technique_common><instance_material symbol="m" target="#material0"/></technique_common></bind_material></instance_controller>
+</node>
+<node id="joint0"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+<node id="joint1"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix></node>
+</node>
+</visual_scene></library_visual_scenes>
+<scene><instance_visual_scene url="#scene0"/></scene>
+</COLLADA>
+"@
+}
+function PosedPoints([string]$Text,[int]$Clip,[double]$Seconds,[bool]$Smooth=$true){
+    $mesh=[DqixModelGeometry]::Read((Fixture ('posed-'+$Clip+'-'+$Seconds+'-'+$Smooth) $Text),$token)
+    [DqixModelSkin]::Pose($mesh,$Clip,$Seconds,$Smooth)
+    return $mesh.Parts[0].Positions
+}
+function PointsMatch($Points,[double[]]$Expected){
+    if($Points.Count*3 -ne $Expected.Count){return $false}
+    for($i=0;$i -lt $Points.Count;$i++){
+        if([Math]::Abs($Points[$i].X-$Expected[$i*3]) -ge 1e-9 -or [Math]::Abs($Points[$i].Y-$Expected[$i*3+1]) -ge 1e-9 -or
+            [Math]::Abs($Points[$i].Z-$Expected[$i*3+2]) -ge 1e-9){return $false}
+    }
+    return $true
+}
+function MaxPointDelta($A,$B){
+    $max=0.0
+    for($i=0;$i -lt $A.Count;$i++){
+        $dx=$A[$i].X-$B[$i].X;$dy=$A[$i].Y-$B[$i].Y;$dz=$A[$i].Z-$B[$i].Z
+        $d=[Math]::Sqrt($dx*$dx+$dy*$dy+$dz*$dz)
+        if($d -gt $max){$max=$d}
+    }
+    return $max
+}
 function CloneContext($Original,[bool]$Records){
     $clone=[DqixModelContext]::new()
     foreach($field in $clone.GetType().GetFields()){
         if($field.FieldType -eq [string]){$field.SetValue($clone,$field.GetValue($Original))}
     }
+    foreach($name in @('WithheldAnimations','WithheldModels')){
+        $field=$clone.GetType().GetField($name)
+        $field.SetValue($clone,$field.GetValue($Original))
+    }
+    foreach($member in $Original.Animations){$clone.Animations.Add($member)}
     if($Records){
         $target=Field $clone 'Records'
         foreach($record in (Field $Original 'Records')){
@@ -207,6 +301,40 @@ try{
         $models.Add([pscustomobject]@{Role=$sample.Role;Context=$c.Id;Source=$c.Source;OriginalId=$c.OriginalId;SourceSHA256=$c.SourceSHA256;NativeSHA256=$c.NativeSHA256;Vertices=$result.Mesh.Vertices;Triangles=$result.Mesh.Triangles;RenderedTriangles=$renderedTriangles;Materials=$result.Mesh.Parts.Count;TexturedMaterials=$result.TexturedMaterials;Joints=$result.Mesh.Joints;BindResidual=$result.Mesh.BindResidual;NonplanarQuads=$result.Mesh.NonplanarQuads;ForegroundPixels=$foreground;Capture=$capture;Cache=$result.CacheDirectory;CacheKey=$result.CacheKey})
         if(!$firstContext){$firstContext=$c;$firstResult=$result}
     }
+    $plain=Context ' > kanoke\.nsbmd$'
+    $plainResult=Preview $plain
+    Assert 'Non-animated object context attaches and withholds no same-container clips' ($plain.Animations.Count -eq 0 -and $plain.WithheldAnimations -eq 0 -and $plain.WithheldModels -eq 0)
+    Assert 'Non-animated object preview has no clips and no animation assignment' ($plainResult.Mesh.Clips.Count -eq 0 -and $plainResult.AttachedAnimations -eq 0 -and $plainResult.AnimationDisposition -ceq 'none')
+    $null=Preview $firstContext
+    $staticCapture=$browser.CaptureFrame(($firstContext.Id+'.png'),[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight)
+    $staticHash=(Get-FileHash -LiteralPath $staticCapture).Hash
+    $member=$firstContext.Animations[0]
+    $clip=$firstResult.Mesh.Clips[0]
+    Assert 'Animated NPC attaches exactly one same-container skeletal member' ($firstContext.Animations.Count -eq 1 -and $firstContext.WithheldAnimations -eq 0)
+    Assert 'Attached animation member is a real NSBCA leaf with a valid hash' ($member.Name -match '\.nsbca$' -and $member.Bytes -gt 0 -and $member.SHA256 -match '^[0-9a-f]{64}$' -and (Test-Path -LiteralPath $member.Path -PathType Leaf))
+    Assert 'Animated NPC result exposes one attached poseable clip' ($firstResult.AttachedAnimations -eq 1 -and $firstResult.Mesh.Clips.Count -eq 1 -and [DqixModelSkin]::Supported($firstResult.Mesh))
+    Assert 'Animation disposition records same-container source binding' ($firstResult.AnimationDisposition -match '^same-container-source-bound: 1 clip')
+    Assert 'Animation provenance marks same-container evidence and names the member and clip' ($firstResult.Provenance.Contains('same-container evidence only') -and $firstResult.Provenance.Contains('not certified game-time assignment') -and $firstResult.Provenance.Contains($member.SHA256) -and $firstResult.Provenance.Contains($clip.Name))
+    Assert 'Attached clip starts at zero and keeps the 60 Hz source cadence' ($clip.Tracks[0].Times[0] -eq 0 -and [Math]::Abs(1.0/($clip.Tracks[0].Times[1]-$clip.Tracks[0].Times[0])-60.0) -lt 1e-9 -and $clip.Duration -gt 0)
+    Assert 'Browser exposes exactly the one attached same-container clip' ($browser.Clips.Count -eq 1 -and $browser.StatusText.Contains('same-container clip'))
+    Assert 'SelectClip selects the attached clip at rest' ($browser.SelectClip($clip.Name) -and $browser.AnimationFrame -eq 0 -and $browser.AnimationTime -eq 0)
+    $zeroA=$browser.CaptureFrameAt('anim-0-a.png',[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight,0.0)
+    $zeroB=$browser.CaptureFrameAt('anim-0-b.png',[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight,0.0)
+    Assert 'Clip capture at time zero is byte-deterministic' ((Get-FileHash -LiteralPath $zeroA).Hash -ceq (Get-FileHash -LiteralPath $zeroB).Hash)
+    $midA=$browser.CaptureFrameAt('anim-mid-a.png',[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight,($clip.Duration/2.0))
+    Assert 'Mid-clip capture moves pixels away from the zero capture' ((Get-FileHash -LiteralPath $midA).Hash -cne (Get-FileHash -LiteralPath $zeroA).Hash)
+    $midB=$browser.CaptureFrameAt('anim-mid-b.png',[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight,($clip.Duration/2.0))
+    Assert 'Mid-clip capture repeats byte-identically' ((Get-FileHash -LiteralPath $midB).Hash -ceq (Get-FileHash -LiteralPath $midA).Hash)
+    $browser.ShowAnimationFrame(10)
+    Assert 'Advanced frame stepper poses the exact requested source frame' ($browser.AnimationFrame -eq 10 -and [Math]::Abs($browser.AnimationTime-10.0/60.0) -lt 1e-9)
+    $browser.PlayAnimation($clip.Name)
+    Assert 'PlayAnimation starts the selected clip' ($browser.IsAnimating)
+    $browser.PauseAnimation()
+    Assert 'PauseAnimation stops playback and retains the shown frame' (!$browser.IsAnimating -and $browser.AnimationFrame -eq 10)
+    $browser.ClearClip()
+    Assert 'ClearClip returns to the static rest pose' ($browser.AnimationFrame -eq 0 -and !$browser.IsAnimating)
+    $restCapture=$browser.CaptureFrame(($firstContext.Id+'.png'),[DqixModelBrowser]::ScreenWidth,[DqixModelBrowser]::ScreenHeight)
+    Assert 'Rest capture after clip playback is byte-identical to the static baseline' ((Get-FileHash -LiteralPath $restCapture).Hash -ceq $staticHash)
     $position=$browser.CameraPosition;$browser.Orbit(0.3,0.2)
     Assert 'Orbit changes the actual embedded camera' ($browser.CameraPosition -ne $position)
     $position=$browser.CameraPosition;$browser.Zoom(0.8)
@@ -229,6 +357,25 @@ try{
     $receipt.Key='changed';[IO.File]::WriteAllText("$($rebuilt.CacheDirectory)\receipt.json",($receipt|ConvertTo-Json -Depth 8))
     Reject 'Cache receipt context/key mismatch rejects' {$resources.Load($firstContext,$false,$token,$null)} 'receipt identity'
     $null=$resources.Load($firstContext,$true,$token,$null)
+    $cachedAnimation=@(Get-ChildItem -LiteralPath $rebuilt.CacheDirectory -Filter 'anim-*.nsbca' -File)
+    Assert 'Animated cache entry stages exactly one same-container member' ($cachedAnimation.Count -eq 1)
+    [IO.File]::AppendAllText($cachedAnimation[0].FullName,' ')
+    Reject 'Tampered staged same-container animation rejects as a changed cache file' {$resources.Load($firstContext,$false,$token,$null)} 'cache changed'
+    $animRebuilt=$resources.Load($firstContext,$true,$token,$null)
+    Assert 'Explicit rebuild regenerates the staged same-container member byte-for-byte' ((Get-FileHash -LiteralPath (Join-Path $animRebuilt.CacheDirectory 'anim-0.nsbca')).Hash -ieq $firstContext.Animations[0].SHA256)
+    $animationTampered=CloneContext $firstContext $false
+    $fakeAnimation=[DqixAnimationMember]::new()
+    $fakeAnimation.Path=Join-Path $run 'changed-animation.nsbca'
+    $fakeAnimation.SHA256=$firstContext.Animations[0].SHA256
+    $fakeAnimation.Name=$firstContext.Animations[0].Name
+    $fakeAnimation.Bytes=$firstContext.Animations[0].Bytes
+    $animationBytes=[IO.File]::ReadAllBytes($firstContext.Animations[0].Path)
+    $animationBytes[0]=$animationBytes[0] -bxor 1
+    [IO.File]::WriteAllBytes($fakeAnimation.Path,$animationBytes)
+    $animationTampered.Animations[0]=$fakeAnimation
+    $identity=[DqixModelResources].GetMethod('Identity',[Reflection.BindingFlags]'Static,NonPublic')
+    $animationTampered.Id=$identity.Invoke($null,[object[]]@($animationTampered))
+    Reject 'Changed same-container source animation member rejects' {$resources.Load($animationTampered,$false,$token,$null)} 'animation member changed'
     $old=$firstContext.Id;$firstContext.Id=('0'*64)
     try{Reject 'Mutated context identity rejects' {$resources.Load($firstContext,$false,$token,$null)} 'context identity'}finally{$firstContext.Id=$old}
     $old=$firstContext.SourceSHA256;$firstContext.SourceSHA256=('0'*64)
@@ -352,6 +499,8 @@ try{
     }
     DaeReject 'Empty primitive cannot count as successful geometry' $emptyDoc.OuterXml 'Empty geometry'
     DaeReject 'Unsupported animation rejects' ($goodDae.Replace('</COLLADA>','<library_animations/></COLLADA>')) 'Unsupported COLLADA feature'
+    DaeReject 'Animated DAE without an animation-clip library rejects' ($goodDae -replace '(?s)<library_animation_clips>.*?</library_animation_clips>','') 'Unsupported COLLADA feature'
+    DaeReject 'Animation channel that targets a non-joint node rejects' ($goodDae -replace 'target="[^"]*/transform"','target="jointZZZ/transform"') 'not a skin joint'
     DaeReject 'Projective skeleton-bind transform rejects' ($goodDae -replace '(<matrix[^>]*>)[^<]*','${1}1 0 0 0 0 1 0 0 0 0 1 0 1 0 0 1') 'constant-homogeneous'
     $unitDae=@'
 <COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
@@ -372,6 +521,43 @@ try{
     $unitPath=Fixture 'unit-triangle' $unitDae
     $unitMesh=[DqixModelGeometry]::Read($unitPath,$token)
     Assert 'Strict triangles dialect retains positions/UV/indices without skinning' ($unitMesh.Vertices -eq 3 -and $unitMesh.Triangles -eq 1 -and $unitMesh.Joints -eq 0 -and $unitMesh.Parts[0].UV[0].Y -eq 1)
+    $animDae=AnimatedFixture 2
+    $animPath=Fixture 'animated-skeleton' $animDae
+    $animMesh=[DqixModelGeometry]::Read($animPath,$token)
+    Assert 'Hand-built two-joint skeleton is accepted with exactly two clips' ($animMesh.Vertices -eq 3 -and $animMesh.Triangles -eq 1 -and $animMesh.Joints -eq 2 -and $animMesh.Clips.Count -eq 2)
+    Assert 'Animated fixture clips have distinct nonempty names, one track each, starting at zero' (@($animMesh.Clips|Where-Object {$_.Tracks.Count -ne 1 -or $_.Tracks[0].Times[0] -ne 0 -or !$_.Name}).Count -eq 0 -and $animMesh.Clips[0].Name -cne $animMesh.Clips[1].Name)
+    Assert 'Animated fixture is poseable with two one-second 60 Hz tracks' ([DqixModelSkin]::Supported($animMesh) -and (@($animMesh.Clips|Where-Object {[DqixModelSkin]::Frames($_) -ne 2 -or [DqixModelSkin]::SampleRate($_) -ne 1.0}).Count -eq 0))
+    Assert 'Rest pose reproduces the raw bind triangle exactly' (PointsMatch (PosedPoints $animDae (-1) 0.0) @(0,0,0,4,0,0,0,4,0))
+    Assert 'Root clip translation poses the hand-computed triangle' (PointsMatch (PosedPoints $animDae 0 1.0) @(10,0,0,14,0,0,10,4,0))
+    Assert 'Child clip translation composes through the joint hierarchy' (PointsMatch (PosedPoints $animDae 1 1.0) @(0,0,0,4,0,0,0,4,20))
+    Assert 'Smooth sampling interpolates a root translation halfway between keys' (PointsMatch (PosedPoints $animDae 0 0.5 $true) @(5,0,0,9,0,0,5,4,0))
+    Assert 'Stepped sampling holds the previous key instead of interpolating' (PointsMatch (PosedPoints $animDae 0 0.5 $false) @(0,0,0,4,0,0,0,4,0))
+    Assert 'Smooth sampling is the default pose mode' (PointsMatch (PosedPoints $animDae 0 0.5) @(5,0,0,9,0,0,5,4,0))
+    Assert 'Smooth and stepped agree exactly at an authored key' ((PointsMatch (PosedPoints $animDae 0 1.0 $true) @(10,0,0,14,0,0,10,4,0)) -and (PointsMatch (PosedPoints $animDae 0 1.0 $false) @(10,0,0,14,0,0,10,4,0)))
+    Assert 'Every hand-built clip track is safe to interpolate' (@($animMesh.Clips|Where-Object {-not [DqixModelSkin]::Smooth($_.Tracks[0])}).Count -eq 0)
+    Assert 'Browser defaults to smooth motion sampling' $browser.SmoothMotion
+    $browser.SmoothMotion=$false
+    Assert 'Smooth motion can be switched to stepped' (!$browser.SmoothMotion)
+    $browser.SmoothMotion=$true
+    Assert 'Smooth motion restores after the toggle' $browser.SmoothMotion
+    # A rotating fixture: joint0 turns +90 degrees about Z between its two keys, so the in-between
+    # pose has a hand-computable direction. A translating-only fixture cannot detect a transposed
+    # rotation interpolation, which is exactly the defect this guards.
+    $rotDae=AnimatedFixture 2 '0 -1 0 0 1 0 0 0 0 0 1 0 0 0 0 1'
+    Assert 'Rotating fixture keeps both authored keys exact under smooth sampling' (
+        (PointsMatch (PosedPoints $rotDae 0 0.0 $true) @(0,0,0,4,0,0,0,4,0)) -and
+        (PointsMatch (PosedPoints $rotDae 0 1.0 $true) @(0,0,0,0,4,0,-4,0,0)))
+    Assert 'Smooth rotation interpolates halfway in the correct direction' (
+        PointsMatch (PosedPoints $rotDae 0 0.5 $true) @(0,0,0,2.8284271247461903,2.8284271247461903,0,-2.8284271247461903,2.8284271247461903,0))
+    Assert 'Stepped rotation holds the previous key instead of interpolating' (
+        PointsMatch (PosedPoints $rotDae 0 0.5 $false) @(0,0,0,4,0,0,0,4,0))
+    Assert 'Smooth pose converges to its authored key instead of jumping' ((MaxPointDelta (PosedPoints $rotDae 0 1.0) (PosedPoints $rotDae 0 0.999999)) -lt 0.001)
+    Assert 'Smooth pose leaves its authored key continuously' ((MaxPointDelta (PosedPoints $rotDae 0 0.0) (PosedPoints $rotDae 0 0.000001)) -lt 0.001)
+    DaeReject 'Animation interpolation markers must all be LINEAR' ($animDae.Replace('LINEAR LINEAR','STEP STEP')) 'interpolation'
+    DaeReject 'Animation output count must equal times times sixteen' ($animDae.Replace('<float_array id="a0-time-a" count="2">0 1</float_array>','<float_array id="a0-time-a" count="3">0 1 2</float_array>').Replace('source="#a0-time-a" count="2"','source="#a0-time-a" count="3"')) 'Animation output count mismatch'
+    DaeReject 'Animation times must strictly increase from zero' ($animDae.Replace('<float_array id="a0-time-a" count="2">0 1</float_array>','<float_array id="a0-time-a" count="2">0.5 1</float_array>')) 'strictly increasing from zero'
+    DaeReject 'More than 3600 animation samples rejects' (AnimatedFixture 3601) 'Unsupported animation sample count'
+    DaeReject 'Control characters in a clip name reject' ($animDae.Replace('name="skillA"','name="skillA&#9;B"')) 'Invalid animation clip name'
     DaeReject 'Projective node transform rejects' ($unitDae.Replace('<matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>','<matrix>1 0 0 0 0 1 0 0 0 0 1 0 1 0 0 1</matrix>')) 'Projective'
     DaeReject 'Zero triangle primitive is empty geometry' ($unitDae.Replace('count="1" material','count="0" material').Replace('<p>0 1 2</p>','<p></p>')) 'Empty geometry'
     DaeReject 'Finite input matrices cannot overflow transformed coordinate bounds' ($unitDae.Replace('<matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>','<matrix>99999999 0 0 99999999 0 99999999 0 0 0 0 99999999 0 0 0 0 1</matrix>')) 'Transformed geometry'
@@ -379,6 +565,7 @@ try{
     DaeReject 'Negative geometry index rejects' ($unitDae.Replace('<p>0 1 2</p>','<p>-1 1 2</p>')) 'bounded COLLADA'
     DaeReject 'Unresolved material fragment rejects' ($unitDae.Replace('target="#material0"','target="#missing"')) 'Unresolved fragment'
     DaeReject 'Unsupported node scale rejects instead of dropping transform' ($unitDae.Replace('<node id="node0">','<node id="node0"><scale>2 2 2</scale>')) 'Unsupported COLLADA transform'
+    DaeReject 'Animation library without a skin rejects' ($unitDae.Replace('</COLLADA>','<library_animations/></COLLADA>')) 'Unsupported COLLADA feature'
     $large=Fixture 'oversized' (' '*8000001)
     Reject 'Eight MB DAE bound rejects before parsing' {[DqixModelGeometry]::Read($large,$token)} 'eight MB'
     Reject 'Local path traversal rejects' {[DqixModelResources]::LocalPath($run,'..\escape')} 'escapes'
@@ -466,7 +653,7 @@ finally{
     $checks|Export-Csv "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
     $models|ConvertTo-Json -Depth 6|Set-Content "$run\models.json" -Encoding UTF8
     $rejections|ConvertTo-Json -Depth 6|Set-Content "$run\rejections.json" -Encoding UTF8
-    [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='Static bind-neutral unit-weight rest pose only. Nonunit skinning unavailable. No DS fidelity, animation, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
+    [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='Rest pose by default; same-container skeletal clips are sampled at source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, and are not certified game-time assignment. Nonunit skinning unavailable. No DS fidelity, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
 }
 Write-Host "Model validation artifacts: $run"
 if($failure){throw "Production model validation failed: $failure"}

@@ -51,6 +51,9 @@ Assert 'Sprite-texture exclusion drops exactly the assembled-sprite contributors
     @($withoutSprites|Where-Object {$spriteTextures.Contains($_.Id)}).Count -eq 0 -and
     @($allNatives|Where-Object {$_.Id -notin $spriteTextures}).Count -eq $withoutSprites.Count)
 Assert 'Sprite-texture exclusion leaves the default native result unchanged' ($book.Count -eq 8 -and $library.Filter('field_satori','','','',$true).Count -eq 0)
+$refusedModels=$false
+try{$null=$library.Filter('','','','',$false,$true)}catch{$refusedModels=$true}
+Assert 'Model-texture exclusion refuses to run before its set is derived' ($refusedModels -and !$library.HasModelAssetIds)
 $pick=[DqixViewerSelection]::new($library)
 $pick.Set($book[0].Id,$true);$pick.Set($book[0].Id,$true);$pick.Set($book[1].Id,$true)
 Assert 'Selection deduplicates IDs across repeated actions' ($pick.Count -eq 2)
@@ -86,6 +89,29 @@ try{
     $exclude.Checked=$false
     [Windows.Forms.Application]::DoEvents()
     Assert 'Unchecking the option restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    $excludeModels=$viewer.Controls.Find('ExcludeModelTextures',$true)[0]
+    Assert 'Original images tab offers the 3D-model texture exclusion option' ($null -ne $excludeModels -and $excludeModels.Visible -and !$excludeModels.Checked)
+    $excludeModels.Checked=$true
+    [Windows.Forms.Application]::DoEvents()
+    $modelSet=$library.ModelAssetIds
+    Assert 'Checking the option derives the 3D-model image set on demand' ($library.HasModelAssetIds -and $modelSet.Count -gt 0)
+    Assert 'Checking the option hides exactly the derived 3D-model textures' ($viewer.VisibleResultCount -eq ($library.Items.Count-$modelSet.Count))
+    $excludeModels.Checked=$false
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'Unchecking the 3D-model option restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    Assert 'The derived 3D-model image set is memoized across toggles' ([object]::ReferenceEquals($modelSet,$library.ModelAssetIds))
+    $withoutModels=@($library.Filter('','','','',$false,$true))
+    Assert 'Model-texture exclusion drops exactly the admitted source-bound 3D-model images' (
+        $withoutModels.Count -eq ($allNatives.Count-$modelSet.Count) -and
+        @($withoutModels|Where-Object {$modelSet.Contains($_.Id)}).Count -eq 0 -and
+        @($allNatives|Where-Object {!$modelSet.Contains($_.Id)}).Count -eq $withoutModels.Count)
+    Assert 'Model-texture exclusion leaves the default reviewed search unchanged' ($library.Filter('field_satori','','','',$false,$true).Count -eq 8)
+    $excludedUnion=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $excludedUnion.UnionWith($spriteTextures);$excludedUnion.UnionWith($modelSet)
+    $withoutBoth=@($library.Filter('','','','',$true,$true))
+    Assert 'Sprite and 3D-model exclusions combine as the exact union of both sets' (
+        $withoutBoth.Count -eq ($allNatives.Count-$excludedUnion.Count) -and
+        @($withoutBoth|Where-Object {$excludedUnion.Contains($_.Id)}).Count -eq 0)
     $search.Text='field_satori'
     [Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 300
@@ -244,7 +270,7 @@ public static class DqixFolderPickerTest
     $grid=$viewer.ActiveResultsGrid
     Pump { $viewer.VisibleResultCount -eq $library.Sprites.Count } 'full sprite listing'
     Assert 'Full sprite listing is bounded to a hundred-row page' ($library.Sprites.Count -ge 100 -and $grid.Rows.Count -eq 100)
-    Assert 'Sprite-texture exclusion is scoped to original images, not assembled sprites' (!$exclude.Visible)
+    Assert 'Sprite-texture exclusion is scoped to original images, not assembled sprites' (!$exclude.Visible -and !$excludeModels.Visible)
     $sourcePageOne=$grid.Rows[0].Tag
     $viewer.Controls.Find('SelectAllMatches',$true)[0].PerformClick()
     $expectedIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -311,7 +337,7 @@ public static class DqixFolderPickerTest
     $mode.SelectedIndex=0
     $grid=$viewer.ActiveResultsGrid
     Assert 'Returning to native textures retains its independent query, saved picks and per-image controls' ($viewer.Selection.Count -eq 8 -and $viewer.VisibleResultCount -eq $library.Items.Count -and $search.Text -eq '' -and $grid.Columns['Selected'].Visible)
-    Assert 'Sprite-texture exclusion control reappears with the original images tab' ($exclude.Visible)
+    Assert 'Sprite-texture exclusion control reappears with the original images tab' ($exclude.Visible -and $excludeModels.Visible)
     $search.Text='field_satori'
     Pump {$viewer.VisibleResultCount -eq 8 -and $viewer.InspectorReady} 'native saved-group checkboxes'
     Assert 'Native checkboxes reflect the loaded saved group' (@($grid.Rows|Where-Object {$_.Cells['Selected'].Value -ne $true}).Count -eq 0)

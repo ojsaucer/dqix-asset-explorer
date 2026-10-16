@@ -37,12 +37,36 @@ public sealed class DqixModelMesh
     public double BindResidual;
     public Rect3D Bounds = Rect3D.Empty;
     public int Triangles { get { return Parts.Sum(p => p.Indices.Count) / 3; } }
+    public List<DqixModelClip> Clips = new List<DqixModelClip>();
+    public Matrix3D InstanceWorld;
+    public Point3D[] BindPositions;
+    public int[] JointParent;
+    public Matrix3D[] JointRestLocal;
+    public Matrix3D[] JointStaticAbove;
+    public Matrix3D[] JointInverseBind;
+    public int[] InfluenceCount;
+    public int[] InfluenceJoint;
+    public double[] InfluenceWeight;
+}
+
+public sealed class DqixModelJointTrack
+{
+    public int Joint;              // joint ordinal, unique within its clip
+    public double[] Times;         // strictly increasing, Times[0] == 0
+    public Matrix3D[] Frames;      // Frames.Length == Times.Length, the converter's source samples
+}
+
+public sealed class DqixModelClip
+{
+    public string Name;            // from <animation_clip name="...">
+    public double Duration;        // max over tracks of Times[Times.Length - 1]
+    public List<DqixModelJointTrack> Tracks = new List<DqixModelJointTrack>();
 }
 
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
-    public const string Version = "dqix-static-dae-4-neutral-bind-planar-quads";
+    public const string Version = "dqix-animated-dae-5-joint-clips-stepped";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
         return new Reader(token).Read(path);
@@ -216,12 +240,13 @@ public static class DqixModelGeometry
             {
                 token.ThrowIfCancellationRequested();
                 Check(e.Ancestors().Count() <= 80 && e.Name.Namespace == N, "Unsupported namespace or XML nesting.");
-                foreach (var a in e.Attributes().Where(a => a.Name.LocalName == "url" || a.Name.LocalName == "source" || a.Name.LocalName == "target")) Ref(a.Value);
+                foreach (var a in e.Attributes().Where(a => a.Name.LocalName == "url" || a.Name.LocalName == "source" ||
+                    (a.Name.LocalName == "target" && e.Name != N + "channel"))) Ref(a.Value);
                 if (e.Name == N + "init_from")
                     Check(e.Value.Length <= 128 && e.Value != ".." && e.Value.IndexOfAny(new[] { '/', '\\', ':', '%' }) < 0,
                         "External image paths are unsupported. Converter images are never binding authority.");
             }
-            foreach (string feature in new[] { "library_animations", "morph", "instance_node", "polygons", "tristrips", "trifans", "lines", "linestrips", "extra" })
+            foreach (string feature in new[] { "morph", "instance_node", "polygons", "tristrips", "trifans", "lines", "linestrips", "extra" })
                 Check(!all.Any(e => e.Name.LocalName == feature), "Unsupported COLLADA feature: " + feature);
             var axis = doc.Descendants(N + "up_axis").FirstOrDefault();
             var unit = doc.Descendants(N + "unit").FirstOrDefault();
@@ -292,6 +317,13 @@ public static class DqixModelGeometry
             var instances = scene.Descendants().Where(e => e.Name == N + "instance_geometry" || e.Name == N + "instance_controller").ToArray();
             Check(instances.Length == 1 && instances[0].Parent.Name == N + "node", "Only one static geometry instance is supported.");
             var instance = instances[0]; var world = World(instance.Parent); var target = resolve(A(instance, "url"));
+            result.InstanceWorld = world;
+            var bindPositions = new Point3D[result.Vertices];
+            for (int i = 0; i < result.Vertices; i++)
+                bindPositions[i] = new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+            result.BindPositions = bindPositions;
+            string[] jointNames = null;
+            XElement[] jointNodes = null;
             if (instance.Name == N + "instance_controller")
             {
                 Check(target.Name == N + "controller", "Invalid controller.");
@@ -307,19 +339,46 @@ public static class DqixModelGeometry
                 Check(names.Length <= 512 && names.Length == I(A(namesArray, "count")), "Joint count mismatch.");
                 var inverse = Source(resolve(A(jointInputs.Single(e => A(e, "semantic") == "INV_BIND_MATRIX"), "source")), 16);
                 Check(inverse.Length == names.Length * 16, "Inverse-bind count mismatch.");
+                jointNames = names;
+                jointNodes = new XElement[names.Length];
+                result.JointParent = new int[names.Length];
+                result.JointRestLocal = new Matrix3D[names.Length];
+                result.JointStaticAbove = new Matrix3D[names.Length];
+                result.JointInverseBind = new Matrix3D[names.Length];
+                result.InfluenceCount = new int[result.Vertices];
+                result.InfluenceJoint = new int[result.Vertices * 5];
+                result.InfluenceWeight = new double[result.Vertices * 5];
                 double reverseBindResidual = 0;
+                var seenJoints = new HashSet<string>(StringComparer.Ordinal);
                 for (int j = 0; j < names.Length; j++)
                 {
                     token.ThrowIfCancellationRequested();
                     Check(ids.ContainsKey(names[j]) && ids[names[j]].Name == N + "node" && ids[names[j]].Ancestors().Contains(scene), "Joint outside active scene.");
+                    Check(seenJoints.Add(names[j]), "Ambiguous duplicate skin joint.");
+                    var jointNode = ids[names[j]];
+                    jointNodes[j] = jointNode;
                     // Skeleton metadata can use reciprocal constant homogeneous factors.
                     // Multiply every coefficient; only a fully neutral pair is admitted.
-                    var inverseBind = Matrix(inverse.Skip(j * 16).Take(16).ToArray(), true);
-                    var jointWorld = World(ids[names[j]], true);
-                    var m = inverseBind; m.Append(jointWorld);
-                    var reverse = jointWorld; reverse.Append(inverseBind);
+                    result.JointInverseBind[j] = Matrix(inverse.Skip(j * 16).Take(16).ToArray(), true);
+                    var jointWorld = World(jointNode, true);
+                    var m = result.JointInverseBind[j]; m.Append(jointWorld);
+                    var reverse = jointWorld; reverse.Append(result.JointInverseBind[j]);
                     reverseBindResidual = Math.Max(reverseBindResidual, Residual(reverse));
                     result.BindResidual = Math.Max(result.BindResidual, Residual(m));
+                    result.JointRestLocal[j] = Local(jointNode, true);
+                    var above = result.JointRestLocal[j]; above.Invert(); above.Append(jointWorld);
+                    result.JointStaticAbove[j] = above;
+                }
+                for (int j = 0; j < names.Length; j++)
+                {
+                    int parent = -1, depth = 0;
+                    for (var n = jointNodes[j].Parent; n != null && n.Name == N + "node"; n = n.Parent)
+                    {
+                        Check(++depth <= 512, "COLLADA joint ancestry depth limit.");
+                        int ordinal = parent < 0 && n.Attribute("id") != null ? Array.IndexOf(jointNames, n.Attribute("id").Value) : -1;
+                        if (ordinal >= 0) parent = ordinal;
+                    }
+                    result.JointParent[j] = parent;
                 }
                 if (extendedBindDialect) result.BindResidual = Math.Max(result.BindResidual, reverseBindResidual);
                 Check(result.BindResidual < 0.0002, "Unsupported: non-neutral static skin transform.");
@@ -334,14 +393,19 @@ public static class DqixModelGeometry
                 var counts = Indices(weightsElement.Element(N + "vcount").Value);
                 var indexes = Indices(weightsElement.Element(N + "v").Value);
                 Check(counts.Length == result.Vertices, "Skin counts mismatch."); int cursor = 0;
-                foreach (int count in counts)
+                for (int v = 0; v < counts.Length; v++)
                 {
+                    int count = counts[v];
                     Check(count > 0 && count <= 5, "Skin influence limit."); double sum = 0;
                     for (int j = 0; j < count; j++)
                     {
                         Check(cursor + 1 < indexes.Length && indexes[cursor] < names.Length && indexes[cursor + 1] < weights.Length, "Skin index bounds.");
-                        sum += weights[indexes[cursor + 1]]; cursor += 2;
+                        sum += weights[indexes[cursor + 1]];
+                        result.InfluenceJoint[v * 5 + j] = indexes[cursor];
+                        result.InfluenceWeight[v * 5 + j] = weights[indexes[cursor + 1]];
+                        cursor += 2;
                     }
+                    result.InfluenceCount[v] = count;
                     Check(sum == 1.0, "Unsupported: nonunit skin weights. Quantized affine investigation is not enabled in production; weights are never normalized.");
                 }
                 Check(cursor == indexes.Length, "Trailing skin indices.");
@@ -415,6 +479,106 @@ public static class DqixModelGeometry
             result.Parts = result.Parts.GroupBy(p => p.MaterialIndex).Select(group => {
                 var p = group.First(); p.Indices = group.SelectMany(x => x.Indices).ToList(); return p;
             }).ToList();
+            var animationLibraries = doc.Descendants(N + "library_animations").ToArray();
+            var clipsLibraries = doc.Descendants(N + "library_animation_clips").ToArray();
+            Check(animationLibraries.Length <= 1, "Unsupported COLLADA feature: duplicate animation libraries.");
+            Check(clipsLibraries.Length <= 1, "Unsupported COLLADA feature: duplicate animation-clip libraries.");
+            if (animationLibraries.Length == 0)
+            {
+                Check(clipsLibraries.Length == 0, "Unsupported COLLADA feature: animation clips without animations.");
+            }
+            else
+            {
+                Check(result.InfluenceCount != null, "Unsupported COLLADA feature: animations require a skinned model.");
+                Check(clipsLibraries.Length == 1, "Unsupported COLLADA feature: animations without clips.");
+                var animations = new Dictionary<string, DqixModelJointTrack>(StringComparer.Ordinal);
+                long aggregate = 0;
+                var animationElements = animationLibraries[0].Elements().ToArray();
+                foreach (var element in animationElements)
+                    Check(element.Name == N + "animation", "Unsupported animation library child: " + element.Name.LocalName);
+                Check(animationElements.Length >= 1, "Unsupported COLLADA feature: empty animation library.");
+                foreach (var animation in animationElements)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var children = animation.Elements().ToArray();
+                    Check(children.Length == 5 && children[0].Name == N + "source" && children[1].Name == N + "source" &&
+                        children[2].Name == N + "source" && children[3].Name == N + "sampler" && children[4].Name == N + "channel",
+                        "Unsupported animation element shape.");
+                    var sampler = children[3];
+                    var samplerInputs = sampler.Elements(N + "input").ToArray();
+                    Check(samplerInputs.Length == 3, "Unsupported animation sampler inputs.");
+                    Check(A(samplerInputs[0], "semantic") == "INPUT" && A(samplerInputs[1], "semantic") == "OUTPUT" &&
+                        A(samplerInputs[2], "semantic") == "INTERPOLATION", "Unsupported animation sampler semantics.");
+                    foreach (var input in samplerInputs)
+                    {
+                        var interpolationAttribute = input.Attribute("interpolation");
+                        Check(interpolationAttribute == null || interpolationAttribute.Value == "LINEAR", "Unsupported animation interpolation.");
+                    }
+                    var times = Source(resolve(A(samplerInputs[0], "source")), 1);
+                    Check(times.Length >= 1 && times.Length <= 3600, "Unsupported animation sample count.");
+                    Check(times[0] == 0, "Animation times must be strictly increasing from zero.");
+                    for (int k = 1; k < times.Length; k++)
+                        Check(times[k] > times[k - 1], "Animation times must be strictly increasing from zero.");
+                    var numbers = Source(resolve(A(samplerInputs[1], "source")), 16);
+                    Check((long)times.Length * 16 == numbers.Length, "Animation output count mismatch.");
+                    var frames = new Matrix3D[times.Length];
+                    for (int k = 0; k < times.Length; k++)
+                        frames[k] = Matrix(numbers.Skip(k * 16).Take(16).ToArray(), true);
+                    var interpolationSource = resolve(A(samplerInputs[2], "source"));
+                    var interpolationArray = interpolationSource.Element(N + "Name_array");
+                    Check(interpolationArray != null && I(A(interpolationArray, "count")) == times.Length,
+                        "Unsupported animation interpolation markers.");
+                    var markers = interpolationArray.Value.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    Check(markers.Length == times.Length && markers.All(m => m == "LINEAR"), "Unsupported animation interpolation markers.");
+                    var channelTarget = A(children[4], "target");
+                    if (channelTarget.Length > 0 && channelTarget[0] == '#') channelTarget = channelTarget.Substring(1);
+                    int slash = channelTarget.IndexOf('/');
+                    Check(slash > 0 && slash == channelTarget.LastIndexOf('/') && channelTarget.Substring(slash) == "/transform",
+                        "Unsupported animation channel target.");
+                    int jointOrdinal = Array.IndexOf(jointNames, channelTarget.Substring(0, slash));
+                    Check(jointOrdinal >= 0, "Animation channel target is not a skin joint in the active scene.");
+                    Check(resolve(A(children[4], "source")) == sampler, "Animation channel does not reference its sampler.");
+                    aggregate += 16L * times.Length;
+                    Check(aggregate <= 4000000, "animation sample limit");
+                    animations.Add(A(animation, "id"), new DqixModelJointTrack { Joint = jointOrdinal, Times = times, Frames = frames });
+                }
+                var clipElements = clipsLibraries[0].Elements().ToArray();
+                foreach (var element in clipElements)
+                    Check(element.Name == N + "animation_clip", "Unsupported animation-clip library child: " + element.Name.LocalName);
+                var referenced = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var clipElement in clipElements)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string name = A(clipElement, "name");
+                    Check(name.Length >= 1 && name.Length <= 256 && name.All(c => c >= ' ' && c != (char)127), "Invalid animation clip name.");
+                    var instanceAnimations = clipElement.Elements().ToArray();
+                    Check(instanceAnimations.Length >= 1 && instanceAnimations.All(e => e.Name == N + "instance_animation"),
+                        "Unsupported animation clip shape.");
+                    var tracks = new List<DqixModelJointTrack>();
+                    var clipJoints = new HashSet<int>();
+                    double duration = 0;
+                    foreach (var instanceAnimation in instanceAnimations)
+                    {
+                        string animationId = Ref(A(instanceAnimation, "url"));
+                        Check(animations.ContainsKey(animationId), "Unresolved animation reference.");
+                        Check(referenced.Add(animationId), "Animation referenced by more than one clip.");
+                        var track = animations[animationId];
+                        Check(clipJoints.Add(track.Joint), "Duplicate joint track in one clip.");
+                        tracks.Add(track);
+                        if (track.Times[track.Times.Length - 1] > duration) duration = track.Times[track.Times.Length - 1];
+                    }
+                    var end = clipElement.Attribute("end");
+                    if (end != null)
+                    {
+                        double endValue;
+                        Check(Double.TryParse(end.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out endValue) &&
+                            !Double.IsNaN(endValue) && !Double.IsInfinity(endValue) && endValue >= 0, "Invalid animation clip end.");
+                        Check(Math.Abs(endValue - duration) <= 1e-3, "Animation clip end disagrees with its tracks.");
+                    }
+                    result.Clips.Add(new DqixModelClip { Name = name, Duration = duration, Tracks = tracks });
+                }
+                Check(referenced.Count == animations.Count, "Unsupported COLLADA feature: unreferenced animations.");
+            }
             token.ThrowIfCancellationRequested(); return result;
         }
     }

@@ -141,6 +141,10 @@ try{
         $browser.Suspend();$browser.Activate($null)
         Assert 'Returning to completed model preserves scene without another request' ($browser.Generation -eq $generation -and !$browser.IsBusy -and $browser.CurrentResult)
         Assert 'Actual renderer contains selected model geometry' ($browser.SceneMaterialCount -eq $browser.CurrentResult.Mesh.Parts.Count -and $browser.SceneTriangleCount -eq $browser.CurrentResult.Mesh.Triangles)
+        $indexedImages=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        foreach($context in $nativeIndex.Contexts){foreach($id in $context.AssetIds){$null=$indexedImages.Add($id)}}
+        $excludedImages=$library.DeriveModelAssetIds([Threading.CancellationToken]::None,$null)
+        Assert 'On-demand 3D-model image set equals the admitted model-index images' ($excludedImages.SetEquals($indexedImages))
     }
     foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|

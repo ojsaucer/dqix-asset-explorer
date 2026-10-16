@@ -22,8 +22,9 @@ has not been rewritten.
   **Select images used by this sprite** to add their admitted original images.
 - **Maps - game maps:** inspect derived maps; **Show original tile** returns to
   Textures without clearing its search, the map state, or selected images.
-- **Models - static models:** the index, conversion and software rasterizer remain lazy.
-  Select an original file to start its model preview automatically. Model previews are never picks.
+- **Models:** the index, conversion and software rasterizer remain lazy.
+  Select an original file to start its model preview automatically. Models with
+  same-container NSBCA clips can play them (smooth by default); model previews are never picks.
 - **Fonts - inspection masks:** loaded only on first visit, separate from the
   canonical texture library, original-image basket and saved texture groups.
 - **Symbols - palette contexts:** lazy source/index-based inspection with separate
@@ -290,7 +291,7 @@ this reusable API.
 
 ### 3D rendering and texture sampling
 
-The static model preview is drawn by an embedded software rasterizer
+The model preview is drawn by an embedded software rasterizer
 (`DqixModelRaster.cs`), replacing WPF 3D on the Models tab. It point-samples the
 same verified native-addressing atlas PNGs the loader already publishes. The DS
 3D hardware has no texture filter (`TEXIMAGE_PARAM` has no filtering bit), so it
@@ -340,6 +341,32 @@ does not certify every indexed model as rendered or visually faithful. A screen
 capture attempt was blocked by display DPI, so hardware/display equivalence is
 not claimed. Fresh evidence is under
 `TEXTURE_LIBRARY_V2.work\completion-pass-20261013\model-sampling`.
+
+### Same-container skeletal clips
+
+A model whose source container also holds NSBCA animation members can play those
+clips in the preview. Attachment is **same-container evidence only**: the model and
+its clips must come from the same NARC container, the container must hold exactly one
+admitted BMD0 model, and the animation members are re-hashed against the pinned index
+before every conversion. A container that holds more than one model is never guessed
+at; those clips are withheld and reported. This is not a claim about which clip the
+game plays, when, or whether a given character uses it; that assignment is decoded
+evidence, not inference, and is not performed here.
+
+Clips are sampled at the converter's measured source rate (60 Hz for the sampled
+models). **Smooth motion** is the default: each joint's local matrix is resolved into
+translation, per-axis scale and a rotation quaternion, and rotation is slerped between
+adjacent keys, which is what the DS hardware does with NSBCA SRT keys. Authored keys
+are used verbatim, so keyframes are exact; between keys the rebuilt rotation is
+exactly orthogonal, so it differs from the stored frame by the source's own fixed-point
+quantisation (measured at most about 0.007 screen pixels on the reference model).
+A per-joint fallback steps any frame whose
+matrix cannot be decomposed as a reflection-free SRT (for example a mirrored or
+degenerate transform) instead of emitting a fitted result. The **Smooth motion**
+checkbox in the Advanced animation tools switches to raw stepped sampling for
+comparison. Timing is approximate and is not a certified reproduction of game-time
+playback. Multi-model scenes keep their clips but are shown at rest. The rest pose
+remains the default and is byte-identical to the pre-animation static render.
 
 ### Expanded static geometry layouts
 
@@ -484,8 +511,8 @@ the action. Cancellation and stale-result rejection still work. The later recove
 fix was verified separately but is **not included** in this approved snapshot.
 The later automatic-preview update restores retry availability after Cancel;
 the limitation above describes the original snapshot, not the current source.
-No animation, equipped-player assembly, new native admission, ROM write-back or
-general model-format support is added.
+No equipped-player assembly, cross-container or inferred animation assignment, new
+native admission, ROM write-back or general model-format support is added.
 
 Fresh activation evidence, prior-source/docs/status backups and runtime seals:
 `TEXTURE_LIBRARY_V2.work\viewer-redesign-20261013\release-activation-20261013-owner1634`.
@@ -506,9 +533,12 @@ display preference described above.
 thumbnail section except Models. Textures and Sprites keep their 100-item paging and
 show the same page as thumbnail tiles with the same export pick boxes as the list.
 Maps, Fonts and Symbols switch their entire filtered entry list to an unpaged tile
-gallery that reuses the same thumbnails, picks and search. The choice is one
-**in-session** display preference (not saved for the next launch) shared across those
-sections; it is hidden on Models, which keeps its own static preview.
+gallery that reuses the same picks and search; Fonts and Symbols reuse their row
+thumbnails, while Maps tiles are rendered from the native map at the tile's own size,
+so a map that already fits its tile is shown 1:1 instead of stretching the 44×44 row
+thumbnail. The choice is one **in-session** display preference (not saved for the
+next launch) shared across those sections; it is hidden on Models, which keeps its
+own model preview.
 
 While the active results list or grid has focus, **Left** and **Right** page the
 Textures/Sprites results, exactly like the Previous/Next buttons. They do nothing
@@ -517,7 +547,10 @@ Up/Down move within any tile grid and Space toggles the focused tile's export pi
 (where a pick box applies).
 
 Thumbnails are derivatives only: nothing is exported from them and no native PNG
-bytes, pixels/alpha, picks, zoom or cache files change. Maps decode OBG previews in
+bytes, pixels/alpha, picks, zoom or cache files change. A thumbnail that already fits
+its box is copied 1:1; one that must shrink is reduced with a premultiplied area
+average, so the whole image is represented instead of dropping most of its pixels.
+Maps decode OBG previews in
 bounded background work; Symbols resolve only a sole proven context or an authorized
 grayscale diagnostic, and unresolved identities show "no preview" rather than a
 guessed palette. Fonts and Symbols read each visible mask/preview through a
@@ -644,14 +677,19 @@ or empty geometry is explicitly unavailable, including `b022a_c` and the nonunit
 skinning weights in `z000a`. The isolated affine-skinning investigation is not
 enabled as a production fallback.
 
-These are **static approximations**, with bind-neutral rest pose, geometric normals,
-two-sided diffuse display and explicit triangulation of nonplanar quads. They do not
-reproduce DS hardware lighting, alpha, culling or quantization exactly. There is no
-skeletal animation or equipped-player assembly. Derived model renders never become
-native picks, replacement PNGs or exported assets; native PNG export is unchanged.
+These remain **display approximations**: the default is a bind-neutral rest pose with
+geometric normals, two-sided diffuse display and explicit triangulation of nonplanar
+quads. Models with same-container NSBCA members can additionally play those clips,
+sampled at source rate with smooth SRT interpolation (stepped optional). They do not
+reproduce DS hardware lighting, alpha, culling, quantization or game-time animation
+assignment exactly, and there is no equipped-player assembly. Derived model renders
+never become native picks, replacement PNGs or exported assets; native PNG export is
+unchanged.
 
-Combined verification passed **301 model assertions**, 79 desktop/map assertions,
-143 export assertions and 115 saved-selection/protection assertions. Four actual
+Combined verification passed **349 model assertions**, 79 desktop/map assertions,
+143 export assertions and 115 saved-selection/protection assertions. The model count
+is current and includes same-container clip playback (301 before it); the other suites
+predate that change and do not exercise the model animation panel. Four actual
 embedded renders and byte-exact exports of six native assets with eleven occurrences
 were checked. The older isolated map harness still has a teardown/reporting failure;
 it is not counted as passing. The current full 268-map desktop regression passes.
@@ -663,7 +701,9 @@ faster** than the 110.275-second original baseline, with no peak-memory regressi
 A separate derived-cache rebuild took **93.646 seconds**. The maximum measured
 loading heartbeat gap was about **0.80 seconds**; loading is not claimed stall-free.
 Model indexing/conversion is not included in native-page readiness and begins only
-when requested. Evidence is in
+when requested. The Textures **Hide images used by 3D models** option derives its
+own bounded admitted-source scan on first use; it never builds the full model
+index. Evidence is in
 `TEXTURE_LIBRARY_V2.work\static-model-20261013\completion`.
 
 ## Inspecting images
@@ -675,6 +715,12 @@ when requested. Evidence is in
   assembled sprite contributes from the Textures list. It is available only on
   the original-images tab and is a browsing filter only: picks, saved groups,
   exports and manifests are unchanged, and **Select all matches** honors it.
+- Tick **Hide images used by 3D models** to exclude every original image that an
+  admitted source-bound 3D model uses. It uses the same admitted source identity
+  the Models section indexes and shares the same original-images-tab scope and
+  browsing-only guarantees as the sprite option. The set is derived on first use
+  from the admitted occurrence rows, never during startup, and is then remembered
+  for the rest of the session.
 - The contextual original-image preview shows the original at 1:1. Optional integer display zoom
   does not resize, rewrite, or upscale the PNG.
 - The **Assembled 2D preview** tab assembles supported SPR parts using their source

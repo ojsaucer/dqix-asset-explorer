@@ -10,6 +10,7 @@ using System.Management.Automation;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 
@@ -18,11 +19,20 @@ public sealed class DqixModelOptions
     public string Workspace, CacheDirectory;
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
 }
+public sealed class DqixAnimationMember
+{
+    public string Path;      // local absolute source path
+    public string SHA256;    // inventory hash, lowercase hex
+    public string Name;      // leaf file name
+    public long Bytes;       // inventory byte length
+}
 public sealed class DqixModelContext
 {
     public string Id, Source, OriginalId, SourcePath, SourceSHA256, NativePath, NativeSHA256, WrapperChain, InventorySHA256;
     public string VerifiedSourceRelationship { get; internal set; }
     public string IndexError, LastDisposition = "Indexed; geometry not yet verified";
+    public readonly List<DqixAnimationMember> Animations = new List<DqixAnimationMember>();
+    public int WithheldAnimations, WithheldModels;
     internal readonly List<DqixCatalogRow> Records = new List<DqixCatalogRow>();
     public readonly HashSet<string> AssetIds = new HashSet<string>(StringComparer.Ordinal);
     public override string ToString()
@@ -44,14 +54,17 @@ public sealed class DqixModelResult
     public string ContextId, CacheKey, CacheDirectory, Provenance, Disposition;
     public bool CacheHit;
     public int TexturedMaterials;
+    public int AttachedAnimations;
+    public string AnimationDisposition;
 }
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-3-source-material-srt-narc";
+    public const string Version = "dqix-model-cache-4-source-material-srt-animation";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
-    public const string Limitations = "STATIC APPROXIMATION: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
-        "No DS lighting/alpha/culling equivalence, animation, equipped-player assembly or replacement/export. Nonunit skinning is unavailable.";
+    public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
+        "Attached clips are same-container evidence only (apicula --all-animations), sampled at source rate with smooth SRT interpolation by default (stepped mode optional), not certified game-time assignment. " +
+        "No DS lighting/alpha/culling equivalence, pattern/material animation, equipped-player assembly or replacement/export. Nonunit skinning is unavailable.";
     public sealed class Metadata
     {
         public string SourceSHA256, DecodedRelativePath, DecodedSHA256, PaletteSHA256, PaletteDecodedRelativePath;
@@ -100,6 +113,9 @@ public sealed class DqixModelResources
         public Addressing Address;
         public Bitmap Pixels;
     }
+    // A same-container BMD0 identity: the container (Parent column) that holds the model member, its local path
+    // and its inventory SHA256. Exactly one of these may match a context for same-container animation evidence.
+    private sealed class AnimationCandidate { public string Parent, Path, SHA256; }
     private readonly DqixViewerLibrary library;
     private readonly DqixModelOptions options;
     private readonly string workspace, cache, tool, codeIdentity;
@@ -170,23 +186,16 @@ public sealed class DqixModelResources
     static string Identity(DqixModelContext c)
     {
         return Key(c.OriginalId + "\n" + c.Source + "\n" + c.SourcePath.ToLowerInvariant() + "\n" + c.SourceSHA256.ToLowerInvariant() +
-            "\n" + c.NativePath.ToLowerInvariant() + "\n" + c.NativeSHA256.ToLowerInvariant() + "\n" + c.WrapperChain);
+            "\n" + c.NativePath.ToLowerInvariant() + "\n" + c.NativeSHA256.ToLowerInvariant() + "\n" + c.WrapperChain +
+            "\n" + String.Join("\n", c.Animations.Select(m => m.SHA256.ToLowerInvariant() + " " + m.Name)));
     }
     public DqixModelIndex BuildIndex(CancellationToken token, Action<string> progress)
     {
         VerifyCode(token);
         var index = new DqixModelIndex();
-        var groups = new Dictionary<string, List<DqixCatalogRow>>(StringComparer.Ordinal);
-        foreach (var row in library.OccurrenceRecords)
-        {
-            token.ThrowIfCancellationRequested();
-            if (row.Field("Kind") != "nitro-texture") continue;
-            index.AdmittedOccurrenceRows++;
-            string group = row.Field("OriginalId") + "\0" + row.Field("Source") + "\0" + row.Field("SourceSHA256") + "\0" + row.Field("SourcePath");
-            List<DqixCatalogRow> records;
-            if (!groups.TryGetValue(group, out records)) groups.Add(group, records = new List<DqixCatalogRow>());
-            records.Add(row);
-        }
+        // The admitted-occurrence count and the source grouping are shared with the on-demand
+        // Textures exclusion so "a 3D model source" is defined in exactly one place.
+        var groups = OccurrenceGroups(library.OccurrenceRecords, token, delegate(int admitted) { index.AdmittedOccurrenceRows = admitted; });
         var contexts = new Dictionary<string, DqixModelContext>(StringComparer.Ordinal);
         foreach (var group in groups.Values)
         {
@@ -225,6 +234,12 @@ public sealed class DqixModelResources
         }
         string inventory = LocalPath(workspace, @"TEXTURE_EXPORT\files.csv");
         Check(new FileInfo(inventory).Length <= 268435456, "Native inventory size limit.");
+        // Same-container animation evidence collected during the single inventory pass below: per-container BMD0
+        // model counts and candidate rows, plus each container's ordered BCA0 (NSBCA) members with inventory bytes.
+        var modelCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var candidates = new List<AnimationCandidate>();
+        var animationMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
+        var animationBytes = new Dictionary<string, long>(StringComparer.Ordinal);
         using (var stream = new FileStream(inventory, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var sha = SHA256.Create())
         using (var hashing = new CryptoStream(stream, sha, CryptoStreamMode.Read))
@@ -239,22 +254,119 @@ public sealed class DqixModelResources
             {
                 if (headers == null) { headers = row; columns = headers.Select((v, i) => new { v, i }).ToDictionary(x => x.v, x => x.i, StringComparer.Ordinal); continue; }
                 Check(++index.InventoryRows <= 300000 && row.Length == headers.Length, "Native inventory bounds/schema.");
-                if (row[columns["Signature"]] != "BMD0") continue;
-                var context = new DqixModelContext { OriginalId = "TEXTURE_EXPORT:" + row[columns["Id"]], Source = row[columns["Source"]],
-                    SourcePath = LocalPath(workspace, row[columns["Path"]]), SourceSHA256 = row[columns["SHA256"]],
-                    NativePath = LocalPath(workspace, row[columns["Path"]]), NativeSHA256 = row[columns["SHA256"]],
-                    WrapperChain = "" };
-                Check(HashText(context.NativeSHA256), "Native inventory hash is invalid.");
-                context.Id = Identity(context);
-                if (!contexts.ContainsKey(context.Id)) contexts.Add(context.Id, context);
-                inventoryContexts.Add(context);
-                Check(contexts.Count <= 20000, "Model context index limit.");
+                string signature = row[columns["Signature"]];
+                if (signature == "BMD0")
+                {
+                    var context = new DqixModelContext { OriginalId = "TEXTURE_EXPORT:" + row[columns["Id"]], Source = row[columns["Source"]],
+                        SourcePath = LocalPath(workspace, row[columns["Path"]]), SourceSHA256 = row[columns["SHA256"]],
+                        NativePath = LocalPath(workspace, row[columns["Path"]]), NativeSHA256 = row[columns["SHA256"]],
+                        WrapperChain = "" };
+                    Check(HashText(context.NativeSHA256), "Native inventory hash is invalid.");
+                    context.Id = Identity(context);
+                    if (!contexts.ContainsKey(context.Id)) contexts.Add(context.Id, context);
+                    inventoryContexts.Add(context);
+                    Check(contexts.Count <= 20000, "Model context index limit.");
+                    Check(candidates.Count < 60000, "Native animation candidate index limit.");
+                    string parent = row[columns["Parent"]];
+                    int models; modelCounts.TryGetValue(parent, out models); modelCounts[parent] = models + 1;
+                    candidates.Add(new AnimationCandidate { Parent = parent, Path = context.NativePath, SHA256 = context.NativeSHA256 });
+                }
+                else if (signature == "BCA0")
+                {
+                    string parent = row[columns["Parent"]];
+                    string animationHash = row[columns["SHA256"]];
+                    Check(HashText(animationHash), "Native animation inventory hash is invalid.");
+                    long bytes;
+                    Check(Int64.TryParse(row[columns["Bytes"]], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes) && bytes >= 0,
+                        "Native animation inventory byte length is invalid.");
+                    List<DqixAnimationMember> members;
+                    if (!animationMembers.TryGetValue(parent, out members))
+                    {
+                        Check(animationMembers.Count < 20000, "Same-container animation container limit.");
+                        animationMembers.Add(parent, members = new List<DqixAnimationMember>());
+                    }
+                    Check(members.Count < 128, "Same-container animation member limit.");
+                    long total; animationBytes.TryGetValue(parent, out total); total += bytes;
+                    Check(total <= 33554432, "Same-container animation byte limit.");
+                    animationBytes[parent] = total;
+                    members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
+                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes });
+                }
             }
             index.InventorySHA256 = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
             foreach (var context in inventoryContexts) context.InventorySHA256 = index.InventorySHA256;
         }
+        // Attach same-container animation evidence to every context (occurrence-derived and inventory-only alike)
+        // before the index order/keys are finalized. A context attaches only when exactly one stored BMD0 candidate
+        // matches its native hash and path and that container holds exactly one BMD0 row; otherwise it is withheld
+        // (with the container's model count) or left at "none". Every context is re-keyed in place here; the
+        // pre-attachment dictionary keys are never read again, so no re-dedupe happens afterwards.
+        foreach (var context in contexts.Values)
+        {
+            AnimationCandidate match = null; int matches = 0;
+            foreach (var candidate in candidates)
+                if (Same(candidate.SHA256, context.NativeSHA256) && Same(candidate.Path, context.NativePath)) { match = candidate; matches++; }
+            if (matches != 1) continue;
+            List<DqixAnimationMember> members;
+            if (!animationMembers.TryGetValue(match.Parent, out members) || members.Count == 0) continue;
+            int models; modelCounts.TryGetValue(match.Parent, out models);
+            long total = 0; foreach (var member in members) total += member.Bytes;
+            if (models == 1 && members.Count <= 64 && total <= 16777216)
+                foreach (var member in members.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                    context.Animations.Add(member);
+            else
+            {
+                context.WithheldAnimations = members.Count; context.WithheldModels = models;
+            }
+            context.Id = Identity(context);
+        }
         index.Contexts.AddRange(contexts.Values.OrderBy(c => c.Source, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal));
         token.ThrowIfCancellationRequested(); return index;
+    }
+    // Admitted occurrence rows grouped by source identity (OriginalId/Source/SourceSHA256/SourcePath).
+    // The running admitted count is reported through the callback so callers that need the total do
+    // not require a second pass. Kind is read from the compact projection only; nothing is resolved.
+    static Dictionary<string, List<DqixCatalogRow>> OccurrenceGroups(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, Action<int> admitted)
+    {
+        Check(occurrences != null, "Occurrence records are required.");
+        var groups = new Dictionary<string, List<DqixCatalogRow>>(StringComparer.Ordinal);
+        int count = 0;
+        foreach (var row in occurrences)
+        {
+            token.ThrowIfCancellationRequested();
+            if (row.Field("Kind") != "nitro-texture") continue;
+            if (admitted == null) count++; else admitted(++count);
+            string group = row.Field("OriginalId") + "\0" + row.Field("Source") + "\0" + row.Field("SourceSHA256") + "\0" + row.Field("SourcePath");
+            List<DqixCatalogRow> records;
+            if (!groups.TryGetValue(group, out records)) groups.Add(group, records = new List<DqixCatalogRow>());
+            records.Add(row);
+        }
+        return groups;
+    }
+    // Add-DqixReplacementMetadata records the decoded resource behind every candidate. The Models
+    // section treats a source group as a 3D model when that decoded member is an NSBMD. The same
+    // bounded check - without the full Metadata parse, converter verification or native inventory -
+    // decides the Textures exclusion set, so the two views cannot disagree about which sources are
+    // models.
+    static readonly Regex DecodedModelPath = new Regex("\"DecodedRelativePath\":\\s*\"[^\"]*\\.nsbmd\"", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static bool IsModelResource(DqixCatalogRow row) { return DecodedModelPath.IsMatch(row.Field("ReplacementMetadata")); }
+    // Canonical asset IDs that an admitted source-bound 3D model contributes. It is derived on
+    // demand for the Textures section's exclusion option and never runs during startup: one bounded
+    // pass groups the admitted occurrence rows and only one representative row per source group is
+    // resolved to read its recorded decoded path.
+    public static HashSet<string> ModelAssetIds(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, Action<string> progress)
+    {
+        var groups = OccurrenceGroups(occurrences, token, null);
+        var assets = new HashSet<string>(StringComparer.Ordinal);
+        int inspected = 0;
+        foreach (var group in groups.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            if (++inspected % 500 == 0 && progress != null) progress("Deriving images used by 3D models: " + inspected + " / " + groups.Count);
+            if (!IsModelResource(group[0])) continue;
+            foreach (var row in group) assets.Add(row.Field("AssetId"));
+        }
+        return assets;
     }
     static int U16(byte[] b, int o) { Check(o >= 0 && o <= b.Length - 2, "Native u16 bounds."); return BitConverter.ToUInt16(b, o); }
     static int U32(byte[] b, int o) { Check(o >= 0 && o <= b.Length - 4, "Native u32 bounds."); return checked((int)BitConverter.ToUInt32(b, o)); }
@@ -702,13 +814,20 @@ public sealed class DqixModelResources
         }
         catch { output.Dispose(); throw; }
     }
-    public static void ConvertBounded(string executable, string source, string output, CancellationToken token, Action<string> progress)
+    public static void ConvertBounded(string executable, string source, IList<string> extraInputs, string output, CancellationToken token, Action<string> progress)
     {
         Check(!Directory.Exists(output), "Conversion output must be fresh.");
+        var arguments = new StringBuilder("convert \"" + source + "\"");
+        if (extraInputs != null && extraInputs.Count > 0)
+        {
+            foreach (string extra in extraInputs) arguments.Append(" \"").Append(extra).Append('"');
+            arguments.Append(" --all-animations");
+        }
+        arguments.Append(" -o \"").Append(output).Append('"');
         var stdout = new StringBuilder(); var stderr = new StringBuilder(); int exceeded = 0;
         using (var process = new Process())
         {
-            process.StartInfo = new ProcessStartInfo(executable, "convert \"" + source + "\" -o \"" + output + "\"") {
+            process.StartInfo = new ProcessStartInfo(executable, arguments.ToString()) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(source)
             };
             process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stdout) { if (stdout.Length + e.Data.Length > 65536) Interlocked.Exchange(ref exceeded, 1); else stdout.AppendLine(e.Data); } };
@@ -800,8 +919,9 @@ public sealed class DqixModelResources
     // Folds several converter geometries (one per native model) into a single scene. Each part keeps its own
     // positions/UV/indices, so no cross-model index rebasing is needed; only the (model, material) identity and
     // the aggregate reporting counters are combined. nativeNames[i] is the display name of global model i.
-    static DqixModelMesh Merge(DqixModelMesh[] meshes, string[] nativeNames, CancellationToken token)
+    static DqixModelMesh Merge(DqixModelMesh[] meshes, string[] nativeNames, out bool clipMismatch, CancellationToken token)
     {
+        clipMismatch = false;
         int count = nativeNames.Length;
         var assigned = new bool[count];
         var map = new int[meshes.Length]; for (int i = 0; i < map.Length; i++) map[i] = -1;
@@ -834,7 +954,42 @@ public sealed class DqixModelResources
             if (String.IsNullOrEmpty(merged.ModelName)) merged.ModelName = mesh.ModelName;
             else if (!String.IsNullOrEmpty(mesh.ModelName) && merged.ModelName != mesh.ModelName) merged.ModelName = merged.ModelName + " + " + mesh.ModelName;
         }
+        // Clips may only be combined when every merged mesh has an identical clip signature (name and per-track
+        // frame counts, in order). The merged scene keeps the first mesh's clips and records any disagreement. The
+        // skeleton/pose fields live on the merged mesh only for a single-mesh scene, so a multi-geometry scene keeps
+        // its clips but stays unposeable (InfluenceCount == null).
+        if (meshes.Length > 0)
+        {
+            merged.Clips.AddRange(meshes[0].Clips);
+            for (int i = 1; i < meshes.Length; i++)
+                if (!SameClips(meshes[0].Clips, meshes[i].Clips)) { clipMismatch = true; break; }
+        }
+        if (meshes.Length == 1)
+        {
+            var only = meshes[0];
+            merged.InstanceWorld = only.InstanceWorld;
+            merged.BindPositions = only.BindPositions;
+            merged.JointParent = only.JointParent;
+            merged.JointRestLocal = only.JointRestLocal;
+            merged.JointStaticAbove = only.JointStaticAbove;
+            merged.JointInverseBind = only.JointInverseBind;
+            merged.InfluenceCount = only.InfluenceCount;
+            merged.InfluenceJoint = only.InfluenceJoint;
+            merged.InfluenceWeight = only.InfluenceWeight;
+        }
         return merged;
+    }
+    static bool SameClips(List<DqixModelClip> first, List<DqixModelClip> second)
+    {
+        if (first.Count != second.Count) return false;
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (!String.Equals(first[i].Name, second[i].Name, StringComparison.Ordinal) ||
+                first[i].Tracks.Count != second[i].Tracks.Count) return false;
+            for (int t = 0; t < first[i].Tracks.Count; t++)
+                if (first[i].Tracks[t].Frames.Length != second[i].Tracks[t].Frames.Length) return false;
+        }
+        return true;
     }
     public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress)
     {
@@ -849,11 +1004,32 @@ public sealed class DqixModelResources
         try
         {
             string copy = Path.Combine(pending, "source.nsbmd"); File.WriteAllBytes(copy, native);
+            // Stage every attached same-container animation member before any binding work. Staging is
+            // unconditional so a tampered member rejects even on a cache hit; the staged copies are only fed to the
+            // converter on a miss. Each copy must match the indexed byte length and SHA256 exactly.
+            var extraInputs = new List<string>();
+            long animationTotal = 0;
+            for (int i = 0; i < context.Animations.Count; i++)
+            {
+                var member = context.Animations[i];
+                byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
+                Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
+                    "Same-container animation member changed; rebuild the index: " + member.Name);
+                animationTotal += memberBytes.LongLength;
+                Check(animationTotal <= 16777216, "Same-container animation staging byte limit.");
+                string staged = Path.Combine(pending, "anim-" + i + ".nsbca");
+                File.WriteAllBytes(staged, memberBytes);
+                extraInputs.Add(staged);
+            }
             bindings = ResolveBindings(context, native, copy, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), token);
             string textureKey = String.Join("\n", bindings.Select(b => b.Material + ":" + b.AssetId + ":" + b.PNGHash + ":" + b.TextureName + ":" + b.PaletteName + ":" +
                 (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason));
+            // The explicit attached-animation term keeps the cache key sensitive to the ordered member hashes even
+            // though context.Id already covers them.
+            string animationIdentity = context.Animations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", context.Animations.Select(m => m.SHA256.ToLowerInvariant()));
             string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
-                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
+                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
             string destination = LocalPath(cache, key);
             using (var gate = new Mutex(false, @"Local\DQIXModel-" + Key(cache + key)))
             {
@@ -869,8 +1045,10 @@ public sealed class DqixModelResources
                     {
                         if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
                         Prune();
-                        if (progress != null) progress("Converting one exact model (20-second limit; no animation inputs)...");
-                        ConvertBounded(tool, copy, Path.Combine(pending, "converted"), token, progress);
+                        if (progress != null) progress(extraInputs.Count == 0
+                            ? "Converting one exact model (20-second limit; no animation inputs)..."
+                            : "Converting one exact model with " + extraInputs.Count + " same-container animations (--all-animations; 20-second limit)...");
+                        ConvertBounded(tool, copy, extraInputs, Path.Combine(pending, "converted"), token, progress);
                     }
                     string root = hit ? destination : pending;
                     // Apicula writes one .dae per native model (multiple MDL0 blocks and/or several models inside
@@ -885,7 +1063,12 @@ public sealed class DqixModelResources
                     foreach (var binding in bindings) if (binding.Model >= 0 && nativeNames[binding.Model] == null) nativeNames[binding.Model] = binding.ModelName ?? "";
                     var meshes = new DqixModelMesh[daes.Length];
                     for (int index = 0; index < daes.Length; index++) meshes[index] = DqixModelGeometry.Read(daes[index], token);
-                    var mesh = Merge(meshes, nativeNames, token);
+                    if (extraInputs.Count > 0)
+                        foreach (var parsed in meshes)
+                            Check(parsed.Clips.Count == extraInputs.Count,
+                                "Unavailable: converter did not attach the staged same-container animations (" + parsed.Clips.Count + " of " + extraInputs.Count + ").");
+                    bool clipMismatch;
+                    var mesh = Merge(meshes, nativeNames, out clipMismatch, token);
                     var details = new StringBuilder().AppendLine(Limitations).AppendLine()
                         .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
                         .Append("Original: ").AppendLine(context.SourcePath).Append("Original SHA256: ").AppendLine(context.SourceSHA256)
@@ -896,6 +1079,27 @@ public sealed class DqixModelResources
                         .Append("Geometry: ").Append(mesh.Vertices).Append(" vertices, ").Append(mesh.Triangles).Append(" triangles; ").Append(mesh.Joints)
                         .Append(" bind-neutral joints; residual ").Append(mesh.BindResidual.ToString("R", CultureInfo.InvariantCulture)).AppendLine()
                         .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads use explicit fan triangulation; not DS rasterization equivalence.");
+                    if (context.Animations.Count > 0)
+                    {
+                        details.Append("Same-container animations: ").Append(context.Animations.Count)
+                            .Append(" member(s); same-container evidence only, not certified game-time assignment.").AppendLine();
+                        for (int i = 0; i < context.Animations.Count; i++)
+                            details.Append("  anim-").Append(i).Append(".nsbca ").Append(context.Animations[i].Name)
+                                .Append(" SHA256 ").AppendLine(context.Animations[i].SHA256.ToLowerInvariant());
+                        foreach (var clip in mesh.Clips)
+                        {
+                            int frames = 0; foreach (var track in clip.Tracks) frames = Math.Max(frames, track.Times.Length);
+                            details.Append("  clip '").Append(clip.Name).Append("': ").Append(frames).Append(" frames, ")
+                                .Append(clip.Duration.ToString("R", CultureInfo.InvariantCulture)).Append(" s, ").Append(clip.Tracks.Count)
+                                .AppendLine(" joint tracks; sampled at source rate (smooth SRT interpolation by default, stepped optional).");
+                        }
+                    }
+                    else if (context.WithheldAnimations > 0)
+                    {
+                        details.Append("Withheld same-container animations: ").Append(context.WithheldAnimations)
+                            .Append(" member(s); container holds ").Append(context.WithheldModels)
+                            .AppendLine(" models; Phase 1 attaches only single-model containers.");
+                    }
                     int textured = 0; long pixels = 0;
                     foreach (var part in mesh.Parts)
                     {
@@ -934,6 +1138,8 @@ public sealed class DqixModelResources
                         if (part.TexturePath == null) details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": visibly untextured — ").AppendLine(part.Reason);
                     }
                     Check(Same(Hash(context.SourcePath, token), context.SourceSHA256) && Same(Hash(context.NativePath, token), context.NativeSHA256), "Source changed while generating preview.");
+                    foreach (var member in context.Animations)
+                        Check(Same(Hash(member.Path, token), member.SHA256), "Same-container animation member changed while generating preview: " + member.Name);
                     foreach (var b in bindings) if (b.Pixels != null) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
                     if (!hit)
                     {
@@ -944,9 +1150,14 @@ public sealed class DqixModelResources
                         token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
                         foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
                     }
+                    string animationDisposition = context.Animations.Count > 0
+                        ? "same-container-source-bound: " + context.Animations.Count + (context.Animations.Count == 1 ? " clip" : " clips")
+                        : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
+                    if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
                     token.ThrowIfCancellationRequested();
                     return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
+                        AttachedAnimations = extraInputs.Count, AnimationDisposition = animationDisposition,
                         TexturedMaterials = textured, Provenance = details.ToString(), Disposition = textured == mesh.Parts.Count ? "Verified textured static approximation" : "Geometry with explicit untextured materials" };
                 }
                 finally { if (held) gate.ReleaseMutex(); }

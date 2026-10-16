@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -34,6 +35,25 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.RowStyle detailRow = new Forms.RowStyle(Forms.SizeType.Absolute, 185);
     readonly Forms.Button load = new Forms.Button(), rebuild = new Forms.Button(), cancel = new Forms.Button();
     readonly Forms.Timer searchTimer = new Forms.Timer();
+    // Animation strip. The default view (no clip selected) is the same static render as before; the
+    // skeletal pose is only evaluated when a clip is actually selected.
+    const string RestClipLabel = "Rest pose (no clip)";
+    const double MinAnimationSpeed = 0.25, MaxAnimationSpeed = 4.0;
+    static readonly DqixModelClip[] NoClips = new DqixModelClip[0];
+    readonly Forms.ComboBox clipBox = new Forms.ComboBox();
+    readonly Forms.Button playAnimation = new Forms.Button(), slowerAnimation = new Forms.Button(), normalAnimation = new Forms.Button(), fasterAnimation = new Forms.Button(), advancedAnimationToggle = new Forms.Button();
+    readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
+    readonly Forms.Label animationSpeed = new Forms.Label(), animationDetails = new Forms.Label(), animationSampleRate = new Forms.Label();
+    readonly Forms.CheckBox smoothMotionToggle = new Forms.CheckBox();
+    readonly Forms.TableLayoutPanel animationStrip = new Forms.TableLayoutPanel();
+    readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
+    readonly Forms.Timer animationTimer = new Forms.Timer();
+    string statusBase = "";
+    bool changingClip, animating, smoothMotion = true;
+    int clipIndex = -1;
+    double clipTime, animationSpeedFactor = 1.0;
+    int lastQuantizedFrame = -1;
+    Point3D[][] restPositions;
     CancellationTokenSource cancellation;
     int version, activeWorkers;
     bool changing, disposed, indexing, active;
@@ -156,6 +176,41 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var all = Button("All model files", "AllModels", delegate { selectedOnly.Checked = false; }); filters.Controls.Add(all);
         var refresh = Button("Refresh model list", "RefreshModels", delegate { StartIndex(); }); filters.Controls.Add(refresh);
         layout.Controls.Add(filters, 0, 0);
+        animationStrip.Dock = Forms.DockStyle.Fill; animationStrip.AutoSize = true; animationStrip.ColumnCount = 1; animationStrip.RowCount = 2;
+        animationStrip.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        animationStrip.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        animationStrip.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        var animationTools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
+        animationTools.Controls.Add(new Forms.Label { Text = "Animation", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
+        clipBox.Width = 260; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
+        clipBox.AccessibleDescription = "Same-container NSBCA clips; smooth SRT sampling at the measured source rate (stepped mode optional). Rest is the default.";
+        animationTools.Controls.Add(clipBox);
+        playAnimation.Text = "Play"; playAnimation.Name = "PlayAnimation"; playAnimation.AutoSize = true; animationTools.Controls.Add(playAnimation);
+        slowerAnimation.Text = "Slower"; slowerAnimation.Name = "SlowerAnimation"; slowerAnimation.AutoSize = true; animationTools.Controls.Add(slowerAnimation);
+        normalAnimation.Text = "Normal"; normalAnimation.Name = "NormalAnimation"; normalAnimation.AutoSize = true; animationTools.Controls.Add(normalAnimation);
+        fasterAnimation.Text = "Faster"; fasterAnimation.Name = "FasterAnimation"; fasterAnimation.AutoSize = true; animationTools.Controls.Add(fasterAnimation);
+        animationSpeed.AutoSize = true; animationSpeed.Margin = new Forms.Padding(4, 8, 4, 4); animationSpeed.Name = "AnimationSpeed"; animationSpeed.Text = "1x"; animationTools.Controls.Add(animationSpeed);
+        advancedAnimationToggle.Text = "Advanced..."; advancedAnimationToggle.Name = "AdvancedAnimation"; advancedAnimationToggle.AutoSize = true; animationTools.Controls.Add(advancedAnimationToggle);
+        animationStrip.Controls.Add(animationTools, 0, 0);
+        advancedAnimationPanel.Dock = Forms.DockStyle.Fill; advancedAnimationPanel.AutoSize = true; advancedAnimationPanel.Visible = false;
+        advancedAnimationPanel.Name = "AnimationAdvancedPanel"; advancedAnimationPanel.ColumnCount = 1; advancedAnimationPanel.RowCount = 2;
+        advancedAnimationPanel.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        advancedAnimationPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        advancedAnimationPanel.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        var advancedAnimationTools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true };
+        advancedAnimationTools.Controls.Add(new Forms.Label { Text = "Source frame (starts at 0)", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
+        animationFrame.Minimum = 0; animationFrame.Width = 70; animationFrame.Name = "AnimationFrame"; advancedAnimationTools.Controls.Add(animationFrame);
+        animationSampleRate.AutoSize = true; animationSampleRate.Margin = new Forms.Padding(12, 8, 3, 4); animationSampleRate.Name = "AnimationSampleRate"; advancedAnimationTools.Controls.Add(animationSampleRate);
+        smoothMotionToggle.Text = "Smooth motion"; smoothMotionToggle.Name = "SmoothMotion"; smoothMotionToggle.AccessibleName = "Smooth motion";
+        smoothMotionToggle.Checked = smoothMotion; smoothMotionToggle.AutoSize = true; smoothMotionToggle.Margin = new Forms.Padding(12, 7, 3, 3);
+        smoothMotionToggle.CheckedChanged += delegate { if (changing) return; SmoothMotion = smoothMotionToggle.Checked; };
+        advancedAnimationTools.Controls.Add(smoothMotionToggle);
+        advancedAnimationPanel.Controls.Add(advancedAnimationTools, 0, 0);
+        animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
+        advancedAnimationPanel.Controls.Add(animationDetails, 0, 1);
+        animationStrip.Controls.Add(advancedAnimationPanel, 0, 1);
+        animationStrip.Enabled = false;
+        layout.Controls.Add(animationStrip, 0, 1);
         choices.Dock = Forms.DockStyle.Fill; choices.Name = "ModelSource"; choices.HorizontalScrollbar = true; choices.IntegralHeight = false;
         choices.AccessibleName = "Model files";
         canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); layout.Controls.Add(canvas, 0, 2);
@@ -173,7 +228,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         tools.Controls.Add(Button("Rotate left", "RotateModel", delegate { Orbit(-0.3, 0); }));
         tools.Controls.Add(Button("+", "ZoomModelIn", delegate { Zoom(0.85); }));
         tools.Controls.Add(Button("-", "ZoomModelOut", delegate { Zoom(1.15); }));
-        status.AutoSize = true; status.MaximumSize = new System.Drawing.Size(950, 0); status.Text = "Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.";
+        status.AutoSize = true; status.MaximumSize = new System.Drawing.Size(950, 0); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
         tools.SetFlowBreak(tools.Controls[tools.Controls.Count - 1], true); tools.Controls.Add(status); layout.Controls.Add(tools, 0, 3);
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
         provenance.Dock = Forms.DockStyle.Fill; provenance.Name = "ModelProvenance"; provenance.Font = new Font(System.Drawing.FontFamily.GenericMonospace, 8); provenance.Height = 150;
@@ -195,10 +250,34 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (changing) return;
             PreviewSelection();
         };
+        changingClip = true;
+        try { clipBox.Items.Add(RestClipLabel); clipBox.SelectedIndex = 0; }
+        finally { changingClip = false; }
+        clipBox.SelectedIndexChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { SelectClipIndex(clipBox.SelectedIndex - 1); }); };
+        playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
+        slowerAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 0.5); }); };
+        normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(1.0); }); };
+        fasterAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 2); }); };
+        advancedAnimationToggle.Click += delegate { GuardAnimation(ToggleAdvancedAnimation); };
+        animationFrame.ValueChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { ShowAnimationFrame((int)animationFrame.Value); }); };
+        animationTimer.Interval = 33; animationTimer.Tick += delegate { GuardAnimation(AdvanceAnimation); };
     }
     static Forms.Button Button(string text, string name, EventHandler action)
     {
         var button = new Forms.Button { Text = text, Name = name, AutoSize = true }; button.Click += action; return button;
+    }
+    // Every status write goes through here so the animation suffix can be appended without disturbing
+    // the existing base sentences. With no clips the suffix is empty and status is byte-identical.
+    void SetStatus(string text)
+    {
+        statusBase = text;
+        status.Text = text + AnimationStatusSuffix();
+    }
+    // UI event handlers must never let an exception escape.
+    void GuardAnimation(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { LastError = error.Message; SetStatus("Animation error: " + error.Message); }
     }
     void Ui(int request, Action action)
     {
@@ -210,6 +289,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         CurrentResult = null; CurrentContext = null; provenance.Clear();
         if (viewport != null) viewport.Children.Clear();
+        ResetAnimationState();
     }
     public void CancelPending()
     {
@@ -217,11 +297,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (cancellation != null) { try { cancellation.Cancel(); } catch (ObjectDisposedException) { } cancellation = null; }
         IsBusy = false; indexing = false; cancel.Enabled = false; LastError = null; ClearScene();
         load.Enabled = rebuild.Enabled = !disposed && choices.SelectedItem != null;
-        status.Text = "Cancelled/selection changed. No stale model is displayed.";
+        SetStatus("Cancelled/selection changed. No stale model is displayed.");
     }
     public void Suspend()
     {
-        active = false; searchTimer.Stop();
+        active = false; searchTimer.Stop(); StopAnimationTimer(); UpdateAnimationControls();
         if (IsBusy) CancelPending();
     }
     public void SetSelectedAsset(string id)
@@ -243,17 +323,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
         CancelPending(); index = null; Filter();
         int request = version; var source = new CancellationTokenSource(); cancellation = source;
         IsBusy = true; indexing = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
-        status.Text = "Loading - discovering model files. No models are being converted yet.";
+        SetStatus("Loading - discovering model files. No models are being converted yet.");
         Interlocked.Increment(ref activeWorkers);
         ThreadPool.QueueUserWorkItem(delegate
         {
             try
             {
-                var ready = resources.BuildIndex(source.Token, message => Ui(request, delegate { status.Text = message; }));
+                var ready = resources.BuildIndex(source.Token, message => Ui(request, delegate { SetStatus(message); }));
                 Ui(request, delegate { index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter(); });
             }
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; status.Text = "Model indexing cancelled."; }); }
-            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; LastError = error.Message; status.Text = "Preview unavailable: model list could not load. " + error.Message; }); }
+            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; SetStatus("Model indexing cancelled."); }); }
+            catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
             finally { source.Dispose(); Interlocked.Decrement(ref activeWorkers); }
         });
     }
@@ -282,14 +362,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             int verified = index.Contexts.Count(c => c.LastDisposition.StartsWith("Verified", StringComparison.Ordinal));
             int unavailable = index.Contexts.Count(c => c.LastDisposition.StartsWith("Unavailable", StringComparison.Ordinal));
-            status.Text = choices.Items.Count + " visible / " + index.Contexts.Count + " model files. Requested previews: " +
-                verified + " with all textures, " + unavailable + " unavailable. Unopened files are not verified previews. Selecting a file starts its preview.";
+            SetStatus(choices.Items.Count + " visible / " + index.Contexts.Count + " model files. Requested previews: " +
+                verified + " with all textures, " + unavailable + " unavailable. Unopened files are not verified previews. Selecting a file starts its preview.");
         }
         if (!indexing) PreviewSelection();
     }
     void PreviewSelection()
     {
-        if (choices.SelectedItem == null) { CancelPending(); status.Text = "No model selected. No model preview is displayed."; return; }
+        if (choices.SelectedItem == null) { CancelPending(); SetStatus("No model selected. No model preview is displayed."); return; }
         if (active) StartPreview(false);
         else load.Enabled = rebuild.Enabled = !IsBusy;
     }
@@ -318,33 +398,34 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (selected == null) throw new InvalidOperationException("Choose an explicit model source.");
         CancelPending(); int request = version; var source = new CancellationTokenSource(); cancellation = source;
         IsBusy = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
-        status.Text = "Loading - checking one model file and its original textures...";
+        SetStatus("Loading - checking one model file and its original textures...");
         Interlocked.Increment(ref activeWorkers);
         ThreadPool.QueueUserWorkItem(delegate
         {
             try
             {
-                var result = resources.Load(selected, forceRebuild, source.Token, message => Ui(request, delegate { status.Text = message; }));
+                var result = resources.Load(selected, forceRebuild, source.Token, message => Ui(request, delegate { SetStatus(message); }));
                 Ui(request, delegate
                 {
                     try
                     {
                         Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
+                        PrepareAnimation();
                         provenance.Text = result.Provenance; LastError = null;
-                        status.Text = (result.TexturedMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
-                            "Drag to rotate, scroll to zoom. Static approximation; exports use original PNGs. See Details for verification and limitations.";
+                        SetStatus((result.TexturedMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
+                            "Drag to rotate, scroll to zoom. Static approximation; exports use original PNGs. See Details for verification and limitations.");
                     }
-                    catch (Exception error) { ClearScene(); LastError = error.Message; status.Text = "Preview unavailable: " + error.Message; selected.LastDisposition = "Unavailable renderer"; }
+                    catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); selected.LastDisposition = "Unavailable renderer"; }
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
                 });
             }
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; status.Text = "Model preview cancelled."; }); }
+            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; SetStatus("Model preview cancelled."); }); }
             catch (Exception error)
             {
                 Ui(request, delegate
                 {
                     ClearScene(); selected.LastDisposition = "Unavailable: " + error.Message; LastError = error.Message;
-                    status.Text = "Preview unavailable — " + error.Message;
+                    SetStatus("Preview unavailable — " + error.Message);
                     provenance.Text = selected.Source + Environment.NewLine + selected.SourcePath + Environment.NewLine +
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
@@ -578,11 +659,369 @@ public sealed class DqixModelBrowser : Forms.UserControl
         using (var stream = File.Create(path)) encoder.Save(stream);
         return path;
     }
+    // ---- Animation strip (section 5) ----
+    public IReadOnlyList<DqixModelClip> Clips
+    {
+        get
+        {
+            var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+            return mesh == null ? NoClips : (IReadOnlyList<DqixModelClip>)mesh.Clips;
+        }
+    }
+    public double AnimationTime { get { return clipIndex < 0 ? 0.0 : clipTime; } }
+    public int AnimationFrame
+    {
+        get
+        {
+            var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+            if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count) return 0;
+            var clip = mesh.Clips[clipIndex];
+            int frames = DqixModelSkin.Frames(clip);
+            double rate = DqixModelSkin.SampleRate(clip);
+            if (frames <= 1 || rate == 0) return 0;
+            return QuantizeFrame(clipTime, rate, frames);
+        }
+    }
+    public bool IsAnimating { get { return animating; } }
+    // Smooth sampling interpolates between the clip's linear source keys; cleared, it reproduces the
+    // raw step samples. Display-side only: changing it never alters clip selection, the current time
+    // or playback state, and the static (no clip) path never evaluates a pose.
+    public bool SmoothMotion
+    {
+        get { return smoothMotion; }
+        set
+        {
+            if (smoothMotion == value) return;
+            smoothMotion = value;
+            if (smoothMotionToggle.Checked != value) smoothMotionToggle.Checked = value;
+            ReposeSmoothMotion();
+        }
+    }
+    public bool SelectClip(string name)
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || name == null) return false;
+        for (int i = 0; i < mesh.Clips.Count; i++)
+            if (string.Equals(mesh.Clips[i].Name, name, StringComparison.Ordinal))
+            {
+                SelectClipIndex(i);
+                return true;
+            }
+        return false;
+    }
+    public void ClearClip() { SelectClipIndex(-1); }
+    public void PlayAnimation(string name)
+    {
+        // Resuming the clip that is already selected must not rewind it; only a different clip is
+        // selected (which starts that clip at its own zero).
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        bool selected = mesh != null && clipIndex >= 0 && clipIndex < mesh.Clips.Count &&
+            string.Equals(mesh.Clips[clipIndex].Name, name, StringComparison.Ordinal);
+        if (!selected && !SelectClip(name)) throw new InvalidDataException("No such animation clip: " + name);
+        StartAnimation();
+    }
+    public void PauseAnimation()
+    {
+        StopAnimationTimer();
+        UpdateAnimationControls();
+        SetStatus(statusBase);
+    }
+    public void ShowAnimationFrame(int frame)
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count)
+            throw new InvalidOperationException("Select an animation clip before showing a frame.");
+        var clip = mesh.Clips[clipIndex];
+        int frames = DqixModelSkin.Frames(clip);
+        DqixModelResources.Check(frame >= 0 && frame < frames, "Animation frame bound.");
+        double rate = DqixModelSkin.SampleRate(clip);
+        StopAnimationTimer();
+        clipTime = rate > 0 ? frame / rate : 0;
+        if (Poseable(mesh)) ApplyPose(clipIndex, clipTime);
+        lastQuantizedFrame = frames <= 1 || rate == 0 ? 0 : frame;
+        SyncFrameStepper(frame, frames);
+        UpdateAnimationControls();
+        SetStatus(statusBase);
+    }
+    public string CaptureFrameAt(string fileName, int width, int height, double seconds)
+    {
+        DqixModelResources.Check(CurrentResult != null, "No verified embedded preview.");
+        DqixModelResources.Check(clipIndex >= 0, "Select an animation clip before capturing a clip frame.");
+        DqixModelResources.Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation capture time bound.");
+        var mesh = CurrentResult.Mesh;
+        DqixModelResources.Check(DqixModelSkin.Supported(mesh), "Skeletal pose is unavailable for this scene.");
+        int priorIndex = clipIndex;
+        double priorTime = clipTime;
+        bool wasAnimating = animating;
+        animationTimer.Stop();
+        try
+        {
+            DqixModelSkin.Pose(mesh, priorIndex, seconds, smoothMotion);
+            if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
+            return CaptureFrame(fileName, width, height);
+        }
+        finally
+        {
+            DqixModelSkin.Pose(mesh, priorIndex, priorTime, smoothMotion);
+            lastQuantizedFrame = CurrentFrame(mesh);
+            if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
+            animating = wasAnimating;
+            if (wasAnimating) animationTimer.Start();
+            UpdateAnimationControls();
+        }
+    }
+    static int QuantizeFrame(double time, double rate, int frames)
+    {
+        int frame = (int)Math.Floor(time * rate + 1e-6);
+        if (frame < 0) return 0;
+        return frame > frames - 1 ? frames - 1 : frame;
+    }
+    static string DurationText(double seconds) { return seconds.ToString("0.###", CultureInfo.InvariantCulture); }
+    static string NumberText(double value) { return value.ToString("0.###", CultureInfo.InvariantCulture); }
+    static string ClipLabel(DqixModelClip clip)
+    {
+        return clip.Name + " (" + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) + " s)";
+    }
+    bool Poseable(DqixModelMesh mesh) { return mesh != null && !legacyWpf && DqixModelSkin.Supported(mesh); }
+    int CurrentFrame(DqixModelMesh mesh)
+    {
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count) return 0;
+        var clip = mesh.Clips[clipIndex];
+        int frames = DqixModelSkin.Frames(clip);
+        double rate = DqixModelSkin.SampleRate(clip);
+        if (frames <= 1 || rate == 0) return 0;
+        return QuantizeFrame(clipTime, rate, frames);
+    }
+    void StopAnimationTimer()
+    {
+        try { animationTimer.Stop(); } catch (ObjectDisposedException) { }
+        animating = false;
+    }
+    void RenderPose()
+    {
+        if (legacyWpf || CurrentResult == null) return;
+        RenderSoftwareFrame(CurrentResult);
+    }
+    void ApplyPose(int index, double seconds)
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null) return;
+        if (index < 0) RestoreRestPose(mesh); else DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
+        RenderPose();
+    }
+    // Re-evaluates the frame that is already shown after the sampling mode changes, without touching
+    // clipIndex, clipTime or the timer. At rest (or with no clip) there is no pose to rebuild.
+    void ReposeSmoothMotion()
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || disposed || IsDisposed) return;
+        if (clipIndex >= 0 && clipIndex < mesh.Clips.Count && Poseable(mesh)) ApplyPose(clipIndex, clipTime);
+        UpdateAnimationDetails(mesh);
+        SetStatus(statusBase);
+    }
+    string AnimationStatusSuffix()
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || mesh.Clips.Count == 0) return "";
+        string text = " " + mesh.Clips.Count + " same-container clips (" + (smoothMotion ? "smooth" : "stepped") + " at source rate; approximate timing).";
+        if (!Poseable(mesh)) return text + " Pose playback is unavailable for this scene; showing the rest pose.";
+        if (clipIndex < 0 || clipIndex >= mesh.Clips.Count) return text;
+        var clip = mesh.Clips[clipIndex];
+        int frames = DqixModelSkin.Frames(clip);
+        return text + (animating ? " Playing '" : " Showing '") + clip.Name + "' (frame " + CurrentFrame(mesh) + "/" + frames + ").";
+    }
+    void CaptureRestPose(DqixModelMesh mesh)
+    {
+        if (mesh == null || mesh.Parts == null) { restPositions = null; return; }
+        restPositions = new Point3D[mesh.Parts.Count][];
+        for (int i = 0; i < mesh.Parts.Count; i++)
+        {
+            var positions = mesh.Parts[i] == null ? null : mesh.Parts[i].Positions;
+            if (positions == null) { restPositions[i] = new Point3D[0]; continue; }
+            var copy = new Point3D[positions.Count];
+            for (int j = 0; j < positions.Count; j++) copy[j] = positions[j];
+            restPositions[i] = copy;
+        }
+    }
+    void RestoreRestPose(DqixModelMesh mesh)
+    {
+        if (mesh == null || mesh.Parts == null || restPositions == null) return;
+        int parts = Math.Min(mesh.Parts.Count, restPositions.Length);
+        for (int i = 0; i < parts; i++)
+        {
+            var positions = mesh.Parts[i] == null ? null : mesh.Parts[i].Positions;
+            var saved = restPositions[i];
+            if (positions == null || saved == null) continue;
+            int length = Math.Min(positions.Count, saved.Length);
+            for (int j = 0; j < length; j++) positions[j] = saved[j];
+        }
+    }
+    void ToggleAdvancedAnimation()
+    {
+        advancedAnimationPanel.Visible = !advancedAnimationPanel.Visible;
+        advancedAnimationToggle.Text = advancedAnimationPanel.Visible ? "Hide advanced" : "Advanced...";
+    }
+    void SetAnimationSpeed(double value)
+    {
+        if (value < MinAnimationSpeed) value = MinAnimationSpeed;
+        if (value > MaxAnimationSpeed) value = MaxAnimationSpeed;
+        animationSpeedFactor = value;
+        UpdateAnimationControls();
+        SetStatus(statusBase);
+    }
+    void StartAnimation()
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || clipIndex < 0 || !Poseable(mesh)) { UpdateAnimationControls(); return; }
+        var clip = mesh.Clips[clipIndex];
+        int frames = DqixModelSkin.Frames(clip);
+        double rate = DqixModelSkin.SampleRate(clip);
+        if (frames <= 1 || rate == 0) { UpdateAnimationControls(); SetStatus(statusBase); return; }
+        lastQuantizedFrame = CurrentFrame(mesh);
+        animating = true;
+        animationTimer.Start();
+        UpdateAnimationControls();
+        SetStatus(statusBase);
+    }
+    void AdvanceAnimation()
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count) { StopAnimationTimer(); UpdateAnimationControls(); return; }
+        var clip = mesh.Clips[clipIndex];
+        int frames = DqixModelSkin.Frames(clip);
+        double rate = DqixModelSkin.SampleRate(clip);
+        if (frames <= 1 || rate == 0) return;
+        clipTime += animationSpeedFactor * 0.033;
+        if (clip.Duration > 0) clipTime %= clip.Duration;
+        int frame = QuantizeFrame(clipTime, rate, frames);
+        if (frame == lastQuantizedFrame) return;
+        lastQuantizedFrame = frame;
+        ApplyPose(clipIndex, clipTime);
+        SyncFrameStepper(frame, frames);
+        SetStatus(statusBase);
+    }
+    void SelectClipIndex(int index)
+    {
+        StopAnimationTimer();
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null)
+        {
+            clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1;
+            UpdateAnimationControls(); SetStatus(statusBase); return;
+        }
+        if (index < 0) index = -1;
+        else if (index >= mesh.Clips.Count) index = mesh.Clips.Count - 1;
+        clipIndex = index; clipTime = 0; lastQuantizedFrame = -1;
+        if (index >= 0 && Poseable(mesh)) { ApplyPose(index, 0); lastQuantizedFrame = CurrentFrame(mesh); }
+        else { RestoreRestPose(mesh); RenderPose(); lastQuantizedFrame = 0; }
+        SyncComboSelection(index);
+        SyncFrameStepper(index < 0 ? 0 : CurrentFrame(mesh), index < 0 ? 0 : DqixModelSkin.Frames(mesh.Clips[index]));
+        UpdateAnimationControls();
+        SetStatus(statusBase);
+    }
+    void SyncComboSelection(int index)
+    {
+        if (disposed || IsDisposed) return;
+        int target = index + 1;
+        if (clipBox.SelectedIndex == target) return;
+        changingClip = true;
+        try { if (target >= 0 && target < clipBox.Items.Count) clipBox.SelectedIndex = target; }
+        finally { changingClip = false; }
+    }
+    void SyncFrameStepper(int frame, int frames)
+    {
+        if (disposed || IsDisposed) return;
+        if (frame < 0) frame = 0;
+        changingClip = true;
+        try
+        {
+            animationFrame.Maximum = frames > 0 ? frames - 1 : 0;
+            if (animationFrame.Value != frame) animationFrame.Value = frame;
+        }
+        finally { changingClip = false; }
+    }
+    void UpdateAnimationDetails(DqixModelMesh mesh)
+    {
+        if (disposed || IsDisposed) return;
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count)
+        {
+            animationDetails.Text = ""; animationSampleRate.Text = "";
+            return;
+        }
+        var clip = mesh.Clips[clipIndex];
+        animationDetails.Text = "Clip '" + clip.Name + "': " + DqixModelSkin.Frames(clip) + " frames, " + DurationText(clip.Duration) +
+            " s, " + clip.Tracks.Count + " joint track(s). " + (smoothMotion ? "Smooth-sampled" : "Step-sampled") +
+            " at the measured source rate; approximate timing, not certified game-time assignment.";
+        animationSampleRate.Text = "Source rate " + NumberText(DqixModelSkin.SampleRate(clip)) + "/s";
+    }
+    void UpdateAnimationControls()
+    {
+        if (disposed || IsDisposed) return;
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        bool hasClips = mesh != null && mesh.Clips.Count > 0;
+        bool poseable = hasClips && Poseable(mesh);
+        animationStrip.Enabled = hasClips;
+        clipBox.Enabled = hasClips;
+        playAnimation.Enabled = poseable;
+        playAnimation.Text = animating ? "Pause" : "Play";
+        slowerAnimation.Enabled = poseable && animationSpeedFactor > MinAnimationSpeed;
+        fasterAnimation.Enabled = poseable && animationSpeedFactor < MaxAnimationSpeed;
+        normalAnimation.Enabled = poseable;
+        animationFrame.Enabled = poseable && clipIndex >= 0;
+        animationSpeed.Text = NumberText(animationSpeedFactor) + "x";
+        UpdateAnimationDetails(mesh);
+    }
+    void PrepareAnimation()
+    {
+        StopAnimationTimer();
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; restPositions = null;
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh != null) CaptureRestPose(mesh);
+        if (disposed || IsDisposed) return;
+        changingClip = true;
+        try
+        {
+            clipBox.BeginUpdate();
+            clipBox.Items.Clear();
+            clipBox.Items.Add(RestClipLabel);
+            if (mesh != null) foreach (var clip in mesh.Clips) clipBox.Items.Add(ClipLabel(clip));
+            clipBox.SelectedIndex = 0;
+            clipBox.EndUpdate();
+            animationFrame.Minimum = 0; animationFrame.Maximum = 0; animationFrame.Value = 0;
+        }
+        finally { changingClip = false; }
+        advancedAnimationPanel.Visible = false;
+        advancedAnimationToggle.Text = "Advanced...";
+        animationSpeedFactor = 1.0;
+        UpdateAnimationControls();
+    }
+    void ResetAnimationState()
+    {
+        StopAnimationTimer();
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; restPositions = null;
+        if (disposed || IsDisposed) return;
+        changingClip = true;
+        try
+        {
+            clipBox.BeginUpdate();
+            clipBox.Items.Clear();
+            clipBox.Items.Add(RestClipLabel);
+            clipBox.SelectedIndex = 0;
+            clipBox.EndUpdate();
+            animationFrame.Minimum = 0; animationFrame.Maximum = 0; animationFrame.Value = 0;
+        }
+        finally { changingClip = false; }
+        advancedAnimationPanel.Visible = false;
+        advancedAnimationToggle.Text = "Advanced...";
+        animationSpeedFactor = 1.0;
+        UpdateAnimationControls();
+    }
     protected override void Dispose(bool disposing)
     {
         if (disposing && !disposed)
         {
             disposed = true; CancelPending(); searchTimer.Dispose();
+            animationTimer.Stop(); animationTimer.Dispose(); restPositions = null;
             if (wpf != null) wpf.ReleaseMouseCapture();
             if (viewport != null) viewport.Children.Clear();
             if (host != null) { host.Child = null; host.Dispose(); host = null; }
