@@ -139,4 +139,11 @@ public static class DqixAssetContainers
         }
         return result;
     }
+    // Wires NewDevelopmentLead #4 into the viewer: single-member GP2/GPC
+    // extraction with <LG> substitution (decomp ExtractFileFromGP2).
+    // Returns owned bytes + decoded size via outSize; throws when absent.
+    public static byte[] ExtractGp2Member(byte[] gp2Bytes, string innerFilePath, string languageCode, out int outSize)
+    {
+        return DqixGp2Extractor.ExtractFileFromGp2(gp2Bytes, innerFilePath, languageCode, out outSize);
+    }
 }

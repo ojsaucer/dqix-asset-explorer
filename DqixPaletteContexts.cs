@@ -367,4 +367,11 @@ public static class DqixPaletteContexts
             w.Flush(); return DqixGpcVerifier.Hash(stream.ToArray());
         }
     }
+    // Wires NewDevelopmentLead #7 (func_0204b620): 32-column tilemap copy
+    // where 0xffff preserves entries, otherwise upper 4 bank bits are replaced.
+    // Opt-in only; existing render path is unchanged. Caller passes explicit bank.
+    public static void CopyTilemapWithBank(ushort[] destination, ushort[] source, int paletteSelector)
+    {
+        DqixPaletteBankRule.CopyTilemap(destination, source, paletteSelector);
+    }
 }
