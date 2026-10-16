@@ -312,6 +312,7 @@ public static class DqixViewerStartup
                 if (catalog == null)
                 {
                     progress("Building verified compact catalog");
+                    PruneStaleParts(directory);
                     string part = Path.Combine(directory, "build-" + Guid.NewGuid().ToString("N") + ".part");
                     try
                     {
@@ -359,6 +360,21 @@ public static class DqixViewerStartup
         }
         if (File.Exists(cache)) File.Delete(cache);
         File.Move(part, cache);
+    }
+    // Every build writes a uniquely named temporary file and removes it in a finally, so any other
+    // build-*.part still in the directory belongs to a process that was killed mid-build; a part is
+    // never resumed. Prune ones older than an hour (skipping anything still in use, or freshly created
+    // by a concurrent build) so a killed build cannot leak its multi-hundred-megabyte temporary file.
+    private static void PruneStaleParts(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        DateTime cutoff = DateTime.UtcNow.AddHours(-1);
+        foreach (string stale in Directory.GetFiles(directory, "build-*.part"))
+        {
+            try { if (File.GetLastWriteTimeUtc(stale) < cutoff) { NoLinks(stale); File.Delete(stale); } }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
     // Streaming adaptation of the existing strict context-refinement reader; no line/comma splitting.
     public static IEnumerable<string[]> Csv(TextReader reader, CancellationToken token)
