@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Workspace=$PSScriptRoot,
+    [string]$Workspace,
     [Parameter(Mandatory=$true)][string]$CheckpointPath,
     [Parameter(Mandatory=$true)][string]$ContextCsv,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
@@ -12,6 +12,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
+# A `$Workspace=$PSScriptRoot` param default binds empty under -File with
+# [CmdletBinding()], so resolve the default here where $PSScriptRoot is populated.
+if(!$Workspace){$Workspace=$PSScriptRoot}
 $Workspace=[IO.Path]::GetFullPath($Workspace).TrimEnd('\')
 function LocalPath([string]$Path){
     if(!$Path -or $Path.StartsWith('\\') -or $Path.IndexOf([char]0) -ge 0){throw 'Explicit local paths are required.'}

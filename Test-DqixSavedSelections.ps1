@@ -9,9 +9,12 @@ is canonical and bounded. Each approved overwrite retains a unique .bak.json.
 The store is dedicated: unexpected/malformed files block every operation.
 #>
 [CmdletBinding()]
-param([string]$TestRoot=(Join-Path $PSScriptRoot 'TEST_VIEWER'))
+param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# A `$TestRoot=(Join-Path $PSScriptRoot ...)` param default binds empty under -File
+# with [CmdletBinding()], so resolve the default here where $PSScriptRoot is populated.
+if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_VIEWER'}
 $paths = @('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs',
     'DqixTextureExport.cs','DqixTextureViewer.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs') |
