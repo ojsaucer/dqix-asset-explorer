@@ -163,6 +163,8 @@ if($SevenCurrentSources) {
         ConvertTo-Json -Depth 15 | Set-Content "$root\seven-current-source-evidence.json" -Encoding UTF8
 }
 $negative|ConvertTo-Json -Depth 5|Set-Content "$root\negative-tests.json" -Encoding UTF8
-[ordered]@{Assertions=$script:assertions;NegativeCases=$negative.Count;RealCases=$real.Count;Textures=($real|Measure-Object Textures -Sum).Sum;Palettes=($real|Measure-Object Palettes -Sum).Sum;DefaultStrictPreserved=$true;EvidenceDirectory=$root} |
+$textureTotal=if($real.Count){[int]($real|Measure-Object Textures -Sum).Sum}else{0}
+$paletteTotal=if($real.Count){[int]($real|Measure-Object Palettes -Sum).Sum}else{0}
+[ordered]@{Assertions=$script:assertions;NegativeCases=$negative.Count;RealCases=$real.Count;Textures=$textureTotal;Palettes=$paletteTotal;DefaultStrictPreserved=$true;EvidenceDirectory=$root} |
     ConvertTo-Json | Set-Content "$root\summary.json" -Encoding UTF8
 Get-Content "$root\summary.json" -Raw
