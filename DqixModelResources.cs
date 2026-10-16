@@ -53,14 +53,17 @@ public sealed class DqixModelResult
     public DqixModelMesh Mesh;
     public string ContextId, CacheKey, CacheDirectory, Provenance, Disposition;
     public bool CacheHit;
+    // Texture-bound parts only. A native material with no admitted texture binding is a separate flat-colour
+    // part and is counted by FlatColorMaterials, never here, so existing coverage assertions stay truthful.
     public int TexturedMaterials;
+    public int FlatColorMaterials;
     public int AttachedAnimations;
     public string AnimationDisposition;
 }
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-4-source-material-srt-animation";
+    public const string Version = "dqix-model-cache-4-source-material-srt-animation-flat-color";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (apicula --all-animations), sampled at source rate with smooth SRT interpolation by default (stepped mode optional), not certified game-time assignment. " +
@@ -77,7 +80,16 @@ public sealed class DqixModelResources
     public sealed class Addressing
     {
         public uint Parameters, Mask;
+        // Verified native material colour words read from the same SHA256-checked native byte array:
+        // +0x04 DIF_AMB (diffuse bits 0-14, default-vertex-color bit 15, ambient bits 16-30),
+        // +0x08 SPE_EMI (specular bits 0-14, shininess bit 15, emission bits 16-30),
+        // +0x0C POLYGON_ATTR (alpha bits 16-20, back-render bit 6, front-render bit 7).
+        public uint DiffuseAmbient, SpecularEmission, PolygonAttr;
         public int Offset, Width, Height;
+        // True when this textureless native material is resolved to its native diffuse colour instead of being
+        // rejected. FlatR/FlatG/FlatB are the DS RGB555 diffuse channels expanded to 8-bit for display.
+        public bool FlatColor;
+        public int FlatR, FlatG, FlatB;
         // Exact native identity of the material this addressing was read from. Block/ModelInBlock mirror the
         // StaticMaterialBinding fields so addresses stay matched to the correct model even when several MDL0
         // blocks each restart their model index at zero.
@@ -110,6 +122,10 @@ public sealed class DqixModelResources
         public string ModelName;
         public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName;
         public bool Alpha;
+        // A textureless material resolved to its native diffuse colour: FlatColor=true, Pixels=null and the
+        // truthful native Reason is retained. NativeAlpha and DoubleSided record the native polygon attributes.
+        public bool FlatColor, DoubleSided;
+        public int FlatR, FlatG, FlatB, NativeAlpha = 31;
         public Addressing Address;
         public Bitmap Pixels;
     }
@@ -485,6 +501,9 @@ public sealed class DqixModelResources
         return new String(name.Take(end).Select(b => b >= 65 && b <= 90 || b >= 97 && b <= 122 ||
             b >= 48 && b <= 57 ? (char)b : '_').ToArray());
     }
+    // DS textures and material channels store colour as RGB555. Expanding by v*255/31 (equivalently (v<<3)|(v>>2))
+    // reproduces the full 0..255 range; assigning the raw 5-bit value renders near-black.
+    static int Expand555(int value) { return (value << 3) | (value >> 2); }
     // Ordered (BlockOffset, ModelIndex) pairs: one global ordinal per native model, in the exact order the
     // material bindings enumerate them. Several MDL0 blocks may each restart their model index at zero, so the
     // pair (not the bare index) identifies a native model.
@@ -532,32 +551,52 @@ public sealed class DqixModelResources
                         MaterialNameBytes = bytes.Skip(entries + n * 4 + i * 16).Take(16).ToArray(),
                         ModelNameBytes = (byte[])pair.ModelNameBytes.Clone(), CallbackType = bytes[model + 22],
                         Block = block, ModelInBlock = modelIndex, Material = i,
+                        DiffuseAmbient = BitConverter.ToUInt32(bytes, offset + 4),
+                        SpecularEmission = BitConverter.ToUInt32(bytes, offset + 8),
+                        PolygonAttr = BitConverter.ToUInt32(bytes, offset + 12),
                         Parameters = BitConverter.ToUInt32(bytes, offset + 20), Mask = BitConverter.ToUInt32(bytes, offset + 24),
                         Flags = U16(bytes, offset + 30), Width = U16(bytes, offset + 32), Height = U16(bytes, offset + 34) };
                     a.ConverterMaterialName = ConverterLabel(a.MaterialNameBytes); a.ConverterModelName = ConverterLabel(a.ModelNameBytes);
                     int size = U16(bytes, offset + 2), cursor = offset + 44;
+                    // A textureless material (no texture-list reference) with zero native width/height and a zero
+                    // TEXIMAGE_PARAM is a flat-coloured material: it carries a native diffuse colour and no texture,
+                    // so it resolves to that colour rather than being marked unsupported. Every other material follows
+                    // the original bounded texture path unchanged, and the Mask == 0xffffffff check still applies to all.
+                    bool flat = pair.Reason == "material-has-no-texture-list-reference" &&
+                        a.Width == 0 && a.Height == 0 && a.Parameters == 0;
                     try
                     {
-                        Check(size <= end - offset && a.Width > 0 && a.Height > 0 && a.Width <= 1024 && a.Height <= 1024,
+                        Check(size <= end - offset, "Native material size/dimensions are unsupported.");
+                        Check(flat || (a.Width > 0 && a.Height > 0 && a.Width <= 1024 && a.Height <= 1024),
                             "Native material size/dimensions are unsupported.");
                         Check(a.Mask == 0xffffffff, "Unresolved native material field24 semantics.");
-                        Check((a.Flags & 0x2000) == 0, "Explicit native 4x4 texture matrix is unsupported.");
-                        if ((a.Flags & 1) != 0)
+                        if (flat)
                         {
-                            Check(a.CallbackType == 3, "Unproven native texture matrix callback type.");
-                            if ((a.Flags & 2) == 0)
+                            a.FlatColor = true;
+                            a.FlatR = Expand555((int)(a.DiffuseAmbient & 0x1f));
+                            a.FlatG = Expand555((int)((a.DiffuseAmbient >> 5) & 0x1f));
+                            a.FlatB = Expand555((int)((a.DiffuseAmbient >> 10) & 0x1f));
+                        }
+                        else
+                        {
+                            Check((a.Flags & 0x2000) == 0, "Explicit native 4x4 texture matrix is unsupported.");
+                            if ((a.Flags & 1) != 0)
                             {
-                                Check(cursor <= offset + size - 8, "Truncated native texture scale.");
-                                a.ScaleX = BitConverter.ToInt32(bytes, cursor); a.ScaleY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                                Check(a.CallbackType == 3, "Unproven native texture matrix callback type.");
+                                if ((a.Flags & 2) == 0)
+                                {
+                                    Check(cursor <= offset + size - 8, "Truncated native texture scale.");
+                                    a.ScaleX = BitConverter.ToInt32(bytes, cursor); a.ScaleY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                                }
+                                Check((a.Flags & 4) != 0, "Native texture rotation is not enabled in the bounded SRT proof.");
+                                if ((a.Flags & 8) == 0)
+                                {
+                                    Check(cursor <= offset + size - 8, "Truncated native texture translation.");
+                                    a.TranslateX = BitConverter.ToInt32(bytes, cursor); a.TranslateY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                                }
+                                Check(Math.Abs((long)a.ScaleX) <= 1048576 && Math.Abs((long)a.ScaleY) <= 1048576 &&
+                                    Math.Abs((long)a.TranslateX) <= 1048576 && Math.Abs((long)a.TranslateY) <= 1048576, "Native SRT exceeds bounded static support.");
                             }
-                            Check((a.Flags & 4) != 0, "Native texture rotation is not enabled in the bounded SRT proof.");
-                            if ((a.Flags & 8) == 0)
-                            {
-                                Check(cursor <= offset + size - 8, "Truncated native texture translation.");
-                                a.TranslateX = BitConverter.ToInt32(bytes, cursor); a.TranslateY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
-                            }
-                            Check(Math.Abs((long)a.ScaleX) <= 1048576 && Math.Abs((long)a.ScaleY) <= 1048576 &&
-                                Math.Abs((long)a.TranslateX) <= 1048576 && Math.Abs((long)a.TranslateY) <= 1048576, "Native SRT exceeds bounded static support.");
                         }
                     }
                     catch (InvalidDataException error) { a.UnsupportedReason = error.Message; }
@@ -730,11 +769,26 @@ public sealed class DqixModelResources
                 {
                     // A material that references a texture but has no palette-list entry is not itself a rejection: a
                     // DS direct-colour (format 7) texture stores its colour in the texel and has no palette. Every
-                    // other reason (no texture-list reference, conflicting index lists) still rejects before candidate
-                    // selection, and the exactly-one admitted candidate rule below is unchanged.
-                    Check(pair.Reason == "" || pair.Reason == "material-has-no-palette-list-reference", pair.Reason);
+                    // other reason (conflicting index lists) still rejects before candidate selection, and the
+                    // exactly-one admitted candidate rule below is unchanged.
+                    bool flat = pair.Reason == "material-has-no-texture-list-reference" &&
+                        address != null && address.FlatColor;
+                    Check(pair.Reason == "" || pair.Reason == "material-has-no-palette-list-reference" || flat, pair.Reason);
                     Check(binding.Address != null, "Missing native material addressing.");
                     Check(String.IsNullOrEmpty(binding.Address.UnsupportedReason), binding.Address.UnsupportedReason);
+                    // A textureless material resolved to its native diffuse colour carries no pixels, no admitted
+                    // source row and no texture transform, so candidate selection, texture decode and
+                    // ResolveTextureTransform (all of which need width/height > 0) are skipped. The binding's Reason
+                    // stays the truthful native reason.
+                    if (flat)
+                    {
+                        binding.FlatColor = true;
+                        binding.FlatR = binding.Address.FlatR; binding.FlatG = binding.Address.FlatG; binding.FlatB = binding.Address.FlatB;
+                        binding.NativeAlpha = (int)((binding.Address.PolygonAttr >> 16) & 0x1f);
+                        binding.DoubleSided = (binding.Address.PolygonAttr & (1u << 6)) != 0;
+                        binding.Reason = pair.Reason;
+                        continue;
+                    }
                     var candidates = rows.Where(row => {
                         var m = row.Value; if (m == null) return false;
                         if (DqixViewerLibrary.Field(row.Key, "OriginalId") != context.OriginalId ||
@@ -1159,7 +1213,7 @@ public sealed class DqixModelResources
                             .Append(" member(s); container holds ").Append(context.WithheldModels)
                             .AppendLine(" models; Phase 1 attaches only single-model containers.");
                     }
-                    int textured = 0; long pixels = 0;
+                    int textured = 0, flatCount = 0; long pixels = 0;
                     foreach (var part in mesh.Parts)
                     {
                         token.ThrowIfCancellationRequested();
@@ -1167,8 +1221,30 @@ public sealed class DqixModelResources
                         Binding b = found.Length == 1 ? found[0] : null;
                         part.Reason = b == null ? String.Join("; ", bindings.Where(v => v.Model < 0).Select(v => v.Reason)
                             .DefaultIfEmpty("No unique native material context.")) : b.Reason;
-                        if (b != null && b.Address != null && (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName))
-                            part.Reason = "Native model/material name and converter index identity differ.";
+                        // The converter mesh supplies the positions, indices and UVs, so a native/converter material name
+                        // mismatch means a colour or atlas could be attached to the wrong geometry. Textured parts already
+                        // refuse to sample in that case (the reason blocks sampling below); flat parts must refuse the same way.
+                        bool identityMismatch = b != null && b.Address != null &&
+                            (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName);
+                        if (identityMismatch) part.Reason = "Native model/material name and converter index identity differ.";
+                        // A textureless material resolved to its native diffuse colour renders as a flat base colour.
+                        // It carries no texture, no UV dependency and no sampling, so it is settled here. The reason
+                        // stays the truthful native reason. Native alpha/culling are recorded but not claimed as DS
+                        // equivalents (see Limitations).
+                        if (b != null && b.FlatColor && !identityMismatch)
+                        {
+                            part.HasFlatColor = true; part.FlatR = b.FlatR; part.FlatG = b.FlatG; part.FlatB = b.FlatB;
+                            part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
+                            part.Reason = b.Reason;
+                            part.Disposition = "native flat material colour (no texture)";
+                            flatCount++;
+                            details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
+                                .Append("  Native DIF_AMB @").Append(b.Address.Offset + 4).Append(" = 0x").Append(b.Address.DiffuseAmbient.ToString("X8"))
+                                .Append("; diffuse RGB ").Append(part.FlatR).Append(",").Append(part.FlatG).Append(",").Append(part.FlatB)
+                                .Append("; native alpha ").Append(part.NativeAlpha).Append("; native double-sided ").Append(part.DoubleSided).AppendLine()
+                                .Append("  Native diffuse used as a flat base colour; no DS lighting/alpha/culling equivalence.");
+                            continue;
+                        }
                         if (!part.HasTextureCoordinates)
                         {
                             part.Reason = "Native geometry has no texture coordinates.";
@@ -1215,9 +1291,16 @@ public sealed class DqixModelResources
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
                     token.ThrowIfCancellationRequested();
+                    // TexturedMaterials counts texture-bound parts only; FlatColorMaterials counts textureless parts
+                    // resolved to their native diffuse colour. Both are honest, separate counts. Never claims DS
+                    // lighting/alpha/culling equivalence (see Limitations).
+                    string disposition = textured == mesh.Parts.Count ? "Verified textured static approximation"
+                        : flatCount == mesh.Parts.Count ? "Verified native flat material colour (no texture) static approximation"
+                        : textured + flatCount == mesh.Parts.Count ? "Verified textured and native flat material colour (no texture) static approximation"
+                        : "Geometry with explicit untextured materials";
                     return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
                         AttachedAnimations = extraInputs.Count, AnimationDisposition = animationDisposition,
-                        TexturedMaterials = textured, Provenance = details.ToString(), Disposition = textured == mesh.Parts.Count ? "Verified textured static approximation" : "Geometry with explicit untextured materials" };
+                        TexturedMaterials = textured, FlatColorMaterials = flatCount, Provenance = details.ToString(), Disposition = disposition };
                 }
                 finally { if (held) gate.ReleaseMutex(); }
             }

@@ -315,6 +315,9 @@ try{
         $models.Add([pscustomobject]@{Role=$sample.Role;Context=$c.Id;Source=$c.Source;OriginalId=$c.OriginalId;SourceSHA256=$c.SourceSHA256;NativeSHA256=$c.NativeSHA256;Vertices=$result.Mesh.Vertices;Triangles=$result.Mesh.Triangles;RenderedTriangles=$renderedTriangles;Materials=$result.Mesh.Parts.Count;TexturedMaterials=$result.TexturedMaterials;Joints=$result.Mesh.Joints;BindResidual=$result.Mesh.BindResidual;NonplanarQuads=$result.Mesh.NonplanarQuads;ForegroundPixels=$foreground;Capture=$capture;Cache=$result.CacheDirectory;CacheKey=$result.CacheKey})
         if(!$firstContext){$firstContext=$c;$firstResult=$result}
     }
+    # The pink-path assertions below clone np028a and clear its records. If np028a ever gained a native flat
+    # material it would render its native grey instead of pink and silently invalidate those expectations.
+    Assert "Existing pink-path model has zero native flat materials [flat=$($firstResult.FlatColorMaterials)]" ($firstResult.FlatColorMaterials -eq 0 -and @($firstResult.Mesh.Parts|Where-Object HasFlatColor).Count -eq 0)
     # A model unwrapped from a same-container archive (.chr NARC / LZ10 member) keeps its TEX0 palette inside the
     # decoded member, so the admitted palette hash is the native member hash while the declared source hash is the
     # container's. Both must bind, because the palette's decoded bytes are independently hashed against that member.
@@ -334,6 +337,44 @@ try{
     Assert 'Direct-colour model resolves every material, not just its palette-bearing ones' ($directColourResult.TexturedMaterials -eq $directColourResult.Mesh.Parts.Count -and $directColourResult.TexturedMaterials -gt 0)
     # Scoped to the palette-less material this change admits; the other materials of this effect context predate it.
     MaterialProof $directColour $directColourResult 0
+    # A native material that references no texture at all (no texture-list entry, native width/height 0 and
+    # TEXIMAGE_PARAM 0) carries a native diffuse colour. It must render as that flat colour instead of pink, while
+    # TexturedMaterials keeps counting texture-bound parts only (existing assertions depend on that). This weapon
+    # model's flat material is real visible geometry (pink-path-only models such as the em00xx effects carry
+    # degenerate zero-area Scene_Material placeholders, whose flat colour cannot reach a pixel).
+    $flatColour=Context 'p_w812\.nsbmd$'
+    Remember $flatColour.SourcePath;Remember $flatColour.NativePath
+    $flatResult=Preview $flatColour
+    Assert "Flat-colour model is real production geometry with native flat materials [flat=$($flatResult.FlatColorMaterials) parts=$($flatResult.Mesh.Parts.Count)]" ($flatResult.Mesh.Vertices -gt 0 -and $flatResult.Mesh.Triangles -gt 0 -and $flatResult.FlatColorMaterials -ge 1)
+    $flatParts=@($flatResult.Mesh.Parts|Where-Object HasFlatColor)
+    Assert "Flat-colour part is flagged and counted exactly [flat=$($flatResult.FlatColorMaterials) flagged=$($flatParts.Count) parts=$($flatResult.Mesh.Parts.Count)]" ($flatParts.Count -eq $flatResult.FlatColorMaterials)
+    Assert "Flat-colour accountant never exceeds rendered parts [textured=$($flatResult.TexturedMaterials) flat=$($flatResult.FlatColorMaterials) parts=$($flatResult.Mesh.Parts.Count)]" ($flatResult.TexturedMaterials + $flatResult.FlatColorMaterials -le $flatResult.Mesh.Parts.Count)
+    if($flatParts.Count -eq $flatResult.Mesh.Parts.Count){
+        Assert "Fully-flat model accounts every rendered part [flat=$($flatResult.FlatColorMaterials) parts=$($flatResult.Mesh.Parts.Count)]" ($flatResult.FlatColorMaterials -eq $flatResult.Mesh.Parts.Count)
+    }
+    $grey=$flatParts[0]
+    Assert "Native flat material is neutral grey and opaque [RGB $($grey.FlatR),$($grey.FlatG),$($grey.FlatB) alpha=$($grey.NativeAlpha) double=$($grey.DoubleSided)]" ($grey.FlatR -eq $grey.FlatG -and $grey.FlatG -eq $grey.FlatB -and $grey.FlatR -eq 181 -and $grey.NativeAlpha -eq 31 -and !$grey.DoubleSided)
+    Assert "Flat material keeps its truthful native reason and disposition [reason '$($grey.Reason)' disposition '$($grey.Disposition)']" ($grey.Reason -ceq 'material-has-no-texture-list-reference' -and $grey.Disposition -match 'flat material colour')
+    Assert "Flat result disposition records the native flat wording [disposition '$($flatResult.Disposition)']" ($flatResult.Disposition -match 'flat material colour')
+    Assert "Flat-material provenance records the native colour word and no DS equivalence claim [$( @($flatResult.Provenance -split "`n" | Where-Object {$_ -match 'flat material colour'}).Count ) flat lines]" ($flatResult.Provenance.Contains('Native DIF_AMB') -and $flatResult.Provenance.Contains('no DS lighting/alpha/culling equivalence'))
+    if($browser.RendererName -eq 'software'){
+        # Prove the flat colour reached the raster: no magenta-pink fallback pixels, and neutral grey pixels present.
+        $shot=$browser.CapturePreview('flat-native-colour.png')
+        $image=[Drawing.Bitmap]::new($shot);$pink=$false;$greyPixels=0
+        try{for($y=0;$y -lt $image.Height;$y++){for($x=0;$x -lt $image.Width;$x++){
+            $p=$image.GetPixel($x,$y)
+            if($p.R -gt 120 -and $p.R -gt $p.B -and $p.B -gt $p.G){$pink=$true}
+            if([Math]::Abs($p.R-$p.G) -lt 8 -and [Math]::Abs($p.G-$p.B) -lt 8 -and $p.R -gt 140){$greyPixels++}
+        }}}finally{$image.Dispose()}
+        Assert "Flat-colour model raster has no pink fallback and neutral grey pixels [grey=$greyPixels pink=$pink]" (!$pink -and $greyPixels -gt 0)
+    }else{
+        $vp=Field $browser 'viewport';$nativeGrey=$false
+        foreach($g in @($vp.Children[0].Content.Children|Where-Object {$_ -is [Windows.Media.Media3D.GeometryModel3D]})){
+            $brush=$g.Material.Brush
+            if($brush -is [Windows.Media.SolidColorBrush] -and $brush.Color.R -eq 181 -and $brush.Color.G -eq 181 -and $brush.Color.B -eq 181){$nativeGrey=$true}
+        }
+        Assert 'Native flat material renders as a neutral grey solid-colour brush in the retained WPF path' $nativeGrey
+    }
     $plain=Context ' > kanoke\.nsbmd$'
     $plainResult=Preview $plain
     Assert 'Non-animated object context attaches and withholds no same-container clips' ($plain.Animations.Count -eq 0 -and $plain.WithheldAnimations -eq 0 -and $plain.WithheldModels -eq 0)

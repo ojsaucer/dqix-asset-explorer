@@ -412,7 +412,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
                         PrepareAnimation();
                         provenance.Text = result.Provenance; LastError = null;
-                        SetStatus((result.TexturedMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
+                        SetStatus((result.TexturedMaterials + result.FlatColorMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
                             "Drag to rotate, scroll to zoom. Static approximation; exports use original PNGs. See Details for verification and limitations.");
                     }
                     catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); selected.LastDisposition = "Unavailable renderer"; }
@@ -560,7 +560,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
             var mesh = new MeshGeometry3D { Positions = new Point3DCollection(part.Positions),
                 TriangleIndices = new Int32Collection(part.Indices),
                 TextureCoordinates = part.HasTextureCoordinates ? new PointCollection(part.UV) : new PointCollection() };
-            System.Windows.Media.Brush brush = new SolidColorBrush(Color.FromRgb(230, 65, 175));
+            System.Windows.Media.Brush brush = part.HasFlatColor
+                ? new SolidColorBrush(Color.FromRgb((byte)part.FlatR, (byte)part.FlatG, (byte)part.FlatB))
+                : new SolidColorBrush(Color.FromRgb(230, 65, 175));
             if (part.HasTextureCoordinates && part.TexturePath != null)
             {
                 DqixViewerStartup.NoLinks(part.TexturePath);

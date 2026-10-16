@@ -19,6 +19,13 @@ public sealed class DqixModelPart
     public string MaterialName, TexturePath, TextureSHA256, AssetId;
     public string Disposition = "missing-texture", Reason = "No verified source-specific texture binding.";
     public bool HasAlpha;
+    // A textureless material resolved to its native diffuse colour (a flat base colour): FlatR/FlatG/FlatB are the
+    // DS RGB555 diffuse channels already expanded to 8-bit. NativeAlpha and DoubleSided record the native polygon
+    // attributes for display/evidence only; no DS lighting/alpha/culling equivalence is claimed.
+    public bool HasFlatColor;
+    public int FlatR, FlatG, FlatB;
+    public int NativeAlpha = 31;
+    public bool DoubleSided;
     public bool HasTextureCoordinates { get { return UV.Count > 0 && UV.Count == Positions.Count; } }
     public List<Point3D> Positions = new List<Point3D>();
     public List<Point> UV = new List<Point>();

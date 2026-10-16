@@ -208,7 +208,8 @@ public static class DqixModelRasterizer
                     Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
                         Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
                         Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
-                        texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token);
+                        texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
+                        part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB);
             }
         }
         return submitted;
@@ -286,7 +287,8 @@ public static class DqixModelRasterizer
     }
 
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
-        DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token)
+        DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token,
+        bool flatColor, int flatR, int flatG, int flatB)
     {
         double area = (v1.X - v0.X) * (v2.Y - v0.Y) - (v1.Y - v0.Y) * (v2.X - v0.X);
         if (Math.Abs(area) < 1e-12) return;
@@ -326,6 +328,7 @@ public static class DqixModelRasterizer
                     double v = (w0 * v0.V * v0.InvZ + w1 * v1.V * v1.InvZ + w2 * v2.V * v2.InvZ) / invZ;
                     Sample(texture, u, v, bilinear, out r, out g, out b, out a);
                 }
+                else if (flatColor) { r = flatR; g = flatG; b = flatB; a = 255; }
                 else { r = 230; g = 65; b = 175; a = 255; }
 
                 if (a <= 0) continue;
