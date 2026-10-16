@@ -25,6 +25,8 @@ public sealed class DqixAnimationMember
     public string SHA256;    // inventory hash, lowercase hex
     public string Name;      // leaf file name
     public long Bytes;       // inventory byte length
+    public uint ZoneMask;    // game flag mask for this clip kind (0x1 for BCA0/nsbca); 0 when unclassified
+    public int ZoneSlot = -2; // game animation slot (0 for BCA0/nsbca); -2 when unclassified (-1 is the real BCFG package slot)
 }
 public sealed class DqixModelContext
 {
@@ -305,8 +307,14 @@ public sealed class DqixModelResources
                     long total; animationBytes.TryGetValue(parent, out total); total += bytes;
                     Check(total <= 33554432, "Same-container animation byte limit.");
                     animationBytes[parent] = total;
+                    // BCA0 members are the game's nsbca (skeletal) animation kind: flag mask 0x1,
+                    // slot 0 in the ZoneObjectResourceLoading table (data_020e6f48). Recorded as
+                    // evidence on the member; attach/stage behaviour is unchanged.
+                    uint zoneMask; int zoneSlot;
+                    if (!DqixZoneObjectResources.TryDescribeExtension("nsbca", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
                     members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
-                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes });
+                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
+                        ZoneMask = zoneMask, ZoneSlot = zoneSlot });
                 }
             }
             index.InventorySHA256 = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
@@ -1310,5 +1318,176 @@ public sealed class DqixModelResources
             if (bindings != null) foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose();
             if (Directory.Exists(pending)) { try { DqixViewerStartup.NoLinks(pending); Directory.Delete(pending, true); } catch (IOException) { } }
         }
+    }
+    // Zone scene element to model resource structure (dqix-decomp commit 0a5023cb,
+    // include/World/BmdjScriptNode.h 8-40 and include/World/Zone3D.h 95-215).
+    // BmdjSceneElement carries a BmdjElementResource union { polygons | Model3D* };
+    // Zone3D types firstBMDJStruct_41c_ as BmdjScriptNode*, grottoTileMapData_420_ as
+    // GrottoTileMapRecord*, plus ZoneSavedActorState and terrainElements_. Zone models share
+    // textures through Model3D::ApplyTexturesFromModel / SetTEX0 and
+    // Zone3D::ProcessNSBTXFile_0201445c. Headers are new at this pin (absent at the previous
+    // pin); verified against the raw header text at decomp-matching. This block is typing and
+    // per-association evidence only: it never approves blanket cross-model TEX0 use (see the
+    // MainBranch "External texture attachment" limit: each runtime association still needs
+    // specific evidence).
+    public enum DqixBmdjElementKind { Unknown = 0, Polygons = 1, Model = 2 }
+    public sealed class DqixZoneSceneLinkage
+    {
+        // USA field offsets from Zone3D.h static checks: node head 0x41c, grotto tile map 0x420,
+        // terrain array 0x824. JPN shifts to 0x43c/0x844; only the USA values are recorded here.
+        public const int ZoneNodeHeadOffsetUSA = 0x41c;
+        public const int ZoneGrottoTileMapOffsetUSA = 0x420;
+        public const int ZoneTerrainArrayOffsetUSA = 0x824;
+        // sizeof checks from the headers: node 0x58 (elements @0x44, next @0x54),
+        // element 0x70, script state 0x3c, grotto tile-map record 0x48, saved actor 0x18.
+        public const int BmdjScriptNodeSize = 0x58;
+        public const int BmdjScriptNodeElementsOffset = 0x44;
+        public const int BmdjScriptNodeNextOffset = 0x54;
+        public const int BmdjSceneElementSize = 0x70;
+        public const int GrottoTileMapRecordSize = 0x48;
+        public const int ZoneSavedActorStateSize = 0x18;
+    }
+    // Zone/overlay object resource naming and animation slot table (dqix-decomp commit
+    // bde5d45becd39067f75b57466d9560b5826e0769, NewDevelopmentLeads #2-3:
+    // src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp 8-17,
+    // src/World/LoadZoneObjectResource.cpp 14-70, include/World/ZoneResourceInitialization.h,
+    // include/World/ZoneObjectResourceLoading.h 9-29). Zone object records hold a resource
+    // NAME, not a numeric id (Src02015134.id is a char* name pointer; func_02014a24 tests
+    // name[3]=='A'): the filename is "ARC:/<name>.<ext>", with the model extension nsbmd and
+    // the collision extension col2 resolved from the pinned USA ROM rodata at 0x020ef1de
+    // ("ARC:/%s"), 0x020ef1e6 ("."), 0x020ef1e8 ("nsbmd") and 0x020ef1ee ("col2"); the same
+    // rodata also carries ".ambl" and "%s.bats". Per-model animation resources are selected
+    // by flag mask into fixed slots (ROM table data_020e6f48 at 0x020e6f48, entries[6] with
+    // a mask==0 terminator): 0x1->slot 0 nsbca, 0x2->slot 1 nsbma, 0x4->slot 3 nsbta,
+    // 0x8->slot 2 nsbtp, 0x10->slot -1 bcfg. The 0,1,3,2,-1 slot order is the game's and is
+    // preserved exactly; slot -1 takes the BCFG package path
+    // (Object3D::LoadType0AnimationPackageFromBCFGScript) while every other slot takes
+    // Object3D::LoadType0AnimationFromPersistentMemory. Table/builder helpers and per-member
+    // evidence only: they never stage, convert or attach files by themselves, and they never
+    // approve an animation assignment beyond its container.
+    public struct DqixZoneAnimationSlot
+    {
+        public uint Mask;
+        public int Slot;
+        public string Extension;
+    }
+    public sealed class DqixZoneAnimationRequest
+    {
+        public int Slot;
+        public string Filename;
+    }
+    public static class DqixZoneObjectResources
+    {
+        public const string VirtualPrefix = "ARC:/";
+        public static DqixZoneAnimationSlot[] Entries()
+        {
+            // Exact ROM order (data_020e6f48), terminator included: the game loop runs
+            // `for (resource = entries; resource->mask != 0; resource++)`.
+            return new DqixZoneAnimationSlot[]
+            {
+                new DqixZoneAnimationSlot { Mask = 0x1, Slot = 0, Extension = "nsbca" },
+                new DqixZoneAnimationSlot { Mask = 0x2, Slot = 1, Extension = "nsbma" },
+                new DqixZoneAnimationSlot { Mask = 0x4, Slot = 3, Extension = "nsbta" },
+                new DqixZoneAnimationSlot { Mask = 0x8, Slot = 2, Extension = "nsbtp" },
+                new DqixZoneAnimationSlot { Mask = 0x10, Slot = -1, Extension = "bcfg" },
+                new DqixZoneAnimationSlot { Mask = 0x0, Slot = 0, Extension = "" }
+            };
+        }
+        // Mirrors FormatFilenameAndSetExtension02014d18 exactly: sprintf(buffer, "ARC:/%s",
+        // name), then strcpy(dot+1, ext) after the last dot, else strcat(buffer, ".", ext).
+        // The name is a bare resource name (never a numeric id); separators are rejected so
+        // the virtual ARC:/ path cannot escape its namespace.
+        public static string ResourceFilename(string name, string extension)
+        {
+            if (String.IsNullOrEmpty(name)) throw new ArgumentException("Zone resource name is required.");
+            if (name.IndexOfAny(new char[] { '/', '\\', ':' }) >= 0 || name.IndexOf("..", StringComparison.Ordinal) >= 0)
+                throw new ArgumentException("Zone resource name must be a bare resource name.");
+            foreach (char c in name) if (c < 0x20 || c == 0x7f) throw new ArgumentException("Zone resource name must be a bare resource name.");
+            if (String.IsNullOrEmpty(extension)) throw new ArgumentException("Zone resource extension is required.");
+            if (extension.IndexOfAny(new char[] { '/', '\\', ':', '.' }) >= 0)
+                throw new ArgumentException("Zone resource extension must be bare (for example nsbmd).");
+            string buffer = VirtualPrefix + name;
+            int dot = buffer.LastIndexOf('.');
+            if (dot >= 0) return buffer.Substring(0, dot + 1) + extension;
+            return buffer + "." + extension;
+        }
+        // Mirrors the func_020151cc animation loop: table order, per-entry flag test against
+        // the source pad[2] flag byte, one filename per selected entry. Slot -1 entries are
+        // the BCFG package path; every other slot is a persistent-memory animation load.
+        public static List<DqixZoneAnimationRequest> FilenamesForFlags(string name, int animationFlags)
+        {
+            var requests = new List<DqixZoneAnimationRequest>();
+            foreach (DqixZoneAnimationSlot entry in Entries())
+            {
+                if (entry.Mask == 0) break;
+                if ((entry.Mask & (uint)animationFlags) != 0)
+                {
+                    var request = new DqixZoneAnimationRequest();
+                    request.Slot = entry.Slot;
+                    request.Filename = ResourceFilename(name, entry.Extension);
+                    requests.Add(request);
+                }
+            }
+            return requests;
+        }
+        // Game-exact ordinal extension match (the ROM table holds fixed char[8] bytes; no
+        // text normalization). Returns false with mask 0 / slot -2 for anything unlisted.
+        public static bool TryDescribeExtension(string extension, out uint mask, out int slot)
+        {
+            foreach (DqixZoneAnimationSlot entry in Entries())
+            {
+                if (entry.Mask == 0) break;
+                if (String.Equals(entry.Extension, extension, StringComparison.Ordinal)) { mask = entry.Mask; slot = entry.Slot; return true; }
+            }
+            mask = 0; slot = -2; return false;
+        }
+    }
+    // One named shared-TEX0 association: host model material(s) render with a texture whose
+    // TEX0 bytes live in a different (donor) model, as wired at runtime by
+    // Model3D::ApplyTexturesFromModel (NSBXX_LinkTEX0ToMDL0 over the donor rawTEX_) or
+    // Model3D::SetTEX0 / Zone3D::ProcessNSBTXFile_0201445c. Exactly one texture name per
+    // association; a second shared texture needs a second association record.
+    public sealed class DqixSharedTexAssociation
+    {
+        public string HostNativeSHA256, DonorNativeSHA256;
+        public string TextureNameBytesBase64;
+        public int HostBlockOffset, HostModelIndex, HostMaterialIndex;
+    }
+    static bool SharedTexHash(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
+    public static string DescribeSharedTexAssociation(DqixSharedTexAssociation association)
+    {
+        if (association == null) throw new ArgumentNullException("association");
+        return "host=" + (association.HostNativeSHA256 ?? "") + " donor=" + (association.DonorNativeSHA256 ?? "") +
+            " texture=" + (association.TextureNameBytesBase64 ?? "") +
+            " material=" + association.HostBlockOffset + ":" + association.HostModelIndex + ":" + association.HostMaterialIndex;
+    }
+    // Per-association structural proof on already-staged native copies (same bounded files the
+    // resolver stages). Proves: (a) both files are BMD0/NSBMD natives, (b) the host material at
+    // the recorded (block, model, material) references the recorded 16-byte texture raw name,
+    // (c) the donor TEX0 carries exactly one texture with that raw name. Pixel/canonical
+    // admission still goes through the normal binding path; this never whitelists a donor model
+    // for all of its textures or all hosts.
+    public static void VerifySharedTexAssociation(DqixSharedTexAssociation association, string hostCopy, string donorCopy)
+    {
+        if (association == null) throw new ArgumentNullException("association");
+        Check(SharedTexHash(association.HostNativeSHA256) && SharedTexHash(association.DonorNativeSHA256),
+            "Shared TEX0 association needs exact host and donor native SHA256 identity.");
+        Check(!String.Equals(association.HostNativeSHA256, association.DonorNativeSHA256, StringComparison.OrdinalIgnoreCase),
+            "Shared TEX0 association needs distinct host and donor natives; identical files are self-contained, not shared.");
+        byte[] name;
+        try { name = Convert.FromBase64String(association.TextureNameBytesBase64 ?? ""); }
+        catch { throw new InvalidDataException("Shared TEX0 association needs exactly sixteen texture raw-name bytes."); }
+        Check(name.Length == 16, "Shared TEX0 association needs exactly sixteen texture raw-name bytes.");
+        var hostBindings = DqixTextureEvidence.ReadStaticMaterialBindings(hostCopy);
+        var host = hostBindings.FirstOrDefault(b => b.BlockOffset == association.HostBlockOffset &&
+            b.ModelIndex == association.HostModelIndex && b.MaterialIndex == association.HostMaterialIndex);
+        Check(host != null, "Shared TEX0 host material identity is not a native binding.");
+        Check(DqixTextureEvidence.RawNameEquals(host.TextureNameBytes, name),
+            "Shared TEX0 host material does not reference the associated texture raw name.");
+        var donor = DqixTextureEvidence.Read(donorCopy);
+        int matches = donor.Textures.Count(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, name));
+        Check(matches == 1, matches == 0 ?
+            "Donor TEX0 carries no texture with the associated raw name; external/unknown textures remain untextured." :
+            "Ambiguous donor TEX0 raw texture name; no first-match fallback.");
     }
 }

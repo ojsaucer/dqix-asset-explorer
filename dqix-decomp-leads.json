@@ -1,12 +1,12 @@
 {
   "Repository": "https://github.com/ZevyaDev/dqix-decomp",
   "PrimaryBranch": "decomp-matching",
-  "PinnedCommit": "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
-  "PreviousPinnedCommit": "4f4de8abe305e950747922efb24dd4077787ae8f",
+  "PinnedCommit": "bde5d45becd39067f75b57466d9560b5826e0769",
+  "PreviousPinnedCommit": "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
   "MainBranchCommit": "da1ff96a145e44f96d90644d924540ae14006297",
   "MainBranchLatestCommitDate": "2026-10-09",
-  "PreviousDevelopmentCommitsAheadOfMain": 1766,
-  "LatestCommitScope": "Reviewed decomp-matching snapshot has 124 commits beyond the previous pin. Subsequent exact USA binary and symbol tracing now proves the localized dqa 3D texture-image route. Native CP932 PAC and English GL sheets have complete screen-evidenced per-tile palette mappings; no blanket palette or unrelated wide-sprite approval.",
+  "PreviousDevelopmentCommitsAheadOfMain": 2471,
+  "LatestCommitScope": "Reviewed decomp-matching snapshot is 581 commits and 7618 changed paths beyond the previous pin. The overwhelming majority is build reorganization (Combat/Runtime/NitroSDK/msl_o2/sdk_o2 split; files relocated, not rewritten), regional EUR/JPN porting and address-suffixed renames. After relocation the NSBXX texture-pairing source, NSBXX.h and the name-lookup trie are content-identical, and Model3D texture processing is unchanged apart from comments. Genuinely new named asset-linkage artifacts are a modest set: MonsterDefinition, BmdjScriptNode/BmdjSceneElement, ZoneTerrain/Bounds3D/ZoneChest, ResourceScriptEntry, the matched ExtractFileFromGP2 implementation, and refined Zone3D/ZoneResourceInitialization/GameResources field typing. The Bestiary monster-model loading chain and the zone ARC:/<name> naming convention already existed at the prior pin; this snapshot names, types and locally resolves them. No blanket palette or unrelated wide-sprite approval.",
   "VerifiedNativeBlockerResolution": {
     "SpriteLayoutEvidence": "dqix-sprite-layout-evidence.json",
     "WideNativePartsAdmitted": 24,
@@ -22,18 +22,68 @@
     "PublicPublicationPerformed": false
   },
   "DeltaReview": {
-    "CommitsAheadOfPreviousPin": 124,
-    "ChangedPaths": 418,
-    "AddedPaths": 316,
-    "ModifiedPaths": 102,
-    "RemovedPaths": 0,
-    "ChangedSourceAndHeaderFilesScanned": 373,
-    "ComparisonMethod": "Complete recursive Git tree comparison; the GitHub comparison file list is capped at 300 paths.",
-    "ReviewedHEADObservedAtUTC": "2026-10-12T18:52:02Z",
+    "CommitsAheadOfPreviousPin": 581,
+    "ChangedPaths": 7618,
+    "AddedPaths": 436,
+    "ModifiedPaths": 6335,
+    "RemovedPaths": 61,
+    "RenamedPaths": 786,
+    "ChangedSourceAndHeaderFilesScanned": 435,
+    "ComparisonMethod": "Complete recursive Git tree comparison with rename detection; the GitHub comparison file list is capped at 300 paths.",
+    "ReviewedHEADObservedAtUTC": "2026-10-16T19:55:17Z",
     "PriorSPRParserAndGenericUploaderUnchanged": true,
-    "NitroRawNameLookupUnchanged": true
+    "NitroRawNameLookupUnchanged": true,
+    "NsbxxTexturePairingSourceUnchangedAfterRelocation": true,
+    "NsbxxHeaderUnchanged": true,
+    "Model3DTextureLogicUnchanged": true,
+    "ChangeCharacter": "Predominantly build reorganization, regional porting and address-suffixed renames; asset-linkage deltas are limited to new named headers and one newly matched GP2 extraction function."
   },
   "NewDevelopmentLeads": [
+    {
+      "Topic": "Monster table carries the model name directly",
+      "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
+      "Source": "include/Resource/MonsterDefinition.h",
+      "Lines": "7-20,43-50",
+      "Use": "MonsterDefinition is now named: name, modelName and (USA/EUR) localizedText, relocated by RelocateThreeFields_0206ef48 over a Header0206f0f8 + records + string pool. The Bestiary (Overlay 14) builds a filename from modelName, loads it through a GP2 archive and a NARC, then Object3D::LoadFromCCHROrCMOTArchive. Direct monster-id -> model-name -> model-file linkage.",
+      "LocalVerification": "Header is new at this pin (absent at the previous pin). The Overlay 14 modelName->GP2 loader already existed at the previous pin; the delta is the named record layout and its relocate/visitor contract, checked against the pinned USA symbols.",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
+      "Topic": "Zone/overlay object resource naming uses a virtual ARC: path",
+      "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
+      "Source": "src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp; src/World/LoadZoneObjectResource.cpp; include/World/ZoneResourceInitialization.h",
+      "Lines": "FormatFilename 8-17; LoadZoneObjectResource 14-70",
+      "Use": "Zone object records hold a resource NAME, not a numeric id: the record dereferences the field as char* (func_02014a24 tests name[3]=='A') and passes it to a %s format. Filename = \"ARC:/<name>.<ext>\"; extensions include nsbmd (model) and col2 (collision).",
+      "LocalVerification": "Source existed at the previous pin but the string values were unresolved. Locally resolved from the pinned USA ROM rodata: 0x020ef1de=\"ARC:/%s\", 0x020ef1e6=\".\", 0x020ef1e8=\"nsbmd\", 0x020ef1ee=\"col2\" (also \".ambl\" and \"%s.bats\"). Confirms Src02015134's id field is a name pointer.",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
+      "Topic": "Zone animation slot to extension table",
+      "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
+      "Source": "include/World/ZoneObjectResourceLoading.h",
+      "Lines": "9-29",
+      "Use": "Per-model animation resources are selected by flag mask into fixed slots: 0x1->slot0 nsbca, 0x2->slot1 nsbma, 0x4->slot3 nsbta, 0x8->slot2 nsbtp, 0x10->slot -1 bcfg. Pairs with the Object3D type-0 animation loading path.",
+      "LocalVerification": "Struct and table data_020e6f48 existed at the previous pin but extension values were unresolved; locally decoded from the pinned USA ROM at 0x020e6f48.",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
+      "Topic": "Matched GP2 inner-file extraction helper",
+      "Commit": "887e99fb27da53cfc10b529170523f810fe57b69",
+      "Source": "src/Combat/Main/ExtractFileFromGP2.cpp; include/Filesystem/FileIO.h",
+      "Lines": "ExtractFileFromGP2 27-49; FileIO.h 43-49",
+      "Use": "ExtractFileFromGP2(gp2Path, innerFilePath, outSize) pulls a single named member from a GP2/GPC archive into scratch with StringReplaceLanguageTag language substitution. Directly reusable by a targeted asset extractor.",
+      "LocalVerification": "The declaration existed at the previous pin in FileIO.h; this pin adds the matched implementation source.",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
+      "Topic": "Zone scene element to model resource structure",
+      "Commit": "0a5023cb0cadb75e6c9f2903a232a324699223ed",
+      "Source": "include/World/BmdjScriptNode.h; include/World/Zone3D.h",
+      "Lines": "BmdjScriptNode.h 8-40; Zone3D.h 95-215",
+      "Use": "BmdjSceneElement carries a BmdjElementResource union { polygons | Model3D* }; Zone3D now types firstBMDJStruct_41c_ as BmdjScriptNode*, grottoTileMapData_420_ as GrottoTileMapRecord*, plus ZoneSavedActorState and terrainElements_. Zone models share textures through Model3D::ApplyTexturesFromModel / SetTEX0 and ProcessNSBTXFile_0201445c.",
+      "LocalVerification": "Headers are new at this pin (absent at the previous pin).",
+      "Evidence": "dqix-decomp-leads.json"
+    },
     {
       "Topic": "Explicit localized BG archive and member roles",
       "Commit": "49df3fcb4c79e4499d0ba26e86f9e1830b632505",
@@ -85,12 +135,14 @@
     {"Topic": "Distinct GPC compression prefix", "Source": "src/Filesystem/ExtendedNitroVM.cpp", "Lines": "64-138", "Use": "Three compression-type bits plus 29 length bits; do not confuse with standard LZ10. Algorithms remain external declarations."},
     {"Topic": "NARC index and offset access", "Source": "src/Filesystem/NarcHandle.cpp", "Lines": "115-137", "Use": "Retain numeric member identity, offsets and lengths for unnamed members."},
     {"Topic": "External texture attachment", "Source": "src/Graphics/Model3D.cpp", "Lines": "377-400", "Use": "Cross-model TEX0 is supported, but each runtime association still needs specific evidence."},
-    {"Topic": "Fixed-width names", "Source": "src/Graphics/NSBXX/NameList.cpp", "Lines": "13-55", "Use": "All 16 bytes matter in runtime dictionary lookup; preserve raw name bytes and reject ambiguous text normalization."},
-    {"Topic": "Paired compressed texture blocks", "Source": "src/Graphics/NSBXX/TEX.cpp", "Lines": "26-85", "Use": "Preserve compressed texel data and its secondary block separately; decoding support is not proof of encoding support."}
+    {"Topic": "Fixed-width names", "Source": "src/NitroSDK/NSBXX/NameLookup.cpp", "Lines": "13-55", "Use": "All 16 bytes matter in runtime dictionary lookup; preserve raw name bytes and reject ambiguous text normalization. (File moved here from src/Graphics/NSBXX in this snapshot.)"},
+    {"Topic": "Paired compressed texture blocks", "Source": "sdk_o2/Graphics/NSBXX/TEX.cpp", "Lines": "26-85", "Use": "Preserve compressed texel data and its secondary block separately; decoding support is not proof of encoding support. (File moved here from src/Graphics/NSBXX in this snapshot; content identical.)"}
   ],
   "Limitations": [
     "No verified ready-made complete PNG exporter or replacement pipeline was found.",
     "Source definitions alone do not prove an opaque member is a texture or establish an enemy/material palette association.",
-    "USA asset bytes are verified locally; no ROM or extracted assets were uploaded."
+    "USA asset bytes are verified locally; no ROM or extracted assets were uploaded.",
+    "Overlay-14 model/archive format strings (data_ov014_021896xx) and its .chr/.mot/script substring constants remain unresolved pending a compressed-overlay decoder; they reside in the overlay .data section.",
+    "The item/field sprite filename parser /data/ani/d_%c%03d.spr (Overlay 17) is still not public C++ at this snapshot."
   ]
 }

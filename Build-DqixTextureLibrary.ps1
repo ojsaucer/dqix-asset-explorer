@@ -433,7 +433,7 @@ provided by this library pipeline.
 
 The format-reference record is dqix-decomp-leads.json in the workspace. The primary
 reference is ZevyaDev/dqix-decomp's user-selected decomp-matching branch, pinned to
-4f4de8abe305e950747922efb24dd4077787ae8f, not the older default main branch.
+bde5d45becd39067f75b57466d9560b5826e0769, not the older default main branch.
 '@
 [IO.File]::WriteAllText((Join-Path $output 'README.md'), $readme, [Text.UTF8Encoding]::new($false))
 Write-Output ([pscustomobject]$summary)
