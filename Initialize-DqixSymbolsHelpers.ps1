@@ -1,0 +1,29 @@
+[CmdletBinding()]
+param([string[]]$AdditionalHelperPaths=@())
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+$helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
+    'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs')
+$helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})+@($AdditionalHelperPaths)
+$fingerprint=(@($helperPaths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':')
+if('DqixSymbolLibrary' -as [type]){
+    $loaded=Get-Variable -Name DqixSymbolsHelperFingerprint -Scope Global -ErrorAction SilentlyContinue
+    if($null -eq $loaded -or $loaded.Value -cne $fingerprint){throw 'Symbols helpers already loaded without matching source fingerprints; use a fresh process.'}
+    return
+}
+$framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+$refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml',
+    (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),
+    (Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+$compiler=Join-Path $PSScriptRoot ('SYMBOL_BUILD_WORK\compiler-'+[guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($compiler)
+$oldTemp=$env:TEMP;$oldTmp=$env:TMP
+try{
+    $env:TEMP=$compiler;$env:TMP=$compiler
+    Add-Type -Path $helperPaths -ReferencedAssemblies $refs
+}finally{
+    $env:TEMP=$oldTemp;$env:TMP=$oldTmp
+    Remove-Item -LiteralPath $compiler -Recurse -Force
+}
+if((@($helperPaths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':') -cne $fingerprint){throw 'Symbols helpers changed during compilation; use a fresh process.'}
+$global:DqixSymbolsHelperFingerprint=$fingerprint

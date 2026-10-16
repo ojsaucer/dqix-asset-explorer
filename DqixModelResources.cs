@@ -1,0 +1,961 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Management.Automation;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+public sealed class DqixModelOptions
+{
+    public string Workspace, CacheDirectory;
+    public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+}
+public sealed class DqixModelContext
+{
+    public string Id, Source, OriginalId, SourcePath, SourceSHA256, NativePath, NativeSHA256, WrapperChain, InventorySHA256;
+    public string VerifiedSourceRelationship { get; internal set; }
+    public string IndexError, LastDisposition = "Indexed; geometry not yet verified";
+    internal readonly List<DqixCatalogRow> Records = new List<DqixCatalogRow>();
+    public readonly HashSet<string> AssetIds = new HashSet<string>(StringComparer.Ordinal);
+    public override string ToString()
+    {
+        string state = LastDisposition.StartsWith("Unavailable", StringComparison.Ordinal) ? "Preview unavailable" :
+            LastDisposition.StartsWith("Verified", StringComparison.Ordinal) ? "Preview only" : "Not loaded";
+        return Source + " [" + state + "]";
+    }
+}
+public sealed class DqixModelIndex
+{
+    public readonly List<DqixModelContext> Contexts = new List<DqixModelContext>();
+    public int AdmittedOccurrenceRows, MetadataRowsResolved, InventoryRows;
+    public string InventorySHA256;
+}
+public sealed class DqixModelResult
+{
+    public DqixModelMesh Mesh;
+    public string ContextId, CacheKey, CacheDirectory, Provenance, Disposition;
+    public bool CacheHit;
+    public int TexturedMaterials;
+}
+
+public sealed class DqixModelResources
+{
+    public const string Version = "dqix-model-cache-3-source-material-srt-narc";
+    public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
+    public const string Limitations = "STATIC APPROXIMATION: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
+        "No DS lighting/alpha/culling equivalence, animation, equipped-player assembly or replacement/export. Nonunit skinning is unavailable.";
+    public sealed class Metadata
+    {
+        public string SourceSHA256, DecodedRelativePath, DecodedSHA256, PaletteSHA256, PaletteDecodedRelativePath;
+        public string TextureNameBytes, PaletteNameBytes, WrapperChain;
+        public int TextureEntryIndex, PaletteEntryIndex, TextureBlockOffset, PixelOffset, PaletteOffset, Width, Height, DSFormat;
+        public bool VerifiedRawMaterialContext;
+        public int PaletteBlockOffset, ModelBlockOffset, ModelIndex, MaterialIndex;
+        public DqixRawMaterialContext.Proof OriginalIndexProof;
+    }
+    public sealed class Addressing
+    {
+        public uint Parameters, Mask;
+        public int Offset, Width, Height;
+        // Exact native identity of the material this addressing was read from. Block/ModelInBlock mirror the
+        // StaticMaterialBinding fields so addresses stay matched to the correct model even when several MDL0
+        // blocks each restart their model index at zero.
+        public int Block, ModelInBlock, Material;
+        public string MaterialName, ModelName;
+        public string ConverterMaterialName, ConverterModelName, UnsupportedReason;
+        public byte[] MaterialNameBytes, ModelNameBytes;
+        public int CallbackType, Flags, ScaleX = 4096, ScaleY = 4096, TranslateX, TranslateY;
+        public double UMultiplier = 1, VMultiplier = 1, UOffset, VOffset;
+        public bool TransformResolved;
+        public bool RepeatS { get { return (Parameters & (1u << 16)) != 0; } }
+        public bool RepeatT { get { return (Parameters & (1u << 17)) != 0; } }
+        public bool MirrorS { get { return (Parameters & (1u << 18)) != 0; } }
+        public bool MirrorT { get { return (Parameters & (1u << 19)) != 0; } }
+        public string S { get { return !RepeatS ? "clamp" : MirrorS ? "mirror" : "repeat"; } }
+        public string T { get { return !RepeatT ? "clamp" : MirrorT ? "mirror" : "repeat"; } }
+    }
+    public sealed class FileIdentity { public string Path, SHA256; public long Bytes; }
+    public sealed class Receipt
+    {
+        public string Key, Version, NativeSHA256, ConverterSHA256, Provenance;
+        public List<FileIdentity> Files = new List<FileIdentity>();
+    }
+    private sealed class Binding
+    {
+        public int Material;
+        // Global ordinal of the native model within this resource (0 for single-model files). -1 when only
+        // ordinal geometry exists and no native model ordinal could be proven.
+        public int Model;
+        public string ModelName;
+        public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName;
+        public bool Alpha;
+        public Addressing Address;
+        public Bitmap Pixels;
+    }
+    private readonly DqixViewerLibrary library;
+    private readonly DqixModelOptions options;
+    private readonly string workspace, cache, tool, codeIdentity;
+    // JavaScriptSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
+    // rebuilding that metadata for every metadata/JSON field read. Thread-static keeps it non-concurrent (the class is
+    // not documented thread-safe).
+    [ThreadStatic] private static JavaScriptSerializer serializer;
+    private static JavaScriptSerializer Serializer() { return serializer ?? (serializer = new JavaScriptSerializer { MaxJsonLength = 4194304, RecursionLimit = 32 }); }
+    internal static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
+    static bool Same(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+    static bool HashText(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
+    public static string Hash(string path, CancellationToken token)
+    {
+        DqixViewerStartup.NoLinks(path);
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = SHA256.Create())
+        {
+            byte[] buffer = new byte[65536]; int length;
+            while ((length = file.Read(buffer, 0, buffer.Length)) != 0) { token.ThrowIfCancellationRequested(); sha.TransformBlock(buffer, 0, length, buffer, 0); }
+            sha.TransformFinalBlock(buffer, 0, 0);
+            return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+        }
+    }
+    static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
+    static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
+    public static string LocalPath(string root, string path)
+    {
+        Check(!String.IsNullOrEmpty(path) && !path.StartsWith("\\\\", StringComparison.Ordinal) && path.IndexOf('\0') < 0, "Only explicit local paths are allowed.");
+        root = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+        string full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
+        Check(full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.IndexOf(':', 2) < 0, "Path escapes the workspace/cache or uses a stream.");
+        DqixViewerStartup.NoLinks(full); return full;
+    }
+    // Per-operation memo of the palette-identity hash. LocalPath/NoLinks still run for every call site (only the file
+    // read + SHA256 is reused). The explicit "changed during ..." re-hashes elsewhere are deliberately not memoized.
+    private string PaletteHash(string relative, Dictionary<string, string> paletteHashes, CancellationToken token)
+    {
+        string full = LocalPath(workspace, relative), hash;
+        if (!paletteHashes.TryGetValue(full, out hash)) paletteHashes[full] = hash = Hash(full, token);
+        return hash;
+    }
+    static byte[] ReadBytes(string path, int maximum, CancellationToken token)
+    {
+        DqixViewerStartup.NoLinks(path);
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Check(stream.Length > 0 && stream.Length <= maximum, "Resource byte limit: " + path);
+            byte[] bytes = new byte[(int)stream.Length]; int used = 0;
+            while (used < bytes.Length) { token.ThrowIfCancellationRequested(); int n = stream.Read(bytes, used, Math.Min(65536, bytes.Length - used)); Check(n > 0, "Truncated resource."); used += n; }
+            return bytes;
+        }
+    }
+    private void VerifyCode(CancellationToken token)
+    {
+        foreach (var entry in options.HelperHashes) Check(Same(Hash(LocalPath(workspace, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
+    }
+    public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
+    {
+        if (library == null || options == null) throw new ArgumentNullException();
+        this.library = library; this.options = options;
+        workspace = Path.GetFullPath(options.Workspace).TrimEnd('\\');
+        cache = LocalPath(workspace, options.CacheDirectory);
+        tool = LocalPath(workspace, @"apicula-latest-windows\apicula.exe");
+        Check(options.HelperHashes.Count >= 4, "Model helpers are not startup-bound.");
+        codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())));
+    }
+    static string Identity(DqixModelContext c)
+    {
+        return Key(c.OriginalId + "\n" + c.Source + "\n" + c.SourcePath.ToLowerInvariant() + "\n" + c.SourceSHA256.ToLowerInvariant() +
+            "\n" + c.NativePath.ToLowerInvariant() + "\n" + c.NativeSHA256.ToLowerInvariant() + "\n" + c.WrapperChain);
+    }
+    public DqixModelIndex BuildIndex(CancellationToken token, Action<string> progress)
+    {
+        VerifyCode(token);
+        var index = new DqixModelIndex();
+        var groups = new Dictionary<string, List<DqixCatalogRow>>(StringComparer.Ordinal);
+        foreach (var row in library.OccurrenceRecords)
+        {
+            token.ThrowIfCancellationRequested();
+            if (row.Field("Kind") != "nitro-texture") continue;
+            index.AdmittedOccurrenceRows++;
+            string group = row.Field("OriginalId") + "\0" + row.Field("Source") + "\0" + row.Field("SourceSHA256") + "\0" + row.Field("SourcePath");
+            List<DqixCatalogRow> records;
+            if (!groups.TryGetValue(group, out records)) groups.Add(group, records = new List<DqixCatalogRow>());
+            records.Add(row);
+        }
+        var contexts = new Dictionary<string, DqixModelContext>(StringComparer.Ordinal);
+        foreach (var group in groups.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            var first = group[0];
+            // One bounded provenance resolution per source group; never materialize catalog arrays.
+            var full = first.Resolve(); index.MetadataRowsResolved++;
+            try
+            {
+                var meta = Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata"));
+                if (meta == null || String.IsNullOrEmpty(meta.DecodedRelativePath) || !meta.DecodedRelativePath.EndsWith(".nsbmd", StringComparison.OrdinalIgnoreCase)) continue;
+                Check(HashText(meta.DecodedSHA256) && HashText(first.Field("SourceSHA256")), "Missing model identity hash.");
+                var context = new DqixModelContext {
+                    Source = first.Field("Source"), OriginalId = first.Field("OriginalId"),
+                    SourcePath = LocalPath(workspace, first.Field("SourcePath")), SourceSHA256 = first.Field("SourceSHA256"),
+                    NativePath = LocalPath(workspace, meta.DecodedRelativePath), NativeSHA256 = meta.DecodedSHA256,
+                    WrapperChain = meta.WrapperChain ?? ""
+                };
+                context.Id = Identity(context);
+                Check(!contexts.ContainsKey(context.Id), "Duplicate native model context identity.");
+                context.Records.AddRange(group);
+                foreach (var row in group) context.AssetIds.Add(row.Field("AssetId"));
+                if (group.Count > 512) context.IndexError = "Too many occurrence records for bounded material resolution.";
+                contexts.Add(context.Id, context);
+            }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                var context = new DqixModelContext { Id = Key("invalid\n" + first.Field("OriginalId") + "\n" + first.Field("Source")),
+                    Source = first.Field("Source"), OriginalId = first.Field("OriginalId"), IndexError = error.Message, LastDisposition = "Unavailable metadata" };
+                foreach (var row in group) context.AssetIds.Add(row.Field("AssetId"));
+                if (!contexts.ContainsKey(context.Id)) contexts.Add(context.Id, context);
+            }
+            if (index.MetadataRowsResolved % 100 == 0 && progress != null) progress("Indexing admitted model contexts: " + contexts.Count);
+            Check(contexts.Count <= 20000, "Model context index limit.");
+        }
+        string inventory = LocalPath(workspace, @"TEXTURE_EXPORT\files.csv");
+        Check(new FileInfo(inventory).Length <= 268435456, "Native inventory size limit.");
+        using (var stream = new FileStream(inventory, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = SHA256.Create())
+        using (var hashing = new CryptoStream(stream, sha, CryptoStreamMode.Read))
+        using (var reader = new StreamReader(hashing, Encoding.UTF8, true, 65536))
+        {
+            // Hash the inventory from the same bytes the CSV parser consumes instead of re-reading the
+            // whole (potentially hundreds-of-MB) file a second time. Csv reads the reader to EOF, so the
+            // digest covers every file byte exactly as Hash(inventory) did.
+            var inventoryContexts = new List<DqixModelContext>();
+            string[] headers = null; Dictionary<string, int> columns = null;
+            foreach (var row in DqixViewerStartup.Csv(reader, token))
+            {
+                if (headers == null) { headers = row; columns = headers.Select((v, i) => new { v, i }).ToDictionary(x => x.v, x => x.i, StringComparer.Ordinal); continue; }
+                Check(++index.InventoryRows <= 300000 && row.Length == headers.Length, "Native inventory bounds/schema.");
+                if (row[columns["Signature"]] != "BMD0") continue;
+                var context = new DqixModelContext { OriginalId = "TEXTURE_EXPORT:" + row[columns["Id"]], Source = row[columns["Source"]],
+                    SourcePath = LocalPath(workspace, row[columns["Path"]]), SourceSHA256 = row[columns["SHA256"]],
+                    NativePath = LocalPath(workspace, row[columns["Path"]]), NativeSHA256 = row[columns["SHA256"]],
+                    WrapperChain = "" };
+                Check(HashText(context.NativeSHA256), "Native inventory hash is invalid.");
+                context.Id = Identity(context);
+                if (!contexts.ContainsKey(context.Id)) contexts.Add(context.Id, context);
+                inventoryContexts.Add(context);
+                Check(contexts.Count <= 20000, "Model context index limit.");
+            }
+            index.InventorySHA256 = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            foreach (var context in inventoryContexts) context.InventorySHA256 = index.InventorySHA256;
+        }
+        index.Contexts.AddRange(contexts.Values.OrderBy(c => c.Source, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal));
+        token.ThrowIfCancellationRequested(); return index;
+    }
+    static int U16(byte[] b, int o) { Check(o >= 0 && o <= b.Length - 2, "Native u16 bounds."); return BitConverter.ToUInt16(b, o); }
+    static int U32(byte[] b, int o) { Check(o >= 0 && o <= b.Length - 4, "Native u32 bounds."); return checked((int)BitConverter.ToUInt32(b, o)); }
+    public static byte[] Lz10(byte[] input, CancellationToken token)
+    {
+        Check(input.Length >= 4 && input[0] == 0x10, "Expected LZ10 wrapper.");
+        int size = input[1] | input[2] << 8 | input[3] << 16; Check(size > 0 && size <= 16777216, "LZ10 output limit.");
+        byte[] output = new byte[size]; int ip = 4, op = 0;
+        while (op < size)
+        {
+            token.ThrowIfCancellationRequested(); Check(ip < input.Length, "LZ10 flags truncated."); int flags = input[ip++];
+            for (int bit = 7; bit >= 0 && op < size; bit--)
+                if ((flags & (1 << bit)) == 0) { Check(ip < input.Length, "LZ10 literal truncated."); output[op++] = input[ip++]; }
+                else
+                {
+                    Check(ip + 1 < input.Length, "LZ10 backreference truncated.");
+                    int a = input[ip++], b = input[ip++], length = (a >> 4) + 3, distance = ((a & 15) << 8 | b) + 1;
+                    Check(distance <= op && length <= size - op, "LZ10 backreference bounds.");
+                    for (int j = 0; j < length; j++) { output[op] = output[op - distance]; op++; }
+                }
+        }
+        Check(input.Length - ip <= 3 && input.Skip(ip).All(x => x == 0), "Unsupported LZ10 trailing bytes.");
+        return output;
+    }
+    public static byte[] NarcMember(byte[] bytes, int index, int expectedOffset, int expectedLength)
+    {
+        Check(bytes.Length >= 16 && Encoding.ASCII.GetString(bytes, 0, 4) == "NARC" && U16(bytes, 4) == 0xfffe &&
+            U16(bytes, 6) == 0x100 && U32(bytes, 8) == bytes.Length, "Invalid NARC wrapper.");
+        int cursor = U16(bytes, 12), count = U16(bytes, 14), fat = -1, image = -1;
+        Check(cursor == 16 && count >= 2 && count <= 8, "NARC block bounds.");
+        for (int i = 0; i < count; i++)
+        {
+            Check(cursor <= bytes.Length - 8, "NARC block header truncated."); int length = U32(bytes, cursor + 4);
+            Check(length >= 8 && cursor <= bytes.Length - length, "NARC block length.");
+            string kind = Encoding.ASCII.GetString(bytes, cursor, 4);
+            if (kind == "BTAF") { Check(fat < 0 && length >= 12, "Duplicate/truncated NARC FAT."); fat = cursor; }
+            if (kind == "GMIF") { Check(image < 0, "Duplicate NARC image."); image = cursor; }
+            cursor += length;
+        }
+        Check(cursor == bytes.Length && fat >= 0 && image >= 0, "NARC blocks incomplete.");
+        int members = U16(bytes, fat + 8);
+        Check(index >= 0 && index < members && 12L + members * 8 <= U32(bytes, fat + 4), "NARC member index/table bounds.");
+        int previousEnd = 0;
+        for (int member = 0; member < members; member++)
+        {
+            int a = U32(bytes, fat + 12 + member * 8), z = U32(bytes, fat + 16 + member * 8);
+            Check(a >= previousEnd && z >= a && z <= U32(bytes, image + 4) - 8, "Overlapping/out-of-bounds NARC member.");
+            previousEnd = z;
+        }
+        int start = U32(bytes, fat + 12 + index * 8), end = U32(bytes, fat + 16 + index * 8), offset = checked(image + 8 + start);
+        Check(end >= start && end <= U32(bytes, image + 4) - 8 && offset == expectedOffset && end - start == expectedLength,
+            "NARC member identity/offset/length differs from its source context.");
+        byte[] result = new byte[end - start]; Buffer.BlockCopy(bytes, offset, result, 0, result.Length); return result;
+    }
+    private byte[] VerifyNative(DqixModelContext context, CancellationToken token)
+    {
+        if (context == null) throw new ArgumentNullException("context");
+        context.VerifiedSourceRelationship = null;
+        Check(String.IsNullOrEmpty(context.IndexError), context.IndexError ?? "Unavailable metadata.");
+        Check(HashText(context.SourceSHA256) && HashText(context.NativeSHA256) && Identity(context) == context.Id,
+            "Model context identity changed; rebuild the index.");
+        if (!String.IsNullOrEmpty(context.InventorySHA256))
+            Check(Same(Hash(LocalPath(workspace, @"TEXTURE_EXPORT\files.csv"), token), context.InventorySHA256),
+                "Native inventory changed; rebuild the index.");
+        string source = LocalPath(workspace, context.SourcePath), native = LocalPath(workspace, context.NativePath);
+        var original = ReadBytes(source, 33554432, token); var decoded = ReadBytes(native, 8388608, token);
+        Check(Same(HashBytes(original), context.SourceSHA256) && Same(HashBytes(decoded), context.NativeSHA256), "Native/original source hash changed; preview unavailable.");
+        string relationship = "Byte-identical original/native BMD0 payload.";
+        if (!original.SequenceEqual(decoded))
+        {
+            byte[] current;
+            if (String.IsNullOrEmpty(context.WrapperChain))
+            {
+                Check(options.HelperHashes.ContainsKey("DqixAssetContainers.cs"), "NARC source proof helper is not startup-bound.");
+                var match = DqixAssetContainers.FindUniqueNarcMember(original, decoded, token);
+                current = NarcMember(original, match.Index, match.Offset, match.Length);
+                relationship = String.Format(CultureInfo.InvariantCulture,
+                    "Derived unique exact NARC member: index={0}; offset={1}; length={2}. Original WrapperChain unchanged.",
+                    match.Index, match.Offset, match.Length);
+            }
+            else
+            {
+                current = original; var steps = context.WrapperChain.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+                Check(steps.Length > 0 && steps.Length <= 6, "Wrapper chain depth limit.");
+                foreach (string step in steps)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var fields = Serializer().Deserialize<Dictionary<string, object>>(step); object kind;
+                    Check(fields.TryGetValue("Type", out kind), "Missing wrapper type.");
+                    if ((string)kind == "LZ10") current = Lz10(current, token);
+                    else if ((string)kind == "NARC") current = NarcMember(current, Convert.ToInt32(fields["Index"]), Convert.ToInt32(fields["Offset"]), Convert.ToInt32(fields["Length"]));
+                    else throw new InvalidDataException("Unsupported verified wrapper operation: " + kind);
+                }
+                relationship = "Explicit wrapper chain verified by exact original/member bytes.";
+            }
+            Check(current.SequenceEqual(decoded), "Decoded model does not match the actual exact archive member.");
+        }
+        Check(decoded.Length >= 16 && Encoding.ASCII.GetString(decoded, 0, 4) == "BMD0", "Resource contains no native model header.");
+        token.ThrowIfCancellationRequested();
+        Check(Same(Hash(source, token), context.SourceSHA256) && Same(Hash(native, token), context.NativeSHA256),
+            "Native/original source changed during relationship verification.");
+        context.VerifiedSourceRelationship = relationship;
+        return decoded;
+    }
+    static string Name(byte[] bytes, int offset)
+    {
+        Check(offset >= 0 && offset <= bytes.Length - 16, "Native name bounds.");
+        byte[] name = bytes.Skip(offset).Take(16).ToArray();
+        return DqixTextureEvidence.DisplayName(name);
+    }
+    static string ConverterLabel(byte[] name)
+    {
+        Check(name != null && name.Length == 16, "Native converter label bounds.");
+        int end = 16; while (end > 0 && name[end - 1] == 0) end--;
+        if (end == 0) return "_";
+        return new String(name.Take(end).Select(b => b >= 65 && b <= 90 || b >= 97 && b <= 122 ||
+            b >= 48 && b <= 57 ? (char)b : '_').ToArray());
+    }
+    // Ordered (BlockOffset, ModelIndex) pairs: one global ordinal per native model, in the exact order the
+    // material bindings enumerate them. Several MDL0 blocks may each restart their model index at zero, so the
+    // pair (not the bare index) identifies a native model.
+    static List<KeyValuePair<int, int>> NativeModels(List<DqixTextureEvidence.StaticMaterialBinding> bindings)
+    {
+        var models = new List<KeyValuePair<int, int>>(); var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var binding in bindings)
+            if (seen.Add(binding.BlockOffset + "|" + binding.ModelIndex)) models.Add(new KeyValuePair<int, int>(binding.BlockOffset, binding.ModelIndex));
+        return models;
+    }
+    static int NativeModelOrdinal(List<KeyValuePair<int, int>> models, int block, int model)
+    {
+        for (int i = 0; i < models.Count; i++) if (models[i].Key == block && models[i].Value == model) return i;
+        return -1;
+    }
+    static string AddressKey(int block, int model, int material)
+    {
+        return block + "|" + model + "|" + material;
+    }
+    static List<Addressing> MaterialAddresses(byte[] bytes, List<DqixTextureEvidence.StaticMaterialBinding> bindings)
+    {
+        Check(bindings.Count > 0, "Native material bindings are unavailable.");
+        // Coverage runs across every MDL0 block and every model in each block (retail files carry one model per
+        // block; a single block may itself declare several models). Result order is block, model, material so a
+        // single-model resource still indexes by material.
+        var result = new List<Addressing>();
+        foreach (var blockGroup in bindings.GroupBy(b => b.BlockOffset))
+        {
+            int block = blockGroup.Key, dictionary = block + 8, count = bytes[dictionary + 1], data = dictionary + 12 + count * 4 + 4;
+            foreach (var modelGroup in blockGroup.GroupBy(b => b.ModelIndex))
+            {
+                int modelIndex = modelGroup.First().ModelIndex;
+                Check(modelIndex >= 0 && modelIndex < count, "Native model index exceeds the models dictionary.");
+                int model = checked(block + U32(bytes, data + modelIndex * 4)), end = checked(model + U32(bytes, model));
+                int material = checked(model + U32(bytes, model + 8)), md = material + 4, n = bytes[md + 1], entries = md + 12 + n * 4 + 4;
+                Check(n == modelGroup.Count(), "Native material count disagrees with the material dictionary.");
+                foreach (var pair in modelGroup)
+                {
+                    int i = pair.MaterialIndex;
+                    Check(i >= 0 && i < n, "Native material index exceeds the material dictionary.");
+                    int offset = checked(material + U32(bytes, entries + i * 4));
+                    Check(offset >= material && offset <= end - 44 && U16(bytes, offset + 2) >= 44, "Native material data bounds.");
+                    var a = new Addressing { Offset = offset, MaterialName = Name(bytes, entries + n * 4 + i * 16),
+                        ModelName = DqixTextureEvidence.DisplayName(pair.ModelNameBytes),
+                        MaterialNameBytes = bytes.Skip(entries + n * 4 + i * 16).Take(16).ToArray(),
+                        ModelNameBytes = (byte[])pair.ModelNameBytes.Clone(), CallbackType = bytes[model + 22],
+                        Block = block, ModelInBlock = modelIndex, Material = i,
+                        Parameters = BitConverter.ToUInt32(bytes, offset + 20), Mask = BitConverter.ToUInt32(bytes, offset + 24),
+                        Flags = U16(bytes, offset + 30), Width = U16(bytes, offset + 32), Height = U16(bytes, offset + 34) };
+                    a.ConverterMaterialName = ConverterLabel(a.MaterialNameBytes); a.ConverterModelName = ConverterLabel(a.ModelNameBytes);
+                    int size = U16(bytes, offset + 2), cursor = offset + 44;
+                    try
+                    {
+                        Check(size <= end - offset && a.Width > 0 && a.Height > 0 && a.Width <= 1024 && a.Height <= 1024,
+                            "Native material size/dimensions are unsupported.");
+                        Check(a.Mask == 0xffffffff, "Unresolved native material field24 semantics.");
+                        Check((a.Flags & 0x2000) == 0, "Explicit native 4x4 texture matrix is unsupported.");
+                        if ((a.Flags & 1) != 0)
+                        {
+                            Check(a.CallbackType == 3, "Unproven native texture matrix callback type.");
+                            if ((a.Flags & 2) == 0)
+                            {
+                                Check(cursor <= offset + size - 8, "Truncated native texture scale.");
+                                a.ScaleX = BitConverter.ToInt32(bytes, cursor); a.ScaleY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                            }
+                            Check((a.Flags & 4) != 0, "Native texture rotation is not enabled in the bounded SRT proof.");
+                            if ((a.Flags & 8) == 0)
+                            {
+                                Check(cursor <= offset + size - 8, "Truncated native texture translation.");
+                                a.TranslateX = BitConverter.ToInt32(bytes, cursor); a.TranslateY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                            }
+                            Check(Math.Abs((long)a.ScaleX) <= 1048576 && Math.Abs((long)a.ScaleY) <= 1048576 &&
+                                Math.Abs((long)a.TranslateX) <= 1048576 && Math.Abs((long)a.TranslateY) <= 1048576, "Native SRT exceeds bounded static support.");
+                        }
+                    }
+                    catch (InvalidDataException error) { a.UnsupportedReason = error.Message; }
+                    result.Add(a);
+                }
+            }
+        }
+        return result;
+    }
+    public static void ResolveTextureTransform(Addressing mode, DqixTextureEvidence.Texture texture)
+    {
+        Check(mode != null && texture != null && String.IsNullOrEmpty(mode.UnsupportedReason), mode == null ?
+            "Missing native material addressing." : mode.UnsupportedReason ?? "Missing native texture.");
+        Check(mode.Width > 0 && mode.Height > 0 && mode.Width <= 1024 && mode.Height <= 1024 &&
+            texture.Width > 0 && texture.Height > 0 && texture.Width <= 1024 && texture.Height <= 1024, "Native transform dimension bounds.");
+        uint parameters = mode.Parameters | texture.Params;
+        Check((parameters >> 30) < 2, "Normal/position generated native texture coordinates are unsupported.");
+        bool extensions = (mode.Flags & 1) != 0;
+        Check(!extensions || ((parameters >> 30) == 1 && mode.CallbackType == 3 && (mode.Flags & 4) != 0 &&
+            (mode.Flags & 0x2000) == 0), "Native SRT requires proven type3 nonrotated TEXCOORD matrix mode.");
+        double factorU = (double)mode.Width / texture.Width, factorV = (double)mode.Height / texture.Height;
+        mode.UMultiplier = factorU; mode.VMultiplier = factorV; mode.UOffset = mode.VOffset = 0;
+        if (extensions)
+        {
+            Check(texture.OriginalWidth > 0 && texture.OriginalHeight > 0 &&
+                texture.OriginalWidth <= texture.Width && texture.OriginalHeight <= texture.Height, "Missing/invalid original TEX0 dimensions.");
+            Check(((long)texture.OriginalWidth << 12) % mode.Width == 0 &&
+                ((long)texture.OriginalHeight << 12) % mode.Height == 0, "Nonexact native link-scale division needs additional fixed-point evidence.");
+            int linkX = (int)(((long)texture.OriginalWidth << 12) / mode.Width);
+            int linkY = (int)(((long)texture.OriginalHeight << 12) / mode.Height);
+            long translatedX = ((long)mode.TranslateX * mode.ScaleX) >> 12;
+            long translatedY = (-(long)mode.TranslateY * mode.ScaleY) >> 12;
+            long matrixX = -translatedX * mode.Width * 16;
+            long matrixY = (4096L - mode.ScaleY - translatedY) * mode.Height * 16;
+            Check(matrixX >= Int32.MinValue && matrixX <= Int32.MaxValue &&
+                matrixY >= Int32.MinValue && matrixY <= Int32.MaxValue, "Native SRT matrix overflows bounded signed32 support.");
+            matrixX = (matrixX * linkX) >> 12; matrixY = (matrixY * linkY) >> 12;
+            long coefficientX = ((long)mode.ScaleX * linkX) >> 12;
+            long coefficientY = ((long)mode.ScaleY * linkY) >> 12;
+            Check(matrixX >= Int32.MinValue && matrixX <= Int32.MaxValue &&
+                matrixY >= Int32.MinValue && matrixY <= Int32.MaxValue, "Linked native SRT matrix overflows signed32 support.");
+            // Pinned converter bakes scale-only, but ignores combined SRT.
+            bool converterBakedScale = (mode.Flags & 14) == 12;
+            mode.UMultiplier = factorU * coefficientX / (converterBakedScale ? mode.ScaleX == 0 ? 1.0 : mode.ScaleX : 4096.0);
+            mode.VMultiplier = factorV * coefficientY / (converterBakedScale ? mode.ScaleY == 0 ? 1.0 : mode.ScaleY : 4096.0);
+            mode.UOffset = matrixX / (65536.0 * texture.Width);
+            mode.VOffset = matrixY / (65536.0 * texture.Height);
+        }
+        mode.Parameters = parameters; mode.TransformResolved = true;
+    }
+    static bool EqualPixels(Bitmap first, Bitmap second, CancellationToken token)
+    {
+        if (first.Width != second.Width || first.Height != second.Height) return false;
+        var area = new Rectangle(0, 0, first.Width, first.Height);
+        var left = first.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var right = second.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int bytes = first.Width * 4; byte[] a = new byte[bytes], b = new byte[bytes];
+                for (int y = 0; y < first.Height; y++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Marshal.Copy(IntPtr.Add(left.Scan0, y * left.Stride), a, 0, bytes);
+                    Marshal.Copy(IntPtr.Add(right.Scan0, y * right.Stride), b, 0, bytes);
+                    for (int i = 0; i < bytes; i++) if (a[i] != b[i]) return false;
+                }
+                return true;
+            }
+            finally { second.UnlockBits(right); }
+        }
+        finally { first.UnlockBits(left); }
+    }
+    static bool HasTransparentPixel(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int bytes = bitmap.Width * 4; var line = new byte[bytes];
+            for (int y = 0; y < bitmap.Height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), line, 0, bytes);
+                for (int i = 3; i < bytes; i += 4) if (line[i] < 255) return true;
+            }
+            return false;
+        }
+        finally { bitmap.UnlockBits(data); }
+    }
+    private List<Binding> ResolveBindings(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
+    {
+        var bindings = new List<Binding>();
+        List<DqixTextureEvidence.StaticMaterialBinding> nativePairs;
+        try { nativePairs = DqixTextureEvidence.ReadStaticMaterialBindings(copy); }
+        catch (InvalidDataException error)
+        {
+            bindings.Add(new Binding { Model = -1, Material = -1, Reason = "Native material bindings unavailable: " + error.Message });
+            return bindings;
+        }
+        var models = NativeModels(nativePairs);
+        List<Addressing> addresses;
+        try { addresses = MaterialAddresses(native, nativePairs); }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            foreach (var pair in nativePairs) bindings.Add(new Binding { Model = NativeModelOrdinal(models, pair.BlockOffset, pair.ModelIndex), Material = pair.MaterialIndex, Reason = error.Message });
+            return bindings;
+        }
+        var addressLookup = new Dictionary<string, Addressing>(StringComparer.Ordinal);
+        foreach (var address in addresses) addressLookup[AddressKey(address.Block, address.ModelInBlock, address.Material)] = address;
+        DqixTextureEvidence.Resource resource;
+        try { resource = DqixTextureEvidence.Read(copy); }
+        catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
+        var rows = new List<KeyValuePair<PSObject, Metadata>>();
+        foreach (var row in context.Records)
+        {
+            token.ThrowIfCancellationRequested();
+            var full = row.Resolve();
+            try { rows.Add(new KeyValuePair<PSObject, Metadata>(full, Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata")))); }
+            catch (Exception error) { if (error is OperationCanceledException) throw; }
+        }
+        try
+        {
+            foreach (var pair in nativePairs)
+            {
+                token.ThrowIfCancellationRequested();
+                Addressing address;
+                addressLookup.TryGetValue(AddressKey(pair.BlockOffset, pair.ModelIndex, pair.MaterialIndex), out address);
+                var binding = new Binding { Model = NativeModelOrdinal(models, pair.BlockOffset, pair.ModelIndex), Material = pair.MaterialIndex,
+                    ModelName = DqixTextureEvidence.DisplayName(pair.ModelNameBytes), Address = address,
+                    TextureName = pair.TextureNameBytes == null ? "" : Convert.ToBase64String(pair.TextureNameBytes),
+                    PaletteName = pair.PaletteNameBytes == null ? "" : Convert.ToBase64String(pair.PaletteNameBytes) };
+                bindings.Add(binding);
+                try
+                {
+                    Check(pair.Reason == "", pair.Reason);
+                    Check(binding.Address != null, "Missing native material addressing.");
+                    Check(String.IsNullOrEmpty(binding.Address.UnsupportedReason), binding.Address.UnsupportedReason);
+                    var candidates = rows.Where(row => {
+                        var m = row.Value; if (m == null) return false;
+                        return DqixViewerLibrary.Field(row.Key, "OriginalId") == context.OriginalId &&
+                            DqixViewerLibrary.Field(row.Key, "Source") == context.Source &&
+                            Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) &&
+                            Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) &&
+                            Same(m.SourceSHA256, context.SourceSHA256) && Same(m.DecodedSHA256, context.NativeSHA256) &&
+                            Same(m.PaletteSHA256, context.SourceSHA256) &&
+                            (m.WrapperChain ?? "") == context.WrapperChain &&
+                            Same(LocalPath(workspace, m.DecodedRelativePath), context.NativePath) &&
+                            Same(PaletteHash(m.PaletteDecodedRelativePath, paletteHashes, token), context.NativeSHA256) &&
+                            m.TextureNameBytes == binding.TextureName && m.PaletteNameBytes == binding.PaletteName;
+                    }).ToArray();
+                    Check(candidates.Length == 1, candidates.Length == 0 ? "Missing same-source admitted native binding; external/unknown textures remain untextured." : "Ambiguous admitted native binding; no first-match fallback.");
+                    var occurrence = candidates[0].Key; var metadata = candidates[0].Value;
+                    DqixTextureEvidence.Texture tex; DqixTextureEvidence.Palette pal;
+                    if (metadata.VerifiedRawMaterialContext)
+                    {
+                        Check(options.HelperHashes.ContainsKey("DqixRawMaterialContext.cs") &&
+                            options.HelperHashes.ContainsKey("DqixAssetContainers.cs") && options.HelperHashes.ContainsKey("DqixGpcVerifier.cs"),
+                            "Raw material helpers are not startup-bound.");
+                        Check(metadata.ModelBlockOffset == pair.BlockOffset && metadata.ModelIndex == pair.ModelIndex &&
+                            metadata.MaterialIndex == pair.MaterialIndex, "Admitted raw material context differs.");
+                        var exact = DqixTextureEvidence.ReadVerifiedRawMaterial(copy, context.NativeSHA256,
+                            () => DqixRawMaterialContext.VerifyOriginalLeaf(workspace, metadata.OriginalIndexProof),
+                            pair, metadata.TextureBlockOffset, metadata.TextureEntryIndex,
+                            metadata.PaletteBlockOffset, metadata.PaletteEntryIndex);
+                        tex = exact.Texture; pal = exact.Palette;
+                    }
+                    else
+                    {
+                        Check(resource != null, "Opaque TEX0 needs explicit original-source/raw-material admission.");
+                        var textures = resource.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, pair.TextureNameBytes)).ToArray();
+                        var palettes = resource.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, pair.PaletteNameBytes)).ToArray();
+                        Check(textures.Length == 1 && palettes.Length == 1, "Ambiguous native raw texture/palette names.");
+                        tex = textures[0]; pal = palettes[0];
+                    }
+                    Check(tex.EntryIndex == metadata.TextureEntryIndex && pal.EntryIndex == metadata.PaletteEntryIndex &&
+                        tex.BlockOffset == metadata.TextureBlockOffset && tex.DataOffset == metadata.PixelOffset && pal.DataOffset == metadata.PaletteOffset &&
+                        tex.Width == metadata.Width && tex.Height == metadata.Height && tex.Format == metadata.DSFormat,
+                        "Native texture dimensions, entry, offset or format differs.");
+                    ResolveTextureTransform(binding.Address, tex);
+                    string id = DqixViewerLibrary.Field(occurrence, "AssetId"); DqixViewerAsset asset;
+                    Check(library.ById.TryGetValue(id, out asset) && context.AssetIds.Contains(id), "Absent source-specific canonical association.");
+                    binding.AssetId = id; binding.PNGPath = LocalPath(workspace, asset.Path); binding.PNGHash = Hash(binding.PNGPath, token);
+                    using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                    using (var admitted = library.ReadNative(asset))
+                    {
+                        Check(EqualPixels(decoded, admitted, token), "Exact native material pixels differ from admitted canonical pixels.");
+                        binding.Pixels = new Bitmap(admitted);
+                        binding.Alpha = HasTransparentPixel(admitted);
+                    }
+                    Check(Same(Hash(binding.PNGPath, token), binding.PNGHash), "Canonical PNG changed during binding.");
+                }
+                catch (Exception error)
+                {
+                    if (error is OperationCanceledException) throw;
+                    if (binding.Pixels != null) { binding.Pixels.Dispose(); binding.Pixels = null; }
+                    binding.Reason = error.Message;
+                }
+            }
+            return bindings;
+        }
+        catch { foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose(); throw; }
+    }
+    public static int AddressTexel(int value, int dimension, bool repeat, bool mirror)
+    {
+        Check(dimension > 0 && dimension <= 1024, "Texture dimension limit.");
+        if (!repeat) return Math.Max(0, Math.Min(dimension - 1, value));
+        int period = mirror ? dimension * 2 : dimension, n = ((value % period) + period) % period;
+        return n < dimension ? n : period - 1 - n;
+    }
+    public static Bitmap SamplingAtlas(DqixModelPart part, Bitmap image, Addressing mode, CancellationToken token)
+    {
+        Check(part.HasTextureCoordinates, "Native geometry has no texture coordinates; textured sampling is unavailable.");
+        Check(mode != null && String.IsNullOrEmpty(mode.UnsupportedReason), "Unsupported native material transform.");
+        var transformed = part.UV.Select(p => new System.Windows.Point(p.X * mode.UMultiplier + mode.UOffset,
+            p.Y * mode.VMultiplier + mode.VOffset)).ToList();
+        Check(transformed.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) &&
+            !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 1024 && Math.Abs(p.Y) <= 1024), "Nonfinite/excessive transformed UV.");
+        var used = part.Indices.Select(i => transformed[i]).ToArray();
+        int lowU = (int)Math.Floor(Math.Min(0, used.Min(p => p.X))), highU = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.X)));
+        int lowV = (int)Math.Floor(Math.Min(0, used.Min(p => p.Y))), highV = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.Y)));
+        Check(highU - lowU <= 8 && highV - lowV <= 8, "UV domain exceeds the bounded native-addressing atlas.");
+        int w = image.Width, h = image.Height, width = (highU - lowU) * w + 2, height = (highV - lowV) * h + 2;
+        Check(width <= 1024 && height <= 1024, "Native sampling atlas dimension limit.");
+        var output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        try
+        {
+            var source = image.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var pixels = new byte[w * h * 4];
+                for (int y = 0; y < h; y++) Marshal.Copy(IntPtr.Add(source.Scan0, y * source.Stride), pixels, y * w * 4, w * 4);
+                var target = output.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var line = new byte[width * 4];
+                    for (int y = 0; y < height; y++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int sy = AddressTexel(y + lowV * h - 1, h, mode.RepeatT, mode.MirrorT);
+                        for (int x = 0; x < width; x++)
+                        {
+                            int s = (sy * w + AddressTexel(x + lowU * w - 1, w, mode.RepeatS, mode.MirrorS)) << 2, d = x << 2;
+                            line[d] = pixels[s]; line[d + 1] = pixels[s + 1]; line[d + 2] = pixels[s + 2]; line[d + 3] = pixels[s + 3];
+                        }
+                        Marshal.Copy(line, 0, IntPtr.Add(target.Scan0, y * target.Stride), line.Length);
+                    }
+                }
+                finally { output.UnlockBits(target); }
+            }
+            finally { image.UnlockBits(source); }
+            part.UV = transformed.Select(p => new System.Windows.Point((p.X * w - lowU * w + 1) / width, (p.Y * h - lowV * h + 1) / height)).ToList();
+            return output;
+        }
+        catch { output.Dispose(); throw; }
+    }
+    public static void ConvertBounded(string executable, string source, string output, CancellationToken token, Action<string> progress)
+    {
+        Check(!Directory.Exists(output), "Conversion output must be fresh.");
+        var stdout = new StringBuilder(); var stderr = new StringBuilder(); int exceeded = 0;
+        using (var process = new Process())
+        {
+            process.StartInfo = new ProcessStartInfo(executable, "convert \"" + source + "\" -o \"" + output + "\"") {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(source)
+            };
+            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stdout) { if (stdout.Length + e.Data.Length > 65536) Interlocked.Exchange(ref exceeded, 1); else stdout.AppendLine(e.Data); } };
+            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stderr) { if (stderr.Length + e.Data.Length > 65536) Interlocked.Exchange(ref exceeded, 1); else stderr.AppendLine(e.Data); } };
+            token.ThrowIfCancellationRequested();
+            process.Start(); process.BeginOutputReadLine(); process.BeginErrorReadLine();
+            var timer = Stopwatch.StartNew(); string stopped = null;
+            try
+            {
+                while (!process.WaitForExit(100))
+                {
+                    token.ThrowIfCancellationRequested();
+                    Check(timer.ElapsedMilliseconds <= 20000, "Converter timeout (20 seconds).");
+                    Check(Interlocked.CompareExchange(ref exceeded, 0, 0) == 0, "Converter output log limit.");
+                    ValidateConversionOutput(output, false);
+                }
+                process.WaitForExit(); token.ThrowIfCancellationRequested();
+                Check(exceeded == 0, "Converter output log limit."); ValidateConversionOutput(output, true);
+                Check(process.ExitCode == 0, "Converter failed (" + process.ExitCode + "): " + stderr);
+            }
+            catch (Exception error) { stopped = error.Message; if (!process.HasExited) process.Kill(); process.WaitForExit(); throw; }
+            finally
+            {
+                string parent = Path.GetDirectoryName(source);
+                File.WriteAllText(Path.Combine(parent, "stdout.log"), stdout.ToString());
+                File.WriteAllText(Path.Combine(parent, "stderr.log"), stderr.ToString());
+                File.WriteAllText(Path.Combine(parent, "conversion.json"), Serializer().Serialize(new { exitCode = process.ExitCode, milliseconds = timer.ElapsedMilliseconds, stopped, input = source, timeoutMilliseconds = 20000, outputByteLimit = 16777216, logLimit = 65536 }));
+            }
+        }
+    }
+    static void ValidateConversionOutput(string directory, bool required)
+    {
+        if (!Directory.Exists(directory)) { Check(!required, "Converter produced no output directory."); return; }
+        DqixViewerStartup.NoLinks(directory);
+        Check(Directory.GetDirectories(directory).Length == 0, "Unexpected converter output subdirectories.");
+        var files = Directory.GetFiles(directory); Check(files.Length <= 64, "Converter file count limit."); long size = 0;
+        foreach (string file in files) { DqixViewerStartup.NoLinks(file); size += new FileInfo(file).Length; }
+        Check(size <= 16777216, "Converter byte limit.");
+    }
+    private void VerifyReceipt(string directory, string key, CancellationToken token)
+    {
+        string path = LocalPath(directory, "receipt.json");
+        var receipt = Serializer().Deserialize<Receipt>(Encoding.UTF8.GetString(ReadBytes(path, 262144, token)));
+        Check(receipt != null && receipt.Key == key && receipt.Version == Version && receipt.ConverterSHA256 == ConverterSHA256 && receipt.Files.Count <= 512, "Cache receipt identity/version mismatch.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in receipt.Files)
+        {
+            string full = LocalPath(directory, file.Path); Check(names.Add(full), "Duplicate cache file.");
+            Check(new FileInfo(full).Length == file.Bytes && Same(Hash(full, token), file.SHA256), "Derived model cache changed; use Rebuild to regenerate it.");
+        }
+        Check(CacheFiles(directory).Count == names.Count + 1, "Unexpected files in model cache.");
+    }
+    static List<string> CacheFiles(string directory)
+    {
+        DqixViewerStartup.NoLinks(directory);
+        var files = new List<string>();
+        var directories = new Stack<KeyValuePair<string, int>>();
+        directories.Push(new KeyValuePair<string, int>(directory, 0));
+        long bytes = 0;
+        while (directories.Count != 0)
+        {
+            var item = directories.Pop(); DqixViewerStartup.NoLinks(item.Key);
+            foreach (string child in Directory.GetDirectories(item.Key))
+            {
+                DqixViewerStartup.NoLinks(child);
+                Check(item.Value == 0 && Path.GetFileName(child) == "converted", "Unexpected derived-cache directory.");
+                directories.Push(new KeyValuePair<string, int>(child, item.Value + 1));
+            }
+            foreach (string file in Directory.GetFiles(item.Key))
+            {
+                DqixViewerStartup.NoLinks(file); files.Add(file); bytes += new FileInfo(file).Length;
+                Check(files.Count <= 513 && bytes <= 50331648, "Derived cache file/byte limit.");
+            }
+        }
+        return files;
+    }
+    private void Prune()
+    {
+        var entries = new DirectoryInfo(cache).GetDirectories().Where(d => HashText(d.Name)).OrderBy(d => d.LastWriteTimeUtc).ToList();
+        long bytes = entries.Sum(d => CacheFiles(d.FullName).Sum(f => new FileInfo(f).Length));
+        while (entries.Count > 48 || bytes > 402653184)
+        {
+            var entry = entries[0]; entries.RemoveAt(0);
+            DqixViewerStartup.NoLinks(entry.FullName);
+            try { long size = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); Directory.Delete(entry.FullName, true); bytes -= size; }
+            catch (IOException) { }
+        }
+    }
+    // Folds several converter geometries (one per native model) into a single scene. Each part keeps its own
+    // positions/UV/indices, so no cross-model index rebasing is needed; only the (model, material) identity and
+    // the aggregate reporting counters are combined. nativeNames[i] is the display name of global model i.
+    static DqixModelMesh Merge(DqixModelMesh[] meshes, string[] nativeNames, CancellationToken token)
+    {
+        int count = nativeNames.Length;
+        var assigned = new bool[count];
+        var map = new int[meshes.Length]; for (int i = 0; i < map.Length; i++) map[i] = -1;
+        // Prefer an exact converter/native model-name match; names are not globally unique, so ambiguity falls back.
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            var matched = Enumerable.Range(0, count).Where(g => !assigned[g] &&
+                String.Equals(nativeNames[g], meshes[i].ModelName ?? "", StringComparison.Ordinal)).ToArray();
+            if (matched.Length == 1) { map[i] = matched[0]; assigned[matched[0]] = true; }
+        }
+        int next = 0;
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            if (map[i] >= 0 || count == 0) continue;
+            while (next < count && assigned[next]) next++;
+            if (next < count) { map[i] = next; assigned[next] = true; }
+        }
+        var merged = new DqixModelMesh();
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var mesh = meshes[i];
+            merged.MaterialNames.AddRange(mesh.MaterialNames);
+            foreach (var part in mesh.Parts) { part.ModelIndex = map[i]; part.ModelName = mesh.ModelName; merged.Parts.Add(part); }
+            merged.Vertices += mesh.Vertices; merged.Polygons += mesh.Polygons; merged.Joints += mesh.Joints;
+            merged.NonplanarQuads += mesh.NonplanarQuads; merged.ConcaveQuads += mesh.ConcaveQuads;
+            merged.BindResidual = Math.Max(merged.BindResidual, mesh.BindResidual);
+            merged.SourceNormals.AddRange(mesh.SourceNormals); merged.SourceColors.AddRange(mesh.SourceColors);
+            if (!mesh.Bounds.IsEmpty) merged.Bounds.Union(mesh.Bounds);
+            if (String.IsNullOrEmpty(merged.ModelName)) merged.ModelName = mesh.ModelName;
+            else if (!String.IsNullOrEmpty(mesh.ModelName) && merged.ModelName != mesh.ModelName) merged.ModelName = merged.ModelName + " + " + mesh.ModelName;
+        }
+        return merged;
+    }
+    public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress)
+    {
+        if (context == null) throw new ArgumentNullException("context");
+        VerifyCode(token);
+        DqixViewerStartup.PrivateDirectory(cache);
+        if (progress != null) progress("Verifying exact native source/member identity...");
+        byte[] native = VerifyNative(context, token);
+        string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
+        DqixViewerStartup.PrivateDirectory(pending);
+        List<Binding> bindings = null;
+        try
+        {
+            string copy = Path.Combine(pending, "source.nsbmd"); File.WriteAllBytes(copy, native);
+            bindings = ResolveBindings(context, native, copy, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), token);
+            string textureKey = String.Join("\n", bindings.Select(b => b.Material + ":" + b.AssetId + ":" + b.PNGHash + ":" + b.TextureName + ":" + b.PaletteName + ":" +
+                (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason));
+            string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
+                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
+            string destination = LocalPath(cache, key);
+            using (var gate = new Mutex(false, @"Local\DQIXModel-" + Key(cache + key)))
+            {
+                bool held = false;
+                try
+                {
+                    try { int signaled = WaitHandle.WaitAny(new WaitHandle[] { gate, token.WaitHandle }, 30000); Check(signaled != WaitHandle.WaitTimeout, "Model cache lock timeout."); held = signaled == 0; token.ThrowIfCancellationRequested(); }
+                    catch (AbandonedMutexException) { held = true; }
+                    token.ThrowIfCancellationRequested();
+                    bool hit = Directory.Exists(destination) && !rebuild;
+                    if (hit) { if (progress != null) progress("Verifying cached geometry and source-bound textures..."); VerifyReceipt(destination, key, token); }
+                    else
+                    {
+                        if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
+                        Prune();
+                        if (progress != null) progress("Converting one exact model (20-second limit; no animation inputs)...");
+                        ConvertBounded(tool, copy, Path.Combine(pending, "converted"), token, progress);
+                    }
+                    string root = hit ? destination : pending;
+                    // Apicula writes one .dae per native model (multiple MDL0 blocks and/or several models inside
+                    // one block each yield a geometry). Order on disk is not guaranteed, so map by name then ordinal.
+                    var daes = Directory.GetFiles(Path.Combine(root, "converted"), "*.dae");
+                    Check(daes.Length >= 1, "Unavailable: converter did not produce any geometry file.");
+                    Array.Sort(daes, StringComparer.OrdinalIgnoreCase);
+                    var nativeModels = bindings.Where(b => b.Model >= 0).Select(b => b.Model).Distinct().OrderBy(v => v).ToArray();
+                    if (nativeModels.Length > 0)
+                        Check(daes.Length == nativeModels.Length, "Unavailable: converter geometry count does not match the proven native model count.");
+                    var nativeNames = new string[nativeModels.Length];
+                    foreach (var binding in bindings) if (binding.Model >= 0 && nativeNames[binding.Model] == null) nativeNames[binding.Model] = binding.ModelName ?? "";
+                    var meshes = new DqixModelMesh[daes.Length];
+                    for (int index = 0; index < daes.Length; index++) meshes[index] = DqixModelGeometry.Read(daes[index], token);
+                    var mesh = Merge(meshes, nativeNames, token);
+                    var details = new StringBuilder().AppendLine(Limitations).AppendLine()
+                        .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
+                        .Append("Original: ").AppendLine(context.SourcePath).Append("Original SHA256: ").AppendLine(context.SourceSHA256)
+                        .Append("Native member: ").AppendLine(context.NativePath).Append("Native SHA256: ").AppendLine(context.NativeSHA256)
+                        .Append("Wrapper: ").AppendLine(context.WrapperChain)
+                        .Append("Verified source relationship: ").AppendLine(context.VerifiedSourceRelationship)
+                        .Append("Converter 3d4e91e SHA256: ").AppendLine(ConverterSHA256)
+                        .Append("Geometry: ").Append(mesh.Vertices).Append(" vertices, ").Append(mesh.Triangles).Append(" triangles; ").Append(mesh.Joints)
+                        .Append(" bind-neutral joints; residual ").Append(mesh.BindResidual.ToString("R", CultureInfo.InvariantCulture)).AppendLine()
+                        .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads use explicit fan triangulation; not DS rasterization equivalence.");
+                    int textured = 0; long pixels = 0;
+                    foreach (var part in mesh.Parts)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var found = bindings.Where(candidate => candidate.Model == part.ModelIndex && candidate.Material == part.MaterialIndex).ToArray();
+                        Binding b = found.Length == 1 ? found[0] : null;
+                        part.Reason = b == null ? String.Join("; ", bindings.Where(v => v.Model < 0).Select(v => v.Reason)
+                            .DefaultIfEmpty("No unique native material context.")) : b.Reason;
+                        if (b != null && b.Address != null && (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName))
+                            part.Reason = "Native model/material name and converter index identity differ.";
+                        if (!part.HasTextureCoordinates)
+                        {
+                            part.Reason = "Native geometry has no texture coordinates.";
+                            part.Disposition = "explicit-untextured-no-uv";
+                        }
+                        if (b != null && b.Pixels != null && String.IsNullOrEmpty(part.Reason))
+                        {
+                            try
+                            {
+                                using (var atlas = SamplingAtlas(part, b.Pixels, b.Address, token))
+                                {
+                                    pixels += (long)atlas.Width * atlas.Height; Check(pixels <= 4194304, "Per-model sampling memory limit.");
+                                    // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
+                                    string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
+                                    if (!hit) atlas.Save(texture, ImageFormat.Png);
+                                    part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha;
+                                    part.Disposition = "Verified native " + b.Address.S + " S / " + b.Address.T + " T"; textured++;
+                                    details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
+                                        .Append("  Native parameter @").Append(b.Address.Offset + 20).Append(" = 0x").Append(b.Address.Parameters.ToString("X8"))
+                                        .Append("; texture bytes ").Append(b.TextureName).Append("; palette bytes ").AppendLine(b.PaletteName)
+                                        .Append("  Canonical asset ").Append(b.AssetId).Append("; PNG SHA256 ").AppendLine(b.PNGHash);
+                                }
+                            }
+                            catch (Exception error) { if (error is OperationCanceledException) throw; part.TexturePath = null; part.Reason = error.Message; part.Disposition = "unsupported-texture-sampling"; }
+                        }
+                        if (part.TexturePath == null) details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": visibly untextured — ").AppendLine(part.Reason);
+                    }
+                    Check(Same(Hash(context.SourcePath, token), context.SourceSHA256) && Same(Hash(context.NativePath, token), context.NativeSHA256), "Source changed while generating preview.");
+                    foreach (var b in bindings) if (b.Pixels != null) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
+                    if (!hit)
+                    {
+                        var receipt = new Receipt { Key = key, Version = Version, NativeSHA256 = context.NativeSHA256, ConverterSHA256 = ConverterSHA256, Provenance = details.ToString() };
+                        foreach (string file in CacheFiles(root))
+                            receipt.Files.Add(new FileIdentity { Path = file.Substring(root.Length + 1), Bytes = new FileInfo(file).Length, SHA256 = Hash(file, token) });
+                        File.WriteAllText(Path.Combine(root, "receipt.json"), Serializer().Serialize(receipt));
+                        token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
+                        foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
+                    }
+                    Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
+                    token.ThrowIfCancellationRequested();
+                    return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
+                        TexturedMaterials = textured, Provenance = details.ToString(), Disposition = textured == mesh.Parts.Count ? "Verified textured static approximation" : "Geometry with explicit untextured materials" };
+                }
+                finally { if (held) gate.ReleaseMutex(); }
+            }
+        }
+        finally
+        {
+            if (bindings != null) foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose();
+            if (Directory.Exists(pending)) { try { DqixViewerStartup.NoLinks(pending); Directory.Delete(pending, true); } catch (IOException) { } }
+        }
+    }
+}

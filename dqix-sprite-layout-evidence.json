@@ -1,0 +1,162 @@
+﻿{
+    "SourceReferences":  [
+                             "src/Combat/Overlay_4/func_ov004_0215c774.cpp",
+                             "src/Combat/Main/Forward02047b30.cpp",
+                             "src/Combat/Main/DuplicateBufferIfFlagged02047ed4.cpp",
+                             "src/Graphics/VRAMStaging.cpp",
+                             "include/Graphics/itcm/VRAMStaging.h"
+                         ],
+    "PublicationPerformed":  false,
+    "DecompBranch":  "decomp-matching",
+    "RuntimeResources":  [
+                             {
+                                 "SHA256":  "C7E619BD6A3A59CC89D3F3A785FFB05AA78B67119CD8396868584FBCB0E2ACAE",
+                                 "RelativePath":  "UNPACKED\\arm9.bin"
+                             },
+                             {
+                                 "SHA256":  "01CFC6E095B2E471C9E4E28F1EDC73F3679E8DF87B5F3CC2155A5C17EB8D8007",
+                                 "RelativePath":  "UNPACKED\\y9.bin"
+                             },
+                             {
+                                 "SHA256":  "546D01E74DD3BCB03628252236123A0F7516D6A937E0736607092E1EC59BB8F4",
+                                 "RelativePath":  "UNPACKED\\header.bin"
+                             },
+                             {
+                                 "SHA256":  "E6536A5F30745D7FDE293F7063C51485C8053007446A0C5421BD68C81EBFCB35",
+                                 "RelativePath":  "UNPACKED\\overlay\\overlay_0004.bin"
+                             }
+                         ],
+    "Functions":  [
+                      {
+                          "Length":  16,
+                          "SHA256":  "1EAF452A7B01CF4C7E1F089C0C1F835C3B177CB38EA4297A8F30427698D7046F",
+                          "Address":  "0x02047B30",
+                          "Image":  "arm9"
+                      },
+                      {
+                          "Length":  916,
+                          "SHA256":  "CB682F6FE854EFBF845B440B560F0A082BF57C1745A0C9B7A77145C5B0BCEDCB",
+                          "Address":  "0x02047B40",
+                          "Image":  "arm9"
+                      },
+                      {
+                          "Length":  156,
+                          "SHA256":  "28908D69AEFBA7852B72820A64BEC942729F7D14EA7FC778991F43E337DACC77",
+                          "Address":  "0x02047ED4",
+                          "Image":  "arm9"
+                      },
+                      {
+                          "Length":  368,
+                          "SHA256":  "E695E9DEA3625868C6B843594F31755C6A504F9E9F019DCAC56053D5ED6EF7C9",
+                          "Address":  "0x02047718",
+                          "Image":  "arm9"
+                      },
+                      {
+                          "Length":  68,
+                          "SHA256":  "97CC2A4EBD157942ACB8BD3888654226D348718A1433D284DDE2EFCE714AEB10",
+                          "Address":  "0x020DC0E0",
+                          "Image":  "arm9"
+                      },
+                      {
+                          "Length":  396,
+                          "SHA256":  "AFBB8EE0E50BDB0B01729A21133679DFF64D6AAC228F82C76E64A2356BB18963",
+                          "Address":  "0x0215C774",
+                          "Image":  "ov004"
+                      }
+                  ],
+    "Approvals":  [
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_01.gp2 \u003e dqa_01_en.spr",
+                          "SourceSHA256":  "18DD7C2C971423DB8D5EB6B655FE6A1C7DCDF805CE83E42B0AE04D6A8A06E428",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_02.gp2 \u003e dqa_02_en.spr",
+                          "SourceSHA256":  "1BB2859B2401154B07890A00FB10C57055D80BFE5471592D9B653AA4A34CA908",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_03.gp2 \u003e dqa_03_en.spr",
+                          "SourceSHA256":  "757B7BEF32C0EEC72CEA4A8EC28C7081B7F7A239D57CBD0D649826D6471661DE",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_04.gp2 \u003e dqa_04_en.spr",
+                          "SourceSHA256":  "1FD016F693E836D731DDA6093C3905DD7E0CC25795BF8FF7D534A4308A23DC06",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_05.gp2 \u003e dqa_05_en.spr",
+                          "SourceSHA256":  "A6525F976A6FA0DA0ACEB74F99AB4D904D08794ABFBEE7087C185CE0CBEF1784",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_06.gp2 \u003e dqa_06_en.spr",
+                          "SourceSHA256":  "86A3136B2E951363F131AF386ACFA49E72AA5919F844DC8E8CAF33C359A96969",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_07.gp2 \u003e dqa_07_en.spr",
+                          "SourceSHA256":  "54F2C7D86DD1166A2374A062D78F40CEAEA35AD1C967FABA625CDAC963B17731",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_08.gp2 \u003e dqa_08_en.spr",
+                          "SourceSHA256":  "D40B7115A454ADC2A2DD2965B6C29117EE2839A631499D51EFD562EA12BAB2A8",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_09.gp2 \u003e dqa_09_en.spr",
+                          "SourceSHA256":  "1A8BB9A5AD638EC392B211CC57F25FC9459EF29EC3EDFE5D5337CA0B171811AA",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_10.gp2 \u003e dqa_10_en.spr",
+                          "SourceSHA256":  "C7193E89FF0B69473883A1D68AF7728B571F2FCB66C8186605F53AB75FDA9BE5",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_11.gp2 \u003e dqa_11_en.spr",
+                          "SourceSHA256":  "34993098F01C456B1FA401C8A33E743C87F22E144CA88EE338D4DF7569AA31A4",
+                          "PixelOrder":  "row-major"
+                      },
+                      {
+                          "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+                          "Evidence":  "Verified USA ov004 localized dqa GP2 caller -\u003e Forward02047b30 -\u003e func_02047b40 -\u003e unchanged StageMemoryToVRAM(TextureImage); func_02047718 selects PLTT256 from SPR version 4. Full-width row-major 3D texture storage, not OBJ tile-major; pinned runtime/source hashes in dqix-sprite-layout-evidence.json.",
+                          "Source":  "data\\menu\\dqa_12.gp2 \u003e dqa_12_en.spr",
+                          "SourceSHA256":  "671A7EEFE3B884F8A19CAA2E294737AB9F4FF27E8A18455EF33C466933C7D2F1",
+                          "PixelOrder":  "row-major"
+                      }
+                  ],
+    "EncodingVerified":  false,
+    "Limitations":  [
+                        "Binary parser/renderer proof is specific to this reviewed USA route.",
+                        "This is not an encoder, archive rebuild or in-game replacement test."
+                    ],
+    "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+    "PublicPublicationAuthorized":  false,
+    "SchemaVersion":  1,
+    "NativeWideParts":  24
+}

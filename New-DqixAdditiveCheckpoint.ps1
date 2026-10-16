@@ -1,0 +1,45 @@
+param([string]$ManifestDirectory,[string]$BaselineManifestDirectory,[string]$OutputDirectory,[string]$BaselineCheckpointPath)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if(Test-Path -LiteralPath $OutputDirectory){throw 'Additive checkpoint must be fresh.'}
+$baseline=Get-Content -LiteralPath $BaselineCheckpointPath -Raw|ConvertFrom-Json
+$summary=Get-Content -LiteralPath "$ManifestDirectory\summary.json" -Raw|ConvertFrom-Json
+if($baseline.Status -cne 'validated' -or !$baseline.ArtifactValidated -or
+    $baseline.ManifestDirectory -ine $BaselineManifestDirectory -or !$summary.ArtifactValidated -or !$summary.PreservedBaselineCells){
+    throw 'Missing validated baseline or additive preservation receipt.'
+}
+foreach($m in $baseline.Manifests){
+    if((Get-FileHash -LiteralPath (Join-Path $BaselineManifestDirectory $m.Name)).Hash -ine $m.SHA256){
+        throw 'Historical checkpoint manifest changed.'
+    }
+}
+foreach($p in $summary.BaseInputs.PSObject.Properties){
+    if((Get-FileHash -LiteralPath $p.Name).Hash -ine $p.Value){throw 'Additive receipt input changed.'}
+}
+if($summary.BaseCanonicalAssets -ne $baseline.CanonicalAssets -or $summary.BaseOccurrences -ne $baseline.Occurrences){
+    throw 'Additive baseline accounting differs.'
+}
+$manifests=@()
+foreach($name in @('assets.csv','occurrences.csv','candidates.csv','review.csv','summary.json','obg-sources.csv')){
+    $p=Join-Path $ManifestDirectory $name
+    if(Test-Path -LiteralPath $p){$manifests+=@{Name=$name;SHA256=(Get-FileHash -LiteralPath $p).Hash}}
+}
+$helpers=@()
+foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs',
+    'DqixAdditiveCohort.cs','Add-DqixReplacementMetadata.ps1','Add-DqixVerifiedRawMetadata.ps1','Merge-DqixPrivateCohort.ps1',
+    'Merge-DqixAdditiveCohort.ps1','New-DqixViewerCheckpoint.ps1','New-DqixAdditiveCheckpoint.ps1',
+    'DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixFonts.cs','Initialize-DqixViewerStartup.ps1')){
+    $helpers+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath "$PSScriptRoot\$name").Hash}
+}
+[IO.Directory]::CreateDirectory($OutputDirectory)|Out-Null
+$checkpoint=[ordered]@{
+    SchemaVersion=1;Status='validated';CreatedAtUTC=[DateTime]::UtcNow.ToString('o')
+    ManifestDirectory=[IO.Path]::GetFullPath($ManifestDirectory);CanonicalAssets=$summary.CanonicalAssets;Occurrences=$summary.Occurrences
+    ArtifactValidated=$true;ArtifactValidationMode=$summary.ArtifactValidationMode;CoverageAudited=$false;FullyExported=$false
+    PublicationPerformed=$false;DefaultActivated=$false;PreservedBaselineAssets=$summary.BaseCanonicalAssets
+    PreservedBaselineOccurrences=$summary.BaseOccurrences;BaselineCheckpointPath=$BaselineCheckpointPath
+    BaselineCheckpointSHA256=(Get-FileHash -LiteralPath $BaselineCheckpointPath).Hash
+    Manifests=$manifests;Helpers=$helpers;Note='Prepared additive candidate only; historical files and default checkpoint unchanged.'
+}
+$checkpoint|ConvertTo-Json -Depth 10|Set-Content -LiteralPath "$OutputDirectory\viewer-checkpoint.json" -Encoding UTF8
+$checkpoint

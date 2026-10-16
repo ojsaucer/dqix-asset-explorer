@@ -1,0 +1,51 @@
+# DQIX modding workspace -- default-deny version control.
+#
+# The workspace is ~53 GB / ~695k files, almost all of it derived output:
+# startup caches, test receipts, extracted libraries and the game ROM itself.
+# Those are private game-derived artifacts and must never be committed.
+# We track ONLY the top-level source-of-truth code and docs we author.
+
+# Ignore everything at the top level...
+/*
+# ...then re-include only our top-level source and documentation.
+!/*.ps1
+!/*.cs
+!/*.json
+!/*.ini
+!/*.cmd
+!/*.md
+!/.gitignore
+!/.gitattributes
+
+# Defensive explicit ignores (redundant while /* is in effect, kept for clarity).
+# The game ROM:
+*.nds
+# Third-party binaries:
+NitroPaint.exe
+apicula-latest-windows/
+# Derived / sealed / private artifact trees:
+TEXTURE_LIBRARY_V2.work/
+TEXTURE_LIBRARY/
+TEXTURE_LIBRARY_V2.work/
+TEXTURE_EXPORT/
+TEXTURE_COMPRESSED/
+TEXTURE_2D/
+TEXTURE_2D_CP932/
+TEXTURE_CANDIDATES*/
+TEXTURE_CONTEXT*/
+TEXTURE_EFFECTS/
+TEXTURE_WRAPPED_*/
+TEXTURE_LIBRARY_SAMPLE/
+FONT_MASK_LIBRARY/
+SYMBOL_LIBRARY*/
+SYMBOL_BUILD_WORK/
+TEST_*/
+COVERAGE_TEST_*/
+C5_RELEASE_*/
+VIEWER_USER_DATA/
+UNPACKED/
+Release/
+Narchive-1.0.2/
+DSBuff/
+.venv/
+__pycache__/

@@ -1,0 +1,473 @@
+<#
+.SYNOPSIS
+Validates the production, source-bound static model loader and embedded WPF UI.
+.DESCRIPTION
+Run in a fresh Windows PowerShell 5.1 STA process. Uses the verified checkpoint
+and actual native NPC, enemy, object and wolf models. Only fresh test caches,
+fixtures, captures and reports are written; native assets and saved picks are
+never changed. Nonunit skinning remains an explicit production rejection.
+#>
+[CmdletBinding()]
+param([string]$CheckpointPath,[string]$TestRoot)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with powershell.exe -STA.'}
+if('DqixModelResources' -as [type]){throw 'Run in a fresh PowerShell process.'}
+if(!$CheckpointPath){$CheckpointPath=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'}
+if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\static-model-20261013\validation'}
+$run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($run)|Out-Null
+$checks=[Collections.Generic.List[object]]::new()
+$models=[Collections.Generic.List[object]]::new()
+$rejections=[Collections.Generic.List[object]]::new()
+$exportIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$protected=@{}
+$library=$null;$viewer=$null;$browser=$null
+$token=[Threading.CancellationToken]::None
+$index=$null;$failure=$null
+function Assert([string]$Name,[bool]$Value){
+    $checks.Add([pscustomobject]@{Test=$Name;Passed=$Value})
+    if(!$Value){throw "FAIL: $Name"}
+}
+function Reject([string]$Name,[scriptblock]$Action,[string]$Pattern){
+    $errorText=''
+    try{& $Action|Out-Null}catch{$errorText=$_.Exception.ToString()}
+    $rejections.Add([pscustomobject]@{Test=$Name;Expected=$Pattern;Rejected=($errorText -match $Pattern);Evidence=$errorText})
+    if($errorText -notmatch $Pattern){Write-Warning "Rejection evidence for ${Name}: $errorText"}
+    Assert $Name ($errorText -match $Pattern)
+}
+function Pump([scriptblock]$Ready,[string]$Label,[int]$Seconds=120){
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        [Windows.Forms.Application]::DoEvents()
+        if(& $Ready){return}
+        if($clock.Elapsed.TotalSeconds -gt $Seconds){throw "Timed out: $Label"}
+        Start-Sleep -Milliseconds 20
+    }while($true)
+}
+function Field($Object,[string]$Name){
+    return ,$Object.GetType().GetField($Name,[Reflection.BindingFlags]'Instance,NonPublic').GetValue($Object)
+}
+function Remember([string]$Path){
+    if(!$protected.ContainsKey($Path)){$protected[$Path]=(Get-FileHash -LiteralPath $Path).Hash}
+}
+function PixelsEqual([Drawing.Bitmap]$A,[Drawing.Bitmap]$B){
+    if($A.Width -ne $B.Width -or $A.Height -ne $B.Height){return $false}
+    for($y=0;$y -lt $A.Height;$y++){for($x=0;$x -lt $A.Width;$x++){
+        if($A.GetPixel($x,$y).ToArgb() -ne $B.GetPixel($x,$y).ToArgb()){return $false}
+    }}
+    return $true
+}
+function Fixture([string]$Name,[string]$Text){
+    $path=Join-Path $run ($Name+'.dae');[IO.File]::WriteAllText($path,$Text);return $path
+}
+function DaeReject([string]$Name,[string]$Text,[string]$Pattern){
+    $p=Fixture $Name $Text
+    Reject $Name {[DqixModelGeometry]::Read($p,$token)} $Pattern
+}
+function CloneContext($Original,[bool]$Records){
+    $clone=[DqixModelContext]::new()
+    foreach($field in $clone.GetType().GetFields()){
+        if($field.FieldType -eq [string]){$field.SetValue($clone,$field.GetValue($Original))}
+    }
+    if($Records){
+        $target=Field $clone 'Records'
+        foreach($record in (Field $Original 'Records')){
+            $copy=$record.Resolve()|Select-Object *
+            $target.Add([DqixCatalogRow]::new($copy))
+        }
+    }
+    return $clone
+}
+function Context([string]$Pattern,[bool]$Admitted=$true){
+    $matches=@($index.Contexts|Where-Object {$_.Source -match $Pattern -and (!$Admitted -or $_.AssetIds.Count -gt 0)})
+    Assert "Unique explicit context: $Pattern" ($matches.Count -eq 1)
+    return $matches[0]
+}
+function Preview($Context){
+    $browser.SelectContext($Context.Id)
+    Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} $Context.Source
+    if($browser.LastError){throw "Model source $($Context.Source) unavailable: $($browser.LastError)"}
+    Assert "Embedded model loads: $($Context.Source)" ($null -ne $browser.CurrentResult -and !$browser.LastError)
+    return $browser.CurrentResult
+}
+function MaterialProof($Context,$Result){
+    $native=[DqixTextureEvidence]::Read($Context.NativePath)
+    $bindings=[DqixTextureEvidence]::ReadStaticMaterialBindings($Context.NativePath)
+    $original=[DqixModelGeometry]::Read((Get-ChildItem "$($Result.CacheDirectory)\converted" -Filter '*.dae').FullName,$token)
+    foreach($part in $Result.Mesh.Parts){
+        if(!$part.TexturePath){continue}
+        $pair=@($bindings|Where-Object MaterialIndex -EQ $part.MaterialIndex)[0]
+        $rows=@($library.ById[$part.AssetId].Occurrences|Where-Object {
+            [DqixViewerLibrary]::Field($_,'OriginalId') -ceq $Context.OriginalId -and
+            [DqixViewerLibrary]::Field($_,'Source') -ceq $Context.Source
+        })
+        $matches=@($rows|Where-Object {
+            $m=[DqixViewerLibrary]::Field($_,'ReplacementMetadata')|ConvertFrom-Json
+            $m.TextureNameBytes -ceq [Convert]::ToBase64String($pair.TextureNameBytes) -and
+            $m.PaletteNameBytes -ceq [Convert]::ToBase64String($pair.PaletteNameBytes)
+        })
+        Assert "Exact source/material raw-byte association $($Context.OriginalId)/$($part.MaterialIndex)" ($matches.Count -eq 1)
+        $m=[DqixViewerLibrary]::Field($matches[0],'ReplacementMetadata')|ConvertFrom-Json
+        Assert 'Material metadata retains exact native/source SHA256' ($m.DecodedSHA256 -ieq $Context.NativeSHA256 -and $m.SourceSHA256 -ieq $Context.SourceSHA256)
+        $tex=@($native.Textures|Where-Object {[DqixTextureEvidence]::RawNameEquals($_.NameBytes,$pair.TextureNameBytes)})[0]
+        $pal=@($native.Palettes|Where-Object {[DqixTextureEvidence]::RawNameEquals($_.NameBytes,$pair.PaletteNameBytes)})[0]
+        $decoded=[DqixTextureEvidence]::Decode($tex,$pal)
+        $canonical=$library.ReadNative($library.ById[$part.AssetId])
+        $atlas=[Drawing.Bitmap]::new($part.TexturePath)
+        try{
+            Assert 'Native decoded RGBA equals canonical pixels (including alpha)' (PixelsEqual $decoded $canonical)
+            $raw=@($original.Parts|Where-Object MaterialIndex -EQ $part.MaterialIndex)[0]
+            $minU=0.0;$maxU=1.0;$minV=0.0;$maxV=1.0
+            foreach($i in $raw.Indices){
+                $minU=[Math]::Min($minU,$raw.UV[$i].X);$maxU=[Math]::Max($maxU,$raw.UV[$i].X)
+                $minV=[Math]::Min($minV,$raw.UV[$i].Y);$maxV=[Math]::Max($maxV,$raw.UV[$i].Y)
+            }
+            $lowU=[int][Math]::Floor($minU);$lowV=[int][Math]::Floor($minV)
+            $width=([int][Math]::Ceiling($maxU)-$lowU)*$decoded.Width+2
+            $height=([int][Math]::Ceiling($maxV)-$lowV)*$decoded.Height+2
+            Assert 'Native addressing atlas dimensions independently match UV domain' ($atlas.Width -eq $width -and $atlas.Height -eq $height)
+            $bytes=[IO.File]::ReadAllBytes($Context.NativePath)
+            $addressMethod=[DqixModelResources].GetMethod('MaterialAddresses',[Reflection.BindingFlags]'Static,NonPublic')
+            $addresses=$addressMethod.Invoke($null,[object[]]@($bytes,$bindings))
+            $a=$addresses[$part.MaterialIndex]
+            $equal=$true
+            for($y=0;$y -lt $atlas.Height;$y++){for($x=0;$x -lt $atlas.Width;$x++){
+                $sx=$x+$lowU*$decoded.Width-1;$sy=$y+$lowV*$decoded.Height-1
+                # Independent integer implementation; does not call AddressTexel.
+                $coords=@($sx,$sy);$dims=@($decoded.Width,$decoded.Height)
+                $repeats=@($a.RepeatS,$a.RepeatT);$mirrors=@($a.MirrorS,$a.MirrorT)
+                for($axis=0;$axis -lt 2;$axis++){
+                    $d=$dims[$axis];$v=$coords[$axis]
+                    if(!$repeats[$axis]){$v=[Math]::Max(0,[Math]::Min($d-1,$v))}
+                    else{
+                        $period=$d;if($mirrors[$axis]){$period=2*$d}
+                        $v=$v%$period;if($v -lt 0){$v+=$period}
+                        if($v -ge $d){$v=$period-1-$v}
+                    }
+                    $coords[$axis]=$v
+                }
+                if($atlas.GetPixel($x,$y).ToArgb() -ne $decoded.GetPixel($coords[0],$coords[1]).ToArgb()){$equal=$false;break}
+            };if(!$equal){break}}
+            Assert "Every derived RGBA texel matches native $($a.S)/$($a.T) sampling" $equal
+            Assert 'Atlas hash binds the exact image displayed by WPF' ([DqixModelResources]::Hash($part.TexturePath,$token) -ceq $part.TextureSHA256)
+        }finally{$decoded.Dispose();$canonical.Dispose();$atlas.Dispose()}
+    }
+}
+try{
+    $checkpoint=Get-Content -LiteralPath $CheckpointPath -Raw|ConvertFrom-Json
+    Remember ([IO.Path]::GetFullPath($CheckpointPath))
+    foreach($m in $checkpoint.Manifests){Remember (Join-Path $checkpoint.ManifestDirectory $m.Name)}
+    foreach($p in @('texture-export-status.json','dqix-language-evidence.json','dqix-sprite-layout-evidence.json')){Remember (Join-Path $PSScriptRoot $p)}
+    foreach($p in @(Get-ChildItem "$PSScriptRoot\VIEWER_USER_DATA\selections" -File -Recurse -ErrorAction SilentlyContinue)){Remember $p.FullName}
+    $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
+    $library=$startup.Library;$library.ModelOptions.CacheDirectory="$run\model-cache"
+    Assert 'Full compact catalog exact asset/occurrence counts' ($library.Items.Count -eq 113340 -and $library.OccurrenceCount -eq 139170 -and $library.Catalog)
+    Assert 'No eager PSObject assets/occurrences storage' (!$library.GetType().GetFields([Reflection.BindingFlags]'Instance,NonPublic,Public').Where({$_.FieldType -eq [Management.Automation.PSObject[]]}).Count)
+    $resources=[DqixModelResources]::new($library,$library.ModelOptions)
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $viewer=[DqixTextureViewer]::new($library,"$run\selections");$viewer.SuppressErrorDialogs=$true
+    $viewer.AttachMaps($startup.Maps)
+    $viewer.Show()
+    Pump {$viewer.InspectorReady} 'native inspector'
+    Assert 'Model tab is lazy: no browser before explicit activation' ($null -eq $viewer.ModelBrowser)
+    $viewer.OpenModels();$browser=$viewer.ModelBrowser
+    Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index'
+    Assert 'Production model index is available before individual preview certification' $browser.IndexReady
+    $index=$browser.Index
+    $index.Contexts|Select-Object Id,OriginalId,Source,IndexError,@{n='Assets';e={$_.AssetIds.Count}}|Export-Csv "$run\contexts.csv" -NoTypeInformation -Encoding UTF8
+    Assert 'Indexed contexts have unique stable IDs' (@($index.Contexts|Group-Object Id|Where-Object Count -GT 1).Count -eq 0)
+    Assert 'Index groups bounded metadata resolutions instead of full occurrence materialization' ($index.MetadataRowsResolved -lt $index.AdmittedOccurrenceRows)
+    Write-Host "Model index: $($index.Contexts.Count) contexts, $($index.AdmittedOccurrenceRows) admitted rows, $($index.MetadataRowsResolved) resolved groups, $($index.InventoryRows) inventory rows"
+    $representatives=@(
+        @{Role='NPC';Pattern='np028a\.nsbmd$'},
+        @{Role='complete-enemy';Pattern=' > z001a\.mon >'},
+        @{Role='object';Pattern=' > kanoke\.nsbmd$'},
+        @{Role='wolf';Pattern='ms_ookami_01\.chr > s108\.nsbmd$'}
+    )
+    $firstContext=$null;$firstResult=$null
+    foreach($sample in $representatives){
+        $c=Context $sample.Pattern
+        Remember $c.SourcePath;Remember $c.NativePath
+        $result=Preview $c
+        Assert "$($sample.Role) is real nonempty production geometry" ($result.Mesh.Vertices -gt 0 -and $result.Mesh.Triangles -gt 0)
+        Assert "$($sample.Role) uses complete verified native texture bindings" ($result.TexturedMaterials -eq $result.Mesh.Parts.Count)
+        MaterialProof $c $result
+        foreach($part in $result.Mesh.Parts){$null=$exportIds.Add($part.AssetId)}
+        $capture=$browser.CapturePreview($sample.Role+'.png')
+        $renderedMaterials=$browser.SceneMaterialCount;$renderedTriangles=$browser.SceneTriangleCount
+        Assert "$($sample.Role) embedded renderer actually contains all model triangles" ($renderedMaterials -eq $result.Mesh.Parts.Count -and $renderedTriangles -eq $result.Mesh.Triangles)
+        $image=[Drawing.Bitmap]::new($capture);$foreground=0
+        try{for($y=80;$y -lt $image.Height;$y++){for($x=0;$x -lt $image.Width;$x++){
+            $p=$image.GetPixel($x,$y);if($p.R -ne 28 -or $p.G -ne 32 -or $p.B -ne 42){$foreground++}
+        }}}finally{$image.Dispose()}
+        Assert "$($sample.Role) capture contains meaningful rendered foreground" ($foreground -gt 100)
+        Assert 'UI displays exact context/native/source/converter provenance and limitations' ($browser.ProvenanceText.Contains($c.Id) -and $browser.ProvenanceText.Contains($c.SourceSHA256) -and $browser.ProvenanceText.Contains($c.NativeSHA256) -and $browser.ProvenanceText.Contains([DqixModelResources]::ConverterSHA256) -and $browser.ProvenanceText.Contains('Nonunit skinning is unavailable'))
+        [IO.File]::WriteAllText((Join-Path $run ($sample.Role+'-provenance.txt')),$result.Provenance)
+        $models.Add([pscustomobject]@{Role=$sample.Role;Context=$c.Id;Source=$c.Source;OriginalId=$c.OriginalId;SourceSHA256=$c.SourceSHA256;NativeSHA256=$c.NativeSHA256;Vertices=$result.Mesh.Vertices;Triangles=$result.Mesh.Triangles;RenderedTriangles=$renderedTriangles;Materials=$result.Mesh.Parts.Count;TexturedMaterials=$result.TexturedMaterials;Joints=$result.Mesh.Joints;BindResidual=$result.Mesh.BindResidual;NonplanarQuads=$result.Mesh.NonplanarQuads;ForegroundPixels=$foreground;Capture=$capture;Cache=$result.CacheDirectory;CacheKey=$result.CacheKey})
+        if(!$firstContext){$firstContext=$c;$firstResult=$result}
+    }
+    $position=$browser.CameraPosition;$browser.Orbit(0.3,0.2)
+    Assert 'Orbit changes the actual embedded camera' ($browser.CameraPosition -ne $position)
+    $position=$browser.CameraPosition;$browser.Zoom(0.8)
+    Assert 'Zoom changes the actual embedded camera' ($browser.CameraPosition -ne $position)
+    $browser.ResetCamera();$position=$browser.CameraPosition;$browser.Orbit(0.6,-0.4);$browser.ResetCamera()
+    Assert 'Reset restores deterministic finite fit camera' ($browser.CameraPosition -eq $position -and ![double]::IsNaN($position.X))
+    $browser.Fit();Assert 'Fit retains deterministic camera' ($browser.CameraPosition -eq $position)
+    $hit=$resources.Load($firstContext,$false,$token,$null)
+    Assert 'Second exact load is a verified cache hit' ($hit.CacheHit -and $hit.CacheKey -ceq $firstResult.CacheKey -and $hit.Mesh.Triangles -eq $firstResult.Mesh.Triangles)
+    $dae=(Get-ChildItem "$($hit.CacheDirectory)\converted" -Filter '*.dae').FullName
+    $goodDae=[IO.File]::ReadAllText($dae)
+    [IO.File]::AppendAllText($dae,' ')
+    Reject 'Cache corruption rejects instead of silently displaying stale geometry' {$resources.Load($firstContext,$false,$token,$null)} 'cache changed'
+    $rebuilt=$resources.Load($firstContext,$true,$token,$null)
+    Assert 'Explicit rebuild regenerates corrupted derived cache' (!$rebuilt.CacheHit -and $rebuilt.Mesh.Triangles -eq $hit.Mesh.Triangles)
+    [IO.File]::WriteAllText("$($rebuilt.CacheDirectory)\extra.txt",'unexpected')
+    Reject 'Unexpected cache file rejects strictly' {$resources.Load($firstContext,$false,$token,$null)} 'Unexpected files'
+    $rebuilt=$resources.Load($firstContext,$true,$token,$null)
+    $receipt=Get-Content "$($rebuilt.CacheDirectory)\receipt.json" -Raw|ConvertFrom-Json
+    $receipt.Key='changed';[IO.File]::WriteAllText("$($rebuilt.CacheDirectory)\receipt.json",($receipt|ConvertTo-Json -Depth 8))
+    Reject 'Cache receipt context/key mismatch rejects' {$resources.Load($firstContext,$false,$token,$null)} 'receipt identity'
+    $null=$resources.Load($firstContext,$true,$token,$null)
+    $old=$firstContext.Id;$firstContext.Id=('0'*64)
+    try{Reject 'Mutated context identity rejects' {$resources.Load($firstContext,$false,$token,$null)} 'context identity'}finally{$firstContext.Id=$old}
+    $old=$firstContext.SourceSHA256;$firstContext.SourceSHA256=('0'*64)
+    try{Reject 'Mutated source hash/context rejects' {$resources.Load($firstContext,$false,$token,$null)} 'context identity|source hash'}finally{$firstContext.SourceSHA256=$old}
+    $old=$firstContext.NativePath;$firstContext.NativePath=$models[1].Cache+'\source.nsbmd'
+    try{Reject 'Wrong native member context rejects even for local cache file' {$resources.Load($firstContext,$false,$token,$null)} 'context identity'}finally{$firstContext.NativePath=$old}
+    $old=$firstContext.InventorySHA256;$firstContext.InventorySHA256=('0'*64)
+    try{Reject 'Changed inventory binding rejects' {$resources.Load($firstContext,$false,$token,$null)} 'inventory changed'}finally{$firstContext.InventorySHA256=$old}
+    $poisoned=CloneContext $firstContext $true
+    foreach($row in (Field $poisoned 'Records')){$row.Resolve().Source='a different same-filename source'}
+    $p=$resources.Load($poisoned,$false,$token,$null)
+    Assert 'Wrong occurrence source cannot bind by filename/native names alone' ($p.TexturedMaterials -eq 0)
+    $poisoned=CloneContext $firstContext $true
+    foreach($row in (Field $poisoned 'Records')){
+        $m=$row.Resolve().ReplacementMetadata|ConvertFrom-Json
+        $m|Add-Member -NotePropertyName WrapperChain -NotePropertyValue '|{"Type":"LZ10"}' -Force
+        $row.Resolve().ReplacementMetadata=$m|ConvertTo-Json -Compress -Depth 8
+    }
+    $p=$resources.Load($poisoned,$false,$token,$null)
+    Assert 'Wrong metadata wrapper provenance cannot bind pixels' ($p.TexturedMaterials -eq 0)
+    $poisoned=CloneContext $firstContext $true
+    $records=Field $poisoned 'Records';foreach($row in @($records.ToArray())){$records.Add($row)}
+    $p=$resources.Load($poisoned,$false,$token,$null)
+    Assert 'Duplicate source/material candidates never choose first match' ($p.TexturedMaterials -eq 0 -and $p.Provenance.Contains('Ambiguous admitted native binding'))
+    $poisoned=CloneContext $firstContext $true
+    foreach($row in (Field $poisoned 'Records')){
+        $m=$row.Resolve().ReplacementMetadata|ConvertFrom-Json;$m.PixelOffset++
+        $row.Resolve().ReplacementMetadata=$m|ConvertTo-Json -Compress -Depth 8
+    }
+    $p=$resources.Load($poisoned,$false,$token,$null)
+    Assert 'Wrong native texture offsets reject rather than trust raw names' ($p.TexturedMaterials -eq 0)
+    $asset=$library.ById[$firstResult.Mesh.Parts[0].AssetId];$oldPath=$asset.Path
+    $different=Join-Path $run 'wrong-rgba.png';$bitmap=[Drawing.Bitmap]::new($oldPath)
+    try{$bitmap.SetPixel(0,0,[Drawing.Color]::FromArgb($bitmap.GetPixel(0,0).ToArgb() -bxor 1));$bitmap.Save($different,[Drawing.Imaging.ImageFormat]::Png)}finally{$bitmap.Dispose()}
+    $asset.Path=$different
+    try{
+        $p=$resources.Load($firstContext,$false,$token,$null)
+        Assert 'Changed canonical RGBA cannot become native material pixels' ($p.TexturedMaterials -lt $firstResult.TexturedMaterials -and $p.Provenance.Contains('visibly untextured'))
+    }finally{$asset.Path=$oldPath}
+    $wrongNative=CloneContext $firstContext $false
+    $wrongNative.SourcePath=Join-Path $run 'changed-original.nsbmd'
+    $bytes=[IO.File]::ReadAllBytes($firstContext.SourcePath);$bytes[0]=$bytes[0] -bxor 1
+    [IO.File]::WriteAllBytes($wrongNative.SourcePath,$bytes)
+    $identity=[DqixModelResources].GetMethod('Identity',[Reflection.BindingFlags]'Static,NonPublic')
+    $wrongNative.Id=$identity.Invoke($null,[object[]]@($wrongNative))
+    Reject 'Actual changed original bytes fail native SHA256 verification' {$resources.Load($wrongNative,$false,$token,$null)} 'source hash changed'
+    $oldHash=$library.ModelOptions.HelperHashes['DqixModelGeometry.cs'];$library.ModelOptions.HelperHashes['DqixModelGeometry.cs']='0'*64
+    try{Reject 'Changed startup-bound helper hash requires restart' {$resources.Load($firstContext,$false,$token,$null)} 'helper changed'}finally{$library.ModelOptions.HelperHashes['DqixModelGeometry.cs']=$oldHash}
+    Assert 'Actual converter executable is the fixed verified build' ((Get-FileHash "$PSScriptRoot\apicula-latest-windows\apicula.exe").Hash -ieq [DqixModelResources]::ConverterSHA256)
+    $enemy=Context ' > z001a\.mon >'
+    $unwrapped=[DqixModelResources]::Lz10([IO.File]::ReadAllBytes($enemy.SourcePath),$token)
+    $steps=$enemy.WrapperChain.Split('|',[StringSplitOptions]::RemoveEmptyEntries)
+    $member=$steps[$steps.Length-1]|ConvertFrom-Json
+    $exact=[DqixModelResources]::NarcMember($unwrapped,$member.Index,$member.Offset,$member.Length)
+    Assert 'Actual LZ10/NARC chain yields exact admitted native model bytes' ([Convert]::ToBase64String($exact) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($enemy.NativePath)))
+    Reject 'Wrong NARC member offset rejects' {[DqixModelResources]::NarcMember($unwrapped,$member.Index,($member.Offset+1),$member.Length)} 'identity/offset'
+    Reject 'Wrong NARC member length rejects' {[DqixModelResources]::NarcMember($unwrapped,$member.Index,$member.Offset,($member.Length+1))} 'identity/offset'
+    $badNarc=[byte[]]$unwrapped.Clone();$badNarc[4]=$badNarc[4] -bxor 1
+    Reject 'Wrong NARC byte order rejects' {[DqixModelResources]::NarcMember($badNarc,$member.Index,$member.Offset,$member.Length)} 'NARC wrapper'
+    Reject 'Truncated LZ10 rejects' {[DqixModelResources]::Lz10([byte[]]@(0x10,5,0,0,0,1),$token)} 'truncated'
+    $cancel=[Threading.CancellationTokenSource]::new();$cancel.Cancel()
+    try{
+        Reject 'Pre-cancelled index rejects without conversion' {$resources.BuildIndex($cancel.Token,$null)} 'cancel'
+        Reject 'Pre-cancelled loader rejects without conversion' {$resources.Load($firstContext,$true,$cancel.Token,$null)} 'cancel'
+        Reject 'Pre-cancelled strict DAE reader rejects' {[DqixModelGeometry]::Read($dae,$cancel.Token)} 'cancel'
+    }finally{$cancel.Dispose()}
+    $browser.SelectContext($firstContext.Id);$browser.StartPreview($true)
+    $generation=$browser.Generation;$browser.CancelPending()
+    Pump {$browser.ActiveWorkers -eq 0} 'cancelled worker drain'
+    Assert 'Cancellation invalidates generation and clears scene/provenance' ($browser.Generation -gt $generation -and !$browser.IsBusy -and !$browser.CurrentResult -and !$browser.CurrentContext -and !$browser.ProvenanceText)
+    Assert 'Cancelled conversions leave no pending cache directories' (@(Get-ChildItem "$run\model-cache" -Directory -Filter 'pending-*').Count -eq 0)
+    $browser.SelectContext($firstContext.Id)
+    $wolf=Context 'ms_ookami_01\.chr > s108\.nsbmd$';$browser.SelectContext($wolf.Id)
+    Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'stale result suppression'
+    Assert 'Only the newest selected source is displayed' ($browser.CurrentContext.Id -ceq $wolf.Id -and $browser.CurrentResult.ContextId -ceq $wolf.Id -and $browser.ProvenanceText.Contains($wolf.NativeSHA256))
+    $missing=CloneContext $firstContext $false
+    $untextured=$resources.Load($missing,$false,$token,$null)
+    Assert 'Missing same-source admitted binding yields explicit untextured geometry, never guessed pixels' ($untextured.Mesh.Triangles -gt 0 -and $untextured.TexturedMaterials -eq 0 -and @($untextured.Mesh.Parts|Where-Object TexturePath).Count -eq 0 -and $untextured.Provenance.Contains('visibly untextured'))
+    $originalRecords=Field $firstContext 'Records';[DqixCatalogRow[]]$savedRecords=$originalRecords.ToArray();$originalRecords.Clear()
+    try{
+        $displayed=Preview $firstContext
+        Assert 'Actual UI labels missing original textures plainly and retains exact binding limitations in Details' ($displayed.TexturedMaterials -eq 0 -and $browser.ProvenanceText.Contains('visibly untextured') -and $browser.StatusText.Contains('Some textures unavailable') -and $browser.StatusText.Contains('no verified original texture'))
+        if($browser.RendererName -eq 'software'){
+            $shot=$browser.CapturePreview('missing-native-binding.png')
+            $image=[Drawing.Bitmap]::new($shot);$pink=$false
+            try{for($y=0;$y -lt $image.Height -and !$pink;$y++){for($x=0;$x -lt $image.Width;$x++){
+                $p=$image.GetPixel($x,$y);if($p.R -gt 120 -and $p.R -gt $p.B -and $p.B -gt $p.G){$pink=$true;break}
+            }}}finally{$image.Dispose()}
+            Assert 'Actual missing-binding geometry uses visibly pink material, never converter images' $pink
+        }else{
+            $vp=Field $browser 'viewport';$pink=$true
+            foreach($g in @($vp.Children[0].Content.Children|Where-Object {$_ -is [Windows.Media.Media3D.GeometryModel3D]})){
+                if($g.Material.Brush -isnot [Windows.Media.SolidColorBrush] -or $g.Material.Brush.Color.R -ne 230 -or $g.Material.Brush.Color.G -ne 65 -or $g.Material.Brush.Color.B -ne 175){$pink=$false}
+            }
+            Assert 'Actual missing-binding geometry uses visibly pink material, never converter images' $pink
+            $null=$browser.CapturePreview('missing-native-binding.png')
+        }
+    }finally{$originalRecords.AddRange($savedRecords)}
+    $z000=Context ' > z000a\.mon >'
+    Remember $z000.SourcePath;Remember $z000.NativePath
+    Reject 'Real z000a nonunit skinning remains unavailable (no normalization/approximation)' {$resources.Load($z000,$false,$token,$null)} 'nonunit skin weights'
+    $empty=Context 'b022a_c\.nsbmd$' $false
+    Remember $empty.SourcePath;Remember $empty.NativePath
+    Reject 'Real converter zero exit with empty geometry never becomes success' {$resources.Load($empty,$false,$token,$null)} 'nonempty geometry|Empty geometry|exactly one geometry'
+    foreach($blocked in @($z000,$empty)){
+        $browser.SelectContext($blocked.Id)
+        Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'explicit unsupported model disposition'
+        Assert "Unsupported model is unavailable in actual UI: $($blocked.Source)" (!$browser.CurrentResult -and $browser.LastError -and $browser.StatusText.Contains('Preview unavailable') -and $browser.ProvenanceText.Contains($blocked.NativeSHA256))
+    }
+    DaeReject 'External XML entity is prohibited' ('<!DOCTYPE COLLADA [<!ENTITY e SYSTEM "file:///C:/Windows/win.ini">]>'+($goodDae -replace '<\?xml[^?]*\?>','')) 'DTD|DOCTYPE'
+    DaeReject 'External fragment path is prohibited' ($goodDae.Replace('url="#','url="https://invalid.example/')) 'local COLLADA'
+    DaeReject 'Image parent traversal is prohibited' ($goodDae -replace '<init_from>[^<]*</init_from>','<init_from>..\native.png</init_from>') 'External image paths'
+    DaeReject 'Duplicate COLLADA IDs reject' ($goodDae.Replace('id="material0"','id="geometry0"')) 'Duplicate|Unresolved|mapping'
+    DaeReject 'Nonfinite geometry rejects' ($goodDae -replace '(<float_array[^>]*>)\s*[-+0-9.eE]+','$1NaN') 'finite COLLADA'
+    DaeReject 'Out of bounds geometry index rejects' ($goodDae -replace '(<p>)\s*[0-9]+','${1}999999') 'bounds'
+    [xml]$emptyDoc=$goodDae
+    $ns=[Xml.XmlNamespaceManager]::new($emptyDoc.NameTable);$ns.AddNamespace('c','http://www.collada.org/2005/11/COLLADASchema')
+    foreach($primitive in $emptyDoc.SelectNodes('//c:mesh/c:polylist|//c:mesh/c:triangles',$ns)){
+        $primitive.SetAttribute('count','0')
+        foreach($element in $primitive.SelectNodes('c:vcount|c:p',$ns)){$element.InnerText=''}
+    }
+    DaeReject 'Empty primitive cannot count as successful geometry' $emptyDoc.OuterXml 'Empty geometry'
+    DaeReject 'Unsupported animation rejects' ($goodDae.Replace('</COLLADA>','<library_animations/></COLLADA>')) 'Unsupported COLLADA feature'
+    DaeReject 'Projective skeleton-bind transform rejects' ($goodDae -replace '(<matrix[^>]*>)[^<]*','${1}1 0 0 0 0 1 0 0 0 0 1 0 1 0 0 1') 'constant-homogeneous'
+    $unitDae=@'
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+<asset><unit meter="1"/><up_axis>Y_UP</up_axis></asset>
+<library_materials><material id="material0" name="native-material"/></library_materials>
+<library_geometries><geometry id="geometry0"><mesh>
+<source id="pos"><float_array id="pa" count="9">0 0 0 1 0 0 0 1 0</float_array><technique_common><accessor source="#pa" count="3" stride="3"/></technique_common></source>
+<source id="uv"><float_array id="ua" count="6">0 0 1 0 0 1</float_array><technique_common><accessor source="#ua" count="3" stride="2"/></technique_common></source>
+<vertices id="verts"><input semantic="POSITION" source="#pos"/><input semantic="TEXCOORD" source="#uv"/></vertices>
+<triangles count="1" material="m"><input semantic="VERTEX" source="#verts" offset="0"/><p>0 1 2</p></triangles>
+</mesh></geometry></library_geometries>
+<library_visual_scenes><visual_scene id="scene0" name="unit">
+<node id="node0"><matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>
+<instance_geometry url="#geometry0"><bind_material><technique_common><instance_material symbol="m" target="#material0"/></technique_common></bind_material></instance_geometry>
+</node></visual_scene></library_visual_scenes><scene><instance_visual_scene url="#scene0"/></scene>
+</COLLADA>
+'@
+    $unitPath=Fixture 'unit-triangle' $unitDae
+    $unitMesh=[DqixModelGeometry]::Read($unitPath,$token)
+    Assert 'Strict triangles dialect retains positions/UV/indices without skinning' ($unitMesh.Vertices -eq 3 -and $unitMesh.Triangles -eq 1 -and $unitMesh.Joints -eq 0 -and $unitMesh.Parts[0].UV[0].Y -eq 1)
+    DaeReject 'Projective node transform rejects' ($unitDae.Replace('<matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>','<matrix>1 0 0 0 0 1 0 0 0 0 1 0 1 0 0 1</matrix>')) 'Projective'
+    DaeReject 'Zero triangle primitive is empty geometry' ($unitDae.Replace('count="1" material','count="0" material').Replace('<p>0 1 2</p>','<p></p>')) 'Empty geometry'
+    DaeReject 'Finite input matrices cannot overflow transformed coordinate bounds' ($unitDae.Replace('<matrix>1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1</matrix>','<matrix>99999999 0 0 99999999 0 99999999 0 0 0 0 99999999 0 0 0 0 1</matrix>')) 'Transformed geometry'
+    DaeReject 'Accessor count mismatch rejects' ($unitDae.Replace('count="3" stride="3"','count="2" stride="3"')) 'Accessor count/stride'
+    DaeReject 'Negative geometry index rejects' ($unitDae.Replace('<p>0 1 2</p>','<p>-1 1 2</p>')) 'bounded COLLADA'
+    DaeReject 'Unresolved material fragment rejects' ($unitDae.Replace('target="#material0"','target="#missing"')) 'Unresolved fragment'
+    DaeReject 'Unsupported node scale rejects instead of dropping transform' ($unitDae.Replace('<node id="node0">','<node id="node0"><scale>2 2 2</scale>')) 'Unsupported COLLADA transform'
+    $large=Fixture 'oversized' (' '*8000001)
+    Reject 'Eight MB DAE bound rejects before parsing' {[DqixModelGeometry]::Read($large,$token)} 'eight MB'
+    Reject 'Local path traversal rejects' {[DqixModelResources]::LocalPath($run,'..\escape')} 'escapes'
+    Reject 'UNC resource rejects' {[DqixModelResources]::LocalPath($run,'\\host\share\model')} 'explicit local'
+    Reject 'Alternate data stream rejects' {[DqixModelResources]::LocalPath($run,'model:payload')} 'escapes|stream|format is not supported'
+    $target=Join-Path $run 'junction-target';[IO.Directory]::CreateDirectory($target)|Out-Null
+    $junction=Join-Path $run 'junction'
+    & $env:ComSpec /c "mklink /J `"$junction`" `"$target`"" |Out-Null
+    Assert 'Reparse fixture is an actual junction' ((Get-Item $junction).Attributes -band [IO.FileAttributes]::ReparsePoint)
+    try{
+        [IO.File]::WriteAllText((Join-Path $target 'model.dae'),$unitDae)
+        Reject 'Reparse-point model/cache paths reject' {[DqixModelResources]::LocalPath($run,'junction\model.dae')} 'reparse|link'
+        Reject 'Strict DAE reader itself rejects reparse-point input' {[DqixModelGeometry]::Read((Join-Path $junction 'model.dae'),$token)} 'reparse|link'
+    }finally{[IO.Directory]::Delete($junction)}
+    foreach($mode in @('clamp','repeat','mirror')){
+        $repeat=$mode -ne 'clamp';$mirror=$mode -eq 'mirror'
+        for($v=-17;$v -le 17;$v++){
+            $expected=[Math]::Max(0,[Math]::Min(3,$v))
+            if($repeat){$period=4;if($mirror){$period=8};$expected=$v%$period;if($expected -lt 0){$expected+=$period};if($expected -ge 4){$expected=$period-1-$expected}}
+            Assert "Native $mode integer addressing $v" ([DqixModelResources]::AddressTexel($v,4,$repeat,$mirror) -eq $expected)
+        }
+    }
+    Reject 'Invalid native sampling dimensions reject' {[DqixModelResources]::AddressTexel(0,0,$true,$false)} 'dimension limit'
+    $quadrants=[Drawing.Bitmap]::new(4,4)
+    try{
+        for($y=0;$y -lt 4;$y++){for($x=0;$x -lt 4;$x++){$quadrants.SetPixel($x,$y,[Drawing.Color]::FromArgb(50+$y*40,$x*50,$y*50,10+$x+$y))}}
+        foreach($s in @('clamp','repeat','mirror')){foreach($t in @('clamp','repeat','mirror')){
+            $part=[DqixModelPart]::new()
+            $part.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$part.Positions.Add([Windows.Media.Media3D.Point3D]::new(1,0,0));$part.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,1,0))
+            $part.UV.Add([Windows.Point]::new(-0.5,-0.5));$part.UV.Add([Windows.Point]::new(1.5,0));$part.UV.Add([Windows.Point]::new(0,1.5))
+            $part.Indices.AddRange([int[]]@(0,1,2))
+            $mode=[DqixModelResources+Addressing]::new();$flags=[uint32]0
+            if($s -ne 'clamp'){$flags=$flags -bor (1 -shl 16)}
+            if($t -ne 'clamp'){$flags=$flags -bor (1 -shl 17)}
+            if($s -eq 'mirror'){$flags=$flags -bor (1 -shl 18)}
+            if($t -eq 'mirror'){$flags=$flags -bor (1 -shl 19)}
+            $mode.Parameters=$flags
+            $atlas=[DqixModelResources]::SamplingAtlas($part,$quadrants,$mode,$token)
+            try{
+                Assert "Bounded padded atlas for $s S / $t T includes negative and outside UVs" ($atlas.Width -eq 14 -and $atlas.Height -eq 14)
+                $equal=$true
+                for($y=0;$y -lt 14;$y++){for($x=0;$x -lt 14;$x++){
+                    $coords=@(($x-5),($y-5));$names=@($s,$t)
+                    for($axis=0;$axis -lt 2;$axis++){
+                        $v=$coords[$axis]
+                        if($names[$axis] -eq 'clamp'){$v=[Math]::Max(0,[Math]::Min(3,$v))}
+                        else{$period=4;if($names[$axis] -eq 'mirror'){$period=8};$v=$v%$period;if($v -lt 0){$v+=$period};if($v -ge 4){$v=$period-1-$v}}
+                        $coords[$axis]=$v
+                    }
+                    if($atlas.GetPixel($x,$y).ToArgb() -ne $quadrants.GetPixel($coords[0],$coords[1]).ToArgb()){$equal=$false}
+                }}
+                Assert "All RGBA pixels including guard borders retain native $s/$t addressing" $equal
+                Assert 'UV remap keeps fractional positions rather than folding vertices' ([Math]::Abs($part.UV[0].X-3.0/14) -lt 1e-12 -and [Math]::Abs($part.UV[1].X-11.0/14) -lt 1e-12)
+            }finally{$atlas.Dispose()}
+        }}
+        $part=[DqixModelPart]::new();$part.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$part.UV.Add([Windows.Point]::new(9,0));$part.Indices.Add(0)
+        Reject 'Unbounded UV atlas domain rejects without allocation' {[DqixModelResources]::SamplingAtlas($part,$quadrants,[DqixModelResources+Addressing]::new(),$token)} 'UV domain'
+    }finally{$quadrants.Dispose()}
+    $viewer.Selection.Set($library.Items[0].Id,$true)
+    Assert 'Derived model previews never enter native selection/library catalog' ($viewer.Selection.Count -eq 1 -and $library.Items.Count -eq 113340 -and $library.OccurrenceCount -eq 139170 -and !$library.ById.ContainsKey($firstResult.CacheKey))
+    if($run.StartsWith((Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work'),[StringComparison]::OrdinalIgnoreCase)){
+        [IO.Directory]::CreateDirectory("$run\exports")|Out-Null
+        Reject 'Model proof/cache tree cannot become a native export destination' {$library.Export([string[]]@($exportIds),"$run\exports",$null,$null)} 'protected native/source/library'
+    }
+    $exportParent=Join-Path $PSScriptRoot ('TEST_MODEL_NATIVE_EXPORT\'+[IO.Path]::GetFileName($run))
+    [IO.Directory]::CreateDirectory($exportParent)|Out-Null
+    $export=$library.Export([string[]]@($exportIds),$exportParent,$null,$null)
+    Assert 'Full-cohort native library Export accepts only representative canonical picks' ($export.AssetCount -eq $exportIds.Count)
+    $exported=@(Import-Csv "$($export.OutputDirectory)\assets.csv")
+    foreach($row in $exported){
+        $path=Join-Path $export.OutputDirectory ($row.Path.Replace('/','\'))
+        Assert 'Full-cohort native export copies original PNG bytes, not derived atlases' ((Get-FileHash $path).Hash -ceq (Get-FileHash $library.ById[$row.AssetId].Path).Hash)
+    }
+    $occurrences=@(Import-Csv "$($export.OutputDirectory)\occurrences.csv")
+    Assert 'Native export retains exact occurrence accounting/provenance' ($occurrences.Count -eq $export.OccurrenceCount -and @($occurrences|Where-Object {$_.SourcePath -like "$run\model-cache*"}).Count -eq 0)
+    $browser.SelectContext($firstContext.Id);$browser.StartPreview($true);$browser.Dispose()
+    Pump {$browser.ActiveWorkers -eq 0} 'disposed worker drain'
+    Assert 'Disposal cancels workers and removes displayed result/index' ($browser.IsDisposed -and !$browser.CurrentResult -and !$browser.IndexReady)
+    foreach($entry in $protected.GetEnumerator()){Assert "Immutable source/manifest/pick unchanged: $($entry.Key)" ((Get-FileHash -LiteralPath $entry.Key).Hash -ceq $entry.Value)}
+}catch{$failure=$_.Exception.ToString()+"`n"+$_.ScriptStackTrace;Write-Warning $failure}
+finally{
+    if($viewer){$viewer.Dispose()}
+    if($library -and $library.Catalog){$library.Catalog.Dispose()}
+    if(Test-Path "$run\startup-cache"){Remove-Item -LiteralPath "$run\startup-cache" -Recurse -Force}
+    $checks|Export-Csv "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
+    $models|ConvertTo-Json -Depth 6|Set-Content "$run\models.json" -Encoding UTF8
+    $rejections|ConvertTo-Json -Depth 6|Set-Content "$run\rejections.json" -Encoding UTF8
+    [ordered]@{Passed=(!$failure);Failure=$failure;Assertions=$checks.Count;Models=$models.ToArray();ContextCount=$(if($index){$index.Contexts.Count}else{0});AdmittedOccurrenceRows=$(if($index){$index.AdmittedOccurrenceRows}else{0});MetadataGroupsResolved=$(if($index){$index.MetadataRowsResolved}else{0});InventoryRows=$(if($index){$index.InventoryRows}else{0});Limitations='Static bind-neutral unit-weight rest pose only. Nonunit skinning unavailable. No DS fidelity, animation, equipped-player assembly, native export or replacement claim.';PerformanceGate='Not run; parent-owned gate remains pending.';Artifacts=$run}|ConvertTo-Json -Depth 8|Set-Content "$run\report.json" -Encoding UTF8
+}
+Write-Host "Model validation artifacts: $run"
+if($failure){throw "Production model validation failed: $failure"}
+Write-Host "$($checks.Count) production model assertions passed."

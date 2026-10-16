@@ -1,0 +1,50 @@
+<#
+.SYNOPSIS
+Build a read-only source/ancestor coverage ledger, not a full-game completeness claim.
+.DESCRIPTION
+Reads every top-level files.csv inventory, the selected candidate CSV, and the
+current library occurrences/review/assets manifests. Independently walks UNPACKED,
+hashes bytes and inspects headers without trusting extensions or export statuses.
+Outputs must be fresh and outside UNPACKED and the input library. Unknown formats,
+opaque compression, missing sources, unresolved reviews and alias usages block
+usage completeness. SourceExported means at least one occurrence with an existing
+canonical asset, not that
+every frame, palette, binding or archive alias has been exported.
+No source files or existing manifests are modified; no extraction tools are run.
+GPC2 metadata and members are independently decompressed with exact filename CRCs,
+offsets, lengths and hashes. Packed GP1 is independently decoded to validated GPC1.
+Unreferenced GPC2 payload bytes remain explicit usage blockers.
+SourcePath ancestor references require independently indexed member chains and
+separate file/leaf hashes. Different source-root spellings require the same
+physical root file and matching independently decoded index chains.
+RecoveryManifestPaths optionally imports resources.csv from wrapper recovery. Every
+LZ10/NARC step, original inventory ID and decoded hash is independently verified.
+Valid SPR structures take priority over compression. Overlapping SPR-like headers
+are accepted as LZ10 only after strict decoding to a recognized resource; malformed
+sprites and unexplained decoded payloads remain blockers.
+Adjacent recovery review.csv rows remain blockers. Replacement metadata is
+read-only: it does not authorize editing or imply ROM write-back support.
+.EXAMPLE
+.\Audit-DqixTextureCoverage.ps1 -LibraryDirectory .\TEXTURE_LIBRARY -OutputDirectory .\COVERAGE
+#>
+[CmdletBinding()]
+param(
+    [string]$WorkspaceDirectory = $PSScriptRoot,
+    [string]$LibraryDirectory = (Join-Path $PSScriptRoot 'TEXTURE_LIBRARY'),
+    [string]$CandidatePath = (Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv'),
+    [Alias('RecoveryManifestPath')][string[]]$RecoveryManifestPaths = @(),
+    [Parameter(Mandatory = $true)][string]$OutputDirectory
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not ('DqixCoverage' -as [type])) {
+    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixCoverage.cs'),(Join-Path $PSScriptRoot 'DqixGpcVerifier.cs'))
+}
+[DqixCoverage]::Run(
+    [IO.Path]::GetFullPath($WorkspaceDirectory),
+    [IO.Path]::GetFullPath($LibraryDirectory),
+    [IO.Path]::GetFullPath($CandidatePath),
+    [IO.Path]::GetFullPath($OutputDirectory),
+    [Action[string]] { param($message) Write-Verbose $message },
+    [string[]]@($RecoveryManifestPaths | ForEach-Object { [IO.Path]::GetFullPath($_) }))
+Get-Content -LiteralPath (Join-Path $OutputDirectory 'summary.json') -Raw

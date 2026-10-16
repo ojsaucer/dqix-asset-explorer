@@ -1,0 +1,368 @@
+<#
+.SYNOPSIS
+Tests manifest-backed inspection, selection, native UI and the real folder picker.
+.DESCRIPTION
+Runs in a fresh STA Windows PowerShell process. Own-window screenshots and exact
+copy exports remain in a fresh TEST_VIEWER run. Automation accepts only this
+test process's folder dialog, never other applications or users' windows.
+#>
+[CmdletBinding()]
+param([string]$CheckpointPath)
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run this test with powershell -STA.'}
+if(!$CheckpointPath){$CheckpointPath=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'}
+$checkpoint=Get-Content -LiteralPath $CheckpointPath -Raw|ConvertFrom-Json
+$manifests=$checkpoint.ManifestDirectory
+$run=Join-Path $PSScriptRoot ('TEST_VIEWER\run_'+[Guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory("$run\exports")|Out-Null
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory (Join-Path $PSScriptRoot 'VIEWER_USER_DATA\startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
+$before=@{}
+foreach($name in @('assets.csv','occurrences.csv','candidates.csv','review.csv')){$before[$name]=(Get-FileHash -LiteralPath "$manifests\$name" -Algorithm SHA256).Hash}
+$library=$startup.Library
+$checks=[Collections.Generic.List[object]]::new()
+function Assert([string]$Name,[bool]$Condition){
+    if(!$Condition){throw "FAIL: $Name"}
+    $checks.Add([pscustomobject]@{Test=$Name;Passed=$true})
+}
+function Pump([scriptblock]$Condition,[string]$Label){
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        [Windows.Forms.Application]::DoEvents()
+        if($viewer.LastError){throw "UI error during ${Label}: $($viewer.LastError)"}
+        if(& $Condition){return}
+        if($clock.Elapsed.TotalSeconds -gt 30){throw "UI timeout: $Label"}
+        Start-Sleep -Milliseconds 30
+    }while($true)
+}
+Assert 'Full native cohort loads with exact occurrence accounting' ($library.Items.Count -eq $checkpoint.CanonicalAssets -and $library.OccurrenceCount -eq $checkpoint.Occurrences)
+$book=@($library.Filter('field_satori','','',''))
+Assert 'Owner-reviewed book is searchable in the native library' ($book.Count -eq 8 -and @($book|Where-Object {$_.Category -ne 'UI'}).Count -eq 0)
+Assert 'Unknown search has an empty result, not a fallback' ($library.Filter('there_is_no_such_asset_123','','','').Count -eq 0)
+Assert 'Category filter uses evidenced alias roles' ($library.Filter('','Characters','','').Count -gt 5000)
+$spriteTextures=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach($source in $library.Sprites){foreach($id in $source.AssetIds){$null=$spriteTextures.Add($id)}}
+$allNatives=@($library.Filter('','','',''))
+$withoutSprites=@($library.Filter('','','','',$true))
+Assert 'Sprite-texture exclusion drops exactly the assembled-sprite contributors' (
+    $spriteTextures.Count -gt 0 -and $withoutSprites.Count -eq ($allNatives.Count-$spriteTextures.Count) -and
+    @($withoutSprites|Where-Object {$spriteTextures.Contains($_.Id)}).Count -eq 0 -and
+    @($allNatives|Where-Object {$_.Id -notin $spriteTextures}).Count -eq $withoutSprites.Count)
+Assert 'Sprite-texture exclusion leaves the default native result unchanged' ($book.Count -eq 8 -and $library.Filter('field_satori','','','',$true).Count -eq 0)
+$pick=[DqixViewerSelection]::new($library)
+$pick.Set($book[0].Id,$true);$pick.Set($book[0].Id,$true);$pick.Set($book[1].Id,$true)
+Assert 'Selection deduplicates IDs across repeated actions' ($pick.Count -eq 2)
+$null=$library.Filter('','Characters','','')
+Assert 'Filter changes do not reset selection' ($pick.Count -eq 2)
+$failed=$false
+try{$pick.Set('unknown_id',$true)}catch{$failed=$true}
+Assert 'Unknown selection IDs reject explicitly' $failed
+$pick.Clear();Assert 'Clear selection is explicit' ($pick.Count -eq 0)
+$sample=$book[0]
+$image=$library.ReadNative($sample)
+try{Assert 'Native inspector image retains exact dimensions' ($image.Width -eq $sample.Width -and $image.Height -eq $sample.Height)}finally{$image.Dispose()}
+[Windows.Forms.Application]::EnableVisualStyles()
+$viewer=[DqixTextureViewer]::new($library,"$run\selections")
+if(@($checkpoint.Manifests|Where-Object Name -CEQ 'obg-sources.csv').Count -eq 1){
+    $mapSources=$startup.Maps
+    $before['obg-sources.csv']=(Get-FileHash -LiteralPath "$manifests\obg-sources.csv" -Algorithm SHA256).Hash
+    $viewer.AttachMaps($mapSources)
+}
+$viewer.SuppressErrorDialogs=$true
+try{
+    $viewer.Show()
+    Write-Host 'UI phase: initial native inspection'
+    Pump { $viewer.InspectorReady } 'initial native load'
+    Assert 'Actual desktop form initializes and inspects native PNGs' ($viewer.Visible -and $viewer.InspectorReady)
+    $search=$viewer.Controls.Find('Search',$true)[0]
+    Assert 'Native textures remain the default browsing mode' ($viewer.Controls.Find('BrowseMode',$true)[0].SelectedIndex -eq 0)
+    $exclude=$viewer.Controls.Find('ExcludeSpriteTextures',$true)[0]
+    Assert 'Original images tab offers the sprite-texture exclusion option' ($null -ne $exclude -and $exclude.Visible -and !$exclude.Checked)
+    $exclude.Checked=$true
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'Checking the option hides exactly the assembled-sprite textures' ($viewer.VisibleResultCount -eq ($library.Items.Count-$spriteTextures.Count))
+    $exclude.Checked=$false
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'Unchecking the option restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    $search.Text='field_satori'
+    [Windows.Forms.Application]::DoEvents()
+    Start-Sleep -Milliseconds 300
+    Pump { $viewer.InspectorReady -and $viewer.SpriteReady -and $viewer.CurrentSpriteSource -eq 'data\bin\icon.nsarc > field_satori.spr' } 'book assembly'
+    Assert 'Assembled book source is available without altering native assets' $viewer.SpriteReady
+    $viewer.InspectFrame(1)
+    Assert 'Frame stepping selects the exact source frame' ($viewer.DisplayedSourceFrame -eq 1)
+    $viewer.SaveWindowImage("$run\native-view.png")
+    $tabs=$viewer.Controls.Find('InspectorTabs',$true)[0]
+    $tabs.SelectedIndex=1
+    [Windows.Forms.Application]::DoEvents()
+    $viewer.SaveWindowImage("$run\assembled-view.png")
+    $grid=$viewer.Controls.Find('Textures',$true)[0]
+    $grid.Rows[0].Cells[0].Value=$true
+    $grid.Rows[1].Cells[0].Value=$true
+    Assert 'Actual checkbox selection selects two unique PNGs' ($viewer.Selection.Count -eq 2)
+    Write-Host 'UI phase: source-linked clip inspection'
+    $animated=$null
+    foreach($source in $library.SpriteSources.Values){
+        $document=[DqixSpritePreview]::Load([IO.File]::ReadAllBytes($source.Path),$source.SHA256,$source.WideLayoutApproved)
+        $supported=@($document.Clips|Where-Object {$_.SequenceVerified -and $_.FrameIndices.Length -gt 1})
+        if($supported.Count -gt 0){$animated=@{Source=$source;Clip=$supported[0];Asset=$library.ById[[DqixViewerLibrary]::Field($source.Occurrences[0],'AssetId')]};break}
+    }
+    Assert 'A real source-linked inspection clip is available' ($null -ne $animated)
+    $search.Text=$animated.Source.Source
+    [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 300
+    Pump { $viewer.SpriteReady -and $viewer.InspectorReady -and $viewer.CurrentSpriteSource -eq $animated.Source.Source } 'named source clip'
+    Assert 'Actual filter changes retain the earlier checkbox selection' ($viewer.Selection.Count -eq 2)
+    Assert 'Clip names match source metadata' ($viewer.CurrentClipNames -contains $animated.Clip.Name)
+    Assert 'Playback remains paused until explicitly requested' (!$viewer.IsInspectionPlaying)
+    $animationChoice=$viewer.Controls.Find('Clip',$true)[0]
+    $animationChoice.SelectedItem=$animated.Clip.Name
+    $playButton=$viewer.Controls.Find('PlayAnimation',$true)[0]
+    $advanced=$viewer.Controls.Find('AnimationAdvancedPanel',$true)[0]
+    Assert 'Advanced timing and source-frame controls are hidden by default' (!$advanced.Visible)
+    Assert 'A supported animation can play without a timing checkbox or configuration' ($playButton.Enabled -and $playButton.Text -eq 'Play')
+    $playButton.PerformClick()
+    Assert 'Basic Play button starts preview and becomes Pause' ($viewer.IsInspectionPlaying -and $playButton.Text -eq 'Pause')
+    $playButton.PerformClick()
+    Assert 'Basic Pause button stops preview and becomes Play' (!$viewer.IsInspectionPlaying -and $playButton.Text -eq 'Play')
+    $rate=$viewer.Controls.Find('PreviewUpdateRate',$true)[0]
+    $viewer.Controls.Find('SlowerAnimation',$true)[0].PerformClick()
+    Assert 'Slower reduces the preview rate without requiring advanced setup' ($rate.Value -eq 15)
+    $viewer.Controls.Find('FasterAnimation',$true)[0].PerformClick()
+    Assert 'Faster restores the normal preview rate' ($rate.Value -eq 30)
+    $rate.Value=60
+    $viewer.Controls.Find('NormalAnimation',$true)[0].PerformClick()
+    Assert 'Normal resets the visual preview speed' ($rate.Value -eq 30)
+    $viewer.Controls.Find('AdvancedAnimation',$true)[0].PerformClick()
+    Assert 'Advanced can reveal source-frame controls and technical information' $advanced.Visible
+    $viewer.Controls.Find('AdvancedAnimation',$true)[0].PerformClick()
+    Assert 'Advanced controls can be collapsed again' (!$advanced.Visible)
+    $viewer.InspectClip($animated.Clip.Name,60)
+    Assert 'Explicit source-linked inspection playback starts' $viewer.IsInspectionPlaying
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while($clock.Elapsed.TotalMilliseconds -lt 500){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 20}
+    Assert 'Inspection playback does not claim verified milliseconds' (!$animated.Clip.PlaybackVerified -and $animated.Clip.DurationsMilliseconds.Length -eq 0)
+    $viewer.PauseInspection()
+    Assert 'Pause control stops inspection playback' (!$viewer.IsInspectionPlaying)
+    $viewer.SaveWindowImage("$run\clip-inspection.png")
+    $viewer.ExportParent="$run\exports"
+    $buttons=$viewer.Controls.Find('ExportOriginals',$true)
+    $viewer.BeginExport("$run\exports")
+    Pump { $null -ne $viewer.LastExportDirectory } 'direct exact export'
+    Assert 'Desktop export creates a fresh result folder' (Test-Path -LiteralPath "$($viewer.LastExportDirectory)\export-report.json")
+    $firstExport=$viewer.LastExportDirectory
+    Write-Host 'UI phase: direct original-PNG export verified'
+    $report=Get-Content -LiteralPath "$firstExport\export-report.json" -Raw|ConvertFrom-Json
+    Assert 'Desktop export completes verification without previews' ($report.Status -eq 'completed' -and $report.AssetCount -eq 2)
+    $automation=@'
+using System;
+using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class DqixFolderPickerTest
+{
+    public static volatile bool Accepted;
+    public static string Failure;
+    private delegate bool Callback(IntPtr handle, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(Callback callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr handle, Callback callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr handle, StringBuilder text, int maximum);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetWindowText(IntPtr handle, StringBuilder text, int maximum);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr handle);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr handle);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
+    private static string Class(IntPtr handle) { StringBuilder text = new StringBuilder(256); GetClassName(handle,text,text.Capacity); return text.ToString(); }
+    private static string Text(IntPtr handle) { StringBuilder text = new StringBuilder(512); GetWindowText(handle,text,text.Capacity); return text.ToString(); }
+    public static void Start(int processId, int ownerHandle)
+    {
+        StartAction(processId, ownerHandle, null, "OK");
+    }
+    public static void StartConfirmation(int processId, int ownerHandle, string button)
+    {
+        StartAction(processId, ownerHandle, "Replace current selection", button);
+    }
+    public static void StartOverwrite(int processId, int ownerHandle, string button)
+    {
+        StartAction(processId, ownerHandle, "Overwrite saved selection", button);
+    }
+    private static void StartAction(int processId, int ownerHandle, string caption, string button)
+    {
+        Accepted = false; Failure = null;
+        Thread thread = new Thread(delegate() {
+            try {
+                IntPtr dialog = IntPtr.Zero;
+                for (int attempt = 0; attempt < 200; attempt++) {
+                    IntPtr found = IntPtr.Zero;
+                    EnumWindows(delegate(IntPtr window, IntPtr parameter) {
+                        uint id; GetWindowThreadProcessId(window,out id);
+                        if (id != processId || window.ToInt64() == ownerHandle || Class(window) != "#32770") return true;
+                        if (caption != null && Text(window) != caption) return true;
+                        dialog = window;
+                        bool tree = false; IntPtr ok = IntPtr.Zero;
+                        EnumChildWindows(window,delegate(IntPtr child,IntPtr unused) {
+                            if (Class(child) == "SysTreeView32") tree = true;
+                            if (Class(child) == "Button" && Text(child).Replace("&","") == button && IsWindowEnabled(child)) ok = child;
+                            return true;
+                        },IntPtr.Zero);
+                        if ((caption != null || tree) && ok != IntPtr.Zero) { found = ok; return false; }
+                        return true;
+                    },IntPtr.Zero);
+                    if (found != IntPtr.Zero) {
+                        bool posted = caption == null
+                            ? PostMessage(found,0x00F5,IntPtr.Zero,IntPtr.Zero)
+                            : PostMessage(dialog,0x0111,new IntPtr(GetDlgCtrlID(found)),found);
+                        if (!posted) throw new IOException("Could not respond to own test dialog.");
+                        Accepted = true; return;
+                    }
+                    Thread.Sleep(100);
+                }
+                Failure = "Own-process test dialog not found or could not be accepted.";
+                PostMessage(dialog != IntPtr.Zero ? dialog : new IntPtr(ownerHandle),0x0010,IntPtr.Zero,IntPtr.Zero);
+            } catch (Exception error) { Failure = error.ToString(); }
+        });
+        thread.IsBackground = true; thread.SetApartmentState(ApartmentState.MTA); thread.Start();
+    }
+}
+'@
+    Add-Type -TypeDefinition $automation -ReferencedAssemblies @('System.Core')
+    [DqixFolderPickerTest]::Start($PID,$viewer.Handle.ToInt32())
+    Assert 'Actual export button is enabled by checkbox selection' $buttons[0].Enabled
+    Write-Host 'UI phase: accepting actual own-process folder picker'
+    $buttons[0].PerformClick()
+    Assert 'Actual own-process folder picker is accepted' ([DqixFolderPickerTest]::Accepted -and ![DqixFolderPickerTest]::Failure)
+    Pump { $viewer.LastExportDirectory -ne $firstExport } 'folder-picker export'
+    Assert 'Folder picker exports only below the chosen parent' ($viewer.LastExportDirectory.StartsWith("$run\exports\",[StringComparison]::OrdinalIgnoreCase))
+    Assert 'Repeated export never overwrites an earlier folder' (Test-Path -LiteralPath "$firstExport\export-report.json")
+    $viewer.SaveWindowImage("$run\export-complete.png")
+    Write-Host 'UI phase: sprite-centric browsing and contributing texture selection'
+    $mode=$viewer.Controls.Find('BrowseMode',$true)[0]
+    $search.Text=''
+    $mode.SelectedIndex=1
+    $grid=$viewer.ActiveResultsGrid
+    Pump { $viewer.VisibleResultCount -eq $library.Sprites.Count } 'full sprite listing'
+    Assert 'Full sprite listing is bounded to a hundred-row page' ($library.Sprites.Count -ge 100 -and $grid.Rows.Count -eq 100)
+    Assert 'Sprite-texture exclusion is scoped to original images, not assembled sprites' (!$exclude.Visible)
+    $sourcePageOne=$grid.Rows[0].Tag
+    $viewer.Controls.Find('SelectAllMatches',$true)[0].PerformClick()
+    $expectedIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($source in $library.Sprites){foreach($id in $source.AssetIds){$null=$expectedIds.Add($id)}}
+    Assert 'Select all sprite matches covers contributing IDs on every page' ($viewer.Selection.Count -eq $expectedIds.Count -and $expectedIds.SetEquals($viewer.Selection.AssetIds()))
+    $viewer.Controls.Find('NextPage',$true)[0].PerformClick()
+    Assert 'Sprite paging changes source rows without clearing native picks' ($grid.Rows.Count -eq 100 -and $grid.Rows[0].Tag -ne $sourcePageOne -and $viewer.Selection.Count -eq $expectedIds.Count)
+    $viewer.Controls.Find('ClearPicks',$true)[0].PerformClick()
+    $viewer.Selection.Set($book[0].Id,$true);$viewer.Selection.Set($book[1].Id,$true)
+    $search.Text='field_satori'
+    Pump { $viewer.SpriteReady -and $viewer.CurrentSpriteSource -eq 'data\bin\icon.nsarc > field_satori.spr' } 'sprite source browsing'
+    Assert 'Sprite mode groups the eight book parts into one source result' ($viewer.VisibleResultCount -eq 1 -and $grid.Rows.Count -eq 1)
+    Assert 'Sprite mode hides per-texture checkboxes' (!$grid.Columns['Selected'].Visible)
+    Pump { $null -ne $grid.Rows[0].Cells['Thumbnail'].Value } 'assembled sprite thumbnail'
+    $bookSource=$library.FilterSprites('field_satori','','','')[0]
+    $bookFrame=[DqixGraphics]::ReadSprite([IO.File]::ReadAllBytes($bookSource.Path)).Frames[0]
+    Assert 'Sprite thumbnail is an assembled frame, not an individual tile' ($grid.Rows[0].Cells['Size'].Value -eq "$($bookFrame.Width) x $($bookFrame.Height)" -and $grid.Rows[0].Cells['Thumbnail'].Value.Width -eq $bookFrame.Width -and $grid.Rows[0].Cells['Thumbnail'].Value.Height -eq $bookFrame.Height)
+    Assert 'Sprite selection keeps canonical export picks independent of browsing mode' ($viewer.Selection.Count -eq 2)
+    $viewer.Controls.Find('SelectSpriteTextures',$true)[0].PerformClick()
+    Assert 'Select sprite textures includes all eight native parts across both frames' ($viewer.Selection.Count -eq 8)
+    $viewer.Controls.Find('SelectSpriteTextures',$true)[0].PerformClick()
+    Assert 'Repeated sprite selection does not duplicate native textures' ($viewer.Selection.Count -eq 8)
+    $unrelated=@($library.Items|Where-Object {$_.Id -notin $book.Id})[0]
+    $viewer.Selection.Set($unrelated.Id,$true)
+    $viewer.Controls.Find('SelectSpriteTextures',$true)[0].PerformClick()
+    Assert 'Selecting sprite textures retains unrelated existing picks' ($viewer.Selection.Count -eq 9 -and $viewer.Selection.Contains($unrelated.Id))
+    $viewer.Selection.Set($unrelated.Id,$false)
+    $viewer.Controls.Find('ClearPicks',$true)[0].PerformClick()
+    $viewer.Controls.Find('SelectAllMatches',$true)[0].PerformClick()
+    Assert 'Select all sprite matches unions contributing native IDs' ($viewer.Selection.Count -eq 8)
+    Pump { $viewer.SpriteReady } 'sprite reload after selection'
+    $viewer.SaveWindowImage("$run\sprite-browser.png")
+    Write-Host 'UI phase: named selection persistence and replacement confirmation'
+    $saved=$viewer.Controls.Find('SavedSelection',$true)[0]
+    $saved.Text='Book texture work'
+    $viewer.Controls.Find('SaveSelection',$true)[0].PerformClick()
+    Assert 'Named group is listed after saving through the actual UI' ($saved.Items.Contains('Book texture work'))
+    $service=[DqixSavedSelections]::new($library,"$run\selections")
+    Assert 'Named group persists across service instances' ($service.Load('Book texture work').Count -eq 8)
+    $second=[DqixTextureViewer]::new($library,"$run\selections")
+    try{Assert 'A reopened viewer lists the saved group' ($second.Controls.Find('SavedSelection',$true)[0].Items.Contains('Book texture work'))}finally{$second.Dispose()}
+    $viewer.Selection.Set($book[0].Id,$false)
+    [DqixFolderPickerTest]::StartOverwrite($PID,$viewer.Handle.ToInt32(),'No')
+    $viewer.Controls.Find('SaveSelection',$true)[0].PerformClick()
+    Assert 'Declining overwrite preserves the saved group and current picks' ([DqixFolderPickerTest]::Accepted -and $service.Load('Book texture work').Count -eq 8 -and $viewer.Selection.Count -eq 7)
+    [DqixFolderPickerTest]::StartOverwrite($PID,$viewer.Handle.ToInt32(),'Yes')
+    $viewer.Controls.Find('SaveSelection',$true)[0].PerformClick()
+    Assert 'Accepting overwrite persists precisely the current picks' ([DqixFolderPickerTest]::Accepted -and $service.Load('Book texture work').Count -eq 7)
+    $service.Save('Book texture work',[string[]]$book.Id,$true)
+    $viewer.Controls.Find('ClearPicks',$true)[0].PerformClick()
+    Assert 'Clear picks does not delete saved groups' ($viewer.Selection.Count -eq 0 -and $service.Names().Count -eq 1)
+    $saved.SelectedItem='Book texture work'
+    $viewer.Controls.Find('LoadSelection',$true)[0].PerformClick()
+    Assert 'Loading a saved group with no current picks requires no replacement prompt' ($viewer.Selection.Count -eq 8)
+    $viewer.Controls.Find('ClearPicks',$true)[0].PerformClick()
+    $viewer.Selection.Set($book[0].Id,$true)
+    $saved.SelectedItem='Book texture work'
+    [DqixFolderPickerTest]::StartConfirmation($PID,$viewer.Handle.ToInt32(),'No')
+    $viewer.Controls.Find('LoadSelection',$true)[0].PerformClick()
+    Assert 'Declining saved replacement preserves current picks' ([DqixFolderPickerTest]::Accepted -and $viewer.Selection.Count -eq 1)
+    [DqixFolderPickerTest]::StartConfirmation($PID,$viewer.Handle.ToInt32(),'Yes')
+    $viewer.Controls.Find('LoadSelection',$true)[0].PerformClick()
+    Assert 'Accepting saved replacement loads exactly the saved native IDs' ([DqixFolderPickerTest]::Accepted -and $viewer.Selection.Count -eq 8)
+    $mode.SelectedIndex=0
+    $grid=$viewer.ActiveResultsGrid
+    Assert 'Returning to native textures retains its independent query, saved picks and per-image controls' ($viewer.Selection.Count -eq 8 -and $viewer.VisibleResultCount -eq $library.Items.Count -and $search.Text -eq '' -and $grid.Columns['Selected'].Visible)
+    Assert 'Sprite-texture exclusion control reappears with the original images tab' ($exclude.Visible)
+    $search.Text='field_satori'
+    Pump {$viewer.VisibleResultCount -eq 8 -and $viewer.InspectorReady} 'native saved-group checkboxes'
+    Assert 'Native checkboxes reflect the loaded saved group' (@($grid.Rows|Where-Object {$_.Cells['Selected'].Value -ne $true}).Count -eq 0)
+    $viewer.SaveWindowImage("$run\saved-selection.png")
+    if($viewer.MapBrowser){
+        $tabs.SelectedTab=$tabs.TabPages['MapTab']
+        Assert 'Map browser indexes all native OBG sources separately from PNG picks' ($viewer.MapBrowser.SourceCount -eq 268)
+        foreach($name in @('F01M0001','F02M0001','O00M0001')){
+            $source="data\pack_lv5\minimap.gp2 > $name.obg"
+            $viewer.MapBrowser.SelectSource($source)
+            Pump {$viewer.MapBrowser.PreviewReady -or $viewer.MapBrowser.LastError} "$name map preview"
+            Assert "Native-layout map renders from verified source: $name" ($viewer.MapBrowser.PreviewReady -and !$viewer.MapBrowser.LastError)
+            Assert "Map inspection never adds assembled previews to native picks: $name" ($viewer.Selection.Count -eq 8)
+            $viewer.SaveWindowImage("$run\map-$name.png")
+        }
+        $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > name0.obg')
+        Pump {$viewer.MapBrowser.PreviewReady -or $viewer.MapBrowser.LastError} 'excluded Japanese source inspection'
+        Assert 'Japanese OBG remains inspectable but has no admitted native tile link' (
+            $viewer.MapBrowser.PreviewReady -and !$viewer.Controls.Find('InspectMapTile',$true)[0].Enabled)
+        $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > F01M0001.obg')
+        Pump {$viewer.MapBrowser.PreviewReady} 'regional native tile link'
+        $viewer.Controls.Find('MapTile',$true)[0].Value=7
+        Assert 'Reviewed regional tile links to an admitted native PNG' $viewer.Controls.Find('InspectMapTile',$true)[0].Enabled
+        $viewer.Controls.Find('InspectMapTile',$true)[0].PerformClick()
+        Pump {$viewer.InspectorReady} 'regional native tile inspection'
+        Assert 'Native tile link opens native inspector without changing picks' ($tabs.SelectedIndex -eq 0 -and $viewer.Selection.Count -eq 8)
+        $mapPick=@($library.FindOccurrences('data\pack_lv5\minimap.gp2 > F01M0001.obg','native 8x8; tile=7; bits=4; pixelOffset=264'))
+        Assert 'Native map tile has exactly one source-specific occurrence' ($mapPick.Count -eq 1)
+        $viewer.Selection.Clear();$viewer.Selection.Set([DqixViewerLibrary]::Field($mapPick[0],'AssetId'),$true)
+        $priorExport=$viewer.LastExportDirectory
+        $viewer.BeginExport("$run\exports")
+        Pump {$viewer.LastExportDirectory -ne $priorExport} 'native OBG tile byte-exact export'
+        $mapReport=Get-Content "$($viewer.LastExportDirectory)\export-report.json" -Raw|ConvertFrom-Json
+        Assert 'Native map tile export completes with verification, not a composed map' ($mapReport.Status -eq 'completed' -and $mapReport.AssetCount -eq 1 -and $mapReport.Verification.Count -eq 1)
+        $exportAsset=Import-Csv "$($viewer.LastExportDirectory)\assets.csv"
+        $original=$library.ById[[DqixViewerLibrary]::Field($mapPick[0],'AssetId')]
+        Assert 'Exported OBG tile PNG is unchanged and exactly 8x8' (
+            $exportAsset.Width -eq 8 -and $exportAsset.Height -eq 8 -and
+            (Get-FileHash (Join-Path $viewer.LastExportDirectory $exportAsset.Path) -Algorithm SHA256).Hash -ceq
+            (Get-FileHash $original.Path -Algorithm SHA256).Hash)
+        $viewer.Selection.Clear();foreach($item in $book){$viewer.Selection.Set($item.Id,$true)}
+    }
+    $groupFiles=@(Get-ChildItem -LiteralPath "$run\selections" -Filter '*.json' -File|Where-Object {$_.Name -match '^[a-f0-9]{64}\.json$'})
+    Assert 'Named group test has one isolated persisted record' ($groupFiles.Count -eq 1)
+    [IO.File]::WriteAllText($groupFiles[0].FullName,'{invalid')
+    $viewer.Controls.Find('LoadSelection',$true)[0].PerformClick()
+    Assert 'Malformed saved group shows an explicit error without clearing picks' ($viewer.LastError -and $viewer.Selection.Count -eq 8)
+    Assert 'Malformed saved group preserves every previous selected ID' (@($book|Where-Object {!$viewer.Selection.Contains($_.Id)}).Count -eq 0)
+}finally{$viewer.Close();$viewer.Dispose();$library.Catalog.Dispose()}
+foreach($name in $before.Keys){Assert "Native manifest preserved: $name" ((Get-FileHash -LiteralPath "$manifests\$name" -Algorithm SHA256).Hash -ceq $before[$name])}
+$checks|Export-Csv -LiteralPath "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
+@{Status='passed';Assertions=$checks.Count;ArtifactDirectory=$run;Checkpoint=$CheckpointPath;FolderPickerTested=$true;NativePNGsChanged=$false}|
+    ConvertTo-Json|Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
+Write-Host "$($checks.Count) viewer assertions passed. Artifacts: $run"

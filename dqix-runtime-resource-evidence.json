@@ -1,0 +1,258 @@
+﻿{
+    "SchemaVersion":  1,
+    "DecompBranch":  "decomp-matching",
+    "DecompCommit":  "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+    "RuntimeTableSHA256":  "01CFC6E095B2E471C9E4E28F1EDC73F3679E8DF87B5F3CC2155A5C17EB8D8007",
+    "Overlays":  [
+                     {
+                         "Id":  3,
+                         "Path":  "UNPACKED\\overlay\\overlay_0003.bin",
+                         "SourceSHA256":  "8125A0E6F29FAE932828189CD0B8BD71B5933DA6DBEAB7A7412BDD6B4F6AFEA5",
+                         "DecodedSHA256":  "6bfbf97d0bad06a6cf5217ab1a097c7f26258321e61841ca00d02be3e363d142",
+                         "Origin":  "0x021536E0",
+                         "InitializedBytes":  185792,
+                         "StoredBytes":  117676,
+                         "RuntimeFileId":  3
+                     },
+                     {
+                         "Id":  17,
+                         "Path":  "UNPACKED\\overlay\\overlay_0017.bin",
+                         "SourceSHA256":  "9291A7929484890AE3579F3944EF7DB46605ACAAE42D191F460092471193D163",
+                         "DecodedSHA256":  "071a8aeb62328d54ea478676edb0450ef46233dd92fa52b6a4859ede2139b4a0",
+                         "Origin":  "0x0218B5A0",
+                         "InitializedBytes":  314688,
+                         "StoredBytes":  200172,
+                         "RuntimeFileId":  17
+                     }
+                 ],
+    "ResolvedStrings":  [
+                            {
+                                "Overlay":  3,
+                                "Address":  "0x0218028B",
+                                "ImageOffset":  183211,
+                                "MaximumEnvelopeBytes":  16,
+                                "Role":  "Outer archive path",
+                                "Value":  "data/ani/gl.gp2"
+                            },
+                            {
+                                "Overlay":  3,
+                                "Address":  "0x0218029B",
+                                "ImageOffset":  183227,
+                                "MaximumEnvelopeBytes":  12,
+                                "Role":  "Localized archive member pattern",
+                                "Value":  "gl_\u003cLG\u003e.pac"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7504",
+                                "ImageOffset":  311140,
+                                "MaximumEnvelopeBytes":  12,
+                                "Role":  "Archive path format",
+                                "Value":  "data/bin/%s"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7510",
+                                "ImageOffset":  311152,
+                                "MaximumEnvelopeBytes":  11,
+                                "Role":  "Archive filename",
+                                "Value":  "icon.nsarc"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D751B",
+                                "ImageOffset":  311163,
+                                "MaximumEnvelopeBytes":  4,
+                                "Role":  "NARC handle name",
+                                "Value":  "ARC"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D751F",
+                                "ImageOffset":  311167,
+                                "MaximumEnvelopeBytes":  7,
+                                "Role":  "Sprite member format",
+                                "Value":  "ARC:%s"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7526",
+                                "ImageOffset":  311174,
+                                "MaximumEnvelopeBytes":  10,
+                                "Role":  "Default sprite slot 0",
+                                "Value":  "wing1.spr"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7530",
+                                "ImageOffset":  311184,
+                                "MaximumEnvelopeBytes":  10,
+                                "Role":  "Alternative sprite slot 0 case 3",
+                                "Value":  "wing2.spr"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D753A",
+                                "ImageOffset":  311194,
+                                "MaximumEnvelopeBytes":  10,
+                                "Role":  "Alternative sprite slot 0 case 5",
+                                "Value":  "wing3.spr"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7544",
+                                "ImageOffset":  311204,
+                                "MaximumEnvelopeBytes":  17,
+                                "Role":  "Direct sprite slot 18",
+                                "Value":  "ARC:ev_icon0.spr"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7555",
+                                "ImageOffset":  311221,
+                                "MaximumEnvelopeBytes":  18,
+                                "Role":  "Direct sprite slot 19",
+                                "Value":  "ARC:field_bat.spr"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D7567",
+                                "ImageOffset":  311239,
+                                "MaximumEnvelopeBytes":  16,
+                                "Role":  "Character/object member",
+                                "Value":  "ev999990300.chr"
+                            },
+                            {
+                                "Overlay":  17,
+                                "Address":  "0x021D79A8",
+                                "ImageOffset":  312328,
+                                "MaximumEnvelopeBytes":  24,
+                                "Role":  "Asynchronously loaded sprite filename format",
+                                "Value":  "/data/ani/d_%c%03d.spr"
+                            }
+                        ],
+    "SpriteSlots":  [
+                        {
+                            "TableEntry":  0,
+                            "SpriteSlot":  5,
+                            "Name":  "tsubo_01.spr",
+                            "NamePointer":  "0x021D749C",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e tsubo_01.spr"
+                        },
+                        {
+                            "TableEntry":  1,
+                            "SpriteSlot":  6,
+                            "Name":  "tsubo_02.spr",
+                            "NamePointer":  "0x021D74A9",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e tsubo_02.spr"
+                        },
+                        {
+                            "TableEntry":  2,
+                            "SpriteSlot":  7,
+                            "Name":  "tsubo_03.spr",
+                            "NamePointer":  "0x021D74B6",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e tsubo_03.spr"
+                        },
+                        {
+                            "TableEntry":  3,
+                            "SpriteSlot":  8,
+                            "Name":  "taru_01.spr",
+                            "NamePointer":  "0x021D7469",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e taru_01.spr"
+                        },
+                        {
+                            "TableEntry":  4,
+                            "SpriteSlot":  9,
+                            "Name":  "taru_02.spr",
+                            "NamePointer":  "0x021D7439",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e taru_02.spr"
+                        },
+                        {
+                            "TableEntry":  5,
+                            "SpriteSlot":  10,
+                            "Name":  "taru_03.spr",
+                            "NamePointer":  "0x021D745D",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e taru_03.spr"
+                        },
+                        {
+                            "TableEntry":  6,
+                            "SpriteSlot":  4,
+                            "Name":  "fuki_hkn.spr",
+                            "NamePointer":  "0x021D7482",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e fuki_hkn.spr"
+                        },
+                        {
+                            "TableEntry":  7,
+                            "SpriteSlot":  2,
+                            "Name":  "fuki_com.spr",
+                            "NamePointer":  "0x021D748F",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e fuki_com.spr"
+                        },
+                        {
+                            "TableEntry":  8,
+                            "SpriteSlot":  3,
+                            "Name":  "fuki_in.spr",
+                            "NamePointer":  "0x021D7451",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e fuki_in.spr"
+                        },
+                        {
+                            "TableEntry":  9,
+                            "SpriteSlot":  12,
+                            "Name":  "field_mon01.spr",
+                            "NamePointer":  "0x021D74D2",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e field_mon01.spr"
+                        },
+                        {
+                            "TableEntry":  10,
+                            "SpriteSlot":  13,
+                            "Name":  "ev_mark.spr",
+                            "NamePointer":  "0x021D7445",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e ev_mark.spr"
+                        },
+                        {
+                            "TableEntry":  11,
+                            "SpriteSlot":  14,
+                            "Name":  "field_qu.spr",
+                            "NamePointer":  "0x021D7475",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e field_qu.spr"
+                        },
+                        {
+                            "TableEntry":  12,
+                            "SpriteSlot":  15,
+                            "Name":  "fuki_com_q.spr",
+                            "NamePointer":  "0x021D74C3",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e fuki_com_q.spr"
+                        },
+                        {
+                            "TableEntry":  13,
+                            "SpriteSlot":  16,
+                            "Name":  "fuki_com_apc.spr",
+                            "NamePointer":  "0x021D74E2",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e fuki_com_apc.spr"
+                        },
+                        {
+                            "TableEntry":  14,
+                            "SpriteSlot":  17,
+                            "Name":  "field_satori.spr",
+                            "NamePointer":  "0x021D74F3",
+                            "SourceContext":  "data/bin/icon.nsarc \u003e field_satori.spr"
+                        }
+                    ],
+    "PublicPublicationAuthorized":  false,
+    "PublicationPerformed":  false,
+    "WideSpriteOrderVerified":  false,
+    "WithheldPACPaletteAssociationsVerified":  false,
+    "SourceReferences":  [
+                             "src/Combat/Overlay_3/func_ov003_0216e714.cpp:108-146",
+                             "src/Combat/Overlay_17/func_ov017_0219b624.cpp:64-120",
+                             "src/Combat/Overlay_17/func_ov017_021ae85c.cpp:109-136",
+                             "config/usa/arm9/overlays/ov003/symbols.txt:669-671",
+                             "config/usa/arm9/overlays/ov017/symbols.txt:1218-1220",
+                             "config/usa/arm9/overlays/ov017/relocs.txt:12462-12477"
+                         ],
+    "Limitations":  [
+                        "Symbol envelopes bound reads; they are not universal string lengths.",
+                        "Runtime sprite slots and filenames identify context, not individual semantic identities or pixel ordering.",
+                        "The newly resolved BG archive is data/ani/gl.gp2, not either withheld CP932 PAC."
+                    ]
+}

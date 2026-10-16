@@ -1,0 +1,19 @@
+{
+  "SchemaVersion": 1,
+  "Rules": [
+    {"Pattern": "^data\\\\ani\\\\gl\\.gp2 > gl_en\\.pac::rikka_0\\.bncg$", "Category": "UI", "Subcategory": "Guest list panels", "Evidence": "Native English Guest List headings and panel visually reviewed; pinned ov003 BG loader resolves data/ani/gl.gp2 and gl_<LG>.pac and uploads member 2 to BG3. Original CG geometry and per-tile palette banks retained."},
+    {"Pattern": "^data\\\\ani\\\\bg_qm\\.pac::qt\uff4c_01\\.bncg$", "Category": "UI", "Subcategory": "Blank parchment panels", "Evidence": "Visually reviewed blank parchment native sheet. Exact USA ARM9 bg_qm.pac runtime selector is resolved at 0x020F117F; do not infer individual quest/message identities."},
+    {"Pattern": "^data\\\\menu\\\\bg_lv5\\.pac::\uff4c\uff565\\.bncg$", "Category": "UI", "Subcategory": "Brand logo graphics", "Evidence": "Visually reviewed LEVEL-5 native tile sheet and USA overlay-20 bg_lv5.pac loader. Native source layout retained, not logo composition."},
+    {"Pattern": "(?i)\\\\enemy(?:\\\\|\\.gp2(?: > |$))", "Category": "Monsters", "Subcategory": "Monster source textures", "Evidence": "Original enemy directory or enemy pack context; individual monster ID not mapped."},
+    {"Pattern": "(?i)\\\\minimapt?\\.gp2(?: > |$)", "Category": "Environments", "Subcategory": "Minimap", "Evidence": "Original minimap archive context."},
+    {"Pattern": "(?i)\\\\(?:map|tmap)\\\\", "Category": "Environments", "Subcategory": "Maps and scenery", "Evidence": "Original map archive context; specific location not mapped."},
+    {"Pattern": "(?i)\\\\(?:effect|skill)\\\\", "Category": "Effects", "Subcategory": "Effects and skills", "Evidence": "Original effect/skill context."},
+    {"Pattern": "(?i)\\\\chara_sub\\\\", "Category": "Characters", "Subcategory": "Character source textures", "Evidence": "Original character-source context; can include text-bearing graphics."},
+    {"Pattern": "(?i)\\\\chara_(?:pc|pd|mp)\\.gp2(?: > |$)", "Category": "Characters", "Subcategory": "Player and character parts", "Evidence": "Original character-parts archive context; equipment overrides require verified member naming."},
+    {"Pattern": "(?i)\\\\chara\\\\", "Category": "Characters", "Subcategory": "Character source textures", "Evidence": "Original character-source context; individual identity not mapped."},
+    {"Pattern": "(?i)\\\\menu\\\\", "Category": "UI", "Subcategory": "Menus", "Evidence": "Original menu source context, not proof of text language."},
+    {"Pattern": "(?i)(?:^|[\\\\ >])(?:arrow[0-9]|cursor|window)[^\\\\ >]*\\.spr$", "Category": "UI", "Subcategory": "Navigation graphics", "Evidence": "Narrow navigation source naming; individual graphic ID retained."},
+    {"Pattern": "(?i)\\\\bin\\\\icon\\.nsarc > (?:tsubo_0[123]|taru_0[123]|fuki_(?:hkn|com|in|com_q|com_apc)|field_(?:mon01|qu|satori)|ev_mark)\\.spr$", "Category": "UI", "Subcategory": "Field icons and props", "Evidence": "USA overlay-17 runtime sprite slot table resolves these exact icon.nsarc members. Pinned decomp-matching cfa6f3853d38bec8283798dde99c1dc13ead5c13; local overlay and source hashes retained in dqix-runtime-resource-evidence.json. This proves runtime context, not text language."},
+    {"Pattern": "(?i)\\\\bin\\\\icon\\.nsarc(?: > |$)", "Category": "UI", "Subcategory": "Shared icon archive", "Evidence": "Original shared icon archive includes sprites and models; individual gameplay identity and language are not inferred."}
+  ]
+}

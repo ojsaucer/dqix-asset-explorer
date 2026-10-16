@@ -1,0 +1,96 @@
+{
+  "Repository": "https://github.com/ZevyaDev/dqix-decomp",
+  "PrimaryBranch": "decomp-matching",
+  "PinnedCommit": "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+  "PreviousPinnedCommit": "4f4de8abe305e950747922efb24dd4077787ae8f",
+  "MainBranchCommit": "da1ff96a145e44f96d90644d924540ae14006297",
+  "MainBranchLatestCommitDate": "2026-10-09",
+  "PreviousDevelopmentCommitsAheadOfMain": 1766,
+  "LatestCommitScope": "Reviewed decomp-matching snapshot has 124 commits beyond the previous pin. Subsequent exact USA binary and symbol tracing now proves the localized dqa 3D texture-image route. Native CP932 PAC and English GL sheets have complete screen-evidenced per-tile palette mappings; no blanket palette or unrelated wide-sprite approval.",
+  "VerifiedNativeBlockerResolution": {
+    "SpriteLayoutEvidence": "dqix-sprite-layout-evidence.json",
+    "WideNativePartsAdmitted": 24,
+    "CP932NativeSheetsAdmitted": 2,
+    "EnglishGLNativeSheetsAdmitted": 1,
+    "BookCoverLanguageStillWithheld": false,
+    "BookCoverLanguageResolution": "Owner reviewed field_satori.spr as containing no text on 2026-10-12. Exact source-hash-bound Neutral approval admits its eight original native parts in the fresh private viewer checkpoint; no new decomp language claim or pixel alteration.",
+    "NativeMappingEncodingPermission": false,
+    "EvidenceDirectory": "TEXTURE_LIBRARY_V2.work\\resolved-blockers-20261012",
+    "ContextEvidenceDirectory": "TEXTURE_LIBRARY_V2.work\\context-refinement-20261012",
+    "ContextImagesReclassified": 5302,
+    "UnclassifiedRemaining": 60,
+    "PublicPublicationPerformed": false
+  },
+  "DeltaReview": {
+    "CommitsAheadOfPreviousPin": 124,
+    "ChangedPaths": 418,
+    "AddedPaths": 316,
+    "ModifiedPaths": 102,
+    "RemovedPaths": 0,
+    "ChangedSourceAndHeaderFilesScanned": 373,
+    "ComparisonMethod": "Complete recursive Git tree comparison; the GitHub comparison file list is capped at 300 paths.",
+    "ReviewedHEADObservedAtUTC": "2026-10-12T18:52:02Z",
+    "PriorSPRParserAndGenericUploaderUnchanged": true,
+    "NitroRawNameLookupUnchanged": true
+  },
+  "NewDevelopmentLeads": [
+    {
+      "Topic": "Explicit localized BG archive and member roles",
+      "Commit": "49df3fcb4c79e4499d0ba26e86f9e1830b632505",
+      "Source": "src/Combat/Overlay_3/func_ov003_0216e714.cpp",
+      "Lines": "108-146,217-235",
+      "Use": "Member 0 supplies a writable text canvas; member 2 is uploaded to main BG3 screen data.",
+      "LocalVerification": "Strict BLZ decoding and the USA overlay table resolve archive selectors to data/ani/gl.gp2 and gl_<LG>.pac. This is not bg_qm.pac or bg_lv5.pac.",
+      "Evidence": "dqix-runtime-resource-evidence.json",
+      "NativeAdmission": "English rikka_0.bncg sheet is now admitted with unique SCRN-derived banks for every source tile; Guest List English headings visually verified. No assembled screen or generated text canvas counted as a texture."
+    },
+    {
+      "Topic": "Palette-bank preservation versus runtime override",
+      "Commit": "7ed92e000e0ef049b1666b7418557304eedc1c9f",
+      "Source": "src/Combat/Main/func_0204b620.cpp",
+      "Lines": "3-12,42-60",
+      "Use": "Copies into a 32-column tilemap; palette 0xffff preserves entries, otherwise replaces the upper four bank bits. A specific ov000 caller passes actorId+2; that is not a universal palette rule.",
+      "Limit": "No identified association with either withheld CP932 PAC."
+    },
+    {
+      "Topic": "Runtime shared field sprite archive and slot table",
+      "Commit": "a4599fbc5d238b90e983261c62d68d57e4ac0169",
+      "Source": "src/Combat/Overlay_17/func_ov017_0219b624.cpp",
+      "Lines": "64-120",
+      "Use": "Loads named NARC members into explicit sprite slots through func_02047b40.",
+      "LocalVerification": "USA overlay bytes identify data/bin/icon.nsarc, 15 indexed sprite slots, wing1/2/3 alternatives, ev_icon0.spr, field_bat.spr and ev999990300.chr. Names and source/decompressed hashes are recorded, not guessed.",
+      "Evidence": "dqix-runtime-resource-evidence.json",
+      "LanguagePolicy": "Runtime context alone is not language proof. Source-SHA256-bound visual neutrality evidence is retained in dqix-language-evidence.json. Owner review subsequently resolved field_satori.spr as no-text/Neutral for its exact source hash."
+    },
+    {
+      "Topic": "Item-style sprite filename construction",
+      "Source": "src/Combat/Overlay_17/func_ov017_021ae85c.cpp",
+      "Lines": "109-136,163-188",
+      "LocalVerification": "Resolved format is /data/ani/d_%c%03d.spr.",
+      "Limit": "The parser is still not public C++ at this snapshot, but the exact localized dqa caller, Forward02047b30, local parser instructions, unchanged payload staging as TextureImage and PLTT256 renderer are now verified against pinned USA hashes. This does not approve unrelated wide routes."
+    }
+  ],
+  "DevelopmentLeads": [
+    {"Topic": "SPR stored payload dimensions", "Source": "src/Graphics/OBJImagePayloadSize.cpp", "Lines": "14-60", "Use": "Stored payload is (8 << widthShift) * (8 << heightShift), halved for format 3. VRAM allocation alignment is separate.", "LocalVerification": "dqa_01_en.spr has 256x128 and 256x64 parts. Exact ov004 localized caller and 3D texture upload/renderer proof now admit all 24 native parts from 12 English sources. Runtime and source hashes are bound in dqix-sprite-layout-evidence.json."},
+    {"Topic": "SPR groups and trailing tables", "Source": "src/Combat/Main/func_0203fd5c.cpp", "Lines": "49-154", "Use": "Two-halfword stream header, group/item payload records, palette and distinct trailing name/array tables. Preserve unknown trailing data."},
+    {"Topic": "PAC record stride and payload", "Source": "src/Combat/Main/FindRecordByIndex.cpp", "Lines": "3-26", "Use": "Record-relative payload offset at 0x40, size at 0x44, next stride at 0x48; no demonstrated filename codec."},
+    {"Topic": "Explicit character/palette resource pair", "Source": "src/Combat/Main/LoadObjLoadingGraphicsResources020db0f0.cpp", "Lines": "58-82", "Use": "Resource pair loads one character block and 0x20 palette bytes in this specific case; not a general palette-bank assumption."},
+    {"Topic": "Enemy pack routing", "Source": "src/Combat/Overlay_1/SplitPathIntoTagAndExt_0215ad3c.cpp", "Lines": "22-34", "Use": "Runtime outer-archive/member separation corroborates retained pack/member provenance; naming-pass annotations are separate evidence."},
+    {"Topic": "Linear-to-OBJ-tile upload", "Source": "src/Combat/Main/func_02076994.cpp", "Lines": "15-49", "Use": "Explicitly reads full-width row-major 4bpp/8bpp scanlines and writes tile-major OBJ VRAM. This is not the dqa route: verified dqa payloads go unchanged into 3D TextureImage VRAM and render as PLTT256."}
+  ],
+  "MainBranchLeadsCommit": "da1ff96a145e44f96d90644d924540ae14006297",
+  "Leads": [
+    {"Topic": "Signature dispatch", "Source": "src/Graphics/Model3D.cpp", "Lines": "121-144", "Use": "Classify BMD0/BTX0 after wrapper decoding regardless of extension."},
+    {"Topic": "GPC2 member identity", "Source": "include/Filesystem/GPC.h", "Lines": "8-30", "Use": "Validate member indices, word-based offsets and stored byte sizes independently of filenames."},
+    {"Topic": "Distinct GPC compression prefix", "Source": "src/Filesystem/ExtendedNitroVM.cpp", "Lines": "64-138", "Use": "Three compression-type bits plus 29 length bits; do not confuse with standard LZ10. Algorithms remain external declarations."},
+    {"Topic": "NARC index and offset access", "Source": "src/Filesystem/NarcHandle.cpp", "Lines": "115-137", "Use": "Retain numeric member identity, offsets and lengths for unnamed members."},
+    {"Topic": "External texture attachment", "Source": "src/Graphics/Model3D.cpp", "Lines": "377-400", "Use": "Cross-model TEX0 is supported, but each runtime association still needs specific evidence."},
+    {"Topic": "Fixed-width names", "Source": "src/Graphics/NSBXX/NameList.cpp", "Lines": "13-55", "Use": "All 16 bytes matter in runtime dictionary lookup; preserve raw name bytes and reject ambiguous text normalization."},
+    {"Topic": "Paired compressed texture blocks", "Source": "src/Graphics/NSBXX/TEX.cpp", "Lines": "26-85", "Use": "Preserve compressed texel data and its secondary block separately; decoding support is not proof of encoding support."}
+  ],
+  "Limitations": [
+    "No verified ready-made complete PNG exporter or replacement pipeline was found.",
+    "Source definitions alone do not prove an opaque member is a texture or establish an enemy/material palette association.",
+    "USA asset bytes are verified locally; no ROM or extracted assets were uploaded."
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "SchemaVersion": 1,
+  "DecompCommit": "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+  "WikiCommit": "35ff9d3ef01aa51256568e4b4e45460b9ab316d8",
+  "Rules": [
+    {
+      "Id": "exact-usa-area-cast",
+      "Category": "Characters",
+      "Subcategory": "Area-cast character sprite sources",
+      "Evidence": "Exact local USA scenario NARC cast name, kind 0 and matching SPR source bytes. Pinned Script and RegisterNode02064d48 establish parameter positions; no individual identity or location is inferred."
+    },
+    {
+      "Id": "numbered-directional-character-sprites",
+      "Category": "Characters",
+      "Subcategory": "Numbered directional character sprite family",
+      "Pattern": "^data\\\\ani\\\\n[0-9]{3}[a-z]*(?:_s|_test)?\\.spr$",
+      "Evidence": "Numbered SPR source family corroborated by exact USA area-cast sources. This exact source also has at least three directional stand/walk/sleep/talk animation names in a fully bounded runtime-format name/array table. Pinned func_0203fd5c supplies the table framing. Suffix, species, identity, map and actual runtime use are not inferred."
+    },
+    {
+      "Id": "party-trick-sprite-resources",
+      "Category": "Characters",
+      "Subcategory": "Party-trick sprite resources",
+      "Pattern": "^data\\\\ani\\\\sg\\.gp2 > sg(?:12|13|14)_en\\.spr$|^data\\\\ani\\\\sg\\.gp2 > sg(?:15|16|30)\\.spr$",
+      "Evidence": "Pinned USA func_0205308c explicitly loads sprite resources for trick values 12-16 and 30, using locally resolved ARM9 symbols data_020f044c=sg%02d_<LG>.spr, data_020f045c=sg%02d.spr and data_020f0467=data/ani/sg.gp2. No trick identity, language or pixel-order decision is made."
+    },
+    {
+      "Id": "battle-indicator-sprites",
+      "Category": "UI",
+      "Subcategory": "Battle indicator sprite source family",
+      "Pattern": "^data\\\\bin\\\\btarc\\.nsarc > (?:(?:damage|recovery)(?:_m)?_(?:num|waku)|tension_(?:num|waku)|bt_(?:combo[^\\\\ >]*|cursor(?:_oth)?))\\.spr$|^data\\\\ani\\\\damage_(?:num|waku)\\.spr$",
+      "Evidence": "Exact numeric/frame/combo/cursor source-member names in the battle archive family. Pinned func_ov000_02166a94 loads the locally resolved data/bin/btarc.nsarc archive; retained aliases identify each SPR member. The label describes the source family, not a particular displayed value or gameplay effect."
+    },
+    {
+      "Id": "equipment-screen-sprite-pack",
+      "Category": "UI",
+      "Subcategory": "Equipment-screen sprite pack (spr_eq.pac)",
+      "Pattern": "^data\\\\ani\\\\spr_eq\\.pac::eq[^\\\\ >]*\\.spr$",
+      "Evidence": "Pinned DQIX/wiki Pac.md documents spr_eq.pac as equipment-screen slot boxes, row bars and corners (EU visual evidence). Exact USA pack/member provenance corroborates the archive family only; individual USA appearances and item identities are not asserted."
+    },
+    {
+      "Id": "default-icon-sprite-pack",
+      "Category": "UI",
+      "Subcategory": "Default icon sprite pack (def_icon.pac)",
+      "Pattern": "^data\\\\ani\\\\def_icon\\.pac::(?:win[0-7]|bt_cursor(?:_me|_oth)?|(?:recovery)_(?:num|waku)|fuki_(?:com|in|hkn)|tsubo_0[123]|jumonmap)\\.spr$",
+      "Evidence": "Exact retained default-icon pack/member provenance; member names identify bounded windows, cursors, numeric indicators and icon/prop families. Pinned USA LoadEightEntriesFromTable and resolved ARC:win%d.spr establish the eight-window source-name convention; field sprite-name context is corroborated separately by overlay-17. Individual identities and text language are not inferred."
+    },
+    {
+      "Id": "named-frame-sprite-pack",
+      "Category": "UI",
+      "Subcategory": "Frame sprite pack (spr_jr.pac)",
+      "Pattern": "^data\\\\ani\\\\spr_jr\\.pac::jr_frame_(?:lb|rt|b|t|r|l)\\.spr$",
+      "Evidence": "Exact retained pack provenance and explicit jr_frame member names establish a frame-graphics source family. The meaning of jr, the screen and individual visual identities remain unverified."
+    },
+    {
+      "Id": "standalone-field-prop-sprites",
+      "Category": "UI",
+      "Subcategory": "Standalone field-prop sprite sources",
+      "Pattern": "^data\\\\ani\\\\taru_0[123]\\.spr$",
+      "Evidence": "Exact standalone taru_01/02/03 source family is documented in pinned DQIX/wiki Sprites.md and corroborated by the separately verified USA overlay-17 field-sprite names. Standalone and icon.nsarc bytes are distinct; neither copy's runtime use is substituted for the other."
+    }
+  ],
+  "Limitations": [
+    "Source context is not language/admission, palette, layout, native mapping or replacement-readiness evidence.",
+    "Unreferenced numbered sprites without directional animation evidence are not assigned an identity.",
+    "Battle-archive CHR models and event_lv5 resources remain unresolved generic source families.",
+    "Alias contexts that disagree across categories remain Unclassified with a conflict reason."
+  ]
+}
