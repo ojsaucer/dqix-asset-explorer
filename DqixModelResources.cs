@@ -51,8 +51,21 @@ public sealed class DqixModelContext
 public sealed class DqixModelIndex
 {
     public readonly List<DqixModelContext> Contexts = new List<DqixModelContext>();
+    // Pure animation libraries (containers holding BCA0 members but no BMD0 model). Exposed for the
+    // opt-in cross-container (tentative) attachment path. Same-container libraries are already attached
+    // to their model and are not listed here.
+    public readonly List<DqixAnimationLibrary> AnimationLibraries = new List<DqixAnimationLibrary>();
     public int AdmittedOccurrenceRows, MetadataRowsResolved, InventoryRows;
     public string InventorySHA256;
+}
+
+public sealed class DqixAnimationLibrary
+{
+    public string Parent;   // container id
+    public string Source;    // container source path (for display/provenance)
+    public readonly List<DqixAnimationMember> Members = new List<DqixAnimationMember>();
+    public int MemberCount { get { return Members.Count; } }
+    public long TotalBytes { get { long t = 0; foreach (var m in Members) t += m.Bytes; return t; } }
 }
 public sealed class DqixModelResult
 {
@@ -65,6 +78,8 @@ public sealed class DqixModelResult
     public int FlatColorMaterials;
     public int AttachedAnimations;
     public string AnimationDisposition;
+    // Phase 2: cross-container (tentative) members attached, if any. Null/empty when none.
+    public List<DqixAnimationMember> CrossContainerAnimations;
 }
 
 public sealed class DqixModelResources
@@ -73,6 +88,7 @@ public sealed class DqixModelResources
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
+        "Cross-container attachment is available only as an opt-in, tentative path (user-selected library; not certified game-time assignment). " +
         "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skinning is unavailable.";
     public sealed class Metadata
     {
@@ -427,6 +443,20 @@ public sealed class DqixModelResources
             context.Id = Identity(context);
         }
         index.Contexts.AddRange(contexts.Values.OrderBy(c => c.Source, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal));
+        // Expose pure animation libraries (containers with BCA0 members but no BMD0 model) for the opt-in
+        // cross-container (tentative) attachment path. Same-container libraries are already attached above.
+        foreach (var kv in animationMembers)
+        {
+            int models; modelCounts.TryGetValue(kv.Key, out models);
+            if (models != 0) continue;
+            if (kv.Value == null || kv.Value.Count == 0) continue;
+            var lib = new DqixAnimationLibrary { Parent = kv.Key };
+            var cand = candidates.FirstOrDefault(c => c.Parent == kv.Key);
+            if (cand != null) lib.Source = cand.Path;
+            foreach (var m in kv.Value.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal)) lib.Members.Add(m);
+            index.AnimationLibraries.Add(lib);
+        }
+        index.AnimationLibraries.Sort((a, b) => StringComparer.Ordinal.Compare(a.Source ?? a.Parent, b.Source ?? b.Parent));
         token.ThrowIfCancellationRequested(); return index;
     }
     // Admitted occurrence rows grouped by source identity (OriginalId/Source/SourceSHA256/SourcePath).
@@ -1202,7 +1232,13 @@ public sealed class DqixModelResources
     }
     public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress)
     {
-        return LoadCore(context, rebuild, token, progress, true);
+        return LoadCore(context, rebuild, token, progress, true, null);
+    }
+    // Phase 2: opt-in cross-container (tentative) attachment. When crossContainerAnimations is non-empty, those
+    // members are staged and converted alongside the same-container members; the result is marked tentative.
+    public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, IList<DqixAnimationMember> crossContainerAnimations)
+    {
+        return LoadCore(context, rebuild, token, progress, true, crossContainerAnimations);
     }
 
     // Rest-pose thumbnails need verified geometry and textures, not animation
@@ -1210,13 +1246,16 @@ public sealed class DqixModelResources
     // so a later interactive preview still loads and validates its full clips.
     public DqixModelResult LoadThumbnail(DqixModelContext context, CancellationToken token, Action<string> progress)
     {
-        return LoadCore(context, false, token, progress, false);
+        return LoadCore(context, false, token, progress, false, null);
     }
 
-    private DqixModelResult LoadCore(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, bool includeAnimations)
+    private DqixModelResult LoadCore(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, bool includeAnimations, IList<DqixAnimationMember> crossContainerAnimations)
     {
         if (context == null) throw new ArgumentNullException("context");
         var animations = includeAnimations ? context.Animations : new List<DqixAnimationMember>();
+        var crossContainer = crossContainerAnimations == null ? new List<DqixAnimationMember>() : new List<DqixAnimationMember>(crossContainerAnimations);
+        // Combined staging list: same-container first, then cross-container. The converter receives all of them.
+        var allAnimations = new List<DqixAnimationMember>(); allAnimations.AddRange(animations); allAnimations.AddRange(crossContainer);
         VerifyCode(token);
         DqixViewerStartup.PrivateDirectory(cache);
         if (progress != null) progress("Verifying exact native source/member identity...");
@@ -1263,12 +1302,12 @@ public sealed class DqixModelResources
                 File.WriteAllBytes(staged, memberBytes);
                 patternInputs.Add(staged);
             }
-            for (int i = 0; i < animations.Count; i++)
+            for (int i = 0; i < allAnimations.Count; i++)
             {
-                var member = animations[i];
+                var member = allAnimations[i];
                 byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
                 Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
-                    "Same-container animation member changed; rebuild the index: " + member.Name);
+                    (i < animations.Count ? "Same-container" : "Cross-container") + " animation member changed; rebuild the index: " + member.Name);
                 animationTotal += memberBytes.LongLength;
                 Check(animationTotal <= 16777216, "Same-container animation staging byte limit.");
                 string staged = Path.Combine(pending, "anim-" + i + ".nsbca");
@@ -1280,8 +1319,9 @@ public sealed class DqixModelResources
                 (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason));
             // The explicit attached-animation term keeps the cache key sensitive to the ordered member hashes even
             // though context.Id already covers them.
-            string animationIdentity = animations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
-                String.Join("\n", animations.Select(m => m.SHA256.ToLowerInvariant()));
+            string animationIdentity = allAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", allAnimations.Select(m => m.SHA256.ToLowerInvariant()));
+            if (crossContainer.Count > 0) animationIdentity += "\ncross-container-tentative";
             if (!includeAnimations && context.Animations.Count > 0) animationIdentity += "\nrest-pose-only-v1";
             // Phase 3: material (BTA0) and pattern (BTP0) identity. Native (no converter), but the staged
             // bytes and decoded tracks must still key the cache so a tampered or changed member rebuilds.
@@ -1369,13 +1409,14 @@ public sealed class DqixModelResources
                         .Append("Geometry: ").Append(mesh.Vertices).Append(" vertices, ").Append(mesh.Triangles).Append(" triangles; ").Append(mesh.Joints)
                         .Append(" bind-neutral joints; residual ").Append(mesh.BindResidual.ToString("R", CultureInfo.InvariantCulture)).AppendLine()
                         .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads use explicit fan triangulation; not DS rasterization equivalence.");
-                    if (animations.Count > 0)
+                    if (allAnimations.Count > 0)
                     {
-                        details.Append("Same-container animations: ").Append(animations.Count)
-                            .Append(" member(s); same-container evidence only, not certified game-time assignment.").AppendLine();
-                        for (int i = 0; i < animations.Count; i++)
-                            details.Append("  anim-").Append(i).Append(".nsbca ").Append(animations[i].Name)
-                                .Append(" SHA256 ").AppendLine(animations[i].SHA256.ToLowerInvariant());
+                        details.Append("Attached animations: ").Append(allAnimations.Count)
+                            .Append(" member(s); ").Append(crossContainer.Count > 0 ? "CROSS-CONTAINER (tentative)" : "same-container evidence only")
+                            .Append(", not certified game-time assignment.").AppendLine();
+                        for (int i = 0; i < allAnimations.Count; i++)
+                            details.Append("  anim-").Append(i).Append(".nsbca ").Append(allAnimations[i].Name)
+                                .Append(" SHA256 ").AppendLine(allAnimations[i].SHA256.ToLowerInvariant());
                         foreach (var clip in mesh.Clips)
                         {
                             int frames = 0; foreach (var track in clip.Tracks) frames = Math.Max(frames, track.Times.Length);
@@ -1477,6 +1518,8 @@ public sealed class DqixModelResources
                         foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
                     }
                     string animationDisposition = !includeAnimations ? "not loaded: rest-pose thumbnail"
+                        : crossContainer.Count > 0
+                        ? "cross-container-tentative: " + allAnimations.Count + (allAnimations.Count == 1 ? " clip" : " clips")
                         : animations.Count > 0
                         ? "same-container-source-bound: " + animations.Count + (animations.Count == 1 ? " clip" : " clips")
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
@@ -1492,6 +1535,7 @@ public sealed class DqixModelResources
                         : "Geometry with explicit untextured materials";
                     return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
                         AttachedAnimations = extraInputs.Count, AnimationDisposition = animationDisposition,
+                        CrossContainerAnimations = crossContainer.Count > 0 ? crossContainer : null,
                         TexturedMaterials = textured, FlatColorMaterials = flatCount, Provenance = details.ToString(), Disposition = disposition };
                 }
                 finally { if (held) gate.ReleaseMutex(); }

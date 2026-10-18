@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -48,11 +48,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.CheckBox smoothMotionToggle = new Forms.CheckBox();
     readonly Forms.CheckBox materialAnimationToggle = new Forms.CheckBox();
     readonly Forms.Label patternFrameIndicator = new Forms.Label();
+    // Phase 2 (opt-in, tentative): cross-container attachment.
+    readonly Forms.CheckBox crossContainerToggle = new Forms.CheckBox();
+    readonly Forms.ComboBox libraryBox = new Forms.ComboBox();
+    readonly Forms.Button attachLibraryButton = new Forms.Button();
     readonly Forms.TableLayoutPanel animationStrip = new Forms.TableLayoutPanel();
     readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
     readonly Forms.Timer animationTimer = new Forms.Timer();
     string statusBase = "";
-    bool changingClip, animating, smoothMotion = true, materialAnimation = true;
+    bool changingClip, animating, smoothMotion = true, materialAnimation = true, crossContainerAttached;
+    List<DqixAnimationMember> crossContainerAnimations;
     int clipIndex = -1;
     double clipTime, animationSpeedFactor = 1.0;
     // Wall-clock playback state (M1 inspect-v1 profile). clipTime is the source
@@ -261,6 +266,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         advancedAnimationTools.Controls.Add(materialAnimationToggle);
         patternFrameIndicator.Text = "Pattern frame: -"; patternFrameIndicator.Name = "PatternFrameIndicator"; patternFrameIndicator.AutoSize = true; patternFrameIndicator.Margin = new Forms.Padding(12, 8, 3, 4);
         advancedAnimationTools.Controls.Add(patternFrameIndicator);
+        // Phase 2 (opt-in, tentative): cross-container attachment.
+        crossContainerToggle.Text = "Cross-container (tentative)"; crossContainerToggle.Name = "CrossContainer"; crossContainerToggle.AccessibleName = "Cross-container (tentative)";
+        crossContainerToggle.AutoSize = true; crossContainerToggle.Margin = new Forms.Padding(12, 7, 3, 3);
+        crossContainerToggle.CheckedChanged += delegate { if (changing) return; ToggleCrossContainer(crossContainerToggle.Checked); };
+        advancedAnimationTools.Controls.Add(crossContainerToggle);
+        libraryBox.Width = 220; libraryBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; libraryBox.Name = "AnimationLibrary"; libraryBox.AccessibleName = "Animation library";
+        libraryBox.Enabled = false; advancedAnimationTools.Controls.Add(libraryBox);
+        attachLibraryButton.Text = "Attach library"; attachLibraryButton.Name = "AttachLibrary"; attachLibraryButton.AutoSize = true; attachLibraryButton.Enabled = false;
+        attachLibraryButton.Click += delegate { if (changing) return; GuardAnimation(delegate { AttachCrossContainerLibrary(); }); };
+        advancedAnimationTools.Controls.Add(attachLibraryButton);
         advancedAnimationPanel.Controls.Add(advancedAnimationTools, 0, 0);
         animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
         advancedAnimationPanel.Controls.Add(animationDetails, 0, 1);
@@ -339,6 +354,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         try { clipBox.Items.Add(RestClipLabel); clipBox.SelectedIndex = 0; }
         finally { changingClip = false; }
         clipBox.SelectedIndexChanged += delegate { if (changingClip || disposed) return; GuardAnimation(delegate { SelectClipIndex(clipBox.SelectedIndex - 1); }); };
+        libraryBox.SelectedIndexChanged += delegate { if (changing || disposed) return; attachLibraryButton.Enabled = crossContainerToggle.Checked && libraryBox.SelectedIndex >= 0; };
         playAnimation.Click += delegate { GuardAnimation(delegate { if (animating) PauseAnimation(); else StartAnimation(); }); };
         slowerAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(animationSpeedFactor * 0.5); }); };
         normalAnimation.Click += delegate { GuardAnimation(delegate { SetAnimationSpeed(1.0); }); };
@@ -857,7 +873,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             try
             {
-                var result = resources.Load(selected, forceRebuild, source.Token, message => Ui(request, delegate { SetStatus(message); }));
+                var result = resources.Load(selected, forceRebuild, source.Token, message => Ui(request, delegate { SetStatus(message); }), crossContainerAttached ? crossContainerAnimations : null);
                 Ui(request, delegate
                 {
                     try
@@ -881,7 +897,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 Ui(request, delegate
                 {
                     ClearScene(); selected.LastDisposition = "Unavailable: " + error.Message; LastError = error.Message;
-                    SetStatus("Preview unavailable — " + error.Message);
+                    SetStatus("Preview unavailable â€” " + error.Message);
                     provenance.Text = selected.Source + Environment.NewLine + selected.SourcePath + Environment.NewLine +
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
@@ -1230,6 +1246,27 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return false;
     }
     public void ClearClip() { SelectClipIndex(-1); }
+
+    // Phase 2: opt-in cross-container (tentative) attachment.
+    void ToggleCrossContainer(bool enabled)
+    {
+        crossContainerAttached = false;
+        crossContainerAnimations = null;
+        libraryBox.Enabled = enabled && libraryBox.Items.Count > 0;
+        attachLibraryButton.Enabled = enabled && libraryBox.SelectedIndex >= 0;
+        if (!enabled) { libraryBox.SelectedIndex = -1; }
+        SetStatus(enabled ? "Cross-container (tentative): select a library and click Attach." : statusBase);
+    }
+
+    void AttachCrossContainerLibrary()
+    {
+        if (index == null || libraryBox.SelectedIndex < 0 || libraryBox.SelectedIndex >= index.AnimationLibraries.Count) return;
+        var library = index.AnimationLibraries[libraryBox.SelectedIndex];
+        crossContainerAnimations = new List<DqixAnimationMember>(library.Members);
+        crossContainerAttached = true;
+        if (CurrentContext != null) StartPreview(true);
+    }
+
     public void PlayAnimation(string name)
     {
         // Resuming the clip that is already selected must not rewind it; only a different clip is
@@ -1585,6 +1622,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
             clipBox.SelectedIndex = 0;
             clipBox.EndUpdate();
             animationFrame.Minimum = 0; animationFrame.Maximum = 0; animationFrame.Value = 0;
+            // Phase 2: populate the cross-container library list (pure animation libraries only).
+            libraryBox.BeginUpdate(); libraryBox.Items.Clear();
+            if (index != null) foreach (var lib in index.AnimationLibraries)
+                libraryBox.Items.Add((lib.Source ?? lib.Parent) + " (" + lib.MemberCount + " clip" + (lib.MemberCount == 1 ? "" : "s") + ")");
+            libraryBox.EndUpdate();
+            crossContainerToggle.Checked = crossContainerAttached;
+            libraryBox.Enabled = crossContainerToggle.Checked && libraryBox.Items.Count > 0;
+            attachLibraryButton.Enabled = crossContainerToggle.Checked && libraryBox.SelectedIndex >= 0;
         }
         finally { changingClip = false; }
         advancedAnimationPanel.Visible = false;
