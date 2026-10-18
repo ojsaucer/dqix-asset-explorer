@@ -89,6 +89,7 @@ public sealed class DqixModelResources
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
         "Cross-container attachment is available only as an opt-in, tentative path (user-selected library; not certified game-time assignment). " +
+        "Pattern (BTP0) frame textures are extracted natively and swapped per frame; material (BTA0) UV SRT is applied per frame. " +
         "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skinning is unavailable.";
     public sealed class Metadata
     {
@@ -1365,6 +1366,10 @@ public sealed class DqixModelResources
                     foreach (var binding in bindings) if (binding.Model >= 0 && nativeNames[binding.Model] == null) nativeNames[binding.Model] = binding.ModelName ?? "";
                     var meshes = new DqixModelMesh[daes.Length];
                     for (int index = 0; index < daes.Length; index++) meshes[index] = DqixModelGeometry.Read(daes[index], token);
+                    // Phase 3: capture the native texture resource for pattern frame resolution.
+                    DqixTextureEvidence.Resource nativeResource = null;
+                    try { nativeResource = DqixTextureEvidence.Read(copy); } catch { }
+                    if (nativeResource != null) foreach (var parsed in meshes) parsed.NativeResources.Add(nativeResource);
                     // Phase 3: native decode of material (BTA0) and pattern (BTP0) animation. These are not produced by
                     // apicula's DAE output, so they are decoded here from the staged native bytes using the verified
                     // DqixAreaScenes decoders. Each staged file yields one or more tracks/clips; they are attached to
@@ -1387,7 +1392,58 @@ public sealed class DqixModelResources
                             foreach (var pt in pat.Tracks)
                             {
                                 var t = new DqixModelPatternTrack { Material = pt.Material };
-                                foreach (var k in pt.Keys) t.Keys.Add(new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette });
+                                // Resolve the native addressing for this material (from bindings) so UV SRT can be computed.
+                                var addr = bindings.FirstOrDefault(b => String.Equals(b.Address != null ? b.Address.MaterialName : null, pt.Material, StringComparison.Ordinal));
+                                DqixModelResources.Addressing address = addr == null ? null : addr.Address;
+                                foreach (var k in pt.Keys)
+                                {
+                                    var patKey = new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette };
+                                    // Resolve the native texture/palette donor and decode to a converted PNG in the cache.
+                                    if (nativeResource != null && !String.IsNullOrEmpty(patKey.Texture))
+                                    {
+                                        try
+                                        {
+                                            var ts = nativeResource.Textures.Where(t2 => DqixTextureEvidence.DisplayName(t2.NameBytes) == patKey.Texture).ToArray();
+                                            var ps = String.IsNullOrEmpty(patKey.Palette) ? new DqixTextureEvidence.Palette[0] :
+                                                nativeResource.Palettes.Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == patKey.Palette).ToArray();
+                                            if (ts.Length == 1)
+                                            {
+                                                DqixTextureEvidence.Texture tex = ts[0];
+                                                DqixTextureEvidence.Palette pal = ps.Length == 1 ? ps[0] : null;
+                                                if (address != null)
+                                                {
+                                                    try { DqixModelResources.ResolveTextureTransform(address, tex); } catch { }
+                                                }
+                                                using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                                                {
+                                                    string fileName = "pattern-" + pc.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
+                                                    string path = Path.Combine(pending, fileName);
+                                                    decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                                                    patKey.Path = path;
+                                                    patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
+                                                    // Compute transformed UV from the part's source UV using the resolved transform.
+                                                    if (address != null && address.TransformResolved && addr != null)
+                                                    {
+                                                        var mesh0 = meshes.Length > 0 ? meshes[0] : null;
+                                                        var part = mesh0 == null ? null : mesh0.Parts.FirstOrDefault(p => String.Equals(p.MaterialName, pt.Material, StringComparison.Ordinal));
+                                                        if (part != null)
+                                                        {
+                                                            if (part.SourceUV.Count == 0) { foreach (var u in part.UV) part.SourceUV.Add(u); }
+                                                            if (part.SourceUV.Count == part.UV.Count)
+                                                            {
+                                                                patKey.UV = part.SourceUV.Select(p => new System.Windows.Point(
+                                                                    p.X * address.UMultiplier + address.UOffset,
+                                                                    p.Y * address.VMultiplier + address.VOffset)).ToList();
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        catch { /* leave Path null; base texture retained */ }
+                                    }
+                                    t.Keys.Add(patKey);
+                                }
                                 pc.Tracks.Add(t);
                             }
                             foreach (var parsed in meshes) parsed.PatternClips.Add(pc);
@@ -1516,6 +1572,11 @@ public sealed class DqixModelResources
                         File.WriteAllText(Path.Combine(root, "receipt.json"), Serializer().Serialize(receipt));
                         token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
                         foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
+                    // Phase 3: rewrite resolved pattern-frame texture paths from pending to the cache destination.
+                    foreach (var pc in mesh.PatternClips)
+                        foreach (var pt in pc.Tracks)
+                            foreach (var k in pt.Keys)
+                                if (!String.IsNullOrEmpty(k.Path)) k.Path = Path.Combine(destination, Path.GetFileName(k.Path));
                     }
                     string animationDisposition = !includeAnimations ? "not loaded: rest-pose thumbnail"
                         : crossContainer.Count > 0

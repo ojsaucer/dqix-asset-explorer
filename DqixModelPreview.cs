@@ -1410,8 +1410,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (index < 0) RestoreRestPose(mesh); else
         {
             DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
-            // Phase 3: apply same-container material (BTA0) UV SRT / colour animation per frame.
-            // Pattern (BTP0) frame swap is data-decoded and stored but texture swapping is deferred.
+            // Phase 3: apply same-container material (BTA0) UV SRT / colour animation per frame,
+            // and pattern (BTP0) frame swap (texture + UV) when a native frame texture resolved.
             if (materialAnimation && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0))
             {
                 int frame = 0;

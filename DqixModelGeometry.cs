@@ -64,6 +64,9 @@ public sealed class DqixModelMesh
     // Phase 3: material/UV SRT tracks (BTA0) and pattern (BTP0) clips, decoded natively.
     public List<DqixModelMaterialTrack> MaterialTracks = new List<DqixModelMaterialTrack>();
     public List<DqixModelPatternClip> PatternClips = new List<DqixModelPatternClip>();
+    // Phase 3: native texture resources for pattern frame resolution. Stored as object to keep this helper
+    // compilable without DqixTextureEvidence; cast where used.
+    public List<object> NativeResources = new List<object>();
     public Matrix3D InstanceWorld;
     public Point3D[] BindPositions;
     public int[] JointParent;
@@ -106,6 +109,10 @@ public sealed class DqixModelPatternKey
     public int Frame;
     public string Texture;   // native texture name for this frame
     public string Palette;   // native palette name for this frame
+    // Phase 3: resolved converted-PNG path + hash + UV for this frame's texture (null until resolved).
+    public string Path;
+    public string TextureSHA256;
+    public List<Point> UV;
 }
 
 public sealed class DqixModelPatternTrack

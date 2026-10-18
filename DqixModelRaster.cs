@@ -527,13 +527,13 @@ public static class DqixModelSkin
                 {
                     part.PatternTexture = key.Texture;
                     part.PatternPalette = key.Palette;
-                    string resolvedPath = null;
-                    if (patternTextures != null && !String.IsNullOrEmpty(key.Texture) &&
-                        patternTextures.TryGetValue(key.Texture, out resolvedPath) && !String.IsNullOrEmpty(resolvedPath))
+                    // Phase 3: swap to the resolved frame texture + UV when native extraction produced a PNG.
+                    if (!String.IsNullOrEmpty(key.Path) && File.Exists(key.Path))
                     {
-                        part.TexturePath = resolvedPath;
-                        try { part.TextureSHA256 = DqixModelResources.Hash(resolvedPath, CancellationToken.None); }
+                        part.TexturePath = key.Path;
+                        try { part.TextureSHA256 = DqixModelResources.Hash(key.Path, CancellationToken.None); }
                         catch { part.TextureSHA256 = null; }
+                        if (key.UV != null && key.UV.Count == part.UV.Count) { part.UV.Clear(); foreach (var u in key.UV) part.UV.Add(u); }
                     }
                 }
             }
