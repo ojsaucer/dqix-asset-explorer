@@ -46,11 +46,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
     readonly Forms.Label animationSpeed = new Forms.Label(), animationDetails = new Forms.Label(), animationSampleRate = new Forms.Label();
     readonly Forms.CheckBox smoothMotionToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox materialAnimationToggle = new Forms.CheckBox();
+    readonly Forms.Label patternFrameIndicator = new Forms.Label();
     readonly Forms.TableLayoutPanel animationStrip = new Forms.TableLayoutPanel();
     readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
     readonly Forms.Timer animationTimer = new Forms.Timer();
     string statusBase = "";
-    bool changingClip, animating, smoothMotion = true;
+    bool changingClip, animating, smoothMotion = true, materialAnimation = true;
     int clipIndex = -1;
     double clipTime, animationSpeedFactor = 1.0;
     // Wall-clock playback state (M1 inspect-v1 profile). clipTime is the source
@@ -115,7 +117,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return 1;
     }
     readonly DqixModelRasterOptions raster = new DqixModelRasterOptions();
-    readonly Dictionary<int, DqixModelTexture> partTextures = new Dictionary<int, DqixModelTexture>();
+    readonly Dictionary<string, DqixModelTexture> textureByPath = new Dictionary<string, DqixModelTexture>(StringComparer.OrdinalIgnoreCase);
     bool legacyWpf, dsScreen = DefaultDsScreen;
     Forms.PictureBox surface;
     DqixModelFrame frame;
@@ -253,6 +255,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
         smoothMotionToggle.Checked = smoothMotion; smoothMotionToggle.AutoSize = true; smoothMotionToggle.Margin = new Forms.Padding(12, 7, 3, 3);
         smoothMotionToggle.CheckedChanged += delegate { if (changing) return; SmoothMotion = smoothMotionToggle.Checked; };
         advancedAnimationTools.Controls.Add(smoothMotionToggle);
+        materialAnimationToggle.Text = "Material animation"; materialAnimationToggle.Name = "MaterialAnimation"; materialAnimationToggle.AccessibleName = "Material animation";
+        materialAnimationToggle.Checked = materialAnimation; materialAnimationToggle.AutoSize = true; materialAnimationToggle.Margin = new Forms.Padding(12, 7, 3, 3);
+        materialAnimationToggle.CheckedChanged += delegate { if (changing) return; MaterialAnimation = materialAnimationToggle.Checked; };
+        advancedAnimationTools.Controls.Add(materialAnimationToggle);
+        patternFrameIndicator.Text = "Pattern frame: -"; patternFrameIndicator.Name = "PatternFrameIndicator"; patternFrameIndicator.AutoSize = true; patternFrameIndicator.Margin = new Forms.Padding(12, 8, 3, 4);
+        advancedAnimationTools.Controls.Add(patternFrameIndicator);
         advancedAnimationPanel.Controls.Add(advancedAnimationTools, 0, 0);
         animationDetails.AutoSize = true; animationDetails.MaximumSize = new System.Drawing.Size(950, 0); animationDetails.Name = "AnimationDetails";
         advancedAnimationPanel.Controls.Add(animationDetails, 0, 1);
@@ -856,6 +864,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     {
                         Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
                         PrepareAnimation();
+                        materialAnimation = result.Mesh.MaterialTracks.Count > 0 || result.Mesh.PatternClips.Count > 0;
+                        if (materialAnimationToggle.Checked != materialAnimation) materialAnimationToggle.Checked = materialAnimation;
+                        UpdatePatternFrameIndicator();
                         provenance.Text = result.Provenance; LastError = null;
                         SetStatus((result.TexturedMaterials + result.FlatColorMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
                             "Drag to rotate, scroll to zoom. Static approximation; exports use original PNGs. See Details for verification and limitations.");
@@ -923,8 +934,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     DqixModelTexture PartTexture(DqixModelPart part)
     {
+        if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) return null;
         DqixModelTexture texture;
-        return partTextures.TryGetValue(part.MaterialIndex, out texture) ? texture : null;
+        if (textureByPath.TryGetValue(part.TexturePath, out texture)) return texture;
+        try
+        {
+            DqixViewerStartup.NoLinks(part.TexturePath);
+            if (!String.IsNullOrEmpty(part.TextureSHA256))
+                DqixModelResources.Check(DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256, "Derived texture changed before display.");
+            texture = DqixModelTexture.FromFile(part.TexturePath);
+            textureByPath[part.TexturePath] = texture;
+            return texture;
+        }
+        catch { return null; }
     }
     void RelayoutSurface()
     {
@@ -1033,13 +1055,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         EnsureSoftwareRenderer();
         if (frame == null) frame = new DqixModelFrame(ScreenWidth, ScreenHeight, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-        partTextures.Clear();
+        textureByPath.Clear();
         foreach (var part in result.Mesh.Parts)
         {
             if (!part.HasTextureCoordinates || part.TexturePath == null) continue;
             DqixViewerStartup.NoLinks(part.TexturePath);
-            DqixModelResources.Check(DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256, "Derived texture changed before display.");
-            partTextures[part.MaterialIndex] = DqixModelTexture.FromFile(part.TexturePath);
+            if (!String.IsNullOrEmpty(part.TextureSHA256))
+                DqixModelResources.Check(DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256, "Derived texture changed before display.");
         }
         Fit();
         RenderSoftwareFrame(result);
@@ -1156,6 +1178,45 @@ public sealed class DqixModelBrowser : Forms.UserControl
             ReposeSmoothMotion();
         }
     }
+    public bool MaterialAnimation
+    {
+        get { return materialAnimation; }
+        set
+        {
+            if (materialAnimation == value) return;
+            materialAnimation = value;
+            if (materialAnimationToggle.Checked != value) materialAnimationToggle.Checked = value;
+            if (CurrentResult != null)
+            {
+                var mesh = CurrentResult.Mesh;
+                if (mesh != null && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0))
+                {
+                    int frame = 0;
+                    if (clipIndex >= 0 && clipIndex < mesh.Clips.Count)
+                    {
+                        var clip = mesh.Clips[clipIndex];
+                        int frames = DqixModelSkin.Frames(clip);
+                        double rate = DqixModelSkin.SampleRate(clip);
+                        if (rate > 0) frame = (int)(clipTime * rate);
+                        if (frames > 0) frame = Math.Max(0, Math.Min(frames - 1, frame));
+                    }
+                    if (materialAnimation) DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
+                    else
+                    {
+                        // restore rest UV/colour: re-apply with empty tracks? Instead just reset UV from SourceUV
+                        foreach (var part in mesh.Parts)
+                        {
+                            if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+                            part.ApplyMaterial = false;
+                            part.PatternTexture = null; part.PatternPalette = null;
+                        }
+                    }
+                    UpdatePatternFrameIndicator();
+                    if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
+                }
+            }
+        }
+    }
     public bool SelectClip(string name)
     {
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
@@ -1219,7 +1280,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         try
         {
             DqixModelSkin.Pose(mesh, priorIndex, seconds, smoothMotion);
-            if (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0)
+            if (materialAnimation && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0))
             {
                 int frame = (int)(seconds * DqixModelSkin.SampleRate(mesh.Clips[priorIndex]));
                 DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
@@ -1230,7 +1291,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         finally
         {
             DqixModelSkin.Pose(mesh, priorIndex, priorTime, smoothMotion);
-            if (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0)
+            if (materialAnimation && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0))
             {
                 int frame = (int)(priorTime * DqixModelSkin.SampleRate(mesh.Clips[priorIndex]));
                 DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
@@ -1294,6 +1355,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (legacyWpf || CurrentResult == null) return;
         RenderSoftwareFrame(CurrentResult);
     }
+    void UpdatePatternFrameIndicator()
+    {
+        try
+        {
+            var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+            if (mesh == null) { patternFrameIndicator.Text = "Pattern frame: -"; return; }
+            var names = mesh.Parts.Where(p => !String.IsNullOrEmpty(p.PatternTexture)).Select(p => p.PatternTexture).Distinct().ToList();
+            patternFrameIndicator.Text = names.Count == 0 ? "Pattern frame: (none)" : "Pattern frame: " + String.Join(", ", names);
+        }
+        catch { patternFrameIndicator.Text = "Pattern frame: ?"; }
+    }
     void ApplyPose(int index, double seconds)
     {
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
@@ -1303,7 +1375,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
             // Phase 3: apply same-container material (BTA0) UV SRT / colour animation per frame.
             // Pattern (BTP0) frame swap is data-decoded and stored but texture swapping is deferred.
-            if (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0)
+            if (materialAnimation && (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0))
             {
                 int frame = 0;
                 if (index >= 0 && index < mesh.Clips.Count)
@@ -1317,6 +1389,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
             }
         }
+        UpdatePatternFrameIndicator();
         RenderPose();
     }
     // Re-evaluates the frame that is already shown after the sampling mode changes, without touching
@@ -1551,7 +1624,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (host != null) { host.Child = null; host.Dispose(); host = null; }
             if (surfaceBitmap != null) { surfaceBitmap.Dispose(); surfaceBitmap = null; }
             if (surface != null) { surface.Dispose(); surface = null; }
-            partTextures.Clear(); frame = null;
+            textureByPath.Clear(); frame = null;
             CurrentResult = null; index = null;
         }
         base.Dispose(disposing);

@@ -445,17 +445,30 @@ public static class DqixModelSkin
     }
 
     // Phase 3: apply material (BTA0/nsbta) UV SRT and colour animation to every part that has a matching
-    // native material track, using the given frame index. Pattern (BTP0) frame swap is data-decoded and stored on
-    // the mesh but texture swapping is deferred (pattern frames reference native textures, not converted PNGs).
+    // native material track, using the given frame index. Pattern (BTP0) frame keys are sampled and recorded on
+    // each part (PatternTexture/PatternPalette); texture path swap is best-effort and only happens when a resolver
+    // maps the native texture name to a converted PNG (native extraction for model pattern frames is unresolved).
     // Rest UV is snapshotted into SourceUV on first use so the transform is recomputed from the rest each frame.
     public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame)
+    {
+        ApplyMaterialAnimation(mesh, frame, null);
+    }
+
+    // Optional pattern texture resolver: maps a native pattern-frame texture name (from BTP0) to a converted
+    // PNG path. When null (or a name is absent), the part keeps its base texture path and only the resolved
+    // pattern key is recorded on the part (PatternTexture/PatternPalette). Native texture extraction for model
+    // pattern frames is not yet wired, so swaps are best-effort and documented as unresolved.
+    public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame, Dictionary<string, string> patternTextures)
     {
         if (mesh == null || (mesh.MaterialTracks.Count == 0 && mesh.PatternClips.Count == 0)) return;
         foreach (var part in mesh.Parts)
         {
             if (part.SourceUV.Count != part.UV.Count) { part.SourceUV.Clear(); foreach (var p in part.UV) part.SourceUV.Add(p); }
+            part.PatternTexture = null;
+            part.PatternPalette = null;
             var track = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
-            if (track == null) { if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); } continue; }
+            if (track != null)
+            {
             int f = track.Frames > 0 ? (int)(frame % track.Frames) : 0;
             if (track.UV)
             {
@@ -495,6 +508,34 @@ public static class DqixModelSkin
                 part.EmissionR = (emission & 31) << 3; part.EmissionG = ((emission >> 5) & 31) << 3; part.EmissionB = ((emission >> 10) & 31) << 3;
                 part.NativeAlpha = Math.Min(31, alpha);
                 part.ApplyMaterial = true;
+            }
+            }
+            else
+            {
+                if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+            }
+
+            // Pattern (BTP0) frame swap: sample the frame index, record the resolved key, and swap the part's
+            // texture path when a resolver supplies a converted PNG for that native texture name.
+            var pclip = mesh.PatternClips.FirstOrDefault();
+            var ptrack = pclip == null ? null : pclip.Tracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
+            if (ptrack != null && pclip.Frames > 0)
+            {
+                int pf = frame % pclip.Frames; if (pf < 0) pf += pclip.Frames;
+                var key = ptrack.Sample(pf);
+                if (key != null)
+                {
+                    part.PatternTexture = key.Texture;
+                    part.PatternPalette = key.Palette;
+                    string resolvedPath = null;
+                    if (patternTextures != null && !String.IsNullOrEmpty(key.Texture) &&
+                        patternTextures.TryGetValue(key.Texture, out resolvedPath) && !String.IsNullOrEmpty(resolvedPath))
+                    {
+                        part.TexturePath = resolvedPath;
+                        try { part.TextureSHA256 = DqixModelResources.Hash(resolvedPath, CancellationToken.None); }
+                        catch { part.TextureSHA256 = null; }
+                    }
+                }
             }
         }
     }

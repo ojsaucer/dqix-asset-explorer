@@ -38,6 +38,10 @@ public sealed class DqixModelPart
     public List<Point> UV = new List<Point>();
     // Phase 3: rest UV snapshot used when applying per-frame material (BTA0) UV SRT. Populated lazily.
     public List<Point> SourceUV = new List<Point>();
+    // Phase 3: pattern (BTP0) frame identity resolved for the current frame. Null/empty when no pattern
+    // track matches this part or no frame texture could be resolved.
+    public string PatternTexture;
+    public string PatternPalette;
     public List<int> Indices = new List<int>();
     // Optional authored per-vertex normals, transformed to world space. Empty when the source has none;
     // the rasterizer falls back to the geometric face normal in that case.
