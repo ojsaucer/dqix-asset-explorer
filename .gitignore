@@ -17,6 +17,12 @@
 !/*.md
 !/.gitignore
 !/.gitattributes
+!/LICENSE
+!/THIRD-PARTY-NOTICES.txt
+!/.github/
+/.github/*
+!/.github/workflows/
+!/.github/workflows/*.yml
 
 # Defensive explicit ignores (redundant while /* is in effect, kept for clarity).
 # The game ROM:
@@ -50,3 +56,7 @@ Narchive-1.0.2/
 DSBuff/
 .venv/
 __pycache__/
+# Local, machine-specific scratch scripts are not portable project tooling.
+/FindLz.ps1
+/RunCmp.ps1
+/Test-Extract.ps1

@@ -1,8 +1,14 @@
 [CmdletBinding()]
-param([Parameter(Mandatory=$true)][string]$EvidenceDirectory)
+param(
+    [Parameter(Mandatory=$true)][string]$EvidenceDirectory,
+    [string]$RomRoot,
+    [string]$OutputPath
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-$root=Join-Path $PSScriptRoot 'FONT_MASK_LIBRARY'
+if(!$OutputPath){$OutputPath=Join-Path $PSScriptRoot 'FONT_MASK_LIBRARY'}
+$root=$OutputPath
+if(!$RomRoot){$RomRoot=Join-Path $PSScriptRoot 'UNPACKED\data'}
 if(Test-Path $root){throw 'Font package already exists; never overwrite a sealed package.'}
 $proof=Join-Path $EvidenceDirectory 'font-glyph-proof-20261013'
 $next=Join-Path $EvidenceDirectory 'font-coverage-next'
@@ -42,7 +48,7 @@ foreach($row in Import-Csv "$next\eight-proof\entries.csv"){
 }
 $sources=@()
 foreach($name in @('fi_s7.bin','fi_me.bin','fd_s7.bin','fd_me.bin','font_lv5.gp2')){
-    $path="UNPACKED\data\data\pack_lv5\$name"
+    $path=Join-Path $RomRoot "data\data\pack_lv5\$name"
     $sources+= [ordered]@{Path=$path;SHA256=(Get-FileHash (Join-Path $PSScriptRoot $path)).Hash}
 }
 $evidence=@()

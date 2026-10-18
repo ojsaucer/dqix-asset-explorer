@@ -16,9 +16,9 @@ if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_DARK_MODE'}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $paths=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs',
-    'DqixTextureViewer.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
-    'DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs',
-    'DqixModelResources.cs','DqixAreaScenes.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs') |
+    'DqixTextureViewer.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
+    'DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs',
+    'DqixModelResources.cs','DqixAreaScenes.cs','DqixBrowserAdapter.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
 $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core',

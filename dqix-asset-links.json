@@ -1,0 +1,466 @@
+{
+    "SchemaVersion": 1,
+    "DecompBranch": "decomp-matching",
+    "DecompCommit": "9d6df1df52c08f9e07cf39deb357c38e1c7e0037",
+    "Purpose": "Concrete asset-linkage chains derived from the decomp, for use by the texture/symbol library and evidence pipeline. Source-hashed, read-only reference; no ROM or extracted assets are uploaded.",
+    "ResolvedStrings": [
+        {
+            "Address": "0x020ef1de",
+            "Value": "ARC:/%s",
+            "Role": "Zone object model filename template (sprintf with resource name)",
+            "Evidence": "Pinned USA ROM rodata"
+        },
+        {
+            "Address": "0x020ef1e6",
+            "Value": ".",
+            "Role": "Extension separator used by FormatFilenameAndSetExtension02014d18"
+        },
+        {
+            "Address": "0x020ef1e8",
+            "Value": "nsbmd",
+            "Role": "Zone object model extension"
+        },
+        {
+            "Address": "0x020ef1ee",
+            "Value": "col2",
+            "Role": "Zone object collision extension"
+        },
+        {
+            "Address": "0x020EF20B",
+            "Value": "/data/ani/d_%c%03d.spr",
+            "Role": "Item/field sprite filename template (Overlay 17, ov017_021ae85c)",
+            "Evidence": "Pinned USA ROM rodata"
+        },
+        {
+            "Address": "ov014:0x021895D5",
+            "Value": "data/prm/mons_info2.nat",
+            "Role": "Overlay 14: monster info table (NARC)",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x021895ED",
+            "Value": "data/prm/itemname.gp2",
+            "Role": "Overlay 14: item name GP2 archive",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189603",
+            "Value": "itemname_<LG>.nat",
+            "Role": "Overlay 14: localized item name NARC",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189615",
+            "Value": "data/prm/mon_trv%d.gp2",
+            "Role": "Overlay 14: monster travel GP2 archive (by page)",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x0218962C",
+            "Value": "mon_trv%d_<LG>.nat",
+            "Role": "Overlay 14: localized monster travel NARC",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x0218963F",
+            "Value": "data/ani/bg_si.gp2",
+            "Role": "Overlay 14: background sprite GP2 archive",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189652",
+            "Value": "bg_si_<LG>.pac",
+            "Role": "Overlay 14: localized background sprite PAC",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189661",
+            "Value": "%s.mon",
+            "Role": "Overlay 14: model filename template (modelName + .mon)",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189668",
+            "Value": "data/pack_lv5/enemy.gp2",
+            "Role": "Overlay 14: enemy pack GP2 archive",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189680",
+            "Value": ".cchr",
+            "Role": "Overlay 14: character/model member substring",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x02189686",
+            "Value": ".cmot",
+            "Role": "Overlay 14: motion member substring",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov014:0x0218968C",
+            "Value": ".bact",
+            "Role": "Overlay 14: action/script member substring",
+            "Evidence": "Decoded overlay_0014 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/pack_lv5/chara_mp.gp2",
+            "Role": "Overlay 0: character (party member) GP2 archive",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/chara_sub/s%03df.chr",
+            "Role": "Overlay 0: character front sprite (CHR)",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/chara_sub/s%03db.chr",
+            "Role": "Overlay 0: character back sprite (CHR)",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/chara_sub/s%03dn.chr",
+            "Role": "Overlay 0: character neutral sprite (CHR)",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/prm/mon_btldata.nat",
+            "Role": "Overlay 0: monster battle data (NARC)",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/prm/mon_data.gp2",
+            "Role": "Overlay 0: monster data GP2 archive",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "mon_data_<LG>.nat",
+            "Role": "Overlay 0: localized monster data NARC",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/bin/btarc.nsarc",
+            "Role": "Overlay 0: battle archive (NARC)",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/ani/obj_bt3.gp2",
+            "Role": "Overlay 0: battle object 3 GP2 archive",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "obj_bt3_<LG>.pac",
+            "Role": "Overlay 0: localized battle object 3 PAC",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "data/ani/bg_btl3.pac",
+            "Role": "Overlay 0: battle background 3 PAC",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov0",
+            "Value": "bt_combo%s.spr",
+            "Role": "Overlay 0: combo sprite filename template",
+            "Evidence": "Decoded overlay_0000 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/bgds.gp2",
+            "Role": "Overlay 3: background DS GP2 archive",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "bgds_<LG>.pac",
+            "Role": "Overlay 3: localized background DS PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/obj_tm.gp2",
+            "Role": "Overlay 3: TM object GP2 archive",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "obj_tm_<LG>.pac",
+            "Role": "Overlay 3: localized TM object PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/bg_tm.pac",
+            "Role": "Overlay 3: TM background PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/obj_rikka.pac",
+            "Role": "Overlay 3: rikka object PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/bg_slime3.pac",
+            "Role": "Overlay 3: slime3 background PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/bg_lid.gp2",
+            "Role": "Overlay 3: lid background GP2 archive",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "bg_lid_<LG>.pac",
+            "Role": "Overlay 3: localized lid background PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/obj_luida2.pac",
+            "Role": "Overlay 3: luida2 object PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/cell_inst.pac",
+            "Role": "Overlay 3: cell instance PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "data/ani/lay_sml.lia",
+            "Role": "Overlay 3: small layout LIA",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "obj_smi.pac",
+            "Role": "Overlay 3: small object PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "bg_smitop.pac",
+            "Role": "Overlay 3: small top background PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "obj_sml2.pac",
+            "Role": "Overlay 3: small object 2 PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "bg_smlttl.pac",
+            "Role": "Overlay 3: small title background PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "bg_smliti.pac",
+            "Role": "Overlay 3: small item background PAC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "str_sml_<LG>.nat",
+            "Role": "Overlay 3: localized small string NARC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "str_rkm_<LG>.nat",
+            "Role": "Overlay 3: localized RKM string NARC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "enchab.gp2",
+            "Role": "Overlay 3: enchantment ability GP2 archive",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "enchab_<LG>.nat",
+            "Role": "Overlay 3: localized enchantment ability NARC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "mon_list.gp2",
+            "Role": "Overlay 3: monster list GP2 archive",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        },
+        {
+            "Address": "ov3",
+            "Value": "mon_list_<LG>.nat",
+            "Role": "Overlay 3: localized monster list NARC",
+            "Evidence": "Decoded overlay_0003 (LZOvl)"
+        }
+    ],
+    "ResolvedTables": [
+        {
+            "Name": "data_020e6f48",
+            "Address": "0x020e6f48",
+            "Role": "ZoneAnimationResources: per-model animation slot/extension selector",
+            "Entries": [
+                {
+                    "Mask": "0x01",
+                    "Slot": 0,
+                    "Extension": "nsbca"
+                },
+                {
+                    "Mask": "0x02",
+                    "Slot": 1,
+                    "Extension": "nsbma"
+                },
+                {
+                    "Mask": "0x04",
+                    "Slot": 3,
+                    "Extension": "nsbta"
+                },
+                {
+                    "Mask": "0x08",
+                    "Slot": 2,
+                    "Extension": "nsbtp"
+                },
+                {
+                    "Mask": "0x10",
+                    "Slot": -1,
+                    "Extension": "bcfg"
+                }
+            ]
+        }
+    ],
+    "LinkageChains": [
+        {
+            "Id": "monster-to-model",
+            "Topic": "Monster bestiary to model file",
+            "Source": "include/Resource/MonsterDefinition.h; src/Combat/Overlay_14/func_ov014_021850cc.cpp",
+            "Steps": [
+                "MonsterDefinition record carries name and modelName (relocated by RelocateThreeFields_0206ef48 over a Header0206f0f8 + records + string pool; 28 bytes USA/EUR, 20 bytes JPN).",
+                "Bestiary loader builds a filename from modelName via sprintf(file, \"%s.mon\", modelName) (resolved: ov014:0x02189661).",
+                "Loads the GP2 archive data/pack_lv5/enemy.gp2 (ov014:0x02189668), then extracts the member whose name contains the filename.",
+                "NARC member is decompressed; FindFilesInNarcBySubstring locates .cchr (model), .cmot (motion) and .bact (action/script) members.",
+                "Object3D::LoadFromCCHROrCMOTArchive loads the model from .cchr and motion from .cmot; actions from .bact.",
+                "Also loads monster info from data/prm/mons_info2.nat and localized item names from data/prm/itemname.gp2 / itemname_<LG>.nat.",
+                "Background sprites from data/ani/bg_si.gp2 / bg_si_<LG>.pac."
+            ],
+            "Unresolved": "None remaining for this chain. Overlay-14 strings fully resolved via LZOvl decompression (decode_ov14.py)."
+        },
+        {
+            "Id": "zone-object-to-model",
+            "Topic": "Zone/overlay object to model file",
+            "Source": "src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp; src/World/LoadZoneObjectResource.cpp; include/World/ZoneResourceInitialization.h",
+            "Steps": [
+                "Zone resource record holds a resource NAME (not a numeric id): the field is dereferenced as char* (func_02014a24 tests name[3]=='A') and passed to a %s format.",
+                "FormatFilenameAndSetExtension02014d18(name, ext, buf) = sprintf(buf, \"ARC:/%s\", name) then set/append \".<ext>\".",
+                "Model resolves as ARC:/<name>.nsbmd; collision as ARC:/<name>.col2.",
+                "LoadZoneObjectResource loads the .nsbmd, calls Object3D::SetModelFromFile (TextureStagingMode_Normal), then shares textures across the zone model list via Model3D::ApplyTexturesFromModel and SetTEX0.",
+                "Animation resources are selected by flag mask from data_020e6f48 (nsbca/nsbma/nsbta/nsbtp/bcfg) into fixed slots."
+            ]
+        },
+        {
+            "Id": "texture-to-model",
+            "Topic": "TEX0 texture to model/material linkage",
+            "Source": "src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp; src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp; src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp",
+            "Steps": [
+                "NSBXX_LinkTEX0ToMDL0 loops over every model in an MDL0 and attaches the TEX0 texture image and palette to each.",
+                "Attachment is by NAME: NSBXXMaterialPairing name lists (16-byte fixed names) are matched against the TEX0 texture/palette name lists.",
+                "AttachTextureImageToModelMaterials writes the texture's TEXIMAGE_PARAMS and recomputes xScale_/yScale_ per material.",
+                "AttachTexturePaletteToModelMaterials writes texturePaletteVRAMOffset_ per material.",
+                "DetachTextureImageFromModel / DetachTexturePaletteFromModel reverse the process."
+            ]
+        },
+        {
+            "Id": "animation-to-material",
+            "Topic": "Animation track to material/bone linkage",
+            "Source": "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp; .../MAT.cpp; .../MPT.cpp; .../JAC.cpp",
+            "Steps": [
+                "MAM/MAT/MPT animation tracks are linked to model materials by NAME (GetMatIdxByName via NSBXXNameList_SearchIndex).",
+                "JAC animation tracks are linked by bone-matrix index (track->flagsAndTargetBoneMatrix_ >> 24).",
+                "Entries are marked with 0x100 in anim->entries_."
+            ]
+        },
+        {
+            "Id": "gp2-extraction",
+            "Topic": "Single-member GP2/GPC archive extraction",
+            "Source": "src/Combat/Main/ExtractFileFromGP2.cpp; include/Filesystem/FileIO.h; include/Filesystem/GPC.h",
+            "Steps": [
+                "ExtractFileFromGP2(gp2Path, innerFilePath, outSize) reads one named member into the 0x0211e33c scratch.",
+                "Applies StringReplaceLanguageTag for language substitution before lookup.",
+                "GPC header uses CRC-based member identity (GetFileByCRC) and word-based offsets/sizes.",
+                "BackgroundLoader::QueueLoadFileInGP2 is the async equivalent."
+            ]
+        }
+    ],
+    "SupportingStructures": [
+        {
+            "Name": "MonsterDefinition",
+            "Source": "include/Resource/MonsterDefinition.h",
+            "Fields": "name, modelName, monsterId, (USA/EUR) localizedText"
+        },
+        {
+            "Name": "FontBankLoader",
+            "Source": "include/Resource/FontBankLoader.h",
+            "Fields": "primaryTable, supplementalTable, loadTasks[8], requestedBank, customFontName[16], dispatchStage"
+        },
+        {
+            "Name": "FontGlyphTable",
+            "Source": "include/Resource/FontGlyphTable.h",
+            "Fields": "glyphBytes, glyphWidth, glyphHeight, glyphCount, keys, glyphs"
+        },
+        {
+            "Name": "GlyphMetrics",
+            "Source": "include/Graphics/GlyphMetrics.h",
+            "Fields": "rowHeight, columnWidth, displayMode"
+        },
+        {
+            "Name": "GlyphBitmapContext",
+            "Source": "include/Graphics/GlyphBitmapContext.h",
+            "Fields": "buffer, colorSchemeIndex"
+        },
+        {
+            "Name": "MessageSystem",
+            "Source": "include/Resource/MessageSystem.h",
+            "Fields": "textBuffer, formatBuffer, expandedBuffer, tokenCount, tokenIndex, bitmapAllocationBits"
+        },
+        {
+            "Name": "BmdjSceneElement",
+            "Source": "include/World/BmdjScriptNode.h",
+            "Fields": "id, flags, state, position, resource (BmdjElementResource: polygons | Model3D*), parent, linkedElement2c"
+        },
+        {
+            "Name": "ZoneTerrainGrid",
+            "Source": "include/World/ZoneTerrain.h",
+            "Fields": "cells[96][12], scale, position, angle"
+        },
+        {
+            "Name": "Bounds3D",
+            "Source": "include/World/Bounds3D.h",
+            "Fields": "maximum, minimum"
+        }
+    ],
+    "Limitations": [
+        "The item/field sprite filename template /data/ani/d_%c%03d.spr is now resolved to USA ROM rodata 0x020EF20B, but the SPR parser function itself is still not matched/public C++ at this snapshot. The project own SPR decoder (DqixSpritePreview/DqixGraphics) handles the payload.",
+        "Enemy/material palette association is not established by the decomp; evidenced only by source-SHA and visual review in the project pipeline.",
+        "No ROM or extracted assets are uploaded; all values are verified locally against the pinned USA binary."
+    ],
+    "DecoderNote": "Overlay 14 was decompressed using the LZOvl (reverse LZ) algorithm from dsdecmp/FEAT. The decoder is saved as decode_ov14.py in the workspace. Key correction: DISP adjustment is +3 (not +2 as the format description states), and the header is little-endian (not big-endian as the format description states)."
+}

@@ -118,7 +118,8 @@ foreach($axis in 0..2){foreach($reverse in @($false,$true)){foreach($rotation in
 $square=[double[]]@(0,0,0,2,0,0,2,2,0,0,2,0)
 $m=Read (Save 'convex-original-diagonal' (Fixture $square))
 Assert 'Convex quad keeps original 0-2 diagonal exactly' (($m.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3' -and $m.ConcaveQuads -eq 0)
-Reject 'Nonplanar concave remains blocked' (Fixture @(0,0,0,2,0,0,.5,.5,.25,0,2,0)) 'Nonplanar concave'
+$m=Read (Save 'nonplanar-concave-preview' (Fixture @(0,0,0,2,0,0,.5,.5,.25,0,2,0)))
+Assert 'Nonplanar concave uses explicit preview fan and records approximation' ($m.NonplanarQuads -eq 1 -and $m.ConcaveQuads -eq 1 -and ($m.Parts[0].Indices -join ',') -ceq '0,1,2,0,2,3')
 Reject 'Bowtie remains explicitly rejected' (Fixture @(0,0,0,2,2,0,0,2,0,2,0,0)) 'Self-intersecting'
 Reject 'Touching nonadjacent edge rejected' (Fixture @(0,0,0,2,0,0,0,2,0,1,0,0)) 'Self-intersecting'
 $joint=[double[]]@(0.00001,0,0,0,0,0.00001,0,0,0,0,0.00001,0,0,0,0,2)

@@ -1,0 +1,31 @@
+{
+  "SchemaVersion": 1,
+  "Files": [
+    "LICENSE", "THIRD-PARTY-NOTICES.txt", "README.md", "DEPENDENCIES.md",
+    "dqix-release-files.json", "Build-DqixRelease.ps1", "Verify-DqixDependencies.ps1",
+    "Open-DqixTextureViewer.cmd", "Open-DqixTextureViewer.vbs", "Start-DqixTextureViewer.ps1",
+    "Initialize-DqixViewerStartup.ps1", "DqixFileSafety.ps1", "DqixWorkspace.ps1",
+    "Prepare-DqixWorkspace.ps1", "Invoke-DqixRomPreparation.ps1", "Extract-DqixRom.ps1",
+    "Export-DqixTextures.ps1", "Export-Dqix2D.ps1", "Get-DqixTextureCandidates.ps1",
+    "Set-DqixCandidateContext.ps1", "Build-DqixTextureLibrary.ps1", "New-DqixRomCheckpoint.ps1",
+    "DqixCatalogIntegrity.ps1", "DqixGraphicsAdmission.ps1", "Add-DqixReplacementMetadata.ps1", "Add-DqixVerifiedRawMetadata.ps1",
+    "DqixGraphics.cs", "DqixTextureCatalog.cs", "DqixSpritePreview.cs", "DqixTextureExport.cs",
+    "DqixTextureViewer.cs", "DqixBrowserAdapter.cs", "DqixPreviewTiming.cs", "DqixSavedSelections.cs",
+    "DqixViewerStartup.cs", "DqixTextureEvidence.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs",
+    "DqixGp2Extractor.cs", "DqixRuntimeResourceRoles.cs", "DqixRawMaterialContext.cs",
+    "DqixModelGeometry.cs", "DqixModelResources.cs", "DqixModelPreview.cs", "DqixModelRaster.cs",
+    "DqixPreviewExport.cs", "DqixAnimatedExport.cs", "DqixRomImport.cs", "DqixFonts.cs",
+    "DqixSymbols.cs", "DqixPaletteContexts.cs", "DqixAssetLinks.cs", "DqixAreaScenes.cs",
+    "DqixArchiveExtraction.cs", "DqixLzDecompressor.cs", "DqixPreparationFiles.cs",
+    "dqix-sprite-layout-evidence.json", "dqix-language-evidence.json", "dqix-context-rules.json",
+    "dqix-runtime-resource-evidence.json", "dqix-decomp-leads.json", "dqix-asset-links.json"
+  ],
+  "Tool": {
+    "Name": "Apicula",
+    "Path": "apicula-latest-windows/apicula.exe",
+    "SHA256": "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8",
+    "License": "0BSD",
+    "Notice": "THIRD-PARTY-NOTICES.txt",
+    "Source": "https://github.com/scurest/apicula/tree/3d4e91e"
+  }
+}

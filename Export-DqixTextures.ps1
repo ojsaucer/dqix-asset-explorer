@@ -17,16 +17,32 @@ param(
     [string]$InputPath,
     [string]$OutputPath,
     [string]$FileFilter = '*',
-    [switch]$Resume
+    [switch]$Resume,
+    [string]$RomPath,
+    [string]$Workspace,
+    [switch]$SkipConversions,
+    [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
+# ROM-only path: extract the ROM into a managed workspace first.
+if ($RomPath) {
+    $extractScript = Join-Path $PSScriptRoot 'Extract-DqixRom.ps1'
+    if (!(Test-Path -LiteralPath $extractScript)) { throw "Missing extractor: $extractScript" }
+    if (!$Workspace) { $Workspace = Join-Path $env:LOCALAPPDATA 'DqixViewer' }
+    Write-Host "Extracting ROM to managed workspace..."
+    $import = & $extractScript -RomPath $RomPath -Workspace $Workspace -CancellationToken $CancellationToken
+    $extracted = $import.InputDirectory
+    if (!(Test-Path -LiteralPath $extracted)) { throw "Extraction did not produce $extracted" }
+    if (!$InputPath) { $InputPath = $extracted }
+}
 if(!$InputPath){$InputPath=(Join-Path $PSScriptRoot 'UNPACKED\data')}
 if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'TEXTURE_EXPORT')}
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$inputRoot = (Resolve-Path -LiteralPath $InputPath).Path.TrimEnd('\')
-$outputRoot = [IO.Path]::GetFullPath($OutputPath)
+. "$PSScriptRoot\DqixFileSafety.ps1"
+$inputRoot = (Get-DqixLocalPath ((Resolve-Path -LiteralPath $InputPath).Path)).TrimEnd('\')
+$outputRoot = Get-DqixLocalPath $OutputPath
 if ((Test-Path -LiteralPath $outputRoot) -and !$Resume) {
     throw "Output already exists. Choose a new -OutputPath: $outputRoot"
 }
@@ -34,24 +50,13 @@ if ($Resume -and (!(Test-Path -LiteralPath "$outputRoot\files.csv") -or
     (Test-Path -LiteralPath "$outputRoot\conversions.csv"))) {
     throw 'Resume requires an interrupted archive pass with files.csv and no conversions.csv.'
 }
-if ($outputRoot.StartsWith($inputRoot + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    throw 'Output must not be inside the input directory.'
+if ((Test-DqixInside $outputRoot $inputRoot) -or (Test-DqixInside $inputRoot $outputRoot)) {
+    throw 'Output must not overlap the input directory.'
 }
 $apicula = Join-Path $PSScriptRoot 'apicula-latest-windows\apicula.exe'
-$narchive = Join-Path $PSScriptRoot 'Narchive-1.0.2\Narchive.exe'
-$decompress = Join-Path $PSScriptRoot 'Release\DQIXDecompress.exe'
-foreach ($tool in @($apicula, $narchive, $decompress)) {
-    if (!(Test-Path -LiteralPath $tool -PathType Leaf)) {
-        throw "Required tool is missing: $tool"
-    }
-    # Use the installed tool's public API rather than starting thousands of CLR
-    # processes. Loading its bytes leaves downloaded files and their metadata intact.
-    if (!('Narchive.Formats.NarcArchive' -as [type])) {
-        foreach ($name in @('McMaster.Extensions.CommandLineUtils.dll', 'System.ValueTuple.dll', 'Narchive.exe')) {
-            $path = Join-Path ([IO.Path]::GetDirectoryName($narchive)) $name
-            [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($path)) | Out-Null
-        }
-    }
+if (!$SkipConversions) { & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $PSScriptRoot }
+if (!('DqixArchiveExtraction' -as [type])) {
+    Add-Type -Path @('DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs','DqixLzDecompressor.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ })
 }
 foreach ($directory in @($outputRoot, "$outputRoot\assets", "$outputRoot\textures", "$outputRoot\logs")) {
     [IO.Directory]::CreateDirectory($directory) | Out-Null
@@ -95,7 +100,10 @@ function Invoke-LoggedTool {
         if (!$process.Start()) { throw "Could not start $Executable" }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (!$process.WaitForExit(120000)) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (!$process.WaitForExit(100)) {
+            if ($CancellationToken.IsCancellationRequested) { $process.Kill(); $process.WaitForExit(); $CancellationToken.ThrowIfCancellationRequested() }
+            if ($clock.Elapsed.TotalSeconds -lt 120) { continue }
             $process.Kill()
             $process.WaitForExit()
             $message = $stdout.Result + "`r`n" + $stderr.Result + "`r`nTIMEOUT after 120 seconds."
@@ -281,11 +289,14 @@ if ($Resume) {
         }
     }
     foreach ($record in @($records | Where-Object Status -eq 'compressed-expanded')) {
-        $path = "$outputRoot\assets\$($record.Id)\source.gp1.dcmp"
+        $gp1 = $record.Extension -eq '.gp1'
+        $path = if ($gp1) { "$outputRoot\assets\$($record.Id)\source.gp1.dcmp" } else { "$outputRoot\assets\$($record.Id)\decoded$($record.Extension)" }
         if (!$completedPaths.ContainsKey($path)) {
+            $sourceSuffix = if ($gp1) { 'decompressed.gpc1' } else { 'decoded' + $record.Extension }
+            $group = if ($gp1) { $record.Id } elseif ($record.Parent) { $record.Parent } else { 'root:' + [IO.Path]::GetDirectoryName($record.Path).Substring($inputRoot.Length) }
             $queue.Enqueue([pscustomobject]@{
-                Path = $path; Source = $record.Source + ' > decompressed.gpc1'
-                Parent = $record.Id; Depth = @($record.Source -split ' > ').Count; Group = $record.Id
+                Path = $path; Source = $record.Source + ' > ' + $sourceSuffix
+                Parent = $record.Id; Depth = @($record.Source -split ' > ').Count; Group = $group
             })
         }
     }
@@ -295,6 +306,7 @@ Write-Host "Inspecting $rootCount source files. Originals will not be changed."
 
 try {
     while ($queue.Count -gt 0) {
+        $CancellationToken.ThrowIfCancellationRequested()
         $item = $queue.Dequeue()
         $sequence++
         $id = 'a{0:D6}' -f $sequence
@@ -333,25 +345,24 @@ try {
                     if ($signature -eq 'NARC') {
                         if ($bytes.Length -lt 28) { throw 'Truncated NARC header.' }
                         $expected = [BitConverter]::ToUInt16($bytes, 24)
-                        $namingIssue = Get-NarcNamingIssue $bytes
-                        if ($namingIssue) { Write-Warning "$($item.Source): $namingIssue; using numbered entries." }
-                        [Narchive.Formats.NarcArchive]::Extract($item.Path, "$work\files", [bool]$namingIssue)
+                        $nativeNames = [DqixArchiveExtraction]::ExtractNarc($bytes, "$work\files")
                         [IO.File]::WriteAllText("$outputRoot\logs\$id.log",
-                            "Extracted using installed Narchive.Formats.NarcArchive API.`r`n$namingIssue")
+                            "Extracted with bounded managed NARC reader. Native filenames preserved=$nativeNames. Numbered fallback identities retain exact FAT indexes; original names remain in the unchanged archive.")
                         $childRoot = "$work\files"
                     }
                     elseif ($signature -eq 'GPC2') {
                         if ($bytes.Length -lt 20) { throw 'Truncated GPC2 header.' }
                         $expected = [BitConverter]::ToUInt16($bytes, 4) -band 0xFFF
-                        $message = Invoke-LoggedTool $decompress @($item.Path) $work "$outputRoot\logs\$id.log"
+                        [DqixArchiveExtraction]::ExtractGpc($bytes, "$work\export")
+                        [IO.File]::WriteAllText("$outputRoot\logs\$id.log", 'Extracted with verified managed GPC reader.')
                         $childRoot = "$work\export"
                     }
                     else {
                         if ($bytes.Length -lt 20) { throw 'Truncated GPC1 header.' }
                         $expected = [BitConverter]::ToUInt16($bytes, 4) -band 0xFFF
                         $childRoot = "$work\files"
-                        Expand-Gpc1 $bytes $childRoot
-                        [IO.File]::WriteAllText("$outputRoot\logs\$id.log", 'Extracted raw GPC1 members using validated word offsets and sizes.')
+                        [DqixArchiveExtraction]::ExtractGpc($bytes, $childRoot)
+                        [IO.File]::WriteAllText("$outputRoot\logs\$id.log", 'Extracted GPC1 members with verified bounds, CRCs and CP932 names.')
                     }
                     $children = @()
                     if (Test-Path -LiteralPath $childRoot) {
@@ -370,9 +381,7 @@ try {
                     $seen[$record.SHA256] = $id
                     $record.Status = 'archive-extracted'
                     $record.Detail = "$expected entries"
-                    if ($signature -eq 'NARC' -and $namingIssue) {
-                        $record.Detail += "; numbered entries: $namingIssue"
-                    }
+                    if ($signature -eq 'NARC' -and !$nativeNames) { $record.Detail += '; numbered-fallback: absent or unsafe native names; no filename semantics claimed' }
                 }
             }
             elseif ($record.Extension -eq '.gp1') {
@@ -391,8 +400,8 @@ try {
                 [IO.Directory]::CreateDirectory($work) | Out-Null
                 $copy = "$work\source.gp1"
                 [IO.File]::Copy($item.Path, $copy, $false)
-                $message = Invoke-LoggedTool $decompress @($copy) $work "$outputRoot\logs\$id.log"
-                $decoded = [IO.File]::ReadAllBytes($copy + '.dcmp')
+                $decoded = [DqixGpcVerifier]::Decode($bytes).Data
+                [IO.File]::WriteAllBytes($copy + '.dcmp', $decoded)
                 if ($decoded.Length -ne $length -or $decoded.Length -lt 4 -or
                     [Text.Encoding]::ASCII.GetString($decoded, 0, 4) -ne 'GPC1') {
                     throw 'Packed GP1 decompression did not produce the expected GPC1 and length.'
@@ -403,6 +412,18 @@ try {
                 })
                 $record.Status = 'compressed-expanded'
                 $record.Detail = 'Decompressed GPC1 on a copy; queued for structural extraction.'
+            }
+            elseif ($bytes.Length -ge 4 -and $bytes[0] -in @(0x10,0x11) -and
+                $record.Extension -in @('.nsbmd','.nsbtx','.nsbtp','.nsbta','.nsbca','.cchr','.cmot')) {
+                if ($item.Depth -ge 16) { throw 'Compression nesting limit reached.' }
+                $decoded = [DqixLzDecompressor]::Decompress($bytes)
+                $work = "$outputRoot\assets\$id"
+                [void][IO.Directory]::CreateDirectory($work)
+                $path = Join-Path $work ('decoded' + $record.Extension)
+                [IO.File]::WriteAllBytes($path, $decoded)
+                $queue.Enqueue([pscustomobject]@{Path=$path;Source=$item.Source+' > decoded'+$record.Extension;Parent=$id;Depth=$item.Depth+1;Group=$item.Group})
+                $record.Status = 'compressed-expanded'
+                $record.Detail = 'Managed Nitro LZ10/LZ11 decode; original retained.'
             }
             elseif ($signature -in @('BCA0', 'BMA0', 'BVA0')) {
                 $record.Status = 'animation-data'
@@ -418,6 +439,7 @@ try {
             }
         }
         catch {
+            $CancellationToken.ThrowIfCancellationRequested()
             $record.Status = 'failed'
             $record.Detail = $_.Exception.Message
             Write-Warning "$($item.Source): $($record.Detail)"
@@ -433,7 +455,8 @@ finally {
 }
 
 $groupNumber = 0
-foreach ($group in @($groups.Keys | Sort-Object)) {
+foreach ($group in @($groups.Keys | Sort-Object | Where-Object { !$SkipConversions })) {
+    $CancellationToken.ThrowIfCancellationRequested()
     $inputs = $groups[$group]
     if (@($inputs | Where-Object { $_.Signature -in @('BMD0', 'BTX0') }).Count -eq 0) {
         continue

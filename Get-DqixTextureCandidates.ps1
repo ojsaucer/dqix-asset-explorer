@@ -25,6 +25,9 @@ external palettes, raw-inspection-only data and pattern animation are not admitt
 #>
 [CmdletBinding()]
 param(
+    [string]$RomRoot,
+    [string]$Workspace,
+    [string]$OutputPath,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [ValidateRange(0, 10000)][int]$SampleGroups = 0,
     [string[]]$SourceArchives = @(),
@@ -36,10 +39,15 @@ param(
     [switch]$StaticMaterialBindingsOnly,
     [switch]$ObgOnly,
     [string]$SpriteLayoutEvidencePath,
-    [string[]]$TwoDimensionalSources=@()
+    [string[]]$TwoDimensionalSources=@(),
+    [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$TwoDimensionalDirectory){$TwoDimensionalDirectory=(Join-Path $PSScriptRoot 'TEXTURE_2D')}
+if(!$Workspace){$Workspace=$PSScriptRoot}
+if(!$RomRoot){$RomRoot=(Join-Path $Workspace 'UNPACKED\data')}
+if(!$OutputPath){if($OutputDirectory){$OutputPath=$OutputDirectory}else{$OutputPath=(Join-Path $Workspace 'TEXTURE_CANDIDATES')}}
+if(!$OutputDirectory){$OutputDirectory=$OutputPath}
+if(!$TwoDimensionalDirectory){$TwoDimensionalDirectory=(Join-Path $Workspace 'TEXTURE_2D')}
 if(!$SpriteLayoutEvidencePath){$SpriteLayoutEvidencePath=(Join-Path $PSScriptRoot 'dqix-sprite-layout-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -48,11 +56,11 @@ if($ObgOnly){
         $SourceArchives.Count -gt 0 -or $SampleGroups -gt 0 -or $TwoDimensionalSources.Count -gt 0){
         throw 'ObgOnly is a complete, separate verified minimap source pass.'
     }
-    & "$PSScriptRoot\Get-DqixObgCandidates.ps1" -OutputDirectory $OutputDirectory -InventoryPath (Join-Path $TwoDimensionalDirectory 'files.csv')
+    & "$PSScriptRoot\Get-DqixObgCandidates.ps1" -OutputDirectory $OutputPath -InventoryPath (Join-Path $TwoDimensionalDirectory 'files.csv')
     return
 }
 . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
-$spriteLayoutApprovals = Read-DqixSpriteLayoutEvidence $SpriteLayoutEvidencePath $PSScriptRoot ($PSBoundParameters.ContainsKey('SpriteLayoutEvidencePath'))
+$spriteLayoutApprovals = Read-DqixSpriteLayoutEvidence $SpriteLayoutEvidencePath $Workspace ($PSBoundParameters.ContainsKey('SpriteLayoutEvidencePath'))
 if ($AdditionalResourcesOnly -and !$AdditionalResourcesPath) { throw 'AdditionalResourcesOnly requires AdditionalResourcesPath.' }
 if ($StaticMaterialBindingsOnly -and (!$AdditionalResourcesOnly -and $SourceArchives.Count -eq 0)) {
     throw 'The static binding pilot requires AdditionalResourcesOnly or exact SourceArchives.'
@@ -71,7 +79,7 @@ $twoNamespace=[IO.Path]::GetFileName($twoRoot)
 Add-Type -AssemblyName System.Drawing
 if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
 if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
-$output = [IO.Path]::GetFullPath($OutputDirectory)
+$output = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $output) { throw "Choose a new candidate directory: $output" }
 [IO.Directory]::CreateDirectory("$output\images") | Out-Null
 [IO.Directory]::CreateDirectory("$output\logs") | Out-Null
@@ -157,7 +165,11 @@ function Read-InfoBatch([string[]]$Paths, [string]$Id) {
         $null = $process.Start()
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (!$process.WaitForExit(60000)) { $process.Kill(); $process.WaitForExit(); throw 'Nitro metadata inspection timed out.' }
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        while (!$process.WaitForExit(100)) {
+            if ($CancellationToken.IsCancellationRequested) { $process.Kill(); $process.WaitForExit(); $CancellationToken.ThrowIfCancellationRequested() }
+            if ($clock.Elapsed.TotalSeconds -gt 60) { $process.Kill(); $process.WaitForExit(); throw 'Nitro metadata inspection timed out.' }
+        }
         $text = $stdout.Result
         $errors = $stderr.Result
         [IO.File]::WriteAllText("$output\logs\$Id.txt", $text + "`r`n" + $errors)
@@ -254,7 +266,9 @@ function Get-ArchiveAliasIndex($Candidates, [string[]]$CanonicalSources) {
 
 try {
     foreach ($export in @('TEXTURE_EXPORT', 'TEXTURE_EFFECTS')) {
-        foreach ($row in (Import-Csv -LiteralPath "$PSScriptRoot\$export\files.csv")) {
+        $CancellationToken.ThrowIfCancellationRequested()
+        if ($export -eq 'TEXTURE_EFFECTS' -and !(Test-Path -LiteralPath "$Workspace\$export\files.csv")) { continue }
+        foreach ($row in (Import-Csv -LiteralPath "$Workspace\$export\files.csv")) {
             $key = $export + ':' + $row.Id
             $record = [pscustomobject]@{
                 Key = $key; Source = $row.Source; Path = $row.Path; Decoded = $row.Path
@@ -269,7 +283,7 @@ try {
             if ($row.Extension -notin @('.nsbmd', '.nsbtx', '.nsbtp') -or $row.Source -match '[\\/]\.svn[\\/]') { continue }
             if ($SourceArchives.Count -gt 0 -and ($record.Source -split ' > ')[0] -cnotin $SourceArchives) { continue }
             if ($row.Status -eq 'unresolved' -and $export -eq 'TEXTURE_EXPORT') {
-                $record.Decoded = "$PSScriptRoot\TEXTURE_COMPRESSED\$($row.Parent)\input\$($row.Id)$($row.Extension)"
+                $record.Decoded = "$Workspace\TEXTURE_COMPRESSED\$($row.Parent)\input\$($row.Id)$($row.Extension)"
             }
             if (!(Test-Path -LiteralPath $record.Decoded)) { Add-Review $record 'Decoded source unavailable.'; continue }
             if ($row.Source -match '^data\\map\\([^\\ >.]+)\.(ambl|amdj) > ') {
@@ -313,6 +327,7 @@ try {
     }
     $contextCount = 0
     foreach ($context in $contexts) {
+        $CancellationToken.ThrowIfCancellationRequested()
         $contextCount++
         $textures = [Collections.Generic.List[object]]::new()
         $palettes = [Collections.Generic.List[object]]::new()
@@ -449,6 +464,7 @@ try {
         $spriteRecords = @($spriteRecords | Where-Object { (Get-Language $_.Group[0].Source) -in @('English','Neutral') } | Select-Object -First $SampleGroups)
     }
     foreach ($group in $spriteRecords) {
+        $CancellationToken.ThrowIfCancellationRequested()
         $record = $twoFiles[$group.Name]
         if($twoSourceFilter.Count -gt 0 -and !$twoSourceFilter.Contains($record.Source)){continue}
         if ($record.Source -match '[\\/]\.svn[\\/]') { Add-Review $record 'Development copy excluded from primary runtime candidates.'; continue }
@@ -481,6 +497,7 @@ try {
     $sheetAccepted = 0
     $screens = @($images | Where-Object Kind -eq 'screen-layer')
     foreach ($group in $sheets) {
+        $CancellationToken.ThrowIfCancellationRequested()
         $record = $twoFiles[$group.Name]
         if($twoSourceFilter.Count -gt 0 -and !$twoSourceFilter.Contains($record.Source)){continue}
         if ($record.Source -match '[\\/]\.svn[\\/]') { Add-Review $record 'Development copy excluded.'; continue }

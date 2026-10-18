@@ -211,6 +211,18 @@ public sealed class DqixSymbolLibrary
         Verify(RelativeFile(package, "manifest.json"), ManifestSHA256);
         foreach (DqixSymbolFile file in files.Values) Verify(RelativeFile(workspace, file.Path), file.SHA256);
     }
+    public IEnumerable<string> ProtectedDirectories
+    {
+        get
+        {
+            var roots = new List<string> { workspace, package };
+            foreach (DqixSymbolFile file in files.Values) roots.Add(Path.GetDirectoryName(RelativeFile(workspace, file.Path)));
+            foreach (DqixSymbolEntry entry in Manifest.Entries) foreach (DqixSymbolContext context in entry.Contexts)
+                roots.Add(Path.GetDirectoryName(RelativeFile(workspace, context.ProofPath)));
+            if (textures != null) { roots.AddRange(textures.PreviewProtectedDirectories); }
+            return roots;
+        }
+    }
     private DqixSymbolContext Context(string id, string contextId, bool diagnostic, bool candidate)
     {
         DqixSymbolEntry entry;
@@ -551,6 +563,10 @@ public sealed class DqixSymbolBrowser : UserControl
         export.Click += delegate { using (var dialog = new FolderBrowserDialog { Description = "Choose a separate export parent, not source/package/owner inputs." })
             if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportSelected(dialog.SelectedPath); }); };
         tools.Controls.Add(export);
+        var exportPreview = new Button { Name = "ExportSymbolPreview", Text = "Export preview...", AutoSize = true };
+        exportPreview.Click += delegate { using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the preview export." })
+            if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { var r = ExportSymbolPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 0, 0); status.Text = "Preview exported: " + r.PngPath; }); };
+        tools.Controls.Add(exportPreview);
         currentPng.Click += delegate {
             if (!String.IsNullOrEmpty(CurrentPngExportParent)) { Run(delegate { ExportCurrentPng(CurrentPngExportParent); }); return; }
             using (var dialog = new FolderBrowserDialog { Description = "Export the current native-size assembled PNG and bound metadata; no picks required." })
@@ -841,5 +857,52 @@ public sealed class DqixSymbolBrowser : UserControl
             return Library.ReadDisplay(id, chosen.Id, true, "grayscale", true);
         });
     }
+    public DqixPreviewExport.StillResult ExportSymbolPreview(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (!PreviewReady || canvas == null || canvas.Image == null)
+            throw new InvalidOperationException("No verified symbol preview.");
+        var img = canvas.Image;
+        int w = width > 0 ? width : img.Width;
+        int h = height > 0 ? height : img.Height;
+        if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+        string expectedHash = DqixTextureExport.NativeRgbaHash(img);
+        var recipe = new DqixPreviewExport.StillRecipe
+        {
+            Section = "Symbols",
+            Identity = (CurrentEntryId ?? "symbol") + ":" + (CurrentContextId ?? "context"),
+            Label = CurrentEntryId ?? "symbol",
+            CaptureMode = "content",
+            Width = w,
+            Height = h,
+            SizeMode = "current-preview",
+            BackgroundArgb = unchecked((int)0xFFFFFFFF),
+            PreserveAlpha = true,
+            TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+            SamplingMode = "static",
+        };
+        recipe.SourceHashes["preview-rgba-sha256"] = expectedHash;
+        recipe.Limitations.Add("Symbol diagnostic tint preview; not a native export.");
+        var roots = new List<string>(Library.ProtectedDirectories);
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate
+        {
+            var currentImg = canvas.Image;
+            if (currentImg == null) throw new IOException("Symbol preview unavailable.");
+            string actual = DqixTextureExport.NativeRgbaHash(currentImg);
+            if (!String.Equals(actual, expectedHash, StringComparison.Ordinal)) throw new IOException("Symbol preview changed before export.");
+            if (w != currentImg.Width || h != currentImg.Height)
+            {
+                var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(scaled))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                    g.DrawImage(currentImg, 0, 0, w, h);
+                }
+                return scaled;
+            }
+            return new Bitmap(currentImg);
+        }, parent, roots);
+    }
+
     protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } } base.Dispose(disposing); }
 }

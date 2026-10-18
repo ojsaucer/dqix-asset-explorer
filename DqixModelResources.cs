@@ -17,6 +17,10 @@ using System.Web.Script.Serialization;
 public sealed class DqixModelOptions
 {
     public string Workspace, CacheDirectory;
+    // Optional frozen helper/converter root for validation. Asset paths always remain under Workspace.
+    // Null preserves the normal working-tree startup and verification behaviour.
+    public string CodeDirectory;
+    public readonly List<string> PreviewProtectedDirectories = new List<string>();
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
 }
 public sealed class DqixAnimationMember
@@ -28,6 +32,9 @@ public sealed class DqixAnimationMember
     public string Kind;      // "nsbca" (skeletal), "nsbta" (material/UV SRT), or "nsbtp" (pattern)
     public uint ZoneMask;    // game flag mask for this clip kind (0x1 BCA0, 0x4 BTA0, 0x8 BTP0); 0 when unclassified
     public int ZoneSlot = -2; // game animation slot; -2 when unclassified (-1 is the real BCFG package slot)
+    // Wrapped clips are replayed from their exact .mon source at load time, including cache hits.
+    // SHA256/Bytes still identify the decoded animation, not the enclosing archive.
+    public string SourceSHA256, WrapperChain, Source;
 }
 public sealed class DqixModelContext
 {
@@ -40,6 +47,7 @@ public sealed class DqixModelContext
     public readonly List<DqixAnimationMember> PatternAnimations = new List<DqixAnimationMember>();    // BTP0 pattern frames
     public int WithheldAnimations, WithheldModels;
     public int WithheldMaterialAnimations, WithheldColourAnimations, WithheldPatternAnimations;
+    public string AnimationBinding, AnimationIndexWarning;
     internal readonly List<DqixCatalogRow> Records = new List<DqixCatalogRow>();
     public readonly HashSet<string> AssetIds = new HashSet<string>(StringComparer.Ordinal);
     public override string ToString()
@@ -115,6 +123,97 @@ public static class DqixBcfgReader
         return names;
     }
 }
+// A single-model monster package may split idle/model data (.cchr) and battle motions (.cmot)
+// across compressed sibling NARCs. Membership is proved by bytes in one .mon, not by stem matching.
+public static class DqixMonsterAnimations
+{
+    public sealed class Package
+    {
+        public int Models;
+        public readonly HashSet<string> ModelSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<DqixAnimationMember> Members = new List<DqixAnimationMember>();
+    }
+    static void Check(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string Step(DqixAssetContainers.Member member)
+    {
+        return "|{\"Type\":\"NARC\",\"Index\":" + member.Index + ",\"Offset\":" + member.Offset + ",\"Length\":" + member.Length + "}";
+    }
+    static List<DqixAssetContainers.Member> Narc(byte[] bytes, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Check(bytes.Length >= 16 && bytes.Length <= 16777216 && BitConverter.ToUInt16(bytes, 6) == 0x100,
+            "Monster animation NARC version/size limit.");
+        var members = DqixAssetContainers.ReadNarc(bytes);
+        Check(members.Count <= 4096, "Monster animation NARC member limit.");
+        // Use the production wrapper verifier as well as the structural reader (version, blocks, ranges).
+        if (members.Count > 0) DqixModelResources.NarcMember(bytes, members[0].Index, members[0].Offset, members[0].Length);
+        return members;
+    }
+    static byte[] Unwrap(byte[] bytes, ref string chain, CancellationToken token)
+    {
+        if (bytes.Length >= 4 && bytes[0] == 0x10)
+        {
+            bytes = DqixModelResources.Lz10(bytes, token);
+            chain += "|{\"Type\":\"LZ10\"}";
+        }
+        return bytes;
+    }
+    public static Package Read(byte[] source, string path, string sourceName, IEnumerable<string> archiveHashes, CancellationToken token)
+    {
+        Check(source != null && source.Length <= 16777216, "Monster package size limit.");
+        var wanted = new HashSet<string>(archiveHashes, StringComparer.OrdinalIgnoreCase);
+        Check(wanted.Count >= 1 && wanted.Count <= 16, "Monster character/motion archive count limit.");
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new Package();
+        string sourceHash = DqixAssetContainers.Hash(source);
+        long totalBytes = 0;
+        foreach (var outer in Narc(source, token))
+        {
+            token.ThrowIfCancellationRequested();
+            string archiveHash = DqixAssetContainers.Hash(outer.Data);
+            if (!wanted.Contains(archiveHash)) continue; // .bact is not animation geometry and is never guessed/decompressed.
+            Check(found.Add(archiveHash), "Ambiguous duplicate monster character/motion archive.");
+            string chain = Step(outer);
+            var archive = Unwrap(outer.Data, ref chain, token);
+            totalBytes += archive.Length;
+            Check(totalBytes <= 33554432, "Monster decoded animation package byte limit.");
+            Check(DqixAssetContainers.Signature(archive) == "NARC", "Monster character/motion resource is not a NARC.");
+            foreach (var inner in Narc(archive, token))
+            {
+                token.ThrowIfCancellationRequested();
+                // BCFG's section count can also start with 0x10; it is not an LZ header.
+                if (inner.Data.Length >= 20 && BitConverter.ToUInt32(inner.Data, 16) == 0x01010064) continue;
+                string memberChain = chain + Step(inner);
+                var payload = Unwrap(inner.Data, ref memberChain, token);
+                totalBytes += payload.Length;
+                Check(totalBytes <= 33554432, "Monster decoded animation package byte limit.");
+                string signature = DqixAssetContainers.Signature(payload);
+                if (signature == "BMD0")
+                {
+                    result.Models++;
+                    result.ModelSources.Add(archiveHash + "|" + DqixAssetContainers.Hash(payload));
+                    continue;
+                }
+                string kind = signature == "BCA0" ? "nsbca" : signature == "BTA0" ? "nsbta" :
+                    signature == "BMA0" ? "nsbma" : signature == "BTP0" ? "nsbtp" : null;
+                if (kind == null) continue;
+                Check(payload.Length >= 16 && payload.Length <= 4194304 && result.Members.Count < 128,
+                    "Monster animation member size/count limit.");
+                uint mask; int slot;
+                DqixModelResources.DqixZoneObjectResources.TryDescribeExtension(kind, out mask, out slot);
+                result.Members.Add(new DqixAnimationMember {
+                    Path = path, SourceSHA256 = sourceHash, WrapperChain = memberChain,
+                    Source = sourceName + " > archive[" + outer.Index.ToString("D4") + "] > member[" + inner.Index.ToString("D4") + "]",
+                    SHA256 = DqixAssetContainers.Hash(payload), Bytes = payload.Length, Kind = kind, ZoneMask = mask, ZoneSlot = slot,
+                    Name = "archive-" + outer.Index.ToString("D4") + "-member-" + inner.Index.ToString("D4") + "." + kind
+                });
+            }
+        }
+        Check(found.SetEquals(wanted), "Monster motion archive is not an exact member of its indexed .mon package.");
+        return result;
+    }
+}
+
 public sealed class DqixModelResult
 {
     public DqixModelMesh Mesh;
@@ -132,14 +231,14 @@ public sealed class DqixModelResult
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-8-source-material-srt-animation-material-uv-pattern-colour-nonunit-skin";
+    public const string Version = "dqix-model-cache-10-nested-mon-battle-animations";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
-        "Attached clips are same-container evidence only (apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
+        "Attached clips are same-container evidence only (including compressed character/battle-motion archives within one monster .mon package; apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
         "Cross-container attachment is available only as an opt-in, tentative path (user-selected library; not certified game-time assignment). " +
         "Pattern (BTP0) frame textures are extracted natively and swapped per frame; material (BTA0) UV SRT is applied per frame. " +
         "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skin weights are normalized per vertex (up to 5 influences). " +
-        "NSBMA (BMA0) colour/material animation decoded natively per frame.";
+        "NSBMA (BMA0) colour/material animation decoded natively per frame. Nonunit skinning is unavailable.";
     public sealed class Metadata
     {
         public string SourceSHA256, DecodedRelativePath, DecodedSHA256, PaletteSHA256, PaletteDecodedRelativePath;
@@ -206,7 +305,11 @@ public sealed class DqixModelResources
     private sealed class AnimationCandidate { public string Parent, Path, SHA256; }
     private readonly DqixViewerLibrary library;
     private readonly DqixModelOptions options;
-    private readonly string workspace, cache, tool, codeIdentity;
+    private readonly string workspace, codeDirectory, cache, tool, codeIdentity;
+    public IEnumerable<string> PreviewProtectedDirectories
+    {
+        get { return new List<string>(library.PreviewProtectedDirectories) { workspace, codeDirectory, cache }; }
+    }
     // JavaScriptSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
     // rebuilding that metadata for every metadata/JSON field read. Thread-static keeps it non-concurrent (the class is
     // not documented thread-safe).
@@ -258,7 +361,7 @@ public sealed class DqixModelResources
     }
     private void VerifyCode(CancellationToken token)
     {
-        foreach (var entry in options.HelperHashes) Check(Same(Hash(LocalPath(workspace, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        foreach (var entry in options.HelperHashes) Check(Same(Hash(LocalPath(codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
     }
     public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
@@ -266,8 +369,11 @@ public sealed class DqixModelResources
         if (library == null || options == null) throw new ArgumentNullException();
         this.library = library; this.options = options;
         workspace = Path.GetFullPath(options.Workspace).TrimEnd('\\');
+        codeDirectory = String.IsNullOrEmpty(options.CodeDirectory) ? workspace : Path.GetFullPath(options.CodeDirectory).TrimEnd('\\');
+        Check(!codeDirectory.StartsWith("\\\\", StringComparison.Ordinal) && codeDirectory.IndexOf(':', 2) < 0, "Code directory must be local.");
+        DqixViewerStartup.NoLinks(codeDirectory);
         cache = LocalPath(workspace, options.CacheDirectory);
-        tool = LocalPath(workspace, @"apicula-latest-windows\apicula.exe");
+        tool = LocalPath(codeDirectory, @"apicula-latest-windows\apicula.exe");
         Check(options.HelperHashes.Count >= 4, "Model helpers are not startup-bound.");
         codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())));
     }
@@ -275,7 +381,12 @@ public sealed class DqixModelResources
     {
         return Key(c.OriginalId + "\n" + c.Source + "\n" + c.SourcePath.ToLowerInvariant() + "\n" + c.SourceSHA256.ToLowerInvariant() +
             "\n" + c.NativePath.ToLowerInvariant() + "\n" + c.NativeSHA256.ToLowerInvariant() + "\n" + c.WrapperChain +
-            "\n" + String.Join("\n", c.Animations.Select(m => m.SHA256.ToLowerInvariant() + " " + m.Name)));
+            "\n" + String.Join("\n", c.Animations.Select(m => m.SHA256.ToLowerInvariant() + " " + m.Name +
+                (String.IsNullOrEmpty(m.WrapperChain) ? "" : " " + m.Path.ToLowerInvariant() + " " + m.SourceSHA256 + " " + m.WrapperChain))));
+    }
+    sealed class MonsterInventoryRow
+    {
+        public string Id, Parent, Source, Path, SHA256, Extension;
     }
     public DqixModelIndex BuildIndex(CancellationToken token, Action<string> progress)
     {
@@ -334,6 +445,7 @@ public sealed class DqixModelResources
         var colourBytes = new Dictionary<string, long>(StringComparer.Ordinal);
         var patternMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
         var patternBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var monsterRows = new List<MonsterInventoryRow>();
         using (var stream = new FileStream(inventory, FileMode.Open, FileAccess.Read, FileShare.Read))
         using (var sha = SHA256.Create())
         using (var hashing = new CryptoStream(stream, sha, CryptoStreamMode.Read))
@@ -349,6 +461,14 @@ public sealed class DqixModelResources
                 if (headers == null) { headers = row; columns = headers.Select((v, i) => new { v, i }).ToDictionary(x => x.v, x => x.i, StringComparer.Ordinal); continue; }
                 Check(++index.InventoryRows <= 300000 && row.Length == headers.Length, "Native inventory bounds/schema.");
                 string signature = row[columns["Signature"]];
+                string inventorySource = row[columns["Source"]], extension = row[columns["Extension"]];
+                if (inventorySource.StartsWith(@"data\pack_lv5\enemy.gp2 > ", StringComparison.Ordinal) &&
+                    (extension == ".mon" || extension == ".cchr" || extension == ".cmot"))
+                {
+                    Check(monsterRows.Count < 10000 && HashText(row[columns["SHA256"]]), "Monster package inventory bounds/hash.");
+                    monsterRows.Add(new MonsterInventoryRow { Id = row[columns["Id"]], Parent = row[columns["Parent"]],
+                        Source = inventorySource, Extension = extension, Path = LocalPath(workspace, row[columns["Path"]]), SHA256 = row[columns["SHA256"]] });
+                }
                 if (signature == "BMD0")
                 {
                     var context = new DqixModelContext { OriginalId = "TEXTURE_EXPORT:" + row[columns["Id"]], Source = row[columns["Source"]],
@@ -529,6 +649,7 @@ public sealed class DqixModelResources
             }
             context.Id = Identity(context);
         }
+        AttachMonsterAnimations(contexts.Values, monsterRows, index.InventorySHA256, token, progress);
         index.Contexts.AddRange(contexts.Values.OrderBy(c => c.Source, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal));
         // Expose pure animation libraries (containers with BCA0 members but no BMD0 model) for the opt-in
         // cross-container (tentative) attachment path. Same-container libraries are already attached above.
@@ -545,6 +666,70 @@ public sealed class DqixModelResources
         }
         index.AnimationLibraries.Sort((a, b) => StringComparer.Ordinal.Compare(a.Source ?? a.Parent, b.Source ?? b.Parent));
         token.ThrowIfCancellationRequested(); return index;
+    }
+    void AttachMonsterAnimations(IEnumerable<DqixModelContext> contexts, List<MonsterInventoryRow> rows, string inventoryHash,
+        CancellationToken token, Action<string> progress)
+    {
+        var packages = rows.Where(r => r.Extension == ".mon").ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var sources = rows.Where(r => r.Extension == ".cchr" && packages.ContainsKey(r.Parent))
+            .GroupBy(r => r.Path.ToLowerInvariant() + "|" + r.SHA256.ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        var decoded = new Dictionary<string, DqixMonsterAnimations.Package>(StringComparer.Ordinal);
+        var failures = new Dictionary<string, string>(StringComparer.Ordinal);
+        int examined = 0;
+        foreach (var context in contexts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (String.IsNullOrEmpty(context.SourcePath) || String.IsNullOrEmpty(context.SourceSHA256)) continue;
+            MonsterInventoryRow[] matching;
+            if (!sources.TryGetValue(context.SourcePath.ToLowerInvariant() + "|" + context.SourceSHA256.ToLowerInvariant(), out matching)) continue;
+            if (matching.Length != 1) { context.AnimationIndexWarning = "Ambiguous monster character archive inventory; no battle animations attached."; continue; }
+            var character = matching[0]; var package = packages[character.Parent];
+            if (context.Source == null || !context.Source.StartsWith(character.Source + " > ", StringComparison.Ordinal)) continue;
+            if (++examined % 100 == 0 && progress != null) progress("Indexing nested monster battle animations: " + examined);
+            try
+            {
+                string failure;
+                if (failures.TryGetValue(package.Id, out failure)) throw new InvalidDataException(failure);
+                DqixMonsterAnimations.Package clips;
+                if (!decoded.TryGetValue(package.Id, out clips))
+                {
+                    var bytes = ReadBytes(package.Path, 16777216, token);
+                    Check(Same(HashBytes(bytes), package.SHA256), "Monster package source hash changed; rebuild the index.");
+                    var archives = rows.Where(r => r.Parent == package.Id && (r.Extension == ".cchr" || r.Extension == ".cmot")).ToArray();
+                    Check(archives.Count(r => r.Extension == ".cchr") == 1, "Ambiguous monster character archives; no battle animations attached.");
+                    clips = DqixMonsterAnimations.Read(bytes, package.Path, package.Source, archives.Select(r => r.SHA256), token);
+                    Check(Same(Hash(package.Path, token), package.SHA256), "Monster package changed during indexing.");
+                    decoded.Add(package.Id, clips);
+                }
+                Check(clips.ModelSources.Contains(character.SHA256 + "|" + context.NativeSHA256), "Model is not a verified member of its monster character archive.");
+                var skeletal = clips.Members.Where(m => m.Kind == "nsbca").ToArray();
+                if (clips.Models != 1 || skeletal.Length > 64 || skeletal.Sum(m => m.Bytes) > 16777216)
+                {
+                    context.WithheldAnimations = skeletal.Length; context.WithheldModels = clips.Models;
+                    context.AnimationIndexWarning = "Monster package has multiple models or exceeds animation bounds; assignment withheld.";
+                    continue;
+                }
+                Check(context.Animations.Count == 0, "Monster animations already attached by another association.");
+                foreach (var member in skeletal.OrderBy(m => m.Name, StringComparer.Ordinal)) context.Animations.Add(member);
+                // Material clips can be action-specific. Without BCFG/BACT action mapping, applying all
+                // of them globally would mix unrelated battle actions. Keep this attachment skeletal-only.
+                context.WithheldMaterialAnimations = clips.Members.Count(m => m.Kind == "nsbta");
+                context.WithheldColourAnimations = clips.Members.Count(m => m.Kind == "nsbma");
+                context.WithheldPatternAnimations = clips.Members.Count(m => m.Kind == "nsbtp");
+                context.AnimationBinding = "Verified nested same-.mon package: " + package.Source +
+                    "; character and battle-motion members replayed from exact archive bytes; not certified battle-action assignment/timing. " +
+                    "Action-specific material/colour/pattern assignments are withheld.";
+                context.InventorySHA256 = inventoryHash;
+                context.Id = Identity(context);
+            }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                failures[package.Id] = error.Message;
+                context.AnimationIndexWarning = "Monster battle animations unavailable: " + error.Message;
+            }
+        }
     }
     // Admitted occurrence rows grouped by source identity (OriginalId/Source/SourceSHA256/SourcePath).
     // The running admitted count is reported through the callback so callers that need the total do
@@ -643,6 +828,27 @@ public sealed class DqixModelResources
         Check(end >= start && end <= U32(bytes, image + 4) - 8 && offset == expectedOffset && end - start == expectedLength,
             "NARC member identity/offset/length differs from its source context.");
         byte[] result = new byte[end - start]; Buffer.BlockCopy(bytes, offset, result, 0, result.Length); return result;
+    }
+    byte[] ReadAnimationMember(DqixAnimationMember member, CancellationToken token)
+    {
+        string path = LocalPath(workspace, member.Path);
+        if (String.IsNullOrEmpty(member.WrapperChain)) return ReadBytes(path, 4194304, token);
+        Check(HashText(member.SourceSHA256), "Wrapped animation needs an exact source hash.");
+        byte[] bytes = ReadBytes(path, 16777216, token);
+        Check(Same(HashBytes(bytes), member.SourceSHA256), "Monster animation package changed; rebuild the index.");
+        var steps = member.WrapperChain.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        Check(steps.Length > 0 && steps.Length <= 6, "Animation wrapper chain depth limit.");
+        foreach (string step in steps)
+        {
+            token.ThrowIfCancellationRequested();
+            var fields = Serializer().Deserialize<Dictionary<string, object>>(step); object kind;
+            Check(fields.TryGetValue("Type", out kind), "Missing animation wrapper type.");
+            if ((string)kind == "LZ10") bytes = Lz10(bytes, token);
+            else if ((string)kind == "NARC") bytes = NarcMember(bytes, Convert.ToInt32(fields["Index"]), Convert.ToInt32(fields["Offset"]), Convert.ToInt32(fields["Length"]));
+            else throw new InvalidDataException("Unsupported animation wrapper operation: " + kind);
+        }
+        Check(bytes.Length <= 4194304 && Same(Hash(path, token), member.SourceSHA256), "Monster animation source changed during wrapper replay.");
+        return bytes;
     }
     private byte[] VerifyNative(DqixModelContext context, CancellationToken token)
     {
@@ -753,7 +959,7 @@ public sealed class DqixModelResources
                     Check(i >= 0 && i < n, "Native material index exceeds the material dictionary.");
                     int offset = checked(material + U32(bytes, entries + i * 4));
                     Check(offset >= material && offset <= end - 44 && U16(bytes, offset + 2) >= 44, "Native material data bounds.");
-                    var a = new Addressing { Offset = offset, MaterialName = Name(bytes, entries + n * 4 + i * 16),
+                    var a = new Addressing { Offset = offset, MaterialName = DqixTextureEvidence.DisplayName(bytes.Skip(entries + n * 4 + i * 16).Take(16).ToArray()),
                         ModelName = DqixTextureEvidence.DisplayName(pair.ModelNameBytes),
                         MaterialNameBytes = bytes.Skip(entries + n * 4 + i * 16).Take(16).ToArray(),
                         ModelNameBytes = (byte[])pair.ModelNameBytes.Clone(), CallbackType = bytes[model + 22],
@@ -1101,7 +1307,7 @@ public sealed class DqixModelResources
         var used = part.Indices.Select(i => transformed[i]).ToArray();
         int lowU = (int)Math.Floor(Math.Min(0, used.Min(p => p.X))), highU = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.X)));
         int lowV = (int)Math.Floor(Math.Min(0, used.Min(p => p.Y))), highV = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.Y)));
-        Check(highU - lowU <= 8 && highV - lowV <= 8, "UV domain exceeds the bounded native-addressing atlas.");
+        Check(highU - lowU <= 32 && highV - lowV <= 32, "UV domain exceeds the bounded native-addressing atlas.");
         int w = image.Width, h = image.Height, width = (highU - lowU) * w + 2, height = (highV - lowV) * h + 2;
         Check(width <= 1024 && height <= 1024, "Native sampling atlas dimension limit.");
         var output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
@@ -1366,7 +1572,7 @@ public sealed class DqixModelResources
             for (int i = 0; i < context.MaterialAnimations.Count; i++)
             {
                 var member = context.MaterialAnimations[i];
-                byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
+                byte[] memberBytes = ReadAnimationMember(member, token);
                 Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
                     "Same-container material animation member changed; rebuild the index: " + member.Name);
                 materialTotal += memberBytes.LongLength;
@@ -1380,7 +1586,7 @@ public sealed class DqixModelResources
             for (int i = 0; i < context.ColourAnimations.Count; i++)
             {
                 var member = context.ColourAnimations[i];
-                byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
+                byte[] memberBytes = ReadAnimationMember(member, token);
                 Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
                     "Same-container colour animation member changed; rebuild the index: " + member.Name);
                 colourTotal += memberBytes.LongLength;
@@ -1394,7 +1600,7 @@ public sealed class DqixModelResources
             for (int i = 0; i < context.PatternAnimations.Count; i++)
             {
                 var member = context.PatternAnimations[i];
-                byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
+                byte[] memberBytes = ReadAnimationMember(member, token);
                 Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
                     "Same-container pattern animation member changed; rebuild the index: " + member.Name);
                 patternTotal += memberBytes.LongLength;
@@ -1406,7 +1612,7 @@ public sealed class DqixModelResources
             for (int i = 0; i < allAnimations.Count; i++)
             {
                 var member = allAnimations[i];
-                byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
+                byte[] memberBytes = ReadAnimationMember(member, token);
                 Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
                     (i < animations.Count ? "Same-container" : "Cross-container") + " animation member changed; rebuild the index: " + member.Name);
                 animationTotal += memberBytes.LongLength;
@@ -1521,9 +1727,24 @@ public sealed class DqixModelResources
                                             {
                                                 DqixTextureEvidence.Texture tex = ts[0];
                                                 DqixTextureEvidence.Palette pal = ps.Length == 1 ? ps[0] : null;
+                                                // Clone the binding address before resolving so the base material transform
+                                                // stored on the binding is not mutated by pattern-frame resolution.
+                                                DqixModelResources.Addressing patternAddress = null;
                                                 if (address != null)
                                                 {
-                                                    try { DqixModelResources.ResolveTextureTransform(address, tex); } catch { }
+                                                    patternAddress = new DqixModelResources.Addressing();
+                                                    patternAddress.Parameters = address.Parameters; patternAddress.Mask = address.Mask;
+                                                    patternAddress.DiffuseAmbient = address.DiffuseAmbient; patternAddress.SpecularEmission = address.SpecularEmission; patternAddress.PolygonAttr = address.PolygonAttr;
+                                                    patternAddress.Offset = address.Offset; patternAddress.Width = address.Width; patternAddress.Height = address.Height;
+                                                    patternAddress.FlatColor = address.FlatColor; patternAddress.FlatR = address.FlatR; patternAddress.FlatG = address.FlatG; patternAddress.FlatB = address.FlatB;
+                                                    patternAddress.Block = address.Block; patternAddress.ModelInBlock = address.ModelInBlock; patternAddress.Material = address.Material;
+                                                    patternAddress.MaterialName = address.MaterialName; patternAddress.ModelName = address.ModelName;
+                                                    patternAddress.ConverterMaterialName = address.ConverterMaterialName; patternAddress.ConverterModelName = address.ConverterModelName; patternAddress.UnsupportedReason = address.UnsupportedReason;
+                                                    patternAddress.MaterialNameBytes = address.MaterialNameBytes; patternAddress.ModelNameBytes = address.ModelNameBytes;
+                                                    patternAddress.CallbackType = address.CallbackType; patternAddress.Flags = address.Flags; patternAddress.ScaleX = address.ScaleX; patternAddress.ScaleY = address.ScaleY; patternAddress.TranslateX = address.TranslateX; patternAddress.TranslateY = address.TranslateY;
+                                                    patternAddress.UMultiplier = address.UMultiplier; patternAddress.VMultiplier = address.VMultiplier; patternAddress.UOffset = address.UOffset; patternAddress.VOffset = address.VOffset;
+                                                    patternAddress.TransformResolved = address.TransformResolved;
+                                                    try { DqixModelResources.ResolveTextureTransform(patternAddress, tex); } catch { patternAddress = null; }
                                                 }
                                                 using (var decoded = DqixTextureEvidence.Decode(tex, pal))
                                                 {
@@ -1533,7 +1754,7 @@ public sealed class DqixModelResources
                                                     patKey.Path = path;
                                                     patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
                                                     // Compute transformed UV from the part's source UV using the resolved transform.
-                                                    if (address != null && address.TransformResolved && addr != null)
+                                                    if (patternAddress != null && patternAddress.TransformResolved)
                                                     {
                                                         var mesh0 = meshes.Length > 0 ? meshes[0] : null;
                                                         var part = mesh0 == null ? null : mesh0.Parts.FirstOrDefault(p => String.Equals(p.MaterialName, pt.Material, StringComparison.Ordinal));
@@ -1543,8 +1764,8 @@ public sealed class DqixModelResources
                                                             if (part.SourceUV.Count == part.UV.Count)
                                                             {
                                                                 patKey.UV = part.SourceUV.Select(p => new System.Windows.Point(
-                                                                    p.X * address.UMultiplier + address.UOffset,
-                                                                    p.Y * address.VMultiplier + address.VOffset)).ToList();
+                                                                    p.X * patternAddress.UMultiplier + patternAddress.UOffset,
+                                                                    p.Y * patternAddress.VMultiplier + patternAddress.VOffset)).ToList();
                                                             }
                                                         }
                                                     }
@@ -1575,15 +1796,22 @@ public sealed class DqixModelResources
                         .Append("Converter 3d4e91e SHA256: ").AppendLine(ConverterSHA256)
                         .Append("Geometry: ").Append(mesh.Vertices).Append(" vertices, ").Append(mesh.Triangles).Append(" triangles; ").Append(mesh.Joints)
                         .Append(" bind-neutral joints; residual ").Append(mesh.BindResidual.ToString("R", CultureInfo.InvariantCulture)).AppendLine()
-                        .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads use explicit fan triangulation; not DS rasterization equivalence.");
+                        .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads (including warped concave quads) use source-order fan triangulation as a preview approximation; not DS rasterization equivalence.");
+                    if (!String.IsNullOrEmpty(context.AnimationBinding)) details.AppendLine(context.AnimationBinding);
+                    if (!String.IsNullOrEmpty(context.AnimationIndexWarning)) details.AppendLine(context.AnimationIndexWarning);
                     if (allAnimations.Count > 0)
                     {
                         details.Append("Attached animations: ").Append(allAnimations.Count)
                             .Append(" member(s); ").Append(crossContainer.Count > 0 ? "CROSS-CONTAINER (tentative)" : "same-container evidence only")
                             .Append(", not certified game-time assignment.").AppendLine();
                         for (int i = 0; i < allAnimations.Count; i++)
+                        {
                             details.Append("  anim-").Append(i).Append(".nsbca ").Append(allAnimations[i].Name)
                                 .Append(" SHA256 ").AppendLine(allAnimations[i].SHA256.ToLowerInvariant());
+                            if (!String.IsNullOrEmpty(allAnimations[i].WrapperChain))
+                                details.Append("    ").AppendLine(allAnimations[i].Source).Append("    Package SHA256 ")
+                                    .Append(allAnimations[i].SourceSHA256).Append("; wrapper ").AppendLine(allAnimations[i].WrapperChain);
+                        }
                         foreach (var clip in mesh.Clips)
                         {
                             int frames = 0; foreach (var track in clip.Tracks) frames = Math.Max(frames, track.Times.Length);
@@ -1665,7 +1893,7 @@ public sealed class DqixModelResources
                                     // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
                                     string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
                                     if (!hit) atlas.Save(texture, ImageFormat.Png);
-                                    part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
+                                    part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
                                     part.Disposition = "Verified native " + b.Address.S + " S / " + b.Address.T + " T"; textured++;
                                     details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
                                         .Append("  Native parameter @").Append(b.Address.Offset + 20).Append(" = 0x").Append(b.Address.Parameters.ToString("X8"))
@@ -1678,8 +1906,10 @@ public sealed class DqixModelResources
                         if (part.TexturePath == null) details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": visibly untextured — ").AppendLine(part.Reason);
                     }
                     Check(Same(Hash(context.SourcePath, token), context.SourceSHA256) && Same(Hash(context.NativePath, token), context.NativeSHA256), "Source changed while generating preview.");
-                    foreach (var member in animations)
-                        Check(Same(Hash(member.Path, token), member.SHA256), "Same-container animation member changed while generating preview: " + member.Name);
+                    foreach (var member in allAnimations.Concat(context.MaterialAnimations).Concat(context.ColourAnimations).Concat(context.PatternAnimations)
+                        .GroupBy(m => m.Path + "|" + (String.IsNullOrEmpty(m.WrapperChain) ? m.SHA256 : m.SourceSHA256)).Select(g => g.First()))
+                        Check(Same(Hash(LocalPath(workspace, member.Path), token), String.IsNullOrEmpty(member.WrapperChain) ? member.SHA256 : member.SourceSHA256),
+                            "Source-bound animation member changed while generating preview: " + member.Name);
                     foreach (var b in bindings) if (b.Pixels != null) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
                     if (!hit)
                     {
@@ -1689,17 +1919,106 @@ public sealed class DqixModelResources
                         File.WriteAllText(Path.Combine(root, "receipt.json"), Serializer().Serialize(receipt));
                         token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
                         foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
+                        foreach (var part in mesh.Parts) if (part.BaseTexturePath != null) part.BaseTexturePath = Path.Combine(destination, Path.GetFileName(part.BaseTexturePath));
+                    }
                     // Phase 3: rewrite resolved pattern-frame texture paths from pending to the cache destination.
+                    // This must run on cache hits too, because pattern PNGs are always decoded into `pending` above
+                    // and the cached mesh references the destination copy.
                     foreach (var pc in mesh.PatternClips)
                         foreach (var pt in pc.Tracks)
                             foreach (var k in pt.Keys)
                                 if (!String.IsNullOrEmpty(k.Path)) k.Path = Path.Combine(destination, Path.GetFileName(k.Path));
+                    // Defensive: ensure no derived texture path still points at the transient pending directory.
+                    // Resolve TexturePath.
+                    foreach (var part in mesh.Parts)
+                        if (part.TexturePath != null)
+                        {
+                            bool isPending = part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool missing = !File.Exists(part.TexturePath);
+                            if (isPending || missing)
+                            {
+                                string fn = Path.GetFileName(part.TexturePath);
+                                string cand = Path.Combine(destination, fn);
+                                if (!File.Exists(cand) && File.Exists(part.TexturePath)) { try { File.Copy(part.TexturePath, cand, true); } catch { } }
+                                if (!File.Exists(cand))
+                                {
+                                    try
+                                    {
+                                        var found = Directory.GetFiles(destination, fn, SearchOption.AllDirectories);
+                                        if (found.Length > 0) cand = found[0];
+                                    }
+                                    catch { }
+                                }
+                                if (File.Exists(cand)) part.TexturePath = cand;
+                                else part.TexturePath = null;
+                            }
+                        }
+                    // Resolve BaseTexturePath (used by animation restore) with the same rules so it never retains a pending path.
+                    foreach (var part in mesh.Parts)
+                        if (part.BaseTexturePath != null)
+                        {
+                            bool isPending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool missing = !File.Exists(part.BaseTexturePath);
+                            if (isPending || missing)
+                            {
+                                string fn = Path.GetFileName(part.BaseTexturePath);
+                                string cand = Path.Combine(destination, fn);
+                                if (!File.Exists(cand) && File.Exists(part.BaseTexturePath)) { try { File.Copy(part.BaseTexturePath, cand, true); } catch { } }
+                                if (!File.Exists(cand))
+                                {
+                                    try
+                                    {
+                                        var found = Directory.GetFiles(destination, fn, SearchOption.AllDirectories);
+                                        if (found.Length > 0) cand = found[0];
+                                    }
+                                    catch { }
+                                }
+                                if (File.Exists(cand)) part.BaseTexturePath = cand;
+                                else
+                                {
+                                    // Fall back to the resolved TexturePath rather than leaving a pending/unresolvable path.
+                                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                                        part.BaseTexturePath = part.TexturePath;
+                                    else part.BaseTexturePath = null;
+                                }
+                            }
+                        }
+                    // Final normalization: keep BaseTexturePath consistent with TexturePath when it is null.
+                    foreach (var part in mesh.Parts)
+                    {
+                        if (part.BaseTexturePath == null && part.TexturePath != null &&
+                            part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                            part.BaseTexturePath = part.TexturePath;
+                        if (part.TexturePath == null && part.BaseTexturePath != null &&
+                            part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.BaseTexturePath))
+                            part.TexturePath = part.BaseTexturePath;
+                        if (part.BaseTextureSHA256 == null && part.TextureSHA256 != null) part.BaseTextureSHA256 = part.TextureSHA256;
                     }
+                    foreach (var pc in mesh.PatternClips)
+                        foreach (var pt in pc.Tracks)
+                            foreach (var k in pt.Keys)
+                                if (!String.IsNullOrEmpty(k.Path))
+                                {
+                                    bool isPending = k.Path.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                                    bool missing = !File.Exists(k.Path);
+                                    if (isPending || missing)
+                                    {
+                                        string fn = Path.GetFileName(k.Path);
+                                        string cand = Path.Combine(destination, fn);
+                                        if (!File.Exists(cand) && File.Exists(k.Path)) { try { File.Copy(k.Path, cand, true); } catch { } }
+                                        if (!File.Exists(cand))
+                                        {
+                                            try { var found = Directory.GetFiles(destination, fn, SearchOption.AllDirectories); if (found.Length > 0) cand = found[0]; } catch { }
+                                        }
+                                        if (File.Exists(cand)) k.Path = cand;
+                                        else k.Path = null;
+                                    }
+                                }
                     string animationDisposition = !includeAnimations ? "not loaded: rest-pose thumbnail"
                         : crossContainer.Count > 0
                         ? "cross-container-tentative: " + allAnimations.Count + (allAnimations.Count == 1 ? " clip" : " clips")
                         : (animations.Count > 0 || context.MaterialAnimations.Count > 0 || context.ColourAnimations.Count > 0 || context.PatternAnimations.Count > 0)
-                        ? "same-container-source-bound: " + allAnimations.Count + " skeletal, " + context.MaterialAnimations.Count + " material, " + context.ColourAnimations.Count + " colour, " + context.PatternAnimations.Count + " pattern"
+                        ? (String.IsNullOrEmpty(context.AnimationBinding) ? "same-container-source-bound: " : "same-mon-package-source-bound: ") + allAnimations.Count + " skeletal, " + context.MaterialAnimations.Count + " material, " + context.ColourAnimations.Count + " colour, " + context.PatternAnimations.Count + " pattern"
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);

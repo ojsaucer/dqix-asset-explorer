@@ -17,7 +17,7 @@ models, shared texture banks, placements, and material animation tracks.**
 - Run with normal Python (not `-O`, which disables research assertions):
 
   ```powershell
-  .venv\Scripts\python.exe Research-DqixScenes.py --output C:\Users\johnn\AppData\Local\Temp\opencode\dqix-scene-reproduction
+  .venv\Scripts\python.exe Research-DqixScenes.py --output "$env:TEMP\opencode\dqix-scene-reproduction"
   ```
 
   Output must be a new directory. It contains `evidence.json` and decoded pilots

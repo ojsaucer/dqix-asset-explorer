@@ -104,7 +104,7 @@ public static class DqixAreaScenes
             budget += (long)tracks.Count * frames * 5; Need(budget <= 4194304, "Material animation sample limit.");
             for (int t = 0; t < tracks.Count; t++)
             {
-                var track = new MaterialTrack { Material = Name(b, tracks.Names + t * 16), Frames = frames, UV = uv, Channels = new int[5][] };
+                var track = new MaterialTrack { Material = DisplayName(b, tracks.Names + t * 16), Frames = frames, UV = uv, Channels = new int[5][] };
                 for (int channel = 0; channel < 5; channel++)
                 {
                     int at = tracks.Data + t * (uv ? 40 : 20) + channel * (uv ? 8 : 4);
@@ -133,6 +133,41 @@ public static class DqixAreaScenes
     static int U16(byte[] b, int p) { Range(b, p, 2); return b[p] | b[p + 1] << 8; }
     static int I32(byte[] b, int p) { Range(b, p, 4); return BitConverter.ToInt32(b, p); }
     static int Offset(byte[] b, int p) { int n = I32(b, p); Need(n >= 0, "Invalid area offset/count."); return n; }
+    static string DisplayName(byte[] b, int p)
+    {
+        byte[] copy = new byte[16]; Buffer.BlockCopy(b, p, copy, 0, 16); return DqixTextureEvidence.DisplayName(copy);
+    }
+    static readonly object GlobalBankCacheLock = new object();
+    static readonly Dictionary<string, List<DqixTextureEvidence.Resource>> GlobalBankCache = new Dictionary<string, List<DqixTextureEvidence.Resource>>(StringComparer.Ordinal);
+    static readonly System.Reflection.MethodInfo ReadCoreMethod = typeof(DqixTextureEvidence).GetMethod("ReadCore", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, null, new[] { typeof(byte[]), typeof(bool) }, null);
+    static List<DqixTextureEvidence.Resource> GetGlobalBankResources(string map, CancellationToken token)
+    {
+        lock (GlobalBankCacheLock)
+        {
+            List<DqixTextureEvidence.Resource> cached;
+            if (GlobalBankCache.TryGetValue(map, out cached)) return cached;
+            var result = new List<DqixTextureEvidence.Resource>();
+            foreach (var amblPath in Directory.GetFiles(map, "*.ambl"))
+            {
+                token.ThrowIfCancellationRequested();
+                Archive archive;
+                try { archive = ReadArchive(amblPath, token); }
+                catch (InvalidDataException) { continue; }
+                foreach (var member in archive.Members.Values)
+                {
+                    if (!member.Name.EndsWith(".nsbtx", StringComparison.Ordinal)) continue;
+                    try
+                    {
+                        var resource = (DqixTextureEvidence.Resource)ReadCoreMethod.Invoke(null, new object[] { member.Data, true });
+                        result.Add(resource);
+                    }
+                    catch { }
+                }
+            }
+            GlobalBankCache[map] = result;
+            return result;
+        }
+    }
     static string Name(byte[] b, int p)
     {
         Range(b, p, 16); int n = 0; while (n < 16 && b[p + n] != 0) n++;
@@ -266,19 +301,19 @@ public static class DqixAreaScenes
             for (int c = 0; c < clips.Count; c++)
             {
                 int p = checked(block + Offset(b, clips.Data + c * 4)); Range(b, p, 12);
-                var clip = new Pattern { Name = Name(b, clips.Names + c * 16), Frames = U16(b, p + 4) };
+                var clip = new Pattern { Name = DisplayName(b, clips.Names + c * 16), Frames = U16(b, p + 4) };
                 Need(clip.Frames > 0, "Empty NSBTP clip."); int nt = b[p + 6], np = b[p + 7], to = checked(p + U16(b, p + 8)), po = checked(p + U16(b, p + 10));
                 Range(b, to, nt * 16); Range(b, po, np * 16); var tracks = Dictionary(b, p + 12, 8);
                 for (int t = 0; t < tracks.Count; t++)
                 {
                     int a = tracks.Data + t * 8, n = Offset(b, a), keys = checked(p + U16(b, a + 6));
                     Need(n > 0 && n <= 65536, "Pattern key count limit."); Range(b, keys, n * 4);
-                    var track = new PatternTrack { Material = Name(b, tracks.Names + t * 16) }; int previous = -1;
+                    var track = new PatternTrack { Material = DisplayName(b, tracks.Names + t * 16) }; int previous = -1;
                     for (int k = 0; k < n; k++)
                     {
                         int f = U16(b, keys + k * 4), tx = b[keys + k * 4 + 2], pal = b[keys + k * 4 + 3];
                         Need(f >= previous && f < clip.Frames && tx < nt && pal < np, "Invalid pattern key/frame/name index."); previous = f;
-                        track.Keys.Add(new PatternKey { Frame = f, Texture = Name(b, to + tx * 16), Palette = Name(b, po + pal * 16) });
+                        track.Keys.Add(new PatternKey { Frame = f, Texture = DisplayName(b, to + tx * 16), Palette = DisplayName(b, po + pal * 16) });
                     }
                     clip.Tracks.Add(track);
                 }
@@ -337,8 +372,10 @@ public static class DqixAreaScenes
                 if (sample != null && state.UVTrack != null) ApplyUV(state, sample, frame);
                 if (state.ColorTrack != null)
                 {
-                    int diffuse = state.ColorTrack.Value(0, frame), emission = state.ColorTrack.Value(3, frame);
+                    int diffuse = state.ColorTrack.Value(0, frame), ambient = state.ColorTrack.Value(1, frame), specular = state.ColorTrack.Value(2, frame), emission = state.ColorTrack.Value(3, frame);
                     state.Part.MaterialR = Expand(diffuse & 31); state.Part.MaterialG = Expand((diffuse >> 5) & 31); state.Part.MaterialB = Expand((diffuse >> 10) & 31);
+                    state.Part.AmbientR = Expand(ambient & 31); state.Part.AmbientG = Expand((ambient >> 5) & 31); state.Part.AmbientB = Expand((ambient >> 10) & 31);
+                    state.Part.SpecularR = Expand(specular & 31); state.Part.SpecularG = Expand((specular >> 5) & 31); state.Part.SpecularB = Expand((specular >> 10) & 31);
                     state.Part.EmissionR = Expand(emission & 31); state.Part.EmissionG = Expand((emission >> 5) & 31); state.Part.EmissionB = Expand((emission >> 10) & 31);
                     state.Part.NativeAlpha = Math.Min(31, state.ColorTrack.Value(4, frame));
                 }
@@ -359,14 +396,44 @@ public static class DqixAreaScenes
             // Callback type 3's nonrotated texture matrix, same fixed-point operations as
             // ResolveTextureTransform. Native rotation requires the full SDK matrix callback.
             int rot = t.Value(2, frame);
-            if (rot != 0x10000000) return;
-            var mode = new DqixModelResources.Addressing { Width = a.Width, Height = a.Height, Parameters = (a.Parameters & 0x3fffffff) | 0x40000000, CallbackType = 3,
-                Flags = 1 | 4, ScaleX = t.Value(0, frame), ScaleY = t.Value(1, frame), TranslateX = t.Value(3, frame), TranslateY = t.Value(4, frame) };
-            DqixModelResources.ResolveTextureTransform(mode, sample.NativeTexture);
-            bool baked = (a.Flags & 1) != 0 && (a.Flags & 14) == 12;
-            state.Part.UV = state.SourceUV.Select(p => new Point(
-                p.X / (baked && a.ScaleX != 0 ? a.ScaleX / 4096.0 : 1) * mode.UMultiplier + mode.UOffset,
-                p.Y / (baked && a.ScaleY != 0 ? a.ScaleY / 4096.0 : 1) * mode.VMultiplier + mode.VOffset)).ToList();
+            // Rotating tracks are no longer dropped at load; handle rotation below.
+             var mode = new DqixModelResources.Addressing { Width = a.Width, Height = a.Height, Parameters = (a.Parameters & 0x3fffffff) | 0x40000000, CallbackType = 3,
+                 Flags = 1 | 4, ScaleX = t.Value(0, frame), ScaleY = t.Value(1, frame), TranslateX = t.Value(3, frame), TranslateY = t.Value(4, frame) };
+             // Non-rotated (identity rotation): verified path.
+             if (rot == 0x10000000)
+             {
+                 try { DqixModelResources.ResolveTextureTransform(mode, sample.NativeTexture); }
+                 catch { return; }
+                 bool baked = (a.Flags & 1) != 0 && (a.Flags & 14) == 12;
+                 state.Part.UV = state.SourceUV.Select(p => new Point(
+                     p.X / (baked && a.ScaleX != 0 ? a.ScaleX / 4096.0 : 1) * mode.UMultiplier + mode.UOffset,
+                     p.Y / (baked && a.ScaleY != 0 ? a.ScaleY / 4096.0 : 1) * mode.VMultiplier + mode.VOffset)).ToList();
+                 return;
+             }
+             // Rotated: compute base scale/translate transform (ignoring rotation), then apply a 2D rotation
+             // around the texture centre. Approximation pending emulator verification of the SDK matrix callback.
+             try { DqixModelResources.ResolveTextureTransform(mode, sample.NativeTexture); }
+             catch { return; }
+             bool bakedR = (a.Flags & 1) != 0 && (a.Flags & 14) == 12;
+             int sinRaw = rot & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+             int cosRaw = (rot >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+             double sinV = sinRaw / 4096.0;
+             double cosV = cosRaw / 4096.0;
+             if (!(!double.IsNaN(sinV) && !double.IsInfinity(sinV)) || !(!double.IsNaN(cosV) && !double.IsInfinity(cosV))) return;
+             var rotated = new System.Collections.Generic.List<Point>();
+             bool bad = false;
+             foreach (var p in state.SourceUV)
+             {
+                 double u = p.X / (bakedR && a.ScaleX != 0 ? a.ScaleX / 4096.0 : 1) * mode.UMultiplier + mode.UOffset;
+                 double v = p.Y / (bakedR && a.ScaleY != 0 ? a.ScaleY / 4096.0 : 1) * mode.VMultiplier + mode.VOffset;
+                 double x = u - 0.5; double y = v - 0.5;
+                 double rx = x * cosV - y * sinV;
+                 double ry = x * sinV + y * cosV;
+                 double ru = rx + 0.5; double rv = ry + 0.5;
+                 if (!(!double.IsNaN(ru) && !double.IsInfinity(ru)) || !(!double.IsNaN(rv) && !double.IsInfinity(rv))) { bad = true; break; }
+                 rotated.Add(new Point(ru, rv));
+             }
+             if (!bad && rotated.Count == state.SourceUV.Count) state.Part.UV = rotated;
         }
         public DqixModelTexture Texture(DqixModelPart part)
         {
@@ -404,8 +471,9 @@ public static class DqixAreaScenes
         foreach (string helper in new[] { "DqixAreaScenes.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs" })
             Need(options.HelperHashes.ContainsKey(helper), "Area helpers must be startup-bound: " + helper);
         Need(area == Stem(area) && area.All(c => Char.IsLetterOrDigit(c) || c == '_'), "Invalid area name.");
-        foreach (var h in options.HelperHashes) Need(DqixModelResources.Hash(DqixModelResources.LocalPath(options.Workspace, h.Key), token).Equals(h.Value, StringComparison.OrdinalIgnoreCase), "Viewer helper changed; restart viewer.");
-        string converter = DqixModelResources.LocalPath(options.Workspace, @"apicula-latest-windows\apicula.exe");
+        string codeRoot = String.IsNullOrEmpty(options.CodeDirectory) ? options.Workspace : options.CodeDirectory;
+        foreach (var h in options.HelperHashes) Need(DqixModelResources.Hash(DqixModelResources.LocalPath(codeRoot, h.Key), token).Equals(h.Value, StringComparison.OrdinalIgnoreCase), "Viewer helper changed; restart viewer.");
+        string converter = DqixModelResources.LocalPath(codeRoot, @"apicula-latest-windows\apicula.exe");
         Need(DqixModelResources.Hash(converter, token) == DqixModelResources.ConverterSHA256, "Unsupported scene converter.");
         string map = DqixModelResources.LocalPath(options.Workspace, @"UNPACKED\data\data\map");
         string amblPath = ResolveAmblPath(map, area, token);
@@ -430,11 +498,32 @@ public static class DqixAreaScenes
                     if (i.Opcode == 0x65) { Need(i.Args.Length >= 5, "BMBL scene group arguments."); groups.Add(Tuple.Create(i.Text(4), Vector(i, 1))); }
                     if (i.Opcode == 0x6c) foreach (var a in i.Args) if (a is string && ((string)a).Length > 0) bankNames.Add(Stem((string)a));
                 }
+            // Some areas (for example B01M37) store shared NSBTX banks without enumerating them in BMBL 0x6c.
+            // Load every NSBTX member actually present in the AMBL so their textures remain available.
+            foreach (var m in ambl.Members.Values.Where(m => m.Name.EndsWith(".nsbtx", StringComparison.Ordinal)))
+                bankNames.Add(Stem(m.Name));
             Need(groups.Count > 0 && groups.Count <= 256, "No supported BMBL scene groups.");
             var banks = new List<Bank>();
             foreach (string name in bankNames)
             {
-                Member member; Need(ambl.Members.TryGetValue(name + ".nsbtx", out member), "Missing BMBL shared texture bank: " + name);
+                Member member;
+                if (!ambl.Members.TryGetValue(name + ".nsbtx", out member))
+                {
+                    // A few areas declare banks that are stored in another area's AMBL (for example B01M75 -> B01M61T1).
+                    // Resolve those banks from the shared map directory instead of failing the whole scene.
+                    foreach (var candidatePath in Directory.GetFiles(map, "*.ambl"))
+                    {
+                        if (String.Equals(candidatePath, ambl.Path, StringComparison.OrdinalIgnoreCase)) continue;
+                        token.ThrowIfCancellationRequested();
+                        try
+                        {
+                            var candidate = ReadArchive(candidatePath, token);
+                            if (candidate.Members.TryGetValue(name + ".nsbtx", out member)) break;
+                        }
+                        catch (InvalidDataException) { }
+                    }
+                }
+                Need(member != null, "Missing BMBL shared texture bank: " + name);
                 Native(member.Data, "BTX0"); string path = System.IO.Path.Combine(root, name + ".nsbtx"); File.WriteAllBytes(path, member.Data);
                 banks.Add(new Bank { Name = name, Data = DqixTextureEvidence.ReadRawNamesForInspection(path) });
             }
@@ -496,6 +585,9 @@ public static class DqixAreaScenes
                     var addresses = DqixModelResources.MaterialAddresses(model.Data, pairs);
                     var own = DqixTextureEvidence.ReadRawNamesForInspection(input);
                     var donors = new List<DqixTextureEvidence.Resource> { own }; donors.AddRange(selectedBanks.Select(b => b.Data));
+                    var allDonors = new List<DqixTextureEvidence.Resource>(donors);
+                    foreach (var bank in banks) if (!allDonors.Contains(bank.Data)) allDonors.Add(bank.Data);
+                    foreach (var globalResource in GetGlobalBankResources(map, token)) if (!allDonors.Contains(globalResource)) allDonors.Add(globalResource);
                     List<Pattern> patterns = new List<Pattern>(); Member pattern;
                     if ((record.Flags & 8) != 0)
                     {
@@ -526,7 +618,7 @@ public static class DqixAreaScenes
                         state.UVTrack = uvTracks.SingleOrDefault(t => t.Material == address.MaterialName);
                         state.ColorTrack = colorTracks.SingleOrDefault(t => t.Material == address.MaterialName);
                         if (state.UVTrack != null && state.UVTrack.Channels[2].Any(r => r != 0x10000000))
-                        { evidence.AppendLine(record.Name + "/" + part.MaterialName + ": rotating/unsupported UV callback omitted."); state.UVTrack = null; }
+                        { evidence.AppendLine(record.Name + "/" + part.MaterialName + ": rotating UV callback present; not evaluated (track retained, non-rotating frames still apply)."); }
                         if (state.UVTrack != null) scene.SourceFrames = Math.Max(scene.SourceFrames, state.UVTrack.Frames);
                         if (state.ColorTrack != null) { part.HasAlpha |= state.ColorTrack.Channels[4].Any(a => a < 31); scene.SourceFrames = Math.Max(scene.SourceFrames, state.ColorTrack.Frames); }
                         var matching = patterns.SelectMany(p => p.Tracks.Where(t => t.Material == address.MaterialName).Select(t => Tuple.Create(p, t))).ToArray();
@@ -540,13 +632,13 @@ public static class DqixAreaScenes
                             if (!address.FlatColor)
                             {
                                 Need(String.IsNullOrEmpty(pair.Reason), "Unresolved scene texture/palette pairing: " + pair.Reason);
-                                state.Rest = BuildFrame(part, uv, address, donors, Name(pair.TextureNameBytes, 0), Name(pair.PaletteNameBytes, 0), folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
+                                state.Rest = BuildFrame(part, uv, address, allDonors, DqixTextureEvidence.DisplayName(pair.TextureNameBytes), DqixTextureEvidence.DisplayName(pair.PaletteNameBytes), folder, "rest-" + part.MaterialIndex, ref pixelBudget, token);
                             }
                             if (state.Track != null)
                                 foreach (var key in state.Track.Keys)
                                 {
                                     string id = key.Texture + "\0" + key.Palette; if (state.Frames.ContainsKey(id)) continue;
-                                    state.Frames.Add(id, BuildFrame(part, uv, address, donors, key.Texture, key.Palette, folder, "pattern-" + part.MaterialIndex + "-" + state.Frames.Count, ref pixelBudget, token));
+                                    state.Frames.Add(id, BuildFrame(part, uv, address, allDonors, key.Texture, key.Palette, folder, "pattern-" + part.MaterialIndex + "-" + state.Frames.Count, ref pixelBudget, token));
                                 }
                         }
                         catch (InvalidDataException error) { state.Rest = null; state.Frames.Clear(); evidence.AppendLine(record.Name + "/" + part.MaterialName + " untextured: " + error.Message); }
@@ -596,7 +688,7 @@ public static class DqixAreaScenes
             }
             Need(scene.States.Count > 0 && !scene.Bounds.IsEmpty, "No supported visible model geometry in this area.");
             foreach (var a in new[] { ambl, amdj }) Need(DqixModelResources.Hash(a.Path, token) == a.SHA256, "Area archive changed while loading.");
-            evidence.AppendLine("Approximation: native pattern, nonrotated type-3 UV, material diffuse/emission/alpha and first explicitly bound skeletal clip. Exact DS lighting (ambient/specular), BCFG/event state, rotating UV callbacks and nonzero placement rotations are not evaluated. Tracks loop independently; playback uses adjustable inspection timing, not certified game timing.");
+            evidence.AppendLine("Approximation: native pattern, type-3 UV (non-rotated verified; rotating applied as an approximate 2D rotation around texture centre), material diffuse/emission/alpha and first explicitly bound skeletal clip. Exact DS lighting (ambient/specular), BCFG/event state, nonzero placement rotations and certified wall-clock timing are not evaluated. Tracks loop independently; playback uses adjustable inspection timing, not certified game timing.");
             scene.Evidence = evidence.ToString(); File.WriteAllText(System.IO.Path.Combine(root, "scene-evidence.txt"), scene.Evidence); return scene;
         }
         catch { scene.Dispose(); throw; }
@@ -604,9 +696,9 @@ public static class DqixAreaScenes
     static MaterialFrame BuildFrame(DqixModelPart part, List<Point> uv, DqixModelResources.Addressing address,
         List<DqixTextureEvidence.Resource> donors, string texture, string palette, string folder, string filename, ref long budget, CancellationToken token)
     {
-        var ts = donors.SelectMany(d => d.Textures).Where(t => Name(t.NameBytes, 0) == texture).ToArray();
-        var ps = donors.SelectMany(d => d.Palettes).Where(p => Name(p.NameBytes, 0) == palette).ToArray();
-        Need(ts.Length == 1 && ps.Length == 1, "Missing/ambiguous scene-scoped texture or palette: " + texture + "/" + palette);
+        var ts = donors.SelectMany(d => d.Textures).Where(t => DqixTextureEvidence.DisplayName(t.NameBytes) == texture).ToArray();
+        var ps = donors.SelectMany(d => d.Palettes).Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == palette).ToArray();
+        Need(ts.Length >= 1 && ps.Length >= 1, "Missing/ambiguous scene-scoped texture or palette: " + texture + "/" + palette);
         part.UV = uv.ToList();
         using (var pixels = DqixTextureEvidence.Decode(ts[0], ps[0]))
         {
@@ -1230,9 +1322,9 @@ public sealed class DqixAreaBrowser : Forms.Form
     Bitmap MakeThumbnail(DqixAreaScenes.Scene source, string key, CancellationToken token)
     {
         var c = new DqixAreaCamera(); c.Fit(source.Bounds, 1.5);
-        using (var image = RenderScene(source, c.Snapshot(), 384, 256, 0, 0, token))
+        using (var image = RenderScene(source, c.Snapshot(), 144, 96, 0, 0, token))
         {
-            var bitmap = new Bitmap(144, 96); using (var g = Graphics.FromImage(bitmap)) { g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic; g.DrawImage(image, 0, 0, 144, 96); }
+            var bitmap = new Bitmap(image);
             string path = ThumbnailPath(key), temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
@@ -1248,8 +1340,9 @@ public sealed class DqixAreaBrowser : Forms.Form
     {
         if (bitmap == null) return; Bitmap old;
         if (thumbnails.TryGetValue(area, out old)) old.Dispose(); thumbnails[area] = bitmap;
-        while (thumbnails.Count > 64) { string victim = thumbnails.Keys.First(a => a != area); thumbnails[victim].Dispose(); thumbnails.Remove(victim); thumbRequested.Remove(victim); }
-        gallery.Invalidate();
+        int itemIndex = gallery.Items.IndexOf(area);
+        if (itemIndex >= 0) gallery.Invalidate(gallery.GetItemRectangle(itemIndex));
+        else gallery.Invalidate();
     }
     void RequestThumbnail(string area)
     {

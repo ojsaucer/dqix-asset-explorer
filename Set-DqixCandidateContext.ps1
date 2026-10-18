@@ -10,11 +10,13 @@ param(
     [Parameter(Mandatory = $true)][string]$CandidateDirectory,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [string]$RulesPath,
-    [string]$LanguageEvidencePath
+    [string]$LanguageEvidencePath,
+    [string]$Workspace
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$RulesPath){$RulesPath=(Join-Path $PSScriptRoot 'dqix-context-rules.json')}
 if(!$LanguageEvidencePath){$LanguageEvidencePath=(Join-Path $PSScriptRoot 'dqix-language-evidence.json')}
+if(!$Workspace){$Workspace=$PSScriptRoot}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
@@ -129,7 +131,7 @@ foreach ($row in $candidates) {
     $row | Add-Member -NotePropertyName Subcategory -NotePropertyValue $context.Subcategory -Force
     $row | Add-Member -NotePropertyName LanguageEvidence -NotePropertyValue $languageEvidence -Force
 }
-$failed = @(Import-Csv -LiteralPath "$PSScriptRoot\TEXTURE_2D\files.csv" | Where-Object Status -eq 'failed')
+$failed = @(Import-Csv -LiteralPath (Join-Path $Workspace 'TEXTURE_2D\files.csv') | Where-Object Status -eq 'failed')
 $recoveredIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach ($candidate in $candidates) {
     if ($candidate.Kind -eq 'sprite-part') { $null=$recoveredIds.Add($candidate.OriginalId) }

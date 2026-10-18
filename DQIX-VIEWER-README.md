@@ -1,5 +1,10 @@
 # Private DQIX texture viewer
 
+> **Current public setup:** see [README.md](README.md). This document preserves
+> historical private validation/research notes; old checkpoint, timing, release,
+> and availability statements below are not the public first-run contract.
+> Public bundles never include the private font/symbol packages discussed here.
+
 Double-click **Open-DqixTextureViewer.cmd** (or **Open-DqixTextureViewer.vbs**) to open
 the Windows desktop app. The launcher starts the viewer without leaving a console
 window open; the brief loading window appears while the catalog is verified, and a
@@ -368,6 +373,110 @@ comparison. Timing is approximate and is not a certified reproduction of game-ti
 playback. Multi-model scenes keep their clips but are shown at rest. The rest pose
 remains the default and is byte-identical to the pre-animation static render.
 
+### Enemy battle animations
+
+Monster previews automatically discover animations inside the corresponding
+`enemy.gp2 > <monster>.mon` package. These commonly split the model and idle
+clips into a compressed `.cchr` NARC and battle motions into a sibling compressed
+`.cmot` NARC. Previously the flat native inventory did not expose these nested
+clips, leaving most recovered monsters without animation attachments.
+
+Both archives are now verified as exact members of the same `.mon`, and the
+selected native model must be the package's only BMD0 model. The **Animation**
+menu includes the clips actually present, retaining their internal names such
+as `stand`, `attack1a`, `damage`, `death`, and `skill1`. No cross-container opt-in
+is needed for this verified same-package path. Rest pose remains the default.
+
+Original packages are not rewritten; staged animation files live only in derived
+preview caches. Each load, including a cache hit, replays the recorded NARC/LZ10 steps and verifies the
+package and decoded clip hashes. Details records the source chain. This change
+attaches skeletal clips; action-specific material/colour/pattern assignments
+remain withheld rather than applying every battle action's material tracks at once.
+Ambiguous multi-model packages are withheld explicitly rather than paired by
+filename or joint count. Package membership does not certify the game's battle
+action table, looping rules, or timing; BCFG/BACT interpretation is not added here.
+
+Run `Test-DqixMonsterBattleAnimations.ps1` for synthetic extraction, source-proof,
+tampering and cancellation checks; add `-NativeSmoke` for index coverage and real
+monster battle-pose/render/cache checks. An optional `-CheckpointPath` selects a
+different validated private checkpoint. Reports go to fresh directories under
+`TEXTURE_LIBRARY_V2.work\monster-battle-animations`.
+
+The current checkpoint indexes **4,156 skeletal clips across all 595 recovered
+monster contexts** (1–15 clips per context). This is attachment coverage, not a
+claim that every clip has been visually validated.
+
+Validation passed 113 monster-animation checks: all 41 clips across `b003a`,
+`z000a`, `z077a`, and `z053c` sampled successfully, with visible attack renders
+and deterministic cache-hit poses. Existing geometry (471), automatic preview
+loading (44), and thumbnail (96) checks also passed. This is loader/rasterizer
+evidence, not certification of battle-action timing or hardware fidelity.
+
+### Bounded monster animation sweep
+
+`Invoke-DqixMonsterAnimationSweep.ps1` audits all recovered monster contexts in
+the selected checkpoint without opening or controlling the owner's viewer.
+It loads each model through the production source-bound pipeline, checks poses
+at 0%, 25%, 50%, 75%, and 100% of every parsed clip, and saves a 256×192 rest
+image plus a midpoint image for each clip. Still clips can repeat sample times.
+Finite-coordinate checks, motion measurements and unusually large bounds are
+recorded separately from fixed-camera visibility and texture coverage.
+
+Defaults are 595 models, 30 minutes total, 60 seconds per model and 1,536 MB per
+worker, with fresh workers after 100 models. The parent watchdog stops only its
+own test worker/converter processes. The converter's existing 20-second and
+output-size limits remain in force. Original archives, native assets, picks and
+owner preferences are not written. Only test reports and derived caches change.
+
+Example (Windows PowerShell):
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Invoke-DqixMonsterAnimationSweep.ps1
+```
+
+The printed output directory contains:
+
+- `model-results.csv`, `clip-results.csv`, `failures.csv`, and `review.csv`;
+- `completion.json` with actual completed/remaining coverage;
+- hash-bound per-model receipts under `items`, frame evidence under `frames`,
+  and isolated worker logs under `logs`.
+
+Resume with `-OutputDirectory <that same directory>`. Valid completed results
+are reused only when code/profile, source/texture dependencies and saved frame
+hashes still match. `-RetryFailures` retries each previous failure once per new
+invocation. `-StartupCacheDirectory` can reuse a test startup cache; its normal
+input verification still runs. Create `cancel.request` in the output directory
+to stop at a preserved boundary. Changed code/profile requires a new output
+directory rather than overwriting older evidence.
+
+Low foreground or movement/extent above eight times the rest extent produces a
+**review flag**, not an automatic claim of a broken animation: disappearance or
+off-camera movement can be legitimate. Source/parse/pose/render errors and time
+or memory bounds remain distinct. Clips blocked by a model-load failure are
+explicitly untested. This is sampled automated coverage, not exhaustive
+keyframe inspection or certification of game-time behaviour.
+
+`Test-DqixMonsterAnimationSweep.ps1` checks the numerical metrics, cancellation,
+path guards, and resume invalidation for edited sources, frames and receipts.
+
+The first broad run, `run_3554312797ab45f9bd324896330282a3`, stopped on a
+startup-script profile change after 102 monsters / 654 clips / 3,270 pose
+evaluations: no hard failures, 98 passing models and four review models. Its six
+review clips are `attack0a`/`sake` on `z000a`, `z000a_f`, `z000b`, and `z000b_f`:
+the saved fixed-camera midpoint is blank despite finite, moderately displaced
+poses. These remain camera/visibility review items, not proven animation defects.
+The remaining 493 models were not tested by that run. A fresh-profile full run
+is stored separately in `run_20261018_fresh_595`; do not merge the two profiles
+or call the earlier run complete. That second run also stopped on a code-change
+guard, this time `DqixModelRaster.cs`: 111 models / 721 clips / 3,605 pose
+evaluations completed, with 103 passing models and eight review models (13
+fixed-camera visibility flags). Its 112th item is classified `profile-changed`,
+not an animation defect; 484 models therefore remain unvalidated in that run.
+No clip sampling failures were observed. Further full runs require stable
+startup/model/rendering sources or a separately prepared immutable validation
+snapshot; repeatedly restarting against concurrent edits does not complete
+coverage.
+
 ### Expanded static geometry layouts
 
 The static geometry parser accepts validated shared vertex COLOR and NORMAL
@@ -382,6 +491,29 @@ use hash-bound converted data, not independent native-command equivalence.
 Derived model caches include the new geometry parser version automatically.
 Validation receipts are under
 `TEXTURE_LIBRARY_V2.work\completion-pass-20261013\model-compatibility`.
+
+### Model preview fixes (2026-10-18)
+
+- Joint parent transforms are read directly from the scene hierarchy instead of
+  recovering them by matrix inversion. Neutral-bind validation remains required;
+  genuinely singular/non-neutral skins are not silently replaced with identity.
+- Warped concave quads now use the same source-order fan as other nonplanar
+  quads. This is a labelled **preview approximation**, not DS rasterization
+  equivalence. Planar concave quads retain their interior-diagonal checks.
+- Empty converter exports now report **Empty geometry** and explain that there
+  is no standalone surface. They are distinct from multiple geometries in one
+  DAE file; those layouts remain unsupported. No placeholder mesh is invented.
+
+`Test-DqixModelGeometryPreview.ps1` covers these paths, rendering, cancellation
+and invalid-data guards. Its optional `-RetainedQueue` accepts a retained geometry
+queue CSV for read-only regression checks. Optional `-CheckpointPath` also loads
+and renders two previously blocked real sources through the production loader,
+using the current source index rather than historical context IDs.
+In the retained 555-context queue,
+all 55 formerly blocked nonplanar-concave contexts now parse; all 152 empty
+exports remain explicitly unavailable. These are parser counts, not proof of
+texture completeness or game-accurate rendering. Parser versioning automatically
+isolates the new derived caches; original assets are unchanged.
 
 Shared search and applicable category/subcategory/source filters affect only the
 active section. Each section keeps its own query, filters, position, page and

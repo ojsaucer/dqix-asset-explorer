@@ -14,7 +14,9 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
     [string[]]$AdditionalResourcesPaths=@(),
     [string[]]$AdditionalInventoryPaths=@(),
-    [switch]$VerifiedRawMaterialContexts
+    [switch]$VerifiedRawMaterialContexts,
+    [string]$Workspace,
+    [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -29,13 +31,15 @@ foreach ($helper in @('DqixAssetContainers','DqixGraphics','DqixTextureEvidence'
         else { Add-Type -Path "$PSScriptRoot\$helper.cs" -ReferencedAssemblies System.Drawing }
     }
 }
-$root=$PSScriptRoot.TrimEnd('\')
+if (!$Workspace) { $Workspace = $PSScriptRoot }
+$root=[IO.Path]::GetFullPath($Workspace).TrimEnd('\')
 $inputRoot=(Resolve-Path -LiteralPath $CandidateDirectory).Path
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Choose a fresh metadata directory: $output" }
 $rows=@(Import-Csv -LiteralPath "$inputRoot\candidates.csv")
 $inventory=@{}
 foreach ($export in @('TEXTURE_EXPORT','TEXTURE_EFFECTS','TEXTURE_2D')) {
+    if ($export -eq 'TEXTURE_EFFECTS' -and !(Test-Path -LiteralPath "$root\$export\files.csv")) { continue }
     foreach ($record in (Import-Csv -LiteralPath "$root\$export\files.csv")) {
         $id=if ($export -eq 'TEXTURE_2D') { $record.Id } else { $record.Id }
         $inventory[$export+':'+$id]=$record
@@ -74,6 +78,7 @@ function FileHash([string]$Path) {
 }
 $mapped=0; $blocked=0
 foreach ($row in $rows) {
+    $CancellationToken.ThrowIfCancellationRequested()
     $sourceKey=[DqixAssetContainers]::Hash([Text.Encoding]::UTF8.GetBytes($row.Source))
     $relative=Relative $row.SourcePath
     $sourceHash=FileHash $row.SourcePath

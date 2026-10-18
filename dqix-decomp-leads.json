@@ -1,12 +1,12 @@
-{
+﻿{
   "Repository": "https://github.com/ZevyaDev/dqix-decomp",
   "PrimaryBranch": "decomp-matching",
-  "PinnedCommit": "bde5d45becd39067f75b57466d9560b5826e0769",
-  "PreviousPinnedCommit": "cfa6f3853d38bec8283798dde99c1dc13ead5c13",
+  "PinnedCommit": "9d6df1df52c08f9e07cf39deb357c38e1c7e0037",
+  "PreviousPinnedCommit": "bde5d45becd39067f75b57466d9560b5826e0769",
   "MainBranchCommit": "da1ff96a145e44f96d90644d924540ae14006297",
   "MainBranchLatestCommitDate": "2026-10-09",
   "PreviousDevelopmentCommitsAheadOfMain": 2471,
-  "LatestCommitScope": "Reviewed decomp-matching snapshot is 581 commits and 7618 changed paths beyond the previous pin. The overwhelming majority is build reorganization (Combat/Runtime/NitroSDK/msl_o2/sdk_o2 split; files relocated, not rewritten), regional EUR/JPN porting and address-suffixed renames. After relocation the NSBXX texture-pairing source, NSBXX.h and the name-lookup trie are content-identical, and Model3D texture processing is unchanged apart from comments. Genuinely new named asset-linkage artifacts are a modest set: MonsterDefinition, BmdjScriptNode/BmdjSceneElement, ZoneTerrain/Bounds3D/ZoneChest, ResourceScriptEntry, the matched ExtractFileFromGP2 implementation, and refined Zone3D/ZoneResourceInitialization/GameResources field typing. The Bestiary monster-model loading chain and the zone ARC:/<name> naming convention already existed at the prior pin; this snapshot names, types and locally resolves them. No blanket palette or unrelated wide-sprite approval.",
+  "LatestCommitScope": "Reviewed decomp-matching snapshot adds 192 commits and 2072 changed paths over the previous pin. The delta is almost entirely Overlay 31 (network/wireless) matching, regional EUR/JPN porting and a build reorganization that promotes the previously parked sdk_o2 NSBXX texture/animation helpers into src/NitroSDK/Main as named functions. No new asset-linkage headers or structures were added; the promotion makes the TEX0<->MDL0 and animation-track<->material linkage code first-class and cleaner, but its logic is unchanged from the parked sdk_o2 sources. No blanket palette or unrelated wide-sprite approval.",
   "VerifiedNativeBlockerResolution": {
     "SpriteLayoutEvidence": "dqix-sprite-layout-evidence.json",
     "WideNativePartsAdmitted": 24,
@@ -22,23 +22,32 @@
     "PublicPublicationPerformed": false
   },
   "DeltaReview": {
-    "CommitsAheadOfPreviousPin": 581,
-    "ChangedPaths": 7618,
-    "AddedPaths": 436,
-    "ModifiedPaths": 6335,
-    "RemovedPaths": 61,
-    "RenamedPaths": 786,
-    "ChangedSourceAndHeaderFilesScanned": 435,
+    "CommitsAheadOfPreviousPin": 192,
+    "ChangedPaths": 2072,
+    "AddedPaths": 256,
+    "ModifiedPaths": 89,
+    "RemovedPaths": 23,
+    "RenamedPaths": 1704,
+    "AddedSourceAndHeaderFiles": 1280,
     "ComparisonMethod": "Complete recursive Git tree comparison with rename detection; the GitHub comparison file list is capped at 300 paths.",
-    "ReviewedHEADObservedAtUTC": "2026-10-16T19:55:17Z",
+    "ReviewedHEADObservedAtUTC": "2026-10-18T06:07:36Z",
     "PriorSPRParserAndGenericUploaderUnchanged": true,
     "NitroRawNameLookupUnchanged": true,
     "NsbxxTexturePairingSourceUnchangedAfterRelocation": true,
     "NsbxxHeaderUnchanged": true,
     "Model3DTextureLogicUnchanged": true,
-    "ChangeCharacter": "Predominantly build reorganization, regional porting and address-suffixed renames; asset-linkage deltas are limited to new named headers and one newly matched GP2 extraction function."
+    "ChangeCharacter": "Overlay 31 (network/wireless) matching, regional porting and build reorganization that promotes the parked sdk_o2 NSBXX texture-link and animation-init helpers into src/NitroSDK/Main as named functions. No new asset-linkage headers or structures; logic unchanged."
   },
   "NewDevelopmentLeads": [
+    {
+      "Topic": "NSBXX texture-link and animation-init helpers promoted to main build",
+      "Commit": "9d6df1df52c08f9e07cf39deb357c38e1c7e0037",
+      "Source": "src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp; src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp; src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp; src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp; src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp; src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp; src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp; src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
+      "Lines": "NSBXX_LinkTEX0ToMDL0 18-33; AttachTextureImageToModel 30-52; AttachTexturePaletteToModel 30-50; InitializeModelAnimationFromMAM 33-52",
+      "Use": "NSBXX_LinkTEX0ToMDL0 attaches a TEX0 (texture image + palette) to every model in an MDL0 by name. InitializeModelAnimationFromMAM/MAT/MPT link animation tracks to materials by name; JAC links by bone-matrix index. First-class named functions in the main build (previously parked in sdk_o2).",
+      "LocalVerification": "Function bodies match the parked sdk_o2 sources (TEX.cpp, MAM.cpp, MAT.cpp, MPT.cpp); this delta splits them into individual named files and strips contribution comments. No new linkage logic.",
+      "Evidence": "dqix-decomp-leads.json"
+    },
     {
       "Topic": "Monster table carries the model name directly",
       "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
@@ -143,8 +152,17 @@
       "Topic": "Item-style sprite filename construction",
       "Source": "src/Combat/Overlay_17/func_ov017_021ae85c.cpp",
       "Lines": "109-136,163-188",
-      "LocalVerification": "Resolved format is /data/ani/d_%c%03d.spr.",
+       "LocalVerification": "Resolved format is /data/ani/d_%c%03d.spr (USA ROM rodata at 0x020EF20B).",
       "Limit": "The parser is still not public C++ at this snapshot, but the exact localized dqa caller, Forward02047b30, local parser instructions, unchanged payload staging as TextureImage and PLTT256 renderer are now verified against pinned USA hashes. This does not approve unrelated wide routes."
+    },
+    {
+      "Topic": "Overlay 14 LZOvl (reverse LZ) decompression and full string resolution",
+      "Commit": "9d6df1df52c08f9e07cf39deb357c38e1c7e0037",
+      "Source": "UNPACKED/overlay/overlay_0014.bin; decode_ov14.py",
+      "Lines": "decode_ov14.py 1-80",
+      "Use": "Overlay 14 (bestiary) is compressed with LZOvl (reverse LZ, from dsdecmp/FEAT): data is decompressed from end to start. The header is at the END of the file: extraSize (u32, little-endian) at the last 4 bytes, headerSize (u8) 1 byte before, compressedSize (u24, little-endian) 3 bytes before that, with 0xFF padding. DISP adjustment is +3 (not +2 as the format description states). Decompressed size = inLength + extraSize. All 12 format strings are now resolved: modelName -> %s.mon, enemy.gp2 archive, .cchr/.cmot/.bact members, mons_info2.nat, itemname.gp2/NAT, mon_trv%d.gp2/NAT, bg_si.gp2/PAC.",
+      "LocalVerification": "Decoded overlay_0014.bin is 0x5560 bytes, starts with valid ARM code (push {r4, lr} = 0xE92D4010). All 12 strings confirmed. Decoder saved as decode_ov14.py. Additional strings found: mon_list.gp2/NAT, enchab.gp2/NAT, lay_sml.lia, obj_smi.pac, bg_smitop.pac, obj_sml2.pac, bg_smlttl.pac, bg_smliti.pac, str_sml.gp2/NAT, bm_sml.gp2.",
+      "Evidence": "dqix-asset-links.json"
     }
   ],
   "DevelopmentLeads": [
@@ -169,7 +187,7 @@
     "No verified ready-made complete PNG exporter or replacement pipeline was found.",
     "Source definitions alone do not prove an opaque member is a texture or establish an enemy/material palette association.",
     "USA asset bytes are verified locally; no ROM or extracted assets were uploaded.",
-    "Overlay-14 model/archive format strings (data_ov014_021896xx) and its .chr/.mot/script substring constants remain unresolved pending a compressed-overlay decoder; they reside in the overlay .data section.",
+     "Overlay-14 format strings are now resolved via LZOvl decompression (decode_ov14.py): modelName -> %s.mon, enemy.gp2 archive, .cchr/.cmot/.bact members, plus mons_info2.nat and itemname GP2/NAT names. See dqix-asset-links.json.",
     "The item/field sprite filename parser /data/ani/d_%c%03d.spr (Overlay 17) is still not public C++ at this snapshot."
   ]
 }

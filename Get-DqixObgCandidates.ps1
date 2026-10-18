@@ -7,18 +7,22 @@ Unknown until full source contexts are reviewed. No guessed sheet dimensions.
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory=$true)][string]$OutputDirectory,
+    [string]$RomRoot,
+    [string]$Workspace,
+    [Parameter(Mandatory=$true)][Alias('OutputDirectory')][string]$OutputPath,
     [string]$InventoryPath,
     [string]$CoveragePath
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$InventoryPath){$InventoryPath=(Join-Path $PSScriptRoot 'TEXTURE_2D\files.csv')}
-if(!$CoveragePath){$CoveragePath=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-audit-20261013\coverage.csv')}
+if(!$Workspace){$Workspace=$PSScriptRoot}
+if(!$RomRoot){$RomRoot=(Join-Path $Workspace 'UNPACKED')}
+if(!$InventoryPath){$InventoryPath=(Join-Path $Workspace 'TEXTURE_2D\files.csv')}
+if(!$CoveragePath){$CoveragePath=(Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\binding-review-audit-20261013\coverage.csv')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Drawing
 if(!('DqixObg' -as [type])){Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing}
-$output=[IO.Path]::GetFullPath($OutputDirectory)
+$output=[IO.Path]::GetFullPath($OutputPath)
 if(Test-Path -LiteralPath $output){throw 'OBG output must be fresh.'}
 $records=@(Import-Csv $InventoryPath|Where-Object {$_.Source -match '^data\\pack_lv5\\minimap\.gp2 > [^>]+\.obg$'}|Sort-Object Source)
 if($records.Count -ne 268){throw 'Expected the complete 268-source verified minimap OBG corpus.'}

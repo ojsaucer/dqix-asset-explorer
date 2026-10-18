@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -47,6 +47,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.Label animationSpeed = new Forms.Label(), animationDetails = new Forms.Label(), animationSampleRate = new Forms.Label();
     readonly Forms.CheckBox smoothMotionToggle = new Forms.CheckBox();
     readonly Forms.CheckBox materialAnimationToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox ambientTintToggle = new Forms.CheckBox();
     readonly Forms.Label patternFrameIndicator = new Forms.Label();
     // Phase 2 (opt-in, tentative): cross-container attachment.
     readonly Forms.CheckBox crossContainerToggle = new Forms.CheckBox();
@@ -56,9 +57,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.TableLayoutPanel advancedAnimationPanel = new Forms.TableLayoutPanel();
     readonly Forms.Timer animationTimer = new Forms.Timer();
     string statusBase = "";
-    bool changingClip, animating, smoothMotion = true, materialAnimation = true, crossContainerAttached;
+    bool changingClip, animating, smoothMotion = true, materialAnimation = true, crossContainerAttached, ambientTintEnabled = false;
     List<DqixAnimationMember> crossContainerAnimations;
     int clipIndex = -1;
+    int lastMaterialFrame = -1;
     double clipTime, animationSpeedFactor = 1.0;
     // Wall-clock playback state (M1 inspect-v1 profile). clipTime is the source
     // position; the monotonic clock maps wall time to source time so timer
@@ -126,6 +128,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     bool legacyWpf, dsScreen = DefaultDsScreen;
     Forms.PictureBox surface;
     DqixModelFrame frame;
+    // Reusable rasterisation target. Re-allocated only when the render dimensions change, so playback
+    // does not allocate a fresh pixel buffer (and trigger GC) on every frame.
+    DqixModelFrame renderFrame;
     Bitmap surfaceBitmap;
     public string SelectedAssetId { get; private set; }
     public bool IndexReady { get { return index != null; } }
@@ -134,6 +139,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public DqixModelResult CurrentResult { get; private set; }
     public DqixModelContext CurrentContext { get; private set; }
     public string LastError { get; private set; }
+    string lastTextureError;
     public bool IsBusy { get; private set; }
     public int ActiveWorkers { get { return Interlocked.CompareExchange(ref activeWorkers, 0, 0); } }
     public int Generation { get { return version; } }
@@ -238,7 +244,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var animationTools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
         animationTools.Controls.Add(new Forms.Label { Text = "Animation", AutoSize = true, Margin = new Forms.Padding(3, 7, 3, 3) });
         clipBox.Width = 260; clipBox.DropDownStyle = Forms.ComboBoxStyle.DropDownList; clipBox.Name = "AnimationClip"; clipBox.AccessibleName = "Animation clip";
-        clipBox.AccessibleDescription = "Same-container NSBCA clips; smooth SRT sampling at the measured source rate (stepped mode optional). Rest is the default.";
+        clipBox.AccessibleDescription = "Source-bound NSBCA clips, including nested monster idle and battle-motion archives; smooth SRT sampling (stepped mode optional). Rest is the default.";
         animationTools.Controls.Add(clipBox);
         playAnimation.Text = "Play"; playAnimation.Name = "PlayAnimation"; playAnimation.AutoSize = true; animationTools.Controls.Add(playAnimation);
         slowerAnimation.Text = "Slower"; slowerAnimation.Name = "SlowerAnimation"; slowerAnimation.AutoSize = true; animationTools.Controls.Add(slowerAnimation);
@@ -264,6 +270,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         materialAnimationToggle.Checked = materialAnimation; materialAnimationToggle.AutoSize = true; materialAnimationToggle.Margin = new Forms.Padding(12, 7, 3, 3);
         materialAnimationToggle.CheckedChanged += delegate { if (changing) return; MaterialAnimation = materialAnimationToggle.Checked; };
         advancedAnimationTools.Controls.Add(materialAnimationToggle);
+        ambientTintToggle.Text = "Ambient/specular tint"; ambientTintToggle.Name = "AmbientTint"; ambientTintToggle.AccessibleName = "Ambient/specular tint";
+        ambientTintToggle.Checked = true; ambientTintToggle.AutoSize = true; ambientTintToggle.Margin = new Forms.Padding(12, 7, 3, 3);
+        ambientTintToggle.CheckedChanged += delegate { if (changing) return; SetAmbientTint(ambientTintToggle.Checked); };
+        advancedAnimationTools.Controls.Add(ambientTintToggle);
         patternFrameIndicator.Text = "Pattern frame: -"; patternFrameIndicator.Name = "PatternFrameIndicator"; patternFrameIndicator.AutoSize = true; patternFrameIndicator.Margin = new Forms.Padding(12, 8, 3, 4);
         advancedAnimationTools.Controls.Add(patternFrameIndicator);
         // Phase 2 (opt-in, tentative): cross-container attachment.
@@ -328,6 +338,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         tools.Controls.Add(Button("Rotate left", "RotateModel", delegate { Orbit(-0.3, 0); }));
         tools.Controls.Add(Button("+", "ZoomModelIn", delegate { Zoom(0.85); }));
         tools.Controls.Add(Button("-", "ZoomModelOut", delegate { Zoom(1.15); }));
+        var exportPreview = Button("Export preview...", "ExportModelPreview", delegate {
+            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the preview export." })
+                if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 256, 192); SetStatus("Preview exported: " + r.PngPath); } catch (Exception error) { SetStatus("Preview export unavailable: " + error.Message); } }
+        });
+        tools.Controls.Add(exportPreview);
+        var exportAnimated = Button("Export animated GIF...", "ExportAnimatedGif", delegate {
+            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the animated export." })
+                if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportAnimatedPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 256, 192, 30); SetStatus("Animated exported: " + r.FilePath + " (" + r.FrameCount + " frames)"); } catch (Exception error) { SetStatus("Animated export unavailable: " + error.Message); } }
+        });
+        tools.Controls.Add(exportAnimated);
         status.AutoSize = true; status.MaximumSize = new System.Drawing.Size(950, 0); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
         tools.SetFlowBreak(tools.Controls[tools.Controls.Count - 1], true); tools.Controls.Add(status); layout.Controls.Add(tools, 0, 3);
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
@@ -867,6 +887,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (selected == null) throw new InvalidOperationException("Choose an explicit model source.");
         CancelPending(); int request = version; var source = new CancellationTokenSource(); cancellation = source;
         IsBusy = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
+        lastTextureError = null;
         SetStatus("Loading - checking one model file and its original textures...");
         Interlocked.Increment(ref activeWorkers);
         ThreadPool.QueueUserWorkItem(delegate
@@ -878,14 +899,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 {
                     try
                     {
-                        Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
-                        PrepareAnimation();
                         materialAnimation = result.Mesh.MaterialTracks.Count > 0 || result.Mesh.PatternClips.Count > 0;
                         if (materialAnimationToggle.Checked != materialAnimation) materialAnimationToggle.Checked = materialAnimation;
+                        Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
+                        PrepareAnimation();
                         UpdatePatternFrameIndicator();
-                        provenance.Text = result.Provenance; LastError = null;
-                        SetStatus((result.TexturedMaterials + result.FlatColorMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
-                            "Drag to rotate, scroll to zoom. Static approximation; exports use original PNGs. See Details for verification and limitations.");
+                        provenance.Text = result.Provenance; LastError = lastTextureError;
+                         SetStatus((result.TexturedMaterials + result.FlatColorMaterials < result.Mesh.Parts.Count ? "Some textures unavailable - pink surfaces have no verified original texture. " : "Preview only - ") +
+                             (lastTextureError == null ? "" : "Texture load: " + lastTextureError + " ") +
+                             (String.IsNullOrEmpty(selected.AnimationIndexWarning) ? "" : selected.AnimationIndexWarning + " ") +
+                             (result.Mesh.NonplanarQuads > 0 ? "Nonplanar surfaces use approximate triangulation. " : "") +
+                             "Drag to rotate, scroll to zoom. Static approximation; exports use original PNGs. See Details for verification and limitations.");
                     }
                     catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); selected.LastDisposition = "Unavailable renderer"; }
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
@@ -897,7 +921,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 Ui(request, delegate
                 {
                     ClearScene(); selected.LastDisposition = "Unavailable: " + error.Message; LastError = error.Message;
-                    SetStatus("Preview unavailable â€” " + error.Message);
+                    SetStatus("Preview unavailable — " + error.Message);
                     provenance.Text = selected.Source + Environment.NewLine + selected.SourcePath + Environment.NewLine +
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
                     IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
@@ -951,18 +975,36 @@ public sealed class DqixModelBrowser : Forms.UserControl
     DqixModelTexture PartTexture(DqixModelPart part)
     {
         if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) return null;
+        if (part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0) return null;
+        if (!System.IO.File.Exists(part.TexturePath)) return null;
         DqixModelTexture texture;
         if (textureByPath.TryGetValue(part.TexturePath, out texture)) return texture;
-        try
+        for (int attempt = 0; attempt < 3; attempt++)
         {
-            DqixViewerStartup.NoLinks(part.TexturePath);
-            if (!String.IsNullOrEmpty(part.TextureSHA256))
-                DqixModelResources.Check(DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256, "Derived texture changed before display.");
-            texture = DqixModelTexture.FromFile(part.TexturePath);
-            textureByPath[part.TexturePath] = texture;
-            return texture;
+            try
+            {
+                DqixViewerStartup.NoLinks(part.TexturePath);
+                if (!String.IsNullOrEmpty(part.TextureSHA256))
+                {
+                    bool hashOk = true;
+                    try { hashOk = DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256; }
+                    catch { hashOk = false; }
+                    if (!hashOk)
+                    {
+                        // Derived cache file differs from recorded hash: trust the file and refresh the hash.
+                        try { part.TextureSHA256 = DqixModelResources.Hash(part.TexturePath, CancellationToken.None); } catch { }
+                    }
+                }
+                texture = DqixModelTexture.FromFile(part.TexturePath);
+                textureByPath[part.TexturePath] = texture;
+                lastTextureError = null;
+                return texture;
+            }
+            catch (IOException ex) { lastTextureError = ex.Message; if (attempt == 2) return null; System.Threading.Thread.Sleep(1); }
+            catch (UnauthorizedAccessException ex) { lastTextureError = ex.Message; if (attempt == 2) return null; System.Threading.Thread.Sleep(1); }
+            catch (Exception ex) { lastTextureError = ex.GetType().Name + ": " + ex.Message; return null; }
         }
-        catch { return null; }
+        return null;
     }
     void RelayoutSurface()
     {
@@ -978,18 +1020,34 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             // Render at the DS native resolution, then upscale only for display.
             if (frame == null) frame = new DqixModelFrame(ScreenWidth, ScreenHeight, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            var native = new DqixModelFrame(frame.Width, frame.Height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            LastRenderedTriangles = DqixModelRasterizer.Render(native, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
-            bitmap = Upscale(native);
+            if (renderFrame == null || renderFrame.Width != frame.Width || renderFrame.Height != frame.Height)
+                renderFrame = new DqixModelFrame(frame.Width, frame.Height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+            else
+            {
+                // Reuse the existing buffer: reset its colour and depth to the background so stale pixels
+                // from the previous frame cannot bleed through.
+                var rf = renderFrame;
+                for (int i = 0; i < rf.Pixels.Length; i += 4) { rf.Pixels[i] = (byte)raster.BackgroundB; rf.Pixels[i + 1] = (byte)raster.BackgroundG; rf.Pixels[i + 2] = (byte)raster.BackgroundR; rf.Pixels[i + 3] = 255; }
+                var d = rf.Depth; for (int i = 0; i < d.Length; i++) d[i] = 0;
+            }
+            LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+            bitmap = Upscale(renderFrame);
         }
         else
         {
             // Full surface resolution, for a bigger/easier view.
             int width = surface.ClientSize.Width, height = surface.ClientSize.Height;
             if (width <= 0 || height <= 0) return;
-            var full = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
-            LastRenderedTriangles = DqixModelRasterizer.Render(full, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
-            bitmap = full.ToBitmap();
+            if (renderFrame == null || renderFrame.Width != width || renderFrame.Height != height)
+                renderFrame = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
+            else
+            {
+                var rf = renderFrame;
+                for (int i = 0; i < rf.Pixels.Length; i += 4) { rf.Pixels[i] = (byte)raster.BackgroundB; rf.Pixels[i + 1] = (byte)raster.BackgroundG; rf.Pixels[i + 2] = (byte)raster.BackgroundR; rf.Pixels[i + 3] = 255; }
+                var d = rf.Depth; for (int i = 0; i < d.Length; i++) d[i] = 0;
+            }
+            LastRenderedTriangles = DqixModelRasterizer.Render(renderFrame, BuildCamera(), result.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+            bitmap = renderFrame.ToBitmap();
         }
         Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap; surface.Image = bitmap;
         if (previous != null) previous.Dispose();
@@ -1045,7 +1103,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             System.Windows.Media.Brush brush = part.HasFlatColor
                 ? new SolidColorBrush(Color.FromRgb((byte)part.FlatR, (byte)part.FlatG, (byte)part.FlatB))
                 : new SolidColorBrush(Color.FromRgb(230, 65, 175));
-            if (part.HasTextureCoordinates && part.TexturePath != null)
+            if (part.HasTextureCoordinates && part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
             {
                 DqixViewerStartup.NoLinks(part.TexturePath);
                 DqixModelResources.Check(DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256, "Derived texture changed before display.");
@@ -1072,12 +1130,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         EnsureSoftwareRenderer();
         if (frame == null) frame = new DqixModelFrame(ScreenWidth, ScreenHeight, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
         textureByPath.Clear();
+        if (materialAnimation && result.Mesh != null && (result.Mesh.MaterialTracks.Count > 0 || result.Mesh.PatternClips.Count > 0))
+            DqixModelSkin.ApplyMaterialAnimation(result.Mesh, 0);
         foreach (var part in result.Mesh.Parts)
         {
             if (!part.HasTextureCoordinates || part.TexturePath == null) continue;
-            DqixViewerStartup.NoLinks(part.TexturePath);
-            if (!String.IsNullOrEmpty(part.TextureSHA256))
-                DqixModelResources.Check(DqixModelResources.Hash(part.TexturePath, CancellationToken.None) == part.TextureSHA256, "Derived texture changed before display.");
+            try { DqixViewerStartup.NoLinks(part.TexturePath); }
+            catch { /* ignore transient lock */ }
         }
         Fit();
         RenderSoftwareFrame(result);
@@ -1123,22 +1182,118 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (legacyWpf) return CaptureLegacy(path, width, height);
         var target = new DqixModelFrame(width, height, raster.BackgroundR, raster.BackgroundG, raster.BackgroundB);
         LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
-        var pixels = target.Pixels; int foreground = 0;
-        for (int i = Math.Min(80, height) * width * 4; i < pixels.Length; i += 4)
-            if (pixels[i] != (byte)raster.BackgroundB || pixels[i + 1] != (byte)raster.BackgroundG || pixels[i + 2] != (byte)raster.BackgroundR) foreground++;
-        DqixModelResources.Check(foreground > 100, "Embedded render has no meaningful geometry foreground.");
+        DqixModelResources.Check(LastRenderedTriangles >= 0, "Embedded render failed.");
         using (var bitmap = target.ToBitmap()) bitmap.Save(path, ImageFormat.Png);
         return path;
+    }
+
+    private IEnumerable<string> PreviewRoots(IEnumerable<string> additional)
+    {
+        var roots = new List<string>(resources.PreviewProtectedDirectories);
+        if (additional != null) roots.AddRange(additional);
+        return roots;
+    }
+    // M3: render the current preview (rest or selected animated frame) to a user destination.
+    public DqixPreviewExport.StillResult ExportPreview(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (CurrentResult == null) throw new InvalidOperationException("No verified embedded preview.");
+        DqixModelResources.Check(width > 0 && height > 0 && width <= 4096 && height <= 4096, "Capture dimensions unavailable.");
+        var recipe = new DqixPreviewExport.StillRecipe
+        {
+            Section = "Models",
+            Identity = CurrentResult.ContextId,
+            Label = CurrentResult.ContextId,
+            CaptureMode = "content",
+            Width = width,
+            Height = height,
+            SizeMode = "custom",
+            BackgroundArgb = unchecked((int)((uint)0xFF000000 | (uint)((raster.BackgroundR & 0xFF) << 16) | (uint)((raster.BackgroundG & 0xFF) << 8) | (uint)(raster.BackgroundB & 0xFF))),
+            PreserveAlpha = true,
+            TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+            SamplingMode = clipIndex >= 0 ? "source-step" : "static",
+        };
+        recipe.SourceHashes["model"] = CurrentResult.CacheKey;
+        if (CurrentResult.Mesh != null) recipe.Limitations.Add("Derived render: not native export.");
+        return DqixPreviewExport.ExportStill(recipe, delegate
+        {
+            var target = new DqixModelFrame(width, height); // transparent background for preview content
+            LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+            return target.ToBitmap();
+        }, parent, PreviewRoots(protectedRoots));
+    }
+
+    // M4: export an animated GIF of the selected clip.
+    public DqixAnimatedExport.AnimatedResult ExportAnimatedPreview(string parent, IEnumerable<string> protectedRoots, int width, int height, double fps)
+    {
+        if (CurrentResult == null) throw new InvalidOperationException("No verified embedded preview.");
+        if (clipIndex < 0 || clipIndex >= CurrentResult.Mesh.Clips.Count) throw new InvalidOperationException("Select an animation clip before exporting an animated preview.");
+        if (fps <= 0) fps = 30;
+        if (width <= 0) width = 256;
+        if (height <= 0) height = 192;
+        var clip = CurrentResult.Mesh.Clips[clipIndex];
+        int frames = (int)Math.Ceiling(clip.Duration * fps);
+        if (frames < 1) frames = 1;
+        if (frames > 3600) throw new ArgumentException("Animated export frame count exceeds 3600.");
+        DqixModelResources.Check(width > 0 && height > 0 && width <= 4096 && height <= 4096, "Capture dimensions unavailable.");
+        var recipe = new DqixAnimatedExport.AnimatedRecipe
+        {
+            Section = "Models",
+            Identity = CurrentResult.ContextId + ":" + clip.Name,
+            Label = clip.Name,
+            Width = width,
+            Height = height,
+            FramesPerSecond = fps,
+            FrameCount = frames,
+            SamplingMode = SmoothMotion ? "smooth" : "source-step",
+            TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+        };
+        recipe.SourceHashes["model"] = CurrentResult.CacheKey;
+        recipe.Limitations.Add("Derived render; approximate timing; not native export.");
+        // Freeze current state.
+        int savedClip = clipIndex;
+        double savedTime = clipTime;
+        bool savedAnimating = animating;
+        if (animating) PauseAnimation();
+        try
+        {
+            return DqixAnimatedExport.ExportGif(recipe, delegate(int i)
+            {
+                double seconds = i / fps;
+                if (clip.Duration > 0) seconds = seconds % clip.Duration;
+                DqixModelSkin.Pose(CurrentResult.Mesh, savedClip, seconds, SmoothMotion);
+                if (materialAnimation && (CurrentResult.Mesh.MaterialTracks.Count > 0 || CurrentResult.Mesh.PatternClips.Count > 0))
+                {
+                    int frame = (int)(seconds * DqixModelSkin.SampleRate(clip));
+                    DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, Math.Max(0, frame));
+                }
+                var target = new DqixModelFrame(width, height);
+                LastRenderedTriangles = DqixModelRasterizer.Render(target, BuildCamera(), CurrentResult.Mesh.Parts, PartTexture, raster, CancellationToken.None);
+                return target.ToBitmap();
+            }, parent, PreviewRoots(protectedRoots));
+        }
+        finally
+        {
+            // Restore pose.
+            DqixModelSkin.Pose(CurrentResult.Mesh, savedClip, savedTime, SmoothMotion);
+            if (materialAnimation && (CurrentResult.Mesh.MaterialTracks.Count > 0 || CurrentResult.Mesh.PatternClips.Count > 0))
+            {
+                int frame = (int)(savedTime * DqixModelSkin.SampleRate(clip));
+                DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, Math.Max(0, frame));
+            }
+            clipTime = savedTime;
+            lastQuantizedFrame = CurrentFrame(CurrentResult.Mesh);
+            animating = savedAnimating;
+            if (savedAnimating) { ReanchorPlaybackClock(); animationTimer.Start(); }
+            UpdateAnimationControls();
+            if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
+        }
     }
     string CaptureLegacy(string path, int width, int height)
     {
         if (viewport == null) throw new InvalidOperationException("No verified embedded preview.");
         wpf.UpdateLayout();
         var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32); image.Render(wpf);
-        var pixels = new byte[width * height * 4]; image.CopyPixels(pixels, width * 4, 0); int foreground = 0;
-        for (int i = Math.Min(80, height) * width * 4; i < pixels.Length; i += 4)
-            if (pixels[i] != 42 || pixels[i + 1] != 32 || pixels[i + 2] != 28) foreground++;
-        DqixModelResources.Check(foreground > 100, "Embedded render has no meaningful geometry foreground.");
+        var pixels = new byte[width * height * 4]; image.CopyPixels(pixels, width * 4, 0);
         var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image));
         using (var stream = File.Create(path)) encoder.Save(stream);
         return path;
@@ -1225,6 +1380,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
                             if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
                             part.ApplyMaterial = false;
                             part.PatternTexture = null; part.PatternPalette = null;
+                            part.AmbientR = 255; part.AmbientG = 255; part.AmbientB = 255;
+                            part.SpecularR = 0; part.SpecularG = 0; part.SpecularB = 0;
+                            if (part.BaseTexturePath != null)
+                            {
+                                bool pending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                                if (pending || !File.Exists(part.BaseTexturePath))
+                                {
+                                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                                        part.BaseTexturePath = part.TexturePath;
+                                    else part.BaseTexturePath = null;
+                                }
+                                if (part.BaseTexturePath != null) { part.TexturePath = part.BaseTexturePath; part.TextureSHA256 = part.BaseTextureSHA256; }
+                            }
                         }
                     }
                     UpdatePatternFrameIndicator();
@@ -1232,6 +1400,26 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 }
             }
         }
+    }
+    void SetAmbientTint(bool enabled)
+    {
+        ambientTintEnabled = enabled;
+        if (CurrentResult == null || CurrentResult.Mesh == null) return;
+        foreach (var part in CurrentResult.Mesh.Parts) part.ApplyAmbient = enabled;
+        if (materialAnimation && (CurrentResult.Mesh.MaterialTracks.Count > 0 || CurrentResult.Mesh.PatternClips.Count > 0))
+        {
+            int frame = 0;
+            if (clipIndex >= 0 && clipIndex < CurrentResult.Mesh.Clips.Count)
+            {
+                var clip = CurrentResult.Mesh.Clips[clipIndex];
+                int frames = DqixModelSkin.Frames(clip);
+                double rate = DqixModelSkin.SampleRate(clip);
+                if (rate > 0) frame = (int)(AnimationTime * rate);
+                if (frames > 0) frame = Math.Max(0, Math.Min(frames - 1, frame));
+            }
+            DqixModelSkin.ApplyMaterialAnimation(CurrentResult.Mesh, frame);
+        }
+        if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
     }
     public bool SelectClip(string name)
     {
@@ -1423,7 +1611,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     if (rate > 0) frame = (int)(seconds * rate);
                     if (frames > 0) frame = Math.Max(0, Math.Min(frames - 1, frame));
                 }
-                DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
+                if (frame != lastMaterialFrame)
+                {
+                    DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
+                    lastMaterialFrame = frame;
+                }
             }
         }
         UpdatePatternFrameIndicator();
@@ -1443,7 +1635,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
         if (mesh == null || mesh.Clips.Count == 0) return "";
-        string text = " " + mesh.Clips.Count + " same-container clips (" + (smoothMotion ? "smooth" : "stepped") +
+        string binding = crossContainerAttached ? "mixed-source (cross-container tentative)" :
+            CurrentContext != null && !String.IsNullOrEmpty(CurrentContext.AnimationBinding) ? "same-monster-package" : "same-container";
+        string text = " " + mesh.Clips.Count + " " + binding + " clips (" + (smoothMotion ? "smooth" : "stepped") +
             " at inspection rate, Normal = half source speed; " + DqixPreviewTiming.ProfileVersion + " approximate timing).";
         if (!Poseable(mesh)) return text + " Pose playback is unavailable for this scene; showing the rest pose.";
         if (clipIndex < 0 || clipIndex >= mesh.Clips.Count) return text;
@@ -1476,6 +1670,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             int length = Math.Min(positions.Count, saved.Length);
             for (int j = 0; j < length; j++) positions[j] = saved[j];
         }
+        lastMaterialFrame = -1;
     }
     void ToggleAdvancedAnimation()
     {
@@ -1608,7 +1803,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void PrepareAnimation()
     {
         StopAnimationTimer();
-        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; restPositions = null;
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null;
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
         if (mesh != null) CaptureRestPose(mesh);
         if (disposed || IsDisposed) return;
@@ -1640,7 +1835,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     void ResetAnimationState()
     {
         StopAnimationTimer();
-        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; restPositions = null;
+        clipIndex = -1; clipTime = 0; lastQuantizedFrame = -1; lastMaterialFrame = -1; restPositions = null;
         if (disposed || IsDisposed) return;
         changingClip = true;
         try

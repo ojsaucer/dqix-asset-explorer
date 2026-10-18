@@ -1,4 +1,4 @@
-// Nitro TEX0 layout and decoding verified against scurest/apicula (0BSD):
+﻿// Nitro TEX0 layout and decoding verified against scurest/apicula (0BSD):
 // src/nitro/tex.rs, src/nitro/info_block.rs, src/nds/decode_texture.rs.
 using System;
 using System.Collections.Generic;
@@ -38,6 +38,9 @@ public static class DqixTextureEvidence
         public int BlockOffset, ModelIndex, MaterialIndex;
         public byte[] ModelNameBytes, TextureNameBytes, PaletteNameBytes;
         public string Reason;
+        // Asset-link chain id from dqix-asset-links.json (e.g. "monster-to-model", "texture-to-model").
+        // Null when no chain matches the binding's model name.
+        public string ChainId;
     }
     sealed class BindingDictionary
     {
@@ -98,6 +101,16 @@ public static class DqixTextureEvidence
     public static List<StaticMaterialBinding> ReadStaticMaterialBindings(string path)
     {
         return ReadStaticMaterialBindings(File.ReadAllBytes(path));
+    }
+    // Extracts a 16-byte NSBXX raw name as a trimmed string. The decomp (NameList.cpp)
+    // requires all 16 bytes for lookup, but for attribution/display the trailing nulls are
+    // trimmed. Use RawNameEquals for exact comparison.
+    public static string ReadTrimmedName(byte[] nameBytes)
+    {
+        if (nameBytes == null || nameBytes.Length == 0) return "";
+        int end = nameBytes.Length;
+        while (end > 0 && nameBytes[end - 1] == 0) end--;
+        return Encoding.ASCII.GetString(nameBytes, 0, end);
     }
     static List<StaticMaterialBinding> ReadStaticMaterialBindings(byte[] b)
     {
@@ -514,4 +527,5 @@ public static class DqixTextureEvidence
             return bitmap;
         } catch { bitmap.Dispose(); throw; }
     }
+
 }

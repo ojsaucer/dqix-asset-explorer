@@ -128,6 +128,15 @@ public sealed class DqixFontLibrary
         using (var image = new Bitmap(stream)) return new Bitmap(image);
     }
     public string Details(string id) { return json.Serialize(Entry(id)) + Environment.NewLine + Manifest.PaletteStatus + Environment.NewLine + Manifest.Coverage; }
+    public IEnumerable<string> ProtectedDirectories
+    {
+        get
+        {
+            var roots = new List<string> { workspace, package };
+            if (textures != null) { roots.AddRange(textures.PreviewProtectedDirectories); }
+            return roots;
+        }
+    }
     public string Export(string[] ids, string parent)
     {
         if (ids == null || ids.Length == 0) throw new InvalidOperationException("Select font entries first.");
@@ -222,7 +231,12 @@ public sealed class DqixFontBrowser : UserControl
         };
         var clear = new Button { Name = "ClearFontSelection", Text = "Clear font picks", AutoSize = true };
         clear.Click += delegate { selected.Clear(); Filter(); };
-        tools.Controls.Add(export); tools.Controls.Add(clear);
+        var exportPreview = new Button { Name = "ExportFontPreview", Text = "Export preview...", AutoSize = true };
+        exportPreview.Click += delegate {
+            using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the preview export." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { var r = ExportFontPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 0, 0); status.Text = "Preview exported: " + r.PngPath; });
+        };
+        tools.Controls.Add(export); tools.Controls.Add(clear); tools.Controls.Add(exportPreview);
         split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
         Controls.Add(split); Controls.Add(tools);
         entries.SelectedIndexChanged += delegate { if (!filtering && entries.SelectedItem != null) Inspect(((DqixFontEntry)entries.SelectedItem).Id); };
@@ -371,5 +385,53 @@ public sealed class DqixFontBrowser : UserControl
         DqixThumbnailList.PaintRow(e, canvas.Appearance, image, entry.ToString(), subtitle, true, check,
             failed ? "mask unavailable" : null, !entry.MetadataOnly && image == null && !failed);
     }
+    public DqixPreviewExport.StillResult ExportFontPreview(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (!PreviewReady || canvas == null || canvas.Image == null)
+            throw new InvalidOperationException("No verified font preview.");
+        var img = canvas.Image;
+        int w = width > 0 ? width : img.Width;
+        int h = height > 0 ? height : img.Height;
+        if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+        string expectedHash = DqixTextureExport.NativeRgbaHash(img);
+        var recipe = new DqixPreviewExport.StillRecipe
+        {
+            Section = "Fonts",
+            Identity = CurrentEntryId ?? "font",
+            Label = CurrentEntryId ?? "font",
+            CaptureMode = "content",
+            Width = w,
+            Height = h,
+            SizeMode = "current-preview",
+            BackgroundArgb = unchecked((int)0xFFFFFFFF),
+            PreserveAlpha = true,
+            TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+            SamplingMode = "static",
+        };
+        recipe.SourceHashes["mask-rgba-sha256"] = expectedHash;
+        recipe.Limitations.Add("Font mask preview; not a game-colour render.");
+        var roots = new List<string>(Library.ProtectedDirectories);
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        return DqixPreviewExport.ExportStill(recipe, delegate
+        {
+            var currentImg = canvas.Image;
+            if (currentImg == null) throw new IOException("Font preview unavailable.");
+            string actual = DqixTextureExport.NativeRgbaHash(currentImg);
+            // NativeRgbaHash returns string; compare as string.
+            if (!String.Equals(actual, expectedHash, StringComparison.Ordinal)) throw new IOException("Font preview changed before export.");
+            if (w != currentImg.Width || h != currentImg.Height)
+            {
+                var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(scaled))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                    g.DrawImage(currentImg, 0, 0, w, h);
+                }
+                return scaled;
+            }
+            return new Bitmap(currentImg);
+        }, parent, roots);
+    }
+
     protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } } base.Dispose(disposing); }
 }

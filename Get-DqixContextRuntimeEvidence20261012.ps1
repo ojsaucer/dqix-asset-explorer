@@ -1,12 +1,20 @@
 [CmdletBinding()]
-param([string]$OutputPath)
+param(
+    [string]$RomRoot,
+    [string]$Workspace,
+    [string]$UnpackedDirectory,
+    [string]$OutputPath
+)
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\runtime-context.json')}
+if(!$Workspace){$Workspace=$PSScriptRoot}
+if($UnpackedDirectory -and !$RomRoot){$RomRoot=$UnpackedDirectory}
+if(!$RomRoot){$RomRoot=(Join-Path $Workspace 'UNPACKED')}
+if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence\runtime-context.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $OutputPath) { throw 'Runtime evidence output must be fresh.' }
 if (!('DqixOverlayEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixOverlayEvidence.cs" }
-$root = "$PSScriptRoot\UNPACKED"
+$root = (Resolve-Path -LiteralPath $RomRoot).Path.TrimEnd('\')
 $header = [IO.File]::ReadAllBytes("$root\header.bin")
 $arm = [IO.File]::ReadAllBytes("$root\arm9.bin")
 $stored = [BitConverter]::ToUInt32($header,0x2c)

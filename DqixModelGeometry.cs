@@ -17,6 +17,8 @@ public sealed class DqixModelPart
     public int ModelIndex = -1;
     public string ModelName;
     public string MaterialName, TexturePath, TextureSHA256, AssetId;
+    // Phase 3: base (rest) texture identity captured at load so per-frame pattern swaps can be restored.
+    public string BaseTexturePath, BaseTextureSHA256;
     public string Disposition = "missing-texture", Reason = "No verified source-specific texture binding.";
     public bool HasAlpha;
     // A textureless material resolved to its native diffuse colour (a flat base colour): FlatR/FlatG/FlatB are the
@@ -28,8 +30,13 @@ public sealed class DqixModelPart
     public bool DoubleSided;
     // Opt-in area material animation. Defaults preserve the existing model renderer.
     public bool ApplyMaterial;
+    public bool ApplyAmbient = false;
     public int MaterialR = 255, MaterialG = 255, MaterialB = 255;
     public int EmissionR, EmissionG, EmissionB;
+    // NSBMA ambient/specular (channels 1 and 2) expanded to 8-bit. Ambient tints the diffuse;
+    // specular is added like emission (view-independent approximation).
+    public int AmbientR = 255, AmbientG = 255, AmbientB = 255;
+    public int SpecularR, SpecularG, SpecularB;
     // Phase 3: native material addressing (needed for BTA0 UV SRT). Stored as object to keep this
     // helper compilable without DqixModelResources; cast to DqixModelResources.Addressing where used.
     public object Address;
@@ -138,7 +145,7 @@ public sealed class DqixModelPatternClip
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
-    public const string Version = "dqix-animated-dae-8-joint-clips-material-uv-pattern-colour-nonunit-skin";
+    public const string Version = "dqix-animated-dae-9-parent-transforms-nonplanar-preview";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
         return new Reader(token).Read(path);
@@ -265,7 +272,7 @@ public static class DqixModelGeometry
                 OnSegment(a, b, c, areaTolerance, lengthTolerance) || OnSegment(a, b, d, areaTolerance, lengthTolerance) ||
                 OnSegment(c, d, a, areaTolerance, lengthTolerance) || OnSegment(c, d, b, areaTolerance, lengthTolerance);
         }
-        static int[] ConcaveTriangles(Point3D[] p)
+        static int[] ConcaveTriangles(Point3D[] p, out bool nonplanar)
         {
             Vector3D normal = new Vector3D();
             for (int j = 0; j < 4; j++)
@@ -276,8 +283,11 @@ public static class DqixModelGeometry
             double extent = p.Max(v => (v - p[0]).Length);
             Check(normal.LengthSquared > 0 && extent > 0, "Degenerate concave quad is unsupported.");
             normal.Normalize();
-            Check(p.All(v => Math.Abs(Vector3D.DotProduct(normal, v - p[0])) <= Math.Max(1e-9, extent * 1e-7)),
-                "Nonplanar concave quad is unsupported; no surface diagonal is inferred.");
+            nonplanar = p.Any(v => Math.Abs(Vector3D.DotProduct(normal, v - p[0])) > Math.Max(1e-9, extent * 1e-7));
+            // A warped quad has no unique planar interior. Use the same source-order fan as other
+            // nonplanar quads, rather than inferring a diagonal from an arbitrary 2D projection.
+            // This is explicitly a preview approximation, not DS quad rasterization equivalence.
+            if (nonplanar) return new[] { 0, 1, 2, 0, 2, 3 };
             int axis = Math.Abs(normal.X) > Math.Abs(normal.Y) ? 0 : 1;
             if (Math.Abs(normal.Z) > (axis == 0 ? Math.Abs(normal.X) : Math.Abs(normal.Y))) axis = 2;
             // Translate before projection so tolerances depend on polygon size, not world origin.
@@ -339,7 +349,8 @@ public static class DqixModelGeometry
                 result.MaterialNames.Add(A(materials[i], "name"));
             }
             var geometries = doc.Descendants(N + "geometry").ToArray();
-            Check(geometries.Length == 1, "Unavailable: expected one nonempty geometry; empty/multiple models are not supported.");
+            Check(geometries.Length > 0, "Empty geometry: the converter exported no mesh. This resource has no standalone 3D surface to display.");
+            Check(geometries.Length == 1, "Unsupported COLLADA layout: multiple geometries in one file. Expected one converter file per native model.");
             var mesh = geometries[0].Element(N + "mesh"); Check(mesh != null, "Only mesh geometry is supported.");
             Check(mesh.Elements().All(e => new[] { "source", "vertices", "polylist", "triangles" }.Contains(e.Name.LocalName)), "Unsupported mesh primitive.");
             var vertexElements = mesh.Elements(N + "vertices").ToArray();
@@ -438,8 +449,11 @@ public static class DqixModelGeometry
                     reverseBindResidual = Math.Max(reverseBindResidual, Residual(reverse));
                     result.BindResidual = Math.Max(result.BindResidual, Residual(m));
                     result.JointRestLocal[j] = Local(jointNode, true);
-                    var above = result.JointRestLocal[j]; above.Invert(); above.Append(jointWorld);
-                    result.JointStaticAbove[j] = above;
+                    // Parent transforms are already available in the scene tree. Recovering them by
+                    // inverse(local) * world needlessly fails for tiny scales and singular locals.
+                    // Keep the independent neutral-bind validation below; no inverse is fabricated.
+                    result.JointStaticAbove[j] = jointNode.Parent != null && jointNode.Parent.Name == N + "node"
+                        ? World(jointNode.Parent, true) : Matrix3D.Identity;
                 }
                 for (int j = 0; j < names.Length; j++)
                 {
@@ -542,16 +556,19 @@ public static class DqixModelGeometry
                             Vector3D b = part.Positions[indexes[cursor + (j + 2) % 4]] - part.Positions[indexes[cursor + (j + 1) % 4]];
                             if (Vector3D.DotProduct(normal, Vector3D.CrossProduct(a, b)) < -1e-7) concave = true;
                         }
+                        bool nonplanarConcave = false;
                         if (concave)
                         {
-                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => part.Positions[indexes[cursor + j]]).ToArray());
+                            triangulation = ConcaveTriangles(Enumerable.Range(0, 4).Select(j => part.Positions[indexes[cursor + j]]).ToArray(), out nonplanarConcave);
                             result.ConcaveQuads++;
                         }
+                        bool nonplanar = nonplanarConcave;
                         if (normal.Length > 1e-8)
                         {
                             normal.Normalize();
-                            if (Math.Abs(Vector3D.DotProduct(normal, part.Positions[indexes[cursor + 3]] - part.Positions[indexes[cursor]])) > 0.02) result.NonplanarQuads++;
+                            if (Math.Abs(Vector3D.DotProduct(normal, part.Positions[indexes[cursor + 3]] - part.Positions[indexes[cursor]])) > 0.02) nonplanar = true;
                         }
+                        if (nonplanar) result.NonplanarQuads++;
                     }
                     if (triangulation != null)
                         part.Indices.AddRange(triangulation.Select(j => indexes[cursor + j]));

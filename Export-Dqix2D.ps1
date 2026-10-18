@@ -43,7 +43,8 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Directory')][string]$InputDirectory,
     [Parameter(Mandatory = $true)][string]$OutputDirectory,
     [ValidateRange(1, 64)][int]$MaxPacDepth = 16,
-    [ValidateRange(1, 2048)][int]$MaxInputMiB = 512
+    [ValidateRange(1, 2048)][int]$MaxInputMiB = 512,
+    [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -165,6 +166,7 @@ function Write-Report([string]$name, $rows, [string[]]$columns) {
 
 Write-Host ("DQIX 2D: inventorying {0} inputs; output {1}" -f $inputRows.Count, $output)
 foreach ($row in $inputRows) {
+    $CancellationToken.ThrowIfCancellationRequested()
     $path = [string]$row.Path
     try {
         if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $basePath $path }
@@ -183,6 +185,7 @@ foreach ($row in $inputRows) {
 
 Write-Host ("DQIX 2D: processing {0} queued inputs" -f $queue.Count)
 while ($queue.Count -gt 0) {
+    $CancellationToken.ThrowIfCancellationRequested()
     $record = $queue.Dequeue()
     try {
         $formatName = Format-Name $record.Member
@@ -263,6 +266,7 @@ $groups = @($files | Where-Object { $_.Kind -in @('CHAR', 'PALT', 'SCRN', 'NCGR'
 Write-Host ("DQIX 2D: pairing/rendering {0} graphics groups" -f $groups.Count)
 $renderedGroups = 0
 foreach ($group in $groups) {
+    $CancellationToken.ThrowIfCancellationRequested()
     $tilesets = @($group.Group | Where-Object { $_.Kind -in @('CHAR', 'NCGR') })
     $palettes = @($group.Group | Where-Object { $_.Kind -in @('PALT', 'NCLR') })
     $screens = @($group.Group | Where-Object { $_.Kind -in @('SCRN', 'NSCR') })

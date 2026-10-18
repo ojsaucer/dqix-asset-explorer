@@ -55,7 +55,7 @@ try {
         'Recover-DqixWrappedNitro.ps1',
         'Add-DqixReplacementMetadata.ps1','Build-DqixTextureLibrary.ps1','DqixTextureCatalog.cs',
         'Test-CuratedDqixLibrary.ps1','Audit-DqixTextureCoverage.ps1','DqixCoverage.cs','DqixGpcVerifier.cs',
-        'DqixTextureRoundTrip.cs','dqix-decomp-leads.json',
+        'DqixTextureRoundTrip.cs','dqix-decomp-leads.json','dqix-asset-links.json',
         'Invoke-DqixLibraryPipeline.ps1','TEXTURE_EXPORT\files.csv','TEXTURE_2D\files.csv')) {
         $path=Join-Path $PSScriptRoot $name
         if (Test-Path -LiteralPath $path -PathType Leaf) { $inputs.Add($path) }

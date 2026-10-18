@@ -33,7 +33,7 @@ Therefore the existing helper `World(node)` produces, for a joint node,
 ### 1.2 Collada dialect emitted by the pinned apicula build (`--all-animations`)
 
 Read the real reference file before coding: `%TEMP%\opencode\z077a_e3\outdir\z077a_e3.dae`
-(411 KB, `%TEMP%` = `C:\Users\johnn\AppData\Local\Temp`). Verified shape:
+(411 KB, under the local user's `%TEMP%` directory). Verified shape:
 
 - One `<animation id="animN-jointM">` **per joint per clip**.
 - Exactly five children, in this order:

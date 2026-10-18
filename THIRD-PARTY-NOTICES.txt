@@ -1,0 +1,30 @@
+DQIX Asset Explorer third-party notices
+
+The project's MIT license covers authored project code, not Nintendo/Square Enix
+game data, extracted images, fonts, symbols, private evidence, or third-party tools.
+No game assets or private packages belong in a public distribution.
+
+Apicula (scurest/apicula), source commit 3d4e91e, 0BSD license
+Source: https://github.com/scurest/apicula/tree/3d4e91e
+License: https://github.com/scurest/apicula/blob/3d4e91e/LICENSE
+Pinned Windows executable SHA256:
+b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8
+This license also applies to attributed texture-format implementation references
+in DqixTextureEvidence.cs. Apicula is the only bundled third-party executable.
+
+Copyright (C) 2019
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+Narchive, DQIXDecompress, DQIXCompress, NitroPaint, Python installations, and other
+local research utilities are NOT included in public bundles. The ROM preparation
+pipeline uses managed NARC/GPC readers and managed Nitro decompression instead.

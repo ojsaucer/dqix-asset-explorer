@@ -568,7 +568,7 @@ try{
     Reject 'Real z000a nonunit skinning remains unavailable (no normalization/approximation)' {$resources.Load($z000,$false,$token,$null)} 'nonunit skin weights'
     $empty=Context 'b022a_c\.nsbmd$' $false
     Remember $empty.SourcePath;Remember $empty.NativePath
-    Reject 'Real converter zero exit with empty geometry never becomes success' {$resources.Load($empty,$false,$token,$null)} 'nonempty geometry|Empty geometry|exactly one geometry'
+    Reject 'Real converter zero exit with empty geometry never becomes success' {$resources.Load($empty,$false,$token,$null)} 'Empty geometry'
     foreach($blocked in @($z000,$empty)){
         $browser.SelectContext($blocked.Id)
         Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'explicit unsupported model disposition'

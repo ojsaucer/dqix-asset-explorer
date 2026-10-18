@@ -18,7 +18,8 @@ inside OriginalReview. No raw exports are changed and no full extraction is perf
 param(
     [Parameter(Mandatory = $true)][Alias('CandidatesPath')][string]$CandidatePath,
     [string]$ReviewPath,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY')}
@@ -73,6 +74,7 @@ $pixelCache = [DqixTexturePixelCache]::new(64MB)
 foreach ($category in $categories) { [IO.Directory]::CreateDirectory((Join-Path $output ('textures\' + $category))) | Out-Null }
 [IO.Directory]::CreateDirectory((Join-Path $output 'thumbnails')) | Out-Null
 foreach ($index in [DqixTextureCatalog]::OrderPrepared($prepared)) {
+    $CancellationToken.ThrowIfCancellationRequested()
     $row = $prepared[$index]
     $language = $row.Language
     if ($language -ine 'English' -and $language -ine 'Neutral') {
@@ -433,7 +435,11 @@ provided by this library pipeline.
 
 The format-reference record is dqix-decomp-leads.json in the workspace. The primary
 reference is ZevyaDev/dqix-decomp's user-selected decomp-matching branch, pinned to
-bde5d45becd39067f75b57466d9560b5826e0769, not the older default main branch.
+9d6df1df52c08f9e07cf39deb357c38e1c7e0037, not the older default main branch.
+The asset-linkage record is dqix-asset-links.json in the workspace. It documents the
+monster-to-model, zone-object-to-model, texture-to-model, animation-to-material and
+GP2-extraction chains, the resolved ARC:/<name> naming convention and the NSBXX
+texture-link function names promoted in the 2026-10-18 snapshot.
 '@
 [IO.File]::WriteAllText((Join-Path $output 'README.md'), $readme, [Text.UTF8Encoding]::new($false))
 Write-Output ([pscustomobject]$summary)

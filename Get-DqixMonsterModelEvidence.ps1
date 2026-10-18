@@ -12,16 +12,20 @@ MonsterDefinition/Overlay-14 naming; all hashes below are local USA bytes.
 #>
 [CmdletBinding()]
 param(
+    [string]$RomRoot,
+    [string]$Workspace,
     [string]$UnpackedDirectory,
     [string]$Gp2RelativePath = 'data\data\pack_lv5\enemy.gp2',
     [string]$OutputPath
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
-if(!$UnpackedDirectory){$UnpackedDirectory=(Join-Path $PSScriptRoot 'UNPACKED')}
-if(!$OutputPath){$OutputPath=(Join-Path $PSScriptRoot 'dqix-monster-model-evidence.json')}
+if(!$Workspace){$Workspace=$PSScriptRoot}
+if($UnpackedDirectory -and !$RomRoot){$RomRoot=$UnpackedDirectory}
+if(!$RomRoot){$RomRoot=(Join-Path $Workspace 'UNPACKED')}
+if(!$OutputPath){$OutputPath=(Join-Path $Workspace 'dqix-monster-model-evidence.json')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$unpacked = (Resolve-Path -LiteralPath $UnpackedDirectory).Path.TrimEnd('\')
+$unpacked = (Resolve-Path -LiteralPath $RomRoot).Path.TrimEnd('\')
 $output = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $output) { throw 'Monster-model evidence output must be a fresh file.' }
 if ($output.StartsWith($unpacked+'\',[StringComparison]::OrdinalIgnoreCase)) {

@@ -55,6 +55,19 @@ public sealed class DqixViewerLibrary
     public readonly DqixStartupCatalog Catalog;
     public DqixModelOptions ModelOptions { get; set; }
     public readonly HashSet<string> ProtectedDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public IEnumerable<string> PreviewProtectedDirectories
+    {
+        get
+        {
+            var roots = new List<string>(ProtectedDirectories) { ManifestDirectory };
+            if (ModelOptions != null)
+            {
+                roots.Add(ModelOptions.Workspace); roots.Add(ModelOptions.CodeDirectory); roots.Add(ModelOptions.CacheDirectory);
+                roots.AddRange(ModelOptions.PreviewProtectedDirectories);
+            }
+            return roots;
+        }
+    }
     internal IEnumerable<DqixCatalogRow> OccurrenceRecords { get { return occurrenceRecords; } }
     public readonly string ManifestDirectory;
     public readonly List<DqixViewerAsset> Items = new List<DqixViewerAsset>();
@@ -2130,7 +2143,9 @@ public sealed class DqixTextureViewer : Form
         selectSpriteParts.Name = "SelectSpriteTextures"; controls.Controls.Add(selectSpriteParts);
         export.Text = "Export selected PNGs..."; export.AutoSize = true; export.Name = "ExportOriginals";
         cancelExport.Text = "Cancel export"; cancelExport.AutoSize = true; cancelExport.Enabled = false;
-        controls.Controls.Add(export); controls.Controls.Add(cancelExport); ConfigureLabel(selectionStatus); controls.Controls.Add(selectionStatus);
+        Button exportPreview = new Button { Text = "Export preview...", AutoSize = true, Name = "ExportPreview" };
+        exportPreview.Click += delegate { Guard(delegate { RunExportPreview(); }); };
+        controls.Controls.Add(export); controls.Controls.Add(cancelExport); controls.Controls.Add(exportPreview); ConfigureLabel(selectionStatus); controls.Controls.Add(selectionStatus);
         controls.SetFlowBreak(selectionStatus, true);
         AddLabel(controls, "Saved selection"); savedGroup.Width = 160; savedGroup.Name = "SavedSelection"; controls.Controls.Add(savedGroup);
         Button saveGroup = MakeButton("Save selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
@@ -3077,6 +3092,29 @@ public sealed class DqixTextureViewer : Form
     {
         using (Bitmap bitmap = new Bitmap(Width, Height)) { DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height)); bitmap.Save(path, ImageFormat.Png); }
     }
+     void RunExportPreview()
+     {
+         using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the preview export." })
+         {
+             if (dialog.ShowDialog(this) != DialogResult.OK) return;
+             string parent = dialog.SelectedPath;
+             var protectedRoots = new List<string>(library.PreviewProtectedDirectories);
+             if (savedSelections != null) protectedRoots.Add(savedSelections.SelectionDirectory);
+             try
+             {
+                 DqixPreviewExport.StillResult result;
+                 if (activeSection == 0) result = ExportTexturePreview(parent, protectedRoots, 0, 0);
+                 else if (activeSection == 1) result = ExportSpritePreview(parent, protectedRoots, 0, 0);
+                 else if (activeSection == 3 && ModelBrowser != null) result = ModelBrowser.ExportPreview(parent, protectedRoots, 256, 192);
+                 else if (activeSection == 2) result = ExportMapPreview(parent, protectedRoots, 0, 0);
+                 else if (activeSection == 4 && FontBrowser != null) result = FontBrowser.ExportFontPreview(parent, protectedRoots, 0, 0);
+                 else if (activeSection == 5 && SymbolBrowser != null) result = SymbolBrowser.ExportSymbolPreview(parent, protectedRoots, 0, 0);
+                 else { MessageBox.Show(this, "Preview export is not wired for this section yet.", "Export preview", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                 status.Text = "Preview exported: " + result.PngPath;
+             }
+             catch (Exception error) { status.Text = "Preview export unavailable: " + error.Message; }
+         }
+     }
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -3089,6 +3127,153 @@ public sealed class DqixTextureViewer : Form
         }
         base.Dispose(disposing);
     }
+     private IEnumerable<string> PreviewRoots(IEnumerable<string> additional)
+     {
+         var roots = new List<string>(library.PreviewProtectedDirectories);
+         if (savedSelections != null) roots.Add(savedSelections.SelectionDirectory);
+         if (additional != null) roots.AddRange(additional);
+         return roots;
+     }
+     // M3: export the current texture preview (canonical native PNG pixels) to a user destination.
+     public DqixPreviewExport.StillResult ExportTexturePreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
+     {
+         if (currentAsset == null || nativeCanvas.Image == null)
+             throw new InvalidOperationException("No verified texture preview.");
+         var asset = currentAsset;
+         int w = width > 0 ? width : asset.Width;
+         int h = height > 0 ? height : asset.Height;
+         if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+         var recipe = new DqixPreviewExport.StillRecipe
+         {
+             Section = "Textures",
+             Identity = asset.Id,
+             Label = asset.Name,
+             CaptureMode = "content",
+             Width = w,
+             Height = h,
+             SizeMode = (w == asset.Width && h == asset.Height) ? "source-native" : "custom",
+             BackgroundArgb = unchecked((int)0xFFFFFFFF),
+             PreserveAlpha = true,
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+             SamplingMode = "static",
+         };
+         recipe.SourceHashes["native-png-sha256"] = DqixSymbolLibrary.Hash(asset.Path);
+         recipe.SourceHashes["pixel-hash"] = asset.PixelHash;
+         recipe.Limitations.Add("Canonical native PNG preview; display zoom/background excluded; not an in-game replacement approval.");
+         return DqixPreviewExport.ExportStill(recipe, delegate
+         {
+             using (var bmp = library.ReadNative(asset))
+             {
+                 if (bmp == null) throw new IOException("Texture preview render failed.");
+                 if (w != bmp.Width || h != bmp.Height)
+                 {
+                     var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                     using (var g = Graphics.FromImage(scaled))
+                     {
+                         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                         g.DrawImage(bmp, 0, 0, w, h);
+                     }
+                     return scaled;
+                 }
+                 return new Bitmap(bmp);
+             }
+         }, parent, PreviewRoots(protectedRoots));
+     }
+
+     // M3: export the current sprite assembled frame preview.
+     public DqixPreviewExport.StillResult ExportSpritePreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
+     {
+         if (document == null || currentSource == null || spriteCanvas.Image == null)
+             throw new InvalidOperationException("No verified sprite preview.");
+         var src = currentSource;
+         int frameIndex = (int)frame.Value;
+         string expectedHash = DqixTextureExport.NativeRgbaHash(spriteCanvas.Image);
+         int w = width > 0 ? width : spriteCanvas.Image.Width;
+         int h = height > 0 ? height : spriteCanvas.Image.Height;
+         if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+         var recipe = new DqixPreviewExport.StillRecipe
+         {
+             Section = "Sprites",
+             Identity = src.Source + ":frame:" + frameIndex,
+             Label = src.Source + " frame " + frameIndex,
+             CaptureMode = "content",
+             Width = w,
+             Height = h,
+             SizeMode = (w == spriteCanvas.Image.Width && h == spriteCanvas.Image.Height) ? "current-preview" : "custom",
+             BackgroundArgb = unchecked((int)0xFFFFFFFF),
+             PreserveAlpha = true,
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+             SamplingMode = "static",
+         };
+         recipe.SourceHashes["sprite-source-sha256"] = src.SHA256;
+         recipe.SourceHashes["assembled-frame-rgba-sha256"] = expectedHash.ToString();
+         recipe.Limitations.Add(document.RenderStatus);
+         recipe.Limitations.Add("Static source-frame composition only; not native replacement approval.");
+         return DqixPreviewExport.ExportStill(recipe, delegate
+         {
+             var rendered = document.RenderFrame(frameIndex);
+             if (rendered == null) throw new IOException("Sprite preview render failed.");
+             string actual = DqixTextureExport.NativeRgbaHash(rendered);
+             if (actual != expectedHash) { rendered.Dispose(); throw new IOException("Sprite preview changed before export."); }
+             if (w != rendered.Width || h != rendered.Height)
+             {
+                 var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                 using (var g = Graphics.FromImage(scaled))
+                 {
+                     g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                     g.DrawImage(rendered, 0, 0, w, h);
+                 }
+                 rendered.Dispose();
+                 return scaled;
+             }
+             return rendered;
+         }, parent, PreviewRoots(protectedRoots));
+     }
+     // M3: export the current map preview (OBG screen) to a user destination.
+     public DqixPreviewExport.StillResult ExportMapPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
+     {
+         if (MapBrowser == null || !MapBrowser.PreviewReady || MapBrowser.PreviewCanvas == null || MapBrowser.PreviewCanvas.Image == null)
+             throw new InvalidOperationException("No verified map preview.");
+         var img = MapBrowser.PreviewCanvas.Image;
+         int w = width > 0 ? width : img.Width;
+         int h = height > 0 ? height : img.Height;
+         if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+         string expectedHash = DqixTextureExport.NativeRgbaHash(img);
+         var recipe = new DqixPreviewExport.StillRecipe
+         {
+             Section = "Maps",
+             Identity = "map:" + (MapBrowser.CurrentSource ?? "current"),
+             Label = MapBrowser.CurrentSource ?? "map",
+             CaptureMode = "content",
+             Width = w,
+             Height = h,
+             SizeMode = "current-preview",
+             BackgroundArgb = unchecked((int)0xFFFFFFFF),
+             PreserveAlpha = true,
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+             SamplingMode = "static",
+         };
+         recipe.SourceHashes["preview-rgba-sha256"] = expectedHash.ToString();
+         recipe.Limitations.Add("Derived OBG screen preview; no game overlays or cropping; not a native replacement target.");
+         return DqixPreviewExport.ExportStill(recipe, delegate
+         {
+             var currentImg = MapBrowser.PreviewCanvas.Image;
+             if (currentImg == null) throw new IOException("Map preview unavailable.");
+             string actual = DqixTextureExport.NativeRgbaHash(currentImg);
+             if (actual != expectedHash) throw new IOException("Map preview changed before export.");
+             if (w != currentImg.Width || h != currentImg.Height)
+             {
+                 var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                 using (var g = Graphics.FromImage(scaled))
+                 {
+                     g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                     g.DrawImage(currentImg, 0, 0, w, h);
+                 }
+                 return scaled;
+             }
+             return new Bitmap(currentImg);
+         }, parent, PreviewRoots(protectedRoots));
+     }
 }
 
 // Whole-window display theme. Windows Forms has no native dark mode, so the standard controls are

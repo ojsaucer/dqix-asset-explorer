@@ -1,8 +1,9 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CheckpointPath,
     [string]$ManifestDirectory,
     [string]$SavedSelectionDirectory,
+    [string]$DataWorkspace,
     [Parameter(Mandatory=$true)][string]$CacheDirectory,
     [Parameter(Mandatory=$true)][hashtable]$ProgressState,
     [Parameter(Mandatory=$true)][Threading.CancellationToken]$CancellationToken
@@ -17,14 +18,21 @@ try {
     $checkpointHash=(Get-FileHash -LiteralPath $checkpointFile -Algorithm SHA256).Hash
     $checkpoint=Get-Content -LiteralPath $checkpointFile -Raw|ConvertFrom-Json
     if((Get-FileHash -LiteralPath $checkpointFile -Algorithm SHA256).Hash -cne $checkpointHash){throw 'Checkpoint changed while reading.'}
+    if ($checkpoint.PSObject.Properties['DataWorkspace']) {
+        if ($DataWorkspace -and [IO.Path]::GetFullPath($DataWorkspace) -ine [IO.Path]::GetFullPath($checkpoint.DataWorkspace)) { throw 'DataWorkspace differs from selected checkpoint.' }
+        $DataWorkspace = $checkpoint.DataWorkspace
+    }
+    if (!$DataWorkspace) { $DataWorkspace = $PSScriptRoot }
+    . "$PSScriptRoot\DqixFileSafety.ps1"
+    $DataWorkspace = Get-DqixLocalPath $DataWorkspace
     if($checkpoint.SchemaVersion -ne 1 -or $checkpoint.Status -ne 'validated' -or !$checkpoint.ArtifactValidated -or $checkpoint.PublicationPerformed){throw 'Viewer checkpoint is not a validated private cohort.'}
     if(!$ManifestDirectory){$ManifestDirectory=$checkpoint.ManifestDirectory}
     $manifests=(Resolve-Path -LiteralPath $ManifestDirectory).Path.TrimEnd('\')
     if($manifests -ine [IO.Path]::GetFullPath($checkpoint.ManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
     $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
-        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs')
+        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs')
     $helpers += 'DqixAreaScenes.cs'
-    $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
+    $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
     $hashes=@{}
     foreach($name in $bound){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash}
     $ProgressState.Phase='Compiling verified viewer helpers'
@@ -35,7 +43,7 @@ try {
     $CancellationToken.ThrowIfCancellationRequested()
     $ProgressState.Phase='Verifying sprite layout approvals'
     . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
-    $approvals=Read-DqixSpriteLayoutEvidence "$PSScriptRoot\dqix-sprite-layout-evidence.json" $PSScriptRoot $true
+    $approvals=Read-DqixSpriteLayoutEvidence "$PSScriptRoot\dqix-sprite-layout-evidence.json" $DataWorkspace $true
     $keys=[string[]]@($approvals.Values|ForEach-Object {$_.Source+[char]0+$_.SourceSHA256.ToLowerInvariant()})
     $inputs=[Collections.Generic.List[DqixStartupInput]]::new()
     foreach($manifest in $checkpoint.Manifests){
@@ -60,8 +68,10 @@ try {
     $ProgressState.Phase='Checking canonical associations and search indexes'
     $library=[DqixViewerLibrary]::new($catalog,$manifests,$keys)
     $modelOptions=[DqixModelOptions]::new()
-    $modelOptions.Workspace=$PSScriptRoot
-    $modelOptions.CacheDirectory=Join-Path $PSScriptRoot 'VIEWER_USER_DATA\model-cache'
+    $modelOptions.Workspace=$DataWorkspace
+    $modelOptions.CodeDirectory=$PSScriptRoot
+    if ($SavedSelectionDirectory) { $modelOptions.PreviewProtectedDirectories.Add([IO.Path]::GetFullPath($SavedSelectionDirectory)) }
+    $modelOptions.CacheDirectory=Join-Path $DataWorkspace 'VIEWER_USER_DATA\model-cache'
     foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs')){$modelOptions.HelperHashes.Add($name,$hashes[$name])}
     $library.ModelOptions=$modelOptions
     $modelOptions.HelperHashes.Add('DqixAreaScenes.cs',$hashes['DqixAreaScenes.cs'])
@@ -76,7 +86,7 @@ try {
     }
     $CancellationToken.ThrowIfCancellationRequested()
     $ProgressState.Phase='Verified catalog ready'
-    [pscustomobject]@{Library=$library;Maps=$maps;SavedSelections=$store;Checkpoint=$checkpointFile;ManifestDirectory=$manifests;CacheState=$catalog.CacheState;Fingerprint=$catalog.Fingerprint}
+    [pscustomobject]@{Library=$library;Maps=$maps;SavedSelections=$store;Checkpoint=$checkpointFile;DataWorkspace=$DataWorkspace;ManifestDirectory=$manifests;CacheState=$catalog.CacheState;Fingerprint=$catalog.Fingerprint}
     $catalog=$null
 } finally {
     if($null -ne $catalog){$catalog.Dispose()}
