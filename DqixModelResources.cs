@@ -68,6 +68,53 @@ public sealed class DqixAnimationLibrary
     public int MemberCount { get { return Members.Count; } }
     public long TotalBytes { get { long t = 0; foreach (var m in Members) t += m.Bytes; return t; } }
 }
+
+// Phase 4 (basic): read-only BCFG (animation package script) name extractor. BCFG is the game's
+// authoritative animation package (mask 0x10, slot -1, Object3D::LoadType0AnimationPackageFromBCFGScript).
+// Full timing/looping decode is NOT performed; only the embedded clip names and count are extracted
+// for diagnostic/pairing use. The binary layout: u32 at +0 (section count), u32 at +4 (name table offset),
+// u32 at +8 (data size), u32 at +12 (clip count); clip names are null/0xFF-terminated ASCII at +nameTableOffset.
+public static class DqixBcfgReader
+{
+    public static int ReadClipCount(byte[] b)
+    {
+        if (b == null || b.Length < 16) throw new InvalidDataException("BCFG too small.");
+        int n = BitConverter.ToInt32(b, 12);
+        if (n < 0 || n > 256) throw new InvalidDataException("BCFG clip count limit.");
+        return n;
+    }
+    public static int ReadNameTableOffset(byte[] b)
+    {
+        if (b == null || b.Length < 16) throw new InvalidDataException("BCFG too small.");
+        int o = BitConverter.ToInt32(b, 4);
+        if (o < 0 || o >= b.Length) throw new InvalidDataException("BCFG name table offset out of range.");
+        return o;
+    }
+    public static List<string> ReadClipNames(byte[] b)
+    {
+        if (b == null || b.Length < 16) throw new InvalidDataException("BCFG too small.");
+        int offset = BitConverter.ToInt32(b, 4);
+        int count = BitConverter.ToInt32(b, 12);
+        if (offset < 0 || offset >= b.Length) throw new InvalidDataException("BCFG name table offset out of range.");
+        if (count < 0 || count > 256) throw new InvalidDataException("BCFG clip count limit.");
+        var names = new List<string>();
+        int pos = offset;
+        while (names.Count < count && pos < b.Length)
+        {
+            while (pos < b.Length && (b[pos] == 0 || b[pos] == 0xFF)) pos++;
+            if (pos >= b.Length) break;
+            int start = pos;
+            while (pos < b.Length && b[pos] != 0 && b[pos] != 0xFF) pos++;
+            if (pos > start)
+            {
+                string name = Encoding.ASCII.GetString(b, start, pos - start);
+                if (name.Length > 0 && name.All(c => c >= 32 && c < 127)) names.Add(name);
+            }
+            while (pos < b.Length && (b[pos] == 0 || b[pos] == 0xFF)) pos++;
+        }
+        return names;
+    }
+}
 public sealed class DqixModelResult
 {
     public DqixModelMesh Mesh;
