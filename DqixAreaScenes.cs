@@ -155,7 +155,28 @@ public static class DqixAreaScenes
     {
         string root = DqixModelResources.LocalPath(workspace, @"UNPACKED\data\data\map");
         var paths = Directory.GetFiles(root, "*.amdj"); Need(paths.Length <= 2000, "Area discovery limit.");
-        return paths.Where(p => File.Exists(System.IO.Path.ChangeExtension(p, ".ambl"))).Select(System.IO.Path.GetFileNameWithoutExtension).OrderBy(p => p, StringComparer.Ordinal).ToList();
+        return paths.Select(System.IO.Path.GetFileNameWithoutExtension).Where(a => ResolveAmblPath(root, a, CancellationToken.None) != null)
+            .OrderBy(p => p, StringComparer.Ordinal).ToList();
+    }
+    // O00/O01 keep two AMDJ scene variants beneath a single AMBL. Accept the
+    // shared companion only when its actual BMBL 0x65 group names the requested
+    // variant exactly; a similarly named archive is never enough.
+    public static string ResolveAmblPath(string map, string area, CancellationToken token)
+    {
+        Need(!String.IsNullOrEmpty(area) && area.All(c => Char.IsLetterOrDigit(c) || c == '_'), "Unsafe area name.");
+        string direct = DqixModelResources.LocalPath(map, area + ".ambl");
+        if (File.Exists(direct)) return direct;
+        if (area.Length != 4 || (area[3] != 'a' && area[3] != 'b')) return null;
+        string shared = DqixModelResources.LocalPath(map, area.Substring(0, 3) + ".ambl");
+        if (!File.Exists(shared)) return null;
+        var archive = ReadArchive(shared, token);
+        foreach (var member in archive.Members.Values)
+        {
+            if (!member.Name.EndsWith(".bmbl", StringComparison.Ordinal)) continue;
+            foreach (var i in ReadScript(member.Data))
+                if (i.Opcode == 0x65 && i.Args.Length >= 5 && i.Text(4) == area) return shared;
+        }
+        return null;
     }
     // Read names from the actual NARC filename table, not inventory heuristics. Retail area
     // archives have a flat root; unfamiliar directory structures fail closed.
@@ -387,7 +408,9 @@ public static class DqixAreaScenes
         string converter = DqixModelResources.LocalPath(options.Workspace, @"apicula-latest-windows\apicula.exe");
         Need(DqixModelResources.Hash(converter, token) == DqixModelResources.ConverterSHA256, "Unsupported scene converter.");
         string map = DqixModelResources.LocalPath(options.Workspace, @"UNPACKED\data\data\map");
-        var ambl = ReadArchive(DqixModelResources.LocalPath(map, area + ".ambl"), token);
+        string amblPath = ResolveAmblPath(map, area, token);
+        Need(amblPath != null, "No BMBL companion for area.");
+        var ambl = ReadArchive(amblPath, token);
         var amdj = ReadArchive(DqixModelResources.LocalPath(map, area + ".amdj"), token);
         string cache = DqixModelResources.LocalPath(options.Workspace, options.CacheDirectory);
         string root = DqixModelResources.LocalPath(cache, "area-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(root);
@@ -640,6 +663,12 @@ public static class DqixAreaAssociationReader
     public sealed class MapLink
     {
         public string Area, Group, MapSource, MapSHA256;
+        public MapTarget[] Targets;
+    }
+    public sealed class MapTarget
+    {
+        public string Area, Group, Blocker;
+        public bool Supported;
     }
     static Dictionary<string, object> Object(object value)
     {
@@ -701,33 +730,43 @@ public static class DqixAreaAssociationReader
         if (entries == null || entries.Length > 2000) throw new InvalidDataException("Area association inventory limit.");
         return entries.Select(a => Text(Object(a), "Area")).ToArray();
     }
-    // OBG's eight-character member stem encodes a six-character zone key and a
-    // two-digit map variant. A BMBL group for that exact key ends in 00. Join only
-    // a single supported area/group; ambiguous, unmatched, UI-only and unpaired
-    // sources have no jump. This does not bind any model by filename.
+    // Most location OBGs share a six-character zone key with a BMBL ...00 group.
+    // Three retail exceptions are pinned to exact source hashes below. Multiple
+    // real targets remain choices, and blocked targets only open source evidence.
+    // UI-only OBGs and unfamiliar names never get guessed links.
     public static MapLink ResolveMap(string workspace, string output, string source, string hash, CancellationToken token)
     {
         const string prefix = @"data\pack_lv5\minimap.gp2 > ";
         if (source == null || !source.StartsWith(prefix, StringComparison.Ordinal) || !source.EndsWith(".obg", StringComparison.Ordinal) ||
             hash == null || !System.Text.RegularExpressions.Regex.IsMatch(hash, "^[a-fA-F0-9]{64}$")) return null;
         string stem = source.Substring(prefix.Length, source.Length - prefix.Length - 4);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(stem, "^[A-Za-z0-9]{3}M[0-9]{2}(00|01)$")) return null;
-        string group = stem.Substring(0, 6) + "00";
+        string fingerprint = hash.ToLowerInvariant(); string group = null;
+        bool world = stem == "O00M0001" && fingerprint == "175420712aa3d82da6ee65ba3277733d5f4b711b30469df9f67857b8ddb07d88";
+        if (stem == "D01M0101_MG" && fingerprint == "ab1a4fc5a438fddedc1e0d9dbe9412802b1f02bc5b4b1fcf452961689d946fed") group = "D01M0100";
+        else if (stem == "F38M0001" && fingerprint == "f31d2c966dd573f6071858bccc9dbeb61e47b049b05ef63973975e5627a05597") group = "F38M00000";
+        else if (System.Text.RegularExpressions.Regex.IsMatch(stem, "^[A-Za-z0-9]{3}M[0-9]{2}(00|01)$")) group = stem.Substring(0, 6) + "00";
+        if (group == null && !world) return null;
         var summary = Summary(Root(workspace, output), token);
         var entries = summary["Areas"] as object[];
         if (entries == null || entries.Length > 2000) throw new InvalidDataException("Area association inventory limit.");
-        string matched = null;
+        var targets = new List<MapTarget>();
         foreach (object value in entries)
         {
             var entry = Object(value); object supported, groups;
-            if (!entry.TryGetValue("Supported", out supported) || !(supported is bool) || !(bool)supported ||
+            if (!entry.TryGetValue("Supported", out supported) || !(supported is bool) ||
                 !entry.TryGetValue("Groups", out groups) || !(groups is object[])) continue;
-            if (!((object[])groups).Any(g => g is string && (string)g == group)) continue;
             string area = Text(entry, "Area");
-            if (matched != null && matched != area) return null;
-            matched = area;
+            string matchedGroup = world && (area == "O00a" || area == "O00b") ? area : group;
+            if (matchedGroup == null || !((object[])groups).Any(g => g is string && (string)g == matchedGroup)) continue;
+            object blockers; entry.TryGetValue("Blockers", out blockers);
+            var reasons = blockers as object[];
+            targets.Add(new MapTarget { Area = area, Group = matchedGroup, Supported = (bool)supported,
+                Blocker = reasons != null && reasons.Length > 0 ? Convert.ToString(reasons[0]) : null });
         }
-        return matched == null ? null : new MapLink { Area = matched, Group = group, MapSource = source, MapSHA256 = hash.ToLowerInvariant() };
+        if (targets.Count == 0 || targets.Count > 4 || (world && (targets.Count != 2 ||
+            targets[0].Area != "O00a" || targets[1].Area != "O00b"))) return null;
+        return new MapLink { Area = targets.Count == 1 ? targets[0].Area : null, Group = targets.Count == 1 ? targets[0].Group : null,
+            Targets = targets.ToArray(), MapSource = source, MapSHA256 = fingerprint };
     }
     public static Dictionary<string, object> Area(string workspace, string output, string area, CancellationToken token)
     {
@@ -751,10 +790,12 @@ public static class DqixAreaAssociationReader
         object amblHash;
         if (entry.TryGetValue("AmblSHA256", out amblHash) && amblHash != null)
         {
-            string ambl = DqixModelResources.LocalPath(map, area + ".ambl");
+            string ambl = DqixAreaScenes.ResolveAmblPath(map, area, token);
+            if (ambl == null || !ambl.Equals(Text(entry, "AmblPath"), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("AMBL companion selection differs from the area manifest.");
             if (DqixModelResources.Hash(ambl, token) != Text(entry, "AmblSHA256")) throw new InvalidDataException("AMBL changed since the area manifest was generated.");
         }
-        else if (File.Exists(DqixModelResources.LocalPath(map, area + ".ambl"))) throw new InvalidDataException("AMBL appeared since the area manifest was generated.");
+        else if (DqixAreaScenes.ResolveAmblPath(map, area, token) != null) throw new InvalidDataException("AMBL appeared since the area manifest was generated.");
         if (DqixModelResources.Hash(file, token) != (string)receipt) throw new InvalidDataException("Area association slice changed during inspection.");
         return slice;
     }
@@ -762,17 +803,18 @@ public static class DqixAreaAssociationReader
 
 public sealed class DqixAreaAssociationsForm : Forms.Form
 {
-    readonly string workspace, output;
+    readonly string workspace, output, initialArea;
     readonly Forms.ComboBox areas = new Forms.ComboBox { Name = "AssociationArea", DropDownStyle = Forms.ComboBoxStyle.DropDownList, Width = 150 };
     readonly Forms.ListView models = new Forms.ListView { Name = "AssociationModels", Dock = Forms.DockStyle.Fill, View = Forms.View.Details, FullRowSelect = true, HideSelection = false };
     readonly Forms.TextBox details = new Forms.TextBox { Name = "AssociationDetails", Dock = Forms.DockStyle.Fill, Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = Forms.ScrollBars.Both };
     readonly Forms.Label status = new Forms.Label { Name = "AssociationStatus", AutoSize = true };
     CancellationTokenSource pending;
     int generation;
+    bool initialized, changing, explicitSelection;
     public string StatusText { get { return status.Text; } }
     public DqixAreaAssociationsForm(string workspace, string output, string initialArea)
     {
-        this.workspace = workspace; this.output = output;
+        this.workspace = workspace; this.output = output; this.initialArea = initialArea;
         Name = "AreaAssociations"; Text = "DQIX area model associations - declarations only";
         Width = 1000; Height = 690; MinimumSize = new System.Drawing.Size(680, 420);
         var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
@@ -791,17 +833,36 @@ public sealed class DqixAreaAssociationsForm : Forms.Form
         status.Text = "Select an area to verify its original archives and manifest slice.";
         layout.Controls.Add(status, 0, 2); Controls.Add(layout);
         models.SelectedIndexChanged += delegate { ShowSelection(); };
-        areas.SelectedIndexChanged += delegate { if (areas.SelectedItem != null) LoadArea((string)areas.SelectedItem); };
+        areas.SelectedIndexChanged += delegate { if (!changing && areas.SelectedItem != null) LoadArea((string)areas.SelectedItem); };
         retry.Click += delegate { if (areas.SelectedItem != null) LoadArea((string)areas.SelectedItem); };
         Shown += delegate
         {
             try
             {
-                areas.Items.AddRange(DqixAreaAssociationReader.Areas(workspace, output, CancellationToken.None).Cast<object>().ToArray());
-                if (areas.Items.Count > 0) areas.SelectedItem = areas.Items.Contains(initialArea) ? initialArea : areas.Items[0];
+                InitializeAreas();
+                if (areas.Items.Count > 0 && !explicitSelection) SelectArea(areas.Items.Contains(initialArea) ? initialArea : (string)areas.Items[0]);
+                else if (areas.SelectedItem != null && pending == null) LoadArea((string)areas.SelectedItem);
             }
             catch (Exception error) { status.Text = "Manifest unavailable: " + error.Message + " Run Get-DqixAreaModelManifest.ps1 into a fresh AREA_MODEL_MANIFEST directory."; }
         };
+    }
+    void InitializeAreas()
+    {
+        if (initialized) return;
+        changing = true;
+        try { areas.Items.AddRange(DqixAreaAssociationReader.Areas(workspace, output, CancellationToken.None).Cast<object>().ToArray()); }
+        finally { changing = false; }
+        initialized = true;
+    }
+    public void SelectArea(string area)
+    {
+        InitializeAreas();
+        if (!areas.Items.Contains(area)) throw new InvalidDataException("Area is not included in this association manifest: " + area);
+        explicitSelection = true;
+        changing = true;
+        try { areas.SelectedItem = area; }
+        finally { changing = false; }
+        if (IsHandleCreated) LoadArea(area);
     }
     static Dictionary<string, object> Map(object value) { return value as Dictionary<string, object> ?? new Dictionary<string, object>(); }
     static object[] Array(Dictionary<string, object> map, string name)
@@ -1145,7 +1206,7 @@ public sealed class DqixAreaBrowser : Forms.Form
     {
         string map = DqixModelResources.LocalPath(options.Workspace, @"UNPACKED\data\data\map");
         string recipe = "area-thumb-hd-2\n" + area + "\n" + String.Join("\n", options.HelperHashes.OrderBy(h => h.Key).Select(h => h.Key + h.Value)) + "\n" +
-            DqixModelResources.Hash(DqixModelResources.LocalPath(map, area + ".ambl"), CancellationToken.None) + "\n" + DqixModelResources.Hash(DqixModelResources.LocalPath(map, area + ".amdj"), CancellationToken.None);
+            DqixModelResources.Hash(DqixAreaScenes.ResolveAmblPath(map, area, CancellationToken.None), CancellationToken.None) + "\n" + DqixModelResources.Hash(DqixModelResources.LocalPath(map, area + ".amdj"), CancellationToken.None);
         return DqixAssetContainers.Hash(Encoding.UTF8.GetBytes(recipe));
     }
     string ThumbnailPath(string key)

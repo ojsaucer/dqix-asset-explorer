@@ -30,10 +30,18 @@ public sealed class DqixModelPart
     public bool ApplyMaterial;
     public int MaterialR = 255, MaterialG = 255, MaterialB = 255;
     public int EmissionR, EmissionG, EmissionB;
+    // Phase 3: native material addressing (needed for BTA0 UV SRT). Stored as object to keep this
+    // helper compilable without DqixModelResources; cast to DqixModelResources.Addressing where used.
+    public object Address;
     public bool HasTextureCoordinates { get { return UV.Count > 0 && UV.Count == Positions.Count; } }
     public List<Point3D> Positions = new List<Point3D>();
     public List<Point> UV = new List<Point>();
+    // Phase 3: rest UV snapshot used when applying per-frame material (BTA0) UV SRT. Populated lazily.
+    public List<Point> SourceUV = new List<Point>();
     public List<int> Indices = new List<int>();
+    // Optional authored per-vertex normals, transformed to world space. Empty when the source has none;
+    // the rasterizer falls back to the geometric face normal in that case.
+    public List<Vector3D> Normals = new List<Vector3D>();
 }
 
 public sealed class DqixModelMesh
@@ -49,6 +57,9 @@ public sealed class DqixModelMesh
     public Rect3D Bounds = Rect3D.Empty;
     public int Triangles { get { return Parts.Sum(p => p.Indices.Count) / 3; } }
     public List<DqixModelClip> Clips = new List<DqixModelClip>();
+    // Phase 3: material/UV SRT tracks (BTA0) and pattern (BTP0) clips, decoded natively.
+    public List<DqixModelMaterialTrack> MaterialTracks = new List<DqixModelMaterialTrack>();
+    public List<DqixModelPatternClip> PatternClips = new List<DqixModelPatternClip>();
     public Matrix3D InstanceWorld;
     public Point3D[] BindPositions;
     public int[] JointParent;
@@ -74,10 +85,49 @@ public sealed class DqixModelClip
     public List<DqixModelJointTrack> Tracks = new List<DqixModelJointTrack>();
 }
 
+// Phase 3: material/UV SRT animation (NSBTA/BTA0). Channels are the same 5-channel
+// fixed-point layout as DqixAreaScenes.MaterialTrack (scaleX, scaleY, rotation, translateX,
+// translateY); UV == true means a texture SRT track, false a colour track.
+public sealed class DqixModelMaterialTrack
+{
+    public string Material;
+    public int Frames;
+    public int[][] Channels;
+    public bool UV;
+}
+
+// Phase 3: pattern (texture flipbook) animation (NSBTP/BTP0).
+public sealed class DqixModelPatternKey
+{
+    public int Frame;
+    public string Texture;   // native texture name for this frame
+    public string Palette;   // native palette name for this frame
+}
+
+public sealed class DqixModelPatternTrack
+{
+    public string Material;
+    public readonly List<DqixModelPatternKey> Keys = new List<DqixModelPatternKey>();
+    public DqixModelPatternKey Sample(int frame)
+    {
+        if (Keys.Count == 0) return null;
+        var key = Keys[0];
+        foreach (var next in Keys) { if (next.Frame > frame) break; key = next; }
+        return key;
+    }
+}
+
+public sealed class DqixModelPatternClip
+{
+    public string Name;
+    public int Frames;
+    public readonly List<DqixModelPatternTrack> Tracks = new List<DqixModelPatternTrack>();
+}
+
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
-    public const string Version = "dqix-animated-dae-5-joint-clips-stepped";
+    public const string Version = "dqix-animated-dae-6-joint-clips-material-uv-pattern";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
         return new Reader(token).Read(path);
@@ -441,6 +491,8 @@ public static class DqixModelGeometry
                     part.Disposition = "explicit-untextured";
                     part.Reason = "Converted geometry has no TEXCOORD attribute; no UVs are invented.";
                 }
+                bool hasNormals = attributes.ContainsKey("NORMAL");
+                double[] normalData = hasNormals ? attributes["NORMAL"] : null;
                 for (int i = 0; i < result.Vertices; i++)
                 {
                     var p = world.Transform(new Point3D(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]));
@@ -448,6 +500,11 @@ public static class DqixModelGeometry
                         "Transformed geometry exceeds finite coordinate bounds.");
                     part.Positions.Add(p); result.Bounds.Union(p);
                     if (uv != null) part.UV.Add(new Point(uv[i * 2], 1 - uv[i * 2 + 1]));
+                    if (hasNormals)
+                    {
+                        var n = world.Transform(new Vector3D(normalData[i * 3], normalData[i * 3 + 1], normalData[i * 3 + 2]));
+                        part.Normals.Add(n);
+                    }
                 }
                 int cursor = 0;
                 foreach (int n in counts)

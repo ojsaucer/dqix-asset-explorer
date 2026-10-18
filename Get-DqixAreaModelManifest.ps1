@@ -122,9 +122,11 @@ $areasList=[Collections.Generic.List[object]]::new()
 $modelIndex=[Collections.Generic.Dictionary[string,object]]::new()
 $receipts=[Collections.Generic.List[object]]::new()
 $blockedNames=[Collections.Generic.List[string]]::new()
+$sharedAmblPairs=[Collections.Generic.List[object]]::new()
 foreach($area in $amdjNames){
     $amdjPath=Join-Path $mapRoot ($area+'.amdj')
-    $amblPath=Join-Path $mapRoot ($area+'.ambl')
+    $directAmblPath=Join-Path $mapRoot ($area+'.ambl')
+    $amblPath=$directAmblPath
     $amdj=$null
     try{$amdj=[DqixAreaScenes]::ReadArchive($amdjPath,$token)}
     catch{
@@ -136,10 +138,14 @@ foreach($area in $amdjNames){
     }
     $receipts.Add([pscustomobject]@{Path=$amdj.Path;SHA256=$amdj.SHA256})
     $ambl=$null;$amblReason=$null
-    if(Test-Path -LiteralPath $amblPath -PathType Leaf){
+    try{$resolved=[DqixAreaScenes]::ResolveAmblPath($mapRoot,$area,$token)}
+    catch{$resolved=$null;$amblReason='AMBL companion selection unavailable: '+$_.Exception.Message}
+    if($resolved){
+        $amblPath=$resolved
         try{$ambl=[DqixAreaScenes]::ReadArchive($amblPath,$token);$receipts.Add([pscustomobject]@{Path=$ambl.Path;SHA256=$ambl.SHA256})}
         catch{$amblReason='AMBL companion archive unavailable: '+$_.Exception.Message}
-    }else{$amblReason='No .ambl companion archive; BMBL groups cannot select BMDJ scripts.'}
+        if($ambl -and $amblPath -cne $directAmblPath){$sharedAmblPairs.Add([ordered]@{Area=$area;AmblPath=$amblPath;AmblSHA256=$ambl.SHA256})}
+    }elseif(!$amblReason){$amblReason='No .ambl companion archive; BMBL groups cannot select BMDJ scripts.'}
     if($null -eq $ambl){$ambl=[DqixAreaScenes+Archive]::new()}
     $result=[DqixAreaModelManifest]::Analyze($ambl,$amdj,$token)
     if($amblReason){$result.Blockers.Insert(0,$amblReason)}
@@ -221,7 +227,7 @@ $manifest=[ordered]@{
     Version=[DqixAreaModelManifest]::Version
     DecompCommit='0b28ea8118a11dec15116562829e2c09aa3bcc5f'
     AssociationBasis=[DqixAreaModelManifest]::AssociationBasis
-    Sources=[ordered]@{MapRoot=$mapRoot;AmdjCount=$allAmdj.Count;AmblCount=$allAmbl.Count;PairedCount=($allAmdj.Count-$unpairedAmdj.Count);UnpairedAmdj=@($unpairedAmdj);UnpairedAmbl=@($unpairedAmbl)}
+    Sources=[ordered]@{MapRoot=$mapRoot;AmdjCount=$allAmdj.Count;AmblCount=$allAmbl.Count;PairedCount=($allAmdj.Count-$unpairedAmdj.Count);UnpairedAmdj=@($unpairedAmdj);UnpairedAmbl=@($unpairedAmbl);SharedAmblPairs=@($sharedAmblPairs)}
     Totals=[ordered]@{
         AreasSurveyed=$areasList.Count;SupportedAreas=$supportedAreas;BlockedAreas=($areasList.Count-$supportedAreas)
         Declarations=$declarations;DeclaredModels=$models;DeclaredPackages=$packages;DeclaredCollisions=$collisions
@@ -247,7 +253,7 @@ $summary=[ordered]@{
     AreaFiles=$areaFiles
     # Exact BMBL group names also permit a unique, supported minimap-zone jump
     # without reading all 669 area slices on every Maps-tab selection.
-    Areas=@($areasList|ForEach-Object{[ordered]@{Area=$_.Area;Supported=$_.Supported;Counts=$_.Counts;Groups=@($_.Groups|ForEach-Object {$_.Name})}})
+    Areas=@($areasList|ForEach-Object{[ordered]@{Area=$_.Area;Supported=$_.Supported;Counts=$_.Counts;Groups=@($_.Groups|ForEach-Object {$_.Name});Blockers=@($_.Blockers)}})
 }
 [IO.File]::WriteAllText((Join-Path $output 'dqix-area-model-manifest.json'),($manifest|ConvertTo-Json -Depth 12),[Text.Encoding]::UTF8)
 [IO.File]::WriteAllText((Join-Path $output 'dqix-area-model-manifest-summary.json'),($summary|ConvertTo-Json -Depth 8),[Text.Encoding]::UTF8)

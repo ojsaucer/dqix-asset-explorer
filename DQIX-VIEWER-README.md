@@ -788,20 +788,30 @@ Generated PNGs/receipts are private; public releases remain our own code only.
 
 ### Declared area-model associations
 
-The **Maps** tab now offers **Open matching 3D area** for a verified minimap OBG
-whose exact six-character zone key selects one supported BMBL `...00` group.
-For example, `minimap.gp2 > C01M0001.obg` opens the C01 area on the Stornway
-town-map route. The button becomes available only after the original OBG passes
-the map-preview source hash check. On click, it re-verifies the OBG, the selected
-area's manifest slice and both original area archives before opening the separate
-area browser directly on C01. The Maps selection and original-image picks stay
-untouched. This is an exact structural zone-key navigation link, **not** a claim
-that a similar-looking filename or shared model establishes scene membership.
-Unpaired, blocked, ambiguous (for example S07), UI-only and unsupported map
-sources get no jump; no fallback target is guessed. A completed, current
-`AREA_MODEL_MANIFEST` is required. Run `Test-DqixMapAreaNavigation.ps1` in a fresh
-Windows PowerShell `-STA` process for the real Maps-tab navigation and failure
-guards. The C01 town-map label is for orientation, not an independently proven
+The **Maps** tab now offers **Open matching 3D area** after verifying a location
+OBG. `minimap.gp2 > C01M0001.obg`, for example, opens C01 on the Stornway town-map
+route. On click, the original OBG, selected area's manifest slice and original
+area archives are re-hashed before opening the scene browser. The Maps selection
+and original-image picks stay untouched. The usual link uses an exact
+six-character zone key and its BMBL `...00` group; the alternate
+`D01M0101_MG` image and F38's extra-zero group have separately pinned source
+hashes. This is structural resource evidence, **not** a location-name proof or a
+model association based on similar filenames.
+
+All **244 location-map OBGs** in the verified 268-source Maps index now have a
+destination: **239 single supported scene links**, **two explicit choices**, and
+**three evidence-only blocked scenes**. O00's world map lets you choose O00a/O00b:
+their original `O00.ambl` BMBL names both variants, and both 3D scenes load. The
+shared S07 group likewise requires a choice between S07 and S07M07; neither is
+silently preferred. D17M04, F20 and F21 declare texture banks not stored under
+those names in their AMBL archives. Their button reads **View area evidence (3D
+blocked)** rather than claiming a working preview; no bank alias is guessed.
+The other **24 OBGs** are UI graphics, including bars, markers, backgrounds,
+setup screens and texture strips—not standalone location maps. A completed,
+current `AREA_MODEL_MANIFEST` is required. Run
+`Test-DqixMapAreaNavigation.ps1` in a fresh Windows PowerShell `-STA` process:
+its `map-area-coverage.json` records every indexed source, status, target and
+blocker. The C01 town-map label is for orientation, not an independently proven
 in-game location-name table.
 
 In the separate **Areas / scenes** window, click **Model associations** to open
@@ -810,8 +820,10 @@ declarations, their stored `.nsbmd` members, collision/package kinds, companions
 placement keys, source hashes and every map-file occurrence of the same decoded
 model hash. Stored-but-undeclared models appear as **unattached**; missing members,
 unavailable bank selections and blocked areas remain explicit. Names and prefixes
-are never used to infer an association. The area picker includes unpaired `.amdj`
-archives, such as O00a, even though those have no loadable scene preview.
+are never used to infer an association. Four `.amdj` variants (O00a/b and
+O01a/b) have no same-stem `.ambl`, but their shared O00/O01 AMBL BMBL groups
+name each variant exactly; the manifest and loader use those original shared
+archives rather than treating the variants as unattached or inventing a bank.
 
 The inspector consumes a completed `AREA_MODEL_MANIFEST` in the workspace. Generate
 it once from a fresh PowerShell process with
@@ -825,9 +837,10 @@ set `DQIX_AREA_MODEL_MANIFEST` to its local directory **before launching** the
 viewer; otherwise it uses the workspace's `AREA_MODEL_MANIFEST`. Move the default
 directory aside before generating a replacement: the generator never overwrites
 it. Reopen the inspector after changing the output. Generating or inspecting associations
-does not modify original archives, native texture picks, model caches, exports
-or `DqixAreaScenes.Load`. The verified pilots are F02, S03 and B01M05;
-`Test-DqixAreaModelManifest.ps1` also checks blocked O00a and shared C04M10/B06M03
+does not modify original archives, native texture picks, model caches or exports.
+The only loader change is selecting an original shared AMBL when its BMBL names
+the requested O00/O01 variant. The verified pilots are F02, S03 and B01M05;
+`Test-DqixAreaModelManifest.ps1` also checks shared O00/O01 and C04M10/B06M03
 hashes. Unknown cross-archive texture-bank resolution remains a research question,
 not an automatic fallback.
 

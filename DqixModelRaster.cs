@@ -183,7 +183,6 @@ public static class DqixModelRasterizer
         double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
         double aspect = frame.Width / (double)frame.Height;
         double near = camera.Near;
-        Vector3D light = options.LightDirection; if (light.LengthSquared > 0) light.Normalize();
 
         int submitted = 0;
         foreach (var part in parts.OrderBy(delegate(DqixModelPart p) { return p.HasAlpha; }))
@@ -204,7 +203,8 @@ public static class DqixModelRasterizer
                 var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
                 var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
 
-                double shade = Shade(part.Positions[i0], part.Positions[i1], part.Positions[i2], light, options);
+                // Models are rendered unlit to match the in-game appearance more closely.
+                double shade = 1.0;
 
                 var clipped = ClipNear(new[] { a, b, c }, near);
                 for (int k = 2; k < clipped.Count; k++)
@@ -260,9 +260,20 @@ public static class DqixModelRasterizer
         return new ScreenVertex { X = (ndcX * 0.5 + 0.5) * width, Y = (0.5 - ndcY * 0.5) * height, InvZ = 1.0 / v.Z, U = v.U, V = v.V };
     }
 
-    static double Shade(Point3D p0, Point3D p1, Point3D p2, Vector3D light, DqixModelRasterOptions options)
+    static double Shade(DqixModelPart part, int i0, int i1, int i2, Vector3D light, DqixModelRasterOptions options)
     {
-        Vector3D n = Vector3D.CrossProduct(p1 - p0, p2 - p0);
+        Vector3D n = new Vector3D();
+        bool haveNormals = part != null && part.Normals != null && part.Normals.Count == part.Positions.Count
+            && i0 < part.Normals.Count && i1 < part.Normals.Count && i2 < part.Normals.Count;
+        if (haveNormals)
+        {
+            n = part.Normals[i0] + part.Normals[i1] + part.Normals[i2];
+        }
+        if (n.LengthSquared < 1e-18 && part != null && part.Positions != null
+            && i0 < part.Positions.Count && i1 < part.Positions.Count && i2 < part.Positions.Count)
+        {
+            n = Vector3D.CrossProduct(part.Positions[i1] - part.Positions[i0], part.Positions[i2] - part.Positions[i0]);
+        }
         if (n.LengthSquared < 1e-18) return options.Ambient;
         n.Normalize();
         double nd = Vector3D.DotProduct(n, light);
@@ -347,7 +358,9 @@ public static class DqixModelRasterizer
                 if (a >= 255)
                 {
                     pixels[offset] = (byte)b; pixels[offset + 1] = (byte)g; pixels[offset + 2] = (byte)r; pixels[offset + 3] = 255;
-                    if (writeDepth) depth[index] = (float)invZ;
+                    // Every fully opaque texel occludes geometry behind it, even on materials that also carry
+                    // transparent (hole) texels. Depth must not be skipped for the whole material.
+                    depth[index] = (float)invZ;
                 }
                 else if (writeDepth)
                 {
@@ -431,6 +444,61 @@ public static class DqixModelSkin
             && mesh.JointParent != null;
     }
 
+    // Phase 3: apply material (BTA0/nsbta) UV SRT and colour animation to every part that has a matching
+    // native material track, using the given frame index. Pattern (BTP0) frame swap is data-decoded and stored on
+    // the mesh but texture swapping is deferred (pattern frames reference native textures, not converted PNGs).
+    // Rest UV is snapshotted into SourceUV on first use so the transform is recomputed from the rest each frame.
+    public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame)
+    {
+        if (mesh == null || (mesh.MaterialTracks.Count == 0 && mesh.PatternClips.Count == 0)) return;
+        foreach (var part in mesh.Parts)
+        {
+            if (part.SourceUV.Count != part.UV.Count) { part.SourceUV.Clear(); foreach (var p in part.UV) part.SourceUV.Add(p); }
+            var track = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
+            if (track == null) { if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); } continue; }
+            int f = track.Frames > 0 ? (int)(frame % track.Frames) : 0;
+            if (track.UV)
+            {
+                var addr = part.Address as DqixModelResources.Addressing;
+                if (addr != null && addr.TransformResolved == false)
+                {
+                    // Resolve lazily using the part's native dimensions as the texture dimensions (approximation).
+                    var tex = new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 };
+                    try { DqixModelResources.ResolveTextureTransform(addr, tex); } catch { /* leave unresolved; skip transform */ }
+                }
+                int rot = track.Channels[2][f];
+                if (rot == 0x10000000 && addr != null && addr.TransformResolved)
+                {
+                    addr.ScaleX = track.Channels[0][f]; addr.ScaleY = track.Channels[1][f];
+                    addr.TranslateX = track.Channels[3][f]; addr.TranslateY = track.Channels[4][f];
+                    bool baked = (addr.Flags & 1) != 0 && (addr.Flags & 14) == 12;
+                    DqixModelResources.ResolveTextureTransform(addr, new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 });
+                    part.UV.Clear();
+                    foreach (var p in part.SourceUV)
+                        part.UV.Add(new System.Windows.Point(
+                            p.X / (baked && addr.ScaleX != 0 ? addr.ScaleX / 4096.0 : 1.0) * addr.UMultiplier + addr.UOffset,
+                            p.Y / (baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0) * addr.VMultiplier + addr.VOffset));
+                }
+                else if (rot != 0x10000000)
+                {
+                    // non-constant rotation not supported by this path; restore rest UV
+                    part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p);
+                }
+            }
+            else
+            {
+                // colour track: channels 0 (diffuse RGB555-ish), 3 (emission), 4 (alpha)
+                int diffuse = track.Channels[0][f];
+                int emission = track.Channels[3][f];
+                int alpha = track.Channels[4][f];
+                part.MaterialR = (diffuse & 31) << 3; part.MaterialG = ((diffuse >> 5) & 31) << 3; part.MaterialB = ((diffuse >> 10) & 31) << 3;
+                part.EmissionR = (emission & 31) << 3; part.EmissionG = ((emission >> 5) & 31) << 3; part.EmissionB = ((emission >> 10) & 31) << 3;
+                part.NativeAlpha = Math.Min(31, alpha);
+                part.ApplyMaterial = true;
+            }
+        }
+    }
+
     // Maximum sample count over the clip's tracks, or 0 when the clip has none.
     public static int Frames(DqixModelClip clip)
     {
@@ -511,24 +579,39 @@ public static class DqixModelSkin
 
         int count = mesh.BindPositions.Length;
         var posed = new Point3D[count];
+        bool hasBindNormals = mesh.SourceNormals != null && mesh.SourceNormals.Count == count;
+        var posedNormals = hasBindNormals ? new Vector3D[count] : null;
         for (int v = 0; v < count; v++)
         {
             Point3D bind = mesh.BindPositions[v];
             int influences = mesh.InfluenceCount[v];
             int offset = v * 5;
             double x = 0, y = 0, z = 0;
+            Vector3D normalAccum = new Vector3D();
             for (int i = 0; i < influences; i++)
             {
                 double weight = mesh.InfluenceWeight[offset + i];
-                Point3D p = skin[mesh.InfluenceJoint[offset + i]].Transform(bind);
+                int joint = mesh.InfluenceJoint[offset + i];
+                Point3D p = skin[joint].Transform(bind);
                 x += weight * p.X;
                 y += weight * p.Y;
                 z += weight * p.Z;
+                if (hasBindNormals)
+                {
+                    Vector3D n = skin[joint].Transform(mesh.SourceNormals[v]);
+                    normalAccum.X += weight * n.X; normalAccum.Y += weight * n.Y; normalAccum.Z += weight * n.Z;
+                }
             }
             var point = new Point3D(x, y, z);
             if (!mesh.InstanceWorld.IsIdentity) point = mesh.InstanceWorld.Transform(point);
             Check(IsFinite(point.X) && IsFinite(point.Y) && IsFinite(point.Z), "Posed geometry exceeds finite coordinate bounds.");
             posed[v] = point;
+            if (hasBindNormals)
+            {
+                var normal = new Vector3D(normalAccum.X, normalAccum.Y, normalAccum.Z);
+                if (!mesh.InstanceWorld.IsIdentity) normal = mesh.InstanceWorld.Transform(normal);
+                posedNormals[v] = normal;
+            }
         }
 
         // Every part shares vertex count and ordering; write the posed points into all of them.
@@ -537,6 +620,8 @@ public static class DqixModelSkin
             if (part == null) continue;
             Check(part.Positions != null && part.Positions.Count == count, "Posed mesh vertex count mismatch.");
             for (int v = 0; v < count; v++) part.Positions[v] = posed[v];
+            if (posedNormals != null && part.Normals != null && part.Normals.Count == count)
+                for (int v = 0; v < count; v++) part.Normals[v] = posedNormals[v];
         }
     }
 

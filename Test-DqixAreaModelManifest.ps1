@@ -9,7 +9,7 @@ blockers, unmatched scripts, unattached members). (2) Real-area pilots (F02, S03
 compare the analyzer against an independent raw-instruction oracle and pinned per-record
 values. (3) The generator runs against a copied mini tree and the real UNPACKED tree; guard
 runs pin the fresh-directory, inside-inputs and unknown-area rejections, the filtered run
-pins O00a blocking plus index statuses, and the full 669-archive survey pins every total,
+pins the O00a shared-AMBL association plus index statuses, and the full survey pins every total,
 the blocked inventory and the B06M03/C04M10 duplicate-archive pair (the source of the
 4328 vs 4321 files.csv coverage gap). No original archive, inventory or cache file is
 written; protected inputs are re-hashed at the end.
@@ -404,7 +404,8 @@ function Get-AnalyzerTuples($result,$amdj){
     return [ordered]@{Groups=$groupTuples;Banks=$bankTuples;Scripts=$scriptTuples;Declarations=$declarationTuples;Placements=$placementTuples;Links=$linkTuples;Unattached=$unattached;Stored=$stored;Matched=$matched}
 }
 function Test-Pilot([string]$Area){
-    $ambl=[DqixAreaScenes]::ReadArchive((Join-Path $mapRoot ($Area+'.ambl')),$token)
+    $amblPath=[DqixAreaScenes]::ResolveAmblPath($mapRoot,$Area,$token)
+    $ambl=[DqixAreaScenes]::ReadArchive($amblPath,$token)
     $amdj=[DqixAreaScenes]::ReadArchive((Join-Path $mapRoot ($Area+'.amdj')),$token)
     $result=[DqixAreaModelManifest]::Analyze($ambl,$amdj,$token)
     Assert "$Area pilot is supported without blockers" ($result.Supported -eq $true -and $result.Blockers.Count -eq 0)
@@ -451,9 +452,18 @@ Assert-Companion 'B01M05L1 keeps its stored UV-animation companion' $d 'nsbta' $
 $d=Get-Decl $b01 'B01M05N1'
 Assert 'B01M05N1 mirrors the declared UV-animation model' ($d.Key -eq 2 -and $d.Flags -eq 4 -and $d.Mask -eq 0 -and ($d.PlacementKeys -join ',') -ceq '2')
 Assert-Companion 'B01M05N1 keeps its stored UV-animation companion' $d 'nsbta' $true 4 3
+$sharedAreas=[ordered]@{O00a=@(14,1,15);O00b=@(17,0,16);O01a=@(14,0,14);O01b=@(16,0,15)}
+foreach($area in $sharedAreas.Keys){
+    $resolved=[DqixAreaScenes]::ResolveAmblPath($mapRoot,$area,$token)
+    Assert "$area resolves only its BMBL-named shared companion" ($resolved -ceq (Join-Path $mapRoot ($area.Substring(0,3)+'.ambl')))
+    $shared=Test-Pilot $area
+    $pins=$sharedAreas[$area]
+    Assert "$area declaration/stored/unattached pins" ($shared.Declarations.Count -eq $pins[0] -and $shared.Unattached.Count -eq $pins[1] -and (@($shared.Declarations|Where-Object {$_.Model}).Count + $shared.Unattached.Count) -eq $pins[2])
+}
+Assert 'Scene discovery includes all four BMBL-backed AMDJ variants' ((@([DqixAreaScenes]::Discover($PSScriptRoot)|Where-Object {$_ -in @('O00a','O00b','O01a','O01b')}) -join ',') -ceq 'O00a,O00b,O01a,O01b')
 Write-Host '--- generator runs and guards'
 $protected=[ordered]@{}
-foreach($area in @('F02','S03','B01M05','C04M10','B06M03','O00a')){
+foreach($area in @('F02','S03','B01M05','C04M10','B06M03','O00','O01','O00a','O00b','O01a','O01b')){
     foreach($extension in @('amdj','ambl')){
         $path=Join-Path $mapRoot ($area+'.'+$extension)
         if(Test-Path -LiteralPath $path){$protected[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}
@@ -500,12 +510,12 @@ $filteredHash=(Get-FileHash -LiteralPath $filteredManifestPath -Algorithm SHA256
 Reject 'Generator refuses an existing output directory' {& $generator -UnpackedDirectory $unpacked -OutputDirectory $filteredOut -Areas @('F02')} 'fresh manifest output directory'
 Assert 'Refused rerun leaves the manifest untouched' ((Get-FileHash -LiteralPath $filteredManifestPath -Algorithm SHA256).Hash -ceq $filteredHash)
 Assert 'Filtered run sorts the requested areas' ((@($filteredSummary.Areas|ForEach-Object {$_.Area}) -join ',') -ceq 'B01M05,F02,O00a,S03')
-Assert 'Filtered run pins the aggregate counts' ($filteredSummary.Totals.AreasSurveyed -eq 4 -and $filteredSummary.Totals.SupportedAreas -eq 3 -and $filteredSummary.Totals.BlockedAreas -eq 1 -and $filteredSummary.Totals.Declarations -eq 51 -and $filteredSummary.Totals.DeclaredModels -eq 46 -and $filteredSummary.Totals.DeclaredPackages -eq 0 -and $filteredSummary.Totals.DeclaredCollisions -eq 5 -and $filteredSummary.Totals.MissingModelMembers -eq 0 -and $filteredSummary.Totals.UnavailableRecords -eq 0 -and $filteredSummary.Totals.StoredModels -eq 61 -and $filteredSummary.Totals.DeclaredStoredModels -eq 46 -and $filteredSummary.Totals.UnattachedModels -eq 15)
-Assert 'Filtered run identifies the blocked area' ((@($filteredSummary.BlockedAreas) -join ',') -ceq 'O00a')
+Assert 'Filtered run pins the aggregate counts' ($filteredSummary.Totals.AreasSurveyed -eq 4 -and $filteredSummary.Totals.SupportedAreas -eq 4 -and $filteredSummary.Totals.BlockedAreas -eq 0 -and $filteredSummary.Totals.Declarations -eq 65 -and $filteredSummary.Totals.DeclaredModels -eq 60 -and $filteredSummary.Totals.DeclaredPackages -eq 0 -and $filteredSummary.Totals.DeclaredCollisions -eq 5 -and $filteredSummary.Totals.MissingModelMembers -eq 0 -and $filteredSummary.Totals.UnavailableRecords -eq 0 -and $filteredSummary.Totals.StoredModels -eq 61 -and $filteredSummary.Totals.DeclaredStoredModels -eq 60 -and $filteredSummary.Totals.UnattachedModels -eq 1)
+Assert 'Filtered run records the shared O00 AMBL companion' (@($filteredSummary.BlockedAreas).Count -eq 0 -and @($filteredSummary.Sources.SharedAmblPairs).Count -eq 1 -and $filteredSummary.Sources.SharedAmblPairs[0].Area -ceq 'O00a' -and $filteredSummary.Sources.SharedAmblPairs[0].AmblPath.EndsWith('O00.ambl'))
 $o00=@($filteredManifest.Areas|Where-Object {$_.Area -ceq 'O00a'})[0]
-Assert 'Filtered run records the missing AMBL companion as the first blocker' ($o00.Supported -eq $false -and $o00.Blockers[0] -ceq 'No .ambl companion archive; BMBL groups cannot select BMDJ scripts.' -and $o00.Counts.StoredModels -eq 15 -and $o00.Counts.UnattachedModels -eq 15)
-$blocked=@($filteredManifest.ModelIndex|ForEach-Object {$_.MapFiles}|Where-Object {$_.Area -ceq 'O00a'})
-Assert 'Filtered run indexes blocked members without declarations' ($blocked.Count -eq 15 -and @($blocked|Where-Object {$_.Status -cne 'blocked'}).Count -eq 0 -and @($blocked|Where-Object {$_.Unavailable -ne $false}).Count -eq 0)
+Assert 'Filtered run matches O00a declarations through the shared BMBL group' ($o00.Supported -eq $true -and $o00.Blockers.Count -eq 0 -and $o00.Counts.Declarations -eq 14 -and $o00.Counts.StoredModels -eq 15 -and $o00.Counts.UnattachedModels -eq 1 -and @($o00.Groups|Where-Object {$_.Name -ceq 'O00a'}).Count -eq 1)
+$o00Index=@($filteredManifest.ModelIndex|ForEach-Object {$_.MapFiles}|Where-Object {$_.Area -ceq 'O00a'})
+Assert 'Filtered run distinguishes O00a declared and unattached members' ($o00Index.Count -eq 15 -and @($o00Index|Where-Object {$_.Status -ceq 'declared'}).Count -eq 14 -and @($o00Index|Where-Object {$_.Status -ceq 'unattached'}).Count -eq 1)
 $index=@($filteredManifest.ModelIndex|Where-Object {@($_.Names) -contains 'F02M9998'})
 Assert 'Filtered run indexes the declared F02 model' ($index.Count -eq 1 -and $index[0].MapFiles.Count -eq 1 -and $index[0].MapFiles[0].Area -ceq 'F02' -and $index[0].MapFiles[0].MemberName -ceq 'F02M9998.nsbmd' -and $index[0].MapFiles[0].Status -ceq 'declared' -and $index[0].MapFiles[0].Unavailable -eq $false -and ($index[0].MapFiles[0].Groups -join ',') -ceq 'F02M0000' -and ($index[0].MapFiles[0].Scripts -join ',') -ceq 'F02M0000.bmdj')
 Assert 'Filtered manifest pins the schema, version, commit and limitations' ($filteredManifest.SchemaVersion -eq 1 -and $filteredManifest.Version -ceq 'dqix-area-model-manifest-1' -and $filteredManifest.DecompCommit -ceq '0b28ea8118a11dec15116562829e2c09aa3bcc5f' -and $filteredManifest.AssociationBasis -ceq [DqixAreaModelManifest]::AssociationBasis -and @($filteredManifest.Limitations).Count -eq 5 -and (@($filteredManifest.Limitations) -join ' ') -like '*No name-similarity heuristics*')
@@ -518,8 +528,8 @@ Assert 'Minimap zone link does not accept labels, arbitrary suffixes or incorrec
 $view=[DqixAreaAssociationReader]::Area($PSScriptRoot,$filteredOut,'F02',$token)
 $viewArea=$view['Area'];$viewIndex=@($view['ModelIndex'])
 Assert 'Viewer reader verifies and exposes the F02 pilot slice' ($viewArea['Area'] -ceq 'F02' -and @($viewArea['Declarations']).Count -eq 28 -and $viewIndex.Count -eq 27 -and $filteredSummary.AreaFiles.F02 -ceq (Get-FileHash -LiteralPath (Join-Path $filteredOut 'areas\F02.json') -Algorithm SHA256).Hash.ToLowerInvariant())
-$blockedView=[DqixAreaAssociationReader]::Area($PSScriptRoot,$filteredOut,'O00a',$token)
-Assert 'Viewer reader keeps unpaired O00a blocked with unattached members' ($blockedView['Area']['Supported'] -eq $false -and @($blockedView['Area']['Unattached']).Count -eq 15 -and @($blockedView['ModelIndex']).Count -eq 15)
+$sharedView=[DqixAreaAssociationReader]::Area($PSScriptRoot,$filteredOut,'O00a',$token)
+Assert 'Viewer reader verifies O00a through shared O00 AMBL' ($sharedView['Area']['Supported'] -eq $true -and @($sharedView['Area']['Declarations']).Count -eq 14 -and @($sharedView['Area']['Unattached']).Count -eq 1 -and @($sharedView['ModelIndex']).Count -eq 15)
 Reject 'Viewer reader rejects an area not covered by the manifest' {[DqixAreaAssociationReader]::Area($PSScriptRoot,$filteredOut,'C04M10',$token)} 'not included'
 Reject 'Viewer reader rejects unsafe names' {[DqixAreaAssociationReader]::Area($PSScriptRoot,$filteredOut,'..\F02',$token)} 'Unsafe area'
 Reject 'Viewer reader rejects incomplete output' {[DqixAreaAssociationReader]::Area($PSScriptRoot,$badOut,'F02',$token)} 'incomplete'
@@ -561,7 +571,7 @@ if([Threading.Thread]::CurrentThread.GetApartmentState() -eq [Threading.Apartmen
         Assert 'Viewer shows nine declared B01M05 models' ($rows.Items.Count -eq 9 -and @($rows.Items|Where-Object {$_.SubItems[0].Text -ceq 'declared'}).Count -eq 9)
         $select.SelectedItem='O00a'
         $clock.Restart();while($window.StatusText -like 'Verifying*'){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 15;if($clock.Elapsed.TotalSeconds -gt 30){throw 'O00a association inspector timed out.'}}
-        Assert 'Viewer explicitly marks unpaired stored models blocked' ($rows.Items.Count -eq 15 -and @($rows.Items|Where-Object {$_.SubItems[0].Text -ceq 'blocked'}).Count -eq 15 -and $window.StatusText -like '*blocked*')
+        Assert 'Viewer shows declared and unattached O00a models under shared AMBL' ($rows.Items.Count -eq 15 -and @($rows.Items|Where-Object {$_.SubItems[0].Text -ceq 'declared'}).Count -eq 14 -and @($rows.Items|Where-Object {$_.SubItems[0].Text -ceq 'unattached'}).Count -eq 1 -and $window.StatusText -like '*supported*')
     }finally{$window.Close();$window.Dispose()}
 }
 function Assert-Window([string]$Text,[string]$Name,[string]$Anchor,[string[]]$Patterns,[int]$Length=1200){
@@ -582,18 +592,33 @@ if(!$SkipFullSurvey){
     $fullText=[IO.File]::ReadAllText($fullPath)
     Assert 'Full survey writes both files and removes the incomplete marker' ((Test-Path -LiteralPath $fullPath) -and !(Test-Path -LiteralPath (Join-Path $fullOut 'INCOMPLETE.txt')))
     Assert 'Full survey pins the source inventory' ($fullSummary.Sources.AmdjCount -eq 669 -and $fullSummary.Sources.AmblCount -eq 681 -and $fullSummary.Sources.PairedCount -eq 665 -and ($fullSummary.Sources.UnpairedAmdj -join ',') -ceq 'O00a,O00b,O01a,O01b' -and @($fullSummary.Sources.UnpairedAmbl).Count -eq 16 -and ($fullSummary.Sources.UnpairedAmbl -join ',') -ceq 'ats_B,ats_C,ats_D,ats_E,ats_F,ats_H,ats_K,ats_M,ats_O,ats_R,ats_S,ats_T,ats_X,ats_Z,O00,O01')
-    Assert 'Full survey pins every aggregate total' ($fullSummary.Totals.AreasSurveyed -eq 669 -and $fullSummary.Totals.SupportedAreas -eq 656 -and $fullSummary.Totals.BlockedAreas -eq 13 -and $fullSummary.Totals.Declarations -eq 5280 -and $fullSummary.Totals.DeclaredModels -eq 4037 -and $fullSummary.Totals.DeclaredPackages -eq 112 -and $fullSummary.Totals.DeclaredCollisions -eq 1131 -and $fullSummary.Totals.MissingModelMembers -eq 2 -and $fullSummary.Totals.UnavailableRecords -eq 24 -and $fullSummary.Totals.StoredModels -eq 4328 -and $fullSummary.Totals.DeclaredStoredModels -eq 4147 -and $fullSummary.Totals.UnattachedModels -eq 181 -and $fullSummary.Totals.UniqueModelHashes -eq 4272 -and $fullSummary.Totals.SharedModelHashes -eq 47)
-    Assert 'Full survey pins the blocked area inventory' ((@($fullSummary.BlockedAreas) -join ',') -ceq 'B01M73,B01M75,B02M02,B04M03,B08M03,D17M04,F20,F21,H07,O00a,O00b,O01a,O01b')
+    Assert 'Full survey pins every aggregate total' ($fullSummary.Totals.AreasSurveyed -eq 669 -and $fullSummary.Totals.SupportedAreas -eq 660 -and $fullSummary.Totals.BlockedAreas -eq 9 -and $fullSummary.Totals.Declarations -eq 5341 -and $fullSummary.Totals.DeclaredModels -eq 4096 -and $fullSummary.Totals.DeclaredPackages -eq 112 -and $fullSummary.Totals.DeclaredCollisions -eq 1133 -and $fullSummary.Totals.MissingModelMembers -eq 2 -and $fullSummary.Totals.UnavailableRecords -eq 24 -and $fullSummary.Totals.StoredModels -eq 4328 -and $fullSummary.Totals.DeclaredStoredModels -eq 4206 -and $fullSummary.Totals.UnattachedModels -eq 122 -and $fullSummary.Totals.UniqueModelHashes -eq 4272 -and $fullSummary.Totals.SharedModelHashes -eq 47)
+    Assert 'Full survey pins the blocked area inventory' ((@($fullSummary.BlockedAreas) -join ',') -ceq 'B01M73,B01M75,B02M02,B04M03,B08M03,D17M04,F20,F21,H07')
+    Assert 'Full survey verifies four shared AMBL variant pairs' ((@($fullSummary.Sources.SharedAmblPairs|ForEach-Object {$_.Area}) -join ',') -ceq 'O00a,O00b,O01a,O01b' -and $fullSummary.Sources.SharedAmblPairs[0].AmblSHA256 -ceq '6df207a62b6f666511e5cbe969daafff75bbc9ac53c307603fccacb41b1eaffd')
     $areaMap=@{}
     foreach($a in $fullSummary.Areas){$areaMap[$a.Area]=$a}
     Assert 'Full survey pins the duplicate-archive pair counts' ($areaMap['C04M10'].Supported -eq $true -and $areaMap['C04M10'].Counts.Declarations -eq 7 -and $areaMap['C04M10'].Counts.StoredModels -eq 7 -and $areaMap['C04M10'].Counts.UnattachedModels -eq 0 -and $areaMap['B06M03'].Counts.Declarations -eq 7 -and $areaMap['B06M03'].Counts.StoredModels -eq 7)
     Assert 'Full survey pins the missing-member areas' ($areaMap['D13M02'].Counts.MissingModelMembers -eq 1 -and $areaMap['M08M06'].Counts.MissingModelMembers -eq 1)
     Assert 'Full survey pins the unavailable-record area' ($areaMap['B01M08'].Counts.UnavailableRecords -eq 1)
-    Assert 'Full survey pins the blocked-anomaly areas' ($areaMap['B01M75'].Supported -eq $false -and $areaMap['F20'].Supported -eq $false -and $areaMap['O00a'].Supported -eq $false -and $areaMap['O00a'].Counts.StoredModels -eq 15 -and $areaMap['O00a'].Counts.UnattachedModels -eq 15)
+    Assert 'Full survey pins the blocked-anomaly areas and recovered O00a' ($areaMap['B01M75'].Supported -eq $false -and $areaMap['F20'].Supported -eq $false -and $areaMap['O00a'].Supported -eq $true -and $areaMap['O00a'].Counts.StoredModels -eq 15 -and $areaMap['O00a'].Counts.UnattachedModels -eq 1)
     Assert 'Full survey emits one hash-receipted slice per surveyed map file' (@($fullSummary.AreaFiles.PSObject.Properties).Count -eq 669 -and @(Get-ChildItem -LiteralPath (Join-Path $fullOut 'areas') -File -Filter '*.json').Count -eq 669)
     $stornway=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > C01M0001.obg','4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd',$token)
     Assert 'Stornway minimap source joins only the C01M0000 scene group' ($null -ne $stornway -and $stornway.Area -ceq 'C01' -and $stornway.Group -ceq 'C01M0000')
-    Assert 'Ambiguous shared S07 zone key has no automatic area jump' ($null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > S07M0001.obg','46704070297ab7d181bcb8e9d990012c9e02f90a844910d2cb72a49f3e437af4',$token))
+    $s07Link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > S07M0001.obg','46704070297ab7d181bcb8e9d990012c9e02f90a844910d2cb72a49f3e437af4',$token)
+    Assert 'Ambiguous S07 zone key requires a choice, never an automatic target' ($s07Link.Area -eq $null -and (@($s07Link.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'S07,S07M07')
+    $world=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg','175420712aa3d82da6ee65ba3277733d5f4b711b30469df9f67857b8ddb07d88',$token)
+    Assert 'World map presents both BMBL-backed O00 area variants' ($world.Area -eq $null -and (@($world.Targets|ForEach-Object {$_.Area}) -join ',') -ceq 'O00a,O00b' -and @($world.Targets|Where-Object {$_.Supported}).Count -eq 2)
+    $mg=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > D01M0101_MG.obg','ab1a4fc5a438fddedc1e0d9dbe9412802b1f02bc5b4b1fcf452961689d946fed',$token)
+    $f38=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F38M0001.obg','f31d2c966dd573f6071858bccc9dbeb61e47b049b05ef63973975e5627a05597',$token)
+    Assert 'Pinned alternate map and F38 group-typo links remain exact' ($mg.Area -ceq 'D01M01' -and $mg.Group -ceq 'D01M0100' -and $f38.Area -ceq 'F38' -and $f38.Group -ceq 'F38M00000')
+    Assert 'Exception links reject mismatched source hashes' ($null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > D01M0101_MG.obg',('0'*64),$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F38M0001.obg',('0'*64),$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg',('0'*64),$token))
+    foreach($case in @(
+        @('D17M0401','da5546295203d6a59e912ba3ba9fa484aa3fb42995f5a4c6e48e9b412f666b62','D17M04'),
+        @('F20M0001','923d91d5f129031a9f93c2ef815c9867253327a5721141844865a78856a2a78f','F20'),
+        @('F21M0001','8b82b8dfa350c3ab48ee4b6a773c51f323f83395814424d458eb3da98b4969b9','F21'))){
+        $link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,('data\pack_lv5\minimap.gp2 > '+$case[0]+'.obg'),$case[1],$token)
+        Assert ("Blocked map "+$case[0]+" offers source evidence, not a 3D preview") ($link.Area -ceq $case[2] -and $link.Targets.Count -eq 1 -and !$link.Targets[0].Supported -and $link.Targets[0].Blocker -like 'Missing BMBL shared texture bank:*')
+    }
     $duplicate=[DqixAreaAssociationReader]::Area($PSScriptRoot,$fullOut,'C04M10',$token)
     $duplicateModel=@($duplicate['ModelIndex']|Where-Object {@($_['Names']) -contains 'B06M0300'})
     Assert 'Viewer reader exposes both verified map files for a shared model hash' ($duplicateModel.Count -eq 1 -and (@($duplicateModel[0]['MapFiles']|ForEach-Object {$_['Area']}) -join ',') -ceq 'B06M03,C04M10' -and @($duplicate['Area']['Declarations']).Count -eq 7)

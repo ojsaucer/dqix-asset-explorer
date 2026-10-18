@@ -244,8 +244,8 @@ material bindings/visual fidelity.
    reaches are reported as unattached. Output is per-area detail plus an inverted
    decoded-SHA256 model index and a summary; every surveyed archive is re-hashed
    before the manifest is declared complete (`INCOMPLETE.txt` marks rejected or
-   aborted runs). The 669-archive survey (5280 declarations, 4328 stored models,
-   181 unattached, 13 blocked) surfaced retail anomalies that read like
+   aborted runs). The 669-archive survey (5341 declarations, 4328 stored models,
+   122 unattached, nine blocked) surfaced retail anomalies that read like
    zone-resource-tree (`ARC:/`) semantics: nine areas declare shared banks under
    names the AMBL does not store (B01M75 declares `B01M61T1`, F20 declares
    `F020M00T1`, B01M73 declares `B07M73T1`), and C04M10 is a duplicate copy of
@@ -255,13 +255,18 @@ material bindings/visual fidelity.
    the generator emits hash-receipted per-area slices for bounded navigation,
    and the viewer rechecks each slice and the selected original archives before
    showing declared, unattached, missing and blocked records. This is metadata
-   inspection only; scene loading and cross-archive bank resolution are unchanged.
-   The Maps tab can open a matching area when a hashed `minimap.gp2` OBG's exact
-   zone key selects one supported BMBL `...00` group (for example
-   `C01M0001.obg` -> `C01M0000` in C01). Ambiguous S07, unpaired O00 and UI-only
-   sources do not get a jump. The click rechecks the original OBG and both area
-   archives; it does not prove a runtime map/location-name assignment or associate
-   models by similar filenames.
+   inspection only; the loader now selects original O00/O01 shared AMBLs when their
+   BMBL groups name the requested `a`/`b` AMDJ variant exactly. All four variants
+   assemble 3D scenes; cross-archive texture-bank resolution is still unchanged.
+   The Maps tab links the 244 location OBGs in the 268-source index through an
+   exact six-character zone key + BMBL `...00` group (for example `C01M0001.obg`
+   -> `C01M0000` in C01) or pinned retail exceptions (`D01M0101_MG`, F38's
+   extra-zero group, O00's two shared-AMBL variants). Two maps require an explicit
+   choice (O00a/b and S07/S07M07); three are evidence-only because their declared
+   banks cannot be resolved from their AMBL archives (D17M04, F20, F21). The
+   other 24 OBGs are UI graphics, not standalone location maps. Each click
+   rechecks the original OBG and target area archives; this does not prove a
+   runtime location-name assignment or associate models by similar filenames.
 2. **First assembled area plus pattern playback.** Use F02 and S03 as pilots:
    convert each visible model once; resolve shared textures; apply placement/
    hierarchy and a selectable time-of-day state; evaluate NSBTP directly from

@@ -997,8 +997,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         EnsureLegacyRenderer(); viewport.Children.Clear();
         var group = new Model3DGroup();
-        group.Children.Add(new AmbientLight(Color.FromRgb(150, 150, 150)));
-        group.Children.Add(new DirectionalLight(Colors.White, new Vector3D(-1, -2, -3)));
+        // Unlit: no lights, materials are emissive so geometry shows at full brightness.
         // Opaque before alpha is only a display aid; general DS transparency sorting is not claimed.
         foreach (var part in result.Mesh.Parts.OrderBy(p => p.HasAlpha))
         {
@@ -1020,7 +1019,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     ViewboxUnits = BrushMappingMode.RelativeToBoundingBox, Viewbox = new Rect(0, 0, 1, 1), Stretch = Stretch.Fill, TileMode = TileMode.None };
                 RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.NearestNeighbor);
             }
-            var material = new DiffuseMaterial(brush);
+            var material = new EmissiveMaterial(brush);
             group.Children.Add(new GeometryModel3D(mesh, material) { BackMaterial = material });
         }
         viewport.Children.Add(new ModelVisual3D { Content = group });
@@ -1220,12 +1219,22 @@ public sealed class DqixModelBrowser : Forms.UserControl
         try
         {
             DqixModelSkin.Pose(mesh, priorIndex, seconds, smoothMotion);
+            if (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0)
+            {
+                int frame = (int)(seconds * DqixModelSkin.SampleRate(mesh.Clips[priorIndex]));
+                DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
+            }
             if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
             return CaptureFrame(fileName, width, height);
         }
         finally
         {
             DqixModelSkin.Pose(mesh, priorIndex, priorTime, smoothMotion);
+            if (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0)
+            {
+                int frame = (int)(priorTime * DqixModelSkin.SampleRate(mesh.Clips[priorIndex]));
+                DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
+            }
             clipTime = priorTime;
             lastQuantizedFrame = CurrentFrame(mesh);
             if (!legacyWpf) RenderSoftwareFrame(CurrentResult);
@@ -1289,7 +1298,25 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
         if (mesh == null) return;
-        if (index < 0) RestoreRestPose(mesh); else DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
+        if (index < 0) RestoreRestPose(mesh); else
+        {
+            DqixModelSkin.Pose(mesh, index, seconds, smoothMotion);
+            // Phase 3: apply same-container material (BTA0) UV SRT / colour animation per frame.
+            // Pattern (BTP0) frame swap is data-decoded and stored but texture swapping is deferred.
+            if (mesh.MaterialTracks.Count > 0 || mesh.PatternClips.Count > 0)
+            {
+                int frame = 0;
+                if (index >= 0 && index < mesh.Clips.Count)
+                {
+                    var clip = mesh.Clips[index];
+                    int frames = DqixModelSkin.Frames(clip);
+                    double rate = DqixModelSkin.SampleRate(clip);
+                    if (rate > 0) frame = (int)(seconds * rate);
+                    if (frames > 0) frame = Math.Max(0, Math.Min(frames - 1, frame));
+                }
+                DqixModelSkin.ApplyMaterialAnimation(mesh, frame);
+            }
+        }
         RenderPose();
     }
     // Re-evaluates the frame that is already shown after the sampling mode changes, without touching

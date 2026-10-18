@@ -947,6 +947,12 @@ public sealed class DqixTileGallery : ScrollableControl
         int needed = Rows * (tileHeight + gap) + gap;
         AutoScrollMinSize = new Size(0, Math.Max(0, needed));
     }
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateExtent();
+        Invalidate();
+    }
     private Rectangle CellBounds(int index)
     {
         int columns = Columns, column = columns <= 0 ? 0 : index % columns, row = index / Math.Max(1, columns);
@@ -1623,7 +1629,7 @@ public sealed class DqixTextureViewer : Form
         public string Query { get { return search.Text; } }
         public string StatusText { get { return status.Text; } }
         public string DetailsText { get { return details.Text; } }
-        public string CurrentAreaLink { get { return areaLink == null ? "" : areaLink.Area; } }
+        public string CurrentAreaLink { get { return areaLink == null ? "" : String.Join(",", areaLink.Targets.Select(t => t.Area).ToArray()); } }
         public DqixPixelCanvas PreviewCanvas { get { return canvas; } }
         public event Action<string> QueryChanged;
         public void UseSharedSearch() { search.Visible = false; details.Visible = false; }
@@ -1735,6 +1741,7 @@ public sealed class DqixTextureViewer : Form
             using (DqixViewerTrace.Begin("map.clear-preview"))
             {
             version++; current = null; areaLink = null; PreviewReady = false; inspect.Enabled = false; openArea.Enabled = false;
+            openArea.Text = "Open matching 3D area";
             canvas.SetImage(null);
             details.Text = ""; status.Text = "Preview only - exports use original PNGs. Choose a map file.";
             }
@@ -1794,11 +1801,16 @@ public sealed class DqixTextureViewer : Form
                 }
                 var result = (Tuple<Bitmap, DqixAreaAssociationReader.MapLink>)e.Result;
                 canvas.SetImage(result.Item1); PreviewReady = true; areaLink = result.Item2; openArea.Enabled = areaLink != null;
+                if (areaLink != null) openArea.Text = areaLink.Targets.Length > 1 ? "Choose matching 3D area..." :
+                    areaLink.Targets[0].Supported ? "Open matching 3D area" : "View area evidence (3D blocked)";
                 status.Text = "Preview only - " + selected.Width + " x " + selected.Height + "; " + selected.Native.Count +
                     " of " + selected.Tiles + " original tiles available. " +
                     (selected.Native.Count < selected.Tiles ? selected.Disposition + ". " : "") +
                     "No game overlays or cropping. Exports use original PNGs." +
-                    (areaLink == null ? " No unique supported 3D area link." : " Matching zone group: " + areaLink.Group + " in " + areaLink.Area + ".");
+                    (areaLink == null ? " No evidenced location-area link." : areaLink.Targets.Length > 1 ?
+                        " Multiple area variants: choose " + CurrentAreaLink + "." :
+                        areaLink.Targets[0].Supported ? " Matching zone group: " + areaLink.Group + " in " + areaLink.Area + "." :
+                        " 3D preview blocked for " + areaLink.Area + ": " + areaLink.Targets[0].Blocker);
             };
             worker.RunWorkerAsync();
             }
@@ -1808,29 +1820,61 @@ public sealed class DqixTextureViewer : Form
             Source selected = current; DqixAreaAssociationReader.MapLink link = areaLink;
             if (areaOptions == null || selected == null || link == null || !PreviewReady ||
                 link.MapSource != selected.Identity || !String.Equals(link.MapSHA256, selected.Hash, StringComparison.OrdinalIgnoreCase)) return;
+            if (link.Targets.Length > 1) { ShowAreaChoices(selected, link); return; }
+            OpenTarget(selected, link, link.Targets[0]);
+        }
+        private void OpenTarget(Source selected, DqixAreaAssociationReader.MapLink link, DqixAreaAssociationReader.MapTarget target)
+        {
+            if (IsDisposed || selected != current || link != areaLink) return;
             int request = version; openArea.Enabled = false;
-            status.Text = "Verifying original minimap and area archives before opening " + link.Area + "...";
+            status.Text = "Verifying original minimap and area archives before opening " + target.Area + "...";
             BackgroundWorker worker = new BackgroundWorker();
             worker.DoWork += delegate(object sender, DoWorkEventArgs e) {
                 if (DqixModelResources.Hash(selected.Path, System.Threading.CancellationToken.None) != link.MapSHA256)
                     throw new InvalidDataException("Selected OBG map changed since the verified index.");
                 var slice = DqixAreaAssociationReader.Area(areaOptions.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"),
-                    link.Area, System.Threading.CancellationToken.None);
+                    target.Area, System.Threading.CancellationToken.None);
                 var entry = slice["Area"] as Dictionary<string, object>;
-                if (entry == null || !entry.ContainsKey("Supported") || !(bool)entry["Supported"] ||
+                if (entry == null || !entry.ContainsKey("Supported") || (bool)entry["Supported"] != target.Supported ||
                     !(entry["Groups"] as object[] ?? new object[0]).Any(g => g is Dictionary<string, object> &&
-                        (string)((Dictionary<string, object>)g)["Name"] == link.Group))
+                        (string)((Dictionary<string, object>)g)["Name"] == target.Group))
                     throw new InvalidDataException("Area group differs from the verified map link.");
             };
             worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e) {
                 worker.Dispose(); if (IsDisposed || request != version) return;
                 openArea.Enabled = areaLink == link;
                 if (e.Error != null) { status.Text = "3D area unavailable: " + e.Error.Message; return; }
+                if (!target.Supported)
+                {
+                    DqixAreaAssociationsForm evidence = null;
+                    try { evidence = new DqixAreaAssociationsForm(areaOptions.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), target.Area);
+                        evidence.SelectArea(target.Area); evidence.Show(FindForm());
+                        status.Text = "3D preview blocked for " + target.Area + ": " + target.Blocker + " Source evidence opened."; }
+                    catch (Exception error) { if (evidence != null) evidence.Close(); status.Text = "Area evidence unavailable: " + error.Message; }
+                    return;
+                }
                 DqixAreaBrowser browser = null;
-                try { browser = new DqixAreaBrowser(areaOptions, link.Area); browser.SelectArea(link.Area); browser.Show(FindForm()); }
+                try { browser = new DqixAreaBrowser(areaOptions, target.Area); browser.SelectArea(target.Area); browser.Show(FindForm()); }
                 catch (Exception error) { if (browser != null) browser.Close(); status.Text = "3D area unavailable: " + error.Message; }
             };
             worker.RunWorkerAsync();
+        }
+        private void ShowAreaChoices(Source selected, DqixAreaAssociationReader.MapLink link)
+        {
+            var dialog = new Form { Name = "MapAreaChoice", Text = "Choose the matching area variant", Width = 440, Height = 250,
+                StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false };
+            var list = new ListBox { Name = "MapAreaTargets", Dock = DockStyle.Fill };
+            foreach (var target in link.Targets) list.Items.Add(target.Area + (target.Supported ? " — 3D preview" : " — evidence only: " + target.Blocker));
+            var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+            var open = new Button { Name = "ChooseMapArea", Text = "Open selected", Enabled = false, AutoSize = true };
+            var cancel = new Button { Text = "Cancel", AutoSize = true };
+            list.SelectedIndexChanged += delegate { open.Enabled = list.SelectedIndex >= 0; };
+            open.Click += delegate { if (list.SelectedIndex < 0) return; var target = link.Targets[list.SelectedIndex]; dialog.Close(); OpenTarget(selected, link, target); };
+            cancel.Click += delegate { dialog.Close(); };
+            actions.Controls.Add(open); actions.Controls.Add(cancel); dialog.Controls.Add(list); dialog.Controls.Add(actions);
+            dialog.AcceptButton = open; dialog.CancelButton = cancel;
+            dialog.FormClosed += delegate { dialog.Dispose(); };
+            dialog.Show(FindForm());
         }
         private void UpdateTile()
         {
