@@ -673,9 +673,9 @@ own generated code; users generate their assets from their own ROMs.
 Source, converter, helper and admitted PNG identities are checked before cache reuse.
 Cancel stops pending work; changing source discards stale results. Missing or
 unproven material bindings are visibly labeled untextured, not guessed. Unsupported
-or empty geometry is explicitly unavailable, including `b022a_c` and the nonunit
-skinning weights in `z000a`. The isolated affine-skinning investigation is not
-enabled as a production fallback.
+or empty geometry is explicitly unavailable, including `b022a_c`. Nonunit skin
+weights (e.g. `z000a`) are now normalized per vertex instead of rejected, so
+those models load with their authored influence weights scaled to sum to one.
 
 These remain **display approximations**: the default is a bind-neutral rest pose with
 geometric normals, two-sided diffuse display and explicit triangulation of nonplanar

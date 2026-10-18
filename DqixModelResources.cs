@@ -84,13 +84,13 @@ public sealed class DqixModelResult
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-6-source-material-srt-animation-material-uv-pattern";
+    public const string Version = "dqix-model-cache-7-source-material-srt-animation-material-uv-pattern-nonunit-skin";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
         "Cross-container attachment is available only as an opt-in, tentative path (user-selected library; not certified game-time assignment). " +
         "Pattern (BTP0) frame textures are extracted natively and swapped per frame; material (BTA0) UV SRT is applied per frame. " +
-        "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skinning is unavailable.";
+        "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skin weights are normalized per vertex (up to 5 influences).";
     public sealed class Metadata
     {
         public string SourceSHA256, DecodedRelativePath, DecodedSHA256, PaletteSHA256, PaletteDecodedRelativePath;

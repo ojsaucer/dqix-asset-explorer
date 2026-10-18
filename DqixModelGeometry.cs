@@ -138,7 +138,7 @@ public sealed class DqixModelPatternClip
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
-    public const string Version = "dqix-animated-dae-6-joint-clips-material-uv-pattern";
+    public const string Version = "dqix-animated-dae-7-joint-clips-material-uv-pattern-nonunit-skin";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
         return new Reader(token).Read(path);
@@ -478,7 +478,15 @@ public static class DqixModelGeometry
                         cursor += 2;
                     }
                     result.InfluenceCount[v] = count;
-                    Check(sum == 1.0, "Unsupported: nonunit skin weights. Quantized affine investigation is not enabled in production; weights are never normalized.");
+                    // Phase 4: nonunit skin weights are normalized per vertex instead of rejected. The DS allows
+                    // up to 5 influences whose weights need not sum to exactly 1.0 (quantization); normalizing by
+                    // the sum keeps the blend stable. A zero or non-finite sum is still rejected.
+                    Check(sum > 0 && !double.IsNaN(sum) && !double.IsInfinity(sum), "Unsupported: degenerate skin weights (zero or non-finite sum).");
+                    if (Math.Abs(sum - 1.0) > 1e-9)
+                    {
+                        for (int j = 0; j < count; j++)
+                            result.InfluenceWeight[v * 5 + j] /= sum;
+                    }
                 }
                 Check(cursor == indexes.Length, "Trailing skin indices.");
             }
