@@ -36,9 +36,10 @@ public sealed class DqixModelContext
     public string IndexError, LastDisposition = "Indexed; geometry not yet verified";
     public readonly List<DqixAnimationMember> Animations = new List<DqixAnimationMember>();          // BCA0 skeletal clips
     public readonly List<DqixAnimationMember> MaterialAnimations = new List<DqixAnimationMember>();   // BTA0 material/UV SRT
+    public readonly List<DqixAnimationMember> ColourAnimations = new List<DqixAnimationMember>();     // BMA0 colour/material
     public readonly List<DqixAnimationMember> PatternAnimations = new List<DqixAnimationMember>();    // BTP0 pattern frames
     public int WithheldAnimations, WithheldModels;
-    public int WithheldMaterialAnimations, WithheldPatternAnimations;
+    public int WithheldMaterialAnimations, WithheldColourAnimations, WithheldPatternAnimations;
     internal readonly List<DqixCatalogRow> Records = new List<DqixCatalogRow>();
     public readonly HashSet<string> AssetIds = new HashSet<string>(StringComparer.Ordinal);
     public override string ToString()
@@ -84,13 +85,14 @@ public sealed class DqixModelResult
 
 public sealed class DqixModelResources
 {
-    public const string Version = "dqix-model-cache-7-source-material-srt-animation-material-uv-pattern-nonunit-skin";
+    public const string Version = "dqix-model-cache-8-source-material-srt-animation-material-uv-pattern-colour-nonunit-skin";
     public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
     public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
         "Attached clips are same-container evidence only (apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
         "Cross-container attachment is available only as an opt-in, tentative path (user-selected library; not certified game-time assignment). " +
         "Pattern (BTP0) frame textures are extracted natively and swapped per frame; material (BTA0) UV SRT is applied per frame. " +
-        "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skin weights are normalized per vertex (up to 5 influences).";
+        "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skin weights are normalized per vertex (up to 5 influences). " +
+        "NSBMA (BMA0) colour/material animation decoded natively per frame.";
     public sealed class Metadata
     {
         public string SourceSHA256, DecodedRelativePath, DecodedSHA256, PaletteSHA256, PaletteDecodedRelativePath;
@@ -281,6 +283,8 @@ public sealed class DqixModelResources
         var animationBytes = new Dictionary<string, long>(StringComparer.Ordinal);
         var materialMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
         var materialBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var colourMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
+        var colourBytes = new Dictionary<string, long>(StringComparer.Ordinal);
         var patternMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
         var patternBytes = new Dictionary<string, long>(StringComparer.Ordinal);
         using (var stream = new FileStream(inventory, FileMode.Open, FileAccess.Read, FileShare.Read))
@@ -365,6 +369,30 @@ public sealed class DqixModelResources
                         SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
                         Kind = "nsbta", ZoneMask = zoneMask, ZoneSlot = zoneSlot });
                 }
+                else if (signature == "BMA0")
+                {
+                    string parent = row[columns["Parent"]];
+                    string animationHash = row[columns["SHA256"]];
+                    Check(HashText(animationHash), "Native colour-animation inventory hash is invalid.");
+                    long bytes;
+                    Check(Int64.TryParse(row[columns["Bytes"]], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes) && bytes >= 0,
+                        "Native colour-animation inventory byte length is invalid.");
+                    List<DqixAnimationMember> members;
+                    if (!colourMembers.TryGetValue(parent, out members))
+                    {
+                        Check(colourMembers.Count < 20000, "Same-container colour-animation container limit.");
+                        colourMembers.Add(parent, members = new List<DqixAnimationMember>());
+                    }
+                    Check(members.Count < 128, "Same-container colour-animation member limit.");
+                    long total; colourBytes.TryGetValue(parent, out total); total += bytes;
+                    Check(total <= 33554432, "Same-container colour-animation byte limit.");
+                    colourBytes[parent] = total;
+                    uint zoneMask; int zoneSlot;
+                    if (!DqixZoneObjectResources.TryDescribeExtension("nsbma", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
+                    members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
+                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
+                        Kind = "nsbma", ZoneMask = zoneMask, ZoneSlot = zoneSlot });
+                }
                 else if (signature == "BTP0")
                 {
                     string parent = row[columns["Parent"]];
@@ -429,6 +457,17 @@ public sealed class DqixModelResources
                         context.MaterialAnimations.Add(member);
                 else
                     context.WithheldMaterialAnimations = materialList.Count;
+            }
+            List<DqixAnimationMember> colourList;
+            if (colourMembers.TryGetValue(match.Parent, out colourList) && colourList != null && colourList.Count > 0)
+            {
+                int cModels; modelCounts.TryGetValue(match.Parent, out cModels);
+                long cTotal = 0; foreach (var cc in colourList) cTotal += cc.Bytes;
+                if (cModels == 1 && colourList.Count <= 64 && cTotal <= 16777216)
+                    foreach (var member in colourList.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                        context.ColourAnimations.Add(member);
+                else
+                    context.WithheldColourAnimations = colourList.Count;
             }
             List<DqixAnimationMember> patternList;
             if (patternMembers.TryGetValue(match.Parent, out patternList) && patternList != null && patternList.Count > 0)
@@ -1289,6 +1328,20 @@ public sealed class DqixModelResources
                 File.WriteAllBytes(staged, memberBytes);
                 materialInputs.Add(staged);
             }
+            var colourInputs = new List<string>();
+            long colourTotal = 0;
+            for (int i = 0; i < context.ColourAnimations.Count; i++)
+            {
+                var member = context.ColourAnimations[i];
+                byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
+                Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
+                    "Same-container colour animation member changed; rebuild the index: " + member.Name);
+                colourTotal += memberBytes.LongLength;
+                Check(colourTotal <= 16777216, "Same-container colour animation staging byte limit.");
+                string staged = Path.Combine(pending, "colour-" + i + ".nsbma");
+                File.WriteAllBytes(staged, memberBytes);
+                colourInputs.Add(staged);
+            }
             var patternInputs = new List<string>();
             long patternTotal = 0;
             for (int i = 0; i < context.PatternAnimations.Count; i++)
@@ -1328,9 +1381,11 @@ public sealed class DqixModelResources
             // bytes and decoded tracks must still key the cache so a tampered or changed member rebuilds.
             string materialIdentity = context.MaterialAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
                 String.Join("\n", context.MaterialAnimations.Select(m => m.SHA256.ToLowerInvariant()));
+            string colourIdentity = context.ColourAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", context.ColourAnimations.Select(m => m.SHA256.ToLowerInvariant()));
             string patternIdentity = context.PatternAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
                 String.Join("\n", context.PatternAnimations.Select(m => m.SHA256.ToLowerInvariant()));
-            animationIdentity += "\nmaterial:" + materialIdentity + "\npattern:" + patternIdentity;
+            animationIdentity += "\nmaterial:" + materialIdentity + "\ncolour:" + colourIdentity + "\npattern:" + patternIdentity;
             string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
                 (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
             string destination = LocalPath(cache, key);
@@ -1378,6 +1433,15 @@ public sealed class DqixModelResources
                     {
                         byte[] bytes = File.ReadAllBytes(staged);
                         foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, true))
+                        {
+                            var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
+                            foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
+                        }
+                    }
+                    foreach (string staged in colourInputs)
+                    {
+                        byte[] bytes = File.ReadAllBytes(staged);
+                        foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, false))
                         {
                             var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
                             foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
@@ -1493,6 +1557,12 @@ public sealed class DqixModelResources
                         foreach (var m in context.MaterialAnimations) details.Append("  ").Append(m.Name).Append(" SHA256 ").AppendLine(m.SHA256.ToLowerInvariant());
                         if (context.WithheldMaterialAnimations > 0) details.Append("  withheld: ").Append(context.WithheldMaterialAnimations).AppendLine(" member(s).");
                     }
+                    if (context.ColourAnimations.Count > 0 || context.WithheldColourAnimations > 0)
+                    {
+                        details.Append("Same-container colour (BMA0/nsbma) animations: ").Append(context.ColourAnimations.Count).AppendLine(" member(s); colour/material per frame, native decode.");
+                        foreach (var m in context.ColourAnimations) details.Append("  ").Append(m.Name).Append(" SHA256 ").AppendLine(m.SHA256.ToLowerInvariant());
+                        if (context.WithheldColourAnimations > 0) details.Append("  withheld: ").Append(context.WithheldColourAnimations).AppendLine(" member(s).");
+                    }
                     if (context.PatternAnimations.Count > 0 || context.WithheldPatternAnimations > 0)
                     {
                         details.Append("Same-container pattern (BTP0/nsbtp) animations: ").Append(context.PatternAnimations.Count).AppendLine(" member(s); pattern frame swap, native decode.");
@@ -1581,8 +1651,8 @@ public sealed class DqixModelResources
                     string animationDisposition = !includeAnimations ? "not loaded: rest-pose thumbnail"
                         : crossContainer.Count > 0
                         ? "cross-container-tentative: " + allAnimations.Count + (allAnimations.Count == 1 ? " clip" : " clips")
-                        : animations.Count > 0
-                        ? "same-container-source-bound: " + animations.Count + (animations.Count == 1 ? " clip" : " clips")
+                        : (animations.Count > 0 || context.MaterialAnimations.Count > 0 || context.ColourAnimations.Count > 0 || context.PatternAnimations.Count > 0)
+                        ? "same-container-source-bound: " + allAnimations.Count + " skeletal, " + context.MaterialAnimations.Count + " material, " + context.ColourAnimations.Count + " colour, " + context.PatternAnimations.Count + " pattern"
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);

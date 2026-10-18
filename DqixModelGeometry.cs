@@ -138,7 +138,7 @@ public sealed class DqixModelPatternClip
 // Restricted to the proven Apicula static dialect. This is not a general COLLADA importer.
 public static class DqixModelGeometry
 {
-    public const string Version = "dqix-animated-dae-7-joint-clips-material-uv-pattern-nonunit-skin";
+    public const string Version = "dqix-animated-dae-8-joint-clips-material-uv-pattern-colour-nonunit-skin";
     public static DqixModelMesh Read(string path, CancellationToken token)
     {
         return new Reader(token).Read(path);
