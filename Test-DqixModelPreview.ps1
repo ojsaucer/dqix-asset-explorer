@@ -294,10 +294,25 @@ try{
         @{Role='wolf';Pattern='ms_ookami_01\.chr > s108\.nsbmd$'}
     )
     $firstContext=$null;$firstResult=$null
+    $thumbnailLoads=[Collections.Generic.List[object]]::new()
     foreach($sample in $representatives){
         $c=Context $sample.Pattern
         Remember $c.SourcePath;Remember $c.NativePath
+        $thumbClock=[Diagnostics.Stopwatch]::StartNew()
+        $thumbResult=$resources.LoadThumbnail($c,$token,$null)
+        $thumbColdMs=$thumbClock.Elapsed.TotalMilliseconds
+        $thumbClock.Restart()
+        $thumbWarm=$resources.LoadThumbnail($c,$token,$null)
+        $thumbWarmMs=$thumbClock.Elapsed.TotalMilliseconds
+        Assert "$($sample.Role) thumbnail load omits attached clips" ($thumbResult.AttachedAnimations -eq 0 -and $thumbResult.Mesh.Clips.Count -eq 0)
+        Assert "$($sample.Role) thumbnail conversion is reused" ($thumbWarm.CacheHit -and $thumbWarm.CacheKey -eq $thumbResult.CacheKey)
         $result=Preview $c
+        Assert "$($sample.Role) thumbnail preserves full rest geometry and bindings" ($thumbResult.Mesh.Triangles -eq $result.Mesh.Triangles -and $thumbResult.TexturedMaterials -eq $result.TexturedMaterials)
+        if($c.Animations.Count -gt 0){
+            Assert "$($sample.Role) thumbnail conversion cannot hide interactive clips" ($thumbResult.CacheKey -ne $result.CacheKey -and $result.AttachedAnimations -eq $c.Animations.Count)
+        }
+        $thumbnailLoads.Add([pscustomobject]@{Role=$sample.Role;ColdLoadMs=$thumbColdMs;WarmLoadMs=$thumbWarmMs;SkippedAnimations=$c.Animations.Count})
+        $thumbnailLoads | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $run 'thumbnail-load-times.json') -Encoding UTF8
         Assert "$($sample.Role) is real nonempty production geometry" ($result.Mesh.Vertices -gt 0 -and $result.Mesh.Triangles -gt 0)
         Assert "$($sample.Role) uses complete verified native texture bindings" ($result.TexturedMaterials -eq $result.Mesh.Parts.Count)
         MaterialProof $c $result

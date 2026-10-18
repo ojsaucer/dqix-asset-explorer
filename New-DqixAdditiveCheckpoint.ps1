@@ -28,7 +28,7 @@ $helpers=@()
 foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs',
     'DqixAdditiveCohort.cs','Add-DqixReplacementMetadata.ps1','Add-DqixVerifiedRawMetadata.ps1','Merge-DqixPrivateCohort.ps1',
     'Merge-DqixAdditiveCohort.ps1','New-DqixViewerCheckpoint.ps1','New-DqixAdditiveCheckpoint.ps1',
-    'DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixFonts.cs','Initialize-DqixViewerStartup.ps1')){
+    'DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaScenes.cs','DqixModelPreview.cs','DqixFonts.cs','Initialize-DqixViewerStartup.ps1')){
     $helpers+=@{RelativePath=$name;SHA256=(Get-FileHash -LiteralPath "$PSScriptRoot\$name").Hash}
 }
 [IO.Directory]::CreateDirectory($OutputDirectory)|Out-Null

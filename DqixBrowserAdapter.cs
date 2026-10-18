@@ -177,16 +177,26 @@ public static class DqixModelThumbnailRecipe
     public const double CanonicalYaw = 0.5;
     public const double CanonicalPitch = 0.15;
     public const int NeutralR = 28, NeutralG = 32, NeutralB = 42;
+    // cacheKey carries the caller-visible dependency fingerprint that is not part of the
+    // geometry identity itself (inventory SHA plus the resolved texture fingerprint when the
+    // caller has loaded the parts; empty when the parts are not yet known). Production
+    // callers additionally keep a failure sentinel per key so availability failures are
+    // cached separately from renders and retried only when the fingerprint changes.
+    public static string Fingerprint(string contextId, string sourceSha, string nativeSha, string cacheKey,
+        string converterSha, string geometryVersion, string rendererVersion, int width, int height)
+    {
+        return Version + "\n" + rendererVersion + "\n" + geometryVersion + "\n" + converterSha + "\n" +
+            contextId + "\n" + (sourceSha ?? "").ToLowerInvariant() + "\n" + (nativeSha ?? "").ToLowerInvariant() + "\n" +
+            (cacheKey ?? "") + "\n" + width + "x" + height + "\n" + CanonicalYaw.ToString("R", CultureInfo.InvariantCulture) +
+            "/" + CanonicalPitch.ToString("R", CultureInfo.InvariantCulture);
+    }
     public static string Key(string contextId, string sourceSha, string nativeSha, string cacheKey,
         string converterSha, string geometryVersion, string rendererVersion, int width, int height)
     {
         using (SHA256 sha = SHA256.Create())
         {
-            string text = Version + "\n" + rendererVersion + "\n" + geometryVersion + "\n" + converterSha + "\n" +
-                contextId + "\n" + (sourceSha ?? "").ToLowerInvariant() + "\n" + (nativeSha ?? "").ToLowerInvariant() + "\n" +
-                (cacheKey ?? "") + "\n" + width + "x" + height + "\n" + CanonicalYaw.ToString("R", CultureInfo.InvariantCulture) +
-                "/" + CanonicalPitch.ToString("R", CultureInfo.InvariantCulture);
-            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+            byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(Fingerprint(contextId, sourceSha, nativeSha,
+                cacheKey, converterSha, geometryVersion, rendererVersion, width, height)));
             return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
         }
     }
@@ -251,12 +261,17 @@ public sealed class DqixModelThumbnailCache
             if (!File.Exists(path)) return null;
             FileInfo info = new FileInfo(path);
             if (info.Length <= 0 || info.Length > 1048576) { try { File.Delete(path); } catch (IOException) { } return null; }
-            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-            using (Bitmap source = new Bitmap(stream))
+            try
             {
-                if (source.Width <= 0 || source.Height <= 0 || source.Width > 512 || source.Height > 512) { try { File.Delete(path); } catch (IOException) { } return null; }
-                return new Bitmap(source);
+                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (Bitmap source = new Bitmap(stream))
+                {
+                    if (source.Width <= 0 || source.Height <= 0 || source.Width > 512 || source.Height > 512) { try { File.Delete(path); } catch (IOException) { } return null; }
+                    return new Bitmap(source);
+                }
             }
+            catch (IOException) { return null; }
+            catch (Exception) { try { File.Delete(path); } catch (IOException) { } return null; }
         }
         catch (Exception) { return null; }
     }
@@ -274,6 +289,50 @@ public sealed class DqixModelThumbnailCache
             File.Move(pending, path);
         }
         catch (Exception error) { Trace.TraceError("Model thumbnail cache write " + key + ": " + error.Message); }
+    }
+    // Availability failures are cached separately from renders: a sentinel file holds the
+    // dependency fingerprint of the failed attempt. A later attempt with the same fingerprint
+    // is still failed (no retry storm); a changed fingerprint retries. A cache hit never
+    // bypasses source/context validation; the caller revalidates before serving either kind.
+    public string FailurePath(string key)
+    {
+        if (String.IsNullOrEmpty(key) || key.Length != 64) return null;
+        foreach (char c in key) if (!Uri.IsHexDigit(c)) return null;
+        return Path.Combine(directory, key + ".unavailable");
+    }
+    public bool IsFailed(string key, string fingerprint)
+    {
+        string path = FailurePath(key);
+        if (path == null) return false;
+        try
+        {
+            if (!File.Exists(path)) return false;
+            string text = File.ReadAllText(path, Encoding.UTF8);
+            if (text.Length > 4096) { try { File.Delete(path); } catch (IOException) { } return false; }
+            return String.Equals(text, fingerprint ?? "", StringComparison.Ordinal);
+        }
+        catch (Exception) { return false; }
+    }
+    public void MarkFailed(string key, string fingerprint)
+    {
+        string path = FailurePath(key);
+        if (path == null) return;
+        try
+        {
+            System.IO.Directory.CreateDirectory(directory);
+            string pending = path + "." + Guid.NewGuid().ToString("N") + ".pending";
+            File.WriteAllText(pending, fingerprint ?? "", new UTF8Encoding(false, true));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(pending, path);
+        }
+        catch (Exception error) { Trace.TraceError("Model thumbnail failure cache write " + key + ": " + error.Message); }
+    }
+    public void ClearFailure(string key)
+    {
+        string path = FailurePath(key);
+        if (path == null) return;
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (IOException) { }
     }
     private void EvictDisk()
     {

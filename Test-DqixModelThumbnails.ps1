@@ -1,0 +1,278 @@
+# Tests the M2 common-browsing and model-thumbnail contracts
+# (DQIX-UI-CONSISTENCY-ROM-ONLY-PLAN sections 2-3): versioned ROM-scoped thumbnail keys,
+# separate failure sentinels with fingerprint retry, bounded/cancellable thumbnail work,
+# Models list/grid parity with preserved state, shared appearance, and item states.
+# Runs in a fresh STA Windows PowerShell process. No ROM or checkpoint is required:
+# fixture contexts stand in for indexed model files and no real conversion ever runs.
+[CmdletBinding()]
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
+$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\model-thumbnails\run_'+[guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($run)|Out-Null
+$helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
+    'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaScenes.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs')
+$hashes=@{}
+foreach($name in $helpers){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash}
+$wpf=Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF'
+Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml',
+    (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+$checks=[Collections.Generic.List[object]]::new()
+function Assert([string]$Name,[bool]$Condition){
+    if(!$Condition){throw "FAIL: $Name"}
+    $checks.Add([pscustomobject]@{Name=$Name;Passed=$true})
+}
+function Pump([scriptblock]$Ready,[string]$Label){
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        [Windows.Forms.Application]::DoEvents()
+        if(&$Ready){return}
+        if($clock.Elapsed.TotalSeconds -gt 30){throw "Timed out: $Label"}
+        Start-Sleep -Milliseconds 10
+    }while($true)
+}
+$flags=[Reflection.BindingFlags]'Instance,NonPublic'
+try{
+    # --- Versioned recipe keys (section 3) ---
+    $sha=('a'*64)
+    $keyA=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
+    $keyB=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
+    $keyC=[DqixModelThumbnailRecipe]::Key('ctx',$sha,$sha,'inv-changed',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
+    Assert 'Thumbnail keys are deterministic 64-hex' ($keyA -eq $keyB -and $keyA.Length -eq 64 -and $keyA -match '^[0-9a-f]{64}$')
+    Assert 'Thumbnail keys change with dependency fingerprints' ($keyA -ne $keyC)
+    Assert 'Grid and list sizes stay separate rows/tiles (44 vs tile area)' ([DqixModelThumbnailRecipe]::ListWidth -eq 44 -and [DqixThumbnailList]::RowHeight -eq 52)
+    $print=[DqixModelThumbnailRecipe]::Fingerprint('ctx',$sha,$sha,'inv',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
+    Assert 'Fingerprint carries recipe versions and dimensions' ($print.Contains('dqix-model-thumb-1') -and $print.Contains('44x44'))
+
+    # --- ROM-scoped disk cache with separate failure sentinels ---
+    $cache=[DqixModelThumbnailCache]::new((Join-Path $run 'model-cache'))
+    Assert 'Cache rejects non-hex keys' ($cache.DiskPath('zzz') -eq $null -and $cache.DiskPath('') -eq $null)
+    $bmp=New-Object Drawing.Bitmap(8,6)
+    try{
+        $g=[Drawing.Graphics]::FromImage($bmp);$g.Clear([Drawing.Color]::FromArgb(10,20,30));$g.Dispose()
+        $cache.WriteDisk($keyA,$bmp)
+        $back=$cache.ReadDisk($keyA)
+        Assert 'Disk roundtrip preserves pixels' ($back -ne $null -and $back.Width -eq 8 -and $back.Height -eq 6 -and $back.GetPixel(0,0).ToArgb() -eq $bmp.GetPixel(0,0).ToArgb())
+        $back.Dispose()
+        Assert 'Disk usage is accounted' ($cache.DiskBytes() -gt 0)
+        $cache.PutMemory($keyA,$bmp)
+        Assert 'Memory hit returns an entry' ($cache.GetMemory($keyA) -ne $null)
+        $cache.ClearMemory()
+        Assert 'Memory clear drops entries without touching disk' ($cache.GetMemory($keyA) -eq $null -and $cache.ReadDisk($keyA) -ne $null)
+    }finally{$bmp.Dispose()}
+    $junk=$cache.DiskPath($keyC)
+    [IO.File]::WriteAllText($junk,'not a png')
+    Assert 'Corrupt entries rebuild as a miss and are deleted' ($cache.ReadDisk($keyC) -eq $null -and ![IO.File]::Exists($junk))
+    $big=$cache.DiskPath($keyC)
+    [IO.File]::WriteAllBytes($big,(New-Object byte[] 2000000))
+    Assert 'Oversize entries rebuild as a miss and are deleted' ($cache.ReadDisk($keyC) -eq $null -and ![IO.File]::Exists($big))
+    Assert 'No failure recorded before any attempt' (!$cache.IsFailed($keyA,$print))
+    $cache.MarkFailed($keyA,$print)
+    Assert 'Same fingerprint stays failed without a retry storm' ($cache.IsFailed($keyA,$print))
+    Assert 'Changed fingerprint retries' (!$cache.IsFailed($keyA,$print+'x'))
+    $cache.ClearFailure($keyA)
+    Assert 'Success clears the failure sentinel' (!$cache.IsFailed($keyA,$print))
+    $cache.MarkFailed($null,$null)
+    Assert 'Failure cache tolerates empty keys' ($true)
+
+    # --- Bounded, cancellable thumbnail work (section 3) ---
+    # Factories must be CLR delegates: PowerShell scriptblocks have no runspace on pool
+    # threads, while production callers pass compiled C# delegates.
+    Add-Type -TypeDefinition @'
+public static class ThumbProbe {
+    public static int Calls;
+    public static System.Threading.ManualResetEvent Gate = new System.Threading.ManualResetEvent(false);
+    public static System.Drawing.Bitmap MakeCounted() { System.Threading.Interlocked.Increment(ref Calls); return new System.Drawing.Bitmap(4, 4); }
+    public static System.Drawing.Bitmap MakeNull() { return null; }
+    public static System.Drawing.Bitmap MakeCancelled() { throw new System.OperationCanceledException(); }
+    public static System.Drawing.Bitmap MakeBlocked() { Gate.WaitOne(); return new System.Drawing.Bitmap(2, 2); }
+    public static System.Drawing.Bitmap MakeTiny() { return new System.Drawing.Bitmap(2, 2); }
+    public static System.Func<System.Drawing.Bitmap> CountedFactory() { return new System.Func<System.Drawing.Bitmap>(MakeCounted); }
+    public static System.Func<System.Drawing.Bitmap> NullFactory() { return new System.Func<System.Drawing.Bitmap>(MakeNull); }
+    public static System.Func<System.Drawing.Bitmap> CancelledFactory() { return new System.Func<System.Drawing.Bitmap>(MakeCancelled); }
+    public static System.Func<System.Drawing.Bitmap> BlockedFactory() { return new System.Func<System.Drawing.Bitmap>(MakeBlocked); }
+    public static System.Func<System.Drawing.Bitmap> TinyFactory() { return new System.Func<System.Drawing.Bitmap>(MakeTiny); }
+}
+'@ -ReferencedAssemblies @('System.Drawing')
+    $owner=New-Object Windows.Forms.Form
+    $null=$owner.Handle
+    try{
+        $store=New-Object DqixThumbnailStore($owner,44,44)
+        try{
+            [ThumbProbe]::Calls=0
+            $counted=[ThumbProbe]::CountedFactory()
+            $store.Request('once',$counted)
+            $store.Request('once',$counted)
+            Pump {($store.Get('once') -ne $null) -or $store.IsFailed('once')} 'deduplicated thumbnail'
+            Assert 'Duplicate requests convert once' ([ThumbProbe]::Calls -eq 1)
+            $store.Request('missing',[ThumbProbe]::NullFactory())
+            Pump {$store.IsFailed('missing')} 'failed thumbnail'
+            Assert 'Null results are remembered failures, never blank retries' ($store.IsFailed('missing') -and $store.Get('missing') -eq $null)
+            $store.Request('cancelled-page',[ThumbProbe]::CancelledFactory())
+            Pump {!$store.IsPending('cancelled-page')} 'cancelled page thumbnail'
+            Assert 'Cancelled page work is not remembered as unavailable' (!$store.IsFailed('cancelled-page') -and $store.Get('cancelled-page') -eq $null)
+            $store.Request('cancelled-page',[ThumbProbe]::TinyFactory())
+            Pump {$store.Get('cancelled-page') -ne $null} 'retry on returning to page'
+            Assert 'Returning to a page can retry its cancelled thumbnail' ($store.Get('cancelled-page') -ne $null)
+            [ThumbProbe]::Gate.Reset()|Out-Null
+            $store.Request('block',[ThumbProbe]::BlockedFactory())
+            $tiny=[ThumbProbe]::TinyFactory()
+            for($i=0;$i -lt 200;$i++){
+                $store.Request(('flood'+$i),$tiny)
+            }
+            Assert 'Queue stays bounded under flood' ($store.QueuedCount -le [DqixThumbnailStore]::MaxQueued)
+            $store.ClearQueued()
+            Assert 'Stale queued work is cancelled on new pages' ($store.QueuedCount -eq 0)
+            [ThumbProbe]::Gate.Set()|Out-Null
+            Pump {($store.Get('block') -ne $null) -or $store.IsFailed('block')} 'drained worker'
+            Assert 'In-flight work still completes to its keyed entry' ($store.Get('block') -ne $null)
+        }finally{$store.Dispose()}
+    }finally{$owner.Dispose()}
+
+    # Shared gallery keyboard scrolling: WinForms gets negative scroll offsets
+    # but its setter takes positive content coordinates.
+    $scrollForm=New-Object Windows.Forms.Form
+    $gallery=[DqixTileGallery]::new()
+    try{
+        $scrollForm.ClientSize=[Drawing.Size]::new(270,300)
+        $gallery.Dock=[Windows.Forms.DockStyle]::Fill
+        $scrollForm.Controls.Add($gallery)
+        for($i=0;$i -lt 30;$i++){$gallery.Items.Add([DqixTileItem]@{Title="scroll-$i"})}
+        $scrollForm.Show();$gallery.Finish();[Windows.Forms.Application]::DoEvents()
+        $keyDown=$gallery.GetType().GetMethod('OnKeyDown',$flags)
+        $cellBounds=$gallery.GetType().GetMethod('CellBounds',$flags)
+        $gallery.SetSelected($gallery.Items[0])
+        for($i=0;$i -lt 8;$i++){
+            $null=$keyDown.Invoke($gallery,[object[]]@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Down)))
+            $bounds=$cellBounds.Invoke($gallery,[object[]]@($gallery.Items.IndexOf($gallery.SelectedItem)))
+            $bounds.Offset($gallery.AutoScrollPosition)
+            Assert "Down keeps selected tile $i fully in view" ($bounds.Top -ge 0 -and $bounds.Bottom -le $gallery.ClientSize.Height)
+        }
+        Assert 'Down scrolls the gallery beyond the first viewport' ($gallery.AutoScrollPosition.Y -lt 0)
+        for($i=0;$i -lt 8;$i++){
+            $null=$keyDown.Invoke($gallery,[object[]]@([Windows.Forms.KeyEventArgs]::new([Windows.Forms.Keys]::Up)))
+            $bounds=$cellBounds.Invoke($gallery,[object[]]@($gallery.Items.IndexOf($gallery.SelectedItem)))
+            $bounds.Offset($gallery.AutoScrollPosition)
+            Assert "Up keeps selected tile $i fully in view" ($bounds.Top -ge 0 -and $bounds.Bottom -le $gallery.ClientSize.Height)
+        }
+        Assert 'Up returns to the first tile and viewport' ($gallery.SelectedItem -eq $gallery.Items[0] -and $gallery.AutoScrollPosition.Y -eq 0)
+    }finally{$scrollForm.Dispose()}
+
+    # --- Models list/grid parity with preserved state (section 2 rules 3-7) ---
+    $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())
+    $options=[DqixModelOptions]::new()
+    $options.Workspace=$PSScriptRoot;$options.CacheDirectory=Join-Path $run 'model-cache'
+    foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs')){
+        $options.HelperHashes.Add($name,$hashes[$name])
+    }
+    $browser=[DqixModelBrowser]::new($library,$options)
+    try{
+        $null=$browser.Handle
+        $type=$browser.GetType()
+        $browser.UseSelectedTextureOnly($false)
+        $index=[DqixModelIndex]::new()
+        foreach($id in @('a','b','c')){
+            $context=[DqixModelContext]::new()
+            $context.Id=$id;$context.Source="fixture-$id";$context.OriginalId="fixture-$id"
+            $context.IndexError="Expected fixture rejection $id"
+            $index.Contexts.Add($context)
+        }
+        $type.GetField('index',$flags).SetValue($browser,$index)
+        $filter=$type.GetMethod('Filter',$flags)
+        $null=$filter.Invoke($browser,[object[]]@($null))
+        $choices=$type.GetField('choices',$flags).GetValue($browser)
+        Assert 'List shows every indexed context' ($browser.VisibleContextCount -eq 3)
+        Assert 'Row sizing reuses the shared 52px/44px constants' ($choices.ItemHeight -eq [DqixThumbnailList]::RowHeight)
+        $before=$choices.SelectedItem.Id
+        $browser.SetGridLayout($true)
+        $grid=$type.GetField('modelGrid',$flags).GetValue($browser)
+        Assert 'Grid toggle keeps the shared toggle contract visible' ($browser.GridLayout -and $grid.Visible -and !$choices.Visible)
+        Assert 'Grid shows the same entries as the list' ($grid.Items.Count -eq 3)
+        Assert 'Layout toggle preserves the selected source/context' ($type.GetField('pendingGridSelect',$flags).GetValue($browser) -eq $before)
+        $browser.SetGridLayout($false)
+        Assert 'Returning to the list preserves selection and entries' (!$browser.GridLayout -and $choices.Visible -and $choices.SelectedItem.Id -eq $before -and $browser.VisibleContextCount -eq 3)
+        $browser.SetSharedQuery('fixture-b')
+        Assert 'Shared search filters without starting hidden loads' ($browser.VisibleContextCount -eq 1 -and $choices.SelectedItem.Id -eq 'b')
+        $browser.SetGridLayout($true)
+        Assert 'Search query survives layout toggles' ($browser.VisibleContextCount -eq 1 -and $grid.Items.Count -eq 1)
+        $browser.SetGridLayout($false)
+        $browser.SetSharedQuery('')
+        $shared=New-Object DqixPreviewAppearance
+        $browser.PreviewAppearance=$shared
+        Assert 'Theme/background choice is shared by reference' ([object]::ReferenceEquals($browser.PreviewAppearance,$shared) -and [object]::ReferenceEquals($grid.Appearance,$shared))
+        $metrics=$browser.ThumbnailMetrics()
+        Assert 'Cold/warm latency, heartbeat, memory and cache are reported' ($metrics.Contains('cold p50') -and $metrics.Contains('warm p50') -and $metrics.Contains('heartbeat') -and $metrics.Contains('disk'))
+        $describe=$type.GetMethod('Describe',$flags)
+        $probe=[DqixModelContext]::new()
+        $probe.Id='probe';$probe.Source='probe.nsbmd';$probe.OriginalId='probe';$probe.IndexError='nope'
+        $meta=$describe.Invoke($browser,[object[]]@($probe))
+        Assert 'Rejected contexts are metadata-only with reasons' ($meta.State -eq [DqixBrowserItemState]::MetadataOnly -and $meta.Capabilities -eq [DqixBrowserCapability]::MetadataOnly)
+        $probe.IndexError=$null;$probe.LastDisposition='Indexed; geometry not yet verified'
+        $loading=$describe.Invoke($browser,[object[]]@($probe))
+        Assert 'Unopened contexts stay Loading, never Ready' ($loading.State -eq [DqixBrowserItemState]::Loading)
+        $probe.LastDisposition='Unavailable: missing bytes'
+        $unavail=$describe.Invoke($browser,[object[]]@($probe))
+        Assert 'Unavailable contexts carry actionable reasons' ($unavail.State -eq [DqixBrowserItemState]::Unavailable -and $unavail.UnavailableReason.Contains('missing'))
+        $probe.LastDisposition='Verified textured static approximation'
+        $ready=$describe.Invoke($browser,[object[]]@($probe))
+        Assert 'Unopened verified geometry is preview-only, not ready' ($ready.State -eq [DqixBrowserItemState]::PreviewOnly)
+        $probe.LastDisposition='Geometry with explicit untextured materials'
+        $flat=$describe.Invoke($browser,[object[]]@($probe))
+        Assert 'Untextured geometry is explicit, never a fallback image' ($flat.ExplicitlyUntextured -and $flat.Subtitle -eq 'explicitly untextured')
+        $probe.LastDisposition='Verified native flat material colour (no texture) static approximation'
+        $nativeFlat=$describe.Invoke($browser,[object[]]@($probe))
+        Assert 'Native flat-colour geometry reads as explicitly untextured' ($nativeFlat.ExplicitlyUntextured -and $nativeFlat.Subtitle -eq 'explicitly untextured')
+        # A broken source fails fast with a fingerprinted failure sentinel instead of retrying every paint.
+        $broken=[DqixModelContext]::new()
+        $broken.Id='broken';$broken.Source='broken.nsbmd';$broken.OriginalId='broken'
+        $broken.SourceSHA256=('0'*64);$broken.NativeSHA256=('1'*64)
+        $render=$type.GetMethod('RenderModelThumbnail',$flags)
+        $gen=$type.GetField('filterVersion',$flags).GetValue($browser)
+        $out=$render.Invoke($browser,[object[]]@($broken,44,44,$gen))
+        Assert 'Broken sources render nothing displayable' ($out -eq $null)
+        $thumbCache=$type.GetField('thumbCache',$flags).GetValue($browser)
+        $brokenPrint=[DqixModelThumbnailRecipe]::Fingerprint('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
+        $brokenKey=[DqixModelThumbnailRecipe]::Key('broken',$broken.SourceSHA256,$broken.NativeSHA256,'',[DqixModelResources]::ConverterSHA256,[DqixModelGeometry]::Version,'dqix-model-raster-1',44,44)
+        Assert 'Broken sources leave a retry-on-change sentinel' ($thumbCache -ne $null -and $thumbCache.IsFailed($brokenKey,$brokenPrint))
+        $staleCancelled=$false
+        try{$null=$render.Invoke($browser,[object[]]@($broken,44,44,($gen+9999)))}catch{
+            $staleCancelled=$_.Exception.ToString().Contains('OperationCanceledException')
+        }
+        Assert 'Stale generations cancel instead of caching an unavailable thumbnail' $staleCancelled
+        # Models use the same 100-entry page size as Textures/Sprites. Keep fixture
+        # entries unavailable so pagination tests never invoke a real converter.
+        $index.Contexts.Clear()
+        for($i=0;$i -lt 205;$i++){
+            $context=[DqixModelContext]::new()
+            $context.Id="page-$i";$context.Source="fixture-page-$i";$context.OriginalId="fixture-page-$i"
+            $context.IndexError='Pagination fixture'
+            $index.Contexts.Add($context)
+        }
+        $null=$filter.Invoke($browser,[object[]]@($null))
+        Assert 'Models start with 100 entries on page one' ($browser.PageIndex -eq 0 -and $browser.PageCount -eq 3 -and $browser.VisibleContextCount -eq 100 -and $browser.MatchingContextCount -eq 205)
+        Assert 'Cannot page before the first model' (!$browser.ChangePage(-1))
+        Assert 'Next page contains the next 100 models' ($browser.ChangePage(1) -and $browser.PageIndex -eq 1 -and $choices.Items[0].Id -eq 'page-100' -and $browser.VisibleContextCount -eq 100)
+        $browser.SetGridLayout($true)
+        Assert 'Grid toggle retains the current page and selection' ($browser.PageIndex -eq 1 -and $grid.Items.Count -eq 100 -and $choices.SelectedItem.Id -eq 'page-100')
+        Assert 'Final page contains only remaining models' ($browser.ChangePage(1) -and $browser.PageIndex -eq 2 -and $grid.Items.Count -eq 5 -and $choices.Items[0].Id -eq 'page-200')
+        Assert 'Cannot page past the last model' (!$browser.ChangePage(1))
+        $browser.SetGridLayout($false)
+        Assert 'Returning to list keeps the final page' ($browser.PageIndex -eq 2 -and $browser.VisibleContextCount -eq 5)
+        $browser.SetSharedQuery('fixture-page-204')
+        Assert 'Search covers all pages and resets pagination' ($browser.PageIndex -eq 0 -and $browser.PageCount -eq 1 -and $browser.VisibleContextCount -eq 1 -and $choices.SelectedItem.Id -eq 'page-204')
+        $browser.SetSharedQuery('missing-model')
+        Assert 'Empty results have one empty page and no navigation' ($browser.PageCount -eq 1 -and $browser.VisibleContextCount -eq 0 -and !$browser.ChangePage(1) -and !$browser.ChangePage(-1))
+        $browser.SetSharedQuery('')
+        $browser.SelectContext('page-204')
+        Assert 'Direct context navigation opens its containing page' ($browser.PageIndex -eq 2 -and $choices.SelectedItem.Id -eq 'page-204')
+        Assert 'Previous page works after direct context navigation' ($browser.ChangePage(-1) -and $browser.PageIndex -eq 1)
+        $browser.Suspend()
+        Assert 'Suspended sections hold no workers' ($browser.ActiveWorkers -eq 0 -and !$browser.IsBusy)
+    }finally{if($browser -and !$browser.IsDisposed){$browser.Dispose()}}
+    foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
+    [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;Qualification='M2 fixture coverage: recipe keys, failure sentinels, bounded/cancellable work, list/grid parity, shared appearance, item states. No ROM conversion runs.'}|
+        ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
+    Write-Output "PASS: $($checks.Count) checks. Receipt: $(Join-Path $run 'completion.json')"
+}finally{
+}

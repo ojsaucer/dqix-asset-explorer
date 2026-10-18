@@ -18,7 +18,7 @@ Add-Type -AssemblyName System.Drawing
 $paths=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs',
     'DqixTextureViewer.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
     'DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs',
-    'DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs') |
+    'DqixModelResources.cs','DqixAreaScenes.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixFonts.cs','DqixSymbols.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
 $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core',

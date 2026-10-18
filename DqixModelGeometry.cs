@@ -26,6 +26,10 @@ public sealed class DqixModelPart
     public int FlatR, FlatG, FlatB;
     public int NativeAlpha = 31;
     public bool DoubleSided;
+    // Opt-in area material animation. Defaults preserve the existing model renderer.
+    public bool ApplyMaterial;
+    public int MaterialR = 255, MaterialG = 255, MaterialB = 255;
+    public int EmissionR, EmissionG, EmissionB;
     public bool HasTextureCoordinates { get { return UV.Count > 0 && UV.Count == Positions.Count; } }
     public List<Point3D> Positions = new List<Point3D>();
     public List<Point> UV = new List<Point>();

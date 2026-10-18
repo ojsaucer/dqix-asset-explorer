@@ -125,6 +125,13 @@ try{
     Assert 'Delayed map result cannot replace the latest source' ($viewer.MapBrowser.CurrentSource -eq 'data\pack_lv5\minimap.gp2 > O00M0001.obg')
     $viewer.NavigateTo('Models');Pump {$viewer.ModelBrowser.IndexReady -and !$viewer.ModelBrowser.IsBusy}
     Assert 'Models loads exactly 4480 contexts lazily with shared search only' ($viewer.ModelBrowser.IndexCount -eq 4480 -and !(Control 'ModelSearch').Visible)
+    Assert 'Models shares the paging buttons and limits the first page to 100' ((Control 'PreviousPage').Visible -and (Control 'NextPage').Visible -and !(Control 'PreviousPage').Enabled -and (Control 'NextPage').Enabled -and $viewer.ModelBrowser.VisibleContextCount -eq 100)
+    (Control 'NextPage').PerformClick()
+    Assert 'Shared Next button advances the model page' ($viewer.ModelBrowser.PageIndex -eq 1 -and (Control 'PreviousPage').Enabled)
+    $viewer.NavigateTo('Textures');$viewer.NavigateTo('Models')
+    Assert 'Model page survives switching tabs' ($viewer.ModelBrowser.PageIndex -eq 1)
+    (Control 'PreviousPage').PerformClick()
+    Assert 'Shared Previous button returns to the first model page' ($viewer.ModelBrowser.PageIndex -eq 0 -and !(Control 'PreviousPage').Enabled)
     $search.Text='np028a';Pump {$viewer.ModelBrowser.Query -eq 'np028a' -and $viewer.ModelBrowser.VisibleContextCount -gt 0}
     $context=$viewer.ModelBrowser.Index.Contexts|Where-Object {$_.Source -match 'np028a\.nsbmd$' -and $_.AssetIds.Count -gt 0}|Select-Object -First 1
     $viewer.ModelBrowser.SelectContext($context.Id);$viewer.ModelBrowser.StartPreview($false)

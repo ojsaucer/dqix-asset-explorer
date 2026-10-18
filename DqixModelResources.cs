@@ -531,7 +531,7 @@ public sealed class DqixModelResources
     {
         return block + "|" + model + "|" + material;
     }
-    static List<Addressing> MaterialAddresses(byte[] bytes, List<DqixTextureEvidence.StaticMaterialBinding> bindings)
+    internal static List<Addressing> MaterialAddresses(byte[] bytes, List<DqixTextureEvidence.StaticMaterialBinding> bindings)
     {
         Check(bindings.Count > 0, "Native material bindings are unavailable.");
         // Coverage runs across every MDL0 block and every model in each block (retail files carry one model per
@@ -1114,7 +1114,21 @@ public sealed class DqixModelResources
     }
     public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress)
     {
+        return LoadCore(context, rebuild, token, progress, true);
+    }
+
+    // Rest-pose thumbnails need verified geometry and textures, not animation
+    // staging, conversion or parsing. Keep a distinct conversion-cache identity
+    // so a later interactive preview still loads and validates its full clips.
+    public DqixModelResult LoadThumbnail(DqixModelContext context, CancellationToken token, Action<string> progress)
+    {
+        return LoadCore(context, false, token, progress, false);
+    }
+
+    private DqixModelResult LoadCore(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, bool includeAnimations)
+    {
         if (context == null) throw new ArgumentNullException("context");
+        var animations = includeAnimations ? context.Animations : new List<DqixAnimationMember>();
         VerifyCode(token);
         DqixViewerStartup.PrivateDirectory(cache);
         if (progress != null) progress("Verifying exact native source/member identity...");
@@ -1130,9 +1144,9 @@ public sealed class DqixModelResources
             // converter on a miss. Each copy must match the indexed byte length and SHA256 exactly.
             var extraInputs = new List<string>();
             long animationTotal = 0;
-            for (int i = 0; i < context.Animations.Count; i++)
+            for (int i = 0; i < animations.Count; i++)
             {
-                var member = context.Animations[i];
+                var member = animations[i];
                 byte[] memberBytes = ReadBytes(member.Path, 4194304, token);
                 Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
                     "Same-container animation member changed; rebuild the index: " + member.Name);
@@ -1147,8 +1161,9 @@ public sealed class DqixModelResources
                 (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason));
             // The explicit attached-animation term keeps the cache key sensitive to the ordered member hashes even
             // though context.Id already covers them.
-            string animationIdentity = context.Animations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
-                String.Join("\n", context.Animations.Select(m => m.SHA256.ToLowerInvariant()));
+            string animationIdentity = animations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", animations.Select(m => m.SHA256.ToLowerInvariant()));
+            if (!includeAnimations && context.Animations.Count > 0) animationIdentity += "\nrest-pose-only-v1";
             string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
                 (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
             string destination = LocalPath(cache, key);
@@ -1200,13 +1215,13 @@ public sealed class DqixModelResources
                         .Append("Geometry: ").Append(mesh.Vertices).Append(" vertices, ").Append(mesh.Triangles).Append(" triangles; ").Append(mesh.Joints)
                         .Append(" bind-neutral joints; residual ").Append(mesh.BindResidual.ToString("R", CultureInfo.InvariantCulture)).AppendLine()
                         .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads use explicit fan triangulation; not DS rasterization equivalence.");
-                    if (context.Animations.Count > 0)
+                    if (animations.Count > 0)
                     {
-                        details.Append("Same-container animations: ").Append(context.Animations.Count)
+                        details.Append("Same-container animations: ").Append(animations.Count)
                             .Append(" member(s); same-container evidence only, not certified game-time assignment.").AppendLine();
-                        for (int i = 0; i < context.Animations.Count; i++)
-                            details.Append("  anim-").Append(i).Append(".nsbca ").Append(context.Animations[i].Name)
-                                .Append(" SHA256 ").AppendLine(context.Animations[i].SHA256.ToLowerInvariant());
+                        for (int i = 0; i < animations.Count; i++)
+                            details.Append("  anim-").Append(i).Append(".nsbca ").Append(animations[i].Name)
+                                .Append(" SHA256 ").AppendLine(animations[i].SHA256.ToLowerInvariant());
                         foreach (var clip in mesh.Clips)
                         {
                             int frames = 0; foreach (var track in clip.Tracks) frames = Math.Max(frames, track.Times.Length);
@@ -1281,7 +1296,7 @@ public sealed class DqixModelResources
                         if (part.TexturePath == null) details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": visibly untextured — ").AppendLine(part.Reason);
                     }
                     Check(Same(Hash(context.SourcePath, token), context.SourceSHA256) && Same(Hash(context.NativePath, token), context.NativeSHA256), "Source changed while generating preview.");
-                    foreach (var member in context.Animations)
+                    foreach (var member in animations)
                         Check(Same(Hash(member.Path, token), member.SHA256), "Same-container animation member changed while generating preview: " + member.Name);
                     foreach (var b in bindings) if (b.Pixels != null) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
                     if (!hit)
@@ -1293,8 +1308,9 @@ public sealed class DqixModelResources
                         token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
                         foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
                     }
-                    string animationDisposition = context.Animations.Count > 0
-                        ? "same-container-source-bound: " + context.Animations.Count + (context.Animations.Count == 1 ? " clip" : " clips")
+                    string animationDisposition = !includeAnimations ? "not loaded: rest-pose thumbnail"
+                        : animations.Count > 0
+                        ? "same-container-source-bound: " + animations.Count + (animations.Count == 1 ? " clip" : " clips")
                         : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
                     if (clipMismatch) animationDisposition += "; animation merge mismatch";
                     Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);

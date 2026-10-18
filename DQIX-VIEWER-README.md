@@ -784,6 +784,82 @@ Symbols contexts and representative original SPR frames, checking native RGBA/
 alpha, dimensions, placement metadata and stale/corrupt/wrong-source guards.
 Generated PNGs/receipts are private; public releases remain our own code only.
 
+## 3D area / scene inspection
+
+### Declared area-model associations
+
+The **Maps** tab now offers **Open matching 3D area** for a verified minimap OBG
+whose exact six-character zone key selects one supported BMBL `...00` group.
+For example, `minimap.gp2 > C01M0001.obg` opens the C01 area on the Stornway
+town-map route. The button becomes available only after the original OBG passes
+the map-preview source hash check. On click, it re-verifies the OBG, the selected
+area's manifest slice and both original area archives before opening the separate
+area browser directly on C01. The Maps selection and original-image picks stay
+untouched. This is an exact structural zone-key navigation link, **not** a claim
+that a similar-looking filename or shared model establishes scene membership.
+Unpaired, blocked, ambiguous (for example S07), UI-only and unsupported map
+sources get no jump; no fallback target is guessed. A completed, current
+`AREA_MODEL_MANIFEST` is required. Run `Test-DqixMapAreaNavigation.ps1` in a fresh
+Windows PowerShell `-STA` process for the real Maps-tab navigation and failure
+guards. The C01 town-map label is for orientation, not an independently proven
+in-game location-name table.
+
+In the separate **Areas / scenes** window, click **Model associations** to open
+a read-only inspector. It lists the selected map's BMBL-matched BMDJ `0x6c`
+declarations, their stored `.nsbmd` members, collision/package kinds, companions,
+placement keys, source hashes and every map-file occurrence of the same decoded
+model hash. Stored-but-undeclared models appear as **unattached**; missing members,
+unavailable bank selections and blocked areas remain explicit. Names and prefixes
+are never used to infer an association. The area picker includes unpaired `.amdj`
+archives, such as O00a, even though those have no loadable scene preview.
+
+The inspector consumes a completed `AREA_MODEL_MANIFEST` in the workspace. Generate
+it once from a fresh PowerShell process with
+`powershell -NoProfile -File .\Get-DqixAreaModelManifest.ps1` (the output directory
+must not already exist). The generator adds hash-receipted `areas/<area>.json`
+slices alongside the full manifest and summary, so selecting an area never needs
+to parse the full survey. The inspector re-hashes the selected original AMBL/AMDJ
+and its slice before showing records; missing, changed, incomplete or older
+manifests show an explicit error. To inspect a separately generated fresh output,
+set `DQIX_AREA_MODEL_MANIFEST` to its local directory **before launching** the
+viewer; otherwise it uses the workspace's `AREA_MODEL_MANIFEST`. Move the default
+directory aside before generating a replacement: the generator never overwrites
+it. Reopen the inspector after changing the output. Generating or inspecting associations
+does not modify original archives, native texture picks, model caches, exports
+or `DqixAreaScenes.Load`. The verified pilots are F02, S03 and B01M05;
+`Test-DqixAreaModelManifest.ps1` also checks blocked O00a and shared C04M10/B06M03
+hashes. Unknown cross-archive texture-bank resolution remains a research question,
+not an automatic fallback.
+
+In **Models**, choose **Areas / scenes...**, select an area resource code (for
+example `F02`, `S03`, or `B01M05`), then **Load area**. Restart an already-running
+viewer after updating its helpers. Areas are discovered directly from the original
+`UNPACKED/data/data/map` AMBL/AMDJ archives, independently of texture admission.
+
+- Drag to orbit, wheel to zoom, or use **Fit**. Scenes render at 256×192 with
+  native repeat/mirror/clamp addressing, including large repeated terrain UVs.
+- **Time state 0–3** selects script visibility states; these are deliberately not
+  assigned guessed morning/day/night labels.
+- **Play patterns** and **Source frame** evaluate native NSBTP texture **and
+  palette** keys. Inspection frames/s is adjustable and is not certified game
+  timing. Each pattern loops independently for inspection.
+- **Details** records original archive hashes, member indices/ranges, stored and
+  decoded hashes, and every detected omission. Original assets and replacement
+  picks are untouched; scene derivatives are removed when the window closes.
+
+This first scene milestone supports script-selected groups, named resources,
+translation/scale hierarchy, shared texture banks, and pattern playback.
+Skeletal/NSBMA/NSBTA/BCFG animation, event state, nonzero placement rotations,
+generated grotto assembly, and exact DS lighting/alpha are **not yet evaluated**.
+Unsupported resources are reported rather than guessed. F02 currently omits
+`F02M0300` because its converter output contains nonfinite numeric data; the
+remaining scene still loads. Scene previews are not native replacement/export
+assets. See `DQIX-SCENE-AREA-RESEARCH.md` for source references and remaining work.
+
+Validation: `powershell -NoProfile -STA -ExecutionPolicy Bypass -File
+.\Test-DqixAreaScenes.ps1` checks real pilot scenes, source keys, shared textures,
+visibility, rendering, cancellation, UI disposal, and unchanged archive hashes.
+
 ## OBG map inspection
 
 The viewer supports the **Maps** section when its

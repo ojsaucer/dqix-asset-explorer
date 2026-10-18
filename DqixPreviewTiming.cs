@@ -68,11 +68,16 @@ public static class DqixPreviewTiming
 
     // Integer source-frame label for a fractional source time. Authored keys
     // stay exact; smooth mode still poses at the fractional time itself.
+    // Clamped in the double domain so very large times cannot overflow the
+    // integer cast and wrap to a wrong frame; production callers wrap loop
+    // time half-open before quantizing, so this is a backstop only.
     public static int ModelQuantizeFrame(double sourceSeconds, double sourceRate, int frames)
     {
-        int frame = (int)Math.Floor(sourceSeconds * sourceRate + 1e-6);
-        if (frame < 0) return 0;
-        return frame > frames - 1 ? frames - 1 : frame;
+        if (!(sourceRate > 0) || frames <= 0) return 0;
+        double exact = Math.Floor(sourceSeconds * sourceRate + 1e-6);
+        if (!(exact >= 0)) return 0;
+        if (exact >= (double)frames) return frames - 1;
+        return (int)exact;
     }
 
     // Effective inspection rate beside the untouched authored source rate.

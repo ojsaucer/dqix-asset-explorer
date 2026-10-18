@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Management.Automation;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -64,6 +65,8 @@ public sealed class DqixViewerLibrary
     // Canonical asset IDs that an assembled Sprite source contributes; used to exclude those
     // original images from the Textures section without changing exports, picks or manifests.
     public readonly HashSet<string> SpriteAssetIds = new HashSet<string>(StringComparer.Ordinal);
+    // Canonical images contributing admitted map tiles, including images shared with other uses.
+    public readonly HashSet<string> MapAssetIds = new HashSet<string>(StringComparer.Ordinal);
     // Canonical asset IDs that an admitted source-bound 3D model contributes. Unlike the sprite set
     // this is derived on demand (never during startup) and memoized, because the source scan has to
     // read one recorded decoded path per model source group; the Textures section derives it the
@@ -147,6 +150,7 @@ public sealed class DqixViewerLibrary
                 !String.Equals(FullPath(canonicalPath), item.Path, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Occurrence path differs from its canonical asset.");
             item.Records.Add(row);
+            if (Field(row, "Kind") == "obg-tile") MapAssetIds.Add(item.Id);
             string source = Field(row, "Source"), category = Field(row, "SourceContextCategory");
             item.Sources.Add(source);
             if (category != "") item.Categories.Add(category);
@@ -327,6 +331,11 @@ public sealed class DqixViewerLibrary
 
     public List<DqixViewerAsset> Filter(string query, string category, string subcategory, string source, bool excludeSpriteTextures, bool excludeModelTextures)
     {
+        return Filter(query, category, subcategory, source, excludeSpriteTextures, excludeModelTextures, false);
+    }
+
+    public List<DqixViewerAsset> Filter(string query, string category, string subcategory, string source, bool excludeSpriteTextures, bool excludeModelTextures, bool excludeMapTextures)
+    {
         HashSet<string> modelAssets = null;
         if (excludeModelTextures)
         {
@@ -343,6 +352,7 @@ public sealed class DqixViewerLibrary
                 (subcategory == "" || item.Subcategories.Contains(subcategory)) &&
                 (source == "" || item.Sources.Contains(source)) &&
                 (!excludeSpriteTextures || !SpriteAssetIds.Contains(item.Id)) &&
+                (!excludeMapTextures || !MapAssetIds.Contains(item.Id)) &&
                 (modelAssets == null || !modelAssets.Contains(item.Id))) result.Add(item);
         return result;
     }
@@ -694,6 +704,11 @@ public static class DqixThumbnailImage
 public sealed class DqixThumbnailStore : IDisposable
 {
     private sealed class Work { public string Key; public Func<Bitmap> Factory; }
+    // Bounded queue: visible rows/tiles request first and a small prefetch follows, so fast
+    // scrolling or a new search cannot flood the single background worker. Overflow drops the
+    // oldest queued-but-unstarted work first; in-flight work runs to its keyed completion and
+    // repaint guards keep it off pages the user has already left.
+    public const int MaxQueued = 64;
     private readonly object gate = new object();
     private readonly Control owner;
     private readonly int maxWidth, maxHeight;
@@ -729,7 +744,24 @@ public sealed class DqixThumbnailStore : IDisposable
         {
             if (disposed || ready.ContainsKey(key) || pending.Contains(key) || failed.Contains(key)) return;
             pending.Add(key); queue.Enqueue(new Work { Key = key, Factory = factory });
+            while (queue.Count > MaxQueued)
+            {
+                Work dropped = queue.Dequeue();
+                pending.Remove(dropped.Key);
+            }
             if (active == 0) { active = 1; ThreadPool.QueueUserWorkItem(Pump); }
+        }
+    }
+    public int QueuedCount { get { lock (gate) return queue.Count; } }
+    // Drops queued-but-unstarted work (filter/search/layout churn). The in-flight factory, if
+    // any, still runs to its keyed completion; generation guards in the owning browser keep
+    // that completion off a page the user has already left. Ready bitmaps and sticky failures
+    // are untouched so visible rows never blank or leak.
+    public void ClearQueued()
+    {
+        lock (gate)
+        {
+            while (queue.Count > 0) pending.Remove(queue.Dequeue().Key);
         }
     }
     private void Pump(object state)
@@ -742,16 +774,18 @@ public sealed class DqixThumbnailStore : IDisposable
                 if (disposed || queue.Count == 0) { active = 0; return; }
                 work = queue.Dequeue();
             }
-            Bitmap thumbnail = null; bool ok = false;
+            Bitmap thumbnail = null; bool ok = false, cancelled = false;
             try
             {
                 using (Bitmap source = work.Factory()) { if (source != null) { thumbnail = DqixThumbnailImage.Fit(source, maxWidth, maxHeight); ok = thumbnail != null; } }
             }
+            catch (OperationCanceledException) { cancelled = true; }
             catch (Exception error) { System.Diagnostics.Trace.TraceError("Thumbnail " + work.Key + ": " + error.Message); ok = false; }
             lock (gate)
             {
                 pending.Remove(work.Key);
-                if (ok) ready[work.Key] = thumbnail; else { if (thumbnail != null) thumbnail.Dispose(); failed.Add(work.Key); }
+                if (disposed || cancelled) { if (thumbnail != null) thumbnail.Dispose(); }
+                else if (ok) ready[work.Key] = thumbnail; else { if (thumbnail != null) thumbnail.Dispose(); failed.Add(work.Key); }
             }
             InvalidateOwner();
         }
@@ -941,8 +975,10 @@ public sealed class DqixTileGallery : ScrollableControl
         if (index < 0) return;
         Rectangle bounds = CellBounds(index);
         Rectangle view = new Rectangle(-AutoScrollPosition.X, -AutoScrollPosition.Y, ClientSize.Width, ClientSize.Height);
-        if (bounds.Top < view.Top) AutoScrollPosition = new Point(-view.Left, -Math.Max(0, bounds.Top - gap));
-        else if (bounds.Bottom > view.Bottom) AutoScrollPosition = new Point(-view.Left, -Math.Max(0, bounds.Bottom - view.Height + gap));
+        // The getter returns negative display offsets, but the setter expects
+        // positive content coordinates. Passing negative values resets scrolling.
+        if (bounds.Top < view.Top) AutoScrollPosition = new Point(view.Left, Math.Max(0, bounds.Top - gap));
+        else if (bounds.Bottom > view.Bottom) AutoScrollPosition = new Point(view.Left, Math.Max(0, bounds.Bottom - view.Height + gap));
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -1014,6 +1050,12 @@ public sealed class DqixTileGallery : ScrollableControl
     {
         if (e.KeyCode == Keys.Left && PageRequested != null) { PageRequested(-1); e.Handled = true; return; }
         if (e.KeyCode == Keys.Right && PageRequested != null) { PageRequested(1); e.Handled = true; return; }
+        if ((e.KeyCode == Keys.Left || e.KeyCode == Keys.Right) && PageRequested == null && items.Count > 0)
+        {
+            int index = selected == null ? -1 : items.IndexOf(selected);
+            int next = index < 0 ? 0 : Math.Max(0, Math.Min(items.Count - 1, index + (e.KeyCode == Keys.Left ? -1 : 1)));
+            SetSelected(items[next]); e.Handled = true; return;
+        }
         if ((e.KeyCode == Keys.Up || e.KeyCode == Keys.Down) && items.Count > 0)
         {
             int index = selected == null ? -1 : items.IndexOf(selected);
@@ -1069,6 +1111,7 @@ public sealed class DqixTextureViewer : Form
     private readonly ComboBox category = new ComboBox(), subcategory = new ComboBox(), sourceFilter = new ComboBox();
     private readonly CheckBox excludeSpriteTextures = new CheckBox();
     private readonly CheckBox excludeModelTextures = new CheckBox();
+    private readonly CheckBox excludeMapTextures = new CheckBox();
     private readonly DataGridView nativeGrid = new ResultGrid(), assembledGrid = new ResultGrid();
     private DataGridView grid { get { return activeSection == 1 ? assembledGrid : nativeGrid; } }
     private readonly DqixTileGallery tileGallery = new DqixTileGallery { Name = "ResultTiles", Visible = false };
@@ -1101,6 +1144,17 @@ public sealed class DqixTextureViewer : Form
     private DqixViewerSource currentSource;
     private DqixViewerAsset currentAsset;
     private int page, loadVersion, spriteVersion, clipStep;
+    // M1 inspect-v1 sprite playback state. The monotonic clock maps wall time to
+    // inspection ticks (15 * u per second); the Forms timer only requests display
+    // polls at ~60 Hz and never defines animation time. spriteStepTicks carries
+    // the fractional inspection ticks already spent in the current step across
+    // polls, pause/resume and speed changes; spriteLastRate is the rate those
+    // banked ticks were measured with. Re-anchored on pause/resume, seek, speed
+    // change, clip change and tab suspension so stalled ticks never accumulate
+    // drift or jumps. Stepped only: sprite image changes are never crossfaded.
+    private readonly System.Diagnostics.Stopwatch spriteClock = new System.Diagnostics.Stopwatch();
+    private double spriteStepTicks;
+    private double spriteLastRate = DqixPreviewTiming.SpriteInspectionTicksPerSecond;
     private volatile int thumbnailVersion;
     private bool rendering, exporting, changingFrame;
     private volatile bool cancelRequested;
@@ -1111,10 +1165,11 @@ public sealed class DqixTextureViewer : Form
         public string NativeStatus = "", SpriteStatus = "", Mapping = "", AnimationDetails = "", Clip = "";
         public string Error, Status;
         public int Page, Row = -1, ScrollRow, Frame, ClipStep, NativeZoom = 1, SpriteZoom = 1;
-        public decimal Speed = 30;
+        public decimal Speed = 15;
         public bool Advanced, Details;
         public bool ExcludeSpriteTextures;
         public bool ExcludeModelTextures;
+        public bool ExcludeMapTextures;
         public int PreviewTab;
         public Point NativeScroll, SpriteScroll;
         public Size SpriteSize;
@@ -1245,19 +1300,21 @@ public sealed class DqixTextureViewer : Form
             excludeSpriteTextures.Visible = index == 0;
             excludeModelTextures.Checked = state.ExcludeModelTextures;
             excludeModelTextures.Visible = index == 0;
+            excludeMapTextures.Checked = state.ExcludeMapTextures;
+            excludeMapTextures.Visible = index == 0;
             }
             using (DqixViewerTrace.Begin("navigation.browser-collapse"))
             { browserSplit.Panel1Collapsed = index >= 2; }
             using (DqixViewerTrace.Begin("navigation.labels-and-actions"))
             {
-            previous.Visible = next.Visible = index < 2;
+            previous.Visible = next.Visible = index < 2 || index == 3;
             Controls.Find("SelectAllMatches", true)[0].Enabled = index < 2;
             relatedSprite.Visible = index == 0;
             relatedModels.Visible = index == 0;
             selectSpriteParts.Visible = index == 1;
             detailsToggle.Text = state.Details ? "Hide details" : "Details";
             UpdateSectionButtons();
-            sectionHeading.Text = section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+            sectionHeading.Text = (index == 5 ? "Battle UI" : section) + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1280,7 +1337,7 @@ public sealed class DqixTextureViewer : Form
                 ModelBrowser.SetSharedQuery(state.Query);
                 ModelBrowser.ShowDetails(state.Details);
                 ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
-                status.Text = "Preview only - exports use original PNGs. Selecting a file starts its model preview. Unopened files are not verified previews.";
+                UpdateModelPaging();
             }
             else if (index == 4)
             {
@@ -1312,6 +1369,7 @@ public sealed class DqixTextureViewer : Form
         state.Query = search.Text; state.Category = FilterValue(category); state.Subcategory = FilterValue(subcategory); state.Source = FilterValue(sourceFilter);
         state.ExcludeSpriteTextures = excludeSpriteTextures.Checked;
         state.ExcludeModelTextures = excludeModelTextures.Checked;
+        state.ExcludeMapTextures = excludeMapTextures.Checked;
         state.Details = inspectorTabs.SelectedIndex == 2; state.PreviewTab = inspectorTabs.SelectedIndex == 1 ? 1 : activeSection;
         state.Error = LastError;
         state.Page = page; state.Matches = matches; state.SpriteMatches = spriteMatches;
@@ -1369,7 +1427,11 @@ public sealed class DqixTextureViewer : Form
                 foreach (DqixSpritePreviewClip value in document.Clips) clip.Items.Add(value.Name);
                 clip.SelectedItem = state.Clip; frame.Maximum = document.Sprite.Frames.Count - 1; frame.Value = state.Frame;
             }
-            frame.Enabled = document != null; clipStep = state.ClipStep; speed.Value = state.Speed; advancedAnimation.Visible = state.Advanced;
+            frame.Enabled = document != null; clipStep = state.ClipStep; spriteStepTicks = 0; spriteClock.Stop();
+            // Stored rates are inspection ticks/s: the numeric value keeps its
+            // physical dwell across the 30 -> 15 rebase (only the Normal default
+            // and the displayed multiplier changed), so restore by clamping.
+            speed.Value = Math.Max(speed.Minimum, Math.Min(speed.Maximum, state.Speed)); advancedAnimation.Visible = state.Advanced;
             advancedToggle.Text = state.Advanced ? "Hide advanced" : "Advanced...";
             provenance.Text = state.Provenance; nativeStatus.Text = state.NativeStatus; spriteStatus.Text = state.SpriteStatus;
             LastError = state.Error;
@@ -1447,7 +1509,7 @@ public sealed class DqixTextureViewer : Form
             SymbolPackageRelative ?? "SYMBOL_LIBRARY", SymbolManifestSHA256, library);
         browser.Canvas.Appearance = previewAppearance;
         SymbolBrowser = browser;
-        TabPage tab = new TabPage("Symbols") { Name = "SymbolTab" };
+        TabPage tab = new TabPage("Battle UI") { Name = "SymbolTab" };
         tab.Controls.Add(browser); inspectorTabs.TabPages.Add(tab);
         theme.Apply(tab);
     }
@@ -1478,9 +1540,11 @@ public sealed class DqixTextureViewer : Form
         {
             if (library.ModelOptions == null) throw new InvalidOperationException("3D requires the verified startup/bootstrap configuration.");
             ModelBrowser = new DqixModelBrowser(library, library.ModelOptions);
+            ModelBrowser.PreviewAppearance = previewAppearance;
             ModelBrowser.UseSelectedTextureOnly(false);
             ModelBrowser.UseSharedSearch();
             ModelBrowser.QueryChanged += delegate(string value) { SyncQuery(3, value); };
+            ModelBrowser.PageChanged += UpdateModelPaging;
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
             theme.Apply(tab);
@@ -1497,7 +1561,7 @@ public sealed class DqixTextureViewer : Form
             finally { rendering = false; }
             Inspect(asset); tabs.SelectedIndex = 0;
             status.Text = "Showing an original tile from Maps. The texture search and selected images are unchanged.";
-        });
+        }, library.ModelOptions);
         MapBrowser.PreviewCanvas.Appearance = previewAppearance;
         MapBrowser.UseSharedSearch();
         MapBrowser.QueryChanged += delegate(string value) { SyncQuery(2, value); };
@@ -1544,8 +1608,11 @@ public sealed class DqixTextureViewer : Form
         private readonly DqixPixelCanvas canvas = new DqixPixelCanvas();
         private readonly NumericUpDown tile = new NumericUpDown();
         private readonly Button inspect = new Button();
+        private readonly Button openArea = new Button();
         private readonly Label status = new Label();
         private readonly Action<DqixViewerAsset> inspectNative;
+        private readonly DqixModelOptions areaOptions;
+        private DqixAreaAssociationReader.MapLink areaLink;
         private Source current;
         private int version;
         public bool PreviewReady { get; private set; }
@@ -1556,6 +1623,7 @@ public sealed class DqixTextureViewer : Form
         public string Query { get { return search.Text; } }
         public string StatusText { get { return status.Text; } }
         public string DetailsText { get { return details.Text; } }
+        public string CurrentAreaLink { get { return areaLink == null ? "" : areaLink.Area; } }
         public DqixPixelCanvas PreviewCanvas { get { return canvas; } }
         public event Action<string> QueryChanged;
         public void UseSharedSearch() { search.Visible = false; details.Visible = false; }
@@ -1569,8 +1637,10 @@ public sealed class DqixTextureViewer : Form
         }
 
         public DqixMapBrowser(DqixViewerLibrary library, PSObject[] rows, Action<DqixViewerAsset> inspectNative)
+            : this(library, rows, inspectNative, null) { }
+        public DqixMapBrowser(DqixViewerLibrary library, PSObject[] rows, Action<DqixViewerAsset> inspectNative, DqixModelOptions areaOptions)
         {
-            this.inspectNative = inspectNative;
+            this.inspectNative = inspectNative; this.areaOptions = areaOptions;
             Name = "MapBrowser"; Dock = DockStyle.Fill;
             Dictionary<string, Source> bySource = new Dictionary<string, Source>(StringComparer.Ordinal);
             foreach (PSObject row in rows)
@@ -1624,6 +1694,8 @@ public sealed class DqixTextureViewer : Form
             tile.Name = "MapTile"; tile.Minimum = 0; tile.Maximum = 0; tools.Controls.Add(tile);
             inspect.Name = "InspectMapTile"; inspect.Text = "Show original tile"; inspect.AutoSize = true;
             inspect.Enabled = false; tools.Controls.Add(inspect);
+            openArea.Name = "OpenMapArea"; openArea.Text = "Open matching 3D area"; openArea.AutoSize = true; openArea.Enabled = false;
+            tools.Controls.Add(openArea);
             details.Multiline = true; details.ReadOnly = true; details.ScrollBars = ScrollBars.Both; details.Dock = DockStyle.Fill; details.Height = 125;
             details.Name = "MapDetails";
             layout.Controls.Add(search, 0, 0); layout.Controls.Add(status, 0, 2);
@@ -1637,6 +1709,7 @@ public sealed class DqixTextureViewer : Form
                 DqixViewerAsset asset;
                 if (current != null && current.Native.TryGetValue((int)tile.Value, out asset)) this.inspectNative(asset);
             };
+            openArea.Click += delegate { OpenMatchingArea(); };
             sources.Sort(delegate(Source a, Source b) { return StringComparer.Ordinal.Compare(a.Name, b.Name); });
             Filter();
         }
@@ -1661,7 +1734,7 @@ public sealed class DqixTextureViewer : Form
         {
             using (DqixViewerTrace.Begin("map.clear-preview"))
             {
-            version++; current = null; PreviewReady = false; inspect.Enabled = false;
+            version++; current = null; areaLink = null; PreviewReady = false; inspect.Enabled = false; openArea.Enabled = false;
             canvas.SetImage(null);
             details.Text = ""; status.Text = "Preview only - exports use original PNGs. Choose a map file.";
             }
@@ -1703,25 +1776,61 @@ public sealed class DqixTextureViewer : Form
                 var obg = DqixObg.Read(bytes);
                 if (obg.WidthTiles * 8 != selected.Width || obg.HeightTiles * 8 != selected.Height || obg.TileCount != selected.Tiles)
                     throw new InvalidDataException("OBG dimensions/count differ from index.");
-                e.Result = DqixObg.RenderMap(obg);
+                DqixAreaAssociationReader.MapLink link = null;
+                if (areaOptions != null) try {
+                    link = DqixAreaAssociationReader.ResolveMap(areaOptions.Workspace,
+                        Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), selected.Identity, selected.Hash, System.Threading.CancellationToken.None);
+                } catch (IOException) { } catch (UnauthorizedAccessException) { } catch (InvalidDataException) { } catch (ArgumentException) { }
+                e.Result = new Tuple<Bitmap, DqixAreaAssociationReader.MapLink>(DqixObg.RenderMap(obg), link);
             };
             worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e) {
                 worker.Dispose();
                 if (IsDisposed || request != version) {
-                    if (e.Error == null && e.Result != null) ((Bitmap)e.Result).Dispose();
+                    if (e.Error == null && e.Result != null) ((Tuple<Bitmap, DqixAreaAssociationReader.MapLink>)e.Result).Item1.Dispose();
                     return;
                 }
                 if (e.Error != null) {
                     LastError = e.Error.Message; status.Text = "Preview unavailable: " + LastError; return;
                 }
-                canvas.SetImage((Bitmap)e.Result); PreviewReady = true;
+                var result = (Tuple<Bitmap, DqixAreaAssociationReader.MapLink>)e.Result;
+                canvas.SetImage(result.Item1); PreviewReady = true; areaLink = result.Item2; openArea.Enabled = areaLink != null;
                 status.Text = "Preview only - " + selected.Width + " x " + selected.Height + "; " + selected.Native.Count +
                     " of " + selected.Tiles + " original tiles available. " +
                     (selected.Native.Count < selected.Tiles ? selected.Disposition + ". " : "") +
-                    "No game overlays or cropping. Exports use original PNGs.";
+                    "No game overlays or cropping. Exports use original PNGs." +
+                    (areaLink == null ? " No unique supported 3D area link." : " Matching zone group: " + areaLink.Group + " in " + areaLink.Area + ".");
             };
             worker.RunWorkerAsync();
             }
+        }
+        private void OpenMatchingArea()
+        {
+            Source selected = current; DqixAreaAssociationReader.MapLink link = areaLink;
+            if (areaOptions == null || selected == null || link == null || !PreviewReady ||
+                link.MapSource != selected.Identity || !String.Equals(link.MapSHA256, selected.Hash, StringComparison.OrdinalIgnoreCase)) return;
+            int request = version; openArea.Enabled = false;
+            status.Text = "Verifying original minimap and area archives before opening " + link.Area + "...";
+            BackgroundWorker worker = new BackgroundWorker();
+            worker.DoWork += delegate(object sender, DoWorkEventArgs e) {
+                if (DqixModelResources.Hash(selected.Path, System.Threading.CancellationToken.None) != link.MapSHA256)
+                    throw new InvalidDataException("Selected OBG map changed since the verified index.");
+                var slice = DqixAreaAssociationReader.Area(areaOptions.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"),
+                    link.Area, System.Threading.CancellationToken.None);
+                var entry = slice["Area"] as Dictionary<string, object>;
+                if (entry == null || !entry.ContainsKey("Supported") || !(bool)entry["Supported"] ||
+                    !(entry["Groups"] as object[] ?? new object[0]).Any(g => g is Dictionary<string, object> &&
+                        (string)((Dictionary<string, object>)g)["Name"] == link.Group))
+                    throw new InvalidDataException("Area group differs from the verified map link.");
+            };
+            worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e) {
+                worker.Dispose(); if (IsDisposed || request != version) return;
+                openArea.Enabled = areaLink == link;
+                if (e.Error != null) { status.Text = "3D area unavailable: " + e.Error.Message; return; }
+                DqixAreaBrowser browser = null;
+                try { browser = new DqixAreaBrowser(areaOptions, link.Area); browser.SelectArea(link.Area); browser.Show(FindForm()); }
+                catch (Exception error) { if (browser != null) browser.Close(); status.Text = "3D area unavailable: " + error.Message; }
+            };
+            worker.RunWorkerAsync();
         }
         private void UpdateTile()
         {
@@ -1877,6 +1986,11 @@ public sealed class DqixTextureViewer : Form
         excludeModelTextures.AccessibleName = "Exclude 3D-model textures from original images";
         excludeModelTextures.AccessibleDescription = "Textures only: hides original images that an admitted source-bound 3D model uses. The model set is derived on first use; picks, saved groups, exports and manifests are unchanged.";
         filters.Controls.Add(excludeModelTextures);
+        excludeMapTextures.Name = "ExcludeMapTextures"; excludeMapTextures.AutoSize = true;
+        excludeMapTextures.Text = "Hide images used by maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeMapTextures.AccessibleName = "Exclude map textures from original images";
+        excludeMapTextures.AccessibleDescription = "Textures only: hides original images used by admitted map tiles, including images shared with other uses. Picks, saved groups, exports and manifests are unchanged.";
+        filters.Controls.Add(excludeMapTextures);
         layout.Controls.Add(filters, 0, 0);
         SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 650 };
         browserSplit = split;
@@ -1937,8 +2051,8 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel advancedTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(advancedTools, "Source frame (starts at 0)");
         frame.Width = 65; frame.Minimum = 0; frame.Name = "Frame"; advancedTools.Controls.Add(frame);
-        AddLabel(advancedTools, "Preview updates/sec");
-        speed.Minimum = 1; speed.Maximum = 120; speed.Value = 30; speed.Width = 60; speed.Name = "PreviewUpdateRate";
+        AddLabel(advancedTools, "Inspection ticks/s (Normal 15)");
+        speed.Minimum = 1; speed.Maximum = 120; speed.Value = 15; speed.DecimalPlaces = 2; speed.Width = 70; speed.Name = "PreviewUpdateRate";
         advancedTools.Controls.Add(speed); advancedAnimation.Controls.Add(advancedTools, 0, 0);
         ConfigureLabel(mapping); advancedAnimation.Controls.Add(mapping, 0, 1);
         ConfigureLabel(animationDetails); advancedAnimation.Controls.Add(animationDetails, 0, 2);
@@ -1988,12 +2102,13 @@ public sealed class DqixTextureViewer : Form
         for (int i = 0; i < sections.Length; i++)
         {
             string target = sections[i];
-            Button button = new Button { Name = "Section" + target, Text = target + "\r\n" + descriptions[i], Width = 132, Height = 56, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = target, TabIndex = i };
+            string label = i == 5 ? "Battle UI" : target;
+            Button button = new Button { Name = "Section" + target, Text = label + "\r\n" + descriptions[i], Width = 132, Height = 56, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, TabIndex = i };
             button.Click += delegate { Guard(delegate { NavigateTo(target); }); };
             sectionButtons[i] = button; navigation.Controls.Add(button);
         }
         sectionButtons[0].BackColor = Color.FromArgb(216, 233, 250);
-        navigation.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(132, 0), Text = "Texture picks stay shared.\r\nFont/symbol picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" });
+        navigation.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(132, 0), Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" });
         shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0); Controls.Add(shell);
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
@@ -2043,6 +2158,7 @@ public sealed class DqixTextureViewer : Form
         subcategory.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.subcategory.event-suppressed" : "chrome.subcategory.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
         sourceFilter.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.source.event-suppressed" : "chrome.source.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
         excludeSpriteTextures.CheckedChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.exclude-sprites.event-suppressed" : "chrome.exclude-sprites.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
+        excludeMapTextures.CheckedChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.exclude-maps.event-suppressed" : "chrome.exclude-maps.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
         excludeModelTextures.CheckedChanged += delegate {
             using (DqixViewerTrace.Begin(navigating ? "chrome.exclude-models.event-suppressed" : "chrome.exclude-models.event"))
             {
@@ -2079,10 +2195,10 @@ public sealed class DqixTextureViewer : Form
         };
         }
         spriteSource.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(restoring ? "sprite.source.event-suppressed" : "sprite.source.event")) { if (!restoring) LoadSprite((DqixViewerSource)spriteSource.SelectedItem); } };
-        frame.ValueChanged += delegate { if (document != null && !changingFrame && !restoring) Guard(delegate { Pause(); RenderSpriteFrame((int)frame.Value); }); };
+        frame.ValueChanged += delegate { if (document != null && !changingFrame && !restoring) Guard(delegate { Pause(); spriteStepTicks = 0; RenderSpriteFrame((int)frame.Value); }); };
         clip.SelectedIndexChanged += delegate {
             if (restoring) return;
-            Pause(); clipStep = 0; UpdatePlayback();
+            Pause(); clipStep = 0; spriteStepTicks = 0; UpdatePlayback();
             if (document != null && clip.SelectedIndex >= 0 && document.Clips[clip.SelectedIndex].SequenceVerified)
                 Guard(delegate { ShowClipStep(); });
             UpdateSpriteSummary();
@@ -2090,14 +2206,17 @@ public sealed class DqixTextureViewer : Form
         play.Click += delegate { if (animation.Enabled) Pause(); else StartPlayback(); };
         slower.Click += delegate { speed.Value = Math.Max(speed.Minimum, speed.Value / 2); };
         faster.Click += delegate { speed.Value = Math.Min(speed.Maximum, speed.Value * 2); };
-        normalSpeed.Click += delegate { speed.Value = 30; };
+        normalSpeed.Click += delegate { speed.Value = (decimal)DqixPreviewTiming.SpriteInspectionTicksPerSecond; };
         advancedToggle.Click += delegate {
             advancedAnimation.Visible = !advancedAnimation.Visible;
             advancedToggle.Text = advancedAnimation.Visible ? "Hide advanced" : "Advanced...";
         };
         speed.ValueChanged += delegate {
             UpdateSpeedControls();
-            if (animation.Enabled) Guard(SetInterval);
+            // A speed change re-anchors the monotonic clock: wall time up to now
+            // is banked at the old rate so the current step is neither extended
+            // nor shortened by the switch.
+            if (animation.Enabled) Guard(delegate { FreezeSpriteProgress(); ReanchorSpriteClock(); });
         };
         animation.Tick += delegate { Guard(AdvanceAnimation); };
         export.Click += delegate { ChooseExportFolder(); };
@@ -2207,7 +2326,7 @@ public sealed class DqixTextureViewer : Form
         page = 0;
         if (BrowsingSprites) spriteMatches = library.FilterSprites(search.Text, FilterValue(category), FilterValue(subcategory), FilterValue(sourceFilter));
         else matches = library.Filter(search.Text, FilterValue(category), FilterValue(subcategory), FilterValue(sourceFilter),
-            excludeSpriteTextures.Checked, excludeModelTextures.Checked && library.HasModelAssetIds);
+            excludeSpriteTextures.Checked, excludeModelTextures.Checked && library.HasModelAssetIds, excludeMapTextures.Checked);
         RenderPage();
         }
     }
@@ -2238,8 +2357,9 @@ public sealed class DqixTextureViewer : Form
         grid.Columns["Texture"].HeaderText = BrowsingSprites ? "Sprite file" : "Image";
         grid.Columns["Uses"].HeaderText = BrowsingSprites ? "Images" : "Uses";
     }
-    // The grid/list preference is a single in-session display choice shared by Textures, Sprites,
-    // Maps, Fonts and Symbols (Models keeps its own static preview).
+    // The grid/list preference is a single in-session display choice shared by all six
+    // sections, including Models. Textures/Sprites page through the shared tile gallery;
+    // Maps/Models/Fonts/Symbols toggle their own list/grid browsers to the same preference.
     private void SetGridLayout(bool enabled)
     {
         gridLayout = enabled;
@@ -2252,13 +2372,14 @@ public sealed class DqixTextureViewer : Form
         tileGallery.Visible = tiles;
         nativeGrid.Visible = !tiles && activeSection != 1;
         assembledGrid.Visible = !tiles && activeSection == 1;
-        gridLayoutToggle.Visible = activeSection != 3;
+        gridLayoutToggle.Visible = true;
         if (tiles) SyncTileChecks();
         ApplyBrowserGrid();
     }
     private void ApplyBrowserGrid()
     {
         if (activeSection == 2 && MapBrowser != null) MapBrowser.SetGridLayout(gridLayout);
+        else if (activeSection == 3 && ModelBrowser != null) ModelBrowser.SetGridLayout(gridLayout);
         else if (activeSection == 4 && FontBrowser != null) FontBrowser.SetGridLayout(gridLayout);
         else if (activeSection == 5 && SymbolBrowser != null) SymbolBrowser.SetGridLayout(gridLayout);
     }
@@ -2300,15 +2421,24 @@ public sealed class DqixTextureViewer : Form
     }
     private bool PageBack()
     {
+        if (activeSection == 3) return ModelBrowser != null && ModelBrowser.ChangePage(-1);
         if (activeSection >= 2 || page <= 0) return false;
         page--; RenderPage(); return true;
     }
     private bool PageForward()
     {
+        if (activeSection == 3) return ModelBrowser != null && ModelBrowser.ChangePage(1);
         if (activeSection >= 2 || (page + 1) * PageSize >= MatchCount) return false;
         page++; RenderPage(); return true;
     }
     private bool PageRequested(int direction) { return direction < 0 ? PageBack() : PageForward(); }
+    private void UpdateModelPaging()
+    {
+        if (activeSection != 3 || ModelBrowser == null) return;
+        previous.Enabled = ModelBrowser.PageIndex > 0;
+        next.Enabled = ModelBrowser.PageIndex + 1 < ModelBrowser.PageCount;
+        status.Text = ModelBrowser.MatchingContextCount + " model files | page " + (ModelBrowser.PageIndex + 1) + " of " + ModelBrowser.PageCount + " | Preview only";
+    }
     private void ActivateTile(DqixTileItem tile)
     {
         if (tile == null) return;
@@ -2447,7 +2577,7 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.clear"))
         {
         loadVersion++; spriteVersion++; currentAsset = null; document = null; currentSource = null;
-        Pause(); nativeCanvas.SetImage(null); spriteCanvas.SetImage(null); spriteSource.Items.Clear(); clip.Items.Clear(); selectSpriteParts.Enabled = false;
+        Pause(); spriteStepTicks = 0; nativeCanvas.SetImage(null); spriteCanvas.SetImage(null); spriteSource.Items.Clear(); clip.Items.Clear(); selectSpriteParts.Enabled = false;
         exportCurrentSprite.Enabled = false;
         if (resetText)
         {
@@ -2640,7 +2770,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("inspection.sprite"))
         {
-        Pause(); int version = ++spriteVersion; document = null; currentSource = source;
+        Pause(); spriteStepTicks = 0; int version = ++spriteVersion; document = null; currentSource = source;
         spriteCanvas.SetImage(null); spriteCanvas.FixedCanvasSize = Size.Empty; clip.Items.Clear(); frame.Enabled = false; mapping.Text = ""; animationDetails.Text = ""; selectSpriteParts.Enabled = false; UpdatePlayback();
         if (source == null) return;
         spriteStatus.Text = "Loading - checking the sprite file and assembling its frames...";
@@ -2705,7 +2835,7 @@ public sealed class DqixTextureViewer : Form
     }
     private void UpdateSpeedControls()
     {
-        previewSpeed.Text = ((double)speed.Value / 30.0).ToString("0.##") + "x";
+        previewSpeed.Text = SpriteUserMultiplier().ToString("0.##") + "x";
         slower.Enabled = play.Enabled && speed.Value > speed.Minimum;
         faster.Enabled = play.Enabled && speed.Value < speed.Maximum;
     }
@@ -2728,8 +2858,47 @@ public sealed class DqixTextureViewer : Form
             guidance + "\r\nSource-embedded SPR palette, static inspection only (runtime effective colors not certified). Export current PNG saves this native assembled frame. Batch selection still exports original part PNGs; preview timing is approximate.";
         animationDetails.Text = document.AnimationStatus + "\r\n" + document.RenderStatus;
         if (clip.SelectedIndex >= 0) animationDetails.Text += "\r\n" + document.Clips[clip.SelectedIndex].UnsupportedReason;
+        animationDetails.Text += "\r\nInspection timing: " + SpriteEffectiveRate().ToString("0.##") +
+            " ticks/s (user " + SpriteUserMultiplier().ToString("0.##") + "x, Normal 15/s); DurationTicks are raw source values with strict elapsed > duration stepping, link order and terminal holds preserved; " +
+            DqixPreviewTiming.ProfileVersion + " " + DqixPreviewTiming.TimingNote + ".";
     }
-    private void Pause() { animation.Stop(); play.Text = "Play"; }
+    private double SpriteInspectionRate()
+    {
+        double rate = (double)speed.Value;
+        if (!(rate > 0)) rate = DqixPreviewTiming.SpriteInspectionTicksPerSecond;
+        return rate;
+    }
+    private double SpriteUserMultiplier()
+    {
+        return DqixPreviewTiming.SpriteMultiplierFromRate(SpriteInspectionRate());
+    }
+    // Effective banked rate: the clamped ticks/s behind the displayed user
+    // multiplier, so wall time, step dwells and labels always agree (exactly
+    // like the model side clamps its multiplier to 0.25-4x).
+    private double SpriteEffectiveRate()
+    {
+        return DqixPreviewTiming.SpriteRateFromMultiplier(SpriteUserMultiplier());
+    }
+    // Banks wall-clock progress since the last anchor into the current step at
+    // the rate it was measured with. Every pause/resume, seek, speed, clip and
+    // tab-suspend path goes through a freeze or a fresh anchor.
+    private void FreezeSpriteProgress()
+    {
+        if (spriteClock.IsRunning)
+        {
+            double wallSeconds = spriteClock.Elapsed.TotalSeconds;
+            spriteClock.Stop();
+            if (wallSeconds > 0) spriteStepTicks += wallSeconds * spriteLastRate;
+            if (!(spriteStepTicks >= 0)) spriteStepTicks = 0;
+        }
+    }
+    private void ReanchorSpriteClock()
+    {
+        spriteLastRate = SpriteEffectiveRate();
+        spriteClock.Reset();
+        spriteClock.Start();
+    }
+    private void Pause() { FreezeSpriteProgress(); animation.Stop(); try { spriteClock.Stop(); } catch (ObjectDisposedException) { } play.Text = "Play"; }
     public string ExportCurrentSpritePng(string parent)
     {
         Pause();
@@ -2754,29 +2923,63 @@ public sealed class DqixTextureViewer : Form
         DqixSpritePreviewClip value = document.Clips[clip.SelectedIndex];
         RenderSpriteFrame(value.FrameIndices[clipStep]);
     }
-    private void SetInterval()
-    {
-        DqixSpritePreviewClip value = document.Clips[clip.SelectedIndex];
-        double milliseconds = ((double)value.DurationTicks[clipStep] + 1) * 1000.0 / (double)speed.Value;
-        if (milliseconds > Int32.MaxValue) throw new InvalidDataException("Source step duration is too large for bounded inspection playback; use frame stepping.");
-        animation.Interval = Math.Max(1, (int)Math.Round(milliseconds));
-    }
     private void StartPlayback()
     {
         if (!play.Enabled) return;
-        Guard(delegate { ShowClipStep(); SetInterval(); animation.Start(); play.Text = "Pause"; });
+        Guard(delegate
+        {
+            ShowClipStep();
+            // Fixed display poll; animation time comes from the monotonic clock,
+            // never from the timer interval. Resuming preserves the banked
+            // fractional ticks of the current step; fresh starts reset them.
+            ReanchorSpriteClock();
+            animation.Interval = DqixPreviewTiming.DisplayIntervalMilliseconds;
+            animation.Start(); play.Text = "Pause";
+        });
     }
     private void AdvanceAnimation()
     {
+        if (document == null || clip.SelectedIndex < 0) { Pause(); return; }
         DqixSpritePreviewClip value = document.Clips[clip.SelectedIndex];
-        int nextStep = checked((int)value.NextStepIndices[clipStep]);
-        if (nextStep == clipStep || (!value.Loop && nextStep == 0))
+        if (!value.SequenceVerified || value.FrameIndices.Length == 0 ||
+            clipStep < 0 || clipStep >= value.DurationTicks.Length ||
+            clipStep >= value.NextStepIndices.Length) { Pause(); return; }
+        // Convert wall time to inspection ticks at the banked rate, then
+        // re-anchor so the clock stays beside the playhead.
+        if (spriteClock.IsRunning)
         {
-            clipStep = 0;
-            Pause(); return;
+            double wallSeconds = spriteClock.Elapsed.TotalSeconds;
+            spriteClock.Reset(); spriteClock.Start();
+            if (wallSeconds > 0) spriteStepTicks += wallSeconds * spriteLastRate;
+            spriteLastRate = SpriteEffectiveRate();
         }
-        clipStep = nextStep;
-        ShowClipStep(); SetInterval();
+        else
+        {
+            ReanchorSpriteClock();
+            return;
+        }
+        // Catch up through as many source steps as the elapsed inspection ticks
+        // dictate (strict elapsed > duration, link order, terminal holds). Slow
+        // rendering skips obsolete display requests, never animation time. Each
+        // consumed step costs its raw duration plus one tick, matching the
+        // pinned runtime comparison.
+        bool advanced = false;
+        int guard = 0;
+        int bound = Math.Max(16, value.FrameIndices.Length * 2 + 16);
+        while (DqixPreviewTiming.SpriteElapsedExceedsDuration(spriteStepTicks, value.DurationTicks[clipStep]))
+        {
+            int nextStep = checked((int)value.NextStepIndices[clipStep]);
+            if (!DqixPreviewTiming.SpriteContinuePlayback(nextStep, clipStep, value.Loop))
+            {
+                clipStep = 0; spriteStepTicks = 0;
+                Pause(); return;
+            }
+            spriteStepTicks -= ((double)value.DurationTicks[clipStep] + 1.0);
+            clipStep = nextStep;
+            advanced = true;
+            if (++guard > bound) { Pause(); return; }
+        }
+        if (advanced) ShowClipStep();
     }
     private void ChooseExportFolder()
     {
@@ -2801,7 +3004,7 @@ public sealed class DqixTextureViewer : Form
         for (int i = 0; i < document.Clips.Count; i++) if (document.Clips[i].Name == name) { found = i; break; }
         if (found < 0) throw new ArgumentException("Unknown source clip.");
         clip.SelectedIndex = found; speed.Value = updatesPerSecond;
-        clipStep = 0; StartPlayback();
+        clipStep = 0; spriteStepTicks = 0; StartPlayback();
     }
     public void PauseInspection() { Pause(); }
     public void BeginExport(string outputParent)

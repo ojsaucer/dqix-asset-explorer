@@ -51,6 +51,16 @@ Assert 'Sprite-texture exclusion drops exactly the assembled-sprite contributors
     @($withoutSprites|Where-Object {$spriteTextures.Contains($_.Id)}).Count -eq 0 -and
     @($allNatives|Where-Object {$_.Id -notin $spriteTextures}).Count -eq $withoutSprites.Count)
 Assert 'Sprite-texture exclusion leaves the default native result unchanged' ($book.Count -eq 8 -and $library.Filter('field_satori','','','',$true).Count -eq 0)
+$mapTextures=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+foreach($row in $library.Occurrences){if($row.Kind -eq 'obg-tile'){$null=$mapTextures.Add($row.AssetId)}}
+$withoutMaps=@($library.Filter('','','','',$false,$false,$true))
+Assert 'Map-texture exclusion matches exactly the admitted map contributors' (
+    $mapTextures.Count -gt 0 -and $library.MapAssetIds.SetEquals($mapTextures) -and
+    $withoutMaps.Count -eq ($allNatives.Count-$mapTextures.Count) -and
+    @($withoutMaps|Where-Object {$mapTextures.Contains($_.Id)}).Count -eq 0)
+$combinedTextures=[Collections.Generic.HashSet[string]]::new($spriteTextures,[StringComparer]::Ordinal)
+$combinedTextures.UnionWith($mapTextures)
+Assert 'Map and sprite exclusions combine without double-counting shared images' ($library.Filter('','','','',$true,$false,$true).Count -eq ($allNatives.Count-$combinedTextures.Count))
 $refusedModels=$false
 try{$null=$library.Filter('','','','',$false,$true)}catch{$refusedModels=$true}
 Assert 'Model-texture exclusion refuses to run before its set is derived' ($refusedModels -and !$library.HasModelAssetIds)
@@ -89,6 +99,22 @@ try{
     $exclude.Checked=$false
     [Windows.Forms.Application]::DoEvents()
     Assert 'Unchecking the option restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
+    $excludeMaps=$viewer.Controls.Find('ExcludeMapTextures',$true)[0]
+    Assert 'Original images tab offers the map-texture exclusion option' ($null -ne $excludeMaps -and $excludeMaps.Visible -and !$excludeMaps.Checked)
+    $picksBeforeMaps=$viewer.Selection.AssetIds() -join ','
+    $excludeMaps.Checked=$true
+    [Windows.Forms.Application]::DoEvents()
+    Assert 'Checking the map option hides exactly the map contributors' ($viewer.VisibleResultCount -eq ($library.Items.Count-$mapTextures.Count))
+    $exclude.Checked=$true
+    Assert 'Map and sprite UI filters combine' ($viewer.VisibleResultCount -eq ($library.Items.Count-$combinedTextures.Count))
+    $exclude.Checked=$false
+    $viewer.NavigateTo('Sprites')
+    Assert 'Map exclusion is hidden outside textures' (!$excludeMaps.Visible)
+    $viewer.NavigateTo('Textures')
+    Assert 'Map exclusion survives section navigation' ($excludeMaps.Visible -and $excludeMaps.Checked -and $viewer.VisibleResultCount -eq ($library.Items.Count-$mapTextures.Count))
+    Assert 'Map exclusion does not change export picks' (($viewer.Selection.AssetIds() -join ',') -ceq $picksBeforeMaps)
+    $excludeMaps.Checked=$false
+    Assert 'Unchecking map exclusion restores every original image' ($viewer.VisibleResultCount -eq $library.Items.Count)
     $excludeModels=$viewer.Controls.Find('ExcludeModelTextures',$true)[0]
     Assert 'Original images tab offers the 3D-model texture exclusion option' ($null -ne $excludeModels -and $excludeModels.Visible -and !$excludeModels.Checked)
     $excludeModels.Checked=$true
@@ -153,13 +179,14 @@ try{
     $playButton.PerformClick()
     Assert 'Basic Pause button stops preview and becomes Play' (!$viewer.IsInspectionPlaying -and $playButton.Text -eq 'Play')
     $rate=$viewer.Controls.Find('PreviewUpdateRate',$true)[0]
+    Assert 'Sprite inspection defaults to the rebased Normal baseline' ($rate.Value -eq 15)
     $viewer.Controls.Find('SlowerAnimation',$true)[0].PerformClick()
-    Assert 'Slower reduces the preview rate without requiring advanced setup' ($rate.Value -eq 15)
+    Assert 'Slower halves the inspection rate without requiring advanced setup' ($rate.Value -eq 7.5)
     $viewer.Controls.Find('FasterAnimation',$true)[0].PerformClick()
-    Assert 'Faster restores the normal preview rate' ($rate.Value -eq 30)
+    Assert 'Faster restores the normal inspection rate' ($rate.Value -eq 15)
     $rate.Value=60
     $viewer.Controls.Find('NormalAnimation',$true)[0].PerformClick()
-    Assert 'Normal resets the visual preview speed' ($rate.Value -eq 30)
+    Assert 'Normal resets the visual preview speed to the rebased baseline' ($rate.Value -eq 15)
     $viewer.Controls.Find('AdvancedAnimation',$true)[0].PerformClick()
     Assert 'Advanced can reveal source-frame controls and technical information' $advanced.Visible
     $viewer.Controls.Find('AdvancedAnimation',$true)[0].PerformClick()

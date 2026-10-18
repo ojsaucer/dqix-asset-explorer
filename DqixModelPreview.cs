@@ -77,6 +77,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
     DqixPreviewAppearance previewAppearance = new DqixPreviewAppearance();
     bool modelGridLayout;
     int filterVersion;
+    public const int PageSize = 100;
+    int modelPage, matchingContextCount;
+    public int PageIndex { get { return modelPage; } }
+    public int MatchingContextCount { get { return matchingContextCount; } }
+    public int PageCount { get { return Math.Max(1, (matchingContextCount + PageSize - 1) / PageSize); } }
+    public event Action PageChanged;
     string pendingGridSelect;
     DqixModelIndex index;
     ElementHost host;
@@ -196,6 +202,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         selectedOnly.Text = "Models using the inspected image"; selectedOnly.Checked = true; selectedOnly.AutoSize = true; selectedOnly.Name = "SelectedModelContexts"; filters.Controls.Add(selectedOnly);
         var all = Button("All model files", "AllModels", delegate { selectedOnly.Checked = false; }); filters.Controls.Add(all);
         var refresh = Button("Refresh model list", "RefreshModels", delegate { StartIndex(); }); filters.Controls.Add(refresh);
+        filters.Controls.Add(Button("Areas / scenes...", "BrowseAreaScenes", delegate {
+            try { var browser = new DqixAreaBrowser(this.options); browser.Show(FindForm()); }
+            catch (Exception error) { SetStatus("Area preview unavailable: " + error.Message); }
+        }));
         var monsterBox = new Forms.TextBox { Width = 110, Name = "MonsterModelName", AccessibleName = "Monster model name" };
         monsterBox.AccessibleDescription = "Bestiary modelName stem (ASCII letters/digits/underscore); resolves to data/pack_lv5/enemy.gp2 > <name>.mon. Numeric monster ids are not mapped.";
         filters.Controls.Add(new Forms.Label { Text = "Monster", AutoSize = true, Margin = new Forms.Padding(6, 7, 3, 3) });
@@ -264,6 +274,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (context != null) { pendingGridSelect = context.Id; choices.SelectedItem = context; }
         };
         modelGrid.TilePainted += OnTilePainted;
+        modelGrid.PageRequested += delegate(int direction) { ChangePage(direction); };
+        choices.KeyDown += delegate(object sender, Forms.KeyEventArgs e) {
+            if (e.KeyCode != Forms.Keys.Left && e.KeyCode != Forms.Keys.Right) return;
+            ChangePage(e.KeyCode == Forms.Keys.Left ? -1 : 1);
+            e.Handled = true; e.SuppressKeyPress = true;
+        };
         modelGrid.AccessibleName = "Model tiles";
         modelGrid.AccessibleDescription = "Model files as a grid of rest-pose thumbnails. Same entries and selection as the list.";
         try
@@ -363,6 +379,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public void Suspend()
     {
         active = false; searchTimer.Stop(); FreezePlaybackTime(); StopAnimationTimer(); UpdateAnimationControls();
+        // Pause the inactive section: drop queued-but-unstarted thumbnails so background work
+        // stops, but keep ready bitmaps, the disk cache and the loaded preview for resume.
+        if (listThumbs != null) listThumbs.ClearQueued();
+        if (gridThumbs != null) gridThumbs.ClearQueued();
         if (IsBusy) CancelPending();
     }
     public void SetSelectedAsset(string id)
@@ -400,6 +420,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     void Filter(string contextId = null)
     {
+        FilterPage(contextId, true);
+    }
+    public bool ChangePage(int direction)
+    {
+        int target = modelPage + Math.Sign(direction);
+        if (target < 0 || target >= PageCount || target == modelPage) return false;
+        modelPage = target;
+        FilterPage(null, false);
+        return true;
+    }
+    void FilterPage(string contextId, bool resetPage)
+    {
         if (disposed) return;
         string keepId = contextId;
         DqixModelContext kept = choices.SelectedItem as DqixModelContext;
@@ -408,15 +440,32 @@ public sealed class DqixModelBrowser : Forms.UserControl
         filterVersion++;
         int generation = filterVersion;
         string text = query.Text.Trim();
+        Stopwatch filterClock = Stopwatch.StartNew();
+        var filtered = index == null ? new List<DqixModelContext>() : index.Contexts.Where(context =>
+            (!selectedOnly.Checked || SelectedAssetId != null && context.AssetIds.Contains(SelectedAssetId)) &&
+            (text == "" || context.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || context.OriginalId.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
+        matchingContextCount = filtered.Count;
+        if (resetPage) modelPage = 0;
+        if (contextId != null)
+        {
+            int target = filtered.FindIndex(c => c.Id == contextId);
+            if (target >= 0) modelPage = target / PageSize;
+        }
+        modelPage = Math.Max(0, Math.Min(modelPage, PageCount - 1));
+        // A new filter/search makes queued-but-unstarted thumbnails stale: drop them so the
+        // bounded worker serves the new page first. In-flight work runs to its keyed completion
+        // and repaint guards keep it off this page. The loaded preview is untouched.
+        if (listThumbs != null) listThumbs.ClearQueued();
+        if (gridThumbs != null) gridThumbs.ClearQueued();
         changing = true;
+        int top = 0;
+        try { top = Math.Max(0, choices.TopIndex); }
+        catch (Exception) { top = 0; }
         try
         {
             choices.BeginUpdate(); choices.Items.Clear();
-            if (index != null)
-                foreach (var context in index.Contexts)
-                    if ((!selectedOnly.Checked || SelectedAssetId != null && context.AssetIds.Contains(SelectedAssetId)) &&
-                        (text == "" || context.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 || context.OriginalId.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0))
-                        choices.Items.Add(context);
+            foreach (var context in filtered.Skip(modelPage * PageSize).Take(PageSize))
+                choices.Items.Add(context);
             choices.SelectedIndex = choices.Items.Count == 0 ? -1 : 0;
             if (keepId != null)
                 foreach (DqixModelContext context in choices.Items)
@@ -424,6 +473,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (contextId != null)
                 foreach (DqixModelContext context in choices.Items)
                     if (context.Id == contextId) { choices.SelectedItem = context; break; }
+            try
+            {
+                int selected = Math.Max(0, choices.SelectedIndex);
+                choices.TopIndex = Math.Max(0, Math.Min(Math.Max(0, choices.Items.Count - 1), choices.SelectedIndex >= 0 ? Math.Min(top, selected) : top));
+            }
+            catch (Exception) { }
             choices.EndUpdate();
         }
         finally { changing = false; }
@@ -431,14 +486,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         if (current != null) pendingGridSelect = current.Id;
         if (modelGridLayout) BuildGrid(pendingGridSelect);
         if (generation != filterVersion) return;
+        thumbMetrics.RecordHeartbeat(filterClock.Elapsed.TotalMilliseconds);
         load.Enabled = rebuild.Enabled = choices.SelectedItem != null && !IsBusy;
         if (index != null)
         {
             int verified = index.Contexts.Count(c => c.LastDisposition.StartsWith("Verified", StringComparison.Ordinal));
             int unavailable = index.Contexts.Count(c => c.LastDisposition.StartsWith("Unavailable", StringComparison.Ordinal));
-            SetStatus(choices.Items.Count + " visible / " + index.Contexts.Count + " model files. Requested previews: " +
+            SetStatus(matchingContextCount + " matching / " + index.Contexts.Count + " model files | page " + (modelPage + 1) + " of " + PageCount + ". Requested previews: " +
                 verified + " with all textures, " + unavailable + " unavailable. Unopened files are not verified previews. Selecting a file starts its preview.");
         }
+        if (PageChanged != null) PageChanged();
         if (!indexing) PreviewSelection();
     }
     // ---- M2 common browsing: list/grid parity (section 2 rules 3-7, section 3) ----
@@ -462,6 +519,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         DqixModelContext keep = choices.SelectedItem as DqixModelContext;
         if (keep == null && pendingGridSelect != null && index != null)
             keep = index.Contexts.FirstOrDefault(c => c.Id == pendingGridSelect);
+        int top = 0;
+        try { top = Math.Max(0, choices.TopIndex); }
+        catch (Exception) { top = 0; }
         modelGridLayout = value;
         choices.Visible = !value;
         modelGrid.Visible = value;
@@ -472,9 +532,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
             changing = true;
             try { choices.SelectedItem = keep; }
             finally { changing = false; }
+            try { choices.TopIndex = Math.Max(0, Math.Min(Math.Max(0, choices.Items.Count - 1), top)); }
+            catch (Exception) { }
         }
         if (keep != null) pendingGridSelect = keep.Id;
     }
+    // Per-item capabilities are determined per selected item/context, not just by tab.
+    // Verified geometry with a loaded result is Ready; verified-but-unopened is PreviewOnly;
+    // explicit-untextured geometry stays PreviewOnly with the untextured flag (never an
+    // unrelated fallback image); rejections are Unavailable/MetadataOnly with reasons.
     DqixBrowserItemDescriptor Describe(DqixModelContext context)
     {
         DqixBrowserItemDescriptor item = new DqixBrowserItemDescriptor();
@@ -482,6 +548,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         item.Identity = context.Id ?? "";
         item.Label = context.Source ?? "";
         string state = context.LastDisposition ?? "";
+        bool loaded = CurrentContext != null && CurrentResult != null && CurrentContext.Id == context.Id;
         if (state.StartsWith("Unavailable", StringComparison.Ordinal))
         {
             item.State = DqixBrowserItemState.Unavailable;
@@ -491,14 +558,29 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         else if (state.StartsWith("Verified", StringComparison.Ordinal))
         {
-            item.State = DqixBrowserItemState.PreviewOnly;
-            item.Subtitle = "preview only";
+            item.State = loaded ? DqixBrowserItemState.Ready : DqixBrowserItemState.PreviewOnly;
+            item.Subtitle = loaded ? "ready" : "preview only";
+            // Pure native flat-colour geometry has no texture by construction (honest diffuse
+            // colour, never pink); mixed textured/flat scenes stay plain preview-only.
+            if (state.StartsWith("Verified native flat", StringComparison.Ordinal))
+            {
+                item.Subtitle = "explicitly untextured";
+                item.ExplicitlyUntextured = true;
+            }
+            item.Capabilities = DqixBrowserCapability.StillImage | DqixBrowserCapability.TimedPreview | DqixBrowserCapability.InterpolatedSampling;
+        }
+        else if (state.StartsWith("Geometry with explicit untextured", StringComparison.Ordinal))
+        {
+            item.State = loaded ? DqixBrowserItemState.Ready : DqixBrowserItemState.PreviewOnly;
+            item.Subtitle = "explicitly untextured";
+            item.ExplicitlyUntextured = true;
             item.Capabilities = DqixBrowserCapability.StillImage | DqixBrowserCapability.TimedPreview | DqixBrowserCapability.InterpolatedSampling;
         }
         else if (!String.IsNullOrEmpty(context.IndexError))
         {
             item.State = DqixBrowserItemState.MetadataOnly;
             item.Subtitle = "metadata only";
+            item.UnavailableReason = context.IndexError;
             item.Capabilities = DqixBrowserCapability.MetadataOnly;
         }
         else
@@ -527,10 +609,6 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         string subtitle = failed ? "preview unavailable" : described.Subtitle;
         string error = failed ? "preview unavailable" : null;
-        bool untextured = !failed && described.State == DqixBrowserItemState.PreviewOnly &&
-            CurrentContext == context && CurrentResult != null &&
-            CurrentResult.TexturedMaterials == 0 && CurrentResult.FlatColorMaterials == 0;
-        if (untextured) subtitle = "explicitly untextured";
         DqixThumbnailList.PaintRow(e, previewAppearance, image, context.Source, subtitle,
             false, Forms.CheckState.Unchecked, error, image == null && !failed);
     }
@@ -548,19 +626,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         foreach (object value in choices.Items) modelGrid.Items.Add(CreateTile((DqixModelContext)value));
         modelGrid.Finish();
-        // Prioritize visible entries, then a small adjacent-page prefetch. Visible
-        // tiles request on paint; prefetch only the next few so fast scrolling or a
-        // new search cannot flood the bounded single-item worker queue.
-        int prefetch = Math.Min(modelGrid.Items.Count, 12);
-        for (int i = 0; i < prefetch; i++)
-        {
-            DqixTileItem tile = modelGrid.Items[i];
-            DqixModelContext context = tile.Tag as DqixModelContext;
-            if (context == null || tile.Image != null || gridThumbs.IsFailed(context.Id) || !String.IsNullOrEmpty(context.IndexError)) continue;
-            DqixModelContext pending = context;
-            int generation = filterVersion;
-            gridThumbs.Request(context.Id, delegate { return RenderModelThumbnail(pending, area.Width, area.Height, generation); });
-        }
+        // Request on visible-tile paint only. Prefetching the first twelve entries
+        // here delayed a restored/scrolled page behind unrelated conversions.
         if (keepId != null) SelectTile(keepId);
         else if (pendingGridSelect != null) SelectTile(pendingGridSelect);
     }
@@ -591,6 +658,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         // Generation guard: stale completions stay in the keyed cache (harmless and
         // reusable) but never repaint a page the user has already left.
+        Stopwatch refreshClock = Stopwatch.StartNew();
         int generation = filterVersion;
         if (disposed || IsDisposed) return;
         if (!modelGridLayout || modelGrid.Items.Count == 0 || gridThumbs == null) return;
@@ -604,6 +672,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         }
         if (generation == filterVersion && !IsDisposed) modelGrid.Invalidate();
         if (!choices.IsDisposed) choices.Invalidate();
+        thumbMetrics.RecordHeartbeat(refreshClock.Elapsed.TotalMilliseconds);
     }
     private void SelectTile(string identity)
     {
@@ -623,13 +692,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (context == null || resources == null) return null;
         if (!String.IsNullOrEmpty(context.IndexError)) return null;
+        if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
         maxWidth = Math.Max(1, Math.Min(256, maxWidth));
         maxHeight = Math.Max(1, Math.Min(256, maxHeight));
         Stopwatch clock = Stopwatch.StartNew();
-        string key = null;
+        string inventory = context.InventorySHA256 ?? "";
+        string fingerprint = null, key = null;
         try
         {
-            key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, "",
+            fingerprint = DqixModelThumbnailRecipe.Fingerprint(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
+                DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
+            key = DqixModelThumbnailRecipe.Key(context.Id, context.SourceSHA256, context.NativeSHA256, inventory,
                 DqixModelResources.ConverterSHA256, DqixModelGeometry.Version, "dqix-model-raster-1", maxWidth, maxHeight);
         }
         catch (Exception) { return null; }
@@ -637,6 +710,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             if (thumbCache != null)
             {
+                // Availability failures are cached separately and retried only when the
+                // dependency fingerprint changes. A hit never bypasses validation below.
+                if (thumbCache.IsFailed(key, fingerprint)) return null;
                 Bitmap remembered = thumbCache.GetMemory(key);
                 if (remembered != null)
                 {
@@ -651,9 +727,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 Bitmap disk = thumbCache.ReadDisk(key);
                 if (disk != null)
                 {
-                    // Revalidate against the live source/context before serving a disk hit.
-                    try { DqixModelResources.Hash(context.SourcePath, CancellationToken.None); }
-                    catch (Exception) { try { disk.Dispose(); } catch (ObjectDisposedException) { } return null; }
+                    // Revalidate against the live source/context before serving a disk hit:
+                    // corrupt/stale entries rebuild safely instead of serving old pixels.
+                    bool valid = false;
+                    try
+                    {
+                        valid = String.Equals(DqixModelResources.Hash(context.SourcePath, CancellationToken.None), context.SourceSHA256, StringComparison.OrdinalIgnoreCase) &&
+                            String.Equals(DqixModelResources.Hash(context.NativePath, CancellationToken.None), context.NativeSHA256, StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch (Exception) { valid = false; }
+                    if (!valid) { try { disk.Dispose(); } catch (ObjectDisposedException) { } return null; }
                     thumbCache.PutMemory(key, disk);
                     thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
                     try { return new Bitmap(disk); }
@@ -662,10 +745,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
             }
             // Keyed by exact dependencies, so a stale search's completed work is reusable
             // rather than harmful; RefreshGridTiles still guards repaints by generation.
-            DqixModelResult result = resources.Load(context, false, CancellationToken.None, null);
+            // The result below is discarded when this request went stale mid-load.
+            if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
+            DqixModelResult result = resources.LoadThumbnail(context, CancellationToken.None, null);
+            if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
             // Isolated worker result: the live CurrentResult mesh and its pose buffers
             // are never touched; rest pose needs no Pose() call at all.
-            if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0) return null;
+            if (result == null || result.Mesh == null || result.Mesh.Parts == null || result.Mesh.Parts.Count == 0)
+            {
+                if (thumbCache != null) thumbCache.MarkFailed(key, fingerprint);
+                return null;
+            }
                 var bounds = result.Mesh.Bounds;
                 Point3D center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
                 double radius = Math.Max(0.01, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length / 2);
@@ -701,14 +791,19 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 if (thumbCache != null)
                 {
                     try { thumbCache.WriteDisk(key, bitmap); } catch (Exception) { }
+                    try { thumbCache.ClearFailure(key); } catch (Exception) { }
                     try { thumbCache.PutMemory(key, new Bitmap(bitmap)); } catch (Exception) { }
                 }
                 thumbMetrics.RecordCold(clock.Elapsed.TotalMilliseconds);
                 return bitmap;
         }
+        catch (OperationCanceledException) { throw; }
         catch (Exception error)
         {
             Trace.TraceError("Model thumbnail " + context.Source + ": " + error.Message);
+            // Cache the failure separately under this exact fingerprint so the same broken
+            // dependency is not re-rendered every paint; a changed fingerprint retries.
+            if (thumbCache != null && key != null) { try { thumbCache.MarkFailed(key, fingerprint); } catch (Exception) { } }
             return null;
         }
     }

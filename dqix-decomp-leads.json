@@ -76,6 +76,33 @@
       "Evidence": "dqix-decomp-leads.json"
     },
     {
+      "Topic": "Font bank and glyph table structures",
+      "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
+      "Source": "include/Resource/FontBankLoader.h; include/Resource/FontGlyphTable.h; include/Graphics/GlyphMetrics.h; include/Graphics/GlyphBitmapContext.h",
+      "Lines": "FontBankLoader.h 1-40; FontGlyphTable.h 4-22; GlyphMetrics.h 5-14; GlyphBitmapContext.h 1-20",
+      "Use": "FontBankLoader loads primary/supplemental font banks with per-variant tasks; FontGlyphTable carries glyphWidth/glyphHeight/glyphCount/keys/glyphs; GlyphMetrics carries rowHeight/columnWidth/displayMode; GlyphBitmapContext carries the glyph buffer and color scheme. Directly supports font extraction and validation.",
+      "LocalVerification": "All four headers are new at this pin (absent at the previous pin).",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
+      "Topic": "Message and glyph rendering structures",
+      "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
+      "Source": "include/Resource/MessageSystem.h; include/Resource/MessageGlyphSlot.h; include/Resource/MessageUpdate.h",
+      "Lines": "MessageSystem.h 1-80; MessageGlyphSlot.h; MessageUpdate.h",
+      "Use": "MessageSystem exposes stream/text/format/expanded buffers, token handling and glyph slots; MessageGlyphSlot and MessageUpdate support text layout and incremental update. Useful for text encoding and localization evidence.",
+      "LocalVerification": "All three headers are new at this pin (absent at the previous pin).",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
+      "Topic": "GameResources UI and party-name fields",
+      "Commit": "bde5d45becd39067f75b57466d9560b5826e0769",
+      "Source": "include/Resource/GameResources.h",
+      "Lines": "67-84",
+      "Use": "GameResources now names partyNames[4][48], a MapDisplay* pointer, fieldButtonX/Y/State and interactionSelection arrays. Supports UI texture attribution and layout evidence.",
+      "LocalVerification": "Fields were renamed from unknown_* at this pin.",
+      "Evidence": "dqix-decomp-leads.json"
+    },
+    {
       "Topic": "Zone scene element to model resource structure",
       "Commit": "0a5023cb0cadb75e6c9f2903a232a324699223ed",
       "Source": "include/World/BmdjScriptNode.h; include/World/Zone3D.h",

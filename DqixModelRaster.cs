@@ -89,6 +89,9 @@ public sealed class DqixModelTexture
     public int Width { get; private set; }
     public int Height { get; private set; }
     public byte[] Pixels { get; private set; }
+    // Area materials retain native addressing instead of expanding potentially huge
+    // repeated terrain atlases. Existing model atlases keep the clamp defaults.
+    public bool RepeatS, RepeatT, MirrorS, MirrorT;
     DqixModelTexture() { }
     public static DqixModelTexture FromFile(string path)
     {
@@ -209,7 +212,7 @@ public static class DqixModelRasterizer
                         Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
                         Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
                         texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
-                        part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB);
+                         part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part);
             }
         }
         return submitted;
@@ -288,7 +291,7 @@ public static class DqixModelRasterizer
 
     static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
         DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token,
-        bool flatColor, int flatR, int flatG, int flatB)
+        bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material)
     {
         double area = (v1.X - v0.X) * (v2.Y - v0.Y) - (v1.Y - v0.Y) * (v2.X - v0.X);
         if (Math.Abs(area) < 1e-12) return;
@@ -331,8 +334,15 @@ public static class DqixModelRasterizer
                 else if (flatColor) { r = flatR; g = flatG; b = flatB; a = 255; }
                 else { r = 230; g = 65; b = 175; a = 255; }
 
+                if (material.ApplyMaterial)
+                {
+                    a = a * Math.Max(0, Math.Min(31, material.NativeAlpha)) / 31;
+                    r = r * material.MaterialR / 255; g = g * material.MaterialG / 255; b = b * material.MaterialB / 255;
+                }
+
                 if (a <= 0) continue;
                 r = (int)(r * shade); g = (int)(g * shade); b = (int)(b * shade);
+                if (material.ApplyMaterial) { r = Math.Min(255, r + material.EmissionR); g = Math.Min(255, g + material.EmissionG); b = Math.Min(255, b + material.EmissionB); }
                 int offset = index * 4;
                 if (a >= 255)
                 {
@@ -365,8 +375,8 @@ public static class DqixModelRasterizer
         if (!bilinear)
         {
             int tx = (int)Math.Floor(u * w), ty = (int)Math.Floor(v * h);
-            if (tx < 0) tx = 0; else if (tx >= w) tx = w - 1;
-            if (ty < 0) ty = 0; else if (ty >= h) ty = h - 1;
+            tx = Address(tx, w, texture.RepeatS, texture.MirrorS);
+            ty = Address(ty, h, texture.RepeatT, texture.MirrorT);
             int i = (ty * w + tx) * 4;
             b = texture.Pixels[i]; g = texture.Pixels[i + 1]; r = texture.Pixels[i + 2]; a = texture.Pixels[i + 3];
             return;
@@ -375,7 +385,8 @@ public static class DqixModelRasterizer
         int x0 = (int)Math.Floor(fx), y0 = (int)Math.Floor(fy);
         double ax = fx - x0, ay = fy - y0;
         int x1 = x0 + 1, y1 = y0 + 1;
-        x0 = Clamp(x0, w); x1 = Clamp(x1, w); y0 = Clamp(y0, h); y1 = Clamp(y1, h);
+        x0 = Address(x0, w, texture.RepeatS, texture.MirrorS); x1 = Address(x1, w, texture.RepeatS, texture.MirrorS);
+        y0 = Address(y0, h, texture.RepeatT, texture.MirrorT); y1 = Address(y1, h, texture.RepeatT, texture.MirrorT);
         int i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4, i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
         b = Mix(texture.Pixels[i00], texture.Pixels[i10], texture.Pixels[i01], texture.Pixels[i11], ax, ay, 0);
         g = Mix(texture.Pixels[i00 + 1], texture.Pixels[i10 + 1], texture.Pixels[i01 + 1], texture.Pixels[i11 + 1], ax, ay, 1);
@@ -389,8 +400,15 @@ public static class DqixModelRasterizer
         return (int)Math.Round(top + (bottom - top) * ay);
     }
 
-    static int Clamp(int value, int dimension)
+    public static int Address(int value, int dimension, bool repeat, bool mirror)
     {
+        if (dimension <= 0) throw new ArgumentOutOfRangeException("dimension");
+        if (repeat)
+        {
+            int period = mirror ? checked(dimension * 2) : dimension;
+            int n = value % period; if (n < 0) n += period;
+            return n < dimension ? n : period - 1 - n;
+        }
         if (value < 0) return 0;
         return value >= dimension ? dimension - 1 : value;
     }
