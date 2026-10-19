@@ -66,7 +66,7 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (19/19 workbench gate); packaged startup and release safety pass; G2–G4 evidence
+  pass (21/21 workbench gate); packaged startup and release safety pass; G2–G4 evidence
   incomplete.
 
 ## Capability status (Stage 3)
@@ -77,6 +77,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Project directory layout | Implemented | `DqixPortableProject`; completion status P1 |
 | Relative path storage and traversal/rooted/reparse rejection | Implemented | `DqixPortableProject` path checks; 22 checks |
 | Offline decomp reference index (commit-bound URLs) | Implemented | `data/reference-index/*`; `DqixDecompReference` parsers |
+| Source-bound monster naming pilot (adapter) | Implemented (adapter verified) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; 39 synthetic + 17 optional private checks; viewer wiring synthetically tested |
 | Browser shell model (Explore/Research) | Verified | `DqixBrowserShellModel.cs/.ps1`; 22 checks |
 | Diagnostics model/helpers | Implemented | `DqixDiagnostics.cs/.ps1`; Get/Export/Summary helpers |
 | Research store model | Verified | `DqixResearchStore.cs/.ps1`; 136 checks |

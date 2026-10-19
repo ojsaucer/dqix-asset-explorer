@@ -1588,7 +1588,7 @@ public sealed class DqixTextureViewer : Form
         if (String.IsNullOrEmpty(code)) throw new InvalidOperationException("The application source-index location is unavailable.");
         var inputs = new DqixMonsterNamingPilot.Inputs {
             DataWorkspace = library.ModelOptions.Workspace,
-            SourceIndexPath = Path.Combine(code,"data","reference-index","monster-naming-pilot.sources.json"),
+            SourceIndexPath = Path.Combine(code,"dqix-monster-naming-pilot-sources.json"),
             Region = "USA", Language = "en", MonsterId = 2
         };
         var oldObservation = monsterPilotResult;

@@ -76,7 +76,7 @@ Assert ($bindings[0].Reason -ceq 'material-has-no-palette-list-reference') 'Abse
 $bad=ModelBindings;$bad[231]=130;$bindings=PrivateStatic 'Bindings' ([object[]]@(,$bad))
 $raw=[byte[]]$bindings[0].TextureNameBytes.Clone();$raw[15]=0
 Assert (![DqixTextureEvidence]::RawNameEquals($raw,$bindings[0].TextureNameBytes)) 'All sixteen bytes authoritative, including post-NUL'
-$indexPath=Join-Path $PSScriptRoot 'data\reference-index\monster-naming-pilot.sources.json'
+$indexPath=Join-Path $PSScriptRoot 'dqix-monster-naming-pilot-sources.json'
 $index=[DqixMonsterNamingPilot]::LoadReviewedSourceIndex($indexPath,$token)
 Assert ($index.Commit -ceq [DqixMonsterNamingPilot]::Commit -and $index.References[1].BinaryStart -ceq '0x0206ef48') 'Reviewed immutable pin and binary address'
 Assert ($index.References[1].SourceStartLine -eq 6 -and $index.References[1].ImmutableUrl.EndsWith('#L6-L12')) 'Source lines separate from binary ranges'

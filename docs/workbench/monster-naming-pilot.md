@@ -2,12 +2,14 @@
 
 Implemented 2026-10-19. This adapter observes original data; it does **not** certify
 human naming proposals, grant ResearchStore Verified status, or rename anything.
-No viewer, session, store, startup, release, or generic parser wiring is changed.
+It is wired into the viewer, startup fingerprint, compile lists, and release allowlist;
+the reviewed manifest ships flat as `dqix-monster-naming-pilot-sources.json`.
 
 ## Source review and scope
 
 The authored offline index is
-`data/reference-index/monster-naming-pilot.sources.json`, pinned exclusively to
+`dqix-monster-naming-pilot-sources.json` (shipped flat like the other evidence
+manifests so the release bundle stays directory-free), pinned exclusively to
 [`ZevyaDev/dqix-decomp@e40c44b35bc9583a8a0afaca2e8751f8da294533`](https://github.com/ZevyaDev/dqix-decomp/tree/e40c44b35bc9583a8a0afaca2e8751f8da294533).
 It records actual full symbols, modules, source paths, source-line ranges, and
 separate binary start/end-exclusive addresses from symbols/delinks. These ranges
@@ -63,7 +65,8 @@ Compile `DqixMonsterNamingPilot.cs` together with these existing dependencies:
 References: `System`, `System.Core`, `System.Drawing`, `System.Web.Extensions`.
 No PowerShell, UI, catalog, research-store, decomp-checkout, network, or converter
 dependency in the provider. Include the reviewed JSON manifest as read-only data.
-Parent owns compiler/startup/release integration; none is done here.
+Parent owns compiler/startup/release integration; that wiring is now present (compile
+lists, viewer, startup fingerprint binding, and release allowlist).
 
 ```csharp
 var inputs = new DqixMonsterNamingPilot.Inputs {

@@ -3,10 +3,12 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update: `Test-DqixWorkbenchAcceptance.ps1` → **19/19 PASS**;
-`CompileAll2.ps1` → compile ok; `Test-DqixPortableStartup.ps1` (existing real checkpoint)
-→ **23 checks, PreparationStarted=False**; `Test-DqixReleaseSafety.ps1` → **99 checks**;
-`Test-DqixPackagedStartup.ps1` → dependency closure verified. Details:
+Verification for this update (2026-10-19 release-flatness fix):
+`Test-DqixWorkbenchAcceptance.ps1` → **21/21 PASS**; `Verify-DqixDependencies.ps1
+-SourceOnly` → 87 files verified. Previously recorded at the research-integration
+checkpoint and not re-run for this edit: `CompileAll2.ps1` → compile ok;
+`Test-DqixPortableStartup.ps1` (existing real checkpoint) → **23 checks,
+PreparationStarted=False**; `Test-DqixReleaseSafety.ps1` → **99 checks**. Details:
 `docs/workbench/research-integration-2026-10-19.md`.
 
 | Task | Status | Evidence / Location | Open blockers / Next owner |
@@ -20,11 +22,12 @@ Verification for this update: `Test-DqixWorkbenchAcceptance.ps1` → **19/19 PAS
 | I1 decomp importer | Partial | `DqixDecompReference.cs/.ps1`; `data/reference-index/*` | **0 resolved symbols**; 44/44 unresolved because config holds plain names while `symbols.txt` uses mangled C++ names; needs reviewed matching rule; R06 |
 | A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
 | L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
+| L1b monster naming pilot | Partial (adapter verified) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; `Test-DqixMonsterNamingPilot.ps1` | 39 synthetic + 17 optional private checks recorded (adapter); wired into viewer, startup fingerprint, compile lists, and release allowlist. Opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` was not run in the gate |
 | U1 browsing shell | Model only | `DqixBrowserShellModel.cs/.ps1`; `Test-DqixBrowserShellModel.ps1` | Only the research search box sets `Query`; left/center/right panes and Explore/Research mode not bound to the main form; R08 |
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (19/19); relocation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 real-ROM chain not built; gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (21/21); relocation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 real-ROM chain not built; gate 5 defects open; R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
@@ -59,9 +62,16 @@ is source evidence, not a screen-reader session.
   model invokers now compile the research helpers (`DqixDurableJson`, `DqixPortableProject`,
   `DqixResearchStore`, `DqixResearchWorkflow`, `DqixResearchSession`,
   `DqixBrowserShellModel`, `DqixResearchPanel`) with `System.Runtime.Serialization`.
-- **Verification:** `CompileAll2.ps1` compile ok; acceptance 19/19; `Test-DqixDarkMode.ps1`
+- **Verification:** `CompileAll2.ps1` compile ok; acceptance 19/19 at that checkpoint
+  (21/21 after the monster-pilot and flat-manifest fixes); `Test-DqixDarkMode.ps1`
   17 assertions; `Test-DqixSavedSelections.ps1` 115 checks; `Test-DqixSymbols.ps1` 205 checks;
   accessibility/DPI probe passed.
+
+- **Release bundle flatness (2026-10-19).** The monster-pilot source manifest moved to
+  top-level `dqix-monster-naming-pilot-sources.json`. The release verifier and
+  `Test-DqixExternalPathBundle.ps1` require a directory-free, allowlisted bundle, so the
+  nested `data/reference-index/` entry was invalid. Viewer, startup fingerprint, and CLI
+  default were updated together. `Test-DqixWorkbenchAcceptance.ps1` → **21/21 PASS**.
 
 Two gate-5 defects are **not** closed: dark theme on the scene/area viewer, and the
 preview/library render artifact.

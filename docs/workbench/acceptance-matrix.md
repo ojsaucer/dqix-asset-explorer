@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 19/19 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 21/21 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL.** P1/I1/A1 suites pass synthetically. A synthetic root move preserves
   research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`, 26 checks). Reconnect
@@ -37,7 +37,13 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **19/19 PASS** (includes contract tests and all
-`Test-Dqix*.ps1`). Supporting evidence: `CompileAll2.ps1` compile ok;
-`Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`;
-`Test-DqixReleaseSafety.ps1` 99 checks; `Test-DqixPackagedStartup.ps1` closure verified.
+`Test-DqixWorkbenchAcceptance.ps1` → **21/21 PASS** (includes contract tests and all
+`Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
+`-CheckpointPath` and is not part of the runner). Supporting evidence recorded at the
+research-integration checkpoint: `CompileAll2.ps1` compile ok; `Test-DqixPortableStartup.ps1`
+23 checks with `PreparationStarted=False`; `Test-DqixReleaseSafety.ps1` 99 checks.
+`Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
+
+Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
+manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier
+and `Test-DqixExternalPathBundle.ps1` reject nested paths and extra directories.

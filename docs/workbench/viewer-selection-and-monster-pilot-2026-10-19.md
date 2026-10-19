@@ -21,9 +21,12 @@ source-backed monster/resource/code investigation. No extraction or clean-room r
 - Full `Test-DqixWorkbenchAcceptance.ps1`: all **20** scripts passed after integration,
   including the new main-viewer selection regression. No preparation was started.
 
-## Task 2: evidence discovery in progress
+## Task 2: adapter delivered and wired; real-data UI run opt-in
 
-An independent read-only subagent is tracing actual source/data, with no authority
-to modify files or start preparation. Implementation will follow verified record,
-archive/member, texture/material and code identities—not visual guesses or caller-
-supplied Verified flags. This task is not yet delivered or claimed complete.
+`DqixMonsterNamingPilot.cs/.ps1` and the reviewed manifest
+`dqix-monster-naming-pilot-sources.json` are wired into the viewer, startup
+fingerprint, compile lists, and release allowlist. `Test-DqixMonsterNamingPilot.ps1`
+passes inside the 21-test gate; `monster-naming-pilot.md` records 39 synthetic plus 17
+optional private adapter checks. The main-viewer real-data workflow
+`Test-DqixMonsterNamingWorkflow.ps1` is opt-in (`-CheckpointPath`) and was **not** run
+in this pass, so the real-ROM naming chain is not claimed as manually accepted.

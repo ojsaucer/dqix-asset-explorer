@@ -53,7 +53,7 @@ function Resolve-DqixMonsterPilotCsv {
 
 if ($MyInvocation.InvocationName -eq '.') { return }
 if (-not $DataWorkspace) { throw 'Specify -DataWorkspace explicitly. No preparation is started.' }
-if (-not $SourceIndexPath) { $SourceIndexPath = Join-Path $PSScriptRoot 'data\reference-index\monster-naming-pilot.sources.json' }
+if (-not $SourceIndexPath) { $SourceIndexPath = Join-Path $PSScriptRoot 'dqix-monster-naming-pilot-sources.json' }
 $token = [Threading.CancellationToken]::None
 if ($ValidateSourceCheckout) { [DqixMonsterNamingPilot]::ValidateSourceFiles($SourceIndexPath,$ValidateSourceCheckout,$token) }
 $inputs = [DqixMonsterNamingPilot+Inputs]::new()
