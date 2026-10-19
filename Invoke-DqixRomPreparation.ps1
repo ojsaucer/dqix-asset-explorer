@@ -116,7 +116,7 @@ $pointer = Join-Path $scope 'prepared-workspace.json'
 if (Test-Path -LiteralPath $pointer) { $null = Read-DqixPreparedWorkspace $scope $identity.SHA256 }
 $temp = $pointer + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
 $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temp -Encoding UTF8
-if (Test-Path -LiteralPath $pointer) { [IO.File]::Replace($temp, $pointer, $null) } else { [IO.File]::Move($temp, $pointer) }
+if (Test-Path -LiteralPath $pointer) { [IO.File]::Replace($temp, $pointer, [NullString]::Value) } else { [IO.File]::Move($temp, $pointer) }
 Remove-Item -LiteralPath $marker
 Progress 'Preparation complete: launcher validation passed. Fonts/Battle UI packages are optional and are not copied from private builds.'
 [pscustomobject]$result

@@ -52,19 +52,93 @@ function Get-DqixRomScope([string]$Workspace, [string]$RomSHA256) {
     if ($RomSHA256 -notmatch '^[a-f0-9]{64}$') { throw 'A full ROM SHA256 is required.' }
     return Get-DqixLocalPath (Join-Path $Workspace $RomSHA256.Substring(0,16))
 }
+# Portable pointer paths are always relative to their declared root. Rooted paths,
+# traversal/empty segments, stream/device syntax and reparse escapes are refused.
+function Test-DqixSafeRelativePath([string]$RelativePath) {
+    if ([string]::IsNullOrWhiteSpace($RelativePath) -or [IO.Path]::IsPathRooted($RelativePath)) { return $false }
+    if ($RelativePath.StartsWith('\\') -or $RelativePath -match '^[A-Za-z]:') { return $false }
+    foreach ($segment in ($RelativePath -split '[\\/]')) {
+        if (!$segment -or $segment -eq '.' -or $segment -eq '..') { return $false }
+        if ($segment.IndexOf(':') -ge 0 -or $segment -match '[\x00-\x1f]') { return $false }
+        if ($segment.EndsWith('.') -or $segment.EndsWith(' ')) { return $false }
+        if ($segment -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$') { return $false }
+    }
+    return $true
+}
+function Resolve-DqixSafeRelativePath([string]$Root, [string]$RelativePath, [string]$Label) {
+    if (!(Test-DqixSafeRelativePath $RelativePath)) {
+        throw "$Label must be a non-rooted relative path without traversal, empty or reparse-unsafe segments."
+    }
+    $rootPath = Get-DqixLocalPath $Root
+    $resolved = Get-DqixLocalPath (Join-Path $rootPath ($RelativePath -replace '/', '\'))
+    if (!(Test-DqixInside $resolved $rootPath)) { throw "$Label escapes its managed root." }
+    return $resolved
+}
+# A prepared pointer is the portable authority for paths. The checkpoint's legacy
+# absolute DataWorkspace/ManifestDirectory must bind to that resolved data root before
+# any caller (including the viewer startup) can use the checkpoint. Otherwise a later
+# root move could silently open the previously recorded location instead of the new one.
+function Assert-DqixCheckpointPathsBound([string]$CheckpointPath, [string]$DataRoot, [string]$Workspace) {
+    $checkpoint = $null
+    try { $checkpoint = Get-Content -LiteralPath $CheckpointPath -Raw | ConvertFrom-Json } catch {
+        throw "Prepared workspace checkpoint is not valid JSON: $CheckpointPath"
+    }
+    $data = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\')
+    $stale = $false
+    if ($checkpoint.PSObject.Properties['DataWorkspace'] -and $checkpoint.DataWorkspace -and [IO.Path]::IsPathRooted($checkpoint.DataWorkspace)) {
+        $stale = [IO.Path]::GetFullPath($checkpoint.DataWorkspace).TrimEnd('\') -ine $data
+    }
+    if (!$stale -and $checkpoint.PSObject.Properties['ManifestDirectory'] -and $checkpoint.ManifestDirectory -and [IO.Path]::IsPathRooted($checkpoint.ManifestDirectory)) {
+        $stale = !(Test-DqixInside ([IO.Path]::GetFullPath($checkpoint.ManifestDirectory)) $data)
+    }
+    if ($stale) {
+        throw "Prepared workspace checkpoint still records its previous data path; relocation is required. Run Repair-DqixPreparedWorkspace.ps1 -Workspace '$Workspace' (plan first, then -Apply)."
+    }
+}
 function Read-DqixPreparedWorkspace([string]$Scope, [string]$RomSHA256) {
     $scopePath = Get-DqixLocalPath $Scope
     $pointer = Join-Path $scopePath 'prepared-workspace.json'
     if (!(Test-Path -LiteralPath $pointer -PathType Leaf)) { return $null }
     $null = Get-DqixLocalPath $pointer
     $result = Get-Content -LiteralPath $pointer -Raw | ConvertFrom-Json
-    if ($result.SchemaVersion -ne 1 -or $result.Kind -ne 'dqix-prepared-workspace' -or $result.RomSHA256 -notmatch '^[a-f0-9]{64}$' -or
-        ($RomSHA256 -and $result.RomSHA256 -cne $RomSHA256)) { throw 'Prepared workspace ROM identity differs.' }
-    $data = Get-DqixLocalPath $result.DataWorkspace
-    $checkpoint = Get-DqixLocalPath $result.Checkpoint
-    if (!(Test-DqixInside $data $scopePath) -or !(Test-DqixInside $checkpoint $data) -or
-        $result.CheckpointSHA256 -notmatch '^[a-fA-F0-9]{64}$' -or
-        (Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash -ine $result.CheckpointSHA256) { throw 'Prepared workspace checkpoint changed or escapes its ROM scope.' }
+    if (($result.SchemaVersion -ne 1 -and $result.SchemaVersion -ne 2) -or $result.Kind -ne 'dqix-prepared-workspace' -or
+        $result.RomSHA256 -notmatch '^[a-f0-9]{64}$' -or ($RomSHA256 -and $result.RomSHA256 -cne $RomSHA256)) {
+        throw 'Prepared workspace ROM identity differs.'
+    }
+    if ($result.CheckpointSHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Prepared workspace checkpoint changed or escapes its ROM scope.' }
+    if ($result.SchemaVersion -eq 2) {
+        if (!$result.PSObject.Properties['DataWorkspaceRelative'] -or !$result.PSObject.Properties['CheckpointRelative']) {
+            throw 'Prepared workspace v2 pointer is missing its relative paths.'
+        }
+        $data = Resolve-DqixSafeRelativePath $scopePath $result.DataWorkspaceRelative 'DataWorkspaceRelative'
+        $checkpoint = Resolve-DqixSafeRelativePath $data $result.CheckpointRelative 'CheckpointRelative'
+    } else {
+        if (!$result.PSObject.Properties['DataWorkspace'] -or !$result.DataWorkspace -or
+            !$result.PSObject.Properties['Checkpoint'] -or !$result.Checkpoint) {
+            throw 'Prepared workspace v1 pointer is missing its absolute paths.'
+        }
+        $data = Get-DqixLocalPath $result.DataWorkspace
+        $checkpoint = Get-DqixLocalPath $result.Checkpoint
+        if (!(Test-DqixInside $data $scopePath)) {
+            throw "Prepared workspace uses a legacy absolute data path outside this ROM scope; relocation is required. Run Repair-DqixPreparedWorkspace.ps1 -Workspace '$([IO.Path]::GetDirectoryName($scopePath))' (plan first, then -Apply)."
+        }
+        if (!(Test-Path -LiteralPath $data -PathType Container)) {
+            throw "Prepared workspace data is missing at $data; relocation or reconnect is required. Run Repair-DqixPreparedWorkspace.ps1 -Workspace '$([IO.Path]::GetDirectoryName($scopePath))'."
+        }
+        if (!(Test-DqixInside $checkpoint $data)) { throw 'Prepared workspace checkpoint changed or escapes its ROM scope.' }
+    }
+    if (!(Test-Path -LiteralPath $data -PathType Container) -or !(Test-Path -LiteralPath $checkpoint -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash -ine $result.CheckpointSHA256) {
+        throw 'Prepared workspace checkpoint changed or escapes its ROM scope.'
+    }
+    Assert-DqixCheckpointPathsBound $checkpoint $data ([IO.Path]::GetDirectoryName($scopePath))
+    if ($result.SchemaVersion -eq 2) {
+        $resolved = [ordered]@{}
+        foreach ($property in $result.PSObject.Properties) { $resolved[$property.Name] = $property.Value }
+        $resolved['DataWorkspace'] = $data
+        $resolved['Checkpoint'] = $checkpoint
+        return [pscustomobject]$resolved
+    }
     return $result
 }
 function Find-DqixCheckpoint([string]$Workspace) {

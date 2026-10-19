@@ -71,8 +71,8 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (21/21 workbench gate); packaged startup and release safety pass; G2–G4 evidence
-  incomplete.
+  pass (22/22 workbench gate including prepared-workspace relocation); packaged startup
+  and release safety pass; G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 
@@ -106,8 +106,8 @@ Untested acceptance-matrix cases (not claimed supported):
 | External-drive and manual acceptance | Partial | External-path/drive simulations pass; manual record has 4 open defects |
 | Numeric performance budgets | Deferred | Baseline partial; budgets not agreed (R04) |
 | Monster provider compile issue (stale) | Verified | Test passed during review |
-| Migration with backup before schema change | Deferred | STORAGE-A pending |
-| Reconnect/relocation of portable root | Deferred | STORAGE-A pending |
-| Embedded absolute path rebind/rebuild | Deferred | STORAGE-A pending |
+| Migration with backup before schema change | Deferred | Project/research durable schemas still read-only for older versions |
+| Reconnect/relocation of prepared workspace | Implemented (synthetic + real-shaped probe) | v2 relative pointer, plan/apply repair with backups and hash binding; 87 checks; real external-drive move and UI reconnect deferred |
+| Embedded absolute path rebind/rebuild | Implemented for prepared pointer/checkpoint | `Repair-DqixPreparedWorkspace.ps1`; future preparation writer still emits v1 until changed |
 | Upstream submission and naming acceptance | Deferred | Proposals local-only |
 | ROM rebuilding, painting UI, new regional support | Deferred | Out of scope this pass |
