@@ -16,18 +16,85 @@ param(
     [string]$RomPath,
     [string]$SymbolPackageRelative = 'SYMBOL_LIBRARY',
     [string]$SymbolManifestSHA256,
-    [switch]$ValidateOnly
+    [switch]$ValidateOnly,
+    [switch]$AllowLegacyCheckpoint,
+    [string]$FailureSummaryPath
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+$startupStage='startup-script'
+$lifecyclePath=$null
+function Write-DqixViewerLifecycle([string]$Stage, [string]$Detail = '') {
+    $script:startupStage=$Stage
+    if (!$script:lifecyclePath) { return }
+    $record=[ordered]@{Utc=[DateTime]::UtcNow.ToString('o');ProcessId=$PID;Stage=$Stage;Detail=$Detail}
+    [IO.File]::AppendAllText((Get-DqixLocalPath $script:lifecyclePath), (($record | ConvertTo-Json -Compress) + [Environment]::NewLine))
+}
+trap {
+    $failure=$_
+    $failureLog=''
+    try {
+        $diagRoot=if ($Workspace) { $Workspace } else { Join-Path $PSScriptRoot 'DQIX_DATA' }
+        try { $diagRoot=Get-DqixLocalPath $diagRoot; [void][IO.Directory]::CreateDirectory((Join-Path $diagRoot 'diagnostics')) }
+        catch { $diagRoot=Join-Path ([IO.Path]::GetTempPath()) 'DqixViewerDiagnostics' }
+        if (!(Get-Command Write-DqixDiagnostic -ErrorAction SilentlyContinue)) { . "$PSScriptRoot\DqixDiagnostics.ps1" }
+        try {
+            $rec=Write-DqixDiagnostic -PortableRoot $diagRoot -Stage $startupStage -Message $failure.Exception.ToString() -Nested @($failure.ScriptStackTrace)
+        } catch {
+            $diagRoot=Join-Path ([IO.Path]::GetTempPath()) 'DqixViewerDiagnostics'
+            $rec=Write-DqixDiagnostic -PortableRoot $diagRoot -Stage $startupStage -Message $failure.Exception.ToString() -Nested @($failure.ScriptStackTrace)
+        }
+        $failureLog=Join-Path $diagRoot $rec.logPath
+    } catch { $failureLog='Diagnostic writing failed: '+$_.Exception.Message }
+    $summary="DQIX viewer failed at $startupStage.`r`n$($failure.Exception.Message)`r`nLocal log: $failureLog"
+    if ($FailureSummaryPath) {
+        try { [IO.File]::WriteAllText([IO.Path]::GetFullPath($FailureSummaryPath),$summary,[Text.Encoding]::Unicode) } catch { Write-Warning 'Launcher summary could not be written.' }
+    }
+    Write-Error -Message $summary -ErrorAction Continue
+    try { Write-DqixViewerLifecycle 'failure-presentation' ('ValidateOnly='+$ValidateOnly) } catch { }
+    if (!$ValidateOnly) {
+        try {
+            Add-Type -AssemblyName System.Windows.Forms
+            if (!('DqixViewerShell.WindowNative' -as [type])) {
+                Add-Type -Namespace DqixViewerShell -Name WindowNative -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hWnd, int nCmdShow);'
+            }
+            # An explicit managed form can be re-shown after SW_HIDE and owns its
+            # message loop independently of the disposed loading shell.
+            $errorForm=[Windows.Forms.Form]::new()
+            try {
+                $errorForm.Text='DQIX viewer startup failure'; $errorForm.Width=720; $errorForm.Height=300; $errorForm.StartPosition='CenterScreen'
+                $errorText=[Windows.Forms.TextBox]::new(); $errorText.Multiline=$true; $errorText.ReadOnly=$true; $errorText.ScrollBars='Vertical'; $errorText.Dock='Fill'; $errorText.Text=$summary
+                $errorClose=[Windows.Forms.Button]::new(); $errorClose.Text='Close'; $errorClose.Dock='Bottom'; $errorClose.Height=32
+                $errorClose.add_Click({ $errorForm.Close() })
+                $errorForm.Controls.Add($errorText); $errorForm.Controls.Add($errorClose)
+                $errorForm.add_Shown({
+                    param($sender,$e)
+                    [void][DqixViewerShell.WindowNative]::ShowWindow($sender.Handle,5)
+                    Write-DqixViewerLifecycle 'failure-form-shown' ('Handle='+$sender.Handle)
+                    if ($FailureSummaryPath) {
+                        try { [IO.File]::WriteAllText($FailureSummaryPath+'.shown','shown') } catch { Write-Warning 'Launcher presentation handshake could not be written.' }
+                    }
+                })
+                [Windows.Forms.Application]::Run($errorForm)
+                Write-DqixViewerLifecycle 'failure-form-loop-exit'
+            } finally { $errorForm.Dispose() }
+        }
+        catch { Write-Warning 'Could not display startup failure; see stderr/local diagnostic.' }
+    }
+    exit 1
+}
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
 if('DqixTextureViewer' -as [type]){throw 'Start the viewer in a fresh PowerShell process to avoid stale helpers.'}
 . "$PSScriptRoot\DqixWorkspace.ps1"
+$diagScript=Join-Path $PSScriptRoot 'DqixDiagnostics.ps1'
+if (Test-Path -LiteralPath $diagScript) { . $diagScript }
 $explicitWorkspace = [bool]$Workspace -or [bool]$env:DQIX_WORKSPACE -or [bool]$env:DQIX_VIEWER_WORKSPACE
-if (!$Workspace) { $Workspace = $env:DQIX_WORKSPACE }
-if (!$Workspace) { $Workspace = $env:DQIX_VIEWER_WORKSPACE }
-if (!$Workspace) { $Workspace = Join-Path $env:LOCALAPPDATA 'DqixViewer' }
-$Workspace = Get-DqixLocalPath $Workspace
+$layout=Resolve-DqixWorkspace $Workspace
+$Workspace=$layout.Workspace
+[void][IO.Directory]::CreateDirectory((Get-DqixLocalPath (Join-Path $Workspace 'diagnostics')))
+$lifecyclePath=Join-Path $Workspace ('diagnostics\viewer-'+$PID+'-'+[guid]::NewGuid().ToString('N')+'.jsonl')
+Write-DqixViewerLifecycle 'workspace-resolved' ($layout.Source+': '+$Workspace)
+Write-DqixViewerLifecycle 'checkpoint-discovery'
 $romHash = $null
 if ($RomPath) {
     $RomPath = Get-DqixLocalPath $RomPath
@@ -39,7 +106,7 @@ if ($RomPath) {
 }
 if (!$CheckpointPath -and !$RomPath) {
     $legacy = Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
-    if (!$explicitWorkspace -and (Test-Path -LiteralPath $legacy)) { $CheckpointPath = $legacy }
+    if ($AllowLegacyCheckpoint -and !$explicitWorkspace -and (Test-Path -LiteralPath $legacy)) { $CheckpointPath = $legacy }
     else { $CheckpointPath = Find-DqixCheckpoint $Workspace }
 }
 if (!$CheckpointPath) {
@@ -55,12 +122,14 @@ if (!$CheckpointPath) {
         } finally { $dialog.Dispose() }
         $romHash = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA256).Hash.ToLowerInvariant()
     }
+    Write-DqixViewerLifecycle 'rom-preparation'
     & (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy Bypass -File "$PSScriptRoot\Prepare-DqixWorkspace.ps1" -RomPath $RomPath -Workspace $Workspace
     if ($LASTEXITCODE -ne 0) { throw "ROM preparation failed (exit $LASTEXITCODE)." }
     $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $Workspace $romHash) $romHash
     if (!$prepared) { throw 'Preparation did not produce a verified workspace receipt.' }
     $CheckpointPath = $prepared.Checkpoint
 }
+Write-DqixViewerLifecycle 'checkpoint-reading'
 $CheckpointPath = Get-DqixLocalPath $CheckpointPath
 $selectedCheckpoint = Get-Content -LiteralPath $CheckpointPath -Raw | ConvertFrom-Json
 if ($romHash -and (!$selectedCheckpoint.PSObject.Properties['RomSHA256'] -or $selectedCheckpoint.RomSHA256 -cne $romHash)) { throw 'Selected checkpoint does not belong to the supplied ROM.' }
@@ -70,6 +139,7 @@ if(!$SavedSelectionDirectory){$SavedSelectionDirectory=Join-Path $dataWorkspace 
 if(!$CacheDirectory){$CacheDirectory=Join-Path $dataWorkspace 'VIEWER_USER_DATA\startup-cache'}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+if (!$ValidateOnly) { [Windows.Forms.Application]::SetUnhandledExceptionMode([Windows.Forms.UnhandledExceptionMode]::ThrowException) }
 $state=[hashtable]::Synchronized(@{Phase='Starting verified private viewer';Notice=''})
 $cancellation=[Threading.CancellationTokenSource]::new()
 $shell=$null;$worker=$null;$library=$null;$viewer=$null;$result=$null
@@ -99,6 +169,7 @@ try {
         # always visible; this is a no-op when the window is already visible.
         [void][DqixViewerShell.WindowNative]::ShowWindow($shell.Handle,5);[Windows.Forms.Application]::DoEvents()
     }
+    Write-DqixViewerLifecycle 'catalog-initialization'
     $worker=[PowerShell]::Create()
     [void]$worker.AddCommand((Join-Path $PSScriptRoot 'Initialize-DqixViewerStartup.ps1')).AddParameter('CheckpointPath',$CheckpointPath).AddParameter('ManifestDirectory',$ManifestDirectory).AddParameter('DataWorkspace',$dataWorkspace).AddParameter('CacheDirectory',$CacheDirectory).AddParameter('ProgressState',$state).AddParameter('CancellationToken',$cancellation.Token)
     if(!$ValidateOnly){[void]$worker.AddParameter('SavedSelectionDirectory',$SavedSelectionDirectory)}
@@ -106,6 +177,7 @@ try {
     while(!$async.IsCompleted){
         if($state.Phase -cne $lastPhase){
             $lastPhase=$state.Phase
+            Write-DqixViewerLifecycle 'catalog-initialization' $lastPhase
             $events.Add([pscustomobject]@{Utc=[DateTime]::UtcNow.ToString('o');Phase=$lastPhase})
             if($null -ne $shell){$label.Text=$state.Notice+"`r`n"+$lastPhase}
             if($null -ne $bar -and $bar.Value -lt $bar.Maximum){$bar.Value=[Math]::Min($bar.Maximum,$bar.Value+1)}
@@ -118,6 +190,7 @@ try {
     if($worker.HadErrors){throw $worker.Streams.Error[0].Exception}
     $cancellation.Token.ThrowIfCancellationRequested()
     if($output.Count -ne 1){throw 'Startup worker returned no unique verified catalog.'}
+    Write-DqixViewerLifecycle 'catalog-verified'
     $result=$output[0];$library=$result.Library;$mapSources=$result.Maps
     $checkpointFile=$result.Checkpoint;$manifests=$result.ManifestDirectory
     $log=Join-Path $CacheDirectory ("startup-{0}.json" -f $PID)
@@ -129,23 +202,33 @@ try {
         [pscustomobject]@{CanonicalAssets=$library.Items.Count;Occurrences=$library.OccurrenceCount;SpriteSources=$library.SpriteSources.Count;MapSources=$mapSources.Count;Checkpoint=$checkpointFile;PrivateOnly=$true;CacheState=$result.CacheState;Fingerprint=$result.Fingerprint;FullRowsResolved=$library.Catalog.ResolvedRows}
         return
     }
+    Write-DqixViewerLifecycle 'form-construction-start'
     $label.Text='Creating native controls and first-page inspection';$shell.Refresh()
     $viewer=[DqixTextureViewer]::new($library,$result.SavedSelections)
+    Write-DqixViewerLifecycle 'form-constructed'
     $viewer.FontWorkspace=$result.DataWorkspace
     $viewer.SymbolWorkspace=$result.DataWorkspace
     $viewer.SymbolPackageRelative=$SymbolPackageRelative
     $viewer.SymbolManifestSHA256=$SymbolManifestSHA256
+    Write-DqixViewerLifecycle 'map-attachment-start'
     if($mapSources.Count){$viewer.AttachMaps($mapSources)}
+    Write-DqixViewerLifecycle 'map-attachment-complete'
+    $viewer.add_Shown({ Write-DqixViewerLifecycle 'form-shown' ('Handle='+$viewer.Handle+'; Visible='+$viewer.Visible) })
+    $viewer.add_FormClosing({ param($sender,$e) Write-DqixViewerLifecycle 'form-closing' ('Reason='+$e.CloseReason+'; Cancel='+$e.Cancel) })
+    $viewer.add_FormClosed({ param($sender,$e) Write-DqixViewerLifecycle 'form-closed' ('Reason='+$e.CloseReason) })
     $shell.Close();$shell.Dispose();$shell=$null
-    try{[Windows.Forms.Application]::Run($viewer)}
+    Write-DqixViewerLifecycle 'message-loop-start'
+    try{
+        [Windows.Forms.Application]::Run($viewer)
+        Write-DqixViewerLifecycle 'message-loop-exit'
+    }
     finally{$viewer.Dispose();$viewer=$null}
 } catch {
     $failure=$_.Exception
-    if($null -ne $shell){
-        $bar.Style='Blocks';$label.Text='ERROR / CANCELLED: '+$failure.Message;$cancel.Text='Close';$cancel.Enabled=$true
-        $cancel.add_Click({$shell.Close()})
-        $shell.Refresh()
-    }
+    $failedStage=$startupStage
+    try { Write-DqixViewerLifecycle 'failure' ($failedStage+': '+$failure.ToString()) }
+    catch { Write-Warning 'Could not append lifecycle failure record.' }
+    $startupStage=$failedStage
     try {
         if(('DqixViewerStartup' -as [type]) -and (Test-Path -LiteralPath $CacheDirectory)){
             [DqixViewerStartup]::PrivateDirectory([IO.Path]::GetFullPath($CacheDirectory))
@@ -154,10 +237,7 @@ try {
             [ordered]@{Status='failed-or-cancelled';Error=$failure.ToString();Events=$events.ToArray()}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath $log -Encoding UTF8
         }
     } catch { Write-Warning "Could not write startup diagnostic: $_" }
-    if($null -ne $shell){
-        if($cancellation.IsCancellationRequested){$shell.Close()}
-        else {while($shell.Visible){[Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 30}}
-    }
+    if ($null -ne $shell) { $shell.Hide() }
     throw $failure
 } finally {
     if($null -ne $viewer){$viewer.Dispose()}

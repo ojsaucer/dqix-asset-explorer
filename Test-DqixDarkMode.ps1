@@ -16,13 +16,14 @@ if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_DARK_MODE'}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $paths=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs',
-    'DqixTextureViewer.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
+    'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
     'DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs',
-    'DqixModelResources.cs','DqixAreaScenes.cs','DqixBrowserAdapter.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs') |
+    'DqixModelResources.cs','DqixAreaScenes.cs','DqixBrowserAdapter.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs',
+    'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
 $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core',
-    'System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml',
+    'System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
     (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),
     (Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),
     [Management.Automation.PSObject].Assembly.Location)

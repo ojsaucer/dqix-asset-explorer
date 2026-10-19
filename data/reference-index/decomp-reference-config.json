@@ -1,0 +1,344 @@
+﻿{
+    "repository":  "https://github.com/ZevyaDev/dqix-decomp",
+    "commit":  "0b9299991f2a03717689e531c64804f909bafd98",
+    "branch":  "decomp-matching",
+    "region":  "USA",
+    "formatVersion":  1,
+    "sourceLicenseNote":  "Reference metadata only. Decomp source code and large datasets are not bundled; redistribution rights must be reviewed before publishing source excerpts.",
+    "generationRecipe":  "Import pinned config (region, modules/overlays, symbols, source ranges) with commit override; label unresolved/ambiguous targets; build immutable commit-bound URLs; serialize small JSON index with provenance. No checkout build or network access. Generated from dqix-decomp-leads.json (27 leads) with \u003c=50 symbols.",
+    "modules":  [
+                    "main",
+                    "Overlay 1",
+                    "Overlay 14",
+                    "Overlay 17",
+                    "Overlay 31"
+                ],
+    "symbols":  [
+                    {
+                        "name":  "NSBXX_LinkTEX",
+                        "address":  null
+                    },
+                    {
+                        "name":  "AttachTextureImageToModel",
+                        "address":  null
+                    },
+                    {
+                        "name":  "AttachTexturePaletteToModel",
+                        "address":  null
+                    },
+                    {
+                        "name":  "InitializeModelAnimationFromMAM",
+                        "address":  null
+                    },
+                    {
+                        "name":  "FormatFilename",
+                        "address":  null
+                    },
+                    {
+                        "name":  "LoadZoneObjectResource",
+                        "address":  null
+                    },
+                    {
+                        "name":  "ExtractFileFromGP",
+                        "address":  null
+                    },
+                    {
+                        "name":  "FileIO.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "FontBankLoader.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "FontGlyphTable.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "GlyphMetrics.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "GlyphBitmapContext.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "MessageSystem.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "BmdjScriptNode.h",
+                        "address":  null
+                    },
+                    {
+                        "name":  "Zone",
+                        "address":  null
+                    }
+                ],
+    "sourceRanges":  [
+                         {
+                             "path":  "src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp",
+                             "start":  18,
+                             "end":  33,
+                             "symbol":  "NSBXX_LinkTEX"
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp",
+                             "start":  30,
+                             "end":  52,
+                             "symbol":  "AttachTextureImageToModel"
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp",
+                             "start":  30,
+                             "end":  50,
+                             "symbol":  "AttachTexturePaletteToModel"
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp",
+                             "start":  33,
+                             "end":  52,
+                             "symbol":  "InitializeModelAnimationFromMAM"
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "i",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp",
+                             "start":  8,
+                             "end":  17,
+                             "symbol":  "FormatFilename"
+                         },
+                         {
+                             "path":  "src/World/LoadZoneObjectResource.cpp",
+                             "start":  14,
+                             "end":  70,
+                             "symbol":  "LoadZoneObjectResource"
+                         },
+                         {
+                             "path":  "include/World/ZoneResourceInitialization.h",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "i",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "src/Combat/Main/ExtractFileFromGP2.cpp",
+                             "start":  27,
+                             "end":  49,
+                             "symbol":  "ExtractFileFromGP"
+                         },
+                         {
+                             "path":  "include/Filesystem/FileIO.h",
+                             "start":  43,
+                             "end":  49,
+                             "symbol":  "FileIO.h"
+                         },
+                         {
+                             "path":  "include/Resource/FontBankLoader.h",
+                             "start":  1,
+                             "end":  40,
+                             "symbol":  "FontBankLoader.h"
+                         },
+                         {
+                             "path":  "include/Resource/FontGlyphTable.h",
+                             "start":  4,
+                             "end":  22,
+                             "symbol":  "FontGlyphTable.h"
+                         },
+                         {
+                             "path":  "include/Graphics/GlyphMetrics.h",
+                             "start":  5,
+                             "end":  14,
+                             "symbol":  "GlyphMetrics.h"
+                         },
+                         {
+                             "path":  "include/Graphics/GlyphBitmapContext.h",
+                             "start":  1,
+                             "end":  20,
+                             "symbol":  "GlyphBitmapContext.h"
+                         },
+                         {
+                             "path":  "include/Resource/MessageSystem.h",
+                             "start":  1,
+                             "end":  80,
+                             "symbol":  "MessageSystem.h"
+                         },
+                         {
+                             "path":  "include/Resource/MessageGlyphSlot.h",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "include/Resource/MessageUpdate.h",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "i",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "include/World/BmdjScriptNode.h",
+                             "start":  8,
+                             "end":  40,
+                             "symbol":  "BmdjScriptNode.h"
+                         },
+                         {
+                             "path":  "include/World/Zone3D.h",
+                             "start":  95,
+                             "end":  215,
+                             "symbol":  "Zone"
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "UNPACKED/overlay/overlay_0014.bin",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "decode_ov14.py",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "i",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         },
+                         {
+                             "path":  "s",
+                             "start":  null,
+                             "end":  null,
+                             "symbol":  null
+                         }
+                     ]
+}

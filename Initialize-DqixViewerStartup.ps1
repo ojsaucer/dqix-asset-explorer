@@ -30,15 +30,22 @@ try {
     $manifests=(Resolve-Path -LiteralPath $ManifestDirectory).Path.TrimEnd('\')
     if($manifests -ine [IO.Path]::GetFullPath($checkpoint.ManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
     $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
-        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs')
+        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
     $helpers += 'DqixAreaScenes.cs'
+    $helpers += 'DqixDurableJson.cs'
+    $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
+    $bound += 'data\reference-index\monster-naming-pilot.sources.json'
     $hashes=@{}
-    foreach($name in $bound){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name) -Algorithm SHA256).Hash}
+    foreach($name in $bound){
+        $helperPath=Join-Path $PSScriptRoot $name
+        if (!(Test-Path -LiteralPath $helperPath -PathType Leaf)) { throw "Required viewer startup dependency is missing: $name" }
+        $hashes[$name]=(Get-FileHash -LiteralPath $helperPath -Algorithm SHA256 -ErrorAction Stop).Hash
+    }
     $ProgressState.Phase='Compiling verified viewer helpers'
     $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
     $wpf=Join-Path $framework 'WPF'
-    Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml',
+    Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
         (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
     $CancellationToken.ThrowIfCancellationRequested()
     $ProgressState.Phase='Verifying sprite layout approvals'

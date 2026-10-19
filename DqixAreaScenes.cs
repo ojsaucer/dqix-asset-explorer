@@ -1131,6 +1131,24 @@ public sealed class DqixAreaBrowser : Forms.Form
         associations.Name = "AreaModelAssociations"; associations.Text = "Model associations"; associations.AutoSize = true; tools.Controls.Add(associations);
         resolution.Name = "AreaResolution"; resolution.DropDownStyle = Forms.ComboBoxStyle.DropDownList; resolution.Width = 125;
         resolution.Items.AddRange(new object[] { "Viewport (HD)", "1024 x 768", "512 x 384", "DS 256 x 192" }); resolution.SelectedIndex = 0; tools.Controls.Add(resolution);
+        var exportPreview = new Forms.Button { Name = "ExportAreaPreview", Text = "Export preview...", AutoSize = true };
+        exportPreview.Click += delegate
+        {
+            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the preview export." })
+                if (dialog.ShowDialog(this) == Forms.DialogResult.OK)
+                    try { var r = ExportPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 0, 0); status.Text = "Preview exported: " + r.PngPath; }
+                    catch (Exception error) { status.Text = "Preview export unavailable: " + error.Message; }
+        };
+        tools.Controls.Add(exportPreview);
+        var exportAnimated = new Forms.Button { Name = "ExportAnimatedGif", Text = "Export animated GIF...", AutoSize = true };
+        exportAnimated.Click += delegate
+        {
+            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a destination for the animated export." })
+                if (dialog.ShowDialog(this) == Forms.DialogResult.OK)
+                    try { var r = ExportAnimatedPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 0, 0, (double)rate.Value); status.Text = "Animated exported: " + r.FilePath + " (" + r.FrameCount + " frames)"; }
+                    catch (Exception error) { status.Text = "Animated export unavailable: " + error.Message; }
+        };
+        tools.Controls.Add(exportAnimated);
         tools.SetFlowBreak(resolution, true);
         tools.Controls.Add(new Forms.Label { Text = "WASD: fly  Q/E: down/up  Shift: faster  Hold right mouse: look  Esc: release  Left drag: orbit  Wheel: dolly", AutoSize = true });
         layout.Controls.Add(tools, 0, 0);
@@ -1443,6 +1461,93 @@ public sealed class DqixAreaBrowser : Forms.Form
         if (scene == null) throw new InvalidOperationException("No area loaded.");
         return RenderScene(scene, camera.Snapshot(), 1024, 768, timeOfDay, frame, CancellationToken.None);
     }
+
+    // M3: render the current area/scene preview (PNG) to a user destination.
+    public DqixPreviewExport.StillResult ExportPreview(string parent, IEnumerable<string> protectedRoots, int width, int height)
+    {
+        if (scene == null) throw new InvalidOperationException("No area loaded.");
+        int w = width > 0 ? width : 1024;
+        int h = height > 0 ? height : 768;
+        if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+        int timeState = Math.Max(0, time.SelectedIndex);
+        long frame = (long)playbackFrame;
+        var roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        var recipe = new DqixPreviewExport.StillRecipe
+        {
+            Section = "Areas",
+            Identity = scene.Area,
+            Label = scene.Area,
+            CaptureMode = "visible-view",
+            Width = w,
+            Height = h,
+            SizeMode = "current-preview",
+            BackgroundArgb = unchecked((int)((uint)0xFF000000 | (uint)((raster.BackgroundR & 0xFF) << 16) | (uint)((raster.BackgroundG & 0xFF) << 8) | (uint)(raster.BackgroundB & 0xFF))),
+            PreserveAlpha = true,
+            TimingProfileVersion = "inspect-v1",
+            SamplingMode = "static",
+        };
+        recipe.SourceHashes["area"] = scene.Area;
+        recipe.Limitations.Add("Derived render: inspection preview, not native export.");
+        return DqixPreviewExport.ExportStill(recipe, delegate
+        {
+            var view = camera.Snapshot();
+            List<DqixModelPart> parts;
+            lock (scene) { parts = scene.EvaluateAt(timeState, frame); }
+            var target = new DqixModelFrame(w, h); // transparent background for preview content
+            DqixModelRasterizer.Render(target, view, parts, scene.Texture, raster, CancellationToken.None);
+            return target.ToBitmap();
+        }, parent, roots);
+    }
+
+    // M4: export an animated GIF of the current area/scene playback.
+    public DqixAnimatedExport.AnimatedResult ExportAnimatedPreview(string parent, IEnumerable<string> protectedRoots, int width, int height, double fps)
+    {
+        if (scene == null) throw new InvalidOperationException("No area loaded.");
+        if (fps <= 0) fps = 30;
+        int w = width > 0 ? width : 1024;
+        int h = height > 0 ? height : 768;
+        if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+        int timeState = Math.Max(0, time.SelectedIndex);
+        int frames = scene.SourceFrames;
+        if (frames < 2) frames = 2;
+        if (frames > 360) frames = 360;
+        var roots = new List<string>();
+        if (protectedRoots != null) roots.AddRange(protectedRoots);
+        var recipe = new DqixAnimatedExport.AnimatedRecipe
+        {
+            Section = "Areas",
+            Identity = scene.Area,
+            Label = scene.Area,
+            Width = w,
+            Height = h,
+            FramesPerSecond = fps,
+            FrameCount = frames,
+            SamplingMode = "smooth",
+            TimingProfileVersion = "inspect-v1",
+        };
+        recipe.SourceHashes["area"] = scene.Area;
+        recipe.Limitations.Add("Derived render: inspection playback; not native export.");
+        return DqixAnimatedExport.ExportGif(recipe, delegate(int i)
+        {
+            long frame = i % Math.Max(1, scene.SourceFrames);
+            var view = camera.Snapshot();
+            List<DqixModelPart> parts;
+            lock (scene) { parts = scene.EvaluateAt(timeState, frame); }
+            var target = new DqixModelFrame(w, h); // transparent background for preview content
+            DqixModelRasterizer.Render(target, view, parts, scene.Texture, raster, CancellationToken.None);
+            return target.ToBitmap();
+        }, parent, roots);
+    }
+
+    // Aliases for callers/tests using alternate naming.
+    public DqixPreviewExport.StillResult ExportAreaPreview(string parent, IEnumerable<string> protectedRoots, int width, int height) { return ExportPreview(parent, protectedRoots, width, height); }
+    public DqixPreviewExport.StillResult ExportScenePreview(string parent, IEnumerable<string> protectedRoots, int width, int height) { return ExportPreview(parent, protectedRoots, width, height); }
+    public DqixPreviewExport.StillResult ExportAreaScenePreview(string parent, IEnumerable<string> protectedRoots, int width, int height) { return ExportPreview(parent, protectedRoots, width, height); }
+    public DqixAnimatedExport.AnimatedResult ExportAnimatedGif(string parent, IEnumerable<string> protectedRoots, int width, int height, double fps) { return ExportAnimatedPreview(parent, protectedRoots, width, height, fps); }
+    public DqixAnimatedExport.AnimatedResult ExportAreaAnimatedPreview(string parent, IEnumerable<string> protectedRoots, int width, int height, double fps) { return ExportAnimatedPreview(parent, protectedRoots, width, height, fps); }
+    public DqixAnimatedExport.AnimatedResult ExportAreaAnimatedGif(string parent, IEnumerable<string> protectedRoots, int width, int height, double fps) { return ExportAnimatedPreview(parent, protectedRoots, width, height, fps); }
+    public DqixAnimatedExport.AnimatedResult ExportSceneAnimatedPreview(string parent, IEnumerable<string> protectedRoots, int width, int height, double fps) { return ExportAnimatedPreview(parent, protectedRoots, width, height, fps); }
     static Bitmap RenderScene(DqixAreaScenes.Scene source, DqixModelCamera view, int width, int height, int timeState, long frame, CancellationToken token)
     {
         lock (source)

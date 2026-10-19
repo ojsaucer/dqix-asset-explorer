@@ -1135,11 +1135,11 @@ public sealed class DqixTextureViewer : Form
     private DataGridView grid { get { return activeSection == 1 ? assembledGrid : nativeGrid; } }
     private readonly DqixTileGallery tileGallery = new DqixTileGallery { Name = "ResultTiles", Visible = false };
     private readonly CheckBox gridLayoutToggle = new CheckBox { Name = "GridLayout", AutoSize = true,
-        Text = "Grid layout", Margin = new Padding(12, 6, 4, 4),
+        Text = "&Grid layout", Margin = new Padding(12, 6, 4, 4),
         AccessibleName = "Grid layout", AccessibleDescription = "Show the current section as a grid of thumbnails instead of one row per entry." };
     private bool gridLayout;
     private readonly CheckBox darkModeToggle = new CheckBox { Name = "DarkMode", AutoSize = true,
-        Text = "Dark mode", Margin = new Padding(12, 6, 4, 4),
+        Text = "&Dark mode", Margin = new Padding(12, 6, 4, 4),
         AccessibleName = "Dark mode", AccessibleDescription = "Display-only dark theme for this viewer window; remembered for the next launch. Native PNGs, picks and exports are unchanged." };
     private DqixViewerTheme theme = DqixViewerTheme.Light;
     private DqixViewerPreferences preferences;
@@ -1154,7 +1154,7 @@ public sealed class DqixTextureViewer : Form
     private readonly Button slower = new Button(), faster = new Button(), normalSpeed = new Button(), advancedToggle = new Button();
     private readonly TableLayoutPanel advancedAnimation = new TableLayoutPanel();
     private readonly Button play = new Button(), export = new Button(), cancelExport = new Button(), previous = new Button(), next = new Button();
-    private readonly Button exportCurrentSprite = new Button { Name = "ExportCurrentSpritePng", Text = "Export current PNG...", AutoSize = true, Enabled = false };
+    private readonly Button exportCurrentSprite = new Button { Name = "ExportCurrentSpritePng", Text = "Export current PNG...", AutoSize = true, Enabled = false, AccessibleName = "Export current sprite PNG" };
     private readonly System.Windows.Forms.Timer animation = new System.Windows.Forms.Timer(), debounce = new System.Windows.Forms.Timer();
     private readonly List<Bitmap> pageThumbnails = new List<Bitmap>();
     private List<DqixViewerAsset> matches;
@@ -1215,6 +1215,12 @@ public sealed class DqixTextureViewer : Form
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
     private TabControl inspectorTabs;
+    private DqixResearchPanel researchPanel;
+    private DqixBrowserShellModel researchShell;
+    private DqixResearchStore researchStore;
+    private BackgroundWorker monsterPilotWorker;
+    private CancellationTokenSource monsterPilotCancellation;
+    private DqixMonsterNamingPilot.Result monsterPilotResult;
     private bool navigating, restoring;
     // Guards the one-time derivation of the 3D-model image set so the error path unchecking the
     // option cannot re-enter the option's own CheckedChanged handler.
@@ -1569,6 +1575,115 @@ public sealed class DqixTextureViewer : Form
             theme.Apply(tab);
         }
     }
+    // BackgroundWorker clears IsBusy before delivering its UI completion event.
+    // Keep the operation busy until evidence publication/citation copying finishes.
+    public bool MonsterInvestigationBusy { get { return monsterPilotWorker != null; } }
+    public DqixMonsterNamingPilot.Result LastMonsterInvestigation { get { return monsterPilotResult; } }
+    private void StartMonsterInvestigation(bool citationOnly)
+    {
+        if (MonsterInvestigationBusy) throw new InvalidOperationException("An investigation is already running. Cancel it or wait for completion.");
+        if (library.ModelOptions == null) throw new InvalidOperationException("This investigation requires an existing prepared ROM workspace. No preparation will be started.");
+        if (citationOnly && monsterPilotResult == null) throw new InvalidOperationException("Run the source investigation before selecting a citation.");
+        string code = library.ModelOptions.CodeDirectory;
+        if (String.IsNullOrEmpty(code)) throw new InvalidOperationException("The application source-index location is unavailable.");
+        var inputs = new DqixMonsterNamingPilot.Inputs {
+            DataWorkspace = library.ModelOptions.Workspace,
+            SourceIndexPath = Path.Combine(code,"data","reference-index","monster-naming-pilot.sources.json"),
+            Region = "USA", Language = "en", MonsterId = 2
+        };
+        var oldObservation = monsterPilotResult;
+        if (!citationOnly) monsterPilotResult = null;
+        var cancellation = new CancellationTokenSource();
+        monsterPilotCancellation = cancellation;
+        var worker = new BackgroundWorker();
+        monsterPilotWorker = worker;
+        researchPanel.SetInvestigationBusy(true,citationOnly ? "Rechecking original inputs before copying the citation…" : "Reading monster record, named resources and material bindings…",!citationOnly);
+        worker.DoWork += delegate(object sender, DoWorkEventArgs args) {
+            if (citationOnly) {
+                DqixMonsterNamingPilot.Revalidate(oldObservation,cancellation.Token);
+                args.Result = oldObservation;
+            } else {
+                var observation = DqixMonsterNamingPilot.Investigate(inputs,cancellation.Token);
+                DqixMonsterNamingPilot.ResolveAssets(observation,library.OccurrenceRecords,delegate(DqixCatalogRow row,string field){return row.Field(field);},cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                args.Result = observation;
+            }
+        };
+        worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs args) {
+            try {
+                if (IsDisposed || Disposing || researchPanel.IsDisposed) return;
+                if (args.Error != null || cancellation.IsCancellationRequested) {
+                    monsterPilotResult = null;
+                    string reason = cancellation.IsCancellationRequested || args.Error is OperationCanceledException ? "Investigation cancelled; no preparation was started." : "Investigation unavailable: " + args.Error.Message;
+                    researchPanel.ShowInvestigation(reason,"",new KeyValuePair<string,string>[0],new DqixResearchStore.CodeReference[0]);
+                    researchPanel.SetInvestigationBusy(false,reason,false);
+                    return;
+                }
+                monsterPilotResult = (DqixMonsterNamingPilot.Result)args.Result;
+                researchPanel.SetInvestigationBusy(false,"Source-bound observation ready. Choose a texture and source function; a proposed name remains a hypothesis.",false);
+                if (citationOnly) { Guard(delegate { researchPanel.ApplyInvestigationCitation(); }); return; }
+                PublishMonsterInvestigation(monsterPilotResult);
+            } catch (Exception error) {
+                monsterPilotResult = null;
+                if (!IsDisposed && !Disposing && !researchPanel.IsDisposed) researchPanel.SetInvestigationBusy(false,"Investigation unavailable: " + error.Message,false);
+            } finally {
+                if (Object.ReferenceEquals(monsterPilotWorker,worker)) monsterPilotWorker = null;
+                if (Object.ReferenceEquals(monsterPilotCancellation,cancellation)) monsterPilotCancellation = null;
+                cancellation.Dispose();worker.Dispose();
+            }
+        };
+        worker.RunWorkerAsync();
+    }
+    private void PublishMonsterInvestigation(DqixMonsterNamingPilot.Result result)
+    {
+        var summary = new StringBuilder();
+        summary.AppendLine("Observed monster record " + result.Monster.MonsterId + ": " + result.Monster.DisplayName + " | model " + result.Monster.ModelName);
+        summary.AppendLine(result.ClaimScope).AppendLine("Proof identity: " + result.ProofId).AppendLine("Context identity: " + result.ContextId);
+        summary.AppendLine("Native model SHA256: " + result.NativeLeafSHA256).AppendLine("\r\nOriginal resource chain:");
+        foreach (var hop in result.Chain) summary.AppendLine(hop.Kind + " | " + hop.Name + " | member " + hop.Index + " | offset 0x" + hop.Offset.ToString("x") + " | stored/decoded " + hop.StoredLength + "/" + hop.DecodedLength + "\r\n  SHA256 " + hop.DecodedSHA256);
+        summary.AppendLine("\r\nExact native material bindings:");
+        foreach (var material in result.Materials) summary.AppendLine("Model " + material.ModelIndex + ", material " + material.MaterialIndex + ": " + material.TextureLabel + " / " + material.PaletteLabel + " | " + material.Width + "×" + material.Height);
+        var assets = new List<KeyValuePair<string,string>>();
+        foreach (string id in result.ResolvedAssetIds()) {
+            DqixViewerAsset asset;
+            if (library.ById.TryGetValue(id,out asset)) assets.Add(new KeyValuePair<string,string>(id,asset.Name));
+        }
+        summary.AppendLine("\r\nBrowser matches:");
+        foreach (var match in result.AssetMatches) {
+            summary.AppendLine(match.Status + ": " + match.AssetId);
+            foreach (string reason in match.Reasons) summary.AppendLine("  " + reason);
+        }
+        var references = new List<DqixResearchStore.CodeReference>();
+        var sourceUrls = new Dictionary<string,string>(StringComparer.Ordinal);
+        summary.AppendLine("\r\nReviewed source citations (source lines are not binary addresses):");
+        foreach (var reference in result.SourceReferences) {
+            summary.AppendLine(reference.Key + " | " + reference.Module + " " + reference.BinaryStart + " " + reference.Symbol + "\r\n" + reference.ImmutableUrl);
+            if (!String.IsNullOrEmpty(reference.Symbol)) {
+                references.Add(new DqixResearchStore.CodeReference {
+                    repository = "ZevyaDev/dqix-decomp",commit = result.SourceCommit,region = result.Region,module = reference.Module,address = reference.BinaryStart,symbol = reference.Symbol,contentFingerprint = reference.SourceSHA256
+                });
+                sourceUrls[reference.Module+"\0"+reference.BinaryStart] = reference.ImmutableUrl;
+            }
+        }
+        summary.AppendLine("\r\nLimitations:");
+        foreach (string reason in result.Limitations) summary.AppendLine("• " + reason);
+        foreach (string reason in result.UnverifiedReasons) summary.AppendLine("Unresolved: " + reason);
+        var evidence = new StringBuilder();
+        evidence.AppendLine("Observed USA/en combat monster record " + result.Monster.MonsterId + ": " + result.Monster.DisplayName + ", model " + result.Monster.ModelName + ".");
+        foreach (var hop in result.Chain) if (hop.Kind == "GPC2-member" || hop.Kind == "named-NARC/LZ10" || hop.Kind == "named-NARC-model") evidence.AppendLine(hop.Kind + ": " + hop.Name + " (member " + hop.Index + ", offset " + hop.Offset + ").");
+        evidence.AppendLine("Native model SHA256: " + result.NativeLeafSHA256 + ".");
+        evidence.AppendLine("Observation: " + result.ProofId + ". Source pin: " + result.SourceCommit + ".");
+        foreach (var reference in result.SourceReferences) if (reference.Key == "combat-table-loader" || reference.Key == "numeric-lookup" || reference.Key == "combat-model-loader" || reference.Key == "object-model-loader" || reference.Key == "material-link") evidence.AppendLine(reference.Key + ": " + reference.ImmutableUrl);
+        evidence.AppendLine("Combat resource linkage only. Not a bestiary display number, animation assignment, binary-equivalence certification, runtime observation, or approval of this naming proposal.");
+        researchPanel.ShowInvestigation(summary.ToString(),evidence.ToString(),assets,references,sourceUrls);
+    }
+    private void SelectInvestigatedAsset(string id)
+    {
+        DqixViewerAsset asset;
+        if (!library.ById.TryGetValue(id,out asset)) throw new InvalidOperationException("The investigated asset is not in this catalog.");
+        Inspect(asset);
+        using (var image = library.ReadNative(asset)) researchPanel.SetInvestigationPreview(image);
+    }
     public void AttachMaps(PSObject[] sources)
     {
         if (MapBrowser != null) throw new InvalidOperationException("Map sources already attached.");
@@ -1697,7 +1812,7 @@ public sealed class DqixTextureViewer : Form
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            search.Name = "MapSearch"; search.Dock = DockStyle.Fill;
+            search.Name = "MapSearch"; search.Dock = DockStyle.Fill; search.AccessibleName = "Map search";
             choices.Name = "MapSource"; choices.Dock = DockStyle.Fill; choices.HorizontalScrollbar = true; choices.IntegralHeight = false;
             choices.AccessibleName = "Map files";
             choices.DrawMode = DrawMode.OwnerDrawFixed; choices.ItemHeight = DqixThumbnailList.RowHeight;
@@ -1706,17 +1821,19 @@ public sealed class DqixTextureViewer : Form
             thumbnails.Changed += RefreshGrid;
             grid.ItemActivated += delegate(DqixTileItem item) { Source source = item.Tag as Source; if (source != null) choices.SelectedItem = source; };
             grid.TilePainted += OnTilePainted;
-            status.AutoSize = true; status.Text = "Choose a map. Assembled previews are not native export targets.";
+            grid.AccessibleName = "Map tiles";
+            canvas.AccessibleName = "Map preview";
+            status.AutoSize = true; status.Text = "Choose a map. Assembled previews are not native export targets."; status.AccessibleName = "Map status";
             canvas.Dock = DockStyle.Fill;
             FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
             tools.Controls.Add(new Label { Text = "Tile number", AutoSize = true });
-            tile.Name = "MapTile"; tile.Minimum = 0; tile.Maximum = 0; tools.Controls.Add(tile);
-            inspect.Name = "InspectMapTile"; inspect.Text = "Show original tile"; inspect.AutoSize = true;
+            tile.Name = "MapTile"; tile.Minimum = 0; tile.Maximum = 0; tile.AccessibleName = "Tile number"; tools.Controls.Add(tile);
+            inspect.Name = "InspectMapTile"; inspect.Text = "Show original tile"; inspect.AutoSize = true; inspect.AccessibleName = "Show original tile";
             inspect.Enabled = false; tools.Controls.Add(inspect);
-            openArea.Name = "OpenMapArea"; openArea.Text = "Open matching 3D area"; openArea.AutoSize = true; openArea.Enabled = false;
+            openArea.Name = "OpenMapArea"; openArea.Text = "Open matching 3D area"; openArea.AutoSize = true; openArea.Enabled = false; openArea.AccessibleName = "Open matching 3D area";
             tools.Controls.Add(openArea);
             details.Multiline = true; details.ReadOnly = true; details.ScrollBars = ScrollBars.Both; details.Dock = DockStyle.Fill; details.Height = 125;
-            details.Name = "MapDetails";
+            details.Name = "MapDetails"; details.AccessibleName = "Map details";
             layout.Controls.Add(search, 0, 0); layout.Controls.Add(status, 0, 2);
             layout.Controls.Add(canvas, 0, 3); layout.Controls.Add(tools, 0, 4); layout.Controls.Add(details, 0, 5);
             SplitContainer split = new SplitContainer { Width = 900, Dock = DockStyle.Fill, SplitterDistance = 300 };
@@ -2028,7 +2145,7 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(6) };
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        AddLabel(filters, "Search"); search.Width = 240; search.Name = "Search"; filters.Controls.Add(search);
+        AddLabel(filters, "Searc&h"); search.Width = 240; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
         AddFilter(filters, "Category", category, library.Categories);
         AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
@@ -2094,12 +2211,13 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas); AddLabel(spriteTools, "Animation");
         spriteTools.Controls.Add(exportCurrentSprite);
         clip.Width = 160; clip.DropDownStyle = ComboBoxStyle.DropDownList; clip.Name = "Clip"; spriteTools.Controls.Add(clip);
-        play.Text = "Play"; play.AutoSize = true; play.Enabled = false; play.Name = "PlayAnimation"; spriteTools.Controls.Add(play);
+        play.Text = "Play"; play.AutoSize = true; play.Enabled = false; play.Name = "PlayAnimation"; play.AccessibleName = "Play animation"; spriteTools.Controls.Add(play);
         slower.Text = "Slower"; faster.Text = "Faster"; normalSpeed.Text = "Normal";
         slower.Name = "SlowerAnimation"; faster.Name = "FasterAnimation"; normalSpeed.Name = "NormalAnimation";
+        slower.AccessibleName = "Slower animation"; faster.AccessibleName = "Faster animation"; normalSpeed.AccessibleName = "Normal animation speed";
         foreach (Button button in new Button[] { slower, faster, normalSpeed }) { button.AutoSize = true; spriteTools.Controls.Add(button); }
         previewSpeed.AutoSize = true; previewSpeed.Margin = new Padding(4, 8, 4, 4); spriteTools.Controls.Add(previewSpeed);
-        advancedToggle.Text = "Advanced..."; advancedToggle.AutoSize = true; advancedToggle.Name = "AdvancedAnimation"; spriteTools.Controls.Add(advancedToggle);
+        advancedToggle.Text = "Advanced..."; advancedToggle.AutoSize = true; advancedToggle.Name = "AdvancedAnimation"; advancedToggle.AccessibleName = "Advanced animation options"; spriteTools.Controls.Add(advancedToggle);
         sprite.Controls.Add(spriteTools, 0, 3);
         advancedAnimation.Dock = DockStyle.Fill; advancedAnimation.AutoSize = true; advancedAnimation.Visible = false;
         advancedAnimation.Name = "AnimationAdvancedPanel"; advancedAnimation.ColumnCount = 1; advancedAnimation.RowCount = 3;
@@ -2107,20 +2225,32 @@ public sealed class DqixTextureViewer : Form
         for (int i = 0; i < 3; i++) advancedAnimation.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         FlowLayoutPanel advancedTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(advancedTools, "Source frame (starts at 0)");
-        frame.Width = 65; frame.Minimum = 0; frame.Name = "Frame"; advancedTools.Controls.Add(frame);
+        frame.Width = 65; frame.Minimum = 0; frame.Name = "Frame"; frame.AccessibleName = "Source frame"; advancedTools.Controls.Add(frame);
         AddLabel(advancedTools, "Inspection ticks/s (Normal 15)");
-        speed.Minimum = 1; speed.Maximum = 120; speed.Value = 15; speed.DecimalPlaces = 2; speed.Width = 70; speed.Name = "PreviewUpdateRate";
+        speed.Minimum = 1; speed.Maximum = 120; speed.Value = 15; speed.DecimalPlaces = 2; speed.Width = 70; speed.Name = "PreviewUpdateRate"; speed.AccessibleName = "Inspection ticks per second";
         advancedTools.Controls.Add(speed); advancedAnimation.Controls.Add(advancedTools, 0, 0);
         ConfigureLabel(mapping); advancedAnimation.Controls.Add(mapping, 0, 1);
         ConfigureLabel(animationDetails); advancedAnimation.Controls.Add(animationDetails, 0, 2);
         sprite.Controls.Add(advancedAnimation, 0, 4); spriteTab.Controls.Add(sprite);
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = ScrollBars.Both;
         provenance.WordWrap = false; provenance.Dock = DockStyle.Fill; provenance.Font = new Font(FontFamily.GenericMonospace, 9);
+        provenance.AccessibleName = "Asset details";
         provenanceTab.Controls.Add(provenance);
         tabs.TabPages.Add(nativeTab); tabs.TabPages.Add(spriteTab); tabs.TabPages.Add(provenanceTab);
         TabPage modelTab = new TabPage("3D models") { Name = "ModelTab" };
         modelTab.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Open this tab to discover source-bound individual models. No model scan or conversion runs during startup.\r\nModels whose source container also holds NSBCA animation members can play those same-container clips in the preview: sampled at the source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, not certified game-time assignment.\r\nDerived static approximations are not native picks or replacement/export assets.", Padding = new Padding(12) });
         tabs.TabPages.Add(modelTab);
+        TabPage researchTab = new TabPage("Research") { Name = "ResearchTab" };
+        researchStore = new DqixResearchStore();
+        researchShell = DqixBrowserShellModel.Create();
+        researchPanel = new DqixResearchPanel { Dock = DockStyle.Fill };
+        researchPanel.Attach(researchStore, researchShell);
+        researchPanel.MonsterInvestigationRequested += delegate { StartMonsterInvestigation(false); };
+        researchPanel.MonsterInvestigationCancelled += delegate { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); };
+        researchPanel.InvestigationAssetRequested += SelectInvestigatedAsset;
+        researchPanel.InvestigationCitationRequested += delegate { StartMonsterInvestigation(true); };
+        researchTab.Controls.Add(researchPanel);
+        tabs.TabPages.Add(researchTab);
         tabs.SelectedIndexChanged += delegate {
             if (navigating) return;
             if (tabs.SelectedTab == modelTab) Guard(delegate { NavigateTo("Models"); });
@@ -2129,27 +2259,28 @@ public sealed class DqixTextureViewer : Form
         };
         split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
-        previous.Text = "Previous"; next.Text = "Next"; previous.AutoSize = next.AutoSize = true;
+        previous.Text = "&Previous"; next.Text = "&Next"; previous.AutoSize = next.AutoSize = true;
+        previous.AccessibleName = "Previous page"; next.AccessibleName = "Next page";
         previous.Name = "PreviousPage"; next.Name = "NextPage";
         controls.Controls.Add(previous); controls.Controls.Add(next);
-        Button selectMatches = MakeButton("Select all matches", delegate {
+        Button selectMatches = MakeButton("Select a&ll matches", delegate {
             if (BrowsingSprites) foreach (DqixViewerSource source in spriteMatches) foreach (string id in source.AssetIds) selection.Set(id, true);
             else foreach (DqixViewerAsset item in matches) selection.Set(item.Id, true);
             RenderPage();
         }); selectMatches.Name = "SelectAllMatches"; controls.Controls.Add(selectMatches);
-        Button clear = MakeButton("Clear selection", delegate { selection.Clear(); RenderPage(); }); clear.Name = "ClearPicks"; controls.Controls.Add(clear);
+        Button clear = MakeButton("&Clear selection", delegate { selection.Clear(); RenderPage(); }); clear.Name = "ClearPicks"; controls.Controls.Add(clear);
         selectSpriteParts.Text = "Select images used by this sprite"; selectSpriteParts.AutoSize = true; selectSpriteParts.Enabled = false;
         selectSpriteParts.Visible = false;
-        selectSpriteParts.Name = "SelectSpriteTextures"; controls.Controls.Add(selectSpriteParts);
-        export.Text = "Export selected PNGs..."; export.AutoSize = true; export.Name = "ExportOriginals";
-        cancelExport.Text = "Cancel export"; cancelExport.AutoSize = true; cancelExport.Enabled = false;
-        Button exportPreview = new Button { Text = "Export preview...", AutoSize = true, Name = "ExportPreview" };
+        selectSpriteParts.Name = "SelectSpriteTextures"; selectSpriteParts.AccessibleName = "Select images used by this sprite"; controls.Controls.Add(selectSpriteParts);
+        export.Text = "Export selected PNGs..."; export.AutoSize = true; export.Name = "ExportOriginals"; export.AccessibleName = "Export selected PNGs";
+        cancelExport.Text = "Cancel e&xport"; cancelExport.AutoSize = true; cancelExport.Enabled = false; cancelExport.AccessibleName = "Cancel export";
+        Button exportPreview = new Button { Text = "Export preview...", AutoSize = true, Name = "ExportPreview", AccessibleName = "Export preview" };
         exportPreview.Click += delegate { Guard(delegate { RunExportPreview(); }); };
         controls.Controls.Add(export); controls.Controls.Add(cancelExport); controls.Controls.Add(exportPreview); ConfigureLabel(selectionStatus); controls.Controls.Add(selectionStatus);
         controls.SetFlowBreak(selectionStatus, true);
         AddLabel(controls, "Saved selection"); savedGroup.Width = 160; savedGroup.Name = "SavedSelection"; controls.Controls.Add(savedGroup);
-        Button saveGroup = MakeButton("Save selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
-        Button loadGroup = MakeButton("Load selection", delegate { Guard(LoadNamedSelection); }); loadGroup.Name = "LoadSelection"; controls.Controls.Add(loadGroup);
+        Button saveGroup = MakeButton("Sa&ve selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
+        Button loadGroup = MakeButton("L&oad selection", delegate { Guard(LoadNamedSelection); }); loadGroup.Name = "LoadSelection"; controls.Controls.Add(loadGroup);
         ReloadSavedGroups("");
         layout.Controls.Add(controls, 0, 2); ConfigureLabel(status); layout.Controls.Add(status, 0, 3);
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
@@ -2158,16 +2289,31 @@ public sealed class DqixTextureViewer : Form
         navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249) };
         string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
         string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
+        // Alt mnemonics are unique per letter across the primary chrome.
+        string[] mnemonicLabels = { "&Textures", "&Sprites", "M&aps", "M&odels", "&Fonts", "&Battle UI" };
+        // WinForms autoscaling is inert when AutoScaleDimensions matches the runtime font,
+        // so fixed pixel sizes do not grow with DPI. Measure the two-line labels with the
+        // actual font and size the nav column/buttons from that instead.
+        int navWidth = 150;
+        Size[] sectionSizes = new Size[sections.Length];
+        for (int i = 0; i < sections.Length; i++)
+        {
+            string measuredLabel = i == 5 ? "Battle UI" : sections[i];
+            Size measured = TextRenderer.MeasureText(measuredLabel + "\r\n" + descriptions[i], Font);
+            sectionSizes[i] = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
+            navWidth = Math.Max(navWidth, sectionSizes[i].Width + 18);
+        }
+        shell.ColumnStyles[0].Width = navWidth;
         for (int i = 0; i < sections.Length; i++)
         {
             string target = sections[i];
             string label = i == 5 ? "Battle UI" : target;
-            Button button = new Button { Name = "Section" + target, Text = label + "\r\n" + descriptions[i], Width = 132, Height = 56, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, TabIndex = i };
+            Button button = new Button { Name = "Section" + target, Text = mnemonicLabels[i] + "\r\n" + descriptions[i], Width = navWidth - 18, Height = sectionSizes[i].Height, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, AccessibleDescription = descriptions[i], TabIndex = i, AutoEllipsis = true };
             button.Click += delegate { Guard(delegate { NavigateTo(target); }); };
             sectionButtons[i] = button; navigation.Controls.Add(button);
         }
         sectionButtons[0].BackColor = Color.FromArgb(216, 233, 250);
-        navigation.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(132, 0), Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" });
+        navigation.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(navWidth - 18, 0), Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" });
         shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0); Controls.Add(shell);
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
@@ -2193,7 +2339,7 @@ public sealed class DqixTextureViewer : Form
         headingTools.Controls.Add(darkModeToggle);
         gridLayoutToggle.CheckedChanged += delegate { SetGridLayout(gridLayoutToggle.Checked); };
         headingTools.Controls.Add(gridLayoutToggle);
-        detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true;
+        detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true; detailsToggle.AccessibleName = "Show details";
         detailsToggle.Click += delegate {
             bool show = detailsToggle.Text == "Details";
             detailsToggle.Text = show ? "Hide details" : "Details";
@@ -2204,9 +2350,9 @@ public sealed class DqixTextureViewer : Form
             else tabs.SelectedIndex = show ? 2 : activeSection;
         };
         headingTools.Controls.Add(detailsToggle);
-        relatedSprite.Text = "Show related sprite"; relatedSprite.Name = "RelatedSpritePreview"; relatedSprite.AutoSize = true;
+        relatedSprite.Text = "Show related sprite"; relatedSprite.Name = "RelatedSpritePreview"; relatedSprite.AutoSize = true; relatedSprite.AccessibleName = "Show related sprite";
         relatedSprite.Click += delegate { tabs.SelectedIndex = 1; };
-        relatedModels.Text = "Show related models"; relatedModels.Name = "RelatedModels"; relatedModels.AutoSize = true;
+        relatedModels.Text = "Show related models"; relatedModels.Name = "RelatedModels"; relatedModels.AutoSize = true; relatedModels.AccessibleName = "Show related models";
         relatedModels.Click += delegate { Guard(OpenModels); };
         headingTools.Controls.Add(relatedSprite); headingTools.Controls.Add(relatedModels);
         split.Panel2.Controls.Add(headingTools);
@@ -2289,7 +2435,8 @@ public sealed class DqixTextureViewer : Form
         cancelExport.Click += delegate { cancelRequested = true; cancelExport.Enabled = false; status.Text = "Cancellation requested; partial output will remain marked incomplete."; };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if (exporting) { e.Cancel = true; cancelRequested = true; status.Text = "Waiting for export cancellation before closing. Close again when it finishes."; }
-            else { loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); }
+            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; }
+            else { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); }
         };
         matches = library.Filter("", "", "", "");
         spriteMatches = library.FilterSprites("", "", "", "");
@@ -2304,12 +2451,23 @@ public sealed class DqixTextureViewer : Form
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
             else RefreshMatches();
         };
+        // Accessible names for controls that do not derive one from visible text.
+        browseMode.AccessibleName = "Browse mode";
+        category.AccessibleName = "Category filter";
+        subcategory.AccessibleName = "Subcategory filter";
+        sourceFilter.AccessibleName = "Source filter";
+        savedGroup.AccessibleName = "Saved selection";
+        spriteSource.AccessibleName = "Sprite source";
+        clip.AccessibleName = "Sprite clip";
+        nativeGrid.AccessibleName = "Texture results";
+        assembledGrid.AccessibleName = "Assembled sprite results";
+        tabs.AccessibleName = "Inspector tabs";
         ApplyTheme();
     }
 
     private static Button MakeButton(string text, Action action)
     {
-        Button button = new Button { Text = text, AutoSize = true }; button.Click += delegate { action(); }; return button;
+        Button button = new Button { Text = text, AutoSize = true, AccessibleName = text.Replace("&", "") }; button.Click += delegate { action(); }; return button;
     }
     private static void AddLabel(Control parent, string text) { parent.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(4, 8, 4, 4) }); }
     private static void ConfigureLabel(Label label) { label.AutoSize = true; label.Dock = DockStyle.Fill; label.Padding = new Padding(6); label.MaximumSize = new Size(700, 0); }
@@ -2332,7 +2490,7 @@ public sealed class DqixTextureViewer : Form
     {
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(controls, "Display zoom (not export)");
-        ComboBox zoom = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList };
+        ComboBox zoom = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Display zoom" };
         foreach (int value in new int[] { 1, 2, 4, 8 }) zoom.Items.Add(value);
         zoom.SelectedIndex = 0; zoom.SelectedIndexChanged += delegate { canvas.Zoom = (int)zoom.SelectedItem; };
         controls.Controls.Add(zoom); return controls;
@@ -2760,6 +2918,8 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.native"))
         {
         currentAsset = item; int version = ++loadVersion; nativeCanvas.SetImage(null);
+        if (researchPanel != null)
+            researchPanel.SelectAsset(item.Id, item.Name);
         nativeStatus.Text = "Loading - " + item.Name + " | " + item.Width + " x " + item.Height + " original pixels";
         StringBuilder text = new StringBuilder("Canonical asset: ").AppendLine(item.Id).Append("Native PNG: ").AppendLine(item.Path)
             .Append("Pixel hash: ").AppendLine(item.PixelHash)

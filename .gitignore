@@ -24,6 +24,14 @@
 !/.github/workflows/
 !/.github/workflows/*.yml
 
+# Authored documentation and contract tests (Wave 0/1).
+!/docs/
+!/docs/**
+!/tests/
+!/tests/**
+!/data/
+!/data/**
+
 # Defensive explicit ignores (redundant while /* is in effect, kept for clarity).
 # The game ROM:
 *.nds

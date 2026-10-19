@@ -1,5 +1,11 @@
 DQIX Asset Explorer third-party notices
 
+Monster naming pilot source-layout references
+Source: https://github.com/ZevyaDev/dqix-decomp/tree/e40c44b35bc9583a8a0afaca2e8751f8da294533
+License: Unlicense (upstream LICENSE at that exact revision).
+The pilot bundles authored citation metadata, not upstream source or game assets.
+Its source-layout observations do not certify proposed semantic names or ARM binary matching.
+
 The project's MIT license covers authored project code, not Nintendo/Square Enix
 game data, extracted images, fonts, symbols, private evidence, or third-party tools.
 No game assets or private packages belong in a public distribution.

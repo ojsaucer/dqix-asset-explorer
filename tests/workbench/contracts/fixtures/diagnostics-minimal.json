@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "errorId": "00000000-0000-0000-0000-000000000002",
+  "stage": "startup-script",
+  "timestamp": "2026-10-18T00:00:00Z",
+  "message": "synthetic failure",
+  "nested": [ { "stage": "dependency-check", "message": "missing tool", "detail": "synthetic" } ],
+  "logPath": "diagnostics/startup.log",
+  "redactedSummary": "startup-script failed: missing tool (paths redacted)"
+}

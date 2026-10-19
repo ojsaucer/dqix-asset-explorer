@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "projectId": "00000000-0000-0000-0000-000000000001",
+  "displayName": "Synthetic project",
+  "createdAt": "2026-10-18T00:00:00Z",
+  "updatedAt": "2026-10-18T00:00:00Z",
+  "portableRootRelative": true,
+  "romSource": {
+    "kind": "external-link",
+    "relativePath": "roms/game.nds",
+    "fullHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "sizeBytes": 1024,
+    "connected": true
+  },
+  "decompReference": {
+    "repository": "ZevyaDev/dqix-decomp",
+    "commit": "0b9299991f2a03717689e531c64804f909bafd98",
+    "region": "USA",
+    "immutableUrl": "https://github.com/ZevyaDev/dqix-decomp/tree/0b9299991f2a03717689e531c64804f909bafd98"
+  }
+}

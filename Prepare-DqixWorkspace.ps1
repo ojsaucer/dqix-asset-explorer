@@ -14,6 +14,9 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\DqixWorkspace.ps1"
+$Workspace = (Resolve-DqixWorkspace $Workspace).Workspace
+$Workspace = Assert-DqixPreparationWorkspace $Workspace $RomPath
 if ($NoGui) {
     & "$PSScriptRoot\Invoke-DqixRomPreparation.ps1" -RomPath $RomPath -Workspace $Workspace -Force:$Force
     return

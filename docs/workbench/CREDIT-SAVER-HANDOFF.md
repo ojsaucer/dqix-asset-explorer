@@ -1,0 +1,157 @@
+# Low-credit continuation brief
+
+Updated: 2026-10-19. Read this first; do not reconstruct the whole chat.
+
+## Paid-model cutoff
+
+User has run out of paid credits. Continue with a free model only. Catalog verified
+`opencode/deepseek-v4.1-flash-free` with low/high/max variants and zero listed token
+cost. In the OpenCode UI use `/models`; CLI availability is not guaranteed (the
+reviewer's shell could not find `opencode` on PATH).
+Do not spawn paid-model agents or restart unfinished work blindly. The last research
+assignment was background session `ses_ead06d343ffeURQaI2CF9uOQsI`; its final result
+has not yet been reviewed at this cutoff. Stop/resolve any active paid worker before
+another agent edits the same files. First inspect current status and any returned
+research hand-off, then perform only missing compilation/integration wiring and
+targeted verification. The current storage/startup checkpoint is verified below;
+research integration must not be assumed complete.
+
+## Goal
+
+Finish a self-contained Windows DQIX asset/code research workbench. Offline browsing;
+optional decomp checkout; durable naming proposals/reviews; organized responsive UI.
+No ROM rebuilding, live emulator, painting UI, automatic upstream edits, new regional
+support, or framework rewrite this pass. Existing exports/source integrity must survive.
+
+## Verified state at this checkpoint
+
+- Startup portable defaults fixed: flat app uses contained `DQIX_DATA/`; a marked
+  portable root can use app/data siblings. Explicit workspace overrides retained.
+- Startup lifecycle/failure diagnostics added; GUI visibility independently tested.
+  Historical silent exit did not reproduce and its original cause remains unknown.
+- Strict project schemas, snapshots/restore retention, journaled per-file JSON writes,
+  and lease-based locking implemented. Physical power-loss/exFAT not certified.
+- Parent wired `DqixDurableJson.cs` and framework references into packaging/startup/
+  research launch/test compile lists. Do not remove these dependencies.
+- Parent verification: all **19** workbench scripts passed; **23** scoped startup
+  checks passed after storage integration. Earlier startup GUI test passed **39** checks.
+- Research/UI durable-session integration was assigned to subagent
+  `ses_ead06d343ffeURQaI2CF9uOQsI`. The deliverable has since been integrated and
+  reviewed at this checkpoint: `DqixResearchSession.cs` is wired into compile, startup
+  fingerprint, launcher, and release lists; the main viewer now honors the research
+  save/discard contract on close. See
+  `docs/workbench/research-integration-2026-10-19.md` for commands/results. That work is
+  still synthetic-only; it is not real-ROM or manual UI acceptance.
+- About 40% implementation was an informal estimate, NOT release acceptance.
+
+## Current worker ownership
+
+Research worker files are integrated as of the research integration checkpoint. There is
+no active background worker; do not assume one is running. Any future change to
+`DqixResearchStore.cs/.ps1`, `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`,
+`DqixResearchWindow.cs`, or `DqixResearchSession.cs` needs the same reviewed hand-off
+discipline, and the integrator still owns main form/startup/release/compile-list wiring.
+
+## Important references (read only when needed)
+
+- Product plan: `DQIX-PORTABLE-RESEARCH-WORKBENCH-PLAN.md`.
+- Execution boundaries: `docs/workbench/AGENT-HANDOFF.md`.
+- Startup evidence: `docs/workbench/first-slice-2026-10-19.md`.
+- Storage APIs/evidence: `docs/workbench/storage-slice-2026-10-19.md`.
+- Prior defects: `docs/workbench/implementation-review-round-2.md`.
+- `completion-status.md` and old release notes can be stale: verify claims in source.
+
+## Hard prohibitions
+
+1. Never start a ROM preparation or clean-room build without explicit approval.
+2. Never kill user/preparation processes, delete run directories, use Force, reset
+   Git, or discard untracked/modified work to make a test pass.
+3. Never weaken tests, remove assertions, skip integrity validation, mark failures
+   passed, or introduce fake provenance/verified flags to satisfy a demo.
+4. Do not rewrite whole modules, add dependencies, change schemas, or change storage/
+   locking/cryptographic evidence rules without a reviewed design and authorization.
+5. Never label caller-supplied guesses as verified asset/code relationships.
+6. Do not move files broadly or normalize unrelated whitespace. Existing
+   `DqixAreaScenes.cs` changes are not yours to discard.
+7. Synthetic tests are not real-ROM/external-drive/manual UI acceptance. A model
+   class compiling is not an integrated feature. File enumeration is not startup.
+
+## Test budget
+
+Use the single task's targeted tests first, then affected integration tests. Do not
+repeat every suite after every edit. Existing-data validation is available without
+preparation. Full regression is a milestone gate, not a troubleshooting loop.
+
+```powershell
+# Fast actual packaged initializer + existing-data validation; no new preparation:
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPortableStartup.ps1 -CheckpointPath ".\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json"
+
+# Integrated synthetic milestone gate:
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixWorkbenchAcceptance.ps1
+```
+
+The GUI option opens/closes only owned test windows; do not close a user's viewer.
+Real clean-room preparation has previously taken about 40 minutes and has many
+partial retained runs. Never restart because a log is briefly quiet. PID observations
+from chat are historical, not authority to stop a process or assume it is still alive.
+
+## Assignment format for a lower-cost model
+
+The integrator must fill every blank before dispatch; run one task at a time.
+
+```text
+Task ID / concrete outcome:
+Owned files (exact paths):
+Read-only files:
+Existing behavior to preserve:
+Exact change requested (no additional cleanup):
+Tests to run / expected assertions:
+Failure cases to add:
+Forbidden actions / dependencies:
+Stop conditions / questions requiring stronger review:
+Return: changed files, actual commands and exit results, remaining failures,
+  exact integration instructions. Do not claim full plan completion.
+```
+
+If blocked, collect one bounded diagnostic and report it. Do not retry the same
+long operation, create another abstraction, or spawn another agent as a substitute
+for diagnosing a failed assumption. Do not ask a second model to approve its own work.
+
+## Next gates, in order
+
+1. **Done at the 2026-10-19 research integration checkpoint.** Worker deliverable
+   integrated; `DqixResearchSession.cs` wired into compile, startup fingerprint,
+   standalone launcher, and release lists; viewer close honors the save/discard
+   contract. Evidence: `docs/workbench/research-integration-2026-10-19.md`.
+2. **Done synthetically at the same checkpoint.** `Test-DqixEndToEndWorkflow.ps1`
+   exercises 45 checks through actual controls. Not a real-ROM investigation.
+3. Build a reproducible, revision-pinned source index and one real ROM-backed
+   monster -> nested resource -> model/material/texture -> code evidence chain.
+   Evidence interpretation and identity/schema choices require stronger review.
+   Known state: index pins `0b92999`, local checkout is `e40c44b`, and 44/44 symbols
+   are unresolved because the config holds plain names while `symbols.txt` uses
+   mangled C++ names. A matching rule must be designed and reviewed before use.
+4. Implement actual prepared-project relocation/reconnect; do not infer support
+   from copying isolated JSON/cache files. Preserve hash/containment validation.
+   No `prepared-workspace.json` exists yet, so there is no real project to move.
+5. **Manual record captured 2026-10-19**, not passed. See
+   `docs/workbench/manual-verification-checklist.md`. Fixed in source and awaiting owner
+   re-verify: nav text clipping at 150%/200%; missing Alt accelerators; accessibility
+   names (automated probe now 0 user-facing controls missing). Still open: dark theme not
+   applied to the scene/area viewer; preview/library render artifact. Cold and
+   external-drive performance remain unmeasured.
+6. Consider a final clean-room run only after fast/integration gates pass and with
+   explicit approval. Recover any usable existing run first; label recovery honestly.
+
+## Tasks suitable for mechanical assistance
+
+- Exact compile-list/allowlist/reference wiring supplied by a reviewed hand-off.
+- Add a specific regression test with an independently defined expected result.
+- Bounded test execution and reporting (no blind repeated retries).
+- Documentation corrections tied to captured test output/source locations.
+- Isolated UI labels/tab order/layout changes with fixed acceptance criteria.
+
+Reserve stronger reasoning for schema/identity changes, save/recovery/locking,
+evidence semantics, security review, and diagnosing unexplained test failures.
+Model labels/pricing alone do not establish capability; audition the available model
+on one small reversible task, and inspect its diff/tests before expanding its scope.

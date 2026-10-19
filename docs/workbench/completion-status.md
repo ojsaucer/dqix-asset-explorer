@@ -1,0 +1,86 @@
+# Workbench completion status
+
+Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
+whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
+
+Verification for this update: `Test-DqixWorkbenchAcceptance.ps1` → **19/19 PASS**;
+`CompileAll2.ps1` → compile ok; `Test-DqixPortableStartup.ps1` (existing real checkpoint)
+→ **23 checks, PreparationStarted=False**; `Test-DqixReleaseSafety.ps1` → **99 checks**;
+`Test-DqixPackagedStartup.ps1` → dependency closure verified. Details:
+`docs/workbench/research-integration-2026-10-19.md`.
+
+| Task | Status | Evidence / Location | Open blockers / Next owner |
+| --- | --- | --- | --- |
+| D1 startup/portability audit | Implemented | `docs/workbench/startup-portability-audit.md` | None |
+| D2 research/decomp audit | Implemented | `docs/workbench/research-pilot-audit.md` | Commit-pin reconciliation open (index `0b92999`, local checkout `e40c44b`) |
+| D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Warm-cache baseline recorded (10 ops, 113340 assets, ~674 MB peak); cold/external-drive unmeasured; manual gate 5 recorded with 4 defects |
+| C1 contracts | Implemented | `docs/workbench/contracts/*`; `tests/workbench/contracts/*` | Passing in the 19-test gate |
+| R1 diagnostics | Partial | `DqixDiagnostics.cs/.ps1`; `Test-DqixDiagnostics.ps1` | Hidden-launcher UX still limited; R09 |
+| P1 portable projects | Partial | `DqixPortableProject.cs/.ps1`; `Test-DqixPortableProject.ps1` | Lock races fixed; **migration/reconnect unimplemented** (relocation test copies a root only); R02/R03 |
+| I1 decomp importer | Partial | `DqixDecompReference.cs/.ps1`; `data/reference-index/*` | **0 resolved symbols**; 44/44 unresolved because config holds plain names while `symbols.txt` uses mangled C++ names; needs reviewed matching rule; R06 |
+| A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
+| L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
+| U1 browsing shell | Model only | `DqixBrowserShellModel.cs/.ps1`; `Test-DqixBrowserShellModel.ps1` | Only the research search box sets `Query`; left/center/right panes and Explore/Research mode not bound to the main form; R08 |
+| U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
+| F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
+| O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (19/19); relocation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 real-ROM chain not built; gate 5 defects open; R10 |
+
+## Manual gate 5 record (2026-10-19)
+
+Recorded in `docs/workbench/manual-verification-checklist.md`. Pass rows are owner-reported.
+Status of the four recorded defects:
+
+1. **Dark theme not applied to the scene/area viewer UI** — **still open.**
+2. **Left category-tab text clipping at 150%/200%** — **fixed in source 2026-10-19**;
+   nav column and buttons now size from measured font metrics instead of fixed 132×56 px.
+   Pending owner re-verify at 150%/200%.
+3. **No Alt/underlined accelerators** — **fixed in source 2026-10-19**; mnemonics added to
+   sections, paging, search, theme/grid toggles, selection and export controls. Pending
+   owner re-verify.
+4. **Render artifact** between preview and library — **still open.**
+
+Accessibility: every user-facing interactive control now has an `AccessibleName`
+(automated probe: 0 missing; only internal `NumericUpDown` children remain unnamed). This
+is source evidence, not a screen-reader session.
+
+## Closeout fixes (2026-10-19)
+
+- **Nav text clipping (gate 5).** The left category column and its buttons now size from
+  `TextRenderer.MeasureText` at the runtime font instead of fixed `132×56` px. At 100% the
+  measured layout is unchanged (button 132×56, nav 150); at a 1.5× font it computes
+  166 px buttons and a 184 px nav column.
+- **Alt accelerators (gate 5).** Mnemonics added to sections (Alt+T/S/A/O/F/B), paging,
+  search, dark/grid toggles, clear, save/load selection, and cancel export.
+- **Accessibility names.** `AccessibleName` added to every user-facing interactive control.
+  Automated probe: 87 interactive controls, 0 missing (only internal `NumericUpDown`
+  children remain unnamed and are not separately focusable).
+- **Test compile wiring.** `Initialize-DqixSymbolsHelpers.ps1` and the older viewer tests /
+  model invokers now compile the research helpers (`DqixDurableJson`, `DqixPortableProject`,
+  `DqixResearchStore`, `DqixResearchWorkflow`, `DqixResearchSession`,
+  `DqixBrowserShellModel`, `DqixResearchPanel`) with `System.Runtime.Serialization`.
+- **Verification:** `CompileAll2.ps1` compile ok; acceptance 19/19; `Test-DqixDarkMode.ps1`
+  17 assertions; `Test-DqixSavedSelections.ps1` 115 checks; `Test-DqixSymbols.ps1` 205 checks;
+  accessibility/DPI probe passed.
+
+Two gate-5 defects are **not** closed: dark theme on the scene/area viewer, and the
+preview/library render artifact.
+
+## Gates
+
+- **A (packaged startup)** — validated: 23 startup checks + 99 release-safety checks, and
+  the staged bundle closure test passes.
+- **B (durable project safety)** — partial: synthetic journaled save/recovery/locking pass;
+  real relocation/reconnect and power-loss/exFAT are not certified.
+- **C (trustworthy data)** — **not validated against ROM**: no real evidence chain exists.
+- **D (research correctness)** — partial: schema/import/review semantics verified
+  synthetically; no real-ROM identity or source proof.
+- **E (UI workflow)** — synthetic only: 45 actual-control checks; not real-ROM and not a
+  manual end-user session.
+- **F (release evidence)** — incomplete: gates 3, 4, 5 defects, and 6 remain open.
+
+## Recommendation
+
+**Not release-ready.** Ready for targeted, reviewed work on gates 3–6 in the handoff's
+order. Do not describe the synthetic test pass as real-ROM, relocation, or manual UI
+acceptance.

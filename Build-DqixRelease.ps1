@@ -25,7 +25,12 @@ $spec = Get-Content -LiteralPath "$PSScriptRoot\dqix-release-files.json" -Raw | 
 $staging = Assert-DqixFreshOutput ($output + '.staging-' + [guid]::NewGuid().ToString('N')) $protected
 [void][IO.Directory]::CreateDirectory($staging)
 Set-Content -LiteralPath (Join-Path $staging 'INCOMPLETE.txt') -Value 'Bundle is incomplete until runtime verification succeeds.' -Encoding UTF8
-foreach ($name in $spec.Files) { [IO.File]::Copy((Join-Path $PSScriptRoot $name), (Join-Path $staging $name), $false) }
+foreach ($name in $spec.Files) {
+    $target = Get-DqixLocalPath (Join-Path $staging $name)
+    if (!(Test-DqixInside $target $staging)) { throw "Release file escapes staging: $name" }
+    [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+    [IO.File]::Copy((Join-Path $PSScriptRoot $name), $target, $false)
+}
 if (!$SourceOnly) {
     $target = Join-Path $staging $spec.Tool.Path
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))

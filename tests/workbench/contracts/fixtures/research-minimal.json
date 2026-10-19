@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "entities": [
+    { "id": "asset:1", "type": "Asset", "label": "synthetic-texture" },
+    { "id": "code:1", "type": "CodeLocation", "label": "synthetic-symbol" }
+  ],
+  "relationships": [
+    {
+      "id": "edge:1",
+      "from": "asset:1",
+      "to": "code:1",
+      "kind": "reference",
+      "provenance": "synthetic",
+      "uncertainty": "hypothesis",
+      "sourcePin": {
+        "repository": "ZevyaDev/dqix-decomp",
+        "commit": "0b9299991f2a03717689e531c64804f909bafd98",
+        "region": "USA",
+        "module": "arm9",
+        "address": "0x02000000",
+        "symbol": null,
+        "contentFingerprint": null
+      }
+    }
+  ],
+  "claims": [
+    { "id": "claim:1", "state": "Hypothesis", "author": "tester", "reviewer": null, "rationale": "synthetic" }
+  ],
+  "proposals": [
+    {
+      "id": "proposal:1",
+      "parentType": "Texture",
+      "offset": null,
+      "bitRange": null,
+      "proposedName": "synthetic_name",
+      "rationale": "synthetic",
+      "claimState": "Hypothesis",
+      "codeReference": {
+        "repository": "ZevyaDev/dqix-decomp",
+        "commit": "0b9299991f2a03717689e531c64804f909bafd98",
+        "region": "USA",
+        "module": "arm9",
+        "address": "0x02000000",
+        "symbol": null,
+        "contentFingerprint": null
+      }
+    }
+  ]
+}

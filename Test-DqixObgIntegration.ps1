@@ -64,11 +64,12 @@ $helpers = @(
     'DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
     'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixRuntimeResourceRoles.cs', 'DqixCoverage.cs', 'DqixTextureGapAnalysis.cs',
     'DqixTextureCatalog.cs', 'DqixSpritePreview.cs', 'DqixTextureExport.cs',
-    'DqixTextureViewer.cs', 'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
-    'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs'
+    'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixResearchPanel.cs', 'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
+    'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs',
+    'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 Add-Type -Path $helpers -ReferencedAssemblies @(
-    'System.Drawing', 'System.Windows.Forms', 'System.Core', 'System.Web.Extensions','System.Xml','System.Xml.Linq','System.Xaml',
+    'System.Drawing', 'System.Windows.Forms', 'System.Core', 'System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
     (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsBase.dll'),
     (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\PresentationCore.dll'),
     (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\PresentationFramework.dll'),

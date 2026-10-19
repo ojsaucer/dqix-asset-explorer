@@ -9,10 +9,9 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"
-if (!$Workspace) { $Workspace = Join-Path $env:LOCALAPPDATA 'DqixViewer' }
-$Workspace = Get-DqixLocalPath $Workspace
+$Workspace = (Resolve-DqixWorkspace $Workspace).Workspace
 $RomPath = Get-DqixLocalPath $RomPath
-if ((Test-DqixInside $Workspace $PSScriptRoot) -or (Test-DqixInside $PSScriptRoot $Workspace)) { throw 'Use a dedicated data workspace separate from application code.' }
+$Workspace = Assert-DqixPreparationWorkspace $Workspace $RomPath
 & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $PSScriptRoot
 $CancellationToken.ThrowIfCancellationRequested()
 if (!('DqixRomImport' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixRomImport.cs" }

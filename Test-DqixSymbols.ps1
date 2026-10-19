@@ -194,7 +194,7 @@ try{
         }
         $viewer.NavigateTo('Symbols');$viewer.SymbolBrowser.SelectEntry('obj_bt3:20');$viewer.SymbolBrowser.SelectContext('synthetic-variant-1');$viewer.SymbolBrowser.SetSelected('obj_bt3:20','synthetic-variant-1',$true)
         $battleButton=$viewer.Controls.Find('SectionSymbols',$true)[0]
-        Assert 'Battle UI navigation label is accessible' ($battleButton.Text.StartsWith("Battle UI`r`n") -and $battleButton.AccessibleName -eq 'Battle UI')
+        Assert 'Battle UI navigation label is accessible' ($battleButton.Text.Replace('&','').StartsWith("Battle UI`r`n") -and $battleButton.AccessibleName -eq 'Battle UI')
         Assert 'Battle UI inspector tab is renamed' ($viewer.Controls.Find('SymbolTab',$true)[0].Text -eq 'Battle UI')
         Assert 'Battle UI heading is renamed' ($viewer.Controls.Find('SectionHeading',$true)[0].Text.StartsWith('Battle UI - '))
         $viewer.NavigateTo('Textures');$viewer.NavigateTo('Symbols')
