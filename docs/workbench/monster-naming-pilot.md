@@ -181,8 +181,15 @@ Validation on 2026-10-19: **39 synthetic checks + 17 optional private checks = 5
 passed**. Private checks used both retained catalog sets without preparation,
 including actual ID2 resolution, identical stable proof/browser identities, real
 sibling-variant exclusion, ambiguous duplicate joins, stale proof rejection, and
-the pinned source/symbol/delink audit. These are adapter checks, not a new main-viewer
-or release/clean-room certification.
+the pinned source/symbol/delink audit. A prepared-only rerun passed 47 checks.
+
+The main-viewer wiring is additionally exercised by the opt-in real-data
+`Test-DqixMonsterNamingWorkflow.ps1`: **23 checks passed twice** on the completed
+prepared workspace (no preparation). It covers the Investigate button chain, exact
+`z000b_00_5b79887df473a9ab` / `z000b_01_d216a789a2fa20ce` browser matches, preview,
+explicit citation with immutable URL + source hash, saved `Hypothesis` proposal,
+local review, metadata/Markdown export, and durable reopen. These remain adapter and
+automated-viewer checks, not manual or release/clean-room certification.
 
 Licenses: upstream decomp is Unlicense; reused Nitro parsing credits apicula/0BSD
 in `DqixTextureEvidence.cs`. This change does not package upstream source/game bytes

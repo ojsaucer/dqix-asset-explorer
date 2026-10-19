@@ -188,9 +188,10 @@ try {
     }
     if ($CheckpointPath) {
         $checkpoint=(Resolve-Path -LiteralPath $CheckpointPath).Path
+        $expectedAssets=[int](Get-Content -LiteralPath $checkpoint -Raw | ConvertFrom-Json).CanonicalAssets
         $workspace=Join-Path $run 'existing-data-state'
         $result=Child "$PSScriptRoot\Start-DqixTextureViewer.ps1" ('-CheckpointPath "'+$checkpoint+'" -Workspace "'+$workspace+'" -ValidateOnly') 'existing-data'
-        Check ($result.ExitCode -eq 0 -and $result.Stdout -match 'CanonicalAssets\s*:\s*113340') 'existing real checkpoint validates without preparation'
+        Check ($expectedAssets -gt 0 -and $result.ExitCode -eq 0 -and $result.Stdout -match ('CanonicalAssets\s*:\s*'+$expectedAssets+'\b')) 'existing real checkpoint validates without preparation'
         if ($Gui) {
             $result=Child "$PSScriptRoot\Start-DqixTextureViewer.ps1" ('-CheckpointPath "'+$checkpoint+'" -Workspace "'+$workspace+'"') 'existing-gui' -Window
             Check ($result.ExitCode -eq 0) 'owned GUI exits normally after close'

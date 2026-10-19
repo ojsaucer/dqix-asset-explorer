@@ -6,7 +6,7 @@ if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run a fres
 $checkpoint=(Resolve-Path -LiteralPath $CheckpointPath).Path
 $tmp=Join-Path $env:LOCALAPPDATA ('Temp\opencode\mwp-'+[guid]::NewGuid().ToString('N').Substring(0,12))
 [void][IO.Directory]::CreateDirectory($tmp)
-$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpoint -CacheDirectory (Join-Path $PSScriptRoot 'VIEWER_USER_DATA\startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
+$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpoint -CacheDirectory (Join-Path $tmp 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
 $viewer=[DqixTextureViewer]::new($startup.Library,(Join-Path $tmp 'selections'))
 $panel=$viewer.GetType().GetField('researchPanel',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($viewer)
 $script:checks=0
@@ -50,6 +50,8 @@ try{
     Check ((Control 'InvestigationReferences').SelectedIndex -eq -1) 'source function selection is explicit, not an automatic naming assignment'
     Check ($viewer.InspectedAssetId -eq $panel.Session.SelectedAssetId -and $ids -contains $panel.Session.SelectedAssetId) 'investigated texture is selected in both real viewer and project session'
     Check ($null -ne (Control 'InvestigationPreview').Image) 'actual original texture preview is shown inside the investigation'
+    [DqixMonsterNamingPilot]::Revalidate($result,[Threading.CancellationToken]::None)
+    Check $true 'published observation still revalidates before citation'
     $reference=@($result.SourceReferences | Where-Object Key -eq 'combat-model-loader')[0]
     $list=Control 'InvestigationReferences';$chosen=-1
     for($i=0;$i -lt $list.Items.Count;$i++){if($list.Items[$i].ToString().Contains($reference.Symbol)){$chosen=$i;break}}

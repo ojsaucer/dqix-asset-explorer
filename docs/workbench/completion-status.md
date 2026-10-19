@@ -3,13 +3,15 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update (2026-10-19 release-flatness fix):
+Verification for this update (2026-10-19 real-data pilot run):
 `Test-DqixWorkbenchAcceptance.ps1` → **21/21 PASS**; `Verify-DqixDependencies.ps1
--SourceOnly` → 87 files verified. Previously recorded at the research-integration
-checkpoint and not re-run for this edit: `CompileAll2.ps1` → compile ok;
-`Test-DqixPortableStartup.ps1` (existing real checkpoint) → **23 checks,
-PreparationStarted=False**; `Test-DqixReleaseSafety.ps1` → **99 checks**. Details:
-`docs/workbench/research-integration-2026-10-19.md`.
+-SourceOnly` → 87 files verified; `Test-DqixPortableStartup.ps1` (existing real
+checkpoint) → **23 checks, PreparationStarted=False**; `Test-DqixViewerResearchSelection.ps1`
+→ **27 checks**; `Test-DqixMonsterNamingWorkflow.ps1` (opt-in, prepared workspace, no
+preparation) → **23 checks passed twice consecutively**. Previously recorded and not
+re-run for this edit: `CompileAll2.ps1` → compile ok; `Test-DqixReleaseSafety.ps1` →
+**99 checks**. Details: `docs/workbench/viewer-selection-and-monster-pilot-2026-10-19.md`
+and `docs/workbench/research-integration-2026-10-19.md`.
 
 | Task | Status | Evidence / Location | Open blockers / Next owner |
 | --- | --- | --- | --- |
@@ -22,12 +24,12 @@ PreparationStarted=False**; `Test-DqixReleaseSafety.ps1` → **99 checks**. Deta
 | I1 decomp importer | Partial | `DqixDecompReference.cs/.ps1`; `data/reference-index/*` | **0 resolved symbols**; 44/44 unresolved because config holds plain names while `symbols.txt` uses mangled C++ names; needs reviewed matching rule; R06 |
 | A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
 | L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
-| L1b monster naming pilot | Partial (adapter verified) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; `Test-DqixMonsterNamingPilot.ps1` | 39 synthetic + 17 optional private checks recorded (adapter); wired into viewer, startup fingerprint, compile lists, and release allowlist. Opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` was not run in the gate |
+| L1b monster naming pilot | Real-data demonstrated (not manually accepted) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; `Test-DqixMonsterNamingPilot.ps1`, `Test-DqixMonsterNamingWorkflow.ps1` | 39 synthetic + 17 optional private adapter checks (56 total; prepared-only rerun 47); opt-in real-data viewer workflow **23 checks, two consecutive passes** on the prepared workspace (ID 2 resources, exact `z000b_00`/`z000b_01` browser matches, pinned citation, saved hypothesis, local review, export, reopen). Wired into viewer, startup fingerprint, compile lists, and release allowlist. No bestiary/animation/binary-equivalence/upstream claim; no second-person human review |
 | U1 browsing shell | Model only | `DqixBrowserShellModel.cs/.ps1`; `Test-DqixBrowserShellModel.ps1` | Only the research search box sets `Query`; left/center/right panes and Explore/Research mode not bound to the main form; R08 |
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (21/21); relocation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 real-ROM chain not built; gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (21/21); relocation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
@@ -82,12 +84,17 @@ preview/library render artifact.
   the staged bundle closure test passes.
 - **B (durable project safety)** — partial: synthetic journaled save/recovery/locking pass;
   real relocation/reconnect and power-loss/exFAT are not certified.
-- **C (trustworthy data)** — **not validated against ROM**: no real evidence chain exists.
+- **C (trustworthy data)** — **partial**: one real USA/en combat chain (numeric monster
+  ID 2: definition table -> `.mon` -> `.cchr` -> BMD0 -> two exact browser textures)
+  is demonstrated and source-cited. Whole-ROM identity and ARM binary equivalence are
+  still not certified.
 - **D (research correctness)** — partial: schema/import/review semantics verified
-  synthetically; no real-ROM identity or source proof.
-- **E (UI workflow)** — synthetic only: 45 actual-control checks; not real-ROM and not a
-  manual end-user session.
-- **F (release evidence)** — incomplete: gates 3, 4, 5 defects, and 6 remain open.
+  synthetically; the ID 2 citation/review/export path is now real for one prepared
+  workspace. No second-person import/review run and no bestiary/animation semantics.
+- **E (UI workflow)** — real-data automated: opt-in viewer workflow 23 checks (twice);
+  the synthetic 45-check suite still applies. Not yet a manual end-user session.
+- **F (release evidence)** — incomplete: gates 4, 5 defects, and 6 remain open; gate 3
+  is now partially evidenced.
 
 ## Recommendation
 

@@ -14,7 +14,11 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`, 26 checks). Reconnect
   and second-instance/crash/disk-full cases are not demonstrated. I1 has 0 resolved
   symbols (pin/mangled-name mismatch, see R06).
-- **G3 — NOT RUN.** No real-ROM evidence chain and no second-person import/review run.
+- **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
+  prepared USA/en workspace) is demonstrated in the actual viewer, cited to the pinned
+  decomp revision, saved as a local hypothesis, reviewed, exported, and reopened
+  (`Test-DqixMonsterNamingWorkflow.ps1`, 23 checks, two runs). No second-person
+  import/review run, no fresh-ROM run, and no human manual-acceptance session yet.
 - **G4 — NOT MET.** Release acceptance is incomplete while gates 3–6 are open.
 
 ## Test cases (synthetic + clean-room)
@@ -39,9 +43,12 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 `Test-DqixWorkbenchAcceptance.ps1` → **21/21 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
-`-CheckpointPath` and is not part of the runner). Supporting evidence recorded at the
-research-integration checkpoint: `CompileAll2.ps1` compile ok; `Test-DqixPortableStartup.ps1`
-23 checks with `PreparationStarted=False`; `Test-DqixReleaseSafety.ps1` 99 checks.
+`-CheckpointPath` and is not part of the runner). Supporting evidence verified
+2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`;
+`Test-DqixViewerResearchSelection.ps1` 27 checks; opt-in real-data
+`Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice on the prepared workspace;
+`Verify-DqixDependencies.ps1 -SourceOnly` 87 files. Previously recorded and not re-run:
+`CompileAll2.ps1` compile ok; `Test-DqixReleaseSafety.ps1` 99 checks.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot

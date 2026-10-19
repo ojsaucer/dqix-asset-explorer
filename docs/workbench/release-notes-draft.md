@@ -52,12 +52,17 @@ Untested acceptance-matrix cases (not claimed supported):
   preview/library render artifact. Numeric G0 performance budgets are still not agreed
   (warm-cache baseline only).
 - Release bundle absence of game data/private receipts/test outputs (source-only bundle verified; full bundle pending).
-- Monster relationship provider tests pass; real-ROM proof still pending (R05).
+- Monster relationship provider tests pass; real-ROM proof still pending (R05). The
+  naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
+  in the viewer, but that is one monster, one prepared workspace, no second-person
+  review, no bestiary/animation semantics, and no upstream acceptance.
 - Decomp reference importer has 0 resolved symbols; the index pin (`0b92999`) and the local
   checkout (`e40c44b`) are unreconciled and the config names do not match mangled
   `symbols.txt` entries (R06).
-- G2/G3 end-to-end pilot (fresh ROM, author/export/import/review proposal) not yet
-  exercised against a real ROM; G4 evidence not recorded.
+- G2/G3 end-to-end pilot is partially exercised against real prepared data (numeric
+  monster ID 2: viewer investigation -> cited hypothesis -> local review -> export ->
+  reopen). Fresh-ROM extraction, second-person import/review, and manual acceptance
+  are not exercised; G4 evidence not recorded.
 
 ## Remaining limitations
 
@@ -77,7 +82,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Project directory layout | Implemented | `DqixPortableProject`; completion status P1 |
 | Relative path storage and traversal/rooted/reparse rejection | Implemented | `DqixPortableProject` path checks; 22 checks |
 | Offline decomp reference index (commit-bound URLs) | Implemented | `data/reference-index/*`; `DqixDecompReference` parsers |
-| Source-bound monster naming pilot (adapter) | Implemented (adapter verified) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; 39 synthetic + 17 optional private checks; viewer wiring synthetically tested |
+| Source-bound monster naming pilot | Real-data demonstrated (local hypotheses only) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; 39 synthetic + 17 optional private adapter checks; opt-in real-data viewer workflow 23 checks (twice) for numeric monster ID 2 |
 | Browser shell model (Explore/Research) | Verified | `DqixBrowserShellModel.cs/.ps1`; 22 checks |
 | Diagnostics model/helpers | Implemented | `DqixDiagnostics.cs/.ps1`; Get/Export/Summary helpers |
 | Research store model | Verified | `DqixResearchStore.cs/.ps1`; 136 checks |

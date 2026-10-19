@@ -2245,10 +2245,12 @@ public sealed class DqixTextureViewer : Form
         researchShell = DqixBrowserShellModel.Create();
         researchPanel = new DqixResearchPanel { Dock = DockStyle.Fill };
         researchPanel.Attach(researchStore, researchShell);
-        researchPanel.MonsterInvestigationRequested += delegate { StartMonsterInvestigation(false); };
+        // Guard keeps a missing prepared workspace or a stale citation a visible local error
+        // instead of an unhandled event-handler exception.
+        researchPanel.MonsterInvestigationRequested += delegate { Guard(delegate { StartMonsterInvestigation(false); }); };
         researchPanel.MonsterInvestigationCancelled += delegate { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); };
-        researchPanel.InvestigationAssetRequested += SelectInvestigatedAsset;
-        researchPanel.InvestigationCitationRequested += delegate { StartMonsterInvestigation(true); };
+        researchPanel.InvestigationAssetRequested += delegate(string id) { Guard(delegate { SelectInvestigatedAsset(id); }); };
+        researchPanel.InvestigationCitationRequested += delegate { Guard(delegate { StartMonsterInvestigation(true); }); };
         researchTab.Controls.Add(researchPanel);
         tabs.TabPages.Add(researchTab);
         tabs.SelectedIndexChanged += delegate {
