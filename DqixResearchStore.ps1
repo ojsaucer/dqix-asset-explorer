@@ -92,3 +92,41 @@ function Test-DqixResearchPackage {
     if ($AllowedRoot) { $options.allowedRoot = $AllowedRoot }
     return [DqixResearchStore]::TestPackageFile($Path, $options)
 }
+
+# Schema migration is explicit and never implicit: opening/importing a schema-1
+# package stays read-only. The plan never writes; Invoke-DqixResearchMigration
+# writes only with -Apply and only from a Migratable plan (backup first).
+function Resolve-DqixResearchPackage {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [long]$MaxSizeBytes = [DqixResearchStore]::MaxPackageBytes
+    )
+    if (!(Get-Command Get-DqixLocalPath -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'DqixFileSafety.ps1') }
+    $full = Get-DqixLocalPath $Path
+    if (!(Test-Path -LiteralPath $full -PathType Leaf)) { throw "Package not found: $Path" }
+    if ((Get-Item -LiteralPath $full).Length -gt [Math]::Min($MaxSizeBytes,[DqixResearchStore]::MaxPackageBytes)) { throw 'Package exceeds bounded size.' }
+    return $full
+}
+
+function Get-DqixResearchMigrationPlan {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [long]$MaxSizeBytes = [DqixResearchStore]::MaxPackageBytes
+    )
+    $full = Resolve-DqixResearchPackage -Path $Path -MaxSizeBytes $MaxSizeBytes
+    return [DqixResearchStore]::PlanMigrationFile($full)
+}
+
+function Invoke-DqixResearchMigration {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [switch]$Apply,
+        [long]$MaxSizeBytes = [DqixResearchStore]::MaxPackageBytes
+    )
+    $full = Resolve-DqixResearchPackage -Path $Path -MaxSizeBytes $MaxSizeBytes
+    if (!$Apply) { return [DqixResearchStore]::PlanMigrationFile($full) }
+    return [DqixResearchStore]::ApplyMigrationFile($full)
+}

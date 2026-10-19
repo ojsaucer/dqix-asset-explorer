@@ -20,7 +20,9 @@ source-backed monster/resource/code investigation. No extraction or clean-room r
   disposes only its own form. Registered in the workbench acceptance runner.
 - Existing `Test-DqixEndToEndWorkflow.ps1`: **45** actual-control checks passed after
   the change. These are synthetic checks, not proof of a real asset/code connection.
-- Full `Test-DqixWorkbenchAcceptance.ps1`: all **21** scripts passed after integration,
+- Full `Test-DqixWorkbenchAcceptance.ps1`: all **21** scripts passed at that checkpoint
+  (the runner has since grown to 24 scripts with the relocation, source and migration
+  slices),
   including the new main-viewer selection regression. No preparation was started.
 
 ## Task 2: adapter delivered and wired; real-data viewer run passed

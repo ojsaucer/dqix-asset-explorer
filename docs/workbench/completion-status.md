@@ -3,19 +3,20 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update (2026-10-19 relocation + project source slice):
-`Test-DqixWorkbenchAcceptance.ps1` → **23/23 PASS**; `Test-DqixWorkspaceRelocation.ps1`
-→ **87 checks**; `Test-DqixProjectReconnect.ps1` → **87 checks**; `Test-DqixReleaseSafety.ps1`
-→ **104 checks**; `Verify-DqixDependencies.ps1 -SourceOnly` → 88 files verified;
-`Test-DqixPortableStartup.ps1` (existing real checkpoint) → **23 checks,
-PreparationStarted=False**. Independent review copied the real prepared
-pointer/identity/checkpoint plus its five manifests, simulated a moved root, applied the
-repair, and validated the result with the actual viewer startup (15,961 canonical
-assets, exit 0); a second 20-check probe covered project source identity, session
-reconnect, unsafe-path rejection and no-write guarantees. Previously recorded in this
-pass: `Test-DqixViewerResearchSelection.ps1` → **27 checks**;
-`Test-DqixMonsterNamingWorkflow.ps1` (opt-in, prepared workspace, no preparation) →
-**23 checks passed twice consecutively**; `CompileAll2.ps1` → compile ok. Details:
+Verification for this update (2026-10-19 schema-migration slice):
+`Test-DqixWorkbenchAcceptance.ps1` → **24/24 PASS**; `Test-DqixSchemaMigration.ps1`
+→ **99 checks**; `Test-DqixResearchStore.ps1` → **136 checks**;
+`Test-DqixResearchWorkflow.ps1` → **18 checks**. Independent review confirmed the
+promotion changes only the `schemaVersion` value, that a migrated package round-trips to
+the original v2 bytes, and that UNC/root-only-missing cases fail closed with no writes
+(17 checks). Previously recorded in this pass: relocation 87, project source reconnect
+87, release safety 104, `Verify-DqixDependencies.ps1 -SourceOnly` 88 files,
+`Test-DqixPortableStartup.ps1` (existing real checkpoint) **23 checks,
+PreparationStarted=False**; independent real-shaped relocation probe (15,961 canonical
+assets, exit 0); `Test-DqixViewerResearchSelection.ps1` **27 checks**;
+`Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23 checks twice**;
+`CompileAll2.ps1` compile ok. Details:
+`docs/workbench/schema-migration.md`,
 `docs/workbench/relocation-reconnect-migration.md`,
 `docs/workbench/external-source-reconnect.md`,
 `docs/workbench/viewer-selection-and-monster-pilot-2026-10-19.md`,
@@ -28,7 +29,7 @@ pass: `Test-DqixViewerResearchSelection.ps1` → **27 checks**;
 | D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Warm-cache baseline recorded (10 ops, 113340 assets, ~674 MB peak); cold/external-drive unmeasured; manual gate 5 recorded with 4 defects |
 | C1 contracts | Implemented | `docs/workbench/contracts/*`; `tests/workbench/contracts/*` | Passing in the 19-test gate |
 | R1 diagnostics | Partial | `DqixDiagnostics.cs/.ps1`; `Test-DqixDiagnostics.ps1` | Hidden-launcher UX still limited; R09 |
-| P1 portable projects | Partial | `DqixPortableProject.cs/.ps1` (storage-3), `DqixWorkspace.ps1`, `Repair-DqixPreparedWorkspace.ps1`; `Test-DqixPortableProject.ps1`, `Test-DqixRelocationSimulation.ps1`, `Test-DqixWorkspaceRelocation.ps1` (87), `Test-DqixProjectReconnect.ps1` (87) | Lock/storage defects fixed; prepared-workspace relocation/reconnect implemented (v2 relative pointer, plan/apply, backups, fail-closed hash binding, rollback) and independently probed against the real prepared metadata; project `romSource` identity/status/reconnect implemented with full-hash identity, session-only external reconnect and strict `relativePath` rules. **Still open:** project/research schema migration, persistent external reconnect, reconnect UI, future preparation writer v2, exFAT/power-loss; R02/R03 partially closed |
+| P1 portable projects | Partial | `DqixPortableProject.cs/.ps1` (storage-3), `DqixWorkspace.ps1`, `Repair-DqixPreparedWorkspace.ps1`, `DqixResearchStore.cs/.ps1`; `Test-DqixPortableProject.ps1`, `Test-DqixRelocationSimulation.ps1`, `Test-DqixWorkspaceRelocation.ps1` (87), `Test-DqixProjectReconnect.ps1` (87), `Test-DqixSchemaMigration.ps1` (99) | Lock/storage defects fixed; prepared-workspace relocation/reconnect implemented (v2 relative pointer, plan/apply, backups, fail-closed hash binding, rollback) and independently probed against the real prepared metadata; project `romSource` identity/status/reconnect implemented with full-hash identity, session-only external reconnect and strict `relativePath` rules; research schema v1->v2 migration implemented conservatively (promote only when the package already passes full writable v2 validation; otherwise Blocked with inventory, no invented fields, backup + rollback). **Still open:** project schemas have no older version to migrate, persistent external reconnect, reconnect UI, future preparation writer v2, exFAT/power-loss; R02/R03 partially closed |
 | I1 decomp importer | Partial | `DqixDecompReference.cs/.ps1`; `data/reference-index/*` | **0 resolved symbols**; 44/44 unresolved because config holds plain names while `symbols.txt` uses mangled C++ names; needs reviewed matching rule; R06 |
 | A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
 | L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
@@ -95,9 +96,12 @@ preview/library render artifact.
 - **B (durable project safety)** — partial: synthetic journaled save/recovery/locking pass;
   prepared-workspace relocation/reconnect is implemented and synthetic-tested (87 checks)
   plus real-shaped independent probe; project `romSource` status/reconnect is
-  implemented and full-hash tested (87 checks, external reconnect session-only).
-  Project/research schema migration, persistent external reconnect, reconnect UI, real
-  drive-letter/exFAT moves and power-loss are not certified.
+  implemented and full-hash tested (87 checks, external reconnect session-only);
+  research schema v1->v2 migration is implemented conservatively (99 checks; promotes
+  only packages that already pass full writable v2 validation, otherwise Blocked with an
+  inventory and no writes). Project schemas have no older version to migrate. Persistent
+  external reconnect, reconnect UI, real drive-letter/exFAT moves and power-loss are not
+  certified.
 - **C (trustworthy data)** — **partial**: one real USA/en combat chain (numeric monster
   ID 2: definition table -> `.mon` -> `.cchr` -> BMD0 -> two exact browser textures)
   is demonstrated and source-cited. Whole-ROM identity and ARM binary equivalence are

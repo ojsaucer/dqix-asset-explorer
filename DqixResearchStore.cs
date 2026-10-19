@@ -17,6 +17,11 @@ public class DqixResearchStore
     public static readonly string[] ValidClaimStates={"Hypothesis","Supported","Reviewed","Rejected","Superseded"};
     public static readonly string[] ValidUncertainty={"hypothesis","supported","verified"};
     public static readonly string[] ValidRelationshipKinds={"containment","reference","loading","texture-provision","observation"};
+    public const string EntityFields="id,type,label";
+    public const string RelationshipFields="id,from,to,kind,provenance,uncertainty,sourcePin,stale";
+    public const string ClaimFields="id,entityId,state,author,reviewer,rationale,createdAt,updatedAt,reviewedAt,history,buildValidationStatus,buildValidationScope,sourcePin,stale";
+    public const string ProposalFields="id,entityId,parentType,offset,bitRange,proposedName,rationale,author,createdAt,updatedAt,referenceProvenance,claimState,codeReference,buildValidationStatus,buildValidationScope,stale,history";
+    public const string ReviewFields="id,recordId,reviewer,action,rationale,timestamp";
     public List<Entity> entities=new List<Entity>();
     public List<Relationship> relationships=new List<Relationship>();
     public List<Claim> claims=new List<Claim>();
@@ -114,10 +119,10 @@ public class DqixResearchStore
         Require(root.ContainsKey("changeSetSchemaVersion")&&root["changeSetSchemaVersion"] is int&&(int)root["changeSetSchemaVersion"]==1,"Unsupported change-set schema.");
         Require(root.ContainsKey("changeSets")&&root["changeSets"] is IList&&((IList)root["changeSets"]).Count==0,"Change sets/game data are not supported.");
         if(root.ContainsKey("exportedAt"))Require(root["exportedAt"] is string&&Timestamp((string)root["exportedAt"]),"Invalid export timestamp.");
-        ShapeRecords(root,"entities","id,type,label");ShapeRecords(root,"relationships","id,from,to,kind,provenance,uncertainty,sourcePin,stale");
-        ShapeRecords(root,"claims","id,entityId,state,author,reviewer,rationale,createdAt,updatedAt,reviewedAt,history,buildValidationStatus,buildValidationScope,sourcePin,stale");
-        ShapeRecords(root,"proposals","id,entityId,parentType,offset,bitRange,proposedName,rationale,author,createdAt,updatedAt,referenceProvenance,claimState,codeReference,buildValidationStatus,buildValidationScope,stale,history");
-        ShapeRecords(root,"reviews","id,recordId,reviewer,action,rationale,timestamp");
+        ShapeRecords(root,"entities",EntityFields);ShapeRecords(root,"relationships",RelationshipFields);
+        ShapeRecords(root,"claims",ClaimFields);
+        ShapeRecords(root,"proposals",ProposalFields);
+        ShapeRecords(root,"reviews",ReviewFields);
         var store=Serializer().Deserialize<DqixResearchStore>(json);store.LoadedSchemaVersion=(int)version;store.exportedAt=root.ContainsKey("exportedAt")?(string)root["exportedAt"]:null;
         if(store.IsReadOnly)store.legacyJson=json;
         var ids=new HashSet<string>(StringComparer.Ordinal);int count=0;
@@ -144,6 +149,133 @@ public class DqixResearchStore
     public static void ValidateWritableJson(string json){Require(!ValidateBoundary(json,null).IsReadOnly,"Legacy research is read-only; no implicit migration.");}
     public static DqixResearchStore FromJson(string json){return ValidateBoundary(json,null);}
     public static DqixResearchStore Parse(string json){return FromJson(json);}
+
+    // Schema migration (v1 -> v2). Planning is read-only and never invents data: a v1
+    // package is Migratable only when the package with root schemaVersion changed to 2
+    // already passes the full v2 boundary, including the writable semantic checks.
+    // Apply is the only writer and is never implicit; import/open keep v1 read-only.
+    public class MigrationIssue { public string collection,recordId,field; public int index; }
+    public class MigrationPlan {
+        public string status,error;
+        public int? currentVersion,targetVersion;
+        public List<MigrationIssue> missingFields=new List<MigrationIssue>();
+        public List<string> missingRootFields=new List<string>();
+        internal string promotedJson;
+    }
+    public class MigrationResult {
+        public string status,error,targetPath,backupPath;
+        public bool applied,restored;
+        public List<string> backups=new List<string>(),writes=new List<string>();
+        public MigrationPlan plan;
+    }
+    static readonly string[] MigrationCollections={"entities","relationships","claims","proposals","reviews"};
+    static readonly string[] MigrationRootFields={"metadataOnly","noGameBytes","changeSetSchemaVersion","changeSets","entities","relationships","claims","proposals","reviews"};
+    static string MigrationFields(string collection){switch(collection){case "entities":return EntityFields;case "relationships":return RelationshipFields;case "claims":return ClaimFields;case "proposals":return ProposalFields;default:return ReviewFields;}}
+    static string PackagePath(string path){
+        Require(!String.IsNullOrWhiteSpace(path),"A local package path is required.");
+        string full=Path.GetFullPath(path);
+        Require(!full.StartsWith("\\\\",StringComparison.Ordinal)&&full.IndexOf(':',2)<0,"Normal local package path required.");
+        for(string p=Path.GetDirectoryName(full);p!=null;p=Path.GetDirectoryName(p))if(Directory.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Reparse-point package path rejected: "+p);
+        return full;
+    }
+    static string ReadPackage(string path){var info=new FileInfo(path);Require(info.Exists,"Package not found: "+path);Require(info.Length<=MaxPackageBytes,"Package exceeds size limit.");return new UTF8Encoding(false,true).GetString(File.ReadAllBytes(path));}
+    // Generation-independent shape of a v1 package: parse/size/depth ran in StrictObject,
+    // unknown fields and wrong shapes/types are malformed (Invalid). Missing v2 fields are
+    // tolerated here and reported by CollectMissingFields when promotion fails (Blocked).
+    static void ValidateMigrationShape(Dictionary<string,object> root){
+        Keys(root,"schemaVersion,exportedAt,metadataOnly,noGameBytes,changeSetSchemaVersion,changeSets,entities,relationships,claims,proposals,reviews");
+        Shapes(root,"root",0);
+        var ids=new HashSet<string>(StringComparer.Ordinal);int count=0;
+        foreach(string collection in MigrationCollections){
+            object raw;
+            if(root.TryGetValue(collection,out raw))ShapeRecords(root,collection,MigrationFields(collection));
+            if(!(raw is IList))continue;
+            foreach(object item in (IList)raw){count++;var record=(Dictionary<string,object>)item;string id=record.ContainsKey("id")?record["id"] as string:null;if(id!=null){Id(id);Require(ids.Add(id),"Duplicate record ID: "+id);}}
+        }
+        Require(count<=MaxRecords,"Too many records.");
+    }
+    static void CollectMissingFields(Dictionary<string,object> root,MigrationPlan plan){
+        plan.missingRootFields.Clear();foreach(string field in MigrationRootFields)if(!root.ContainsKey(field))plan.missingRootFields.Add(field);
+        plan.missingFields.Clear();
+        foreach(string collection in MigrationCollections){
+            object raw;if(!root.TryGetValue(collection,out raw)||!(raw is IList))continue;
+            string[] required=MigrationFields(collection).Split(',');int index=0;
+            foreach(object item in (IList)raw){
+                var record=item as Dictionary<string,object>;
+                if(record!=null){string id=record.ContainsKey("id")?record["id"] as string:null;foreach(string field in required)if(!record.ContainsKey(field))plan.missingFields.Add(new MigrationIssue{collection=collection,recordId=id,index=index,field=field});}
+                index++;
+            }
+        }
+    }
+    public static MigrationPlan PlanMigration(string json){
+        var plan=new MigrationPlan();
+        try{
+            var options=new ImportOptions();var root=StrictObject(json,options);
+            object rawVersion;bool present=root.TryGetValue("schemaVersion",out rawVersion);
+            if(!present||!(rawVersion is int)){plan.status="Unsupported";plan.error="Unsupported research schema version: "+(present?Serializer().Serialize(rawVersion):"missing")+". Only schema 1 can be migrated; schema 2 is current.";return plan;}
+            int version=(int)rawVersion;plan.currentVersion=version;plan.targetVersion=SchemaVersion;
+            if(version==SchemaVersion){try{ValidateBoundary(json,options);plan.status="Current";}catch(Exception e){plan.status="Invalid";plan.error=e.Message;}return plan;}
+            if(version!=1){plan.status="Unsupported";plan.error="Unsupported research schema version: "+version+". Only schema 1 can be migrated; schema 2 is current.";return plan;}
+            try{ValidateMigrationShape(root);}catch(Exception e){plan.status="Invalid";plan.error=e.Message;return plan;}
+            string promoted;
+            try{root["schemaVersion"]=SchemaVersion;promoted=Serializer().Serialize(root);}catch(Exception e){plan.status="Blocked";plan.error="Promotion serialization failed: "+e.Message;CollectMissingFields(root,plan);return plan;}
+            try{ValidateBoundary(promoted,new ImportOptions());plan.status="Migratable";plan.promotedJson=promoted;}
+            catch(Exception e){plan.status="Blocked";plan.error=e.Message;CollectMissingFields(root,plan);}
+            return plan;
+        }catch(Exception e){plan.status="Invalid";plan.error=e.Message;return plan;}
+    }
+    public static MigrationPlan PlanMigrationFile(string path){try{return PlanMigration(ReadPackage(PackagePath(path)));}catch(Exception e){return new MigrationPlan{status="Invalid",error=e.Message};}}
+    static bool ByteEqual(byte[] a,byte[] b){if(a==null||b==null||a.Length!=b.Length)return false;for(int i=0;i<a.Length;i++)if(a[i]!=b[i])return false;return true;}
+    static string CreateMigrationBackup(string target,byte[] original){
+        string stamp=DateTime.UtcNow.ToString("yyyyMMddTHHmmssfffZ",CultureInfo.InvariantCulture);Exception last=null;
+        for(int attempt=0;attempt<8;attempt++){
+            string candidate=target+".bak-"+stamp+"-"+Guid.NewGuid().ToString("N").Substring(0,8);
+            if(File.Exists(candidate))continue;
+            try{
+                using(var stream=new FileStream(candidate,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(original,0,original.Length);stream.Flush(true);}
+                Require(ByteEqual(File.ReadAllBytes(candidate),original),"Backup verification failed: "+candidate);
+                return candidate;
+            }catch(Exception e){last=e;try{if(File.Exists(candidate))File.Delete(candidate);}catch{}}
+        }
+        throw new IOException("Could not create a unique verified backup beside "+target+"."+(last==null?"":" Last error: "+last.Message));
+    }
+    static void RestoreMigrationBackup(string backup,string target,byte[] original){
+        byte[] current=File.Exists(target)?File.ReadAllBytes(target):new byte[0];
+        if(!ByteEqual(current,original))File.Copy(backup,target,true);
+        Require(ByteEqual(File.ReadAllBytes(target),original),"Restore verification failed: "+target);
+    }
+    public static MigrationResult ApplyMigrationFile(string path){
+        var result=new MigrationResult();
+        try{
+            string full=PackagePath(path);result.targetPath=full;string json=ReadPackage(full);
+            var plan=PlanMigration(json);result.plan=plan;result.status=plan.status;result.error=plan.error;
+            if(plan.status!="Migratable")return result;
+            byte[] original=File.ReadAllBytes(full),promoted=new UTF8Encoding(false,true).GetBytes(plan.promotedJson);
+            try{ValidateBoundary(plan.promotedJson,new ImportOptions());}catch(Exception e){result.status="Invalid";result.error="Promoted JSON failed validation before writing: "+e.Message;return result;}
+            string backup;
+            try{backup=CreateMigrationBackup(full,original);}catch(Exception e){result.status="ApplyFailed";result.error="Backup failed before any write; original retained: "+e.Message;return result;}
+            result.backupPath=backup;result.backups.Add(backup);
+            string temp=null;bool touched=false;
+            try{
+                temp=full+"."+Guid.NewGuid().ToString("N")+".tmp";
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(promoted,0,promoted.Length);stream.Flush(true);}
+                Require(ByteEqual(File.ReadAllBytes(full),original),"Package bytes changed after planning; refusing to overwrite.");
+                touched=true;File.Replace(temp,full,null);temp=null;
+                byte[] written=File.ReadAllBytes(full);Require(ByteEqual(written,promoted),"Promoted bytes differ from the validated promotion.");
+                string writtenJson=new UTF8Encoding(false,true).GetString(written);
+                var verified=FromJson(writtenJson);Require(!verified.IsReadOnly&&verified.LoadedSchemaVersion==SchemaVersion,"Post-write file is not a writable schema 2 package.");
+                var after=PlanMigration(writtenJson);Require(after.status=="Current","Post-write re-validation returned "+after.status+": "+after.error);
+                result.status="Migrated";result.applied=true;result.writes.Add(full);
+                return result;
+            }catch(Exception e){
+                string note="Package was not modified.";
+                if(temp!=null){try{if(File.Exists(temp))File.Delete(temp);}catch{}}
+                if(touched){try{RestoreMigrationBackup(backup,full,original);result.restored=true;note="Original bytes verified/restored from the retained backup.";}catch(Exception r){note="Rollback failed: "+r.Message;}}
+                result.status="ApplyFailed";result.error=e.Message+" "+note;
+                return result;
+            }
+        }catch(Exception e){result.status="Invalid";result.error=e.Message;return result;}
+    }
     public static ImportPreview PreviewImport(string json,ImportOptions options){var p=new ImportPreview();try{var s=ValidateBoundary(json,options);foreach(var g in s.Groups())p.recordCount+=g.Value.Count;p.depth=ComputeJsonDepth(json);if(s.IsReadOnly)p.warnings.Add("Schema 1 is retained read-only; automatic import/overwrite is disabled.");}catch(Exception e){p.valid=false;p.errors.Add(e.Message);}return p;}
     public static ImportPreview PreviewImport(string json){return PreviewImport(json,null);}
     public static ImportPreview PreviewImportFile(string path,ImportOptions options){try{Require(new FileInfo(path).Length<=Math.Min(MaxPackageBytes,(options??new ImportOptions()).maxSizeBytes),"Package exceeds size limit.");return PreviewImport(File.ReadAllText(path,new UTF8Encoding(false,true)),options);}catch(Exception e){return new ImportPreview{valid=false,errors=new List<string>{e.Message}};}}

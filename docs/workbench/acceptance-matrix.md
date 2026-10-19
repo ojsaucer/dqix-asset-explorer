@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 22/22 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 24/24 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
@@ -18,7 +18,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   against the real prepared pointer/checkpoint/manifests with the actual startup
   validator. Project `romSource` identity/status/reconnect is implemented and tested
   (`Test-DqixProjectReconnect.ps1`, 87 checks) with full-hash identity and no rooted
-  path persisted. Still not demonstrated: project/research schema migration, persistent
+  path persisted. Research v1->v2 migration is implemented conservatively and tested
+  (`Test-DqixSchemaMigration.ps1`, 99 checks; promotion only when the package already
+  passes full writable v2 validation, backup + rollback otherwise). Still not
+  demonstrated: project schema migration (no older project version exists), persistent
   external reconnect, reconnect UI, second-instance/crash/disk-full, exFAT and real
   drive-letter changes. I1 has 0 resolved symbols (pin/mangled-name mismatch, see R06).
 - **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
@@ -34,7 +37,13 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - Spaces/non-ASCII paths: exercised (`Test-DqixExternalPathBundle.ps1`).
 - Drive letter change: not tested.
 - Read-only folder, low disk, missing dependency, corrupt cache, cancellation, interrupted
-  migration: missing-dependency is exercised; the rest are not.
+  migration: missing-dependency is exercised, and a read-only migration target is
+  exercised (fail-closed restore with retained backup); low disk, corrupt cache,
+  cancellation and real power-loss interruption are not.
+- Schema migration: research v1->v2 plan/apply is exercised synthetically
+  (`Test-DqixSchemaMigration.ps1`, 99 checks) with Blocked inventory, byte-identical
+  backup, byte-exact promotion and rollback on a denied write. No real legacy package
+  was migrated; project schemas have no older version.
 - Multiple ROMs: discovery ambiguity is rejected (`Test-DqixReleaseSafety.ps1`); a real
   multi-ROM switch is not exercised.
 - Disconnected sources reconnect: prepared-workspace under-scope reconnection is
@@ -51,15 +60,17 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **23/23 PASS** (includes contract tests and all
+`Test-DqixWorkbenchAcceptance.ps1` → **24/24 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
 2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`;
 `Test-DqixWorkspaceRelocation.ps1` 87 checks; `Test-DqixProjectReconnect.ps1` 87 checks;
-`Test-DqixViewerResearchSelection.ps1` 27 checks; opt-in real-data
-`Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice on the prepared workspace;
-`Test-DqixReleaseSafety.ps1` 104 checks; `Verify-DqixDependencies.ps1 -SourceOnly`
-88 files. Previously recorded and not re-run: `CompileAll2.ps1` compile ok.
+`Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixResearchStore.ps1` 136 checks;
+`Test-DqixResearchWorkflow.ps1` 18 checks; `Test-DqixViewerResearchSelection.ps1`
+27 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
+on the prepared workspace; `Test-DqixReleaseSafety.ps1` 104 checks;
+`Verify-DqixDependencies.ps1 -SourceOnly` 88 files. Previously recorded and not re-run:
+`CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot

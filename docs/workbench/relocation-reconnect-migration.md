@@ -158,7 +158,7 @@ committed suite; the suite keeps its own synthetic fixture.
 
 Supporting reruns in the same session (2026-10-19, synthetic/temp only): 
 `Test-DqixRelocationSimulation.ps1` PASS 26 checks; `Test-DqixReleaseSafety.ps1` PASS
-104 checks; `Test-DqixWorkbenchAcceptance.ps1` 22/22 scripts PASS (including the new
+104 checks; `Test-DqixWorkbenchAcceptance.ps1` 23/23 scripts PASS (including the new
 relocation test); `Test-DqixPortableStartup.ps1` without `-CheckpointPath` PASS 22
 checks; `Verify-DqixDependencies.ps1 -SourceOnly` verified 88 required files.
 Preparation was not rerun.
