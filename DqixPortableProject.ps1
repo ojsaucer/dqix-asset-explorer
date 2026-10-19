@@ -8,7 +8,7 @@ if (!('DqixPortableProject' -as [type])) {
 $projectVersion=[DqixPortableProject].GetField('ImplementationVersion')
 $durableType='DqixDurableJson' -as [type]
 $durableVersion=if ($durableType) { $durableType.GetField('ImplementationVersion') } else { $null }
-if (!$projectVersion -or $projectVersion.GetRawConstantValue() -cne 'dqix-project-storage-2' -or !$durableVersion -or $durableVersion.GetRawConstantValue() -cne 'dqix-durable-json-1') {
+if (!$projectVersion -or $projectVersion.GetRawConstantValue() -cne 'dqix-project-storage-3' -or !$durableVersion -or $durableVersion.GetRawConstantValue() -cne 'dqix-durable-json-1') {
     throw 'Stale storage helpers are loaded. Start a fresh PowerShell process before project operations.'
 }
 if (!(Get-Variable -Name DqixProjectLeases -Scope Script -ErrorAction SilentlyContinue)) {
@@ -105,4 +105,55 @@ function Save-DqixProject {
         return [DqixPortableProject]::SaveProject($script:DqixProjectLeases[$key],$Json,$null,$false)
     }
     return [DqixPortableProject]::SaveProject($key,$Json)
+}
+
+function Get-DqixProjectSourceStatus {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectDir)
+    return [DqixPortableProject]::GetProjectSourceStatus($ProjectDir)
+}
+
+function Set-DqixProjectRomSource {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectDir,
+        [Parameter(Mandatory)][ValidateSet('external-link','owned-copy')][string]$Kind,
+        [Parameter(Mandatory)][string]$RelativePath,
+        [Parameter(Mandatory)][string]$FullHash,
+        [Parameter(Mandatory)][long]$SizeBytes
+    )
+    $key=[DqixDurableJson]::SafePath($ProjectDir).TrimEnd('\')
+    if ($script:DqixProjectLeases.ContainsKey($key)) {
+        [DqixPortableProject]::SetProjectRomSource($script:DqixProjectLeases[$key],$Kind,$RelativePath,$FullHash,$SizeBytes)
+        return
+    }
+    $lease=[DqixPortableProject]::AcquireLock($key)
+    try { [DqixPortableProject]::SetProjectRomSource($lease,$Kind,$RelativePath,$FullHash,$SizeBytes) }
+    finally { $lease.Dispose() }
+}
+
+function Clear-DqixProjectRomSource {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProjectDir)
+    $key=[DqixDurableJson]::SafePath($ProjectDir).TrimEnd('\')
+    if ($script:DqixProjectLeases.ContainsKey($key)) {
+        [DqixPortableProject]::ClearProjectRomSource($script:DqixProjectLeases[$key])
+        return
+    }
+    $lease=[DqixPortableProject]::AcquireLock($key)
+    try { [DqixPortableProject]::ClearProjectRomSource($lease) }
+    finally { $lease.Dispose() }
+}
+
+function Connect-DqixProjectRomSource {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$ProjectDir,
+        [Parameter(Mandatory)][string]$ExplicitPath
+    )
+    $key=[DqixDurableJson]::SafePath($ProjectDir).TrimEnd('\')
+    if ($script:DqixProjectLeases.ContainsKey($key)) {
+        return [DqixPortableProject]::ReconnectProjectRomSource($script:DqixProjectLeases[$key],$ExplicitPath)
+    }
+    return [DqixPortableProject]::ReconnectProjectRomSource($key,$ExplicitPath)
 }

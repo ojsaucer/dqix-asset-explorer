@@ -20,6 +20,7 @@ $tests=@(
   'Test-DqixPreparationCache.ps1',
   'Test-DqixRelocationSimulation.ps1',
   'Test-DqixWorkspaceRelocation.ps1',
+  'Test-DqixProjectReconnect.ps1',
   'Test-DqixWorkbenchIntegration.ps1',
   'Test-DqixLockConcurrency.ps1',
   'Test-DqixPackagedStartup.ps1',

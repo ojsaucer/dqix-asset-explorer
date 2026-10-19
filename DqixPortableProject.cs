@@ -7,7 +7,7 @@ using System.IO;
 
 public static class DqixPortableProject
 {
-    public const string ImplementationVersion = "dqix-project-storage-2";
+    public const string ImplementationVersion = "dqix-project-storage-3";
     public const int SchemaVersion = 1;
     const string ManifestName = "dqix-backup-manifest.json";
     public sealed class ProjectInfo
@@ -32,9 +32,66 @@ public static class DqixPortableProject
                 throw new InvalidDataException("Invalid project timestamp: " + field);
         }
         if (!p.TryGetValue("portableRootRelative", out value) || !(value is bool) || !(bool)value) throw new InvalidDataException("portableRootRelative must be true.");
-        foreach (string field in new string[] { "romSource", "decompReference" })
-            if (!p.TryGetValue(field, out value) || (value != null && !(value is Dictionary<string, object>))) throw new InvalidDataException("Invalid/missing project field: " + field);
+        // romSource is optional in v1: absent and null both mean "no source".
+        if (p.TryGetValue("romSource", out value) && value != null)
+        {
+            if (!(value is Dictionary<string, object>)) throw new InvalidDataException("Invalid project field: romSource");
+            ValidateRomSource((Dictionary<string, object>)value);
+        }
+        if (!p.TryGetValue("decompReference", out value) || (value != null && !(value is Dictionary<string, object>))) throw new InvalidDataException("Invalid/missing project field: decompReference");
         return p; // Unknown fields are retained by dictionary serialization.
+    }
+    // Shape-only strict romSource validation. Reparse/containment is environment
+    // state and is enforced wherever a project directory is known (OpenProject,
+    // status, set/reconnect) through ResolveProjectRelativePath.
+    static void ValidateRomSource(Dictionary<string, object> source)
+    {
+        foreach (string key in source.Keys)
+            if (key != "kind" && key != "relativePath" && key != "fullHash" && key != "sizeBytes" && key != "connected")
+                throw new InvalidDataException("Unknown romSource field: " + key);
+        string kind = DqixDurableJson.Text(source, "kind");
+        if (kind != "external-link" && kind != "owned-copy") throw new InvalidDataException("romSource.kind must be external-link or owned-copy.");
+        ValidateRelativePathShape(DqixDurableJson.Text(source, "relativePath"), "romSource.relativePath");
+        if (!DqixDurableJson.IsHash(DqixDurableJson.Text(source, "fullHash"))) throw new InvalidDataException("romSource.fullHash must be lowercase 64-hex SHA256.");
+        object size;
+        if (!source.TryGetValue("sizeBytes", out size) || (!(size is int) && !(size is long)) || Convert.ToInt64(size, CultureInfo.InvariantCulture) < 0) throw new InvalidDataException("romSource.sizeBytes must be a non-negative integer.");
+        object connected;
+        if (!source.TryGetValue("connected", out connected) || !(connected is bool)) throw new InvalidDataException("romSource.connected must be boolean.");
+    }
+    // Shared static path rules: rooted/UNC/drive/device syntax, '.'/'..'/empty
+    // segments, ':' segments, trailing dot/space and reserved device names are
+    // rejected. Reparse escapes are rejected at resolution time by SafePath.
+    public static string ValidateRelativePathShape(string relativePath, string field)
+    {
+        if (String.IsNullOrWhiteSpace(relativePath)) throw new InvalidDataException(field + " must be a non-empty relative path.");
+        if (relativePath.IndexOf('\0') >= 0) throw new InvalidDataException(field + " must not contain NUL.");
+        if (relativePath.StartsWith("\\\\", StringComparison.Ordinal) || relativePath.StartsWith("//", StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
+            throw new InvalidDataException(field + " must not be rooted/absolute: " + relativePath);
+        foreach (string part in relativePath.Split(new char[] { '\\', '/' }))
+        {
+            if (part.Length == 0 || part == "." || part == "..") throw new InvalidDataException(field + " has an empty/traversal segment: " + relativePath);
+            if (part.IndexOf(':') >= 0) throw new InvalidDataException(field + " must not contain drive/stream syntax: " + part);
+            if (part.EndsWith(".", StringComparison.Ordinal) || part.EndsWith(" ", StringComparison.Ordinal)) throw new InvalidDataException(field + " has a trailing dot/space alias: " + part);
+            string device = part.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
+            if (device == "CON" || device == "PRN" || device == "AUX" || device == "NUL" || (device.Length == 4 && (device.StartsWith("COM", StringComparison.Ordinal) || device.StartsWith("LPT", StringComparison.Ordinal)) && device[3] >= '0' && device[3] <= '9'))
+                throw new InvalidDataException(field + " uses a reserved device name: " + part);
+        }
+        return relativePath;
+    }
+    // Resolves a stored project-relative path: shape rules first, then the shared
+    // traversal/containment/reparse rules in DqixDurableJson.Relative.
+    public static string ResolveProjectRelativePath(string projectDirectory, string relativePath)
+    {
+        ValidateRelativePathShape(relativePath, "romSource.relativePath");
+        return DqixDurableJson.Relative(projectDirectory, relativePath);
+    }
+    static Dictionary<string, object> ParseProject(string json, string directory)
+    {
+        var p = ParseProject(json);
+        object value;
+        if (p.TryGetValue("romSource", out value) && value != null)
+            ResolveProjectRelativePath(directory, (string)((Dictionary<string, object>)value)["relativePath"]);
+        return p;
     }
     public static void ValidateProjectJson(string json) { ParseProject(json); }
     public static ProjectInfo OpenProject(string directory)
@@ -43,7 +100,7 @@ public static class DqixPortableProject
         string projectPath=Path.Combine(directory,"project.json");
         if(!File.Exists(projectPath) && File.Exists(Safe(projectPath+".dqix-journal.json")))throw new IOException("Project manifest has a pending JSON transaction; inspect/recover before open: "+projectPath+".dqix-journal.json");
         string json = DqixDurableJson.ReadText(projectPath);
-        var p = ParseProject(json);
+        var p = ParseProject(json, directory);
         foreach (string child in new string[] { "research", "generated", "outputs" })
             if (!System.IO.Directory.Exists(Safe(Path.Combine(directory, child)))) throw new InvalidDataException("Incomplete project: missing " + child);
         var pending = new List<string>();
@@ -93,6 +150,136 @@ public static class DqixPortableProject
     public static string ResolveRelative(string root, string relativePath) { return DqixDurableJson.Relative(root, relativePath); }
     public static bool ValidateRomSourceHash(string expected, string actual)
     { return !String.IsNullOrEmpty(expected) && !String.IsNullOrEmpty(actual) && String.Equals(expected, actual, StringComparison.OrdinalIgnoreCase); }
+
+    // Read-only source status. Never trusts the persisted "connected" flag, the
+    // file name or extension, or the size alone: identity is the full SHA256.
+    public sealed class ProjectSourceStatus
+    {
+        public bool Connected;
+        public string Reason, Message, ProjectDirectory, Kind, RelativePath, ResolvedPath, ExpectedHash, ActualHash;
+        public long ExpectedBytes = -1, ActualBytes = -1;
+    }
+    // Session-only reconnect outcome. SessionPath lives in memory; callers persist
+    // an inside-project source through SetProjectRomSource, never through reconnect.
+    public sealed class ProjectReconnectResult
+    {
+        public bool Accepted;
+        public string Reason, Message, ProjectDirectory, StoredRelativePath, SessionPath, ExpectedHash, ActualHash;
+        public long ExpectedBytes = -1, ActualBytes = -1;
+        public bool InsideProject;
+    }
+    static void HashFile(string path, out string hash, out long bytes)
+    {
+        hash = null; bytes = -1;
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            // Length and digest come from the same handle so a replaced same-size
+            // file cannot present inconsistent metadata in one evaluation.
+            bytes = stream.Length;
+            hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
+    }
+    public static ProjectSourceStatus GetProjectSourceStatus(string projectDirectory)
+    {
+        projectDirectory = Safe(projectDirectory);
+        string json = DqixDurableJson.ReadText(Path.Combine(projectDirectory, "project.json"));
+        var p = ParseProject(json);
+        var status = new ProjectSourceStatus { ProjectDirectory = projectDirectory, Connected = false, Reason = "no-source", Message = "Project has no ROM source recorded." };
+        object value;
+        if (!p.TryGetValue("romSource", out value) || value == null) return status;
+        var source = (Dictionary<string, object>)value;
+        status.Kind = (string)source["kind"];
+        status.RelativePath = (string)source["relativePath"];
+        status.ExpectedHash = (string)source["fullHash"];
+        status.ExpectedBytes = Convert.ToInt64(source["sizeBytes"], CultureInfo.InvariantCulture);
+        try { status.ResolvedPath = ResolveProjectRelativePath(projectDirectory, status.RelativePath); }
+        catch (Exception error) { status.Reason = "unsafe-path"; status.Message = "Source path is unsafe/escaping: " + error.Message; return status; }
+        string actualHash = null; long actualBytes = -1;
+        try { HashFile(status.ResolvedPath, out actualHash, out actualBytes); }
+        catch (FileNotFoundException) { status.Reason = "missing"; status.Message = "Source file is missing: " + status.RelativePath; return status; }
+        catch (DirectoryNotFoundException) { status.Reason = "missing"; status.Message = "Source file is missing: " + status.RelativePath; return status; }
+        catch (IOException) { status.Reason = "unreadable"; status.Message = "Source file could not be read (locked or unavailable)."; return status; }
+        catch (UnauthorizedAccessException) { status.Reason = "unreadable"; status.Message = "Source file could not be read (denied or locked)."; return status; }
+        status.ActualHash = actualHash; status.ActualBytes = actualBytes;
+        if (actualBytes != status.ExpectedBytes) { status.Reason = "size-mismatch"; status.Message = "Source size differs from the stored identity."; return status; }
+        if (!String.Equals(actualHash, status.ExpectedHash, StringComparison.Ordinal)) { status.Reason = "hash-mismatch"; status.Message = "Source full SHA256 differs from the stored identity."; return status; }
+        status.Connected = true; status.Reason = "connected"; status.Message = "Source matches the stored full-hash identity.";
+        return status;
+    }
+    // Verifies the file against the caller-supplied identity and only then persists
+    // through the existing transactional save. Nothing is written on any mismatch.
+    public static void SetProjectRomSource(ProjectLease lease, string kind, string relativePath, string fullHash, long sizeBytes)
+    {
+        if (lease == null) throw new ArgumentNullException("lease");
+        lease.EnsureOwnership();
+        ProjectInfo project = OpenProject(lease.ProjectDirectory);
+        if (!project.WriteAllowed) throw new IOException("Project has pending recovery records; setting a source is blocked.");
+        if (kind != "external-link" && kind != "owned-copy") throw new InvalidDataException("romSource.kind must be external-link or owned-copy.");
+        if (!DqixDurableJson.IsHash(fullHash)) throw new InvalidDataException("romSource.fullHash must be lowercase 64-hex SHA256.");
+        if (sizeBytes < 0) throw new InvalidDataException("romSource.sizeBytes must be a non-negative integer.");
+        string resolved = ResolveProjectRelativePath(project.Directory, relativePath);
+        if (!DqixDurableJson.Inside(resolved, project.Directory)) throw new InvalidDataException("romSource.relativePath must stay inside the project directory.");
+        if (!File.Exists(resolved)) throw new FileNotFoundException("ROM source file not found: " + relativePath);
+        string actualHash = null; long actualBytes = -1;
+        HashFile(resolved, out actualHash, out actualBytes);
+        if (actualBytes != sizeBytes) throw new InvalidDataException("ROM source size differs from the supplied identity; no write performed.");
+        if (!String.Equals(actualHash, fullHash, StringComparison.Ordinal)) throw new InvalidDataException("ROM source full hash differs from the supplied identity; no write performed.");
+        var p = DqixDurableJson.Parse(project.Json);
+        p["romSource"] = new Dictionary<string, object> { {"kind", kind}, {"relativePath", relativePath}, {"fullHash", fullHash}, {"sizeBytes", sizeBytes}, {"connected", true} };
+        p["updatedAt"] = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        SaveProject(lease, DqixDurableJson.Serialize(p), null, false);
+    }
+    public static void ClearProjectRomSource(ProjectLease lease)
+    {
+        if (lease == null) throw new ArgumentNullException("lease");
+        lease.EnsureOwnership();
+        ProjectInfo project = OpenProject(lease.ProjectDirectory);
+        if (!project.WriteAllowed) throw new IOException("Project has pending recovery records; clearing a source is blocked.");
+        var p = DqixDurableJson.Parse(project.Json);
+        p["romSource"] = null;
+        p["updatedAt"] = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        SaveProject(lease, DqixDurableJson.Serialize(p), null, false);
+    }
+    // Resolves a caller-supplied file reparse-safely and accepts it only when its
+    // full SHA256 and length equal the stored identity. Persists nothing: an
+    // out-of-project path can never become a project-relative field.
+    public static ProjectReconnectResult ReconnectProjectRomSource(string projectDirectory, string explicitPath)
+    {
+        projectDirectory = Safe(projectDirectory);
+        string json = DqixDurableJson.ReadText(Path.Combine(projectDirectory, "project.json"));
+        var p = ParseProject(json);
+        var result = new ProjectReconnectResult { ProjectDirectory = projectDirectory, Accepted = false };
+        object value;
+        if (!p.TryGetValue("romSource", out value) || value == null) { result.Reason = "no-source"; result.Message = "Project has no stored ROM source identity to reconnect."; return result; }
+        var source = (Dictionary<string, object>)value;
+        result.StoredRelativePath = (string)source["relativePath"];
+        result.ExpectedHash = (string)source["fullHash"];
+        result.ExpectedBytes = Convert.ToInt64(source["sizeBytes"], CultureInfo.InvariantCulture);
+        if (String.IsNullOrWhiteSpace(explicitPath) || !Path.IsPathRooted(explicitPath)) { result.Reason = "unsafe-path"; result.Message = "Explicit source path must be an absolute local path (never CWD-dependent)."; return result; }
+        string resolved = null;
+        try { resolved = Safe(explicitPath); }
+        catch (Exception error) { result.Reason = "unsafe-path"; result.Message = "Explicit source path is unsafe: " + error.Message; return result; }
+        string actualHash = null; long actualBytes = -1;
+        try { HashFile(resolved, out actualHash, out actualBytes); }
+        catch (FileNotFoundException) { result.Reason = "missing"; result.Message = "Explicit source file is missing."; return result; }
+        catch (DirectoryNotFoundException) { result.Reason = "missing"; result.Message = "Explicit source file is missing."; return result; }
+        catch (IOException) { result.Reason = "unreadable"; result.Message = "Explicit source file could not be read (locked or unavailable)."; return result; }
+        catch (UnauthorizedAccessException) { result.Reason = "unreadable"; result.Message = "Explicit source file could not be read (denied or locked)."; return result; }
+        result.ActualHash = actualHash; result.ActualBytes = actualBytes;
+        result.InsideProject = DqixDurableJson.Inside(resolved, projectDirectory);
+        if (actualBytes != result.ExpectedBytes) { result.Reason = "size-mismatch"; result.Message = "Explicit source size differs from the stored identity."; return result; }
+        if (!String.Equals(actualHash, result.ExpectedHash, StringComparison.Ordinal)) { result.Reason = "hash-mismatch"; result.Message = "Explicit source full SHA256 differs from the stored identity."; return result; }
+        result.Accepted = true; result.Reason = "connected"; result.SessionPath = resolved;
+        result.Message = result.InsideProject ? "Reconnected to the project-relative source for this session only." : "Reconnected to an external source for this session only; no path persisted.";
+        return result;
+    }
+    public static ProjectReconnectResult ReconnectProjectRomSource(ProjectLease lease, string explicitPath)
+    {
+        if (lease == null) throw new ArgumentNullException("lease");
+        lease.EnsureOwnership();
+        return ReconnectProjectRomSource(lease.ProjectDirectory, explicitPath);
+    }
 
     // The external gate remains stable while a restore renames the project.
     // A gate file's existence is never used as proof that a writer is alive.
@@ -172,7 +359,8 @@ public static class DqixPortableProject
     }
     public static string SaveProject(string directory, string json)
     {
-        var candidate=ParseProject(json); ProjectInfo current=OpenProject(directory);
+        directory=Safe(directory);
+        var candidate=ParseProject(json,directory); ProjectInfo current=OpenProject(directory);
         if(!current.WriteAllowed || (string)candidate["projectId"]!=current.ProjectId)throw new InvalidDataException("Project has pending recovery or a different identity; no writes performed.");
         using(var lease=AcquireLock(directory)) return SaveProject(lease,json,null,false);
     }
@@ -180,7 +368,7 @@ public static class DqixPortableProject
     {
         lease.EnsureOwnership(); ProjectInfo project=OpenProject(lease.ProjectDirectory);
         if (!project.WriteAllowed) throw new IOException("Project has pending recovery records; saving is blocked.");
-        Action<string> validate=delegate(string value) { var p=ParseProject(value); if ((string)p["projectId"]!=lease.ProjectId) throw new InvalidDataException("Project identity cannot change on save."); };
+        Action<string> validate=delegate(string value) { var p=ParseProject(value,project.Directory); if ((string)p["projectId"]!=lease.ProjectId) throw new InvalidDataException("Project identity cannot change on save."); };
         return DqixDurableJson.Write(Path.Combine(project.Directory,"project.json"),json,validate,fault,journaledRename);
     }
     public static string WriteResearchJson(ProjectLease lease, string relativePath, string json, Action<string> validate, Action<string> fault, bool journaledRename)
@@ -203,12 +391,13 @@ public static class DqixPortableProject
         var initial=DqixDurableJson.Inspect(path);
         if(initial==null)return OpenProject(directory);
         if(initial.State=="Ambiguous" || initial.State=="UncommittedCreate")throw new IOException("No unambiguous recognized project manifest to recover; retain all evidence.");
-        ValidateProjectJson(DqixDurableJson.ReadText(File.Exists(path)?path:initial.Previous));
+        Action<string> validate=delegate(string value){ ParseProject(value,directory); };
+        validate(DqixDurableJson.ReadText(File.Exists(path)?path:initial.Previous));
         foreach(string child in new string[]{"research","generated","outputs"})if(!System.IO.Directory.Exists(Safe(Path.Combine(directory,child))))throw new IOException("Incomplete project layout; recovery evidence retained.");
         using(var gate=new FileStream(GatePath(directory),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None))
         {
             if(File.Exists(Safe(Path.Combine(directory,"project.lock"))))throw new IOException("Project lock ownership is unresolved; manifest recovery is blocked.");
-            DqixDurableJson.Recover(path,ValidateProjectJson); return OpenProject(directory);
+            DqixDurableJson.Recover(path,validate); return OpenProject(directory);
         }
     }
 

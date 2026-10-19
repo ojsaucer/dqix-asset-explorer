@@ -12,13 +12,15 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
-  26 checks). Prepared-workspace relocation/reconnect is now implemented and tested
+  26 checks). Prepared-workspace relocation/reconnect is implemented and tested
   (`Test-DqixWorkspaceRelocation.ps1`, 87 checks; plan/apply, hash-bound relocation,
   under-scope reconnect, fail-closed ambiguity, rollback) and independently probed
   against the real prepared pointer/checkpoint/manifests with the actual startup
-  validator. Still not demonstrated: project/research schema migration, external
-  (out-of-scope) reconnect, second-instance/crash/disk-full, exFAT and real drive-letter
-  changes. I1 has 0 resolved symbols (pin/mangled-name mismatch, see R06).
+  validator. Project `romSource` identity/status/reconnect is implemented and tested
+  (`Test-DqixProjectReconnect.ps1`, 87 checks) with full-hash identity and no rooted
+  path persisted. Still not demonstrated: project/research schema migration, persistent
+  external reconnect, reconnect UI, second-instance/crash/disk-full, exFAT and real
+  drive-letter changes. I1 has 0 resolved symbols (pin/mangled-name mismatch, see R06).
 - **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
   prepared USA/en workspace) is demonstrated in the actual viewer, cited to the pinned
   decomp revision, saved as a local hypothesis, reviewed, exported, and reopened
@@ -35,8 +37,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   migration: missing-dependency is exercised; the rest are not.
 - Multiple ROMs: discovery ambiguity is rejected (`Test-DqixReleaseSafety.ps1`); a real
   multi-ROM switch is not exercised.
-- Disconnected prepared workspace reconnect: under-scope reconnection is implemented and
-  hash-validated; reconnecting an arbitrary external location is still deferred.
+- Disconnected sources reconnect: prepared-workspace under-scope reconnection is
+  implemented and hash-validated; project `romSource` status/reconnect is implemented
+  with full-hash identity (external reconnect is session-only). Reconnecting an
+  arbitrary external location persistently and a reconnect UI are still deferred.
 - Startup failure Code 1 shows stage/cause/log path: PASS (synthetic packaged failure).
 - Theme/high-DPI/keyboard: manual record captured. Nav text clipping at 150%/200% and the
   missing Alt accelerators were fixed in source on 2026-10-19 and await owner re-verify.
@@ -47,15 +51,15 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **22/22 PASS** (includes contract tests and all
+`Test-DqixWorkbenchAcceptance.ps1` → **23/23 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
 2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`;
-`Test-DqixWorkspaceRelocation.ps1` 87 checks; `Test-DqixViewerResearchSelection.ps1`
-27 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
-on the prepared workspace; `Test-DqixReleaseSafety.ps1` 104 checks;
-`Verify-DqixDependencies.ps1 -SourceOnly` 88 files. Previously recorded and not re-run:
-`CompileAll2.ps1` compile ok.
+`Test-DqixWorkspaceRelocation.ps1` 87 checks; `Test-DqixProjectReconnect.ps1` 87 checks;
+`Test-DqixViewerResearchSelection.ps1` 27 checks; opt-in real-data
+`Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice on the prepared workspace;
+`Test-DqixReleaseSafety.ps1` 104 checks; `Verify-DqixDependencies.ps1 -SourceOnly`
+88 files. Previously recorded and not re-run: `CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
