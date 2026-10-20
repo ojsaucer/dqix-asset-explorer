@@ -15,5 +15,6 @@ public class DqixResearchWindow : Form
     }
     public DqixResearchPanel Panel { get { return panel; } }
     public string DefaultPortableRoot { get { return panel.DefaultPortableRoot; } set { panel.DefaultPortableRoot=value; } }
+    public string ReferenceIndexPath { get { return panel.ReferenceIndexPath; } set { panel.ReferenceIndexPath=value; } }
     public void Attach(DqixResearchStore store,DqixBrowserShellModel shell){panel.Attach(store,shell);}
 }

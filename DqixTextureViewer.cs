@@ -2293,6 +2293,11 @@ public sealed class DqixTextureViewer : Form
         researchStore = new DqixResearchStore();
         browserShell = DqixBrowserShellModel.Create();
         researchPanel = new DqixResearchPanel { Dock = DockStyle.Fill };
+        // Host wiring for the read-only citation check: point the panel at the reviewed
+        // offline reference index inside the prepared workspace when one is available.
+        // Contexts without a prepared workspace simply leave the path unset (no throw).
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.CodeDirectory))
+            researchPanel.ReferenceIndexPath = Path.Combine(library.ModelOptions.CodeDirectory, @"data\reference-index\reference-index.json");
         researchPanel.Attach(researchStore, browserShell);
         UpdateShellModeControl();
         // Guard keeps a missing prepared workspace or a stale citation a visible local error

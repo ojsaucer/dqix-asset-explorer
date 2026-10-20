@@ -59,8 +59,12 @@ Untested acceptance-matrix cases (not claimed supported):
   review, no bestiary/animation semantics, and no upstream acceptance.
 - Decomp reference index is now generated from the reviewed pilot manifest and the pinned
   checkout `e40c44b` with exact-only matching (12/12 symbols, 13/13 source ranges, 0
-  unresolved; deterministic format 2); coverage is limited to that manifest and there is
-  no updater or viewer wiring yet (R06 addressed for the reviewed slice).
+  unresolved; deterministic format 2); coverage is limited to that manifest. A read-only
+  citation check consumes the index for stored proposal/claim/relationship pins
+  (`DqixCitationCheck.cs`/`.ps1`, viewer Research tab + standalone window + CLI, 102
+  checks): exact-only, explicit statuses/reasons, no writes, not verification and no
+  upstream acceptance. There is still no index updater or upstream submission (R06
+  addressed for the reviewed slice).
 - G2/G3 end-to-end pilot is partially exercised against real prepared data (numeric
   monster ID 2: viewer investigation -> cited hypothesis -> local review -> export ->
   reopen). The metadata-only second-person review packet and its reviewer round trip are
@@ -74,10 +78,11 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (27/27 workbench gate including prepared-workspace relocation, project source
+  pass (28/28 workbench gate including prepared-workspace relocation, project source
   reconnect, conservative research schema migration, the minimal repair/reconnect UI,
-  the viewer shell binding, the reviewed decomp reference index and the second-person
-  review packet); packaged startup and release safety pass; G2–G4 evidence incomplete.
+  the viewer shell binding, the reviewed decomp reference index, the read-only citation
+  check and the second-person review packet); packaged startup and release safety pass;
+  G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 
@@ -105,6 +110,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Local proposals and review links | Verified | `DqixResearchWorkflow`; 18 checks + 45 actual-control checks (upstream submission deferred) |
 | Second-person review packet (metadata only) | Implemented (synthetic mechanics only) | `New-DqixSecondPersonReviewPacket.ps1`; 71 checks + 28-check reviewer probe; explicit redactions, byte determinism, refusal guarantees; no human second-person review executed; CLI-only (no UI wiring) |
 | Monster relationship provider (synthetic) | Verified | 39 checks; real-ROM proof pending (R05) |
+| Citation check against the reviewed index (read-only) | Implemented (synthetic, reviewed-index exact-only) | `DqixCitationCheck.cs`/`.ps1`; 102 checks + independent 23-check probe; viewer Research tab (`CheckCitations`), standalone window and CLI; explicit statuses/reasons; no writes, not verification, coverage limited to the reviewed 12 symbols / 13 source ranges |
 | Decomp reference importer | Implemented (reviewed, exact-only) | Reviewed generation from the pilot manifest + pinned checkout `e40c44b`; 135 checks; 12/12 symbols and 13/13 source ranges resolved; scaffold config deleted; coverage limited to the manifest (R06) |
 | Source-only release bundle | Verified | Packaging succeeded; full bundle audit pending |
 | Packaged startup smoke (synthetic) | Verified | 23 startup checks; `PreparationStarted=False` |

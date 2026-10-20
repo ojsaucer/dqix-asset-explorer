@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 27/27 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 28/28 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
@@ -30,7 +30,13 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   crash/disk-full, exFAT and real drive-letter changes. I1 now resolves all 12
   symbol-backed references and 13 source ranges from the reviewed pilot manifest at the
   reconciled pin `e40c44b` with exact-only matching (see `decomp-reference-index.md`);
-  coverage is limited to that reviewed manifest.
+  coverage is limited to that reviewed manifest. A read-only citation check now consumes
+  that index (`DqixCitationCheck.cs`/`.ps1`, `Test-DqixCitationCheck.ps1`, 102 checks):
+  stored proposal/claim/relationship pins are cross-checked exact-only against the
+  reviewed 12 symbols / 13 source ranges, with explicit statuses and reasons, wired into
+  the viewer Research tab, the standalone research window and the CLI. It is a metadata
+  cross-check only: not verification, not upstream acceptance, no binary equivalence, no
+  resource identity and no writes to research.
 - **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
   prepared USA/en workspace) is demonstrated in the actual viewer, cited to the pinned
   decomp revision, saved as a local hypothesis, reviewed, exported, and reopened
@@ -38,6 +44,9 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   second-person review packet is implemented with a tested reviewer round trip
   (`Test-DqixSecondPersonReviewPacket.ps1`, 71 checks; reviewer probe 28 checks):
   deterministic checksummed package, explicit redactions, refusals that write nothing.
+  The packet's reviewer path can now add the read-only citation check against the
+  packet's own `reference-index.json` and exported research (102-check suite; exact-only,
+  coverage limited to the reviewed manifest).
   No human second-person review has been executed (the test is synthetic mechanics
   only), no fresh-ROM run, and no human manual-acceptance session yet.
 - **G4 — NOT MET.** Release acceptance is incomplete while gates 3–6 are open.
@@ -78,10 +87,11 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **27/27 PASS** (includes contract tests and all
+`Test-DqixWorkbenchAcceptance.ps1` → **28/28 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
-2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`
+2026-10-19: `Test-DqixCitationCheck.ps1` 102 checks (reviewer probe 23);
+`Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`
 (22 in the latest no-checkpoint run); `Test-DqixWorkspaceRelocation.ps1` 87 checks;
 `Test-DqixProjectReconnect.ps1` 87 checks;
 `Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
@@ -92,8 +102,8 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 `Test-DqixResearchStore.ps1` 136 checks;
 `Test-DqixResearchWorkflow.ps1` 18 checks; `Test-DqixViewerResearchSelection.ps1`
 43 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
-on the prepared workspace; `Test-DqixReleaseSafety.ps1` 105 checks;
-`Verify-DqixDependencies.ps1 -SourceOnly` 89 files. Previously recorded and not re-run:
+on the prepared workspace; `Test-DqixReleaseSafety.ps1` 107 checks;
+`Verify-DqixDependencies.ps1 -SourceOnly` 91 files. Previously recorded and not re-run:
 `CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 

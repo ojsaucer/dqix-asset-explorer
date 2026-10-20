@@ -20,6 +20,9 @@ public class DqixResearchPanel : UserControl
     Label status,assetLabel;
     DataGridView proposals,conflicts;
     Button save,propose,edit,review,export,preview,apply,recover;
+    Button checkCitations;
+    ListBox citationResults;
+    Label citationSummary;
     Label projectSourceStatus;
     Button connectProjectSource,clearProjectSource;
     Button investigateMonster,cancelInvestigation,useInvestigationCitation;
@@ -53,6 +56,10 @@ public class DqixResearchPanel : UserControl
     public string SelectedProposalId { get { return selectedProposal; } }
     bool EditorDirty { get { if(session==null||session.IsReadOnly)return false;var p=DqixResearchStore.FindProposal(session.Store,selectedProposal);return p==null?(!String.IsNullOrWhiteSpace(nameBox.Text)||!String.IsNullOrWhiteSpace(authorBox.Text)||!String.IsNullOrWhiteSpace(rationaleBox.Text)):(nameBox.Text!=p.proposedName||rationaleBox.Text!=p.rationale||authorBox.Text!=p.author); } }
     public string DefaultPortableRoot { get { return rootBox.Text; } set { rootBox.Text=value??""; } }
+    // Host-supplied path to the reviewed offline decomp reference index
+    // (data\reference-index\reference-index.json). The panel only reads it, and only
+    // when the researcher asks for a citation check; an unset path disables the check.
+    public string ReferenceIndexPath { get; set; }
     public DqixResearchPanel()
     {
         Dock=DockStyle.Fill;
@@ -100,6 +107,14 @@ public class DqixResearchPanel : UserControl
         propose=Button(right,"CreateProposal","Create hypothesis proposal",Propose);edit=Button(right,"UpdateProposal","Update selected proposal",EditProposal);
         reviewerBox=Input(right,"Reviewer","Reviewer",330);reviewBox=Input(right,"ReviewRationale","Review rationale",330);reviewBox.Multiline=true;reviewBox.Height=50;
         review=Button(right,"ReviewProposal","Review selected proposal locally",ReviewProposal);
+        // Citation check: a read-only cross-check of stored pins against the reviewed
+        // offline reference index. It never verifies, never writes research and never
+        // marks records stale; mismatches are reported in the summary, not raised.
+        checkCitations=Button(right,"CheckCitations","Check citations",CheckStoredCitations);
+        citationSummary=new Label{Name="CitationSummary",AccessibleName="Citation check summary",AutoSize=true,MaximumSize=new Size(335,0),BorderStyle=BorderStyle.FixedSingle,Padding=new Padding(4),Text="Citation check has not run. Matching is exact-only against the reviewed index; it is not verification."};
+        right.Controls.Add(citationSummary);
+        citationResults=new ListBox{Name="CitationResults",AccessibleName="Citation check results",Width=330,Height=110,IntegralHeight=false};
+        right.Controls.Add(citationResults);
         proposals=new DataGridView{Name="Proposals",AccessibleName="Proposal results",Dock=DockStyle.Fill,ReadOnly=true,AllowUserToAddRows=false,MultiSelect=false,SelectionMode=DataGridViewSelectionMode.FullRowSelect,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill};
         foreach(string c in new[]{"ID","Name","Author","State","Asset"})proposals.Columns.Add(c,c);
         proposals.SelectionChanged+=delegate{if(!refreshing)SelectRow();};
@@ -282,6 +297,30 @@ public class DqixResearchPanel : UserControl
     void Propose(){NeedSession();selectedProposal=session.Propose(nameBox.Text,rationaleBox.Text,authorBox.Text,ManualPin());RefreshRows();status.Text="Stored hypothesis proposal in memory; Save research to persist it. No verified provenance asserted.";}
     void EditProposal(){NeedSession();var p=DqixResearchStore.FindProposal(session.Store,selectedProposal);if(p==null)throw new InvalidOperationException("Select a stored proposal.");if(authorBox.Text!=p.author)throw new InvalidOperationException("Existing authorship is retained; Create a new proposal for another author.");session.EditProposal(selectedProposal,nameBox.Text,rationaleBox.Text);RefreshRows();status.Text="Stored proposal updated; historical reviews retained, current state reset to Hypothesis. Save required.";}
     void ReviewProposal(){NeedSession();if(selectedProposal==null)throw new InvalidOperationException("Select a stored proposal first.");CommitEditor();session.Review(selectedProposal,reviewerBox.Text,reviewBox.Text);RefreshRows();status.Text="Linked local review recorded. Not accepted upstream; build validation unchanged. Save required.";}
+    // Read-only citation check. Loads the reviewed offline index and cross-checks the
+    // stored pins; it never calls a store mutator, never changes session.Dirty and never
+    // marks a record stale. Mismatches are reported in the citation summary.
+    void CheckStoredCitations(){
+        citationResults.Items.Clear();
+        if(session==null){citationSummary.Text="Citation check unavailable: no research project is open.";return;}
+        if(String.IsNullOrWhiteSpace(ReferenceIndexPath)){citationSummary.Text="Citation check unavailable: no reference index path is configured (the reviewed data\\reference-index\\reference-index.json path is missing).";return;}
+        DqixCitationCheck.CitationIndex index;
+        List<DqixCitationCheck.CitationResult> results;
+        try{
+            index=DqixCitationCheck.CitationIndex.Load(ReferenceIndexPath);
+            results=DqixCitationCheck.CheckStore(index,session.Store);
+        }catch(Exception error){
+            citationSummary.Text="Citation check unavailable: "+error.Message;
+            return;
+        }
+        foreach(var result in results){
+            string row=result.RecordType+" "+result.RecordId+": "+result.Status;
+            if(!String.IsNullOrEmpty(result.Reason))row+=" - "+result.Reason;
+            if(result.Status=="Match"&&!String.IsNullOrEmpty(result.SourcePath))row+=" ("+result.SourcePath+")";
+            citationResults.Items.Add(row);
+        }
+        citationSummary.Text=DqixCitationCheck.Summarize(results)+" Reviewed index "+index.Repository+" @ "+index.Commit+". No research was modified.";
+    }
     void ChooseReport(){NeedSession();using(var dlg=new SaveFileDialog{Filter="Metadata JSON (*.json)|*.json",InitialDirectory=Path.Combine(session.ProjectDirectory,"outputs"),FileName="research-report-"+Guid.NewGuid().ToString("N")+".json"})if(dlg.ShowDialog(this)==DialogResult.OK)reportBox.Text=dlg.FileName;}
     void ExportReport(){NeedSession();if(EditorDirty)throw new InvalidOperationException("Store editor changes with Create/Update/Save before exporting; export never creates proposals.");if(String.IsNullOrWhiteSpace(reportBox.Text)){ChooseReport();if(String.IsNullOrWhiteSpace(reportBox.Text))return;}string path=session.ExportReport(reportBox.Text);status.Text="Exported JSON + Markdown metadata: "+path;reportBox.Text=NewReportPath();}
     void ChooseImport(){using(var dlg=new OpenFileDialog{Filter="Metadata JSON (*.json)|*.json"})if(dlg.ShowDialog(this)==DialogResult.OK)importBox.Text=dlg.FileName;}
@@ -290,6 +329,6 @@ public class DqixResearchPanel : UserControl
     void RefreshRows(bool resetEditor=true){if(proposals==null)return;refreshing=true;try{proposals.Rows.Clear();foreach(var p in workflow.Store.proposals){if(!String.IsNullOrEmpty(searchBox.Text)&&!(p.proposedName+" "+p.author+" "+p.id).ToLowerInvariant().Contains(searchBox.Text.ToLowerInvariant()))continue;int i=proposals.Rows.Add(p.id,p.proposedName,p.author,p.claimState,p.entityId);if(p.id==selectedProposal)proposals.Rows[i].Selected=true;}if(selectedProposal!=null&&DqixResearchStore.FindProposal(workflow.Store,selectedProposal)==null)selectedProposal=null;}finally{refreshing=false;}if(resetEditor&&proposals.Rows.Count==0){selectedProposal=null;nameBox.Clear();authorBox.Clear();rationaleBox.Clear();}SelectRow(resetEditor);}
     void RestoreRowSelection(){refreshing=true;try{foreach(DataGridViewRow row in proposals.Rows)if((string)row.Cells["ID"].Value==selectedProposal){proposals.CurrentCell=row.Cells[0];row.Selected=true;break;}}finally{refreshing=false;}}
     void SelectRow(bool force=false){if(proposals.SelectedRows.Count>0){string incoming=proposals.SelectedRows[0].Cells["ID"].Value as string;if(!force&&EditorDirty){if(incoming==selectedProposal)return;var answer=ConfirmSaveDiscardCancel("Store editor changes before selecting another proposal? Yes = update memory, No = discard editor, Cancel = keep editor.");if(answer==DialogResult.Cancel){RestoreRowSelection();return;}if(answer==DialogResult.Yes){try{CommitEditor();}catch(Exception e){status.Text="Selection not changed: "+e.Message;RestoreRowSelection();return;}}}selectedProposal=incoming;var p=DqixResearchStore.FindProposal(workflow.Store,selectedProposal);if(p!=null){nameBox.Text=p.proposedName;rationaleBox.Text=p.rationale;authorBox.Text=p.author;evidenceBox.Text="Reference is a user claim, not independently verified proof.\r\n"+p.codeReference.repository+"@"+p.codeReference.commit+" "+p.codeReference.region+" "+p.codeReference.module+" "+p.codeReference.address+"\r\nBuild: "+p.buildValidationStatus+" | "+p.claimState+" (not accepted upstream)\r\n";foreach(var r in workflow.Store.reviews)if(r.recordId==p.id)evidenceBox.AppendText(r.timestamp+" "+r.reviewer+": "+r.rationale+"\r\n");}}RefreshState();}
-    void RefreshState(){if(status==null)return;bool writable=session!=null&&!session.IsReadOnly&&!session.PendingRecovery;save.Enabled=propose.Enabled=edit.Enabled=review.Enabled=preview.Enabled=writable;nameBox.Enabled=authorBox.Enabled=rationaleBox.Enabled=writable;export.Enabled=session!=null&&!session.IsReadOnly;recover.Enabled=session!=null&&session.PendingRecovery;apply.Enabled=writable&&import!=null&&import.Preview.valid;if(useInvestigationCitation!=null)useInvestigationCitation.Enabled=writable&&investigationReferences.Items.Count>0&&investigationAssets.Items.Count>0&&!cancelInvestigation.Enabled;if(session!=null){if(session.IsReadOnly)evidenceBox.Text=session.ReadOnlyReason+"\r\nOriginal (read-only):\r\n"+session.RawResearch;bool dirty=session.Dirty||EditorDirty;status.AccessibleDescription=session.PendingRecovery?"Recovery pending; writes blocked":dirty?"Unsaved research changes":"Research matches saved state";string text=status.Text;while(text.StartsWith("UNSAVED | ",StringComparison.Ordinal)||text.StartsWith("RECOVERY PENDING | ",StringComparison.Ordinal))text=text.Substring(text.IndexOf(" | ",StringComparison.Ordinal)+3);status.Text=(session.PendingRecovery?"RECOVERY PENDING | ":"")+(dirty?"UNSAVED | ":"")+text;}}
+    void RefreshState(){if(status==null)return;bool writable=session!=null&&!session.IsReadOnly&&!session.PendingRecovery;save.Enabled=propose.Enabled=edit.Enabled=review.Enabled=preview.Enabled=writable;nameBox.Enabled=authorBox.Enabled=rationaleBox.Enabled=writable;export.Enabled=session!=null&&!session.IsReadOnly;recover.Enabled=session!=null&&session.PendingRecovery;apply.Enabled=writable&&import!=null&&import.Preview.valid;if(checkCitations!=null)checkCitations.Enabled=session!=null;if(useInvestigationCitation!=null)useInvestigationCitation.Enabled=writable&&investigationReferences.Items.Count>0&&investigationAssets.Items.Count>0&&!cancelInvestigation.Enabled;if(session!=null){if(session.IsReadOnly)evidenceBox.Text=session.ReadOnlyReason+"\r\nOriginal (read-only):\r\n"+session.RawResearch;bool dirty=session.Dirty||EditorDirty;status.AccessibleDescription=session.PendingRecovery?"Recovery pending; writes blocked":dirty?"Unsaved research changes":"Research matches saved state";string text=status.Text;while(text.StartsWith("UNSAVED | ",StringComparison.Ordinal)||text.StartsWith("RECOVERY PENDING | ",StringComparison.Ordinal))text=text.Substring(text.IndexOf(" | ",StringComparison.Ordinal)+3);status.Text=(session.PendingRecovery?"RECOVERY PENDING | ":"")+(dirty?"UNSAVED | ":"")+text;}}
     protected override void Dispose(bool disposing){if(disposing){if(session!=null){session.Dispose();session=null;}if(investigationPreview!=null){var image=investigationPreview.Image;investigationPreview.Image=null;if(image!=null)image.Dispose();}}base.Dispose(disposing);}
 }

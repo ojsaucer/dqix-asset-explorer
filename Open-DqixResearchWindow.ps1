@@ -7,7 +7,7 @@ param()
 $ErrorActionPreference='Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run with -STA.' }
 $root = $PSScriptRoot
-$files = @('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixResearchPanel.cs','DqixResearchWindow.cs') | ForEach-Object { Join-Path $root $_ }
+$files = @('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs') | ForEach-Object { Join-Path $root $_ }
 if (!('DqixResearchWindow' -as [type])) {
     Add-Type -Path $files -ReferencedAssemblies @('System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
 }
@@ -21,4 +21,5 @@ $store = [DqixResearchStore]::Create()
 $shell = [DqixBrowserShellModel]::Create()
 $win = New-Object DqixResearchWindow
 $win.Attach($store, $shell)
+$win.ReferenceIndexPath = Join-Path $root 'data\reference-index\reference-index.json'
 [System.Windows.Forms.Application]::Run($win)

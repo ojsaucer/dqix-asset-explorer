@@ -208,7 +208,7 @@ function Wait-NoRepairWindow([int]$ProcessId,[int]$TimeoutMs=30000){
 }
 function Initialize-RepairPanelTypes {
     if('DqixResearchWindow' -as [type]){return}
-    $files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
+    $files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
     Add-Type -Path @($files|ForEach-Object{Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
 }
 

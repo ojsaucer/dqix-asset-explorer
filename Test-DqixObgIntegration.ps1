@@ -64,7 +64,7 @@ $helpers = @(
     'DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
     'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixRuntimeResourceRoles.cs', 'DqixCoverage.cs', 'DqixTextureGapAnalysis.cs',
     'DqixTextureCatalog.cs', 'DqixSpritePreview.cs', 'DqixTextureExport.cs',
-    'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixResearchPanel.cs', 'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
+    'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs', 'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
     'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs',
     'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
