@@ -43,31 +43,33 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   closure verified; synthetic packaged startup passes. The repo-bound private checkpoint
   is not directly usable from the public bundle because it references repo-root
   `UNPACKED\arm9.bin`; the launcher now names that missing resource.
-- Fresh-user packaged acceptance was attempted on 2026-10-20. Clean extraction,
-  preparation, default discovery, GUI launch, and the 2D texture/sprite path pass
-  (`15,961` assets, `1,446` sprite sources) and Models (after lazy indexing; `13,105`
-  `.nsbmd` rows). It is **not** a full pass: the public preparation produces **0 map
-  sources**, and the optional symbol package is absent, so Maps and Symbols do not meet
-  the R2 claims. See
-  `docs/workbench/fresh-user-acceptance-2026-10-20.md`. Do not mark the gate passed.
-- Map source slice: `Export-DqixMapSources.ps1` plus the `maps` preparation stage now
-  produce 268 hash-bound OBG sources and copy `obg-sources.csv` into `TEXTURE_LIBRARY`.
+- Fresh-user packaged acceptance (**R3**) now **passes for the public first-run scope**:
+  clean extraction, fresh default-`DQIX_DATA` preparation (EXIT=0, 34.1 min), default
+  discovery (`15,961` assets, `20,954` occurrences, `1,446` sprite sources,
+  `MapSources=268`, `FullRowsResolved=268`), and packaged launcher/GUI checks (actual
+  launcher opened with default discovery and populated Textures; Textures 15,961; Sprites
+  1,446 with ready preview; Maps 268 with real source preview; Models 8,806 contexts /
+  100 visible after lazy indexing, first context loaded; Symbols explicit
+  optional-unavailable). R2 remains historical partial/fail (Maps=0). See
+  `docs/workbench/fresh-user-acceptance-2026-10-20.md`. This does not close private
+  parity, map relocation, human review, manual UI, or clean-room gates.
+- Map source slice: `Export-DqixMapSources.ps1` plus the `maps` preparation stage produce
+  268 hash-bound OBG sources and copy `obg-sources.csv` into `TEXTURE_LIBRARY`.
   `Test-DqixMapSources.ps1` passes 13 checks; real `C01M0001.obg` preview verified with
-  zero native-tile admissions. This is in R3; a fresh preparation/checkpoint is still
-  required before claiming Maps for fresh-user acceptance. `OBG` source paths are
-  absolute, so map relocation is unverified.
+  zero native-tile admissions. The R3 fresh preparation produced the 268-row index with
+  `NativeTileTargets=0`. `OBG` source paths are absolute, so map relocation is unverified.
 - Optional-symbol policy: the VBS passes the private package only when its folder
-  exists; `Start-DqixTextureViewer.ps1` defaults to no package, and the Symbols tab
-  reports `Symbols unavailable: No optional symbol evidence package is configured.`
+  exists; `Start-DqixTextureViewer.ps1` defaults to no package, and the fresh R3 Symbols
+  tab reports `Symbols unavailable: No optional symbol evidence package is configured.`
   `Test-DqixSymbols.ps1` 206 checks, private candidate test 140 checks, real no-package
-  probe passed. README marks Symbols optional. This policy is in R3.
-- R3 package: `RELEASE_BUNDLE_CLEAN_20261020_R3` built with 94 files on disk / 93 manifest
+  probe passed. README marks Symbols optional.
+- R3 package: `RELEASE_BUNDLE_CLEAN_20261020_R3` has 94 files on disk / 93 manifest
   entries, zip 1,282,951 bytes, all hashes matched, no game assets or symbol package.
-  Packaged `-ValidateOnly` against the real fresh map checkpoint exited 0 with
-  `MapSources=268` and `FullRowsResolved=268`; packaged GUI captures show the populated
-  Maps tab and optional-symbol unavailable state. **Fresh preparation with R3 is not
-  run**; it needs explicit owner approval. R3 default discovery against external prepared
-  data correctly required relocation.
+  The final fresh R3 run used the default in-bundle workspace; packaged `-ValidateOnly`
+  with default discovery exited 0 with `MapSources=268` and `FullRowsResolved=268`;
+  packaged GUI checks show the populated Maps tab, Models lazy index, and optional-symbol
+  unavailable state. Default discovery against external prepared data still correctly
+  requires relocation.
 - Navigation and dark mode are registered in the 31-suite gate: 42 and 33 assertions
   respectively. One full-gate run exposed a masked teardown error; the test now preserves
   the primary exception, writes `failure.json`, and avoids a redundant `Dispose` after
@@ -186,15 +188,17 @@ for diagnosing a failed assumption. Do not ask a second model to approve its own
    reconciled pin `e40c44b` and resolves 12/12 symbols and 13/13 ranges exact-only;
    `DqixCitationCheck` and the metadata-only second-person packet are implemented. A
    real-ROM-backed monster pilot was demonstrated in the viewer, but no human
-   second-person review or fresh-user acceptance exists. Repository identity is now
-   checked before commit/revision. Next: human second-person review and fresh-user
-   acceptance; no further automated identity work is pending here.
+   second-person review exists. Fresh-user packaged acceptance now passes separately for
+   the R3 public first-run scope. Repository identity is now checked before
+   commit/revision. Next: human second-person review; no further automated identity work
+   is pending here.
 4. **Implemented synthetically; not closed.** Prepared-workspace relocation/reconnect
    (v2 relative pointer, hash binding, plan/apply, backups, rollback) and project
-   `romSource` status/reconnect exist with targeted tests. An accepted external source is
-   retained in memory for the open session and re-verified per status read, but no real
-   `prepared-workspace.json` exists yet, so there is no real project to move; persistent
-   external reconnect remains open. Do not infer support from isolated JSON copies.
+   `romSource` status/reconnect exist with targeted tests. A real fresh
+   `prepared-workspace.json` now exists in the R3 test workspace, but no relocation has
+   been applied; map source paths are absolute, so map relocation remains unverified.
+   Persistent external reconnect remains open. Do not infer support from isolated JSON
+   copies.
 5. **Manual record captured 2026-10-19**, not passed. See
    `docs/workbench/manual-verification-checklist.md`. Scene/area viewer dark theme is now
    committed (`a4a4b51`); DPI nav sizing, Alt accelerators and accessibility names are in

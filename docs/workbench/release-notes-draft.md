@@ -58,27 +58,29 @@ Untested acceptance-matrix cases (not claimed supported):
   captured 2026-10-19 (`performance-baseline-2026-10-19.md`) and external-drive
   hardware was unavailable.
 - Release bundle absence of game data/private receipts/test outputs (source-only bundle
-  verified; full binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
-  2026-10-20; fresh-user package test **partial**).
-- Fresh-user package (2026-10-20): 2D textures/sprites, startup, and Models (lazy index;
-  `13,105` `.nsbmd` rows) pass; public preparation produces no map sources and no symbol
-  package. Maps/Symbols are not accepted for the public bundle. See
+  verified; full binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R3` built and manifest-checked
+  2026-10-20; fresh-user package acceptance **passes for the public first-run scope**;
+  R2 remains historical partial).
+- Fresh-user package (2026-10-20): clean R3 extraction, fresh default-workspace
+  preparation (EXIT=0, 34.1 min), default discovery, Textures, Sprites, Maps, Models
+  (lazy index), and optional-Symbols behavior pass. `MapSources=268`,
+  `FullRowsResolved=268`, 1,446 sprite sources, 8,806 model contexts. See
   `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
-- Public map source slice (post-R2): all 268 OBG sources are indexed with source-byte
-  hashes and copied into `TEXTURE_LIBRARY`; real `C01M0001.obg` preview verified with
-  zero native-tile admissions; `Test-DqixMapSources.ps1` 13 checks. It is in R3 but not
-  yet exercised by fresh preparation; maps are browse-only and map relocation is
+- Public map source slice: all 268 OBG sources are indexed with source-byte hashes and
+  copied into `TEXTURE_LIBRARY`; real `C01M0001.obg` preview verified with zero native-tile
+  admissions; `Test-DqixMapSources.ps1` 13 checks. The R3 fresh preparation produced the
+  268-row index with `NativeTileTargets=0`; maps are browse-only and map relocation is
   unverified.
 - Symbols are now explicitly optional in source: the launcher uses a private package only
   when present, the viewer defaults to no package with a clear unavailable status, and
-  the README says so. The private symbol workflow remains available when installed. This
-  policy is in R3.
-- `RELEASE_BUNDLE_CLEAN_20261020_R3` built after the slices: 94 files on disk / 93
-  manifest entries, zip 1,282,951 bytes, all hashes matched, no game assets or symbol
-  package. Packaged `-ValidateOnly` against the real prepared map checkpoint exited 0
-  with `MapSources=268` and `FullRowsResolved=268`; packaged GUI captures show the
-  populated Maps tab and optional-symbol state. Fresh preparation with R3 has not been
-  run; default discovery against external prepared data correctly required relocation.
+  the README says so. The private symbol workflow remains available when installed. The
+  fresh R3 GUI reports the explicit unavailable state.
+- `RELEASE_BUNDLE_CLEAN_20261020_R3`: 94 files on disk / 93 manifest entries, zip
+  1,282,951 bytes, all hashes matched, no game assets or symbol package. The final fresh
+  R3 run used the default in-bundle workspace; packaged `-ValidateOnly` with default
+  discovery exited 0 with `MapSources=268` and `FullRowsResolved=268`; the actual launcher
+  plus packaged GUI checks show Textures/Sprites/Maps/Models and optional-Symbols. Default discovery against
+  external prepared data still correctly requires relocation.
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
   in the viewer, but that is one monster, one prepared workspace, no second-person
@@ -94,8 +96,10 @@ Untested acceptance-matrix cases (not claimed supported):
 - G2/G3 end-to-end pilot is partially exercised against real prepared data (numeric
   monster ID 2: viewer investigation -> cited hypothesis -> local review -> export ->
   reopen). The metadata-only second-person review packet and its reviewer round trip are
-  implemented and tested synthetically only; no human second-person review, fresh-ROM
-  extraction, or manual acceptance has been exercised; G4 evidence not recorded.
+  implemented and tested synthetically only; no human second-person review or manual
+  acceptance has been exercised. A fresh R3 ROM preparation now passes for package
+  acceptance, but no fresh-ROM-backed naming investigation has been run; G4 evidence not
+  recorded.
 
 ## Remaining limitations
 
@@ -108,10 +112,10 @@ Untested acceptance-matrix cases (not claimed supported):
   reconnect, conservative research schema migration, the minimal repair/reconnect UI,
   the viewer shell binding, the reviewed decomp reference index, the read-only citation
   check and the second-person review packet); packaged startup and release safety pass;
-  fresh binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
-  2026-10-20 (R2: 92 files; R3: 94 files, no game assets); fresh-user package acceptance
-  is **partial** (R2 Maps/Symbols gaps; Models pass; R3 source slices verified but fresh
-  preparation pending); G2–G4 evidence incomplete.
+  binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R3` built and manifest-checked
+  2026-10-20 (R3: 94 files, no game assets); fresh-user package acceptance **passes for
+  the R3 public first-run scope** (R2 remains historical partial/fail); G2–G4 evidence
+  remains incomplete.
 
 ## Capability status (Stage 3)
 

@@ -1,6 +1,6 @@
 # Workbench completion status
 
-Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
+Date: 2026-10-20. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
 Verification for this update (2026-10-19 citation check slice):
@@ -22,22 +22,24 @@ nothing). `Test-DqixReleaseSafety.ps1` → **108 checks**;
 passed. The repo-bound private checkpoint cannot be used directly inside the public
 bundle because its evidence references repo-root `UNPACKED\arm9.bin`; that path is
 intentionally absent from the bundle, and the packaged failure now names the missing
-resource instead of a generic property error. Fresh-user packaged acceptance on
-2026-10-20 is **partial**: clean extraction, preparation, default discovery, GUI launch,
-and 2D textures/sprites pass (`15,961` assets, `1,446` sprite sources), and Models
-populates after lazy indexing (`13,105` `.nsbmd` rows), but the public preparation
-produces **0 map sources**, and the optional symbol package is absent. Maps and Symbols
-are not accepted for the R2 public bundle. See
-`docs/workbench/fresh-user-acceptance-2026-10-20.md`.
+resource instead of a generic property error. Fresh-user packaged acceptance now
+**passes for the R3 public first-run scope**: clean extraction, fresh default-`DQIX_DATA`
+preparation (EXIT=0, 34.1 min), default discovery (15,961 assets, 20,954 occurrences,
+1,446 sprite sources, `MapSources=268`, `FullRowsResolved=268`), and packaged
+launcher/GUI checks (actual launcher opened with default discovery and populated
+Textures; Textures 15,961 visible; Sprites 1,446 sources with ready preview; Maps 268 with
+a real source preview; Models 8,806 contexts / 100 visible after lazy indexing, first
+context loaded; Symbols explicit optional-unavailable). R2 remains historical partial/fail
+(Maps=0). See `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 
 Map source slice (post-R2): `Export-DqixMapSources.ps1` and the `maps` preparation stage
 now produce a 268-row `obg-sources.csv` from the existing OBG inventory and copy it into
 `TEXTURE_LIBRARY`; `Test-DqixMapSources.ps1` passes **13 checks** and the full gate is
 **31/31**. Real-data verification produced 268 sources and previewed `C01M0001.obg`
-without native tile admission. This slice is in R3; a fresh preparation/checkpoint is
-still required before Maps can be claimed for fresh-user acceptance. `Test-DqixNavigation.ps1`
-now waits for the explicit map error text, not merely the error flag; this is a test-only
-readiness hardening. One 31-suite run hit a transient source-repair `File.Replace` lock
+without native tile admission. The R3 fresh preparation above produced the 268-row index
+with `NativeTileTargets=0`; map relocation remains unverified because source paths are
+absolute. `Test-DqixNavigation.ps1` now waits for the explicit map error text, not merely
+the error flag; this is a test-only readiness hardening. One 31-suite run hit a transient source-repair `File.Replace` lock
 with successful rollback; standalone and the next full run passed, and no fix is claimed.
 
 Optional-symbol policy (post-R2): the launcher passes the private package only when its
@@ -45,15 +47,17 @@ folder exists; the viewer defaults to no package and reports
 `Symbols unavailable: No optional symbol evidence package is configured.` The public
 README now marks Symbols optional. `Test-DqixSymbols.ps1` passes 206 checks and the
 private candidate test 140 checks; a real no-package viewer probe passed. This policy is
-in R3 and the packaged Symbols state was inspected.
+in R3; the fresh packaged GUI reports
+`Symbols unavailable: No optional symbol evidence package is configured.`
 
 R3 package (post-slices): `RELEASE_BUNDLE_CLEAN_20261020_R3` has **94 files on disk / 93
 manifest entries** (92 source files + the pinned tool), zip **1,282,951 bytes**, all
-manifest hashes matched, no game assets/symbol package. Packaged `-ValidateOnly` against
-the real fresh map checkpoint exited 0 with **MapSources=268** and
-**FullRowsResolved=268**; packaged GUI captures show the populated Maps tab and the
-optional-symbol unavailable state. This is not a fresh preparation run; R3 default
-discovery with external prepared data correctly required relocation.
+manifest hashes matched, no game assets/symbol package. The final fresh R3 run above
+(preparation EXIT=0, 34.1 min) supersedes the earlier existing-workspace check. Packaged
+`-ValidateOnly` with default discovery and no explicit checkpoint exited 0 with
+**MapSources=268** and **FullRowsResolved=268**; packaged GUI checks show the populated
+Maps tab, Models lazy index, and optional-symbol unavailable state. R3 default discovery
+with external prepared data still correctly requires relocation.
 Navigation/dark mode are registered in the gate: `Test-DqixNavigation.ps1` → **42
 assertions** and `Test-DqixDarkMode.ps1` → **33 assertions**. One full-gate run exposed a
 masked teardown error; the test now preserves the primary exception, writes
@@ -192,8 +196,8 @@ scene/area dark theme is fixed in source (2026-10-19) and awaits owner re-verify
 ## Gates
 
 - **A (packaged startup)** — validated: 23 startup checks with the real checkpoint (22 in
-  the latest no-checkpoint run) + 105 release-safety checks, and the staged bundle closure
-  test passes.
+  the latest no-checkpoint run) + 105 release-safety checks, the staged bundle closure
+  test passes, and the R3 fresh default-discovery/GUI acceptance above passes.
 - **B (durable project safety)** — partial: synthetic journaled save/recovery/locking pass;
   prepared-workspace relocation/reconnect is implemented and synthetic-tested (87 checks)
   plus real-shaped independent probe; project `romSource` status/reconnect is
@@ -224,7 +228,8 @@ scene/area dark theme is fixed in source (2026-10-19) and awaits owner re-verify
   Not yet a manual end-user session.
 - **F (release evidence)** — incomplete: gates 4 and 6 remain open and gate 5 still has
   the render-artifact defect (scene/area dark theme fixed in source 2026-10-19, pending
-  owner re-verify); gate 3 is now partially evidenced.
+  owner re-verify); gate 3 is now partially evidenced. The R3 public fresh-user package
+  acceptance passes, but it is not a whole-workbench release acceptance.
 
 ## Recommendation
 

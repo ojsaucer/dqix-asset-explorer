@@ -1,7 +1,9 @@
 # Acceptance matrix (Wave 4 Q1)
 
-Status: partially verified, 2026-10-19. G1 and the packaged-startup part of G0 are
-evidenced; G2–G4 are not. This file records what passed, not an acceptance claim.
+Status: partially verified, updated 2026-10-20. G1 and the packaged-startup part of G0
+are evidenced; G2–G4 remain open. The R3 public fresh-user package acceptance passes
+separately and does not close those gates. This file records what passed, not a
+whole-workbench acceptance claim.
 
 ## Gates
 
@@ -52,7 +54,9 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   packet's own `reference-index.json` and exported research (115-check suite; exact-only,
   coverage limited to the reviewed manifest).
   No human second-person review has been executed (the test is synthetic mechanics
-  only), no fresh-ROM run, and no human manual-acceptance session yet.
+  only), and no human manual-acceptance session yet. Fresh-user packaged acceptance for
+  the R3 public first-run scope passes separately; see
+  `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 - **G4 — NOT MET.** Release acceptance is incomplete while gates 3–6 are open.
 
 ## Test cases (synthetic + clean-room)
@@ -120,30 +124,36 @@ on the prepared workspace; `Test-DqixReleaseSafety.ps1` 108 checks;
 `CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 
-Fresh-user packaged acceptance (2026-10-20): **PARTIAL** — clean extraction, preparation,
-default checkpoint discovery, GUI launch, and 2D textures/sprites pass (`15,961` assets,
-`1,446` sprite sources); Models also populates after lazy indexing (`13,105` `.nsbmd`
-rows). Maps=0 and Symbols is unavailable because the R2 preparation/bundle predates the
-map source stage and symbol policy.
+Fresh-user packaged acceptance (2026-10-20): **PASS for the R3 public first-run
+scope.** Clean R3 extraction, fresh default-`DQIX_DATA` preparation (EXIT=0, 34.1 min),
+default checkpoint discovery (`-ValidateOnly` with no explicit checkpoint: 15,961 assets,
+20,954 occurrences, 1,446 sprite sources, MapSources=268, FullRowsResolved=268), and
+actual packaged launcher plus GUI checks passed: Textures 15,961 visible rows; Sprites 1,446 sources with a
+ready preview page; Maps 268 sources with a real source preview; Models 8,806 matching
+contexts / 100 visible, first context loaded; Symbols reports the explicit optional-
+unavailable state. R2 remains the historical **PARTIAL / FAIL** run (Maps=0). Map
+relocation, human second-person review, manual gate 5, and clean-room gate 6 remain open.
 See `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 
 Map source slice (post-R2): `Export-DqixMapSources.ps1` generates all 268 OBG sources
 with source-byte hashes and copies `obg-sources.csv` into `TEXTURE_LIBRARY`; the new
 `Test-DqixMapSources.ps1` passes 13 checks, and real `C01M0001.obg` previewed with zero
-native-tile admissions. The full gate is 31/31. The slice is in R3; fresh preparation and
-its checkpoint were not run, and map relocation is not verified.
+native-tile admissions. The full gate is 31/31. The R3 fresh preparation above produced
+the 268-row index with `NativeTileTargets=0`; map relocation remains unverified because
+source paths are absolute.
 
 Optional-symbol policy (post-R2): the launcher passes the private package only if its
 folder exists; the viewer defaults to no package and shows an explicit configured-
 unavailable status. `Test-DqixSymbols.ps1` 206 checks; private candidate test 140 checks;
-real no-package probe passed. The policy is in R3; fresh preparation is pending.
+real no-package probe passed. The R3 fresh GUI reports
+`Symbols unavailable: No optional symbol evidence package is configured.`
 
 R3 package (post-slices): `RELEASE_BUNDLE_CLEAN_20261020_R3` contains 94 files on disk /
 93 manifest entries, zip 1,282,951 bytes, all hashes matched, no game assets or symbol
 package. Packaged `-ValidateOnly` against the real fresh map checkpoint exited 0 with
-`MapSources=268` and `FullRowsResolved=268`; packaged GUI captures show the populated Maps
-tab and optional-symbol unavailable state. This is not a fresh preparation run; R3
-default discovery with external prepared data correctly required relocation.
+`MapSources=268` and `FullRowsResolved=268`; the final fresh R3 run above supersedes the
+earlier existing-workspace check. R3 default discovery with external prepared data still
+correctly requires relocation.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
 manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier

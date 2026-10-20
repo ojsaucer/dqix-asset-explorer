@@ -1,13 +1,70 @@
 # Fresh-user packaged acceptance — 2026-10-20
 
-Status: **PARTIAL / FAIL for full-tab acceptance.** The core 2D texture/sprite path
-and the Models tab pass. The R2 preparation pipeline does not produce map sources, and
-the public bundle omits the optional symbol package. Source-level fixes for both are
-recorded below; R2 itself was not rebuilt.
+Status: **PASS for the R3 public first-run scope (2026-10-20).** A clean R3 archive was
+extracted, prepared with the default in-bundle `DQIX_DATA` workspace, and checked through
+packaged default discovery plus GUI checks for Textures, Sprites, Maps, Models (lazy), and
+the optional-Symbols state. R2 remains the historical **PARTIAL / FAIL** run below and is
+retained for the record. This pass does not close private/full-library parity, map
+relocation, human second-person review, manual UI, or clean-room gates.
 
-## Environment
+## R3 fresh acceptance (final)
 
-- Bundle: `RELEASE_BUNDLE_CLEAN_20261020_R2` (historical run; R3 follow-up below)
+- Bundle: `RELEASE_BUNDLE_CLEAN_20261020_R3.zip`, extracted to
+  `%TEMP%\opencode\dqix-r3-fresh-20261020-073746`. Clean extraction produced **94
+  files** (4.02 MB) and no `DQIX_DATA` existed before preparation.
+- Prepared with the default in-bundle workspace (no `-Workspace` override):
+  `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1
+  -RomPath "<reference ROM>" -NoGui`.
+- Result: **EXIT=0**, **34.1 minutes**. The preparation log ends with
+  `Preparation complete: launcher validation passed.` The prepared pointer is
+  `DQIX_DATA\a5bbe96f69256d97\prepared-workspace.json`; its checkpoint hash matched.
+- Catalog: **15,961** canonical assets, **20,954** occurrences, **1,446** sprite sources.
+  The public texture library summary remains `Complete=false` by design; this is the
+  public first-run scope, not the private full library.
+- Maps: **268** source rows; `NativeTileTargets=0`, `NativeAdmissions=0`,
+  `InspectionPreviews=0`, `Scope=source-preview-only`.
+- Default discovery, no explicit `-CheckpointPath` and no `-RomPath`, using the packaged
+  `Start-DqixTextureViewer.ps1 -ValidateOnly`: **EXIT=0** with
+  `CanonicalAssets=15961`, `Occurrences=20954`, `SpriteSources=1446`,
+  `MapSources=268`, `FullRowsResolved=268`.
+- Packaged-code GUI harness (the extracted R3 startup script and `DqixTextureViewer`
+  controls) on the same fresh workspace:
+  - Textures: **15,961** visible rows and the first native preview ready.
+  - Sprites: **1,446** visible sources; sprite preview page ready.
+  - Maps: **268** visible sources; selected `data\pack_lv5\minimap.gp2 > barhp.obg`
+    rendered a source preview with status `source-preview-only` and zero native-tile
+    admissions.
+  - Models: lazy index ready; **8,806** matching contexts, **100** visible contexts,
+    and the first context preview loaded. This is GUI availability, not private
+    full-model certification.
+  - Symbols: no optional package configured; status
+    `Symbols unavailable: No optional symbol evidence package is configured.` and zero
+    entries.
+- The GUI captures were produced by that harness, not by the launcher's loading shell.
+  Separately, the **actual packaged launcher with no arguments** opened the main window
+  with default discovery and a populated Textures tab; it was captured and closed
+  gracefully. The launcher was also validated end-to-end with default discovery in
+  `-ValidateOnly` above.
+- Evidence:
+  - Preparation log: `%TEMP%\opencode\dqix-r3-fresh-20261020-073746.preparation.log`
+  - Default-discovery log:
+    `%TEMP%\opencode\dqix-r3-fresh-20261020-073746.validate-default.log`
+  - GUI result and captures:
+    `%TEMP%\opencode\r3-fresh-gui-88fc830c726d4a8cad1f12c39834f67d`
+    (`maps.png`, `models.png`, `symbols.png`)
+  - Textures/Sprites result and captures:
+    `%TEMP%\opencode\r3-fresh-textures-sprites-a3e52362992c4186afbeddd0b60e733d`
+    (`textures.png`, `sprites.png`)
+  - Actual packaged launcher with no arguments:
+    `%TEMP%\opencode\r3-fresh-actual-launcher.png`
+- Boundaries: `obg-sources.csv` records absolute source paths, so prepared-workspace
+  relocation with maps is still unverified; the private symbol package, Fonts/Battle UI
+  optional packages, human second-person review, manual gate 5, and clean-room gate 6
+  remain open. Do not describe this as full private-catalog parity or release-ready.
+
+## Environment (historical R2 run)
+
+- Bundle: `RELEASE_BUNDLE_CLEAN_20261020_R2` (historical partial run; final R3 run above)
 - Extracted archive: `%TEMP%\opencode\dqix-fresh-user-20261020-025702`
 - Extracted manifest: **92/92 files**, 0 hash mismatches; no `DQIX_DATA` existed before
   preparation.
@@ -107,10 +164,10 @@ After this acceptance run, the public preparation gained a bounded map-source st
   preview capture is `%TEMP%\opencode\dqix-public-map-preview.png`.
 - `Test-DqixMapSources.ps1` covers the exact 268-source gate, hash-bound rows,
   source-only output, and fresh-output/incomplete-corpus rejection: **13 checks**.
-- This slice is **not in `RELEASE_BUNDLE_CLEAN_20261020_R2`** and the existing fresh
-  checkpoint was not rebuilt. The R2 Maps tab therefore remains empty until the next
-  bundle build and fresh preparation. `OBG` source paths are absolute, so prepared-
-  workspace relocation with maps is not yet verified.
+- This slice is **not in `RELEASE_BUNDLE_CLEAN_20261020_R2`**; the R2 Maps tab remains
+  empty. It is in R3, and the fresh R3 run above rebuilt the checkpoint with 268 sources.
+  `OBG` source paths are absolute, so prepared-workspace relocation with maps is not yet
+  verified.
 
 ## Source follow-up — symbol policy
 
@@ -125,7 +182,7 @@ After this acceptance run, the public preparation gained a bounded map-source st
   `Test-DqixSymbols.ps1` passes 206 checks.
 - A real prepared-workspace probe with no package navigated to Symbols and reported the
   configured-unavailable status without a null/preview failure.
-- This policy is **not in R2**; the package must be rebuilt before public acceptance.
+- This policy is **not in R2**; it is included in R3, whose fresh acceptance passes above.
 
 ## R3 package verification
 
@@ -141,26 +198,26 @@ symbol slices:
 - Packaged GUI captures show the Maps tab populated with real map names and the Symbols
   tab reporting `Symbols unavailable: No optional symbol evidence package is configured.`
   (`%TEMP%\opencode\r3-maps.png`, `%TEMP%\opencode\r3-symbols.png`).
-- This is **not** a fresh preparation run. The map file was generated from the existing
-  fresh `TEXTURE_2D\files.csv` and copied into the existing library; R3's
-  `Prepare-DqixWorkspace.ps1` has not been run end-to-end. The next acceptance action is
-  a fresh ROM preparation with R3, which requires explicit owner approval.
+- This package check used the existing fresh map checkpoint. The final fresh R3
+  preparation, default discovery, and GUI checks are recorded above.
 - R3 default discovery against a pointer copied into the package correctly refused to
   treat the external prepared data workspace as in-scope (`relocation is required`); the
-  validation above used an explicit checkpoint. Do not claim R3 default discovery until
-  a fresh in-scope preparation is run.
+  fresh in-scope default discovery is now verified above.
 
 ## Verdict
 
-Do **not** mark the fresh-user packaged acceptance gate passed. The public bundle is a
-working Textures/Sprites/Models browser, but Maps and Symbols do not meet the current
-README/feature claims. The owner selected the fix path. The map source and optional-
-symbol policy slices are verified in source, and R3 package verification passed against
-the existing prepared data. The remaining acceptance action is a fresh ROM preparation
-with R3 and default discovery, which requires explicit owner approval.
+The fresh-user packaged acceptance gate **passes for the R3 public first-run scope**:
+clean extraction, default-workspace preparation, default discovery, Textures, Sprites,
+Maps, Models (lazy indexing), and explicit optional-Symbols behavior were all checked on
+the fresh workspace. R2 remains the historical partial/fail run.
 
-No production code was changed by this acceptance run; subsequent slices update the
-package and this record.
+This is not private-catalog parity or release readiness. Map relocation remains
+unverified because map source paths are absolute; Fonts/Battle UI and Symbols remain
+optional public sections; human second-person review, manual gate 5, and clean-room gate 6
+remain open.
+
+No production code was changed by this acceptance run; R3 package verification and the
+fresh-run evidence above update this record.
 
 ## Evidence
 
@@ -178,5 +235,12 @@ package and this record.
 - Symbol policy: `Test-DqixSymbols.ps1` 206 checks;
   `Test-DqixSymbolCandidates.ps1` 140 checks; real no-package probe reported
   `Symbols unavailable: No optional symbol evidence package is configured.`
-- The GUI was left open on the Models tab for owner inspection; it was not closed by
-  the test.
+- R3 fresh preparation:
+  `%TEMP%\opencode\dqix-r3-fresh-20261020-073746.preparation.log` and
+  `.validate-default.log`.
+- R3 fresh GUI:
+  `%TEMP%\opencode\r3-fresh-gui-88fc830c726d4a8cad1f12c39834f67d\`
+  (`maps.png`, `models.png`, `symbols.png`) and
+  `%TEMP%\opencode\r3-fresh-textures-sprites-a3e52362992c4186afbeddd0b60e733d\`
+  (`textures.png`, `sprites.png`). Each harness closed its own viewer; no inspection
+  window was intentionally left running.
