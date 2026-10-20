@@ -119,6 +119,12 @@ on the prepared workspace; `Test-DqixReleaseSafety.ps1` 107 checks;
 `CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 
+Fresh-user packaged acceptance (2026-10-20): **PARTIAL** — clean extraction, preparation,
+default checkpoint discovery, GUI launch, and 2D textures/sprites pass (`15,961` assets,
+`1,446` sprite sources); Maps=0, Models=0, and Symbols is unavailable because the public
+preparation/bundle omits the map candidate pass, model extraction, and symbol package.
+See `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
+
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
 manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier
 and `Test-DqixExternalPathBundle.ps1` reject nested paths and extra directories.

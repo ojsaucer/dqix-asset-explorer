@@ -42,8 +42,13 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   1,281,019-byte zip, no game assets); all manifest hashes and the 91-file dependency
   closure verified; synthetic packaged startup passes. The repo-bound private checkpoint
   is not directly usable from the public bundle because it references repo-root
-  `UNPACKED\arm9.bin`; the launcher now names that missing resource. External package
-  acceptance still pending.
+  `UNPACKED\arm9.bin`; the launcher now names that missing resource.
+- Fresh-user packaged acceptance was attempted on 2026-10-20. Clean extraction,
+  preparation, default discovery, GUI launch, and the 2D texture/sprite path pass
+  (`15,961` assets, `1,446` sprite sources). It is **not** a full pass: the public
+  preparation produces **0 map sources**, **0 model sources**, and the hardcoded symbol
+  package is absent, so Maps, Models, and Symbols do not meet the README claims. See
+  `docs/workbench/fresh-user-acceptance-2026-10-20.md`. Do not mark the gate passed.
 - Navigation and dark mode are registered in the 30-suite gate: 42 and 33 assertions
   respectively. One full-gate run exposed a masked teardown error; the test now preserves
   the primary exception, writes `failure.json`, and avoids a redundant `Dispose` after
