@@ -156,6 +156,9 @@ public static class DqixPortableProject
     public sealed class ProjectSourceStatus
     {
         public bool Connected;
+        // True only for an in-memory external reconnect accepted by the open
+        // research session. Never serialized; project.json has no such field.
+        public bool SessionOnly;
         public string Reason, Message, ProjectDirectory, Kind, RelativePath, ResolvedPath, ExpectedHash, ActualHash;
         public long ExpectedBytes = -1, ActualBytes = -1;
     }

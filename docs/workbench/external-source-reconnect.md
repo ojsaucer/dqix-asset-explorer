@@ -106,6 +106,29 @@ If the explicit file lives inside the project directory (`InsideProject=true`), 
 caller may persist it afterwards via `SetProjectRomSource` with the same verified
 identity. The stored hash is never rewritten to fit a new file.
 
+Within the open research session the accepted external path is retained **in memory**
+(`DqixResearchSession.HasSessionSource` / `SessionSourcePath`) and used by the panel:
+
+```csharp
+void DqixResearchSession.SetSessionSource(ProjectReconnectResult acceptedExternalResult)
+void DqixResearchSession.ClearSessionSource()
+ProjectSourceStatus DqixResearchSession.GetProjectSourceStatus()  // re-verifies per read
+```
+
+`SetSessionSource` accepts only an accepted, outside-project result for the same
+project and writes nothing. The session status method returns the stored status when it
+is connected (dropping a stale session source), otherwise re-runs
+`ReconnectProjectRomSource(ProjectDirectory, SessionSourcePath)` on every call. On
+acceptance it returns `Connected=true`, `Reason=connected`, `SessionOnly=true`, the
+stored `Kind`/`RelativePath`, and the rechecked `ResolvedPath`/`ActualHash`/
+`ActualBytes`; `ProjectSourceStatus.SessionOnly` is an additive in-memory flag and is
+never serialized. On expiry/failure the session source is cleared and the stored status
+is returned with the session-source failure reason appended. The session source is also
+cleared by `Reload()`/`Dispose()`, by persisting a verified in-project source through the
+panel, and by an accepted project-source clear. It is never written to `project.json`,
+`research.json` or any sidecar. The panel displays it as
+`connected (external, session-only) <absolute path>`.
+
 PowerShell wrappers (`DqixPortableProject.ps1`; `-ProjectDir`-only mutations acquire a
 transient lease when the scope does not already hold one):
 
@@ -159,6 +182,19 @@ and explicit reconnect instead of throwing; lease-bound set/reconnect; v1 projec
 without a `romSource` field opens; no temp/journal residue. Result: **PASS: 87
 checks** (2026-10-19, working tree, no ROM).
 
+`Test-DqixViewerResearchSelection.ps1` (actual main form, same process) additionally
+covers the session-retention contract: an accepted external reconnect sets
+`HasSessionSource`/`SessionSourcePath` to the exact verified path and
+`GetProjectSourceStatus()` reports `connected`/`SessionOnly` with the stored
+kind/relative path and rechecked hash/bytes while `project.json` bytes stay unchanged;
+a later wrong-hash attempt leaves the session source and the
+`connected (external, session-only) <path>` display intact; deleting the external file
+makes the next session status read re-verify, clear the session source, and return the
+stored `missing` reason with the expiry note and no writes; a recreated external file is
+accepted again, then persisting the verified in-project source clears the session source
+and the status names the project-relative path. Result: **PASS: 53 checks**
+(2026-10-20, working tree, no ROM).
+
 An independent review probe (20 checks, not part of the suite) repeated the
 full-hash connect/move/disconnect flow, checked that no absolute path appears in
 `project.json`, that external session reconnect persists nothing, that rooted/traversal
@@ -176,10 +212,12 @@ No ROM preparation or extraction was run.
 
 ## Limits / deferred
 
-- No UI: status and reconnect are API-only; no reconnect dialog, no automatic
-  reconnection on open.
-- External reconnect is session-only by design; a later process must reconnect again.
-  Persisting an external location needs a future explicit external-source contract.
+- The Research tab panel drives status/reconnect in-process; there is no automatic
+  reconnection on open and no separate reconnect dialog.
+- External reconnect is retained in memory for the open session only, re-verified per
+  status read, and forgotten on close/reload/in-project persistence/clear. A later
+  process must reconnect again. Persistent external reconnect (an on-disk external
+  location contract) remains deferred.
 - No schema migration and no new schema fields; `connected` remains a verified
   snapshot, re-evaluated by status.
 - A project whose stored `relativePath` resolves through a junction/reparse escape

@@ -9,11 +9,49 @@ public sealed class DqixResearchSession : IDisposable
 {
     DqixPortableProject.ProjectLease lease;
     string savedJson;
+    // Session-only external source path. It is retained in memory, re-verified on
+    // every status read, and never serialized into project.json.
+    string sessionSourcePath;
     public string ProjectDirectory { get; private set; }
     // The held lease is exposed read-only so an in-process host (the research panel)
     // can use the existing project source APIs without acquiring a second,
     // cross-process lease. Null after Dispose; callers must not release it.
     public DqixPortableProject.ProjectLease Lease { get { return lease; } }
+    public bool HasSessionSource { get { return !String.IsNullOrEmpty(sessionSourcePath); } }
+    public string SessionSourcePath { get { return sessionSourcePath; } }
+    // Accepts only a verified external reconnect for this same project. Stored in
+    // memory only; no file or journal is written.
+    public void SetSessionSource(DqixPortableProject.ProjectReconnectResult result)
+    {
+        if(lease==null)throw new ObjectDisposedException("Research session");
+        lease.EnsureOwnership();
+        if(result==null||!result.Accepted||result.InsideProject||String.IsNullOrWhiteSpace(result.SessionPath))return;
+        if(!String.Equals(result.ProjectDirectory,ProjectDirectory,StringComparison.OrdinalIgnoreCase))return;
+        sessionSourcePath=result.SessionPath;
+    }
+    public void ClearSessionSource(){sessionSourcePath=null;}
+    public DqixPortableProject.ProjectSourceStatus GetProjectSourceStatus()
+    {
+        if(lease==null)throw new ObjectDisposedException("Research session");
+        lease.EnsureOwnership();
+        var stored=DqixPortableProject.GetProjectSourceStatus(ProjectDirectory);
+        if(stored.Connected){ClearSessionSource();return stored;}
+        if(!HasSessionSource)return stored;
+        // Truthful per-status verification: a previously accepted external file may
+        // have moved, changed or disappeared since it was accepted.
+        var result=DqixPortableProject.ReconnectProjectRomSource(ProjectDirectory,SessionSourcePath);
+        if(result.Accepted)
+        {
+            stored.Connected=true;stored.Reason="connected";stored.SessionOnly=true;
+            stored.ResolvedPath=result.SessionPath;stored.ActualHash=result.ActualHash;stored.ActualBytes=result.ActualBytes;
+            stored.Message="Connected to an external source for this session only; the path is not persisted and is forgotten when the project closes.";
+            return stored;
+        }
+        string reason=String.IsNullOrEmpty(result.Reason)?"unavailable":result.Reason;
+        ClearSessionSource();
+        stored.Message=stored.Message+" Session-only external source no longer verifies ("+reason+"): "+(result.Message??"")+" The session source was cleared; nothing was written.";
+        return stored;
+    }
     public DqixResearchStore Store { get; private set; }
     public string RawResearch { get; private set; }
     public string ReadOnlyReason { get; private set; }
@@ -42,7 +80,7 @@ public sealed class DqixResearchSession : IDisposable
     }
     void Reload()
     {
-        lease.EnsureOwnership(); ReadOnlyReason=null; RawResearch=null;
+        lease.EnsureOwnership(); ClearSessionSource(); ReadOnlyReason=null; RawResearch=null;
         PendingRecovery=!DqixPortableProject.OpenProject(ProjectDirectory).WriteAllowed;
         Store=DqixResearchStore.Create();
         if(File.Exists(ResearchPath))
@@ -168,5 +206,5 @@ public sealed class DqixResearchSession : IDisposable
         string json=DqixResearchStore.ExportJson(Store), md=DqixResearchStore.ExportMarkdown(Store);
         DqixDurableJson.WriteNew(jsonPath,json);DqixDurableJson.WriteNew(markdown,md);return jsonPath;
     }
-    public void Dispose(){if(lease!=null){lease.Dispose();lease=null;}}
+    public void Dispose(){ClearSessionSource();if(lease!=null){lease.Dispose();lease=null;}}
 }

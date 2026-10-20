@@ -144,9 +144,12 @@ mutation shows a MessageBox confirmation first.
 - The same panel hosts the **in-process project-source area**: a `ProjectSourceStatus`
   label plus `ConnectProjectSource` / `ClearProjectSource` controls, refreshed whenever
   the session binds, saves, closes or switches (and after each connect/clear). Status
-  comes from `DqixPortableProject.GetProjectSourceStatus(session.ProjectDirectory)` and
-  shows the reason, stored kind and stored relative path. A session without a stored
-  source, a read-only session or a recovery-pending session disables both controls.
+  comes from `session.GetProjectSourceStatus()`, which returns the stored status when
+  connected and otherwise re-verifies any retained external session source; it shows
+  the reason, stored kind and stored relative path, or
+  `connected (external, session-only) <absolute path>` for that external source. A
+  session without a stored source, a read-only session or a recovery-pending session
+  disables both controls.
   - `DqixResearchSession.Lease` exposes the already-held `DqixPortableProject.ProjectLease`
     read-only (null after `Dispose`); the panel never acquires a second lease and never
     launches a child process to mutate project sources.
@@ -156,13 +159,22 @@ mutation shows a MessageBox confirmation first.
     sizeBytes)` with the stored kind (or `external-link` when none), and the full hash and
     length are re-verified before any write; an **outside-project** file is verified with
     `ReconnectProjectRomSource(session.Lease, path)` and accepted for the session only
-    (`... not persisted: <path>`), never persisted. Wrong hash/size, missing or unsafe
-    paths leave `project.json` bytes unchanged and show the local error in the panel
-    status; nothing throws out of the panel.
+    (`... not persisted: <path>`), never persisted. On acceptance it is retained in
+    memory via `session.SetSessionSource(result)` and shown as
+    `connected (external, session-only) <absolute path>`; every status read re-verifies
+    the file, and an expired/failed re-verification clears the session source and
+    reports the stored reason plus the failure note. The session source is cleared on
+    session close/reload, on successful in-project persistence, and on an accepted
+    source clear. Wrong hash/size, missing or unsafe paths leave `project.json` bytes
+    unchanged and show the local error in the panel status; nothing throws out of the
+    panel. A wrong-hash attempt never disturbs an already accepted session source.
   - `ClearProjectSource()` asks `ConfirmProjectSourceClear` (an in-panel OK/Cancel
     warning prompt by default, consistent with `ConfirmRecovery`) and then calls
     `ClearProjectRomSource(session.Lease)`: only `romSource` is removed; the source file,
-    research files and all other fields are retained.
+    research files and all other fields are retained. A successful clear also drops any
+    in-memory external session source. When the project has no stored source but a
+    session source somehow exists, it clears only that in-memory source, reports
+    `no-source` and writes nothing.
 - `DqixTextureViewer` handles the event in `OpenSourceRepairDialog`: it launches the
   dialog as a separate STA process with the current prepared data workspace
   (`library.ModelOptions.Workspace`) and the current research session `ProjectDirectory`
@@ -220,14 +232,21 @@ synthetic checkpoint/manifests, 1 KB synthetic source and ROM files) and covers:
 `Test-DqixViewerResearchSelection.ps1` (actual main form, same process, synthetic
 textures): with the session lease held by the same process, the panel persists an
 in-project source as a project-relative `romSource` with the verified full hash; an
-external identical file is accepted session-only and persists nothing; a wrong-hash
+external identical file is accepted session-only and persists nothing, sets
+`HasSessionSource`/`SessionSourcePath`, and is displayed as
+`connected (external, session-only) <path>`; the session status re-verifies it against
+the stored identity on every read; a wrong-hash attempt leaves the session source and
+display intact; deleting the external file makes the next status read clear the session
+source and return the stored `missing` reason with the expiry note and no writes;
+recreating and accepting it again works, and persisting the verified in-project source
+clears the session source and the status returns to the relative path; a wrong-hash
 in-project file is refused with `project.json` bytes unchanged; a declined clear writes
 nothing and an accepted clear removes only `romSource` while keeping research bytes and
 the source file; the status label reports `connected` / `no-source` and disables both
 controls without a stored source; the panel stays usable after session close/reopen.
 
-Result: **PASS: 91 checks** for `Test-DqixSourceRepairUi.ps1` and **PASS: 43 checks**
-for `Test-DqixViewerResearchSelection.ps1` (2026-10-19, working tree, no ROM).
+Result: **PASS: 91 checks** for `Test-DqixSourceRepairUi.ps1` and **PASS: 53 checks**
+for `Test-DqixViewerResearchSelection.ps1` (2026-10-20, working tree, no ROM).
 
 Supporting reruns after this change (synthetic/temp only, same working tree):
 `Test-DqixWorkspaceRelocation.ps1` PASS 87 checks; `Test-DqixProjectReconnect.ps1` PASS 87
@@ -241,8 +260,11 @@ an explicit `-Workspace` under PowerShell 5.1 (the pre-existing
 
 ## Limits / deferred
 
-- External project reconnect remains session-only; there is no persistent external-source
-  contract and neither the panel nor the helpers persist an external file.
+- External project reconnect is retained in memory only for the open session,
+  re-verified per status read, displayed as `connected (external, session-only)`, and
+  cleared on close/reload/in-project persistence/clear. There is no persistent
+  external-source contract and neither the panel nor the helpers persist an external
+  file; persistent external reconnect remains deferred.
 - The project source file picker has no memory: the last chosen path is not stored or
   pre-filled in a later panel or dialog session.
 - No schema migration UI. Project/research schemas and their migration stay API/test-only;

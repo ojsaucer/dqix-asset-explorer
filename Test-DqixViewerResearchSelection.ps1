@@ -123,9 +123,16 @@ try{
     $externalDir=Join-Path $tmp 'external source directory';[void][IO.Directory]::CreateDirectory($externalDir)
     $externalSource=Join-Path $externalDir 'identical.nds';[IO.File]::WriteAllBytes($externalSource,$sourceBytes)
     $manifestBefore=[IO.File]::ReadAllText($projectJson)
+    # With the stored in-project file absent, the accepted external path must stay
+    # visible through the open session instead of reverting to missing.
+    Remove-Item -LiteralPath $relocatedSource
     $panel.ConnectProjectSource($externalSource)
     Check ([IO.File]::ReadAllText($projectJson) -ceq $manifestBefore) 'an external identical source is accepted session-only and persists nothing'
     Check ($panel.StatusText -match 'not persisted' -and $panel.StatusText -match [regex]::Escape($externalSource)) 'the session-only acceptance is visible with the external path and no persistence'
+    Check ($panel.Session.HasSessionSource -and $panel.Session.SessionSourcePath -ceq [DqixDurableJson]::SafePath($externalSource)) 'external acceptance retains the exact verified path in memory for the session'
+    $sessionStatus=$panel.Session.GetProjectSourceStatus()
+    Check ($sessionStatus.Connected -and $sessionStatus.Reason -eq 'connected' -and $sessionStatus.SessionOnly -and $sessionStatus.ResolvedPath -ceq [DqixDurableJson]::SafePath($externalSource) -and $sessionStatus.Kind -eq 'owned-copy' -and $sessionStatus.RelativePath -ceq 'rom\relocated.nds' -and $sessionStatus.ActualHash -ceq $sourceHash -and $sessionStatus.ActualBytes -eq 1024) 'session source status re-verifies the external file against the stored identity'
+    Check ((Control 'ProjectSourceStatus').Text -match 'connected \(external, session-only\)' -and (Control 'ProjectSourceStatus').Text -match [regex]::Escape($externalSource)) 'project-source status shows the retained external path as session-only'
     $wrongSource=Join-Path $romDir 'wrong.nds'
     $wrongBytes=New-Object byte[] 1024;[Array]::Copy($sourceBytes,$wrongBytes,1024);$wrongBytes[0]=[byte]($wrongBytes[0]+1)
     [IO.File]::WriteAllBytes($wrongSource,$wrongBytes)
@@ -133,6 +140,19 @@ try{
     $panel.ConnectProjectSource($wrongSource)
     Check ([IO.File]::ReadAllText($projectJson) -ceq $manifestBefore) 'a wrong-hash in-project source is refused with project.json bytes unchanged'
     Check ($panel.StatusText -match 'differs|not connected') 'the refused source reports the local verification error in the panel status'
+    Check ($panel.Session.HasSessionSource -and $panel.Session.SessionSourcePath -ceq [DqixDurableJson]::SafePath($externalSource)) 'a wrong-hash attempt leaves the accepted session source intact'
+    Check ((Control 'ProjectSourceStatus').Text -match 'connected \(external, session-only\)' -and (Control 'ProjectSourceStatus').Text -match [regex]::Escape($externalSource)) 'a wrong-hash attempt leaves the session-only connected display intact'
+    Remove-Item -LiteralPath $externalSource
+    $expired=$panel.Session.GetProjectSourceStatus()
+    Check (!$panel.Session.HasSessionSource -and !$expired.Connected -and $expired.Reason -eq 'missing') 'deleting the external file clears the session source on the next status read'
+    Check ($expired.Message -match 'no longer verifies' -and $expired.Message -match 'missing' -and [IO.File]::ReadAllText($projectJson) -ceq $manifestBefore) 'an expired session source reports the stored missing reason and writes nothing'
+    [IO.File]::WriteAllBytes($externalSource,$sourceBytes)
+    $panel.ConnectProjectSource($externalSource)
+    Check ($panel.Session.HasSessionSource -and $panel.Session.SessionSourcePath -ceq [DqixDurableJson]::SafePath($externalSource)) 'the recreated external file is accepted again for the session'
+    [IO.File]::WriteAllBytes($relocatedSource,$sourceBytes)
+    $panel.ConnectProjectSource($relocatedSource)
+    Check (!$panel.Session.HasSessionSource) 'persisting the verified in-project source clears the external session source'
+    Check ((Control 'ProjectSourceStatus').Text -match 'connected' -and (Control 'ProjectSourceStatus').Text -match [regex]::Escape('rom\relocated.nds') -and (Control 'ProjectSourceStatus').Text -notmatch 'session-only') 'status returns to the stored project-relative source after in-project persistence'
     $panel.ConfirmProjectSourceClear=[Func[string,bool]]{param($message) return $false}
     $manifestBefore=[IO.File]::ReadAllText($projectJson)
     $panel.ClearProjectSource()

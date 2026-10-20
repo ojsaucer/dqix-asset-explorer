@@ -198,13 +198,19 @@ public class DqixResearchPanel : UserControl
                 // SetProjectRomSource re-verifies the full hash and length before any
                 // write, and persists a project-relative path only.
                 DqixPortableProject.SetProjectRomSource(held,kind,relative,stored.ExpectedHash,stored.ExpectedBytes);
+                session.ClearSessionSource();
                 ShowSourceRepairMessage("Verified in-project source persisted as romSource: "+relative);
             }else{
                 // External paths are verified against the stored identity for this
                 // session only and are never persisted.
                 var result=DqixPortableProject.ReconnectProjectRomSource(held,path);
                 if(!result.Accepted)ShowSourceRepairMessage("Source not accepted ("+result.Reason+"): "+result.Message);
-                else ShowSourceRepairMessage("External source accepted for this session only; not persisted: "+result.SessionPath);
+                else{
+                    // Kept only in the open session; RefreshProjectSource re-verifies
+                    // it on every read and never writes it to project.json.
+                    session.SetSessionSource(result);
+                    ShowSourceRepairMessage("External source accepted and retained for this session only; not persisted and forgotten when the project closes: "+result.SessionPath);
+                }
             }
         }catch(Exception error){ShowSourceRepairMessage("Source was not connected: "+error.Message);}
         RefreshProjectSource();
@@ -216,10 +222,17 @@ public class DqixResearchPanel : UserControl
             var held=session.Lease;
             if(held==null)throw new IOException("The research session is closed; reopen the project before clearing its source.");
             var stored=DqixPortableProject.GetProjectSourceStatus(session.ProjectDirectory);
-            if(stored.Reason=="no-source"){ShowSourceRepairMessage("The project has no stored romSource to clear; nothing was changed.");return;}
+            if(stored.Reason=="no-source"){
+                bool hadSessionSource=session.HasSessionSource;
+                session.ClearSessionSource();
+                ShowSourceRepairMessage(hadSessionSource?"The project has no stored romSource to clear; the session-only external source was cleared and nothing was written.":"The project has no stored romSource to clear; nothing was changed.");
+                RefreshProjectSource();
+                return;
+            }
             string prompt="Clear the stored romSource from this project?\r\n\r\nStored relative path: "+stored.RelativePath+"\r\n\r\nOnly the romSource field is removed; the source file, research files and all other fields are retained.";
             if(ConfirmProjectSourceClear==null||!ConfirmProjectSourceClear(prompt)){ShowSourceRepairMessage("Clear declined; nothing was written.");return;}
             DqixPortableProject.ClearProjectRomSource(held);
+            session.ClearSessionSource();
             ShowSourceRepairMessage("Stored romSource cleared; the source file and research files are retained.");
         }catch(Exception error){ShowSourceRepairMessage("Source was not cleared: "+error.Message);}
         RefreshProjectSource();
@@ -232,9 +245,12 @@ public class DqixResearchPanel : UserControl
         if(session==null)text="No project. Open a project to see or change its stored ROM source.";
         else{
             try{
-                var source=DqixPortableProject.GetProjectSourceStatus(session.ProjectDirectory);
+                // Session status re-verifies any retained external source instead of
+                // trusting the last acceptance or the stored relative path alone.
+                var source=session.GetProjectSourceStatus();
                 hasSource=source.Reason!="no-source";
-                text="Project source: "+source.Reason+(String.IsNullOrEmpty(source.Kind)?"":" ("+source.Kind+")")+(String.IsNullOrEmpty(source.RelativePath)?"":" "+source.RelativePath)+". "+source.Message;
+                if(source.SessionOnly)text="Project source: connected (external, session-only) "+source.ResolvedPath+". "+source.Message;
+                else text="Project source: "+source.Reason+(String.IsNullOrEmpty(source.Kind)?"":" ("+source.Kind+")")+(String.IsNullOrEmpty(source.RelativePath)?"":" "+source.RelativePath)+". "+source.Message;
             }catch(Exception error){text="Project source status unavailable: "+error.Message;}
         }
         projectSourceStatus.Text=text;
