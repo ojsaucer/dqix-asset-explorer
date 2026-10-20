@@ -1,8 +1,8 @@
 # Fresh-user packaged acceptance — 2026-10-20
 
 Status: **PARTIAL / FAIL for full-tab acceptance.** The core 2D texture/sprite path
-passes. The public preparation pipeline does not produce maps or models, and the public
-bundle does not contain the symbol package hardcoded by the launcher.
+and the Models tab pass. The public preparation pipeline does not produce map sources,
+and the public bundle does not contain the symbol package hardcoded by the launcher.
 
 ## Environment
 
@@ -36,6 +36,8 @@ Prepared pointer:
   `PublicationPerformed=False`.
 - `CanonicalAssets=15961`, `Occurrences=20954`, `SpriteSources=1446`,
   `MapSources=0`, `FullRowsResolved=0`.
+- Model inputs are present in `TEXTURE_EXPORT\files.csv` (**13,105** `.nsbmd` rows).
+  `TEXTURE_LIBRARY\assets.csv` is a texture table and is not the model index.
 
 ## Startup
 
@@ -44,6 +46,9 @@ Prepared pointer:
 - `Start-DqixTextureViewer.ps1 -RomPath <rom> -ValidateOnly` exits 0 both with and
   without the VBS symbol arguments.
 - The actual GUI launches and is visible; the Textures tab is populated and responsive.
+- The Models tab populates after its lazy index completes. The first capture at roughly
+  20 seconds was premature; a capture after about 2.5 minutes showed model contexts with
+  the first context ready.
 
 ## Passing scope
 
@@ -53,6 +58,10 @@ Prepared pointer:
 - Default checkpoint discovery.
 - GUI launch and 2D texture browsing.
 - 1,446 sprite sources are present in the prepared catalog.
+- Models tab: the lazy index reads `TEXTURE_EXPORT\files.csv` (13,105 `.nsbmd` rows);
+  model contexts appear and the first context is ready. This is GUI-level availability,
+  not the private full model-preview certification, which is fixture-bound to the
+  113,340-asset checkpoint.
 
 ## Gaps found
 
@@ -65,14 +74,7 @@ private `binding-review-audit-20261013\coverage.csv` ledger that script requires
 The checkpoint therefore has `MapSources=0`; the Maps tab shows an empty preview and
 retains a stale texture status line.
 
-### 2. Models are empty
-
-The fresh workspace contains **0** `.nsbmd` files under `UNPACKED` and **0** model rows in
-`TEXTURE_LIBRARY\assets.csv`. The private fixture expects 4,480 model contexts, but the
-public preparation pipeline has no model extraction/index stage. The Models tab opens
-empty.
-
-### 3. Symbols are unavailable
+### 2. Symbols are unavailable
 
 `Open-DqixTextureViewer.vbs` hardcodes
 `-SymbolPackageRelative SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J`, but that package is
@@ -80,21 +82,22 @@ not in the public bundle. The Symbols tab fails closed with a visible
 `Symbols unavailable: Could not find a part of the path ...` message; startup itself
 still succeeds. This is graceful but contradicts the README's Symbols claim.
 
-### 4. Fonts/Battle UI
+### 3. Fonts/Battle UI
 
 These remain optional as documented and are not counted as a failure.
 
 ## Verdict
 
 Do **not** mark the fresh-user packaged acceptance gate passed. The public bundle is a
-working 2D texture/sprite browser, but Maps, Models, and Symbols do not meet the current
-README/feature claims. The next decision is to either:
+working Textures/Sprites/Models browser, but Maps and Symbols do not meet the current
+README/feature claims. The owner selected the fix path. The remaining bounded slices are:
 
-1. extend the public preparation/release to include map, model, and symbol inputs, or
-2. explicitly narrow the public scope and README to the 2D texture/sprite path, and stop
-   passing a private symbol package from the VBS launcher.
+1. produce public map sources from the existing 268 OBG rows, and
+2. define a public symbol policy (include a public package or make Symbols explicitly
+   optional and remove the hardcoded private package arguments).
 
-No production code was changed by this acceptance run.
+No production code was changed by this acceptance run; subsequent slices update the
+package and this record.
 
 ## Evidence
 
@@ -103,5 +106,8 @@ No production code was changed by this acceptance run.
 - GUI captures:
   `%TEMP%\opencode\dqix-fresh-captures-8b80f53e401f4dd8a79c92d009e36661\`
   (`textures3.png`, `maps3.png`, `models2.png`, `symbols2.png`)
-- The GUI was left open on the Textures tab for owner inspection; it was not closed by
+- Completed Models capture: `%TEMP%\opencode\dqix-fresh-models-after150.png`.
+  The earlier `models2.png` was taken before lazy indexing finished and is not evidence
+  of an empty Models tab.
+- The GUI was left open on the Models tab for owner inspection; it was not closed by
   the test.

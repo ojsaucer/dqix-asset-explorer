@@ -60,9 +60,9 @@ Untested acceptance-matrix cases (not claimed supported):
 - Release bundle absence of game data/private receipts/test outputs (source-only bundle
   verified; full binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
   2026-10-20; fresh-user package test **partial**).
-- Fresh-user package (2026-10-20): 2D textures/sprites and startup pass; public
-  preparation produces no map sources, no model sources, and no symbol package.
-  Maps/Models/Symbols are not accepted for the public bundle. See
+- Fresh-user package (2026-10-20): 2D textures/sprites, startup, and Models (lazy index;
+  `13,105` `.nsbmd` rows) pass; public preparation produces no map sources and no symbol
+  package. Maps/Symbols are not accepted for the public bundle. See
   `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
@@ -95,7 +95,7 @@ Untested acceptance-matrix cases (not claimed supported):
   check and the second-person review packet); packaged startup and release safety pass;
   fresh binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
   2026-10-20 (92 files, no game assets); fresh-user package acceptance is **partial**
-  (Maps/Models/Symbols gaps); G2–G4 evidence incomplete.
+  (Maps/Symbols gaps; Models pass); G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 

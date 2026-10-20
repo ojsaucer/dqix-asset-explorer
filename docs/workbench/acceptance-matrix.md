@@ -121,8 +121,9 @@ on the prepared workspace; `Test-DqixReleaseSafety.ps1` 107 checks;
 
 Fresh-user packaged acceptance (2026-10-20): **PARTIAL** — clean extraction, preparation,
 default checkpoint discovery, GUI launch, and 2D textures/sprites pass (`15,961` assets,
-`1,446` sprite sources); Maps=0, Models=0, and Symbols is unavailable because the public
-preparation/bundle omits the map candidate pass, model extraction, and symbol package.
+`1,446` sprite sources); Models also populates after lazy indexing (`13,105` `.nsbmd`
+rows). Maps=0 and Symbols is unavailable because the public preparation/bundle omits the
+map source stage and symbol package.
 See `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot

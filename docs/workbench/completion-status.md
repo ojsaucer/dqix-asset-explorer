@@ -24,9 +24,10 @@ bundle because its evidence references repo-root `UNPACKED\arm9.bin`; that path 
 intentionally absent from the bundle, and the packaged failure now names the missing
 resource instead of a generic property error. Fresh-user packaged acceptance on
 2026-10-20 is **partial**: clean extraction, preparation, default discovery, GUI launch,
-and 2D textures/sprites pass (`15,961` assets, `1,446` sprite sources), but the public
-preparation produces **0 map sources** and **0 model sources**, and the hardcoded symbol
-package is absent. Maps, Models, and Symbols are not accepted for the public bundle. See
+and 2D textures/sprites pass (`15,961` assets, `1,446` sprite sources), and Models
+populates after lazy indexing (`13,105` `.nsbmd` rows), but the public preparation
+produces **0 map sources**, and the hardcoded symbol package is absent. Maps and Symbols
+are not accepted for the public bundle. See
 `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 Navigation/dark mode are registered in the gate: `Test-DqixNavigation.ps1` → **42
 assertions** and `Test-DqixDarkMode.ps1` → **33 assertions**. One full-gate run exposed a
