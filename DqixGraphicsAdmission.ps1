@@ -9,10 +9,18 @@ function Read-DqixSpriteLayoutEvidence([string]$Path, [string]$WorkspaceRoot, [b
         throw 'Invalid sprite-layout evidence schema.'
     }
     foreach ($resource in $evidence.RuntimeResources) {
+        if (!$resource.RelativePath -or $resource.SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw 'Invalid sprite-layout runtime evidence record.'
+        }
         $full = [IO.Path]::GetFullPath((Join-Path $WorkspaceRoot $resource.RelativePath))
-        if (!$full.StartsWith($WorkspaceRoot.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase) -or
-            $resource.SHA256 -notmatch '^[0-9a-fA-F]{64}$' -or
-            (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash -ine $resource.SHA256) {
+        if (!$full.StartsWith($WorkspaceRoot.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Sprite-layout runtime evidence lies outside the workspace.'
+        }
+        if (!(Test-Path -LiteralPath $full -PathType Leaf)) {
+            throw "Sprite-layout runtime evidence resource is missing: $($resource.RelativePath)"
+        }
+        $actual = (Get-FileHash -LiteralPath $full -Algorithm SHA256 -ErrorAction Stop).Hash
+        if ($actual -ine $resource.SHA256) {
             throw 'Sprite-layout runtime evidence changed or lies outside the workspace.'
         }
     }

@@ -57,9 +57,11 @@ scene/area browser (`DqixAreaBrowser`) and the source-evidence form
   coherent, light output is unchanged, and the probe wrote no files. Native
   ListView headers/scrollbars, ComboBox dropdowns, NumericUpDown spinner buttons
   and TextBox scrollbars stayed system-colored.
-- `Test-DqixWorkbenchAcceptance.ps1` → **28/28 PASS**.
+- `Test-DqixWorkbenchAcceptance.ps1` → **28/28 PASS at this slice** (current gate
+  **30/30**, including navigation and dark mode).
 - `CompileAll2.ps1` → compile ok.
-- `Test-DqixPortableStartup.ps1` → **22 checks without a checkpoint**.
+- `Test-DqixPortableStartup.ps1` → **24 checks without a checkpoint at the current
+  gate** (22 at this slice).
 - `Test-DqixReleaseSafety.ps1` → **107 checks**.
 - `Verify-DqixDependencies.ps1 -SourceOnly` → **91 files**.
 

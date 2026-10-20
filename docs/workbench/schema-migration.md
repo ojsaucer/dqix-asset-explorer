@@ -227,7 +227,7 @@ Run evidence in the working tree (2026-10-19):
 | `Test-DqixSchemaMigration.ps1` | PASS 151 checks |
 | `Test-DqixResearchStore.ps1` | PASS 136 checks |
 | `Test-DqixResearchWorkflow.ps1` | PASS 18 checks |
-| `Test-DqixWorkbenchAcceptance.ps1` | 28/28 scripts PASS (full rerun after the migration-safety change) |
+| `Test-DqixWorkbenchAcceptance.ps1` | 30/30 scripts PASS (current gate, including navigation and dark mode; 28/28 at the time of this slice) |
 | `Test-DqixReleaseSafety.ps1` | PASS 104 checks |
 | `Test-DqixProjectReconnect.ps1` | PASS 87 checks (regression) |
 | `Verify-DqixDependencies.ps1 -SourceOnly` | verified 88 required files (run with an explicit `-Workspace`) |

@@ -11,8 +11,9 @@ Implemented, not full workbench/release acceptance.
   discovery, checkpoint reading, catalog verification, construction, map attachment,
   Shown, closing/closed, message-loop exit, and failures. Catalog verification alone
   remains distinct from form readiness. UI exceptions use the outer error boundary.
-- Missing packaged helpers previously produced an unhelpful missing `Hash` property
-  error. The initializer now explicitly identifies the missing dependency.
+- Missing packaged helpers and runtime evidence resources previously produced an
+  unhelpful missing `Hash` property error. The initializer now explicitly identifies
+  the missing dependency, and sprite-layout evidence names the missing resource path.
 - Startup failures show stage/cause/local log and exit nonzero. When the selected
   diagnostic root cannot be written, diagnostic-only fallback uses the Windows temp
   directory. VBS uses a run-specific temporary failure handshake, never guesses the

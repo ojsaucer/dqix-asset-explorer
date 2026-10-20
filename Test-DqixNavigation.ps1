@@ -32,6 +32,7 @@ $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath "$PS
 $library=$startup.Library;$library.ModelOptions.CacheDirectory=Join-Path $run 'model-cache'
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
 $viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
+$primary=$null
 try{
     $viewer.Show();Pump {$viewer.PageReady}
     $fixtureAsset=[pscustomobject]@{AssetId='fixture';SourceTexture='marker';PixelHash=('0'*64);Path='marker.png';Width='1';Height='1';Category='UI';OccurrenceCount='1'}
@@ -159,9 +160,27 @@ try{
         Assert "Font autoscaling layout $scale keeps navigation/search/basket available" ((Control 'SectionTextures').Visible -and $search.Visible -and $button.Visible -and $viewer.AutoScaleMode -eq 'Font')
     }
     $viewer.SaveWindowImage((Join-Path $run 'font-scaled-layout.png'))
-    $viewer.NavigateTo('Models');$viewer.ModelBrowser.StartPreview($true);$browser=$viewer.ModelBrowser;$viewer.Close();$viewer.Dispose()
+    $viewer.NavigateTo('Models');$viewer.ModelBrowser.StartPreview($true);$browser=$viewer.ModelBrowser;$viewer.Close()
+    if(!$viewer.IsDisposed){$viewer.Dispose()}
     Pump {$browser.ActiveWorkers -eq 0}
     Assert 'Closing an owned window cancels pending work and disposes the WPF host' ($viewer.IsDisposed -and $browser.IsDisposed -and $browser.ActiveWorkers -eq 0)
     [ordered]@{Status='passed';Assertions=$checks.Count;ArtifactDirectory=$run;Scope='Owned WinForms/WPF window, isolated selections/model cache; font scaling simulated, physical per-monitor DPI not claimed';Checks=$checks.ToArray()}|ConvertTo-Json -Depth 8|Set-Content (Join-Path $run 'summary.json') -Encoding UTF8
     Write-Output "$($checks.Count) navigation assertions passed: $run"
-}finally{$viewer.Dispose();$library.Catalog.Dispose()}
+}catch{
+    $primary=$_
+    throw
+}finally{
+    if($primary){
+        try{
+            [ordered]@{Status='failed';Assertions=$checks.Count;Checks=$checks.ToArray();Error=$primary.Exception.ToString()} |
+                ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $run 'failure.json') -Encoding UTF8
+        }catch{ Write-Warning "Could not write navigation failure evidence: $($_.Exception.Message)" }
+    }
+    try{
+        if($viewer -and !$viewer.IsDisposed){$viewer.Dispose()}
+        if($library -and $library.Catalog){$library.Catalog.Dispose()}
+    }catch{
+        if($null -eq $primary){throw}
+        Write-Warning "Cleanup after navigation-test failure: $($_.Exception.Message)"
+    }
+}

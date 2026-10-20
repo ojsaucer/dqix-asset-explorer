@@ -57,7 +57,9 @@ Untested acceptance-matrix cases (not claimed supported):
   performance budgets are still not agreed; a full-cohort warm/cold baseline was
   captured 2026-10-19 (`performance-baseline-2026-10-19.md`) and external-drive
   hardware was unavailable.
-- Release bundle absence of game data/private receipts/test outputs (source-only bundle verified; full bundle pending).
+- Release bundle absence of game data/private receipts/test outputs (source-only bundle
+  verified; full binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
+  2026-10-20; external package test pending).
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
   in the viewer, but that is one monster, one prepared workspace, no second-person
@@ -83,11 +85,12 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (28/28 workbench gate including prepared-workspace relocation, project source
+  pass (30/30 workbench gate including prepared-workspace relocation, project source
   reconnect, conservative research schema migration, the minimal repair/reconnect UI,
   the viewer shell binding, the reviewed decomp reference index, the read-only citation
   check and the second-person review packet); packaged startup and release safety pass;
-  G2–G4 evidence incomplete.
+  fresh binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
+  2026-10-20 (92 files, no game assets); G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 

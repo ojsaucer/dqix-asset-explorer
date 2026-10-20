@@ -169,6 +169,13 @@ try {
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $cp -Encoding UTF8
     $result=Child (Join-Path $bundle 'Start-DqixTextureViewer.ps1') ('-CheckpointPath "'+$cp+'" -ValidateOnly') 'packaged-synthetic'
     Check ($result.ExitCode -eq 0 -and $result.Stdout -match 'CanonicalAssets\s*:\s*1') 'actual packaged initializer succeeds with synthetic validated inputs'
+    # Remove only a synthetic resource created in our own scratch package to test
+    # the packaged missing-evidence boundary.
+    Remove-Item -LiteralPath $resource
+    $result=Child (Join-Path $bundle 'Start-DqixTextureViewer.ps1') ('-CheckpointPath "'+$cp+'" -ValidateOnly') 'missing-runtime-resource'
+    Check ($result.ExitCode -ne 0) 'missing packaged runtime evidence resource fails in fresh process'
+    Check ($result.Stderr -match 'Sprite-layout runtime evidence resource is missing' -and $result.Stderr -match 'synthetic-resource\.txt') 'missing runtime evidence cause survives startup boundary'
+    [IO.File]::WriteAllText($resource,'synthetic evidence, not game data')
     # Remove only a file created in our own scratch package to test dependency failure.
     Remove-Item -LiteralPath (Join-Path $bundle 'DqixResearchPanel.cs')
     $summary=Join-Path $run 'failure-summary.txt'

@@ -32,6 +32,8 @@ $tests=@(
   'Test-DqixResearchWindow.ps1',
   'Test-DqixViewerResearchSelection.ps1',
   'Test-DqixViewerShellBinding.ps1',
+  'Test-DqixNavigation.ps1',
+  'Test-DqixDarkMode.ps1',
   'Test-DqixEndToEndWorkflow.ps1',
   'Test-DqixSecondPersonReviewPacket.ps1',
   'Test-DqixCitationCheck.ps1'

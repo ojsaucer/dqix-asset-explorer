@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 28/28 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 30/30 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
@@ -96,12 +96,15 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **28/28 PASS** (includes contract tests and all
+`Test-DqixWorkbenchAcceptance.ps1` → **30/30 PASS** (includes contract tests, navigation
+and dark mode, and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
 2026-10-19: `Test-DqixCitationCheck.ps1` 115 checks (reviewer probe 23);
-`Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`
-(22 in the latest no-checkpoint run); `Test-DqixWorkspaceRelocation.ps1` 87 checks;
+`Test-DqixPortableStartup.ps1` 25 checks with `PreparationStarted=False`
+(24 in the latest no-checkpoint run; added the packaged missing-runtime-evidence boundary);
+`Test-DqixNavigation.ps1` 42 assertions; `Test-DqixDarkMode.ps1` 33 assertions;
+`Test-DqixWorkspaceRelocation.ps1` 87 checks;
 `Test-DqixProjectReconnect.ps1` 87 checks;
 `Test-DqixSchemaMigration.ps1` 151 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
 `Test-DqixViewerShellBinding.ps1` 65 checks;

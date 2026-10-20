@@ -33,9 +33,23 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   and lease-based locking implemented. Physical power-loss/exFAT not certified.
 - Parent wired `DqixDurableJson.cs` and framework references into packaging/startup/
   research launch/test compile lists. Do not remove these dependencies.
-- Parent verification: all **28** workbench scripts passed on 2026-10-20, including the
-  migration-safety, citation-identity and session-reconnect changes; **23** scoped startup
-  checks passed after storage integration. Earlier startup GUI test passed **39** checks.
+- Parent verification: all **30** workbench scripts passed on 2026-10-20, including the
+  migration-safety, citation-identity, session-reconnect, navigation and dark-mode
+  changes; **24** scoped startup checks without a checkpoint (**25** with the existing
+  checkpoint) passed after storage integration. Earlier startup GUI test passed **39**
+  checks.
+- 2026-10-20 package check: `RELEASE_BUNDLE_CLEAN_20261020_R2` built (92 files,
+  1,281,019-byte zip, no game assets); all manifest hashes and the 91-file dependency
+  closure verified; synthetic packaged startup passes. The repo-bound private checkpoint
+  is not directly usable from the public bundle because it references repo-root
+  `UNPACKED\arm9.bin`; the launcher now names that missing resource. External package
+  acceptance still pending.
+- Navigation and dark mode are registered in the 30-suite gate: 42 and 33 assertions
+  respectively. One full-gate run exposed a masked teardown error; the test now preserves
+  the primary exception, writes `failure.json`, and avoids a redundant `Dispose` after
+  `Close`. The original primary assertion was not captured, and there was no recurrence
+  in 16 post-registration standalone runs plus two consecutive full gates; no functional
+  navigation fix is claimed.
 - Research/UI durable-session integration was assigned to subagent
   `ses_ead06d343ffeURQaI2CF9uOQsI`. The deliverable has since been integrated and
   reviewed at this checkpoint: `DqixResearchSession.cs` is wired into compile, startup
@@ -47,7 +61,7 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   refusal inside recognized projects except their `outputs\`, persistent sidecar gate,
   change detection before/after replace, and conditional rollback that never overwrites
   a concurrent writer. `Test-DqixSchemaMigration.ps1` **151 checks**; full workbench gate
-  **28/28**. The replace passes the retained backup to `ReplaceFile` so the old target is
+  **30/30**. The replace passes the retained backup to `ReplaceFile` so the old target is
   renamed rather than deleted, avoiding intermittent `ERROR_UNABLE_TO_REMOVE_REPLACED`
   under file scanners. See `docs/workbench/schema-migration.md`.
 - External project-source reconnect is now retained in memory for the open session,
