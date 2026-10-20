@@ -127,7 +127,11 @@ are no records to inventory).
    re-serializes it; the promoted JSON is re-validated as v2 before the gate and write.
 6. The promoted bytes are written to a same-directory temp file
    (`<name>.<guid>.tmp`), `Flush(true)`, then replaced with
-   `File.Replace(temp, target, null)` (a real C# `null`).
+   `File.Replace(temp, target, backup)`, passing the already-created, byte-verified
+   retained backup. Windows' `ReplaceFile` renames the old target to the backup rather
+   than deleting it, avoiding intermittent `ERROR_UNABLE_TO_REMOVE_REPLACED` failures
+   under antivirus/file scanners. The retained backup remains the pre-replace
+   original.
 7. Change guard: before the replace, apply re-reads the target and requires exact
    byte-equality with the snapshot; a mismatch is `ApplyFailed` with the target
    untouched, the temp removed, the backup retained and `Restored=false`. The guard
@@ -252,7 +256,10 @@ temp directories.
   validation failure, so additional semantic problems surface on later attempts.
 - Backups are integrity copies, not authenticated signatures. `Flush(true)` plus
   atomic replace is not a promise of power-loss durability across all
-  filesystems/controllers; no directory fsync is provided.
+  filesystems/controllers; no directory fsync is provided. The replace passes the
+  retained backup path so Windows renames the old target to it instead of deleting
+  it, avoiding `ERROR_UNABLE_TO_REMOVE_REPLACED` under scanners; the retained backup
+  stays the pre-replace original.
 - The `<package>.dqix-write-lock` gate is a kernel-exclusive, cooperative lock shared
   in name with `DqixDurableJson`'s per-target gate. This migration covers only
   standalone packages and project `outputs\` exchange packages; durable project

@@ -155,7 +155,8 @@ what is actually rendered.
   `IsEmpty` and matching `IsReady`; page-bounded results mirroring the rendered rows;
   left-pane contexts/types/collections/queues; `Filter`, `GridLayout`, `Sort`; preview
   pause on leaving/returning to preview tabs; unsaved research draft preserved.
-- `Test-DqixViewerResearchSelection.ps1`: **PASS 43 checks** (unchanged).
+- `Test-DqixViewerResearchSelection.ps1`: **PASS 43 checks** at this slice (now 53
+  after session-retained reconnect).
 - `Test-DqixEndToEndWorkflow.ps1`: **PASS 45 checks** (unchanged).
 - `Test-DqixWorkbenchAcceptance.ps1`: **26/26 scripts PASS** (new script registered).
 - `Test-DqixReleaseSafety.ps1`: **PASS 105 checks**.

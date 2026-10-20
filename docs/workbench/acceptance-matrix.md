@@ -26,7 +26,8 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   repair/reconnect UI is implemented: startup relocation prompt and dialog are plan-first
   and never auto-apply, and the Research tab panel connects/clears the project source
   through the held session lease (`Test-DqixSourceRepairUi.ps1`, 91 checks;
-  `Test-DqixViewerResearchSelection.ps1`, 43 checks). Still not
+  `Test-DqixViewerResearchSelection.ps1`, 53 checks; an accepted external source is
+  retained in memory for the open session and re-verified per status read). Still not
   demonstrated: project schema migration (no older project version exists), persistent
   external reconnect, first-source linking (lease-free tooling/CLI), second-instance/
   crash/disk-full, exFAT and real drive-letter changes. I1 now resolves all 12
@@ -77,7 +78,8 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   multi-ROM switch is not exercised.
 - Disconnected sources reconnect: prepared-workspace under-scope reconnection is
   implemented and hash-validated; project `romSource` status/reconnect is implemented
-  with full-hash identity (external reconnect is session-only) and the repair/reconnect
+  with full-hash identity (external reconnect is retained in memory for the open
+  session, re-verified per status read, and dropped on close/reload) and the repair/reconnect
   UI presents both (startup prompt, dialog, in-process panel controls). Reconnecting an
   arbitrary external location persistently and linking a first source from the UI are
   still deferred.
@@ -108,7 +110,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 `Test-DqixDecompUpstreamFormats.ps1` 8 checks;
 `Test-DqixResearchStore.ps1` 136 checks;
 `Test-DqixResearchWorkflow.ps1` 18 checks; `Test-DqixViewerResearchSelection.ps1`
-43 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
+53 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
 on the prepared workspace; `Test-DqixReleaseSafety.ps1` 107 checks;
 `Verify-DqixDependencies.ps1 -SourceOnly` 91 files. Previously recorded and not re-run:
 `CompileAll2.ps1` compile ok.

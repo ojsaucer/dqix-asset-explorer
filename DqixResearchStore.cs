@@ -280,7 +280,7 @@ public class DqixResearchStore
                     Require(ByteEqual(File.ReadAllBytes(full),original),"Package bytes changed after planning; refusing to overwrite.");
                     Fault(fault,"before-replace");
                     Require(ByteEqual(File.ReadAllBytes(full),original),"Package bytes changed before replace; refusing to overwrite.");
-                    touched=true;File.Replace(temp,full,null);temp=null;
+                    touched=true;File.Replace(temp,full,backup);temp=null; // ReplaceFile renames the old target to the retained backup instead of deleting it, avoiding ERROR_UNABLE_TO_REMOVE_REPLACED.
                     Fault(fault,"after-replace");
                     byte[] written=File.ReadAllBytes(full);Require(ByteEqual(written,promoted),"Promoted bytes differ from the validated promotion.");
                     string writtenJson=new UTF8Encoding(false,true).GetString(written);

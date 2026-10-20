@@ -1,6 +1,6 @@
 # Low-credit continuation brief
 
-Updated: 2026-10-19. Read this first; do not reconstruct the whole chat.
+Updated: 2026-10-20. Read this first; do not reconstruct the whole chat.
 
 ## Paid-model cutoff
 
@@ -33,9 +33,9 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   and lease-based locking implemented. Physical power-loss/exFAT not certified.
 - Parent wired `DqixDurableJson.cs` and framework references into packaging/startup/
   research launch/test compile lists. Do not remove these dependencies.
-- Parent verification: all **28** workbench scripts passed on 2026-10-19, including the
-  migration-safety change; **23** scoped startup checks passed after storage integration.
-  Earlier startup GUI test passed **39** checks.
+- Parent verification: all **28** workbench scripts passed on 2026-10-20, including the
+  migration-safety, citation-identity and session-reconnect changes; **23** scoped startup
+  checks passed after storage integration. Earlier startup GUI test passed **39** checks.
 - Research/UI durable-session integration was assigned to subagent
   `ses_ead06d343ffeURQaI2CF9uOQsI`. The deliverable has since been integrated and
   reviewed at this checkpoint: `DqixResearchSession.cs` is wired into compile, startup
@@ -47,15 +47,23 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   refusal inside recognized projects except their `outputs\`, persistent sidecar gate,
   change detection before/after replace, and conditional rollback that never overwrites
   a concurrent writer. `Test-DqixSchemaMigration.ps1` **151 checks**; full workbench gate
-  **28/28**. See `docs/workbench/schema-migration.md`.
+  **28/28**. The replace passes the retained backup to `ReplaceFile` so the old target is
+  renamed rather than deleted, avoiding intermittent `ERROR_UNABLE_TO_REMOVE_REPLACED`
+  under file scanners. See `docs/workbench/schema-migration.md`.
+- External project-source reconnect is now retained in memory for the open session,
+  re-verified on every status read, shown as `connected (external, session-only)`, and
+  cleared on close/reload/in-project persistence/clear. It is never persisted.
+  `Test-DqixViewerResearchSelection.ps1` **53 checks**; project source reconnect **87**.
 - About 40% implementation was an informal estimate, NOT release acceptance.
 
 ## Current worker ownership
 
 Research worker files are integrated as of the research integration checkpoint. The
 migration-safety worker (`ses_ea836660dffe5HTw00ulfOhiUt`) completed and its diff was
-reviewed; it was followed by a second review round for snapshot coverage and diagnostics.
-There is no active background worker; do not assume one is running. Any future change to
+reviewed; it was followed by a second review round for snapshot coverage and diagnostics,
+then a bounded `File.Replace` hardening. The session-reconnect worker
+(`ses_ea8072235ffekw4P3bkAic6EzM`) completed and its diff was reviewed. There is no active
+background worker; do not assume one is running. Any future change to
 `DqixResearchStore.cs/.ps1`, `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`,
 `DqixResearchWindow.cs`, or `DqixResearchSession.cs` needs the same reviewed hand-off
 discipline, and the integrator still owns main form/startup/release/compile-list wiring.
@@ -137,11 +145,13 @@ for diagnosing a failed assumption. Do not ask a second model to approve its own
    reconciled pin `e40c44b` and resolves 12/12 symbols and 13/13 ranges exact-only;
    `DqixCitationCheck` and the metadata-only second-person packet are implemented. A
    real-ROM-backed monster pilot was demonstrated in the viewer, but no human
-   second-person review or fresh-user acceptance exists. Next: make citation checking
-   compare repository identity (a pin from another repository must not return `Match`).
+   second-person review or fresh-user acceptance exists. Repository identity is now
+   checked before commit/revision. Next: human second-person review and fresh-user
+   acceptance; no further automated identity work is pending here.
 4. **Implemented synthetically; not closed.** Prepared-workspace relocation/reconnect
    (v2 relative pointer, hash binding, plan/apply, backups, rollback) and project
-   `romSource` status/reconnect exist with targeted tests. No real
+   `romSource` status/reconnect exist with targeted tests. An accepted external source is
+   retained in memory for the open session and re-verified per status read, but no real
    `prepared-workspace.json` exists yet, so there is no real project to move; persistent
    external reconnect remains open. Do not infer support from isolated JSON copies.
 5. **Manual record captured 2026-10-19**, not passed. See
