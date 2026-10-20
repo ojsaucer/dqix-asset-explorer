@@ -143,4 +143,6 @@ generated assets, local decomp snapshots, or private test results indiscriminate
   2026-10-19 for both the map and Models area launch paths (including the
   associations form). Owner re-verification is still pending; this review snapshot
   otherwise stands as written.
-- The preview/library render artifact remains open.
+- The preview/library render artifact remains open; the read-only reproduction
+  attempt is recorded in `docs/workbench/render-artifact-investigation.md` (not
+  reproduced in the tested configurations).

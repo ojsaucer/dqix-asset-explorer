@@ -81,7 +81,9 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - Theme/high-DPI/keyboard: manual record captured. Nav text clipping at 150%/200% and the
   missing Alt accelerators were fixed in source on 2026-10-19 and await owner re-verify.
   The scene/area viewer dark theme was fixed in source on 2026-10-19 and also awaits
-  owner re-verify; the preview/library render artifact remains open.
+  owner re-verify; the preview/library render artifact remains open (a read-only
+  real-data attempt did not reproduce it; see
+  `docs/workbench/render-artifact-investigation.md`).
 - Numeric performance budgets: warm-cache baseline only; no agreed budgets.
 - Release bundle contains no game data/private receipts/test outputs: source-only bundle
   verified; full binary bundle not audited.

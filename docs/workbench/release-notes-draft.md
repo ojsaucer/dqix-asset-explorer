@@ -51,7 +51,9 @@ Untested acceptance-matrix cases (not claimed supported):
 - Theme/high-DPI/keyboard behavior: manual record captured 2026-10-19. Nav text clipping
   at 150%/200% and missing Alt accelerators were fixed later that day and await owner
   re-verification. Dark theme for the scene/area viewer is fixed in source 2026-10-19;
-  pending owner re-verify. Still open: a preview/library render artifact. Numeric G0
+  pending owner re-verify. Still open: a preview/library render artifact (not
+  reproduced in a read-only real-data attempt; see
+  `docs/workbench/render-artifact-investigation.md`). Numeric G0
   performance budgets are still not agreed (warm-cache baseline only).
 - Release bundle absence of game data/private receipts/test outputs (source-only bundle verified; full bundle pending).
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The

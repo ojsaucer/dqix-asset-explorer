@@ -90,7 +90,10 @@ Status of the four recorded defects:
 3. **No Alt/underlined accelerators** — **fixed in source 2026-10-19**; mnemonics added to
    sections, paging, search, theme/grid toggles, selection and export controls. Pending
    owner re-verify.
-4. **Render artifact** between preview and library — **still open.**
+4. **Render artifact** between preview and library — **still open.** A read-only
+   real-data reproduction attempt on 2026-10-19 did not reproduce it in the tested
+   states; see `docs/workbench/render-artifact-investigation.md`. The defect stays
+   open pending owner specifics.
 
 Accessibility: every user-facing interactive control now has an `AccessibleName`
 (automated probe: 0 missing; only internal `NumericUpDown` children remain unnamed). This
