@@ -182,6 +182,8 @@ try{
     try{Reject 'Reparse source path rejected' {[DqixSymbolLibrary]::RelativeFile($run,'source-junction\palette.bin')} 'reparse|link'}finally{[IO.Directory]::Delete($junction)}
     $unavailable=[DqixSymbolBrowser]::new($run,'missing-package',$null,$null)
     try { Assert 'Missing package is explicit unavailable, never blank success' ($unavailable.StatusText.StartsWith('Symbols unavailable:') -and !$unavailable.PreviewReady) } finally {$unavailable.Dispose()}
+    $unconfigured=[DqixSymbolBrowser]::new($run,'',$null,$null)
+    try { Assert 'Unconfigured optional package is explicit and actionable' ($unconfigured.StatusText -eq 'Symbols unavailable: No optional symbol evidence package is configured.' -and !$unconfigured.PreviewReady) } finally {$unconfigured.Dispose()}
     if($HiddenNavigation){
         $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
         $catalog=$startup.Library

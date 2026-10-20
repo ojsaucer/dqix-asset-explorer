@@ -1,8 +1,9 @@
 # Fresh-user packaged acceptance — 2026-10-20
 
 Status: **PARTIAL / FAIL for full-tab acceptance.** The core 2D texture/sprite path
-and the Models tab pass. The public preparation pipeline does not produce map sources,
-and the public bundle does not contain the symbol package hardcoded by the launcher.
+and the Models tab pass. The R2 preparation pipeline does not produce map sources, and
+the public bundle omits the optional symbol package. Source-level fixes for both are
+recorded below; R2 itself was not rebuilt.
 
 ## Environment
 
@@ -74,13 +75,15 @@ private `binding-review-audit-20261013\coverage.csv` ledger that script requires
 The checkpoint therefore has `MapSources=0`; the Maps tab shows an empty preview and
 retains a stale texture status line.
 
-### 2. Symbols are unavailable
+### 2. Symbols are optional
 
-`Open-DqixTextureViewer.vbs` hardcodes
-`-SymbolPackageRelative SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J`, but that package is
-not in the public bundle. The Symbols tab fails closed with a visible
-`Symbols unavailable: Could not find a part of the path ...` message; startup itself
-still succeeds. This is graceful but contradicts the README's Symbols claim.
+The R2 launcher unconditionally passed the private
+`SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J` package, which is not in the public bundle.
+The Symbols tab failed closed with a visible missing-path message; startup itself still
+succeeded. The source policy now treats Symbols as optional: the launcher passes the
+private package only when the folder exists, the viewer defaults to no package, and the
+tab reports `Symbols unavailable: No optional symbol evidence package is configured.`
+The public README now describes Symbols as optional. This policy is not in R2.
 
 ### 3. Fonts/Battle UI
 
@@ -109,16 +112,30 @@ After this acceptance run, the public preparation gained a bounded map-source st
   bundle build and fresh preparation. `OBG` source paths are absolute, so prepared-
   workspace relocation with maps is not yet verified.
 
+## Source follow-up — symbol policy
+
+- `Open-DqixTextureViewer.vbs` now checks for the optional
+  `SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J` folder before passing its package/hash
+  arguments. A public bundle without the folder does not pass a private package.
+- `Start-DqixTextureViewer.ps1` defaults to no symbol package; `DqixSymbolBrowser`
+  reports `Symbols unavailable: No optional symbol evidence package is configured.`
+  and disables symbol tools instead of resolving a missing path.
+- The private package workflow remains available when the folder is present;
+  `Test-DqixSymbolCandidates.ps1` still passes its launcher-pin checks (140 checks) and
+  `Test-DqixSymbols.ps1` passes 206 checks.
+- A real prepared-workspace probe with no package navigated to Symbols and reported the
+  configured-unavailable status without a null/preview failure.
+- This policy is **not in R2**; the package must be rebuilt before public acceptance.
+
 ## Verdict
 
 Do **not** mark the fresh-user packaged acceptance gate passed. The public bundle is a
 working Textures/Sprites/Models browser, but Maps and Symbols do not meet the current
-README/feature claims. The owner selected the fix path. The map source slice is now
-verified in source, but the remaining package work is:
+README/feature claims. The owner selected the fix path. The map source and optional-
+symbol policy slices are now verified in source, but the remaining package work is:
 
 1. rebuild the bundle and rerun fresh preparation/acceptance with the map stage, and
-2. define a public symbol policy (include a public package or make Symbols explicitly
-   optional and remove the hardcoded private package arguments).
+2. verify the optional-symbol launcher behavior in the rebuilt package.
 
 No production code was changed by this acceptance run; subsequent slices update the
 package and this record.
@@ -136,5 +153,8 @@ package and this record.
 - Map source slice: `%TEMP%\opencode\dqix-public-map-preview.png`,
   `Test-DqixMapSources.ps1` (13 checks), and the real `obg-sources.csv` in
   `%TEMP%\opencode\dqix-map-sources-real-90525304a8944dbb953634b9955e69e9`.
+- Symbol policy: `Test-DqixSymbols.ps1` 206 checks;
+  `Test-DqixSymbolCandidates.ps1` 140 checks; real no-package probe reported
+  `Symbols unavailable: No optional symbol evidence package is configured.`
 - The GUI was left open on the Models tab for owner inspection; it was not closed by
   the test.

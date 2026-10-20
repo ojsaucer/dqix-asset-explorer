@@ -69,6 +69,10 @@ Untested acceptance-matrix cases (not claimed supported):
   zero native-tile admissions; `Test-DqixMapSources.ps1` 13 checks. Not in the R2 bundle
   and not yet exercised by fresh preparation; maps are browse-only and map relocation is
   unverified.
+- Symbols are now explicitly optional in source: the launcher uses a private package only
+  when present, the viewer defaults to no package with a clear unavailable status, and
+  the README says so. The private symbol workflow remains available when installed. Not
+  in R2.
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
   in the viewer, but that is one monster, one prepared workspace, no second-person

@@ -47,8 +47,8 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   preparation, default discovery, GUI launch, and the 2D texture/sprite path pass
   (`15,961` assets, `1,446` sprite sources) and Models (after lazy indexing; `13,105`
   `.nsbmd` rows). It is **not** a full pass: the public preparation produces **0 map
-  sources**, and the hardcoded symbol package is absent, so Maps and Symbols do not meet
-  the README claims. See
+  sources**, and the optional symbol package is absent, so Maps and Symbols do not meet
+  the R2 claims. See
   `docs/workbench/fresh-user-acceptance-2026-10-20.md`. Do not mark the gate passed.
 - Map source slice: `Export-DqixMapSources.ps1` plus the `maps` preparation stage now
   produce 268 hash-bound OBG sources and copy `obg-sources.csv` into `TEXTURE_LIBRARY`.
@@ -56,6 +56,11 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   zero native-tile admissions. This is **source-only and not in R2**; rebuild the package
   and rerun preparation before claiming Maps. `OBG` source paths are absolute, so map
   relocation is unverified.
+- Optional-symbol policy: the VBS passes the private package only when its folder
+  exists; `Start-DqixTextureViewer.ps1` defaults to no package, and the Symbols tab
+  reports `Symbols unavailable: No optional symbol evidence package is configured.`
+  `Test-DqixSymbols.ps1` 206 checks, private candidate test 140 checks, real no-package
+  probe passed. README marks Symbols optional. Not in R2; rebuild before acceptance.
 - Navigation and dark mode are registered in the 31-suite gate: 42 and 33 assertions
   respectively. One full-gate run exposed a masked teardown error; the test now preserves
   the primary exception, writes `failure.json`, and avoids a redundant `Dispose` after

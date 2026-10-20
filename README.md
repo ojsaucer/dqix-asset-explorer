@@ -74,8 +74,9 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTexture
 
 ## 4. Using the viewer
 
-- Browse **Textures**, **Sprites**, **Maps**, **Models**, **Fonts/Battle UI**,
-  and **Symbols** from the tabs.
+- Browse **Textures**, **Sprites**, **Maps**, **Models**, and **Fonts/Battle UI**
+  from the tabs. **Symbols** is available when an optional, separately prepared symbol
+  evidence package is installed; the public bundle does not include one.
 - Search is shared across sections; texture picks stay shared while font and
   Battle UI picks are separate.
 - Native images, derived previews, and unverified palette contexts are labelled
@@ -90,7 +91,7 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTexture
 | "No prepared checkpoint" | Run preparation first (step 3) or pass `-CheckpointPath`. |
 | Preparation seems stuck | It is probably still inspecting textures. Wait; a timeout is a failed gate, not a reason to skip. |
 | Wrong/modified ROM rejected | Only the USA `YDQE` family is supported; hash-bound evidence rejects other revisions. |
-| Fonts or Battle UI unavailable | They depend on separately prepared evidence packages and may be missing. This is expected and not an error. |
+| Fonts, Battle UI, or Symbols unavailable | They depend on separately prepared evidence packages and may be missing. This is expected and not an error. |
 | Viewer won't start after a crash | Re-run `Prepare-DqixWorkspace.ps1 -Force` for a fresh build; previous output is retained. |
 | Antivirus blocks the exe | Apicula is a third-party tool; see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). |
 

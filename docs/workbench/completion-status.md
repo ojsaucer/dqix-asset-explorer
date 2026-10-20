@@ -26,8 +26,8 @@ resource instead of a generic property error. Fresh-user packaged acceptance on
 2026-10-20 is **partial**: clean extraction, preparation, default discovery, GUI launch,
 and 2D textures/sprites pass (`15,961` assets, `1,446` sprite sources), and Models
 populates after lazy indexing (`13,105` `.nsbmd` rows), but the public preparation
-produces **0 map sources**, and the hardcoded symbol package is absent. Maps and Symbols
-are not accepted for the public bundle. See
+produces **0 map sources**, and the optional symbol package is absent. Maps and Symbols
+are not accepted for the R2 public bundle. See
 `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 
 Map source slice (post-R2): `Export-DqixMapSources.ps1` and the `maps` preparation stage
@@ -39,6 +39,13 @@ be rebuilt before Maps can be claimed for fresh-user acceptance. `Test-DqixNavig
 now waits for the explicit map error text, not merely the error flag; this is a test-only
 readiness hardening. One 31-suite run hit a transient source-repair `File.Replace` lock
 with successful rollback; standalone and the next full run passed, and no fix is claimed.
+
+Optional-symbol policy (post-R2): the launcher passes the private package only when its
+folder exists; the viewer defaults to no package and reports
+`Symbols unavailable: No optional symbol evidence package is configured.` The public
+README now marks Symbols optional. `Test-DqixSymbols.ps1` passes 206 checks and the
+private candidate test 140 checks; a real no-package viewer probe passed. This policy is
+not in R2 and still requires rebuilt-package verification.
 Navigation/dark mode are registered in the gate: `Test-DqixNavigation.ps1` → **42
 assertions** and `Test-DqixDarkMode.ps1` → **33 assertions**. One full-gate run exposed a
 masked teardown error; the test now preserves the primary exception, writes

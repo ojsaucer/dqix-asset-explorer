@@ -14,7 +14,7 @@ param(
     [string]$CacheDirectory,
     [string]$Workspace,
     [string]$RomPath,
-    [string]$SymbolPackageRelative = 'SYMBOL_LIBRARY',
+    [string]$SymbolPackageRelative = '',
     [string]$SymbolManifestSHA256,
     [switch]$ValidateOnly,
     [switch]$AllowLegacyCheckpoint,

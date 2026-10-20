@@ -1534,7 +1534,7 @@ public sealed class DqixTextureViewer : Form
     {
         if (SymbolBrowser != null) return;
         DqixSymbolBrowser browser = new DqixSymbolBrowser(SymbolWorkspace ?? FontWorkspace ?? Environment.CurrentDirectory,
-            SymbolPackageRelative ?? "SYMBOL_LIBRARY", SymbolManifestSHA256, library);
+            SymbolPackageRelative ?? "", SymbolManifestSHA256, library);
         browser.Canvas.Appearance = previewAppearance;
         SymbolBrowser = browser;
         TabPage tab = new TabPage("Battle UI") { Name = "SymbolTab" };

@@ -133,6 +133,12 @@ with source-byte hashes and copies `obg-sources.csv` into `TEXTURE_LIBRARY`; the
 native-tile admissions. The full gate is 31/31. This is source-only; R2 and its checkpoint
 were not rebuilt, and map relocation is not verified.
 
+Optional-symbol policy (post-R2): the launcher passes the private package only if its
+folder exists; the viewer defaults to no package and shows an explicit configured-
+unavailable status. `Test-DqixSymbols.ps1` 206 checks; private candidate test 140 checks;
+real no-package probe passed. This is source-only and requires rebuilt-package
+verification.
+
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
 manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier
 and `Test-DqixExternalPathBundle.ps1` reject nested paths and extra directories.

@@ -575,6 +575,12 @@ public sealed class DqixSymbolBrowser : UserControl
         tools.Controls.Add(currentPng);
         split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
         Controls.Add(split); Controls.Add(tools);
+        if (String.IsNullOrWhiteSpace(packageRelative)) {
+            LastError = "No optional symbol evidence package is configured.";
+            status.Text = "Symbols unavailable: " + LastError;
+            tools.Enabled = false;
+            return;
+        }
         try { Library = new DqixSymbolLibrary(workspace, packageRelative, expectedHash, textures); }
         catch (Exception error) { LastError = error.Message; status.Text = "Symbols unavailable: " + error.Message; tools.Enabled = false; return; }
         entries.SelectedIndexChanged += delegate { if (!filtering && entries.SelectedItem != null) SelectEntry(((DqixSymbolEntry)entries.SelectedItem).Id); };
