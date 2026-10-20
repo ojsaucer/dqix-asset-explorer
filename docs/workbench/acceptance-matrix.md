@@ -19,8 +19,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   validator. Project `romSource` identity/status/reconnect is implemented and tested
   (`Test-DqixProjectReconnect.ps1`, 87 checks) with full-hash identity and no rooted
   path persisted. Research v1->v2 migration is implemented conservatively and tested
-  (`Test-DqixSchemaMigration.ps1`, 99 checks; promotion only when the package already
-  passes full writable v2 validation, backup + rollback otherwise). The minimal
+  (`Test-DqixSchemaMigration.ps1`, 151 checks; one plan/backup snapshot, promotion only
+  when the package already passes full writable v2 validation, backup + conditional
+  rollback, persistent sidecar gate, and refusal of packages inside a recognized
+  project except its `outputs\`). The minimal
   repair/reconnect UI is implemented: startup relocation prompt and dialog are plan-first
   and never auto-apply, and the Research tab panel connects/clears the project source
   through the held session lease (`Test-DqixSourceRepairUi.ps1`, 91 checks;
@@ -31,9 +33,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   symbol-backed references and 13 source ranges from the reviewed pilot manifest at the
   reconciled pin `e40c44b` with exact-only matching (see `decomp-reference-index.md`);
   coverage is limited to that reviewed manifest. A read-only citation check now consumes
-  that index (`DqixCitationCheck.cs`/`.ps1`, `Test-DqixCitationCheck.ps1`, 102 checks):
+  that index (`DqixCitationCheck.cs`/`.ps1`, `Test-DqixCitationCheck.ps1`, 115 checks):
   stored proposal/claim/relationship pins are cross-checked exact-only against the
-  reviewed 12 symbols / 13 source ranges, with explicit statuses and reasons, wired into
+  reviewed 12 symbols / 13 source ranges, with explicit statuses and reasons, including
+  repository identity before commit, wired into
   the viewer Research tab, the standalone research window and the CLI. It is a metadata
   cross-check only: not verification, not upstream acceptance, no binary equivalence, no
   resource identity and no writes to research.
@@ -45,7 +48,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   (`Test-DqixSecondPersonReviewPacket.ps1`, 71 checks; reviewer probe 28 checks):
   deterministic checksummed package, explicit redactions, refusals that write nothing.
   The packet's reviewer path can now add the read-only citation check against the
-  packet's own `reference-index.json` and exported research (102-check suite; exact-only,
+  packet's own `reference-index.json` and exported research (115-check suite; exact-only,
   coverage limited to the reviewed manifest).
   No human second-person review has been executed (the test is synthetic mechanics
   only), no fresh-ROM run, and no human manual-acceptance session yet.
@@ -61,9 +64,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   exercised (fail-closed restore with retained backup); low disk, corrupt cache,
   cancellation and real power-loss interruption are not.
 - Schema migration: research v1->v2 plan/apply is exercised synthetically
-  (`Test-DqixSchemaMigration.ps1`, 99 checks) with Blocked inventory, byte-identical
-  backup, byte-exact promotion and rollback on a denied write. No real legacy package
-  was migrated; project schemas have no older version.
+  (`Test-DqixSchemaMigration.ps1`, 151 checks) with Blocked inventory, byte-identical
+  snapshot backup, byte-exact promotion, conditional rollback on a denied write,
+  managed-project refusal, and detection of concurrent changes before and after
+  replace. No real legacy package was migrated; project schemas have no older version.
 - Second-person review packet: metadata-only build, redaction, byte determinism
   (including across processes), reviewer round trip with explicit conflict choices, and
   fail-closed refusals are exercised synthetically
@@ -93,11 +97,11 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 `Test-DqixWorkbenchAcceptance.ps1` → **28/28 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
-2026-10-19: `Test-DqixCitationCheck.ps1` 102 checks (reviewer probe 23);
+2026-10-19: `Test-DqixCitationCheck.ps1` 115 checks (reviewer probe 23);
 `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`
 (22 in the latest no-checkpoint run); `Test-DqixWorkspaceRelocation.ps1` 87 checks;
 `Test-DqixProjectReconnect.ps1` 87 checks;
-`Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
+`Test-DqixSchemaMigration.ps1` 151 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
 `Test-DqixViewerShellBinding.ps1` 65 checks;
 `Test-DqixSecondPersonReviewPacket.ps1` 71 checks (reviewer probe 28);
 `Test-DqixDecompReference.ps1` 135 checks (30 legacy + 105 reviewed generator);

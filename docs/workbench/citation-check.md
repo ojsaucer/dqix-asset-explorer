@@ -29,6 +29,13 @@ It is a citation check, never verification.
 
 ## Exact-only matching rules
 
+- Repository identity is compared before commit, so a foreign repository naming the same
+  commit cannot match. The index `Repository` is normalized to `owner/repository`:
+  `https://github.com/<owner>/<repository>` is accepted with case-insensitive scheme/host,
+  an optional trailing `/` and an optional `.git` on the repository segment; a bare
+  `<owner>/<repository>` is also accepted. Comparison is case-insensitive. Other
+  schemes/hosts (e.g. GitLab), query/fragment, extra path segments, empty segments and
+  invalid characters fail closed as `RepositoryMismatch`.
 - Commit and address hex are compared case-insensitively (addresses are `0x` + 8 hex
   digits by pin validation); index entries are trimmed before comparison.
 - Module, region and symbol are compared **ordinally** to the pin's stored values.
@@ -36,14 +43,15 @@ It is a citation check, never verification.
   `SymbolMismatch`, not a match.
 - `overlay_25` and `ov025` are different identifiers. A pin using `overlay_25` against an
   `ov025` address is `ModuleNotIndexed`, never a match.
-- Identity order is: record validity, commit, region, module, then module+address lookup,
-  then uniqueness, then the entry's resolved state, then the asserted symbol.
+- Identity order is: record validity, repository, commit, region, module, then
+  module+address lookup, then uniqueness, then the entry's resolved state, then the
+  asserted symbol.
 
 ## Statuses
 
 | Status | Meaning | Fields filled |
 | --- | --- | --- |
-| `Match` | Pin commit, region, module, address and symbol all match one resolved reviewed entry exactly. | module, address, symbol, source path, immutable URL |
+| `Match` | Pin repository, commit, region, module, address and symbol all match one resolved reviewed entry exactly. | module, address, symbol, source path, immutable URL |
 | `AddressOnly` | The module+address is indexed and resolved, but the pin asserts no symbol. This is **not** a match. | module, address, indexed symbol, source path, immutable URL |
 | `SymbolMismatch` | Module+address is indexed, the asserted symbol is not the reviewed symbol. | - |
 | `Ambiguous` | More than one reviewed entry shares the module+address. | - |
@@ -51,6 +59,7 @@ It is a citation check, never verification.
 | `OutsideIndex` | The module is indexed but no reviewed entry has this address (outside the reviewed manifest coverage). | - |
 | `ModuleNotIndexed` | The pin module is not one of the reviewed modules. | - |
 | `RegionUnsupported` | The pin region is not the reviewed index region (USA). | - |
+| `RepositoryMismatch` | The pin repository is not the reviewed index repository, or the index repository cannot be normalized to `owner/repository` (non-GitHub host, query/fragment, extra/empty segment, invalid characters). | - |
 | `RevisionMismatch` | The pin commit is not the reviewed index commit. | - |
 | `InvalidPin` | The pin fails the store's own validation (`DqixResearchStore.ValidateCodeReference`). | - |
 
@@ -74,9 +83,9 @@ Human output prints one line per record
 (`<recordType> <recordId>[( <author>)]: <status> - <reason>`), the summary line and the
 index repository/commit. `Summarize` uses lowercase labels in a fixed order (match,
 address-only, symbol-mismatch, ambiguous, unresolved-entry, outside-index,
-module-not-indexed, region-unsupported, revision-mismatch, invalid-pin) and omits zero
-counts; it contains no wall-clock value. A missing or unparseable input is a non-zero exit
-with a clear message and writes nothing.
+module-not-indexed, region-unsupported, repository-mismatch, revision-mismatch,
+invalid-pin) and omits zero counts; it contains no wall-clock value. A missing or
+unparseable input is a non-zero exit with a clear message and writes nothing.
 
 ## Panel usage
 
@@ -103,14 +112,23 @@ points it at the repository copy. The button is enabled whenever a project is op
 
 ## Evidence and limits
 
-`Test-DqixCitationCheck.ps1` covers the load refusals, all ten statuses (including
-`overlay_25` vs `ov025`), store ordering/identity, the summary wording (never
-"verified"/"proof"), byte-unchanged research and index files after every check, the CLI in
-both output modes with failure exit codes, and the actual panel controls through
-`PerformClick` including the missing-index and no-session cases. An independent reviewer
-probe (23 checks) additionally matched all 12 reviewed symbols from their own identity
-with commit-bound URLs, confirmed module identity/spelling distinctions and the negative
-statuses, and found two fresh-process `-Json` runs byte-identical while refusals wrote
-nothing. The synthetic project is metadata only; no ROM preparation, extraction or real
-citation workflow is exercised, and the check is not a substitute for human review or
-upstream acceptance.
+`Test-DqixCitationCheck.ps1` (115 checks) covers the load refusals, all eleven statuses
+(including `overlay_25` vs `ov025` and repository identity precedence), store
+ordering/identity, the summary wording (never "verified"/"proof"), byte-unchanged research
+and index files after every check, the CLI in both output modes with failure exit codes,
+and the actual panel controls through `PerformClick` including the missing-index and
+no-session cases. Repository cases cover a reviewed pin, case-varied owner/repository, a
+foreign repository with the same commit (and with a wrong commit), an index URL with
+`.git/`, a bare owner/repository index, and fail-closed GitLab/query/fragment/extra-segment
+values. An independent reviewer probe (23 checks) additionally matched all 12 reviewed
+symbols from their own identity with commit-bound URLs, confirmed module
+identity/spelling distinctions and the negative statuses, and found two fresh-process
+`-Json` runs byte-identical while refusals wrote nothing. The synthetic project is metadata
+only; no ROM preparation, extraction or real citation workflow is exercised, and the check
+is not a substitute for human review or upstream acceptance.
+
+The index is **caller-supplied and not authenticated**: `CitationIndex.Load` reads whatever
+local path the caller passes, and its `Repository` field is metadata inside that file. The
+check never contacts GitHub, never fetches the repository, and cannot prove the index was
+produced from the repository it names. Repository identity matching is therefore a
+comparison of supplied metadata, not proof of provenance.

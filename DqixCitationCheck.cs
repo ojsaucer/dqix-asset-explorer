@@ -16,8 +16,10 @@ public static class DqixCitationCheck
 {
     public const long MaxIndexBytes = 16 * 1024 * 1024;
     static readonly Encoding StrictUtf8 = new UTF8Encoding(false, true);
-    static readonly string[] SummaryStatuses = { "Match", "AddressOnly", "SymbolMismatch", "Ambiguous", "UnresolvedEntry", "OutsideIndex", "ModuleNotIndexed", "RegionUnsupported", "RevisionMismatch", "InvalidPin" };
-    static readonly string[] SummaryLabels = { "match", "address-only", "symbol-mismatch", "ambiguous", "unresolved-entry", "outside-index", "module-not-indexed", "region-unsupported", "revision-mismatch", "invalid-pin" };
+    static readonly string[] SummaryStatuses = { "Match", "AddressOnly", "SymbolMismatch", "Ambiguous", "UnresolvedEntry", "OutsideIndex", "ModuleNotIndexed", "RegionUnsupported", "RepositoryMismatch", "RevisionMismatch", "InvalidPin" };
+    static readonly string[] SummaryLabels = { "match", "address-only", "symbol-mismatch", "ambiguous", "unresolved-entry", "outside-index", "module-not-indexed", "region-unsupported", "repository-mismatch", "revision-mismatch", "invalid-pin" };
+    // Same owner/repository segment rule as DqixResearchStore.ValidateCodeReference.
+    static readonly Regex RepositoryShape = new Regex("\\A[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\\z", RegexOptions.CultureInvariant);
 
     // Format-2 index shape. The public field names match the reviewed index JSON keys
     // exactly; JavaScriptSerializer ignores unknown members such as ModuleEntries,
@@ -76,14 +78,28 @@ public static class DqixCitationCheck
         public string RecordType, RecordId, Author, Status, Reason, Module, Address, Symbol, SourcePath, ImmutableUrl;
     }
 
-    // Exact-only citation check. No fuzzy matching and no demangle: module, region and
-    // symbol use ordinal equality, commit and address hex use case-insensitive equality.
+    // Exact-only citation check. No fuzzy matching and no demangle: repository identity
+    // is normalized and compared case-insensitively, module, region and symbol use ordinal
+    // equality, commit and address hex use case-insensitive equality.
     public static CitationResult CheckPin(CitationIndex index, DqixResearchStore.CodeReference pin)
     {
         if (index == null) throw new ArgumentNullException("index");
         var result = new CitationResult();
         try { DqixResearchStore.ValidateCodeReference(pin); }
         catch (Exception error) { result.Status = "InvalidPin"; result.Reason = error.Message; return result; }
+        string indexRepository = NormalizeRepository(index.Repository);
+        if (indexRepository == null)
+        {
+            result.Status = "RepositoryMismatch";
+            result.Reason = "Pin repository " + pin.repository + " cannot be compared to owner/repository because the reviewed index repository " + Show(index.Repository) + " is not a valid owner/repository; expected an HTTPS GitHub URL (https://github.com/<owner>/<repository>) or a bare <owner>/<repository>.";
+            return result;
+        }
+        if (!String.Equals(pin.repository, indexRepository, StringComparison.OrdinalIgnoreCase))
+        {
+            result.Status = "RepositoryMismatch";
+            result.Reason = "Pin repository " + pin.repository + " is not the reviewed index repository " + index.Repository + ".";
+            return result;
+        }
         if (!String.Equals(pin.commit, index.Commit, StringComparison.OrdinalIgnoreCase))
         {
             result.Status = "RevisionMismatch";
@@ -232,6 +248,24 @@ public static class DqixCitationCheck
                 return;
             }
         }
+    }
+    // Accepts exactly https://github.com/<owner>/<repository> (case-insensitive scheme/host,
+    // optional trailing slash and .git on the repository segment) or a bare
+    // <owner>/<repository>. Other schemes/hosts, query/fragment, extra path segments, empty
+    // segments and invalid characters fail closed with null.
+    static string NormalizeRepository(string value)
+    {
+        if (value == null) return null;
+        string candidate = value;
+        const string github = "https://github.com/";
+        if (candidate.StartsWith(github, StringComparison.OrdinalIgnoreCase))
+        {
+            candidate = candidate.Substring(github.Length);
+            if (candidate.IndexOf('?') >= 0 || candidate.IndexOf('#') >= 0) return null;
+            if (candidate.EndsWith("/", StringComparison.Ordinal)) candidate = candidate.Substring(0, candidate.Length - 1);
+            if (candidate.EndsWith(".git", StringComparison.OrdinalIgnoreCase)) candidate = candidate.Substring(0, candidate.Length - 4);
+        }
+        return RepositoryShape.IsMatch(candidate) ? candidate : null;
     }
     static bool Resolved(string value) { return !String.IsNullOrEmpty(value) && String.Equals(value.Trim(), "resolved", StringComparison.OrdinalIgnoreCase); }
     static string Trim(string value) { return value == null ? null : value.Trim(); }

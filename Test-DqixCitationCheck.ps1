@@ -140,6 +140,39 @@ try{
     Check ($match.SourcePath -ceq 'src/Combat/Main/RelocateThreeFields.cpp') 'a Match fills the reviewed source path'
     Check ($match.ImmutableUrl -ceq 'https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/RelocateThreeFields.cpp#L6-L12') 'a Match fills the reviewed immutable URL'
     Check ($match.Reason -match 'exactly') 'a Match reason states the exact match'
+    $casePin=New-ReviewedPin 'arm9' '0x0206ef48' $matchPin.symbol
+    $casePin.repository='zevyadev/DQIX-DECOMP'
+    Check (([DqixCitationCheck]::CheckPin($index,$casePin)).Status -ceq 'Match') 'a case-varied pin repository still reports Match'
+    $foreignPin=New-ReviewedPin 'arm9' '0x0206ef48' $matchPin.symbol
+    $foreignPin.repository='someone-else/dqix-decomp'
+    $foreign=[DqixCitationCheck]::CheckPin($index,$foreignPin)
+    Check ($foreign.Status -ceq 'RepositoryMismatch') 'a pin from another repository reports RepositoryMismatch'
+    Check ($null -eq $foreign.SourcePath -and $null -eq $foreign.ImmutableUrl) 'RepositoryMismatch fills no source path or immutable URL'
+    Check (($foreign.Reason -match [regex]::Escape($foreignPin.repository)) -and ($foreign.Reason -match [regex]::Escape($index.Repository))) 'the RepositoryMismatch reason names both repositories'
+    $foreignOldPin=New-ReviewedPin 'arm9' '0x0206ef48' $matchPin.symbol
+    $foreignOldPin.repository='someone-else/dqix-decomp';$foreignOldPin.commit='0'*40
+    Check (([DqixCitationCheck]::CheckPin($index,$foreignOldPin)).Status -ceq 'RepositoryMismatch') 'repository identity is checked before the commit'
+    $repoSymbols=@(@{Name='func_repo';Symbol='func_repo';Address='0x02020000';Module='arm9';Status='resolved';Resolution='resolved';SourcePath='src/repo.cpp'})
+    $repoPin=New-ReviewedPin 'arm9' '0x02020000' 'func_repo'
+    $dotGitIndexPath=Join-Path $tmp 'index-dotgit-repository.json'
+    Write-IndexJson $dotGitIndexPath @{Repository='https://github.com/ZevyaDev/dqix-decomp.git/';Symbols=$repoSymbols}
+    Check (([DqixCitationCheck]::CheckPin(([DqixCitationCheck+CitationIndex]::Load($dotGitIndexPath)),$repoPin)).Status -ceq 'Match') 'an index repository with .git and a trailing slash normalizes to owner/repository'
+    $bareIndexPath=Join-Path $tmp 'index-bare-repository.json'
+    Write-IndexJson $bareIndexPath @{Repository='ZevyaDev/dqix-decomp';Symbols=$repoSymbols}
+    Check (([DqixCitationCheck]::CheckPin(([DqixCitationCheck+CitationIndex]::Load($bareIndexPath)),$repoPin)).Status -ceq 'Match') 'a bare owner/repository index repository reports Match'
+    $gitlabRepository='https://gitlab.com/ZevyaDev/dqix-decomp'
+    $gitlabIndexPath=Join-Path $tmp 'index-gitlab-repository.json'
+    Write-IndexJson $gitlabIndexPath @{Repository=$gitlabRepository;Symbols=$repoSymbols}
+    $gitlab=[DqixCitationCheck]::CheckPin(([DqixCitationCheck+CitationIndex]::Load($gitlabIndexPath)),$repoPin)
+    Check ($gitlab.Status -ceq 'RepositoryMismatch') 'a non-GitHub index repository reports RepositoryMismatch'
+    Check (($gitlab.Reason -match 'cannot be compared to owner/repository') -and ($gitlab.Reason -match [regex]::Escape($repoPin.repository)) -and ($gitlab.Reason -match [regex]::Escape($gitlabRepository)) -and ($gitlab.Reason -match [regex]::Escape('https://github.com/<owner>/<repository>'))) 'the non-GitHub reason says owner/repository cannot be compared and states the expected GitHub form'
+    $badRepositoryValues=@('http://github.com/ZevyaDev/dqix-decomp','https://github.com/ZevyaDev/dqix-decomp?tab=readme','https://github.com/ZevyaDev/dqix-decomp#readme','https://github.com/ZevyaDev/dqix-decomp/extra','ZevyaDev/dqix-decomp/extra','https://github.com//dqix-decomp','https://github.com/ZevyaDev/dqix decomp')
+    $allRejected=$true
+    foreach($badRepository in $badRepositoryValues){
+        $badIndex=[DqixCitationCheck+CitationIndex]::new();$badIndex.Repository=$badRepository
+        if(([DqixCitationCheck]::CheckPin($badIndex,$repoPin)).Status -cne 'RepositoryMismatch'){$allRejected=$false}
+    }
+    Check $allRejected 'other schemes, query/fragment, extra segments, empty segments and invalid characters fail closed'
     $addressOnlyPin=New-ReviewedPin 'arm9' '0x0206ef48' $null
     $addressOnly=[DqixCitationCheck]::CheckPin($index,$addressOnlyPin)
     Check ($addressOnly.Status -ceq 'AddressOnly') 'a pin without an asserted symbol reports AddressOnly'
@@ -214,6 +247,14 @@ try{
     Check ($summary -ceq '4 citations: 2 match, 1 symbol-mismatch, 1 module-not-indexed') 'the summary counts lowercase status labels in the documented order'
     Check (($summary -notmatch '(?i)verified') -and ($summary -notmatch '(?i)proof')) 'the summary never claims verification or proof'
     Check (([DqixCitationCheck]::Summarize($results)) -ceq $summary) 'the summary is deterministic'
+    $orderInput=New-Object 'System.Collections.Generic.List[DqixCitationCheck+CitationResult]'
+    $orderInput.Add($foreign);$orderInput.Add($revision);$orderInput.Add([DqixCitationCheck]::CheckPin($index,(New-ReviewedPin 'arm9' '0x0206EF4' $null)));$orderInput.Add($match)
+    Check (([DqixCitationCheck]::Summarize($orderInput)) -ceq '4 citations: 1 match, 1 repository-mismatch, 1 revision-mismatch, 1 invalid-pin') 'the summary orders repository-mismatch immediately before revision-mismatch'
+    $foreignStore=[DqixResearchStore]::Create()
+    $foreignStore.proposals.Add([DqixResearchStore+FieldProposal]@{id='proposal:foreign';author='Foreign proposal author';codeReference=$foreignPin})
+    $foreignResults=[DqixCitationCheck]::CheckStore($index,$foreignStore)
+    Check (@($foreignResults).Count -eq 1 -and $foreignResults[0].Status -ceq 'RepositoryMismatch') 'CheckStore propagates RepositoryMismatch'
+    Check ($foreignResults[0].RecordType -ceq 'proposal' -and $foreignResults[0].RecordId -ceq 'proposal:foreign' -and $foreignResults[0].Author -ceq 'Foreign proposal author') 'CheckStore keeps record identity on RepositoryMismatch'
     $emptySummary=[DqixCitationCheck]::Summarize((New-Object 'System.Collections.Generic.List[DqixCitationCheck+CitationResult]'))
     Check ($emptySummary -ceq '0 citations: none') 'an empty result set summarises to zero citations'
     Check (([DqixResearchStore]::ExportJson($fixtureStore)) -ceq $fixtureStoreBefore) 'CheckStore mutates nothing in the checked store'

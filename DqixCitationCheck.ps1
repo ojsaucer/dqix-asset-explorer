@@ -6,7 +6,8 @@ decomp reference index (data\reference-index\reference-index.json, format 2).
 .DESCRIPTION
 Cross-checks every CodeReference pin stored on proposals, claims and relationships in a
 research JSON file (a project's research\research.json or an exported research package)
-against the reviewed reference index. Matching is exact-only: commit and address hex are
+against the reviewed reference index. Matching is exact-only: repository identity is
+normalized to owner/repository and compared case-insensitively, commit and address hex are
 compared case-insensitively, module/region/symbol are compared ordinally, and no fuzzy
 matching or demangle is performed (overlay_25 and ov025 are different module identifiers).
 
