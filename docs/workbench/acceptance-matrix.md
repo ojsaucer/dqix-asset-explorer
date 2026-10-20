@@ -84,7 +84,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   owner re-verify; the preview/library render artifact remains open (a read-only
   real-data attempt did not reproduce it; see
   `docs/workbench/render-artifact-investigation.md`).
-- Numeric performance budgets: warm-cache baseline only; no agreed budgets.
+- Numeric performance budgets: warm/cold full-cohort baseline captured 2026-10-19; external-drive hardware unavailable; no agreed budgets.
 - Release bundle contains no game data/private receipts/test outputs: source-only bundle
   verified; full binary bundle not audited.
 

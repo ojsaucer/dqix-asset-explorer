@@ -101,9 +101,15 @@ PeakBytes=706760704 (~674 MB).
 | maps-first-preview | 165.0 |
 | maps-repeat-preview | 110.6 |
 
-Cold-startup and external-drive numbers remain unmeasured.
+Cold-startup and external-drive numbers remained unmeasured in the 2026-10-18 pass.
+A 2026-10-19 follow-up captured full-cohort cold/warm startup, warm navigation and
+memory: see `performance-baseline-2026-10-19.md`. Summary: warm startup 23.6-24.1 s
+wall (initialization ~20 s; show-to-first-results 1.6-1.9 s), cold application-cache
+startup 51.35 s, warm `field_satori` search 272.7 ms, native/map preview
+59.4-69.6 ms, peak ~746-780 MiB; external-drive hardware was unavailable (no
+removable volume).
 
-## 6b. Performance cost centers (to be measured, not yet measured)
+## 6b. Performance cost centers
 
 - Startup: `Initialize-DqixViewerStartup.ps1` + library construction; checkpoint
   loading; manifest hashing.
@@ -115,9 +121,9 @@ Cold-startup and external-drive numbers remain unmeasured.
 - Export: file copy + verification hashing.
 - Process/verification costs: Apicula conversion, protected-input checks.
 
-No numeric baseline captured in this pass; `Measure-DqixNavigation.ps1` exists but
-was not executed (requires STA + checkpoint). Recommend running it in Gate G0 to
-populate numbers before setting budgets.
+The 2026-10-18 pass captured no numeric baseline. `Measure-DqixNavigation.ps1` was
+run on 2026-10-19 for warm/cold navigation and startup numbers; see
+`performance-baseline-2026-10-19.md`. Budgets still require agreement.
 
 ## 7. Proposed Explore / Research wireframes
 
@@ -170,8 +176,9 @@ These are recommendations, not accepted thresholds, until Gate G0 measurement.
 
 ## 10. Open items
 
-- Run `Measure-DqixNavigation.ps1` and `Test-DqixTextureViewer.ps1` on a real
-  checkpoint to capture numbers.
+- `Measure-DqixNavigation.ps1` was run on the full checkpoint on 2026-10-19; see
+  `performance-baseline-2026-10-19.md`. `Test-DqixTextureViewer.ps1` on a real
+  checkpoint and external-drive hardware remain open.
 - High-DPI/keyboard/theme manual checks not yet recorded.
 - No diagnostic service yet (Wave 1 R1).
 - No portable project storage yet (Wave 2 P1).

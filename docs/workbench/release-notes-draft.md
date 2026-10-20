@@ -54,7 +54,9 @@ Untested acceptance-matrix cases (not claimed supported):
   pending owner re-verify. Still open: a preview/library render artifact (not
   reproduced in a read-only real-data attempt; see
   `docs/workbench/render-artifact-investigation.md`). Numeric G0
-  performance budgets are still not agreed (warm-cache baseline only).
+  performance budgets are still not agreed; a full-cohort warm/cold baseline was
+  captured 2026-10-19 (`performance-baseline-2026-10-19.md`) and external-drive
+  hardware was unavailable.
 - Release bundle absence of game data/private receipts/test outputs (source-only bundle verified; full bundle pending).
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
@@ -120,7 +122,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Packaged startup smoke (synthetic) | Verified | 23 startup checks; `PreparationStarted=False` |
 | Clean-room gate (`Test-DqixCleanRoom.ps1`) | Blocked | Process hangs (CPU idle, no output); not completed |
 | External-drive and manual acceptance | Partial | External-path/drive simulations pass; manual record: preview/library render artifact open; nav clipping, Alt accelerators and scene/area dark theme fixed in source awaiting owner re-verify |
-| Numeric performance budgets | Deferred | Baseline partial; budgets not agreed (R04) |
+| Numeric performance budgets | Deferred | Full-cohort warm/cold baseline captured 2026-10-19 (warm startup 23.6-24.1 s, cold 51.35 s, warm search 272.7 ms, peak ~780 MiB); external-drive hardware unavailable; budgets not agreed (R04) |
 | Monster provider compile issue (stale) | Verified | Test passed during review |
 | Migration with backup before schema change | Implemented (research only, conservative) | v1->v2 plan/apply with retained backup, atomic replace and post-write re-validation (99 checks); incomplete v1 packages stay read-only and Blocked, no invented fields; project schemas have no older version |
 | Reconnect/relocation of prepared workspace | Implemented (synthetic + real-shaped probe) | v2 relative pointer, plan/apply repair with backups and hash binding; 87 checks; real external-drive move still deferred |

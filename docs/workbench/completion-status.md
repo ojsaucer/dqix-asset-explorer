@@ -25,6 +25,12 @@ no prepared workspace and writes no files; native PNG bytes unchanged);
 compile ok; `Test-DqixPortableStartup.ps1` → **22 checks without a checkpoint**;
 `Test-DqixReleaseSafety.ps1` → **107 checks**; `Verify-DqixDependencies.ps1
 -SourceOnly` → **91 files**. Details: `docs/workbench/area-viewer-dark-theme.md`.
+2026-10-19 performance baseline (measurement only, full cohort): warm startup
+23.6-24.1 s wall (initialization ~20 s; show-to-first-results 1.6-1.9 s); cold
+application-cache startup 51.35 s (cache rebuild included); warm `field_satori`
+search 272.7 ms; map preview 59.4-69.6 ms; peak ~746-780 MiB. External-drive
+hardware unavailable. See `docs/workbench/performance-baseline-2026-10-19.md`;
+budgets remain unagreed.
 Previously recorded in this pass (second-person review packet slice):
 `Test-DqixWorkbenchAcceptance.ps1` → **27/27 PASS**; `Test-DqixSecondPersonReviewPacket.ps1`
 → **71 checks** (metadata-only build, redaction, two-build determinism, reviewer round
@@ -59,7 +65,7 @@ checks twice**; `CompileAll2.ps1` compile ok. Details:
 | --- | --- | --- | --- |
 | D1 startup/portability audit | Implemented | `docs/workbench/startup-portability-audit.md` | None |
 | D2 research/decomp audit | Implemented | `docs/workbench/research-pilot-audit.md`; `docs/workbench/decomp-reference-index.md` | Pin reconciled: the stale plan pin `0b92999` is retired; manifest, checkout, and regenerated index all carry `e40c44b` |
-| D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Warm-cache baseline recorded (10 ops, 113340 assets, ~674 MB peak); cold/external-drive unmeasured; manual gate 5 recorded with 4 defects |
+| D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/performance-baseline-2026-10-19.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Full-cohort warm/cold baseline captured 2026-10-19 (warm startup 23.6-24.1 s, cold app-cache 51.35 s, warm search 272.7 ms, preview 59-70 ms, peak ~780 MiB); external-drive hardware unavailable; budgets unagreed; manual gate 5 recorded with 4 defects |
 | D3b second-person review packet | Implemented (mechanics only, synthetic) | `New-DqixSecondPersonReviewPacket.ps1`; `Test-DqixSecondPersonReviewPacket.ps1` (71); `docs/workbench/second-person-review-packet.md`; reviewer probe (28) | Metadata-only packet (research export + reviewed manifest/index/guide + deterministic checksummed `packet-manifest.json`, explicit redactions, no wall-clock, refusals write nothing, byte-deterministic including across processes). **Open:** no human second-person review executed (the test is synthetic mechanics, never a review), CLI-only readiness (no UI wiring); gate 3/D |
 | C1 contracts | Implemented | `docs/workbench/contracts/*`; `tests/workbench/contracts/*` | Passing in the 19-test gate |
 | R1 diagnostics | Partial | `DqixDiagnostics.cs/.ps1`; `Test-DqixDiagnostics.ps1` | Hidden-launcher UX still limited; R09 |
@@ -72,7 +78,7 @@ checks twice**; `CompileAll2.ps1` compile ok. Details:
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (28/28); citation check (102) + second-person review packet (71 + probe 28) + decomp reference (135) + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 still has the render-artifact defect open (scene/area dark theme fixed in source 2026-10-19, pending owner re-verify); R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (28/28); citation check (102) + second-person review packet (71 + probe 28) + decomp reference (135) + performance baseline 2026-10-19 + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 still has the render-artifact defect open (scene/area dark theme fixed in source 2026-10-19, pending owner re-verify); R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
