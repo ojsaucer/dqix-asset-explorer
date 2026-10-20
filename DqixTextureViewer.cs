@@ -1216,11 +1216,13 @@ public sealed class DqixTextureViewer : Form
     private SplitContainer browserSplit;
     private TabControl inspectorTabs;
     private DqixResearchPanel researchPanel;
-    private DqixBrowserShellModel researchShell;
+    private DqixBrowserShellModel browserShell;
     private DqixResearchStore researchStore;
     private BackgroundWorker monsterPilotWorker;
     private CancellationTokenSource monsterPilotCancellation;
     private DqixMonsterNamingPilot.Result monsterPilotResult;
+    private Button shellMode;
+    private int shellRememberedTab = -1;
     private bool navigating, restoring;
     // Guards the one-time derivation of the 3D-model image set so the error path unchecking the
     // option cannot re-enter the option's own CheckedChanged handler.
@@ -1348,7 +1350,7 @@ public sealed class DqixTextureViewer : Form
             }
             else if (index == 2)
             {
-                if (MapBrowser == null) { status.Text = "Preview unavailable: no verified map index is attached."; return; }
+                if (MapBrowser == null) { status.Text = "Preview unavailable: no verified map index is attached."; if (browserShell != null) browserShell.SetUnavailable("no verified map index is attached."); return; }
                 using (DqixViewerTrace.Begin("navigation.map-show-tab"))
                 { inspectorTabs.SelectedTab = inspectorTabs.TabPages["MapTab"]; }
                 MapBrowser.SetSharedQuery(state.Query);
@@ -1384,6 +1386,7 @@ public sealed class DqixTextureViewer : Form
         }
         finally { navigating = false; }
         using (DqixViewerTrace.Begin("navigation.selection-summary")) UpdateSelection();
+        PublishShellChrome(); PublishShellLeftPane();
         }
     }
     private void CaptureSection(SectionState state)
@@ -2187,6 +2190,12 @@ public sealed class DqixTextureViewer : Form
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
         AddLabel(filters, "Searc&h"); search.Width = 240; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
+        // U1: one visible, accessible control drives the shared Explore/Research shell mode.
+        shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
+            AccessibleName = "Explore / research mode",
+            AccessibleDescription = "Switch the shared browser shell between the approachable Explore mode and the technical Research mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change." };
+        shellMode.Click += delegate { Guard(delegate { ToggleShellMode(); }); };
+        filters.Controls.Add(shellMode);
         AddFilter(filters, "Category", category, library.Categories);
         AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
         AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 270;
@@ -2282,9 +2291,10 @@ public sealed class DqixTextureViewer : Form
         tabs.TabPages.Add(modelTab);
         TabPage researchTab = new TabPage("Research") { Name = "ResearchTab" };
         researchStore = new DqixResearchStore();
-        researchShell = DqixBrowserShellModel.Create();
+        browserShell = DqixBrowserShellModel.Create();
         researchPanel = new DqixResearchPanel { Dock = DockStyle.Fill };
-        researchPanel.Attach(researchStore, researchShell);
+        researchPanel.Attach(researchStore, browserShell);
+        UpdateShellModeControl();
         // Guard keeps a missing prepared workspace or a stale citation a visible local error
         // instead of an unhandled event-handler exception.
         researchPanel.MonsterInvestigationRequested += delegate { Guard(delegate { StartMonsterInvestigation(false); }); };
@@ -2295,10 +2305,16 @@ public sealed class DqixTextureViewer : Form
         researchTab.Controls.Add(researchPanel);
         tabs.TabPages.Add(researchTab);
         tabs.SelectedIndexChanged += delegate {
+            // Preview pause follows the actual tab selection, including section navigation.
+            UpdatePreviewPauseState();
+            // Remember the newest non-Research tab so Explore mode can always restore it.
+            if (tabs.SelectedTab != researchTab) shellRememberedTab = tabs.SelectedIndex;
             if (navigating) return;
             if (tabs.SelectedTab == modelTab) Guard(delegate { NavigateTo("Models"); });
             else if (tabs.SelectedTab == tabs.TabPages["MapTab"]) NavigateTo("Maps");
             else if (ModelBrowser != null) ModelBrowser.Suspend();
+            // Reaching the Research tab directly keeps the shared shell mode honest.
+            if (tabs.SelectedTab == researchTab && browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
         };
         split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
@@ -2400,7 +2416,7 @@ public sealed class DqixTextureViewer : Form
         headingTools.Controls.Add(relatedSprite); headingTools.Controls.Add(relatedModels);
         split.Panel2.Controls.Add(headingTools);
         debounce.Interval = 100; debounce.Tick += delegate { using (DqixViewerTrace.Begin("chrome.debounce.tick")) { debounce.Stop(); RefreshMatches(); } };
-        search.TextChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.search.event-suppressed" : "chrome.search.event")) { if (!navigating) { debounce.Stop(); if (activeSection == 2) RefreshMatches(); else debounce.Start(); } } };
+        search.TextChanged += delegate { if (browserShell != null) browserShell.Query = search.Text; using (DqixViewerTrace.Begin(navigating ? "chrome.search.event-suppressed" : "chrome.search.event")) { if (!navigating) { debounce.Stop(); if (activeSection == 2) RefreshMatches(); else debounce.Start(); } } };
         browseMode.SelectedIndexChanged += delegate { if (!navigating) NavigateTo(browseMode.SelectedIndex == 1 ? "Sprites" : "Textures"); };
         category.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.category.event-suppressed" : "chrome.category.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
         subcategory.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin(navigating ? "chrome.subcategory.event-suppressed" : "chrome.subcategory.event")) { if (!navigating) { debounce.Stop(); RefreshMatches(); } } };
@@ -2546,6 +2562,7 @@ public sealed class DqixTextureViewer : Form
     private void ShowError(Exception error)
     {
         LastError = error.Message; status.Text = "ERROR: " + error.Message;
+        if (browserShell != null) browserShell.SetError(error.Message);
         System.Diagnostics.Trace.TraceError(error.ToString());
         if (IsDisposed || Disposing || SuppressErrorDialogs) return;
         MessageBox.Show(this, error.Message, "DQIX viewer - operation failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -2597,6 +2614,7 @@ public sealed class DqixTextureViewer : Form
     private bool DeriveModelAssets()
     {
         derivingModelAssets = true;
+        if (browserShell != null) browserShell.SetLoading();
         try
         {
             status.Text = "Deriving images used by 3D models (one-time admitted-source scan)...";
@@ -2625,6 +2643,7 @@ public sealed class DqixTextureViewer : Form
         gridLayout = enabled;
         if (gridLayoutToggle.Checked != enabled) gridLayoutToggle.Checked = enabled;
         ApplyResultsLayout();
+        PublishShellChrome();
     }
     private void ApplyResultsLayout()
     {
@@ -2755,6 +2774,7 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("results.render-page"))
         {
         if (activeSection >= 2) { UpdateSelection(); return; }
+        if (browserShell != null) { browserShell.SetLoading(); PublishShellLeftPane(); browserShell.CenterPane.Results.Clear(); browserShell.CenterPane.Page = page; }
         rendering = true; int version = ++thumbnailVersion; grid.Rows.Clear();
         tileGallery.Reset(); tileGallery.ShowChecks = !BrowsingSprites;
         tileGallery.CheckSelector = delegate(DqixTileItem tile) { DqixViewerAsset value = tile.Tag as DqixViewerAsset; return value != null && selection.Contains(value.Id); };
@@ -2774,6 +2794,7 @@ public sealed class DqixTextureViewer : Form
                 int spriteRow = grid.Rows.Add(false, null, source.Source, "Loading...", String.Join("; ", roles), source.AssetIds.Count);
                 grid.Rows[spriteRow].Tag = source; thumbnails.Add(source);
                 tileGallery.Items.Add(new DqixTileItem { Tag = source, Title = source.Source, Subtitle = source.AssetIds.Count + " images", ShowCheck = false });
+                if (browserShell != null) browserShell.CenterPane.Results.Add(ShellEntry(source.Source, source.Source, DqixBrowserItemState.Loading, null));
                 continue;
             }
             DqixViewerAsset item = matches[i];
@@ -2781,11 +2802,13 @@ public sealed class DqixTextureViewer : Form
             grid.Rows[row].Tag = item;
             nativeThumbnails.Add(item);
             tileGallery.Items.Add(new DqixTileItem { Tag = item, Title = item.Name, Subtitle = item.Width + " x " + item.Height, Checked = selection.Contains(item.Id), ShowCheck = true });
+            if (browserShell != null) browserShell.CenterPane.Results.Add(ShellEntry(item.Id, item.Name, DqixBrowserItemState.Loading, null));
         }
         grid.ClearSelection(); rendering = false;
         tileGallery.Finish();
         previous.Enabled = page > 0; next.Enabled = end < MatchCount;
         ApplyResultsLayout();
+        PublishShellChrome();
         status.Text = MatchCount + " / " + (BrowsingSprites ? library.Sprites.Count + " sprite sources" : library.Items.Count + " unique PNGs") +
             " | page " + (page + 1) + " of " + Math.Max(1, (MatchCount + PageSize - 1) / PageSize) + " | private, no uploads";
         UpdateSelection();
@@ -2793,6 +2816,7 @@ public sealed class DqixTextureViewer : Form
         else ClearInspector();
         if (thumbnails.Count > 0) LoadSpriteThumbnails(thumbnails, version);
         if (nativeThumbnails.Count > 0) LoadNativeThumbnails(nativeThumbnails, version);
+        if (browserShell != null) { if (grid.Rows.Count == 0) browserShell.SetEmpty(); else browserShell.SetReady(); }
         }
     }
     private void LoadNativeThumbnails(List<DqixViewerAsset> items, int version)
@@ -2809,7 +2833,7 @@ public sealed class DqixTextureViewer : Form
                     if (!OnUi(delegate {
                         if (version != thumbnailVersion || IsDisposed || Disposing) { ready.Dispose(); return; }
                         foreach (DataGridViewRow row in grid.Rows)
-                            if (Object.ReferenceEquals(row.Tag, item)) { row.Cells["Thumbnail"].Value = ready; pageThumbnails.Add(ready); tileGallery.SetImage(item, ready); return; }
+                            if (Object.ReferenceEquals(row.Tag, item)) { row.Cells["Thumbnail"].Value = ready; pageThumbnails.Add(ready); tileGallery.SetImage(item, ready); MarkShellEntryState(item.Id, DqixBrowserItemState.Ready, null); return; }
                         ready.Dispose();
                     })) ready.Dispose();
                     bitmap = null;
@@ -2822,6 +2846,7 @@ public sealed class DqixTextureViewer : Form
                         LastError = error.Message; status.Text = "ERROR: " + error.Message;
                         foreach (DataGridViewRow row in grid.Rows) if (Object.ReferenceEquals(row.Tag, item)) row.ErrorText = error.Message;
                         tileGallery.SetError(item, error.Message);
+                        MarkShellEntryState(item.Id, DqixBrowserItemState.Unavailable, error.Message);
                     });
                 }
             }
@@ -2832,6 +2857,122 @@ public sealed class DqixTextureViewer : Form
         });
     }
     private void UpdateSelection() { selectionStatus.Text = "Selected images: " + selection.Count; export.Enabled = !exporting && selection.Count > 0; }
+    // U1 shell binding. browserShell is the same DqixBrowserShellModel instance the research
+    // panel holds (panel.Shell). Everything below publishes real viewer state into it: it never
+    // invents capabilities, queues, relationships or code references and never expands all assets.
+    private void ToggleShellMode()
+    {
+        if (browserShell == null) return;
+        SetShellMode(browserShell.IsResearchMode ? DqixBrowserShellMode.Explore : DqixBrowserShellMode.Research);
+    }
+    private void SetShellMode(DqixBrowserShellMode mode)
+    {
+        if (browserShell == null) return;
+        browserShell.SetMode(mode);
+        if (inspectorTabs != null && inspectorTabs.TabPages.Count > 0)
+        {
+            TabPage research = inspectorTabs.TabPages["ResearchTab"];
+            if (mode == DqixBrowserShellMode.Research)
+            {
+                // shellRememberedTab already tracks the newest browse tab from tab changes.
+                if (research != null) inspectorTabs.SelectedTab = research;
+            }
+            else
+            {
+                int restore = shellRememberedTab;
+                if (restore < 0 || restore >= inspectorTabs.TabPages.Count || (research != null && inspectorTabs.TabPages[restore] == research)) restore = 0;
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages[restore];
+            }
+        }
+        UpdateShellModeControl();
+    }
+    private void UpdateShellModeControl()
+    {
+        if (shellMode == null) return;
+        bool research = browserShell != null && browserShell.IsResearchMode;
+        shellMode.Text = research ? "Mode: Research" : "Mode: Explore";
+        shellMode.AccessibleDescription = research
+            ? "Research mode is active; the shared technical fields are disclosed. Click to return to Explore mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change."
+            : "Explore mode is active. Click to switch to Research mode and disclose the shared technical fields. Pane layout, picks, search, filters, research drafts and the loaded library do not change.";
+    }
+    private void UpdatePreviewPauseState()
+    {
+        if (browserShell == null || inspectorTabs == null || inspectorTabs.TabPages.Count < 2) return;
+        TabPage current = inspectorTabs.SelectedTab;
+        if (current == inspectorTabs.TabPages[0] || current == inspectorTabs.TabPages[1]) browserShell.ResumePreviews();
+        else browserShell.PauseInactivePreviews();
+    }
+    private void PublishShellChrome()
+    {
+        if (browserShell == null) return;
+        browserShell.Filter = ShellFilterText();
+        browserShell.GridLayout = tileGallery != null && tileGallery.Visible;
+    }
+    private string ShellFilterText()
+    {
+        List<string> parts = new List<string>();
+        string value = FilterValue(category); if (value != "") parts.Add("Category=" + value);
+        value = FilterValue(subcategory); if (value != "") parts.Add("Subcategory=" + value);
+        value = FilterValue(sourceFilter); if (value != "") parts.Add("Source=" + value);
+        return String.Join("; ", parts.ToArray());
+    }
+    private void PublishShellLeftPane()
+    {
+        if (browserShell == null) return;
+        DqixBrowserShellLeftPane left = browserShell.LeftPane;
+        left.AssetTypes.Clear();
+        left.AssetTypes.AddRange(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" });
+        left.Contexts.Clear();
+        foreach (object value in category.Items) { string text = Convert.ToString(value); if (text != "" && text != "(All)") left.Contexts.Add(text); }
+        left.Collections.Clear();
+        foreach (object value in savedGroup.Items) { string text = Convert.ToString(value); if (text != "") left.Collections.Add(text); }
+        // No research queue surface exists in the viewer, so Queues stays empty by design.
+        left.Queues.Clear();
+        left.SelectedAssetType = ActiveSection;
+        left.SelectedContext = FilterValue(category);
+        left.SelectedCollection = savedGroup.Text.Trim();
+        left.SelectedQueue = "";
+    }
+    private void PublishShellSelection(DqixViewerAsset item)
+    {
+        if (browserShell == null || item == null) return;
+        browserShell.SelectedIdentity = item.Id;
+        DqixBrowserShellRightPane right = browserShell.RightPane;
+        right.Identity = ShellEntry(item.Id, item.Name, DqixBrowserItemState.Loading, null);
+        right.Technical.Clear();
+        right.Technical["Size"] = item.Width + " x " + item.Height;
+        right.Technical["Category"] = item.Category == null ? "" : item.Category;
+        right.Technical["Uses"] = item.OccurrenceCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        List<string> sources = new List<string>(item.Sources); sources.Sort(StringComparer.Ordinal);
+        right.Technical["Source"] = String.Join("; ", sources.ToArray());
+        // The viewer holds no verified relationship/evidence/code-reference table; those stay empty.
+        right.Relationships.Clear(); right.CodeReferences.Clear(); right.Evidence.Clear(); right.Notes.Clear();
+    }
+    private static DqixBrowserEntry ShellEntry(string identity, string label, DqixBrowserItemState state, string reason)
+    {
+        DqixBrowserItemDescriptor descriptor = new DqixBrowserItemDescriptor();
+        descriptor.Identity = identity == null ? "" : identity;
+        descriptor.Label = label == null ? "" : label;
+        descriptor.State = state;
+        descriptor.UnavailableReason = reason;
+        return DqixBrowserEntry.FromDescriptor(descriptor);
+    }
+    private void MarkShellEntryState(string identity, DqixBrowserItemState state, string reason)
+    {
+        if (browserShell == null || String.IsNullOrEmpty(identity)) return;
+        foreach (DqixBrowserEntry entry in browserShell.CenterPane.Results)
+            if (String.Equals(entry.Identity, identity, StringComparison.Ordinal))
+            {
+                entry.State = state;
+                if (!String.IsNullOrEmpty(reason)) entry.UnavailableReason = reason;
+            }
+        DqixBrowserEntry right = browserShell.RightPane.Identity;
+        if (right != null && String.Equals(right.Identity, identity, StringComparison.Ordinal))
+        {
+            right.State = state;
+            if (!String.IsNullOrEmpty(reason)) right.UnavailableReason = reason;
+        }
+    }
     private void ClearInspector(bool resetText = true)
     {
         using (DqixViewerTrace.Begin("inspection.clear"))
@@ -2877,7 +3018,8 @@ public sealed class DqixTextureViewer : Form
                             {
                                 row.Cells["Thumbnail"].Value = ready; pageThumbnails.Add(ready);
                                 row.Cells["Size"].Value = first.Width + " x " + first.Height;
-                                tileGallery.SetImage(source, ready); tileGallery.SetSubtitle(source, first.Width + " x " + first.Height + "; " + source.AssetIds.Count + " images"); return;
+                                tileGallery.SetImage(source, ready); tileGallery.SetSubtitle(source, first.Width + " x " + first.Height + "; " + source.AssetIds.Count + " images");
+                                MarkShellEntryState(source.Source, DqixBrowserItemState.Ready, null); return;
                             }
                         ready.Dispose();
                     })) ready.Dispose();
@@ -2892,6 +3034,7 @@ public sealed class DqixTextureViewer : Form
                         foreach (DataGridViewRow row in grid.Rows)
                             if (Object.ReferenceEquals(row.Tag, source)) { row.ErrorText = error.Message; row.Cells["Size"].Value = "Preview unavailable"; }
                         tileGallery.SetError(source, "Preview unavailable");
+                        MarkShellEntryState(source.Source, DqixBrowserItemState.Unavailable, error.Message);
                         status.Text = MatchCount + " sprite sources | Some previews unavailable; marked rows explain why.";
                     });
                 }
@@ -2933,6 +3076,7 @@ public sealed class DqixTextureViewer : Form
         string[] names = savedSelections.Names();
         savedGroup.Items.Clear(); foreach (string value in names) savedGroup.Items.Add(value);
         savedGroup.Text = name;
+        if (browserShell != null) { browserShell.LeftPane.Collections.Clear(); foreach (string value in names) browserShell.LeftPane.Collections.Add(value); }
     }
     private void SaveNamedSelection()
     {
@@ -2961,6 +3105,8 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.native"))
         {
         currentAsset = item; int version = ++loadVersion; nativeCanvas.SetImage(null);
+        int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
+        PublishShellSelection(item);
         if (researchPanel != null)
             researchPanel.SelectAsset(item.Id, item.Name);
         nativeStatus.Text = "Loading - " + item.Name + " | " + item.Width + " x " + item.Height + " original pixels";
@@ -3021,10 +3167,16 @@ public sealed class DqixTextureViewer : Form
                     if (IsDisposed || Disposing || version != loadVersion) { ready.Dispose(); return; }
                     nativeCanvas.SetImage(ready);
                     nativeStatus.Text = "Ready - " + item.Name + " | " + item.Width + " x " + item.Height + " original pixels. Select this image to export its PNG.";
+                    if (browserShell != null && browserShell.AcceptResult(shellToken))
+                    {
+                        browserShell.LoadedPreviewIdentity = item.Id;
+                        browserShell.PreviewContext = item.Id;
+                        MarkShellEntryState(item.Id, DqixBrowserItemState.Ready, null);
+                    }
                 })) ready.Dispose();
                 bitmap = null;
             }
-            catch (Exception error) { if (bitmap != null) bitmap.Dispose(); OnUi(delegate { if (version == loadVersion) ShowError(error); }); }
+            catch (Exception error) { if (bitmap != null) bitmap.Dispose(); OnUi(delegate { if (version == loadVersion) { MarkShellEntryState(item.Id, DqixBrowserItemState.Unavailable, error.Message); ShowError(error); } }); }
         });
         }
     }
@@ -3035,6 +3187,7 @@ public sealed class DqixTextureViewer : Form
         Pause(); spriteStepTicks = 0; int version = ++spriteVersion; document = null; currentSource = source;
         spriteCanvas.SetImage(null); spriteCanvas.FixedCanvasSize = Size.Empty; clip.Items.Clear(); frame.Enabled = false; mapping.Text = ""; animationDetails.Text = ""; selectSpriteParts.Enabled = false; UpdatePlayback();
         if (source == null) return;
+        int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
         spriteStatus.Text = "Loading - checking the sprite file and assembling its frames...";
         ThreadPool.QueueUserWorkItem(delegate {
             try
@@ -3060,9 +3213,15 @@ public sealed class DqixTextureViewer : Form
                     UpdatePlayback();
                     selectSpriteParts.Enabled = true;
                     selectSpriteParts.Text = "Select images used by this sprite (" + source.AssetIds.Count + ")";
+                    if (browserShell != null && browserShell.AcceptResult(shellToken))
+                    {
+                        browserShell.PreviewContext = source.Source;
+                        browserShell.LoadedPreviewIdentity = source.Source;
+                        MarkShellEntryState(source.Source, DqixBrowserItemState.Ready, null);
+                    }
                 });
             }
-            catch (Exception error) { OnUi(delegate { if (version == spriteVersion) { spriteStatus.Text = "Preview unavailable: " + error.Message; ShowError(error); } }); }
+            catch (Exception error) { OnUi(delegate { if (version == spriteVersion) { spriteStatus.Text = "Preview unavailable: " + error.Message; MarkShellEntryState(source.Source, DqixBrowserItemState.Unavailable, error.Message); ShowError(error); } }); }
         });
         }
     }

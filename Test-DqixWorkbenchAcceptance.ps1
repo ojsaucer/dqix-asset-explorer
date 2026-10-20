@@ -31,6 +31,7 @@ $tests=@(
   'Test-DqixDecompUpstreamFormats.ps1',
   'Test-DqixResearchWindow.ps1',
   'Test-DqixViewerResearchSelection.ps1',
+  'Test-DqixViewerShellBinding.ps1',
   'Test-DqixEndToEndWorkflow.ps1'
 )
 $results=@()

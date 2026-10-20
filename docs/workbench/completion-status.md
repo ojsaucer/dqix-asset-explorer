@@ -3,20 +3,21 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update (2026-10-19 source repair/reconnect UI slice):
-`Test-DqixWorkbenchAcceptance.ps1` → **25/25 PASS**; `Test-DqixSourceRepairUi.ps1`
-→ **91 checks**; `Test-DqixViewerResearchSelection.ps1` → **43 checks** (main-form
-lease-sharing project source connect/clear plus the earlier selection checks); independent
-review probes (19 checks) confirmed dialog-open/declined paths never write, accepted
-repair retains backups, `Current` is a no-op without prompting, the panel mutates only
-through the held session lease, and an external source stays session-only. Previously
-recorded in this pass: schema migration 99, research store 136, research workflow 18,
-relocation 87, project source reconnect 87, `Test-DqixReleaseSafety.ps1` **105 checks**,
-`Verify-DqixDependencies.ps1 -SourceOnly` **89 files**, `Test-DqixPortableStartup.ps1`
-**22 checks without a checkpoint** (23 with the existing real checkpoint earlier);
-independent real-shaped relocation probe (15,961 canonical assets, exit 0);
-`Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23 checks twice**;
-`CompileAll2.ps1` compile ok. Details:
+Verification for this update (2026-10-19 viewer shell binding slice):
+`Test-DqixWorkbenchAcceptance.ps1` → **26/26 PASS**; `Test-DqixViewerShellBinding.ps1`
+→ **65 checks** (actual main form: Explore/Research mode control, one shared
+`DqixBrowserShellModel` instance with the research panel, query/filter/layout state,
+page-bounded panes, status states, stale preview guard, preview pause); independent
+review probe (9 checks) pinned the exact mode/tab semantics. Previously recorded in this
+pass: source repair/reconnect UI (91 + 43, probe 19); schema migration 99; research store
+136; research workflow 18; relocation 87; project source reconnect 87;
+`Test-DqixReleaseSafety.ps1` **105 checks**;
+`Verify-DqixDependencies.ps1 -SourceOnly` **89 files**;
+`Test-DqixPortableStartup.ps1` **22 checks without a checkpoint** (23 with the existing
+real checkpoint earlier); independent real-shaped relocation probe (15,961 canonical
+assets, exit 0); `Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23 checks
+twice**; `CompileAll2.ps1` compile ok. Details:
+`docs/workbench/viewer-shell-binding.md`,
 `docs/workbench/source-repair-ui.md`,
 `docs/workbench/schema-migration.md`,
 `docs/workbench/relocation-reconnect-migration.md`,
@@ -36,11 +37,11 @@ independent real-shaped relocation probe (15,961 canonical assets, exit 0);
 | A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
 | L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
 | L1b monster naming pilot | Real-data demonstrated (not manually accepted) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; `Test-DqixMonsterNamingPilot.ps1`, `Test-DqixMonsterNamingWorkflow.ps1` | 39 synthetic + 17 optional private adapter checks (56 total; prepared-only rerun 47); opt-in real-data viewer workflow **23 checks, two consecutive passes** on the prepared workspace (ID 2 resources, exact `z000b_00`/`z000b_01` browser matches, pinned citation, saved hypothesis, local review, export, reopen). Wired into viewer, startup fingerprint, compile lists, and release allowlist. No bestiary/animation/binary-equivalence/upstream claim; no second-person human review |
-| U1 browsing shell | Model only | `DqixBrowserShellModel.cs/.ps1`; `Test-DqixBrowserShellModel.ps1` | Only the research search box sets `Query`; left/center/right panes and Explore/Research mode not bound to the main form; R08 |
+| U1 browsing shell | Implemented (synthetic) | `DqixBrowserShellModel.cs/.ps1`, `DqixTextureViewer.cs` (`ShellMode`); `Test-DqixBrowserShellModel.ps1`, `Test-DqixViewerShellBinding.ps1` (65) | Explore/Research mode control and the single shared model instance are bound to the real viewer: query/filter/layout state, selection/preview context with the accepted-load stale guard, page-bounded left/center/right pane state (no invented capabilities/queues/relationships), refresh/error/empty status, preview pause. **Still open:** R08 navigator/inspector redesign, sub-browser (Maps/Models/Fonts/Symbols) panes not mirrored, no sort/queue surface, no manual/accessibility acceptance |
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (25/25); source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (26/26); viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
@@ -116,8 +117,9 @@ preview/library render artifact.
   workspace. No second-person import/review run and no bestiary/animation semantics.
 - **E (UI workflow)** — real-data automated: opt-in viewer workflow 23 checks (twice);
   the synthetic 45-check suite still applies; the repair/reconnect UI (startup prompt,
-  dialog, panel source controls) is covered by 91 + 43 synthetic checks. Not yet a manual
-  end-user session.
+  dialog, panel source controls) is covered by 91 + 43 synthetic checks, and the shared
+  Explore/Research shell mode, state retention and pane binding by 65 synthetic checks.
+  Not yet a manual end-user session.
 - **F (release evidence)** — incomplete: gates 4, 5 defects, and 6 remain open; gate 3
   is now partially evidenced.
 

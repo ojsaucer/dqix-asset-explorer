@@ -71,9 +71,10 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (25/25 workbench gate including prepared-workspace relocation, project source
-  reconnect, conservative research schema migration and the minimal repair/reconnect UI);
-  packaged startup and release safety pass; G2–G4 evidence incomplete.
+  pass (26/26 workbench gate including prepared-workspace relocation, project source
+  reconnect, conservative research schema migration, the minimal repair/reconnect UI and
+  the viewer shell binding); packaged startup and release safety pass; G2–G4 evidence
+  incomplete.
 
 ## Capability status (Stage 3)
 
@@ -84,7 +85,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Relative path storage and traversal/rooted/reparse rejection | Implemented | `DqixPortableProject` path checks; 22 checks |
 | Offline decomp reference index (commit-bound URLs) | Implemented | `data/reference-index/*`; `DqixDecompReference` parsers |
 | Source-bound monster naming pilot | Real-data demonstrated (local hypotheses only) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; 39 synthetic + 17 optional private adapter checks; opt-in real-data viewer workflow 23 checks (twice) for numeric monster ID 2 |
-| Browser shell model (Explore/Research) | Verified | `DqixBrowserShellModel.cs/.ps1`; 22 checks |
+| Browser shell model (Explore/Research) | Implemented (synthetic) | `DqixBrowserShellModel.cs/.ps1`; 22 model checks + `Test-DqixViewerShellBinding.ps1` 65 actual-form checks (mode control, shared instance with the research panel, state retention, page-bounded panes, status, stale guard, preview pause) |
 | Diagnostics model/helpers | Implemented | `DqixDiagnostics.cs/.ps1`; Get/Export/Summary helpers |
 | Research store model | Verified | `DqixResearchStore.cs/.ps1`; 136 checks |
 | Preparation cache model | Verified | `DqixPreparationCache.cs/.ps1`; 18 checks |
@@ -97,7 +98,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | `generated/` disposable, never contains research | Implemented | Design and contracts |
 | Change-set schema reserved (no editing/application) | Deferred | `changeSetSchemaVersion` reserved only |
 | Compiled-host adoption and mechanical module moves | Deferred | Organization plan only; no moves performed |
-| Main-form wiring of browser/research UI | Partial | Research tab connected with save/discard on close; browser shell panes/mode still model-only |
+| Main-form wiring of browser/research UI | Partial | Research tab connected with save/discard on close; Explore/Research shell mode, query/filter/layout/selection/preview-context state and page-bounded panes bound to the real viewer (`Test-DqixViewerShellBinding.ps1`, 65 checks); navigator/inspector redesign and sub-browser pane mirroring still open |
 | Local proposals and review links | Verified | `DqixResearchWorkflow`; 18 checks + 45 actual-control checks (upstream submission deferred) |
 | Monster relationship provider (synthetic) | Verified | 39 checks; real-ROM proof pending (R05) |
 | Decomp reference importer | Implemented | Parsers present; 0 resolved symbols; pins unreconciled (R06) |
