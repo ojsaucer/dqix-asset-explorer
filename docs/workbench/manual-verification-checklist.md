@@ -97,5 +97,6 @@ owner-reported; no real screen-reader session was recorded.
 Manual-only checks (theme/DPI/keyboard) are now recorded above from the 2026-10-19
 owner run. Runtime DPI change is a recorded pass. On 2026-10-19 the nav text-clipping and
 missing-Accelerator defects were fixed in source and await owner re-verification at
-150%/200% and with Alt key presses. Still open: dark theme not applied to the scene/area
-viewer, and the preview/library render artifact.
+150%/200% and with Alt key presses. The scene/area viewer dark theme was fixed in source
+on 2026-10-19 and awaits owner re-verification; the preview/library render artifact
+remains open.

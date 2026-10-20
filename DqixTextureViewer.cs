@@ -1568,6 +1568,7 @@ public sealed class DqixTextureViewer : Form
         {
             if (library.ModelOptions == null) throw new InvalidOperationException("3D requires the verified startup/bootstrap configuration.");
             ModelBrowser = new DqixModelBrowser(library, library.ModelOptions);
+            ModelBrowser.DarkMode = theme.IsDark;
             ModelBrowser.PreviewAppearance = previewAppearance;
             ModelBrowser.UseSelectedTextureOnly(false);
             ModelBrowser.UseSharedSearch();
@@ -1739,6 +1740,7 @@ public sealed class DqixTextureViewer : Form
             Inspect(asset); tabs.SelectedIndex = 0;
             status.Text = "Showing an original tile from Maps. The texture search and selected images are unchanged.";
         }, library.ModelOptions);
+        MapBrowser.Theme = theme;
         MapBrowser.PreviewCanvas.Appearance = previewAppearance;
         MapBrowser.UseSharedSearch();
         MapBrowser.QueryChanged += delegate(string value) { SyncQuery(2, value); };
@@ -1798,6 +1800,8 @@ public sealed class DqixTextureViewer : Form
         public int VisibleSourceCount { get { return choices.Items.Count; } }
         public string CurrentSource { get { return current == null ? "" : current.Identity; } }
         public string Query { get { return search.Text; } }
+        private DqixViewerTheme theme = DqixViewerTheme.Light;
+        public DqixViewerTheme Theme { get { return theme; } set { theme = value ?? DqixViewerTheme.Light; } }
         public string StatusText { get { return status.Text; } }
         public string DetailsText { get { return details.Text; } }
         public string CurrentAreaLink { get { return areaLink == null ? "" : String.Join(",", areaLink.Targets.Select(t => t.Area).ToArray()); } }
@@ -2021,13 +2025,14 @@ public sealed class DqixTextureViewer : Form
                 {
                     DqixAreaAssociationsForm evidence = null;
                     try { evidence = new DqixAreaAssociationsForm(areaOptions.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), target.Area);
+                        evidence.DarkMode = theme.IsDark;
                         evidence.SelectArea(target.Area); evidence.Show(FindForm());
                         status.Text = "3D preview blocked for " + target.Area + ": " + target.Blocker + " Source evidence opened."; }
                     catch (Exception error) { if (evidence != null) evidence.Close(); status.Text = "Area evidence unavailable: " + error.Message; }
                     return;
                 }
                 DqixAreaBrowser browser = null;
-                try { browser = new DqixAreaBrowser(areaOptions, target.Area); browser.SelectArea(target.Area); browser.Show(FindForm()); }
+                try { browser = new DqixAreaBrowser(areaOptions, target.Area); browser.DarkMode = theme.IsDark; browser.SelectArea(target.Area); browser.Show(FindForm()); }
                 catch (Exception error) { if (browser != null) browser.Close(); status.Text = "3D area unavailable: " + error.Message; }
             };
             worker.RunWorkerAsync();
@@ -2685,6 +2690,8 @@ public sealed class DqixTextureViewer : Form
         try
         {
             theme.Apply(this);
+            if (MapBrowser != null) MapBrowser.Theme = theme;
+            if (ModelBrowser != null) ModelBrowser.DarkMode = theme.IsDark;
             if (navigation != null) navigation.BackColor = theme.NavBackground;
             UpdateSectionButtons();
             if (darkModeToggle.Checked != theme.IsDark) darkModeToggle.Checked = theme.IsDark;

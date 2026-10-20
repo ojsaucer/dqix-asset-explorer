@@ -893,6 +893,95 @@ public static class DqixAreaAssociationReader
     }
 }
 
+// Local, dependency-free display palette for the standalone area windows. Keep this file
+// independent of the viewer: the same source is used by helper/test compilations, so the palette
+// deliberately mirrors DqixViewerTheme's dark values instead of referencing it. Display-only: no
+// scene, archive, manifest or export data is touched by theming. The 3D viewport keeps its fixed
+// inspection canvas color in both themes.
+sealed class DqixAreaTheme
+{
+    public static readonly DqixAreaTheme Light = new DqixAreaTheme(false);
+    public static readonly DqixAreaTheme Dark = new DqixAreaTheme(true);
+    public bool IsDark { get; private set; }
+    DqixAreaTheme(bool dark) { IsDark = dark; }
+    public static DqixAreaTheme For(bool dark) { return dark ? Dark : Light; }
+
+    public Color Window { get { return IsDark ? Color.FromArgb(32, 34, 40) : System.Drawing.SystemColors.Control; } }
+    public Color Field { get { return IsDark ? Color.FromArgb(38, 41, 47) : System.Drawing.SystemColors.Window; } }
+    public Color ControlSurface { get { return IsDark ? Color.FromArgb(52, 56, 64) : System.Drawing.SystemColors.Control; } }
+    public Color Text { get { return IsDark ? Color.FromArgb(230, 232, 236) : System.Drawing.SystemColors.ControlText; } }
+    public Color Border { get { return IsDark ? Color.FromArgb(80, 86, 96) : System.Drawing.SystemColors.ControlDark; } }
+    public Color SelectionBack { get { return IsDark ? Color.FromArgb(64, 96, 140) : System.Drawing.SystemColors.Highlight; } }
+    public Color SelectionText { get { return IsDark ? Color.White : System.Drawing.SystemColors.HighlightText; } }
+    public Color Hover { get { return IsDark ? Color.FromArgb(70, 76, 86) : System.Drawing.SystemColors.ControlLight; } }
+    public Color Pressed { get { return IsDark ? Color.FromArgb(90, 100, 115) : System.Drawing.SystemColors.ControlDark; } }
+
+    public void Apply(Forms.Control root)
+    {
+        if (root == null) return;
+        // The viewport owns its dark inspection canvas; never recolor the rendered pixels.
+        if (root is Forms.PictureBox) return;
+        ApplyControl(root);
+        foreach (Forms.Control child in root.Controls) Apply(child);
+    }
+
+    void ApplyControl(Forms.Control control)
+    {
+        Forms.Form form = control as Forms.Form;
+        if (form != null) { form.BackColor = Window; form.ForeColor = Text; return; }
+        Forms.SplitContainer split = control as Forms.SplitContainer;
+        if (split != null) { split.BackColor = Window; split.Panel1.BackColor = Window; split.Panel2.BackColor = Window; return; }
+        Forms.TableLayoutPanel table = control as Forms.TableLayoutPanel;
+        if (table != null) { table.BackColor = Window; table.ForeColor = Text; return; }
+        Forms.FlowLayoutPanel flow = control as Forms.FlowLayoutPanel;
+        if (flow != null) { flow.BackColor = Window; flow.ForeColor = Text; return; }
+        Forms.GroupBox group = control as Forms.GroupBox;
+        if (group != null) { group.BackColor = Window; group.ForeColor = Text; return; }
+        Forms.Panel panel = control as Forms.Panel;
+        if (panel != null) { panel.BackColor = Window; panel.ForeColor = Text; return; }
+        Forms.Button button = control as Forms.Button;
+        if (button != null) { ApplyButton(button); return; }
+        Forms.Label label = control as Forms.Label;
+        if (label != null) { label.BackColor = Color.Transparent; label.ForeColor = Text; return; }
+        Forms.TextBox text = control as Forms.TextBox;
+        if (text != null) { text.BackColor = Field; text.ForeColor = Text; text.BorderStyle = IsDark ? Forms.BorderStyle.FixedSingle : Forms.BorderStyle.Fixed3D; return; }
+        Forms.ComboBox combo = control as Forms.ComboBox;
+        if (combo != null) { combo.FlatStyle = IsDark ? Forms.FlatStyle.Flat : Forms.FlatStyle.Standard; combo.BackColor = Field; combo.ForeColor = Text; return; }
+        Forms.ListBox list = control as Forms.ListBox;
+        if (list != null) { list.BackColor = Field; list.ForeColor = Text; return; }
+        Forms.ListView view = control as Forms.ListView;
+        if (view != null) { view.BackColor = Field; view.ForeColor = Text; return; }
+        Forms.NumericUpDown number = control as Forms.NumericUpDown;
+        if (number != null) { number.BackColor = Field; number.ForeColor = Text; return; }
+    }
+
+    void ApplyButton(Forms.Button button)
+    {
+        if (IsDark)
+        {
+            button.FlatStyle = Forms.FlatStyle.Flat;
+            button.UseVisualStyleBackColor = false;
+            button.BackColor = ControlSurface;
+            button.ForeColor = Text;
+            button.FlatAppearance.BorderColor = Border;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.MouseOverBackColor = Hover;
+            button.FlatAppearance.MouseDownBackColor = Pressed;
+        }
+        else
+        {
+            button.FlatStyle = Forms.FlatStyle.Standard;
+            button.BackColor = System.Drawing.SystemColors.Control;
+            button.ForeColor = System.Drawing.SystemColors.ControlText;
+            button.FlatAppearance.BorderColor = Color.Empty;
+            button.FlatAppearance.BorderSize = 1;
+            button.FlatAppearance.MouseOverBackColor = Color.Empty;
+            button.FlatAppearance.MouseDownBackColor = Color.Empty;
+            button.UseVisualStyleBackColor = true;
+        }
+    }
+}
+
 public sealed class DqixAreaAssociationsForm : Forms.Form
 {
     readonly string workspace, output, initialArea;
@@ -903,7 +992,13 @@ public sealed class DqixAreaAssociationsForm : Forms.Form
     CancellationTokenSource pending;
     int generation;
     bool initialized, changing, explicitSelection;
+    bool darkMode;
     public string StatusText { get { return status.Text; } }
+    public bool DarkMode
+    {
+        get { return darkMode; }
+        set { if (darkMode == value) return; darkMode = value; DqixAreaTheme.For(darkMode).Apply(this); }
+    }
     public DqixAreaAssociationsForm(string workspace, string output, string initialArea)
     {
         this.workspace = workspace; this.output = output; this.initialArea = initialArea;
@@ -1097,8 +1192,14 @@ public sealed class DqixAreaBrowser : Forms.Form
     double anchorFrame, playbackFrame;
     readonly System.Diagnostics.Stopwatch navigationClock = System.Diagnostics.Stopwatch.StartNew();
     System.Drawing.Point mouse;
+    bool darkMode;
     public DqixAreaScenes.Scene CurrentScene { get { return scene; } }
     public string StatusText { get { return status.Text; } }
+    public bool DarkMode
+    {
+        get { return darkMode; }
+        set { if (darkMode == value) return; darkMode = value; DqixAreaTheme.For(darkMode).Apply(this); gallery.Invalidate(); }
+    }
     public bool IsBusy { get { return pending != null; } }
     public bool IsPlaying { get { return clock.IsRunning; } }
     public long PlaybackFrame { get { return (long)playbackFrame; } }
@@ -1186,6 +1287,7 @@ public sealed class DqixAreaBrowser : Forms.Form
         associations.Click += delegate
         {
             var browser = new DqixAreaAssociationsForm(options.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), areas.SelectedItem as string);
+            browser.DarkMode = DarkMode;
             browser.Show(this);
         };
         timer.Interval = 16; timer.Tick += delegate
@@ -1301,7 +1403,14 @@ public sealed class DqixAreaBrowser : Forms.Form
     void DrawArea(object sender, Forms.DrawItemEventArgs e)
     {
         if (e.Index < 0 || e.Index >= gallery.Items.Count) return;
-        e.DrawBackground(); string area = (string)gallery.Items[e.Index]; Bitmap bitmap;
+        var theme = DqixAreaTheme.For(DarkMode);
+        bool selected = (e.State & Forms.DrawItemState.Selected) == Forms.DrawItemState.Selected;
+        if (theme.IsDark)
+        {
+            using (var brush = new SolidBrush(selected ? theme.SelectionBack : theme.Field)) e.Graphics.FillRectangle(brush, e.Bounds);
+        }
+        else e.DrawBackground();
+        string area = (string)gallery.Items[e.Index]; Bitmap bitmap;
         var rect = new System.Drawing.Rectangle(e.Bounds.X + 4, e.Bounds.Y + 3, Math.Min(144, e.Bounds.Width - 8), 94);
         if (thumbnails.TryGetValue(area, out bitmap)) e.Graphics.DrawImage(bitmap, rect);
         else
@@ -1310,7 +1419,8 @@ public sealed class DqixAreaBrowser : Forms.Form
             Forms.TextRenderer.DrawText(e.Graphics, "Preview pending", Font, rect, System.Drawing.Color.Silver, Forms.TextFormatFlags.HorizontalCenter | Forms.TextFormatFlags.VerticalCenter);
             RequestThumbnail(area);
         }
-        Forms.TextRenderer.DrawText(e.Graphics, area, Font, new System.Drawing.Point(e.Bounds.X + 6, e.Bounds.Y + 97), e.ForeColor); e.DrawFocusRectangle();
+        var textColor = theme.IsDark ? (selected ? theme.SelectionText : theme.Text) : e.ForeColor;
+        Forms.TextRenderer.DrawText(e.Graphics, area, Font, new System.Drawing.Point(e.Bounds.X + 6, e.Bounds.Y + 97), textColor); e.DrawFocusRectangle();
     }
     string Fingerprint(string area)
     {

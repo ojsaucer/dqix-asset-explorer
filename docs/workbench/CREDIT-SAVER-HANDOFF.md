@@ -137,9 +137,9 @@ for diagnosing a failed assumption. Do not ask a second model to approve its own
 5. **Manual record captured 2026-10-19**, not passed. See
    `docs/workbench/manual-verification-checklist.md`. Fixed in source and awaiting owner
    re-verify: nav text clipping at 150%/200%; missing Alt accelerators; accessibility
-   names (automated probe now 0 user-facing controls missing). Still open: dark theme not
-   applied to the scene/area viewer; preview/library render artifact. Cold and
-   external-drive performance remain unmeasured.
+   names (automated probe now 0 user-facing controls missing); scene/area viewer dark
+   theme. Still open: preview/library render artifact. Cold and external-drive
+   performance remain unmeasured.
 6. Consider a final clean-room run only after fast/integration gates pass and with
    explicit approval. Recover any usable existing run first; label recovery honestly.
 

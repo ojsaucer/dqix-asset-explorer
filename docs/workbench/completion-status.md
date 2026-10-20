@@ -15,6 +15,16 @@ negative statuses, cross-process CLI JSON byte determinism, and refusals that wr
 nothing). `Test-DqixReleaseSafety.ps1` → **107 checks**;
 `Verify-DqixDependencies.ps1 -SourceOnly` → **91 files**; `Test-DqixPortableStartup.ps1`
 → **22 checks without a checkpoint**; `CompileAll2.ps1` compile ok.
+Same-day scene/area dark-theme slice: `Test-DqixDarkMode.ps1` → **33 assertions**
+(fresh area browser/associations form default light; dark window/field/text/button/
+combo/list/gallery field colors; clean light revert on both forms; fixed 3D canvas;
+the model browser forwards dark mode into a new area window; area window/field
+colors match the main viewer; empty temp workspace so construction/theming needs
+no prepared workspace and writes no files; native PNG bytes unchanged);
+`Test-DqixWorkbenchAcceptance.ps1` → **28/28 PASS**; `CompileAll2.ps1`
+compile ok; `Test-DqixPortableStartup.ps1` → **22 checks without a checkpoint**;
+`Test-DqixReleaseSafety.ps1` → **107 checks**; `Verify-DqixDependencies.ps1
+-SourceOnly` → **91 files**. Details: `docs/workbench/area-viewer-dark-theme.md`.
 Previously recorded in this pass (second-person review packet slice):
 `Test-DqixWorkbenchAcceptance.ps1` → **27/27 PASS**; `Test-DqixSecondPersonReviewPacket.ps1`
 → **71 checks** (metadata-only build, redaction, two-build determinism, reviewer round
@@ -62,14 +72,18 @@ checks twice**; `CompileAll2.ps1` compile ok. Details:
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (28/28); citation check (102) + second-person review packet (71 + probe 28) + decomp reference (135) + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (28/28); citation check (102) + second-person review packet (71 + probe 28) + decomp reference (135) + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 still has the render-artifact defect open (scene/area dark theme fixed in source 2026-10-19, pending owner re-verify); R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
 Recorded in `docs/workbench/manual-verification-checklist.md`. Pass rows are owner-reported.
 Status of the four recorded defects:
 
-1. **Dark theme not applied to the scene/area viewer UI** — **still open.**
+1. **Dark theme not applied to the scene/area viewer UI** — **fixed in source
+   2026-10-19; pending owner re-verify.** A local palette now themes
+   `DqixAreaBrowser`/`DqixAreaAssociationsForm`; the viewer sets `DarkMode` on
+   both the map and Models area launch paths (the model browser forwards it when
+   it creates the area window); the 3D viewport keeps its inspection canvas.
 2. **Left category-tab text clipping at 150%/200%** — **fixed in source 2026-10-19**;
    nav column and buttons now size from measured font metrics instead of fixed 132×56 px.
    Pending owner re-verify at 150%/200%.
@@ -90,6 +104,14 @@ is source evidence, not a screen-reader session.
   166 px buttons and a 184 px nav column.
 - **Alt accelerators (gate 5).** Mnemonics added to sections (Alt+T/S/A/O/F/B), paging,
   search, dark/grid toggles, clear, save/load selection, and cancel export.
+- **Scene/area dark theme (gate 5).** `DqixAreaBrowser` and
+  `DqixAreaAssociationsForm` now take a local dependency-free dark palette
+  (`DqixAreaTheme` in `DqixAreaScenes.cs`, same values as `DqixViewerTheme`) and the
+  viewer sets `DarkMode` on both before they open; the Models path forwards it via
+  `DqixModelBrowser.CreateAreaBrowser()`. Owner-drawn gallery selection and text are
+  themed; the 3D canvas stays intentionally dark; light mode is unchanged. Native
+  ListView headers/scrollbars, ComboBox dropdowns and scrollbars keep system colors.
+  `Test-DqixDarkMode.ps1` 33 assertions.
 - **Accessibility names.** `AccessibleName` added to every user-facing interactive control.
   Automated probe: 87 interactive controls, 0 missing (only internal `NumericUpDown`
   children remain unnamed and are not separately focusable).
@@ -110,8 +132,8 @@ is source evidence, not a screen-reader session.
   default were updated together. `Test-DqixWorkbenchAcceptance.ps1` → **21/21 PASS at that
   checkpoint** (22/22 after the relocation slice).
 
-Two gate-5 defects are **not** closed: dark theme on the scene/area viewer, and the
-preview/library render artifact.
+One gate-5 defect remains **open**: the preview/library render artifact. The
+scene/area dark theme is fixed in source (2026-10-19) and awaits owner re-verify.
 
 ## Gates
 
@@ -143,8 +165,9 @@ preview/library render artifact.
   dialog, panel source controls) is covered by 91 + 43 synthetic checks, and the shared
   Explore/Research shell mode, state retention and pane binding by 65 synthetic checks.
   Not yet a manual end-user session.
-- **F (release evidence)** — incomplete: gates 4, 5 defects, and 6 remain open; gate 3
-  is now partially evidenced.
+- **F (release evidence)** — incomplete: gates 4 and 6 remain open and gate 5 still has
+  the render-artifact defect (scene/area dark theme fixed in source 2026-10-19, pending
+  owner re-verify); gate 3 is now partially evidenced.
 
 ## Recommendation
 

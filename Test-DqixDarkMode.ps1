@@ -32,6 +32,10 @@ $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[Guid]::NewGuid().ToS
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Value){$checks.Add([pscustomobject]@{Test=$Name;Passed=$Value});if(!$Value){throw "FAIL: $Name"}}
 $viewer=$null
+$areaBrowser=$null
+$associations=$null
+$modelBrowser=$null
+$wiredArea=$null
 try{
     $image=[Drawing.Bitmap]::new(3,1,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $image.SetPixel(0,0,[Drawing.Color]::FromArgb(0,0,0,0))
@@ -89,10 +93,127 @@ try{
     Assert 'The theme survives section switches' ($viewer.BackColor -eq [Drawing.Color]::FromArgb(32,34,40) -and $toggle.Checked)
     Assert 'Display theming never changes native PNG bytes' ((Get-FileHash -LiteralPath "$run\fixture\native.png" -Algorithm SHA256).Hash -ceq $pngHash)
 
+    function Find-Control([Windows.Forms.Control]$Root,[Type]$Kind){
+        foreach($control in $Root.Controls){
+            if($Kind.IsInstanceOfType($control)){return $control}
+            $nested=Find-Control $control $Kind
+            if($null -ne $nested){return $nested}
+        }
+        return $null
+    }
+    $areaRoot=Join-Path $run 'area-empty'
+    [void][IO.Directory]::CreateDirectory("$areaRoot\workspace")
+    [void][IO.Directory]::CreateDirectory("$areaRoot\output")
+    $areaOptions=[DqixModelOptions]::new();$areaOptions.Workspace="$areaRoot\workspace";$areaOptions.CacheDirectory="$areaRoot\output\cache"
+    $areaBrowser=[DqixAreaBrowser]::new($areaOptions)
+    $associations=[DqixAreaAssociationsForm]::new("$areaRoot\workspace","$areaRoot\output",'')
+    $areaSearch=$areaBrowser.Controls.Find('AreaSearch',$true)[0]
+    $areaCombo=$areaBrowser.Controls.Find('AreaName',$true)[0]
+    $areaOpen=$areaBrowser.Controls.Find('LoadArea',$true)[0]
+    $areaGallery=$areaBrowser.Controls.Find('AreaThumbnails',$true)[0]
+    $areaSplit=Find-Control $areaBrowser ([Windows.Forms.SplitContainer])
+    $areaStatus=$areaBrowser.GetType().GetField('status',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($areaBrowser)
+    $areaSurface=$areaBrowser.GetType().GetField('surface',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($areaBrowser)
+    $assocDetails=$associations.Controls.Find('AssociationDetails',$true)[0]
+    $assocCombo=$associations.Controls.Find('AssociationArea',$true)[0]
+    $assocModels=$associations.Controls.Find('AssociationModels',$true)[0]
+    $assocRetry=$associations.Controls.Find('ReloadAssociations',$true)[0]
+    $assocStatus=$associations.GetType().GetField('status',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($associations)
+
+    Assert 'A fresh area browser defaults to the light theme' (
+        !$areaBrowser.DarkMode -and $areaBrowser.BackColor -eq [Drawing.SystemColors]::Control -and
+        $areaSearch.BackColor -eq [Drawing.SystemColors]::Window -and $areaOpen.UseVisualStyleBackColor)
+    Assert 'A fresh area associations form defaults to the light theme' (
+        !$associations.DarkMode -and $associations.BackColor -eq [Drawing.SystemColors]::Control)
+    $areaBrowser.DarkMode=$true
+    Assert 'Dark mode recolors the area browser window, labels and split surface' (
+        $areaBrowser.BackColor -eq [Drawing.Color]::FromArgb(32,34,40) -and
+        $areaBrowser.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $areaStatus.BackColor -eq [Drawing.Color]::Transparent -and
+        $areaStatus.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $areaSplit.BackColor -eq [Drawing.Color]::FromArgb(32,34,40))
+    Assert 'Dark mode recolors area text fields' (
+        $areaSearch.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and
+        $areaSearch.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $areaSearch.BorderStyle -eq [Windows.Forms.BorderStyle]::FixedSingle)
+    Assert 'Dark mode flattens and recolors area combo boxes' (
+        $areaCombo.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and
+        $areaCombo.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $areaCombo.FlatStyle -eq [Windows.Forms.FlatStyle]::Flat)
+    Assert 'Dark mode gives area buttons a flat surface with themed states' (
+        $areaOpen.BackColor -eq [Drawing.Color]::FromArgb(52,56,64) -and
+        $areaOpen.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $areaOpen.FlatStyle -eq [Windows.Forms.FlatStyle]::Flat -and !$areaOpen.UseVisualStyleBackColor -and
+        $areaOpen.FlatAppearance.BorderColor -eq [Drawing.Color]::FromArgb(80,86,96) -and
+        $areaOpen.FlatAppearance.MouseOverBackColor -eq [Drawing.Color]::FromArgb(70,76,86) -and
+        $areaOpen.FlatAppearance.MouseDownBackColor -eq [Drawing.Color]::FromArgb(90,100,115))
+    Assert 'Dark mode recolors the area gallery field without touching its canvas' (
+        $areaGallery.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and
+        $areaGallery.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $areaSurface.BackColor -eq [Drawing.Color]::FromArgb(28,32,42))
+    $associations.DarkMode=$true
+    Assert 'Dark mode recolors the area associations window, labels and text' (
+        $associations.BackColor -eq [Drawing.Color]::FromArgb(32,34,40) -and
+        $associations.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $assocStatus.BackColor -eq [Drawing.Color]::Transparent -and
+        $assocStatus.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $assocDetails.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and
+        $assocDetails.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $assocCombo.FlatStyle -eq [Windows.Forms.FlatStyle]::Flat -and
+        $assocCombo.BackColor -eq [Drawing.Color]::FromArgb(38,41,47))
+    Assert 'Dark mode recolors the area associations model list' (
+        $assocModels.BackColor -eq [Drawing.Color]::FromArgb(38,41,47) -and
+        $assocModels.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236))
+    Assert 'Dark mode gives area association buttons a flat surface with themed states' (
+        $assocRetry.BackColor -eq [Drawing.Color]::FromArgb(52,56,64) -and
+        $assocRetry.ForeColor -eq [Drawing.Color]::FromArgb(230,232,236) -and
+        $assocRetry.FlatStyle -eq [Windows.Forms.FlatStyle]::Flat -and !$assocRetry.UseVisualStyleBackColor -and
+        $assocRetry.FlatAppearance.BorderColor -eq [Drawing.Color]::FromArgb(80,86,96))
+    $modelRoot=Join-Path $run 'model-empty'
+    [void][IO.Directory]::CreateDirectory($modelRoot)
+    $modelOptions=[DqixModelOptions]::new();$modelOptions.Workspace=$modelRoot;$modelOptions.CacheDirectory=(Join-Path $modelRoot 'cache')
+    foreach($helper in @('DqixAreaScenes.cs','DqixModelResources.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
+        $modelOptions.HelperHashes.Add($helper,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $helper) -Algorithm SHA256).Hash)
+    }
+    $modelBrowser=[DqixModelBrowser]::new($library,$modelOptions)
+    $modelBrowser.DarkMode=$true
+    $wiredArea=$modelBrowser.CreateAreaBrowser()
+    Assert 'The model browser forwards dark mode to a new area window' (
+        $wiredArea.DarkMode -and $wiredArea.BackColor -eq [Drawing.Color]::FromArgb(32,34,40))
+    Assert 'The area dark palette matches the main viewer window and field colors' (
+        $areaBrowser.BackColor -eq $viewer.BackColor -and $areaSearch.BackColor -eq $search.BackColor)
+    $areaBrowser.DarkMode=$false
+    Assert 'Clearing area browser dark mode restores its light defaults' (
+        !$areaBrowser.DarkMode -and $areaBrowser.BackColor -eq [Drawing.SystemColors]::Control -and
+        $areaSearch.BackColor -eq [Drawing.SystemColors]::Window -and
+        $areaCombo.BackColor -eq [Drawing.SystemColors]::Window -and
+        $areaCombo.FlatStyle -eq [Windows.Forms.FlatStyle]::Standard -and
+        $areaGallery.BackColor -eq [Drawing.SystemColors]::Window -and
+        $areaOpen.BackColor -eq [Drawing.SystemColors]::Control -and
+        $areaOpen.FlatStyle -eq [Windows.Forms.FlatStyle]::Standard -and $areaOpen.UseVisualStyleBackColor -and
+        $areaOpen.FlatAppearance.BorderColor -eq [Drawing.Color]::Empty)
+    $associations.DarkMode=$false
+    Assert 'Clearing area associations dark mode restores its light defaults' (
+        !$associations.DarkMode -and $associations.BackColor -eq [Drawing.SystemColors]::Control -and
+        $assocDetails.BackColor -eq [Drawing.SystemColors]::Window -and
+        $assocModels.BackColor -eq [Drawing.SystemColors]::Window -and
+        $assocRetry.BackColor -eq [Drawing.SystemColors]::Control -and
+        $assocRetry.FlatStyle -eq [Windows.Forms.FlatStyle]::Standard -and $assocRetry.UseVisualStyleBackColor -and
+        $assocRetry.FlatAppearance.BorderColor -eq [Drawing.Color]::Empty)
+    Assert 'The area viewport keeps its inspection canvas after a theme round trip' ($areaSurface.BackColor -eq [Drawing.Color]::FromArgb(28,32,42))
+    Assert 'Theming area windows writes no files in the empty workspace' (
+        @(Get-ChildItem -LiteralPath $areaRoot -Recurse -File).Count -eq 0)
+
     [ordered]@{Status='passed';Assertions=$checks.Count;FixtureDirectory=$run;NativePNGsChanged=$false;Checks=$checks.ToArray()} |
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
     "$($checks.Count) dark-mode assertions passed: $run"
 }catch{
     [ordered]@{Status='failed';Error=$_.Exception.ToString();Checks=$checks.ToArray();Run=$run}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
     throw
-}finally{if($null -ne $viewer){$viewer.Dispose()}}
+}finally{
+    if($null -ne $wiredArea){$wiredArea.Dispose()}
+    if($null -ne $modelBrowser){$modelBrowser.Dispose()}
+    if($null -ne $associations){$associations.Dispose()}
+    if($null -ne $areaBrowser){$areaBrowser.Dispose()}
+    if($null -ne $viewer){$viewer.Dispose()}
+}

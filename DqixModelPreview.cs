@@ -190,6 +190,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
             if (!legacyWpf && CurrentResult != null) Fit();
         }
     }
+    // Display-only state forwarded to area windows opened from this browser. The browser's own
+    // controls are themed by the viewer; this only carries the current mode outward.
+    public bool DarkMode { get; set; }
+    public DqixAreaBrowser CreateAreaBrowser()
+    {
+        var browser = new DqixAreaBrowser(options);
+        browser.DarkMode = DarkMode;
+        return browser;
+    }
     void Rerender()
     {
         if (!legacyWpf && CurrentResult != null) RenderSoftwareFrame(CurrentResult);
@@ -216,7 +225,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var all = Button("All model files", "AllModels", delegate { selectedOnly.Checked = false; }); filters.Controls.Add(all);
         var refresh = Button("Refresh model list", "RefreshModels", delegate { StartIndex(); }); filters.Controls.Add(refresh);
         filters.Controls.Add(Button("Areas / scenes...", "BrowseAreaScenes", delegate {
-            try { var browser = new DqixAreaBrowser(this.options); browser.Show(FindForm()); }
+            try { var browser = CreateAreaBrowser(); browser.Show(FindForm()); }
             catch (Exception error) { SetStatus("Area preview unavailable: " + error.Message); }
         }));
         var monsterBox = new Forms.TextBox { Width = 110, Name = "MonsterModelName", AccessibleName = "Monster model name" };

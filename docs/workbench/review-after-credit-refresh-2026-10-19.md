@@ -136,3 +136,11 @@ another result. Any final binary gate must identify its exact app snapshot.
 Most new work remains uncommitted/untracked. Preserve it and consider a reviewed,
 privacy-checked Git checkpoint before another broad execution pass; do not stage
 generated assets, local decomp snapshots, or private test results indiscriminately.
+
+## Addendum (2026-10-19, after this review)
+
+- The scene/area dark-theme defect recorded above was fixed in source later on
+  2026-10-19 for both the map and Models area launch paths (including the
+  associations form). Owner re-verification is still pending; this review snapshot
+  otherwise stands as written.
+- The preview/library render artifact remains open.

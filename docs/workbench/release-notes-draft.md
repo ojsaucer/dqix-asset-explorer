@@ -1,7 +1,8 @@
 # Release notes draft — DQIX portable research workbench
 
-Status: draft for Gate G4, corrected 2026-10-19 against verified source/tests. Documents
-implemented workbench modules and open gaps. No code changes.
+Status: draft for Gate G4, corrected 2026-10-19 against verified source/tests
+(scene/area dark-theme slice included). Documents implemented workbench modules and
+open gaps.
 
 ## Portable operation
 
@@ -49,9 +50,9 @@ Untested acceptance-matrix cases (not claimed supported):
 - Controlled startup failure Code 1 end to end (root cause still unknown; not falsely diagnosed).
 - Theme/high-DPI/keyboard behavior: manual record captured 2026-10-19. Nav text clipping
   at 150%/200% and missing Alt accelerators were fixed later that day and await owner
-  re-verification. Still open: dark theme not applied to the scene/area viewer; a
-  preview/library render artifact. Numeric G0 performance budgets are still not agreed
-  (warm-cache baseline only).
+  re-verification. Dark theme for the scene/area viewer is fixed in source 2026-10-19;
+  pending owner re-verify. Still open: a preview/library render artifact. Numeric G0
+  performance budgets are still not agreed (warm-cache baseline only).
 - Release bundle absence of game data/private receipts/test outputs (source-only bundle verified; full bundle pending).
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
@@ -107,6 +108,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Change-set schema reserved (no editing/application) | Deferred | `changeSetSchemaVersion` reserved only |
 | Compiled-host adoption and mechanical module moves | Deferred | Organization plan only; no moves performed |
 | Main-form wiring of browser/research UI | Partial | Research tab connected with save/discard on close; Explore/Research shell mode, query/filter/layout/selection/preview-context state and page-bounded panes bound to the real viewer (`Test-DqixViewerShellBinding.ps1`, 65 checks); navigator/inspector redesign and sub-browser pane mirroring still open |
+| Scene/area viewer dark theme | Fixed in source 2026-10-19; pending owner re-verify | Local dependency-free `DqixAreaTheme` in `DqixAreaScenes.cs` themes `DqixAreaBrowser` and `DqixAreaAssociationsForm` whole control trees incl. the owner-drawn gallery; viewer propagates `DarkMode` at open on both the map and Models area launch paths; 3D canvas and native pixels unchanged; native ListView headers/scrollbars, ComboBox dropdowns and scrollbars keep system colors; `Test-DqixDarkMode.ps1` 33 assertions |
 | Local proposals and review links | Verified | `DqixResearchWorkflow`; 18 checks + 45 actual-control checks (upstream submission deferred) |
 | Second-person review packet (metadata only) | Implemented (synthetic mechanics only) | `New-DqixSecondPersonReviewPacket.ps1`; 71 checks + 28-check reviewer probe; explicit redactions, byte determinism, refusal guarantees; no human second-person review executed; CLI-only (no UI wiring) |
 | Monster relationship provider (synthetic) | Verified | 39 checks; real-ROM proof pending (R05) |
@@ -115,7 +117,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Source-only release bundle | Verified | Packaging succeeded; full bundle audit pending |
 | Packaged startup smoke (synthetic) | Verified | 23 startup checks; `PreparationStarted=False` |
 | Clean-room gate (`Test-DqixCleanRoom.ps1`) | Blocked | Process hangs (CPU idle, no output); not completed |
-| External-drive and manual acceptance | Partial | External-path/drive simulations pass; manual record has 4 open defects |
+| External-drive and manual acceptance | Partial | External-path/drive simulations pass; manual record: preview/library render artifact open; nav clipping, Alt accelerators and scene/area dark theme fixed in source awaiting owner re-verify |
 | Numeric performance budgets | Deferred | Baseline partial; budgets not agreed (R04) |
 | Monster provider compile issue (stale) | Verified | Test passed during review |
 | Migration with backup before schema change | Implemented (research only, conservative) | v1->v2 plan/apply with retained backup, atomic replace and post-write re-validation (99 checks); incomplete v1 packages stay read-only and Blocked, no invented fields; project schemas have no older version |
