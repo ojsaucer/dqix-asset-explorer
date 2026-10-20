@@ -78,6 +78,7 @@ function Stage([string]$Name, [string]$Directory, [scriptblock]$Action) {
 Stage 'extraction' 'UNPACKED' { & "$PSScriptRoot\Extract-DqixRom.ps1" -RomPath $RomPath -DataWorkspace $data -CancellationToken $CancellationToken }
 Stage 'textures' 'TEXTURE_EXPORT' { & "$PSScriptRoot\Export-DqixTextures.ps1" -InputPath (Join-Path $data 'UNPACKED\data') -OutputPath (Join-Path $data 'TEXTURE_EXPORT') -SkipConversions -CancellationToken $CancellationToken }
 Stage '2d' 'TEXTURE_2D' { & "$PSScriptRoot\Export-Dqix2D.ps1" -ManifestPath (Join-Path $data 'TEXTURE_EXPORT\files.csv') -OutputDirectory (Join-Path $data 'TEXTURE_2D') -CancellationToken $CancellationToken }
+Stage 'maps' 'TEXTURE_MAPS' { & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath (Join-Path $data 'TEXTURE_2D\files.csv') -OutputPath (Join-Path $data 'TEXTURE_MAPS') }
 Stage 'candidates' 'TEXTURE_CANDIDATES' { & "$PSScriptRoot\Get-DqixTextureCandidates.ps1" -Workspace $data -OutputDirectory (Join-Path $data 'TEXTURE_CANDIDATES') -CancellationToken $CancellationToken }
 Stage 'context' 'TEXTURE_CONTEXT' { & "$PSScriptRoot\Set-DqixCandidateContext.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CANDIDATES') -OutputDirectory (Join-Path $data 'TEXTURE_CONTEXT') }
 Stage 'metadata' 'TEXTURE_METADATA' { & "$PSScriptRoot\Add-DqixReplacementMetadata.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CONTEXT') -OutputDirectory (Join-Path $data 'TEXTURE_METADATA') -CancellationToken $CancellationToken }
@@ -86,6 +87,7 @@ Stage 'library' 'TEXTURE_LIBRARY' {
     $summary = Get-Content -LiteralPath (Join-Path $data 'TEXTURE_LIBRARY\summary.json') -Raw | ConvertFrom-Json
     if ($summary.CopyFailures -gt 0 -or $summary.InvalidImages -gt 0) { throw 'Library image validation/copy failed; check the review report and use a shorter workspace path if needed.' }
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_METADATA\candidates.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\candidates.csv')
+    Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_MAPS\obg-sources.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\obg-sources.csv')
 }
 Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -CancellationToken $CancellationToken }
 Progress 'Validating the actual launcher in a fresh process'

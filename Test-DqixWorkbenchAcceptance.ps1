@@ -9,6 +9,7 @@ $root=$PSScriptRoot
 $tests=@(
   'tests\workbench\contracts\Test-WorkbenchContracts.ps1',
   'Test-DqixDiagnostics.ps1',
+  'Test-DqixMapSources.ps1',
   'Test-DqixPortableProject.ps1',
   'Test-DqixDurableJson.ps1',
   'Test-DqixDecompReference.ps1',

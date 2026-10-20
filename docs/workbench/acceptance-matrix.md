@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 30/30 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 31/31 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
@@ -96,8 +96,8 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **30/30 PASS** (includes contract tests, navigation
-and dark mode, and all
+`Test-DqixWorkbenchAcceptance.ps1` → **31/31 PASS** (includes contract tests, navigation
+and dark mode, the public map source test, and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
 2026-10-19: `Test-DqixCitationCheck.ps1` 115 checks (reviewer probe 23);
@@ -111,20 +111,27 @@ and dark mode, and all
 `Test-DqixSecondPersonReviewPacket.ps1` 71 checks (reviewer probe 28);
 `Test-DqixDecompReference.ps1` 135 checks (30 legacy + 105 reviewed generator);
 `Test-DqixDecompUpstreamFormats.ps1` 8 checks;
+`Test-DqixMapSources.ps1` 13 checks;
 `Test-DqixResearchStore.ps1` 136 checks;
 `Test-DqixResearchWorkflow.ps1` 18 checks; `Test-DqixViewerResearchSelection.ps1`
 53 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
-on the prepared workspace; `Test-DqixReleaseSafety.ps1` 107 checks;
-`Verify-DqixDependencies.ps1 -SourceOnly` 91 files. Previously recorded and not re-run:
+on the prepared workspace; `Test-DqixReleaseSafety.ps1` 108 checks;
+`Verify-DqixDependencies.ps1 -SourceOnly` 92 files. Previously recorded and not re-run:
 `CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 
 Fresh-user packaged acceptance (2026-10-20): **PARTIAL** — clean extraction, preparation,
 default checkpoint discovery, GUI launch, and 2D textures/sprites pass (`15,961` assets,
 `1,446` sprite sources); Models also populates after lazy indexing (`13,105` `.nsbmd`
-rows). Maps=0 and Symbols is unavailable because the public preparation/bundle omits the
-map source stage and symbol package.
+rows). Maps=0 and Symbols is unavailable because the R2 preparation/bundle predates the
+map source stage and symbol policy.
 See `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
+
+Map source slice (post-R2): `Export-DqixMapSources.ps1` generates all 268 OBG sources
+with source-byte hashes and copies `obg-sources.csv` into `TEXTURE_LIBRARY`; the new
+`Test-DqixMapSources.ps1` passes 13 checks, and real `C01M0001.obg` previewed with zero
+native-tile admissions. The full gate is 31/31. This is source-only; R2 and its checkpoint
+were not rebuilt, and map relocation is not verified.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
 manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier

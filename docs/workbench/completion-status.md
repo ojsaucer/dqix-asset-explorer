@@ -4,7 +4,7 @@ Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snaps
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
 Verification for this update (2026-10-19 citation check slice):
-`Test-DqixWorkbenchAcceptance.ps1` → **30/30 PASS** (now includes the navigation and
+`Test-DqixWorkbenchAcceptance.ps1` → **31/31 PASS** (now includes the navigation and
 dark-mode suites); `Test-DqixCitationCheck.ps1`
 → **115 checks** (reviewed-index load and fail-closed refusals, all eleven statuses with
 exact-only rules incl. repository identity before commit and `overlay_25` != `ov025`, deterministic CheckStore ordering and
@@ -13,8 +13,8 @@ failure exit codes, and the actual panel controls including the missing-index an
 no-session cases); reviewer's independent probe → **23 checks** (all 12 reviewed symbols
 match from their own identity with commit-bound URLs, module identity/spelling, the
 negative statuses, cross-process CLI JSON byte determinism, and refusals that write
-nothing). `Test-DqixReleaseSafety.ps1` → **107 checks**;
-`Verify-DqixDependencies.ps1 -SourceOnly` → **91 files**; `Test-DqixPortableStartup.ps1`
+nothing). `Test-DqixReleaseSafety.ps1` → **108 checks**;
+`Verify-DqixDependencies.ps1 -SourceOnly` → **92 files**; `Test-DqixPortableStartup.ps1`
 → **24 checks without a checkpoint**; `CompileAll2.ps1` compile ok.
 2026-10-20 packaging check: fresh binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2`
 (92 files, no game assets) built; all 92 manifest hashes matched; dependency verification
@@ -29,6 +29,16 @@ populates after lazy indexing (`13,105` `.nsbmd` rows), but the public preparati
 produces **0 map sources**, and the hardcoded symbol package is absent. Maps and Symbols
 are not accepted for the public bundle. See
 `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
+
+Map source slice (post-R2): `Export-DqixMapSources.ps1` and the `maps` preparation stage
+now produce a 268-row `obg-sources.csv` from the existing OBG inventory and copy it into
+`TEXTURE_LIBRARY`; `Test-DqixMapSources.ps1` passes **13 checks** and the full gate is
+**31/31**. Real-data verification produced 268 sources and previewed `C01M0001.obg`
+without native tile admission. This slice is not in R2; the package and checkpoint must
+be rebuilt before Maps can be claimed for fresh-user acceptance. `Test-DqixNavigation.ps1`
+now waits for the explicit map error text, not merely the error flag; this is a test-only
+readiness hardening. One 31-suite run hit a transient source-repair `File.Replace` lock
+with successful rollback; standalone and the next full run passed, and no fix is claimed.
 Navigation/dark mode are registered in the gate: `Test-DqixNavigation.ps1` → **42
 assertions** and `Test-DqixDarkMode.ps1` → **33 assertions**. One full-gate run exposed a
 masked teardown error; the test now preserves the primary exception, writes
@@ -41,9 +51,9 @@ combo/list/gallery field colors; clean light revert on both forms; fixed 3D canv
 the model browser forwards dark mode into a new area window; area window/field
 colors match the main viewer; empty temp workspace so construction/theming needs
 no prepared workspace and writes no files; native PNG bytes unchanged);
-`Test-DqixWorkbenchAcceptance.ps1` → **30/30 PASS**; `CompileAll2.ps1`
+`Test-DqixWorkbenchAcceptance.ps1` → **31/31 PASS**; `CompileAll2.ps1`
 compile ok; `Test-DqixPortableStartup.ps1` → **24 checks without a checkpoint**;
-`Test-DqixReleaseSafety.ps1` → **107 checks**; `Verify-DqixDependencies.ps1
+`Test-DqixReleaseSafety.ps1` → **108 checks**; `Verify-DqixDependencies.ps1
 -SourceOnly` → **91 files**. Details: `docs/workbench/area-viewer-dark-theme.md`.
 2026-10-19 performance baseline (measurement only, full cohort): warm startup
 23.6-24.1 s wall (initialization ~20 s; show-to-first-results 1.6-1.9 s); cold
@@ -98,7 +108,7 @@ checks twice**; `CompileAll2.ps1` compile ok. Details:
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (30/30, including navigation and dark mode); citation check (115) + second-person review packet (71 + probe 28) + decomp reference (135) + performance baseline 2026-10-19 + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (53) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (151) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 still has the render-artifact defect open (scene/area dark theme fixed in source 2026-10-19, pending owner re-verify); R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (31/31, including navigation and dark mode); citation check (115) + second-person review packet (71 + probe 28) + decomp reference (135) + performance baseline 2026-10-19 + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (53) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (151) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 still has the render-artifact defect open (scene/area dark theme fixed in source 2026-10-19, pending owner re-verify); R10 |
 
 ## Manual gate 5 record (2026-10-19)
 

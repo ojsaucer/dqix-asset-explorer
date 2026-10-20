@@ -118,7 +118,11 @@ try{
     $map=Field $viewer.MapBrowser 'current';$originalPath=$map.Path
     $map.Path=Join-Path $run 'absent-map.obg'
     (Control 'MapSource').SelectedIndex=-1;$viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > name0.obg')
-    Pump {$viewer.MapBrowser.LastError -and !$viewer.MapBrowser.PreviewReady}
+    Pump {
+        $viewer.MapBrowser.LastError -and
+        !$viewer.MapBrowser.PreviewReady -and
+        $viewer.MapBrowser.StatusText.StartsWith('Preview unavailable:')
+    }
     Assert ("Map failure is explicit, with no old preview passing as Ready: "+$viewer.MapBrowser.StatusText) (!$viewer.MapBrowser.PreviewReady -and $viewer.MapBrowser.StatusText.StartsWith('Preview unavailable:'))
     $map.Path=$originalPath
     $viewer.MapBrowser.SelectSource($mapIdentity)

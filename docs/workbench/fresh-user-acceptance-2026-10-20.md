@@ -86,13 +86,37 @@ still succeeds. This is graceful but contradicts the README's Symbols claim.
 
 These remain optional as documented and are not counted as a failure.
 
+## Source follow-up — map slice
+
+After this acceptance run, the public preparation gained a bounded map-source stage:
+
+- `Export-DqixMapSources.ps1` reads the complete 268-row minimap OBG inventory,
+  parses each native source, and binds each row to the source bytes by SHA256.
+- The `maps` stage writes `TEXTURE_MAPS\obg-sources.csv` and a source-only summary;
+  the library stage copies the index into `TEXTURE_LIBRARY` so the checkpoint carries
+  `obg-sources.csv`.
+- Scope is **browse-only**: no native tile admissions, no private coverage ledger, no
+  inspection PNGs, and no assembled replacement assets. The viewer renders the assembled
+  map preview directly from each hash-verified OBG source.
+- Real-data verification on the fresh workspace: **268** sources, **0** native tile
+  targets; `C01M0001.obg` previewed at 200 x 248 with 719 tiles and status
+  `Preview only - ... 0 of 719 original tiles available. source-preview-only.` The
+  preview capture is `%TEMP%\opencode\dqix-public-map-preview.png`.
+- `Test-DqixMapSources.ps1` covers the exact 268-source gate, hash-bound rows,
+  source-only output, and fresh-output/incomplete-corpus rejection: **13 checks**.
+- This slice is **not in `RELEASE_BUNDLE_CLEAN_20261020_R2`** and the existing fresh
+  checkpoint was not rebuilt. The R2 Maps tab therefore remains empty until the next
+  bundle build and fresh preparation. `OBG` source paths are absolute, so prepared-
+  workspace relocation with maps is not yet verified.
+
 ## Verdict
 
 Do **not** mark the fresh-user packaged acceptance gate passed. The public bundle is a
 working Textures/Sprites/Models browser, but Maps and Symbols do not meet the current
-README/feature claims. The owner selected the fix path. The remaining bounded slices are:
+README/feature claims. The owner selected the fix path. The map source slice is now
+verified in source, but the remaining package work is:
 
-1. produce public map sources from the existing 268 OBG rows, and
+1. rebuild the bundle and rerun fresh preparation/acceptance with the map stage, and
 2. define a public symbol policy (include a public package or make Symbols explicitly
    optional and remove the hardcoded private package arguments).
 
@@ -109,5 +133,8 @@ package and this record.
 - Completed Models capture: `%TEMP%\opencode\dqix-fresh-models-after150.png`.
   The earlier `models2.png` was taken before lazy indexing finished and is not evidence
   of an empty Models tab.
+- Map source slice: `%TEMP%\opencode\dqix-public-map-preview.png`,
+  `Test-DqixMapSources.ps1` (13 checks), and the real `obg-sources.csv` in
+  `%TEMP%\opencode\dqix-map-sources-real-90525304a8944dbb953634b9955e69e9`.
 - The GUI was left open on the Models tab for owner inspection; it was not closed by
   the test.

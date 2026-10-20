@@ -6,7 +6,7 @@
     "Open-DqixTextureViewer.cmd", "Open-DqixTextureViewer.vbs", "Start-DqixTextureViewer.ps1",
     "Initialize-DqixViewerStartup.ps1", "DqixFileSafety.ps1", "DqixWorkspace.ps1",
     "Prepare-DqixWorkspace.ps1", "Invoke-DqixRomPreparation.ps1", "Extract-DqixRom.ps1",
-    "Export-DqixTextures.ps1", "Export-Dqix2D.ps1", "Get-DqixTextureCandidates.ps1",
+    "Export-DqixTextures.ps1", "Export-Dqix2D.ps1", "Export-DqixMapSources.ps1", "Get-DqixTextureCandidates.ps1",
     "Set-DqixCandidateContext.ps1", "Build-DqixTextureLibrary.ps1", "New-DqixRomCheckpoint.ps1",
     "DqixCatalogIntegrity.ps1", "DqixGraphicsAdmission.ps1", "Add-DqixReplacementMetadata.ps1", "Add-DqixVerifiedRawMetadata.ps1",
     "DqixDiagnostics.ps1", "DqixPortableProject.ps1", "DqixDecompReference.ps1",

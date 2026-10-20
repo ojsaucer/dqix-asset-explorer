@@ -50,12 +50,21 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   sources**, and the hardcoded symbol package is absent, so Maps and Symbols do not meet
   the README claims. See
   `docs/workbench/fresh-user-acceptance-2026-10-20.md`. Do not mark the gate passed.
-- Navigation and dark mode are registered in the 30-suite gate: 42 and 33 assertions
+- Map source slice: `Export-DqixMapSources.ps1` plus the `maps` preparation stage now
+  produce 268 hash-bound OBG sources and copy `obg-sources.csv` into `TEXTURE_LIBRARY`.
+  `Test-DqixMapSources.ps1` passes 13 checks; real `C01M0001.obg` preview verified with
+  zero native-tile admissions. This is **source-only and not in R2**; rebuild the package
+  and rerun preparation before claiming Maps. `OBG` source paths are absolute, so map
+  relocation is unverified.
+- Navigation and dark mode are registered in the 31-suite gate: 42 and 33 assertions
   respectively. One full-gate run exposed a masked teardown error; the test now preserves
   the primary exception, writes `failure.json`, and avoids a redundant `Dispose` after
   `Close`. The original primary assertion was not captured, and there was no recurrence
   in 16 post-registration standalone runs plus two consecutive full gates; no functional
-  navigation fix is claimed.
+  navigation fix is claimed. The map-failure readiness check now also waits for the
+  explicit `Preview unavailable:` status text instead of only the error flag; this is
+  test-only. One 31-suite run hit a transient source-repair `File.Replace` lock with
+  successful rollback; standalone and the next full run passed, with no fix claimed.
 - Research/UI durable-session integration was assigned to subagent
   `ses_ead06d343ffeURQaI2CF9uOQsI`. The deliverable has since been integrated and
   reviewed at this checkpoint: `DqixResearchSession.cs` is wired into compile, startup
@@ -67,7 +76,7 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
   refusal inside recognized projects except their `outputs\`, persistent sidecar gate,
   change detection before/after replace, and conditional rollback that never overwrites
   a concurrent writer. `Test-DqixSchemaMigration.ps1` **151 checks**; full workbench gate
-  **30/30**. The replace passes the retained backup to `ReplaceFile` so the old target is
+  **31/31**. The replace passes the retained backup to `ReplaceFile` so the old target is
   renamed rather than deleted, avoiding intermittent `ERROR_UNABLE_TO_REMOVE_REPLACED`
   under file scanners. See `docs/workbench/schema-migration.md`.
 - External project-source reconnect is now retained in memory for the open session,
