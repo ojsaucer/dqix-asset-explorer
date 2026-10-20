@@ -100,9 +100,57 @@ try{
     Check ($panel.Session.SelectedAssetId -eq 'asset:synthetic-2' -and (Control 'ProposalName').Text -eq '') 'explicit discard allows back navigation without retargeting a draft'
     Click 'Forward'
     Check ($panel.Session.SelectedAssetId -eq 'asset:synthetic-1') 'forward navigation restores selected asset after cancelled back attempt'
+    # Actual main form, same process: the panel mutates project sources through the
+    # session's own held lease. A second (cross-process) lease acquisition would fail.
+    Check ($null -ne $panel.Session.Lease) 'the leased session exposes its held project lease read-only'
+    $projectDir=$panel.Session.ProjectDirectory
+    $romDir=Join-Path $projectDir 'rom';[void][IO.Directory]::CreateDirectory($romDir)
+    $sourceBytes=New-Object byte[] 1024
+    for($i=0;$i -lt 1024;$i++){$sourceBytes[$i]=[byte](($i*7+11)%251)}
+    $seedSource=Join-Path $romDir 'seed.nds';[IO.File]::WriteAllBytes($seedSource,$sourceBytes)
+    $sourceHash=[DqixDurableJson]::Hash($seedSource)
+    [DqixPortableProject]::SetProjectRomSource($panel.Session.Lease,'owned-copy','rom\seed.nds',$sourceHash,1024)
+    Remove-Item -LiteralPath $seedSource
+    $relocatedSource=Join-Path $romDir 'relocated.nds';[IO.File]::WriteAllBytes($relocatedSource,$sourceBytes)
+    $projectJson=Join-Path $projectDir 'project.json'
+    $researchFile=Join-Path $projectDir 'research\research.json'
+    $researchHash=[DqixDurableJson]::Hash($researchFile)
+    $panel.ConnectProjectSource($relocatedSource)
+    $manifest=[DqixDurableJson]::Parse([IO.File]::ReadAllText($projectJson))
+    Check ($manifest['romSource']['relativePath'] -ceq 'rom\relocated.nds' -and $manifest['romSource']['fullHash'] -ceq $sourceHash -and $manifest['romSource']['sizeBytes'] -eq 1024) 'panel connect persists the verified in-project source as a project-relative romSource'
+    Check ((Control 'ProjectSourceStatus').Text -match 'connected' -and (Control 'ProjectSourceStatus').Text -match [regex]::Escape('rom\relocated.nds')) 'project-source status reports the connected relative path'
+    Check ((Control 'ConnectProjectSource').Enabled -and (Control 'ClearProjectSource').Enabled) 'a connected writable project enables both project-source controls'
+    $externalDir=Join-Path $tmp 'external source directory';[void][IO.Directory]::CreateDirectory($externalDir)
+    $externalSource=Join-Path $externalDir 'identical.nds';[IO.File]::WriteAllBytes($externalSource,$sourceBytes)
+    $manifestBefore=[IO.File]::ReadAllText($projectJson)
+    $panel.ConnectProjectSource($externalSource)
+    Check ([IO.File]::ReadAllText($projectJson) -ceq $manifestBefore) 'an external identical source is accepted session-only and persists nothing'
+    Check ($panel.StatusText -match 'not persisted' -and $panel.StatusText -match [regex]::Escape($externalSource)) 'the session-only acceptance is visible with the external path and no persistence'
+    $wrongSource=Join-Path $romDir 'wrong.nds'
+    $wrongBytes=New-Object byte[] 1024;[Array]::Copy($sourceBytes,$wrongBytes,1024);$wrongBytes[0]=[byte]($wrongBytes[0]+1)
+    [IO.File]::WriteAllBytes($wrongSource,$wrongBytes)
+    $manifestBefore=[IO.File]::ReadAllText($projectJson)
+    $panel.ConnectProjectSource($wrongSource)
+    Check ([IO.File]::ReadAllText($projectJson) -ceq $manifestBefore) 'a wrong-hash in-project source is refused with project.json bytes unchanged'
+    Check ($panel.StatusText -match 'differs|not connected') 'the refused source reports the local verification error in the panel status'
+    $panel.ConfirmProjectSourceClear=[Func[string,bool]]{param($message) return $false}
+    $manifestBefore=[IO.File]::ReadAllText($projectJson)
+    $panel.ClearProjectSource()
+    Check ([IO.File]::ReadAllText($projectJson) -ceq $manifestBefore -and [DqixPortableProject]::GetProjectSourceStatus($projectDir).Reason -eq 'connected') 'a declined source clear keeps the stored source and writes nothing'
+    $panel.ConfirmProjectSourceClear=[Func[string,bool]]{param($message) return $true}
+    $panel.ClearProjectSource()
+    $cleared=[DqixDurableJson]::Parse([IO.File]::ReadAllText($projectJson))
+    Check ($cleared.ContainsKey('romSource') -and $null -eq $cleared['romSource']) 'the panel clear removes only the romSource field'
+    Check ([DqixDurableJson]::Hash($researchFile) -ceq $researchHash) 'the panel clear keeps research bytes'
+    Check (Test-Path -LiteralPath $relocatedSource) 'the panel clear leaves the source file untouched'
+    Check ((Control 'ProjectSourceStatus').Text -match 'no-source' -and !(Control 'ConnectProjectSource').Enabled -and !(Control 'ClearProjectSource').Enabled) 'a cleared project reports no-source and disables both project-source controls'
     Click 'CloseProject'
     $viewer.Inspect($library.Items[1])
     Check ($null -eq $panel.Session -and $panel.Workflow.ProposalEditor.AssetId -eq 'asset:synthetic-2') 'closing research leaves normal asset browsing available'
+    Check ((Control 'ProjectSourceStatus').Text -match 'No project' -and !(Control 'ConnectProjectSource').Enabled -and !(Control 'ClearProjectSource').Enabled) 'closing the project reports no project and disables the source controls'
+    Input 'ProjectPath' $projectDir;Click 'OpenProject'
+    Check ($null -ne $panel.Session -and $panel.Session.Store.proposals[0].proposedName -eq 'synthetic_unsaved_edit') 'the research panel remains usable after session close/reopen'
+    Check ((Control 'ProjectSourceStatus').Text -match 'no-source') 'the reopened project reports its no-source status'
     Write-Output "PASS: $script:checks main-viewer research selection checks. Synthetic evidence: $tmp"
 }finally{
     $panel.ConfirmSaveDiscardCancel=[Func[string,Windows.Forms.DialogResult]]{param($message) return [Windows.Forms.DialogResult]::No}

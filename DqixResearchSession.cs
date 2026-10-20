@@ -10,6 +10,10 @@ public sealed class DqixResearchSession : IDisposable
     DqixPortableProject.ProjectLease lease;
     string savedJson;
     public string ProjectDirectory { get; private set; }
+    // The held lease is exposed read-only so an in-process host (the research panel)
+    // can use the existing project source APIs without acquiring a second,
+    // cross-process lease. Null after Dispose; callers must not release it.
+    public DqixPortableProject.ProjectLease Lease { get { return lease; } }
     public DqixResearchStore Store { get; private set; }
     public string RawResearch { get; private set; }
     public string ReadOnlyReason { get; private set; }

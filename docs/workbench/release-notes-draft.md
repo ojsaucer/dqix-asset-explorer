@@ -71,9 +71,9 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (24/24 workbench gate including prepared-workspace relocation, project source
-  reconnect and conservative research schema migration); packaged startup
-  and release safety pass; G2–G4 evidence incomplete.
+  pass (25/25 workbench gate including prepared-workspace relocation, project source
+  reconnect, conservative research schema migration and the minimal repair/reconnect UI);
+  packaged startup and release safety pass; G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 
@@ -108,7 +108,8 @@ Untested acceptance-matrix cases (not claimed supported):
 | Numeric performance budgets | Deferred | Baseline partial; budgets not agreed (R04) |
 | Monster provider compile issue (stale) | Verified | Test passed during review |
 | Migration with backup before schema change | Implemented (research only, conservative) | v1->v2 plan/apply with retained backup, atomic replace and post-write re-validation (99 checks); incomplete v1 packages stay read-only and Blocked, no invented fields; project schemas have no older version |
-| Reconnect/relocation of prepared workspace | Implemented (synthetic + real-shaped probe) | v2 relative pointer, plan/apply repair with backups and hash binding; 87 checks; real external-drive move and UI reconnect deferred |
+| Reconnect/relocation of prepared workspace | Implemented (synthetic + real-shaped probe) | v2 relative pointer, plan/apply repair with backups and hash binding; 87 checks; real external-drive move still deferred |
+| Repair/reconnect UI | Implemented (synthetic) | `Open-DqixSourceRepair.ps1` startup prompt + dialog (plan first, never auto-apply); Research tab panel status/connect/clear only through the held session lease; 91 + 43 checks; first-source linking and persistent external reconnect remain CLI/session-only |
 | Embedded absolute path rebind/rebuild | Implemented for prepared pointer/checkpoint | `Repair-DqixPreparedWorkspace.ps1`; future preparation writer still emits v1 until changed |
 | Upstream submission and naming acceptance | Deferred | Proposals local-only |
 | ROM rebuilding, painting UI, new regional support | Deferred | Out of scope this pass |

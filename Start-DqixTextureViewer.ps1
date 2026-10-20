@@ -88,6 +88,10 @@ if('DqixTextureViewer' -as [type]){throw 'Start the viewer in a fresh PowerShell
 . "$PSScriptRoot\DqixWorkspace.ps1"
 $diagScript=Join-Path $PSScriptRoot 'DqixDiagnostics.ps1'
 if (Test-Path -LiteralPath $diagScript) { . $diagScript }
+# Source-repair helpers are dot-sourced for the one-shot relocation prompt below.
+# The script's main guard keeps dot-sourcing from opening the repair dialog.
+$sourceRepairScript=Join-Path $PSScriptRoot 'Open-DqixSourceRepair.ps1'
+if (Test-Path -LiteralPath $sourceRepairScript -PathType Leaf) { . $sourceRepairScript }
 $explicitWorkspace = [bool]$Workspace -or [bool]$env:DQIX_WORKSPACE -or [bool]$env:DQIX_VIEWER_WORKSPACE
 $layout=Resolve-DqixWorkspace $Workspace
 $Workspace=$layout.Workspace
@@ -96,18 +100,57 @@ $lifecyclePath=Join-Path $Workspace ('diagnostics\viewer-'+$PID+'-'+[guid]::NewG
 Write-DqixViewerLifecycle 'workspace-resolved' ($layout.Source+': '+$Workspace)
 Write-DqixViewerLifecycle 'checkpoint-discovery'
 $romHash = $null
-if ($RomPath) {
-    $RomPath = Get-DqixLocalPath $RomPath
-    $romHash = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA256).Hash.ToLowerInvariant()
-    if (!$CheckpointPath) {
-        $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $Workspace $romHash) $romHash
-        if ($prepared) { $CheckpointPath = $prepared.Checkpoint }
+# One explicit repair offer and one retry, and only for the relocation-required
+# message. Declining, an ineligible plan or an unrepaired failure rethrows the
+# original error below, so the existing failure presentation is unchanged.
+$discoveryAttempt=0
+$discoveryDone=$false
+while(!$discoveryDone){
+    $discoveryAttempt++
+    try {
+        if ($RomPath) {
+            $RomPath = Get-DqixLocalPath $RomPath
+            $romHash = (Get-FileHash -LiteralPath $RomPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if (!$CheckpointPath) {
+                $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $Workspace $romHash) $romHash
+                if ($prepared) { $CheckpointPath = $prepared.Checkpoint }
+            }
+        }
+        if (!$CheckpointPath -and !$RomPath) {
+            $legacy = Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
+            if ($AllowLegacyCheckpoint -and !$explicitWorkspace -and (Test-Path -LiteralPath $legacy)) { $CheckpointPath = $legacy }
+            else { $CheckpointPath = Find-DqixCheckpoint $Workspace }
+        }
+        $discoveryDone=$true
+    } catch {
+        $discoveryFailure=$_
+        if ($discoveryAttempt -ge 2 -or
+            $discoveryFailure.Exception.Message -notmatch 'relocation is required|relocation or reconnect is required' -or
+            !(Get-Command Request-DqixStartupRepair -ErrorAction SilentlyContinue)) { throw $discoveryFailure }
+        Write-DqixViewerLifecycle 'checkpoint-repair-prompt' $discoveryFailure.Exception.Message
+        $discoveryRepairScope=$Workspace
+        if ($romHash) { $discoveryRepairScope=Get-DqixRomScope $Workspace $romHash }
+        # Non-interactive runs never block and never repair automatically: the
+        # confirmation declines, so no write happens. A suppression hook cannot
+        # change service behavior.
+        $discoveryRepairConfirm={ param([string]$Text) return $false }
+        if (!$ValidateOnly -and $env:DQIX_SOURCE_REPAIR_PROMPT -ne 'suppress') {
+            Add-Type -AssemblyName System.Windows.Forms
+            $discoveryRepairConfirm={
+                param([string]$Text)
+                return ([Windows.Forms.MessageBox]::Show($Text,'DQIX prepared workspace relocation',[Windows.Forms.MessageBoxButtons]::YesNo,[Windows.Forms.MessageBoxIcon]::Question) -eq [Windows.Forms.DialogResult]::Yes)
+            }
+        }
+        $discoveryRepair=$null
+        try { $discoveryRepair=Request-DqixStartupRepair -Scope $discoveryRepairScope -RomSHA256 $romHash -Confirm $discoveryRepairConfirm }
+        catch { Write-DqixViewerLifecycle 'checkpoint-repair-error' $_.Exception.Message }
+        if($null -eq $discoveryRepair -or !$discoveryRepair.Applied){
+            Write-DqixViewerLifecycle 'checkpoint-repair-declined' $(if($discoveryRepair){'Status='+$discoveryRepair.Status}else{'no-result'})
+            throw $discoveryFailure
+        }
+        Write-DqixViewerLifecycle 'checkpoint-repair-applied' ('Status='+$discoveryRepair.Status)
+        $CheckpointPath=$null
     }
-}
-if (!$CheckpointPath -and !$RomPath) {
-    $legacy = Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
-    if ($AllowLegacyCheckpoint -and !$explicitWorkspace -and (Test-Path -LiteralPath $legacy)) { $CheckpointPath = $legacy }
-    else { $CheckpointPath = Find-DqixCheckpoint $Workspace }
 }
 if (!$CheckpointPath) {
     if ($ValidateOnly) { throw 'No prepared checkpoint. Run Prepare-DqixWorkspace.ps1 first or pass -CheckpointPath.' }

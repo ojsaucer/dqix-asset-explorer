@@ -36,6 +36,7 @@ try {
     $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
     $bound += 'dqix-monster-naming-pilot-sources.json'
+    $bound += 'Open-DqixSourceRepair.ps1'
     $hashes=@{}
     foreach($name in $bound){
         $helperPath=Join-Path $PSScriptRoot $name

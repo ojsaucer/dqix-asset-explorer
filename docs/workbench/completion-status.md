@@ -3,19 +3,21 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update (2026-10-19 schema-migration slice):
-`Test-DqixWorkbenchAcceptance.ps1` → **24/24 PASS**; `Test-DqixSchemaMigration.ps1`
-→ **99 checks**; `Test-DqixResearchStore.ps1` → **136 checks**;
-`Test-DqixResearchWorkflow.ps1` → **18 checks**. Independent review confirmed the
-promotion changes only the `schemaVersion` value, that a migrated package round-trips to
-the original v2 bytes, and that UNC/root-only-missing cases fail closed with no writes
-(17 checks). Previously recorded in this pass: relocation 87, project source reconnect
-87, release safety 104, `Verify-DqixDependencies.ps1 -SourceOnly` 88 files,
-`Test-DqixPortableStartup.ps1` (existing real checkpoint) **23 checks,
-PreparationStarted=False**; independent real-shaped relocation probe (15,961 canonical
-assets, exit 0); `Test-DqixViewerResearchSelection.ps1` **27 checks**;
+Verification for this update (2026-10-19 source repair/reconnect UI slice):
+`Test-DqixWorkbenchAcceptance.ps1` → **25/25 PASS**; `Test-DqixSourceRepairUi.ps1`
+→ **91 checks**; `Test-DqixViewerResearchSelection.ps1` → **43 checks** (main-form
+lease-sharing project source connect/clear plus the earlier selection checks); independent
+review probes (19 checks) confirmed dialog-open/declined paths never write, accepted
+repair retains backups, `Current` is a no-op without prompting, the panel mutates only
+through the held session lease, and an external source stays session-only. Previously
+recorded in this pass: schema migration 99, research store 136, research workflow 18,
+relocation 87, project source reconnect 87, `Test-DqixReleaseSafety.ps1` **105 checks**,
+`Verify-DqixDependencies.ps1 -SourceOnly` **89 files**, `Test-DqixPortableStartup.ps1`
+**22 checks without a checkpoint** (23 with the existing real checkpoint earlier);
+independent real-shaped relocation probe (15,961 canonical assets, exit 0);
 `Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23 checks twice**;
 `CompileAll2.ps1` compile ok. Details:
+`docs/workbench/source-repair-ui.md`,
 `docs/workbench/schema-migration.md`,
 `docs/workbench/relocation-reconnect-migration.md`,
 `docs/workbench/external-source-reconnect.md`,
@@ -29,7 +31,7 @@ assets, exit 0); `Test-DqixViewerResearchSelection.ps1` **27 checks**;
 | D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Warm-cache baseline recorded (10 ops, 113340 assets, ~674 MB peak); cold/external-drive unmeasured; manual gate 5 recorded with 4 defects |
 | C1 contracts | Implemented | `docs/workbench/contracts/*`; `tests/workbench/contracts/*` | Passing in the 19-test gate |
 | R1 diagnostics | Partial | `DqixDiagnostics.cs/.ps1`; `Test-DqixDiagnostics.ps1` | Hidden-launcher UX still limited; R09 |
-| P1 portable projects | Partial | `DqixPortableProject.cs/.ps1` (storage-3), `DqixWorkspace.ps1`, `Repair-DqixPreparedWorkspace.ps1`, `DqixResearchStore.cs/.ps1`; `Test-DqixPortableProject.ps1`, `Test-DqixRelocationSimulation.ps1`, `Test-DqixWorkspaceRelocation.ps1` (87), `Test-DqixProjectReconnect.ps1` (87), `Test-DqixSchemaMigration.ps1` (99) | Lock/storage defects fixed; prepared-workspace relocation/reconnect implemented (v2 relative pointer, plan/apply, backups, fail-closed hash binding, rollback) and independently probed against the real prepared metadata; project `romSource` identity/status/reconnect implemented with full-hash identity, session-only external reconnect and strict `relativePath` rules; research schema v1->v2 migration implemented conservatively (promote only when the package already passes full writable v2 validation; otherwise Blocked with inventory, no invented fields, backup + rollback). **Still open:** project schemas have no older version to migrate, persistent external reconnect, reconnect UI, future preparation writer v2, exFAT/power-loss; R02/R03 partially closed |
+| P1 portable projects | Partial | `DqixPortableProject.cs/.ps1` (storage-3), `DqixWorkspace.ps1`, `Repair-DqixPreparedWorkspace.ps1`, `DqixResearchStore.cs/.ps1`, `Open-DqixSourceRepair.ps1`, `DqixResearchSession.cs`, `DqixResearchPanel.cs`; `Test-DqixPortableProject.ps1`, `Test-DqixRelocationSimulation.ps1`, `Test-DqixWorkspaceRelocation.ps1` (87), `Test-DqixProjectReconnect.ps1` (87), `Test-DqixSchemaMigration.ps1` (99), `Test-DqixSourceRepairUi.ps1` (91), `Test-DqixViewerResearchSelection.ps1` (43) | Lock/storage defects fixed; prepared-workspace relocation/reconnect implemented (v2 relative pointer, plan/apply, backups, fail-closed hash binding, rollback) and independently probed against the real prepared metadata; project `romSource` identity/status/reconnect implemented with full-hash identity, session-only external reconnect and strict `relativePath` rules; research schema v1->v2 migration implemented conservatively (promote only when the package already passes full writable v2 validation; otherwise Blocked with inventory, no invented fields, backup + rollback); minimal repair/reconnect UI implemented (startup relocation prompt, sources dialog, in-process panel connect/clear through the held session lease; no auto-apply). **Still open:** project schemas have no older version to migrate, persistent external reconnect, first-source linking (CLI), future preparation writer v2, exFAT/power-loss; R02/R03 partially closed |
 | I1 decomp importer | Partial | `DqixDecompReference.cs/.ps1`; `data/reference-index/*` | **0 resolved symbols**; 44/44 unresolved because config holds plain names while `symbols.txt` uses mangled C++ names; needs reviewed matching rule; R06 |
 | A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
 | L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
@@ -38,7 +40,7 @@ assets, exit 0); `Test-DqixViewerResearchSelection.ps1` **27 checks**;
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (23/23); prepared-workspace relocation (87) + project source reconnect (87) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (25/25); source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
@@ -91,17 +93,20 @@ preview/library render artifact.
 
 ## Gates
 
-- **A (packaged startup)** — validated: 23 startup checks + 104 release-safety checks, and
-  the staged bundle closure test passes.
+- **A (packaged startup)** — validated: 23 startup checks with the real checkpoint (22 in
+  the latest no-checkpoint run) + 105 release-safety checks, and the staged bundle closure
+  test passes.
 - **B (durable project safety)** — partial: synthetic journaled save/recovery/locking pass;
   prepared-workspace relocation/reconnect is implemented and synthetic-tested (87 checks)
   plus real-shaped independent probe; project `romSource` status/reconnect is
   implemented and full-hash tested (87 checks, external reconnect session-only);
   research schema v1->v2 migration is implemented conservatively (99 checks; promotes
   only packages that already pass full writable v2 validation, otherwise Blocked with an
-  inventory and no writes). Project schemas have no older version to migrate. Persistent
-  external reconnect, reconnect UI, real drive-letter/exFAT moves and power-loss are not
-  certified.
+  inventory and no writes); the minimal repair/reconnect UI is implemented (91 + 43
+  checks: startup relocation prompt, status-only dialog, in-process panel connect/clear
+  through the held session lease, no auto-apply). Project schemas have no older version to
+  migrate, first-source linking still needs lease-free tooling/CLI, and persistent
+  external reconnect, real drive-letter/exFAT moves and power-loss are not certified.
 - **C (trustworthy data)** — **partial**: one real USA/en combat chain (numeric monster
   ID 2: definition table -> `.mon` -> `.cchr` -> BMD0 -> two exact browser textures)
   is demonstrated and source-cited. Whole-ROM identity and ARM binary equivalence are
@@ -110,7 +115,9 @@ preview/library render artifact.
   synthetically; the ID 2 citation/review/export path is now real for one prepared
   workspace. No second-person import/review run and no bestiary/animation semantics.
 - **E (UI workflow)** — real-data automated: opt-in viewer workflow 23 checks (twice);
-  the synthetic 45-check suite still applies. Not yet a manual end-user session.
+  the synthetic 45-check suite still applies; the repair/reconnect UI (startup prompt,
+  dialog, panel source controls) is covered by 91 + 43 synthetic checks. Not yet a manual
+  end-user session.
 - **F (release evidence)** — incomplete: gates 4, 5 defects, and 6 remain open; gate 3
   is now partially evidenced.
 

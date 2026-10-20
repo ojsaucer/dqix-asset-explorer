@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 24/24 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 25/25 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
@@ -20,10 +20,15 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   (`Test-DqixProjectReconnect.ps1`, 87 checks) with full-hash identity and no rooted
   path persisted. Research v1->v2 migration is implemented conservatively and tested
   (`Test-DqixSchemaMigration.ps1`, 99 checks; promotion only when the package already
-  passes full writable v2 validation, backup + rollback otherwise). Still not
+  passes full writable v2 validation, backup + rollback otherwise). The minimal
+  repair/reconnect UI is implemented: startup relocation prompt and dialog are plan-first
+  and never auto-apply, and the Research tab panel connects/clears the project source
+  through the held session lease (`Test-DqixSourceRepairUi.ps1`, 91 checks;
+  `Test-DqixViewerResearchSelection.ps1`, 43 checks). Still not
   demonstrated: project schema migration (no older project version exists), persistent
-  external reconnect, reconnect UI, second-instance/crash/disk-full, exFAT and real
-  drive-letter changes. I1 has 0 resolved symbols (pin/mangled-name mismatch, see R06).
+  external reconnect, first-source linking (lease-free tooling/CLI), second-instance/
+  crash/disk-full, exFAT and real drive-letter changes. I1 has 0 resolved symbols
+  (pin/mangled-name mismatch, see R06).
 - **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
   prepared USA/en workspace) is demonstrated in the actual viewer, cited to the pinned
   decomp revision, saved as a local hypothesis, reviewed, exported, and reopened
@@ -48,8 +53,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   multi-ROM switch is not exercised.
 - Disconnected sources reconnect: prepared-workspace under-scope reconnection is
   implemented and hash-validated; project `romSource` status/reconnect is implemented
-  with full-hash identity (external reconnect is session-only). Reconnecting an
-  arbitrary external location persistently and a reconnect UI are still deferred.
+  with full-hash identity (external reconnect is session-only) and the repair/reconnect
+  UI presents both (startup prompt, dialog, in-process panel controls). Reconnecting an
+  arbitrary external location persistently and linking a first source from the UI are
+  still deferred.
 - Startup failure Code 1 shows stage/cause/log path: PASS (synthetic packaged failure).
 - Theme/high-DPI/keyboard: manual record captured. Nav text clipping at 150%/200% and the
   missing Alt accelerators were fixed in source on 2026-10-19 and await owner re-verify.
@@ -60,16 +67,18 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **24/24 PASS** (includes contract tests and all
+`Test-DqixWorkbenchAcceptance.ps1` → **25/25 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
-2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`;
-`Test-DqixWorkspaceRelocation.ps1` 87 checks; `Test-DqixProjectReconnect.ps1` 87 checks;
-`Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixResearchStore.ps1` 136 checks;
+2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`
+(22 in the latest no-checkpoint run); `Test-DqixWorkspaceRelocation.ps1` 87 checks;
+`Test-DqixProjectReconnect.ps1` 87 checks;
+`Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
+`Test-DqixResearchStore.ps1` 136 checks;
 `Test-DqixResearchWorkflow.ps1` 18 checks; `Test-DqixViewerResearchSelection.ps1`
-27 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
-on the prepared workspace; `Test-DqixReleaseSafety.ps1` 104 checks;
-`Verify-DqixDependencies.ps1 -SourceOnly` 88 files. Previously recorded and not re-run:
+43 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice
+on the prepared workspace; `Test-DqixReleaseSafety.ps1` 105 checks;
+`Verify-DqixDependencies.ps1 -SourceOnly` 89 files. Previously recorded and not re-run:
 `CompileAll2.ps1` compile ok.
 `Test-DqixPackagedStartup.ps1` closure verified after the flat-manifest fix.
 

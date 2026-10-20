@@ -8,6 +8,9 @@ public class DqixResearchWindow : Form
     {
         Text="DQIX Research Workbench";Width=1180;Height=840;StartPosition=FormStartPosition.CenterScreen;
         panel=new DqixResearchPanel();Controls.Add(panel);
+        // Source repair belongs to the prepared viewer, which owns the workspace scope.
+        // This standalone host reports the request locally instead of crashing.
+        panel.SourceRepairRequested+=delegate{panel.ShowSourceRepairMessage("Source repair is not hosted in this window. Open the prepared viewer and use Sources…, or run Open-DqixSourceRepair.ps1; nothing was changed.");};
         FormClosing+=delegate(object sender,FormClosingEventArgs e){if(!panel.TryCloseSession())e.Cancel=true;};
     }
     public DqixResearchPanel Panel { get { return panel; } }

@@ -20,6 +20,8 @@ public class DqixResearchPanel : UserControl
     Label status,assetLabel;
     DataGridView proposals,conflicts;
     Button save,propose,edit,review,export,preview,apply,recover;
+    Label projectSourceStatus;
+    Button connectProjectSource,clearProjectSource;
     Button investigateMonster,cancelInvestigation,useInvestigationCitation;
     ComboBox investigationAssets,investigationReferences;
     TextBox investigationDetails;
@@ -30,6 +32,7 @@ public class DqixResearchPanel : UserControl
     public event Action MonsterInvestigationCancelled;
     public event Action<string> InvestigationAssetRequested;
     public event Action InvestigationCitationRequested;
+    public event Action SourceRepairRequested;
     sealed class InvestigationAsset {
         public string Id,Label;
         public override string ToString(){return Label+" ["+Id+"]";}
@@ -41,6 +44,7 @@ public class DqixResearchPanel : UserControl
     }
     public Func<string,DialogResult> ConfirmSaveDiscardCancel;
     public Func<string,bool> ConfirmRecovery;
+    public Func<string,bool> ConfirmProjectSourceClear;
     public Action<string> SaveFaultInjector;
     public DqixResearchSession Session { get { return session; } }
     public DqixResearchWorkflow Workflow { get { return workflow; } }
@@ -54,10 +58,16 @@ public class DqixResearchPanel : UserControl
         Dock=DockStyle.Fill;
         ConfirmSaveDiscardCancel=delegate(string text){return MessageBox.Show(this,text,"Unsaved research",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);};
         ConfirmRecovery=delegate(string text){return MessageBox.Show(this,text,"Recover saved research",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK;};
+        ConfirmProjectSourceClear=delegate(string text){return MessageBox.Show(this,text,"Clear project source",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK;};
         var top=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Padding=new Padding(4)};
         rootBox=Input(top,"PortableRoot","Portable root",240);projectName=Input(top,"ProjectName","Project name",130);projectName.Text="Research project";
         Button(top,"NewProject","New project",NewProject);projectBox=Input(top,"ProjectPath","Project directory",260);
         Button(top,"OpenProject","Open project",OpenProject);Button(top,"CloseProject","Close project",delegate{TryCloseSession();});
+        Button(top,"OpenSourceRepair","Sources…",RequestSourceRepair);
+        projectSourceStatus=new Label{Name="ProjectSourceStatus",AccessibleName="Project source status",AutoSize=true,MaximumSize=new Size(430,0),BorderStyle=BorderStyle.FixedSingle,Padding=new Padding(4),Text="No project. Open a project to see or change its stored ROM source."};
+        top.Controls.Add(projectSourceStatus);
+        connectProjectSource=Button(top,"ConnectProjectSource","Connect project source",ChooseProjectSourceFile);
+        clearProjectSource=Button(top,"ClearProjectSource","Clear project source",ClearProjectSource);
         save=Button(top,"SaveResearch","Save research",SaveResearch);recover=Button(top,"RecoverResearch","Recover saved research",RecoverResearch);
         var tabs=new TabControl{Dock=DockStyle.Fill,Name="ResearchPages",AccessibleName="Research pages"};
         var researchPage=new TabPage("Proposals and local review");var exchangePage=new TabPage("Import / export");tabs.TabPages.Add(researchPage);tabs.TabPages.Add(exchangePage);
@@ -103,7 +113,7 @@ public class DqixResearchPanel : UserControl
         var choice=new DataGridViewComboBoxColumn{Name="Choice",HeaderText="Explicit decision"};choice.Items.AddRange("Unresolved","Keep existing","Use incoming");conflicts.Columns.Add(choice);
         exchangePage.Controls.Add(conflicts);exchangePage.Controls.Add(exchangeTop);
         status=new Label{Name="ResearchStatus",Dock=DockStyle.Bottom,Height=55,AutoEllipsis=true,Text="No project. Browsing only; open a project before editing.",AccessibleName="Research save, recovery and error state"};
-        Controls.Add(tabs);Controls.Add(status);Controls.Add(top);RefreshState();
+        Controls.Add(tabs);Controls.Add(status);Controls.Add(top);RefreshState();RefreshProjectSource();
         nameBox.TextChanged+=delegate{RefreshState();};authorBox.TextChanged+=delegate{RefreshState();};rationaleBox.TextChanged+=delegate{RefreshState();};
     }
     TextBox Input(Control parent,string id,string label,int width){parent.Controls.Add(new Label{Text=label,AutoSize=true});var box=new TextBox{Name=id,AccessibleName=label,Width=width};parent.Controls.Add(box);return box;}
@@ -139,6 +149,83 @@ public class DqixResearchPanel : UserControl
         RefreshState();
     }
     public void SetInvestigationPreview(Image image){var old=investigationPreview.Image;investigationPreview.Image=image==null?null:new Bitmap(image);if(old!=null)old.Dispose();}
+    // A host that owns the prepared workspace handles the event and launches the
+    // repair/reconnect dialog. Without a host the request is only reported locally:
+    // it never repairs, prepares or writes anything by itself.
+    void RequestSourceRepair(){
+        if(SourceRepairRequested!=null){SourceRepairRequested();return;}
+        ShowSourceRepairMessage("Source repair is not hosted here. Open the prepared viewer and use Sources…, or run Open-DqixSourceRepair.ps1; nothing was changed.");
+    }
+    public void ShowSourceRepairMessage(string message){status.Text=message??"";RefreshState();}
+    // Project-source area. The panel is the in-process host that already owns the
+    // session lease, so connect/clear reuse session.Lease through the existing
+    // DqixPortableProject mutation APIs. No second lease is ever acquired and no
+    // child process is involved. Failures stay in the panel status path and leave
+    // project.json bytes unchanged.
+    void ChooseProjectSourceFile(){
+        using(var dlg=new OpenFileDialog{Title="Select the source file to verify against the stored identity",Filter="Nintendo DS ROM (*.nds)|*.nds|All files (*.*)|*.*"})
+            if(dlg.ShowDialog(this)==DialogResult.OK)ConnectProjectSource(dlg.FileName);
+    }
+    public void ConnectProjectSource(string path)
+    {
+        try{
+            NeedSession();
+            var held=session.Lease;
+            if(held==null)throw new IOException("The research session is closed; reopen the project before connecting a source.");
+            if(String.IsNullOrWhiteSpace(path)||!Path.IsPathRooted(path))throw new IOException("Select an absolute file path; nothing was changed.");
+            string full=DqixDurableJson.SafePath(path), project=DqixDurableJson.SafePath(session.ProjectDirectory).TrimEnd('\\');
+            if(DqixDurableJson.Inside(full,project)){
+                string relative=full.Substring(project.Length).TrimStart('\\');
+                if(String.IsNullOrEmpty(relative))throw new IOException("Select a source file inside the project directory; nothing was changed.");
+                var stored=DqixPortableProject.GetProjectSourceStatus(session.ProjectDirectory);
+                if(stored.Reason=="no-source")throw new IOException("The project has no stored ROM source identity to verify against; nothing was changed.");
+                string kind=String.IsNullOrEmpty(stored.Kind)?"external-link":stored.Kind;
+                // SetProjectRomSource re-verifies the full hash and length before any
+                // write, and persists a project-relative path only.
+                DqixPortableProject.SetProjectRomSource(held,kind,relative,stored.ExpectedHash,stored.ExpectedBytes);
+                ShowSourceRepairMessage("Verified in-project source persisted as romSource: "+relative);
+            }else{
+                // External paths are verified against the stored identity for this
+                // session only and are never persisted.
+                var result=DqixPortableProject.ReconnectProjectRomSource(held,path);
+                if(!result.Accepted)ShowSourceRepairMessage("Source not accepted ("+result.Reason+"): "+result.Message);
+                else ShowSourceRepairMessage("External source accepted for this session only; not persisted: "+result.SessionPath);
+            }
+        }catch(Exception error){ShowSourceRepairMessage("Source was not connected: "+error.Message);}
+        RefreshProjectSource();
+    }
+    public void ClearProjectSource()
+    {
+        try{
+            NeedSession();
+            var held=session.Lease;
+            if(held==null)throw new IOException("The research session is closed; reopen the project before clearing its source.");
+            var stored=DqixPortableProject.GetProjectSourceStatus(session.ProjectDirectory);
+            if(stored.Reason=="no-source"){ShowSourceRepairMessage("The project has no stored romSource to clear; nothing was changed.");return;}
+            string prompt="Clear the stored romSource from this project?\r\n\r\nStored relative path: "+stored.RelativePath+"\r\n\r\nOnly the romSource field is removed; the source file, research files and all other fields are retained.";
+            if(ConfirmProjectSourceClear==null||!ConfirmProjectSourceClear(prompt)){ShowSourceRepairMessage("Clear declined; nothing was written.");return;}
+            DqixPortableProject.ClearProjectRomSource(held);
+            ShowSourceRepairMessage("Stored romSource cleared; the source file and research files are retained.");
+        }catch(Exception error){ShowSourceRepairMessage("Source was not cleared: "+error.Message);}
+        RefreshProjectSource();
+    }
+    void RefreshProjectSource(){
+        if(projectSourceStatus==null)return;
+        bool writable=session!=null&&!session.IsReadOnly&&!session.PendingRecovery;
+        bool hasSource=false;
+        string text;
+        if(session==null)text="No project. Open a project to see or change its stored ROM source.";
+        else{
+            try{
+                var source=DqixPortableProject.GetProjectSourceStatus(session.ProjectDirectory);
+                hasSource=source.Reason!="no-source";
+                text="Project source: "+source.Reason+(String.IsNullOrEmpty(source.Kind)?"":" ("+source.Kind+")")+(String.IsNullOrEmpty(source.RelativePath)?"":" "+source.RelativePath)+". "+source.Message;
+            }catch(Exception error){text="Project source status unavailable: "+error.Message;}
+        }
+        projectSourceStatus.Text=text;
+        connectProjectSource.Enabled=writable&&hasSource;
+        clearProjectSource.Enabled=writable&&hasSource;
+    }
     void UseInvestigationCitation(){
         if(InvestigationCitationRequested!=null){InvestigationCitationRequested();return;}
         ApplyInvestigationCitation();
@@ -180,7 +267,7 @@ public class DqixResearchPanel : UserControl
         Navigate(entry);
     }
     void Navigate(DqixResearchWorkflow.NavigationEntry entry){if(entry==null)return;string label;entry.Extra.TryGetValue("assetLabel",out label);if(session!=null)session.SelectAsset(entry.SelectedAssetId,label);workflow.ProposalEditor.SelectAsset(entry.SelectedAssetId,label,"",session==null?workflow.Store:session.Store);assetLabel.Text="Asset: "+label+" ["+entry.SelectedAssetId+"]. Verified code proof unavailable; manual input remains a hypothesis.";searchBox.Text=entry.Query;}
-    void Bind(){workflow=DqixResearchWorkflow.Create(session==null?DqixResearchStore.Create():session.Store);manualBox.Checked=false;if(session!=null){projectBox.Text=session.ProjectDirectory;reportBox.Text=NewReportPath();if(history.Current!=null)Navigate(history.Current);}RefreshRows();RefreshState();}
+    void Bind(){workflow=DqixResearchWorkflow.Create(session==null?DqixResearchStore.Create():session.Store);manualBox.Checked=false;if(session!=null){projectBox.Text=session.ProjectDirectory;reportBox.Text=NewReportPath();if(history.Current!=null)Navigate(history.Current);}RefreshRows();RefreshState();RefreshProjectSource();}
     string NewReportPath(){return Path.Combine(session.ProjectDirectory,"outputs","research-report-"+Guid.NewGuid().ToString("N")+".json");}
     void NeedSession(){if(session==null)throw new InvalidOperationException("Open a project first.");}
     void CommitEditor(){if(!EditorDirty)return;var p=DqixResearchStore.FindProposal(session.Store,selectedProposal);if(p==null)selectedProposal=session.Propose(nameBox.Text,rationaleBox.Text,authorBox.Text,ManualPin());else{if(authorBox.Text!=p.author)throw new InvalidOperationException("Existing authorship is retained; Create a new proposal for another author.");session.EditProposal(selectedProposal,nameBox.Text,rationaleBox.Text);}}
@@ -189,7 +276,7 @@ public class DqixResearchPanel : UserControl
     void Switch(DqixResearchSession candidate){try{if(session!=null&&candidate.IsReadOnly)throw new IOException("Replacement research is read-only/invalid; current project remains open. "+candidate.ReadOnlyReason);if(!AllowAbandon())return;var old=session;session=candidate;candidate=null;if(old!=null)old.Dispose();import=null;selectedProposal=null;Bind();status.Text=session.IsReadOnly?session.ReadOnlyReason:session.PendingRecovery?"Pending recovery: saves/edits blocked until explicit recovery.":"Project opened under exclusive lease.";}finally{if(candidate!=null)candidate.Dispose();}}
     void NewProject(){if(String.IsNullOrWhiteSpace(rootBox.Text)){using(var dlg=new FolderBrowserDialog{Description="Choose the movable portable root"}){if(dlg.ShowDialog(this)!=DialogResult.OK)return;rootBox.Text=dlg.SelectedPath;}}if(String.IsNullOrWhiteSpace(projectName.Text))throw new ArgumentException("Project name required.");Switch(DqixResearchSession.Create(rootBox.Text,projectName.Text));}
     void OpenProject(){if(String.IsNullOrWhiteSpace(projectBox.Text)){using(var dlg=new FolderBrowserDialog{Description="Choose project directory"}){if(dlg.ShowDialog(this)!=DialogResult.OK)return;projectBox.Text=dlg.SelectedPath;}}if(session!=null&&String.Equals(DqixDurableJson.SafePath(projectBox.Text).TrimEnd('\\'),session.ProjectDirectory.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))return;Switch(DqixResearchSession.Open(projectBox.Text));}
-    void SaveResearch(){NeedSession();CommitEditor();RefreshRows();session.Save(SaveFaultInjector,false);status.Text="Research saved durably. Review is local, not upstream acceptance.";}
+    void SaveResearch(){NeedSession();CommitEditor();RefreshRows();session.Save(SaveFaultInjector,false);status.Text="Research saved durably. Review is local, not upstream acceptance.";RefreshProjectSource();}
     void RecoverResearch(){NeedSession();if(!ConfirmRecovery("Recovery reloads the known saved original or committed new state. Unsaved in-memory changes will be discarded. Candidates/previous saves/journals are retained. Continue?"))return;session.RecoverAndReload();import=null;Bind();status.Text="Recovery completed; saved state reloaded. Evidence files retained.";}
     DqixResearchStore.CodeReference ManualPin(){if(!manualBox.Checked)throw new InvalidOperationException("No verified code link. Explicitly acknowledge a manual hypothesis and enter its full reference.");return new DqixResearchStore.CodeReference{repository=repoBox.Text.Trim(),commit=commitBox.Text.Trim(),region=regionBox.SelectedItem as string,module=moduleBox.Text.Trim(),address=addressBox.Text.Trim(),symbol=String.IsNullOrWhiteSpace(symbolBox.Text)?null:symbolBox.Text.Trim()};}
     void Propose(){NeedSession();selectedProposal=session.Propose(nameBox.Text,rationaleBox.Text,authorBox.Text,ManualPin());RefreshRows();status.Text="Stored hypothesis proposal in memory; Save research to persist it. No verified provenance asserted.";}
