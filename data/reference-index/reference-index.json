@@ -1,1424 +1,503 @@
-﻿{
-    "FormatVersion":  1,
-    "Repository":  "https://github.com/ZevyaDev/dqix-decomp",
-    "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-    "Branch":  "decomp-matching",
-    "Region":  "USA",
-    "Modules":  [
-                    "main",
-                    "Overlay 1",
-                    "Overlay 14",
-                    "Overlay 17",
-                    "Overlay 31"
-                ],
-    "Overlays":  [
-                     "main",
-                     "Overlay 1",
-                     "Overlay 14",
-                     "Overlay 17",
-                     "Overlay 31"
-                 ],
-    "ModuleEntries":  [
-                          {
-                              "Name":  "main",
-                              "Module":  "main",
-                              "Overlay":  "main",
-                              "Status":  "resolved",
-                              "Resolution":  "resolved"
-                          },
-                          {
-                              "Name":  "Overlay 1",
-                              "Module":  "Overlay 1",
-                              "Overlay":  "Overlay 1",
-                              "Status":  "resolved",
-                              "Resolution":  "resolved"
-                          },
-                          {
-                              "Name":  "Overlay 14",
-                              "Module":  "Overlay 14",
-                              "Overlay":  "Overlay 14",
-                              "Status":  "resolved",
-                              "Resolution":  "resolved"
-                          },
-                          {
-                              "Name":  "Overlay 17",
-                              "Module":  "Overlay 17",
-                              "Overlay":  "Overlay 17",
-                              "Status":  "resolved",
-                              "Resolution":  "resolved"
-                          },
-                          {
-                              "Name":  "Overlay 31",
-                              "Module":  "Overlay 31",
-                              "Overlay":  "Overlay 31",
-                              "Status":  "resolved",
-                              "Resolution":  "resolved"
-                          }
-                      ],
-    "Symbols":  [
-                    {
-                        "Name":  "NSBXX_LinkTEX",
-                        "Symbol":  "NSBXX_LinkTEX",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "AttachTextureImageToModel",
-                        "Symbol":  "AttachTextureImageToModel",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "AttachTexturePaletteToModel",
-                        "Symbol":  "AttachTexturePaletteToModel",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "InitializeModelAnimationFromMAM",
-                        "Symbol":  "InitializeModelAnimationFromMAM",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "FormatFilename",
-                        "Symbol":  "FormatFilename",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "LoadZoneObjectResource",
-                        "Symbol":  "LoadZoneObjectResource",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "ExtractFileFromGP",
-                        "Symbol":  "ExtractFileFromGP",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "FileIO.h",
-                        "Symbol":  "FileIO.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "FontBankLoader.h",
-                        "Symbol":  "FontBankLoader.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "FontGlyphTable.h",
-                        "Symbol":  "FontGlyphTable.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "GlyphMetrics.h",
-                        "Symbol":  "GlyphMetrics.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "GlyphBitmapContext.h",
-                        "Symbol":  "GlyphBitmapContext.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "MessageSystem.h",
-                        "Symbol":  "MessageSystem.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "BmdjScriptNode.h",
-                        "Symbol":  "BmdjScriptNode.h",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    },
-                    {
-                        "Name":  "Zone",
-                        "Symbol":  "Zone",
-                        "Address":  null,
-                        "Module":  null,
-                        "Status":  "unresolved",
-                        "Resolution":  "unresolved",
-                        "Reason":  "missing or invalid name/address",
-                        "UnresolvedReason":  "missing or invalid name/address"
-                    }
-                ],
-    "SourceRanges":  [
-                         {
-                             "Path":  "src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp",
-                             "Source":  "src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp",
-                             "File":  "src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp",
-                             "Start":  18,
-                             "StartLine":  18,
-                             "End":  33,
-                             "EndLine":  33,
-                             "Symbol":  "NSBXX_LinkTEX",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp#L18-L33",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_LinkTEX0ToMDL0.cpp#L18-L33"
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp",
-                             "Source":  "src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp",
-                             "File":  "src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp",
-                             "Start":  30,
-                             "StartLine":  30,
-                             "End":  52,
-                             "EndLine":  52,
-                             "Symbol":  "AttachTextureImageToModel",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp#L30-L52",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_AttachTextureImageToModel.cpp#L30-L52"
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp",
-                             "Source":  "src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp",
-                             "File":  "src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp",
-                             "Start":  30,
-                             "StartLine":  30,
-                             "End":  50,
-                             "EndLine":  50,
-                             "Symbol":  "AttachTexturePaletteToModel",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp#L30-L50",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_AttachTexturePaletteToModel.cpp#L30-L50"
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp",
-                             "Source":  "src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp",
-                             "File":  "src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp",
-                             "Start":  33,
-                             "StartLine":  33,
-                             "End":  52,
-                             "EndLine":  52,
-                             "Symbol":  "InitializeModelAnimationFromMAM",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp#L33-L52",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/NitroSDK/Main/NSBXX_UnlinkTEX0FromMDL0.cpp#L33-L52"
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp",
-                             "Source":  "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp",
-                             "File":  "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp",
-                             "Source":  "src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp",
-                             "File":  "src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp",
-                             "Source":  "src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp",
-                             "File":  "src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
-                             "Source":  "src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
-                             "File":  "src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "i",
-                             "Source":  "i",
-                             "File":  "i",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp",
-                             "Source":  "src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp",
-                             "File":  "src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp",
-                             "Start":  8,
-                             "StartLine":  8,
-                             "End":  17,
-                             "EndLine":  17,
-                             "Symbol":  "FormatFilename",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp#L8-L17",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp#L8-L17"
-                         },
-                         {
-                             "Path":  "src/World/LoadZoneObjectResource.cpp",
-                             "Source":  "src/World/LoadZoneObjectResource.cpp",
-                             "File":  "src/World/LoadZoneObjectResource.cpp",
-                             "Start":  14,
-                             "StartLine":  14,
-                             "End":  70,
-                             "EndLine":  70,
-                             "Symbol":  "LoadZoneObjectResource",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/World/LoadZoneObjectResource.cpp#L14-L70",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/World/LoadZoneObjectResource.cpp#L14-L70"
-                         },
-                         {
-                             "Path":  "include/World/ZoneResourceInitialization.h",
-                             "Source":  "include/World/ZoneResourceInitialization.h",
-                             "File":  "include/World/ZoneResourceInitialization.h",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "i",
-                             "Source":  "i",
-                             "File":  "i",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "src/Combat/Main/ExtractFileFromGP2.cpp",
-                             "Source":  "src/Combat/Main/ExtractFileFromGP2.cpp",
-                             "File":  "src/Combat/Main/ExtractFileFromGP2.cpp",
-                             "Start":  27,
-                             "StartLine":  27,
-                             "End":  49,
-                             "EndLine":  49,
-                             "Symbol":  "ExtractFileFromGP",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/Combat/Main/ExtractFileFromGP2.cpp#L27-L49",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/src/Combat/Main/ExtractFileFromGP2.cpp#L27-L49"
-                         },
-                         {
-                             "Path":  "include/Filesystem/FileIO.h",
-                             "Source":  "include/Filesystem/FileIO.h",
-                             "File":  "include/Filesystem/FileIO.h",
-                             "Start":  43,
-                             "StartLine":  43,
-                             "End":  49,
-                             "EndLine":  49,
-                             "Symbol":  "FileIO.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Filesystem/FileIO.h#L43-L49",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Filesystem/FileIO.h#L43-L49"
-                         },
-                         {
-                             "Path":  "include/Resource/FontBankLoader.h",
-                             "Source":  "include/Resource/FontBankLoader.h",
-                             "File":  "include/Resource/FontBankLoader.h",
-                             "Start":  1,
-                             "StartLine":  1,
-                             "End":  40,
-                             "EndLine":  40,
-                             "Symbol":  "FontBankLoader.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Resource/FontBankLoader.h#L1-L40",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Resource/FontBankLoader.h#L1-L40"
-                         },
-                         {
-                             "Path":  "include/Resource/FontGlyphTable.h",
-                             "Source":  "include/Resource/FontGlyphTable.h",
-                             "File":  "include/Resource/FontGlyphTable.h",
-                             "Start":  4,
-                             "StartLine":  4,
-                             "End":  22,
-                             "EndLine":  22,
-                             "Symbol":  "FontGlyphTable.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Resource/FontGlyphTable.h#L4-L22",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Resource/FontGlyphTable.h#L4-L22"
-                         },
-                         {
-                             "Path":  "include/Graphics/GlyphMetrics.h",
-                             "Source":  "include/Graphics/GlyphMetrics.h",
-                             "File":  "include/Graphics/GlyphMetrics.h",
-                             "Start":  5,
-                             "StartLine":  5,
-                             "End":  14,
-                             "EndLine":  14,
-                             "Symbol":  "GlyphMetrics.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Graphics/GlyphMetrics.h#L5-L14",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Graphics/GlyphMetrics.h#L5-L14"
-                         },
-                         {
-                             "Path":  "include/Graphics/GlyphBitmapContext.h",
-                             "Source":  "include/Graphics/GlyphBitmapContext.h",
-                             "File":  "include/Graphics/GlyphBitmapContext.h",
-                             "Start":  1,
-                             "StartLine":  1,
-                             "End":  20,
-                             "EndLine":  20,
-                             "Symbol":  "GlyphBitmapContext.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Graphics/GlyphBitmapContext.h#L1-L20",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Graphics/GlyphBitmapContext.h#L1-L20"
-                         },
-                         {
-                             "Path":  "include/Resource/MessageSystem.h",
-                             "Source":  "include/Resource/MessageSystem.h",
-                             "File":  "include/Resource/MessageSystem.h",
-                             "Start":  1,
-                             "StartLine":  1,
-                             "End":  80,
-                             "EndLine":  80,
-                             "Symbol":  "MessageSystem.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Resource/MessageSystem.h#L1-L80",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/Resource/MessageSystem.h#L1-L80"
-                         },
-                         {
-                             "Path":  "include/Resource/MessageGlyphSlot.h",
-                             "Source":  "include/Resource/MessageGlyphSlot.h",
-                             "File":  "include/Resource/MessageGlyphSlot.h",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "include/Resource/MessageUpdate.h",
-                             "Source":  "include/Resource/MessageUpdate.h",
-                             "File":  "include/Resource/MessageUpdate.h",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "i",
-                             "Source":  "i",
-                             "File":  "i",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "include/World/BmdjScriptNode.h",
-                             "Source":  "include/World/BmdjScriptNode.h",
-                             "File":  "include/World/BmdjScriptNode.h",
-                             "Start":  8,
-                             "StartLine":  8,
-                             "End":  40,
-                             "EndLine":  40,
-                             "Symbol":  "BmdjScriptNode.h",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/World/BmdjScriptNode.h#L8-L40",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/World/BmdjScriptNode.h#L8-L40"
-                         },
-                         {
-                             "Path":  "include/World/Zone3D.h",
-                             "Source":  "include/World/Zone3D.h",
-                             "File":  "include/World/Zone3D.h",
-                             "Start":  95,
-                             "StartLine":  95,
-                             "End":  215,
-                             "EndLine":  215,
-                             "Symbol":  "Zone",
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "resolved",
-                             "Resolution":  "resolved",
-                             "Reason":  null,
-                             "UnresolvedReason":  null,
-                             "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/World/Zone3D.h#L95-L215",
-                             "Url":  "https://github.com/ZevyaDev/dqix-decomp/blob/0b9299991f2a03717689e531c64804f909bafd98/include/World/Zone3D.h#L95-L215"
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "UNPACKED/overlay/overlay_0014.bin",
-                             "Source":  "UNPACKED/overlay/overlay_0014.bin",
-                             "File":  "UNPACKED/overlay/overlay_0014.bin",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "decode_ov14.py",
-                             "Source":  "decode_ov14.py",
-                             "File":  "decode_ov14.py",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "i",
-                             "Source":  "i",
-                             "File":  "i",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         },
-                         {
-                             "Path":  "s",
-                             "Source":  "s",
-                             "File":  "s",
-                             "Start":  null,
-                             "StartLine":  null,
-                             "End":  null,
-                             "EndLine":  null,
-                             "Symbol":  null,
-                             "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                             "Status":  "unresolved",
-                             "Resolution":  "unresolved",
-                             "Reason":  "missing path or invalid line range",
-                             "UnresolvedReason":  "missing path or invalid line range",
-                             "ImmutableUrl":  null,
-                             "Url":  null
-                         }
-                     ],
-    "UnresolvedTargets":  [
-                              {
-                                  "Target":  "NSBXX_LinkTEX",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "AttachTextureImageToModel",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "AttachTexturePaletteToModel",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "InitializeModelAnimationFromMAM",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "FormatFilename",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "LoadZoneObjectResource",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "ExtractFileFromGP",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "FileIO.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "FontBankLoader.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "FontGlyphTable.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "GlyphMetrics.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "GlyphBitmapContext.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "MessageSystem.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "BmdjScriptNode.h",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "Zone",
-                                  "Reason":  "missing or invalid name/address",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "i",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "include/World/ZoneResourceInitialization.h",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "i",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "include/Resource/MessageGlyphSlot.h",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "include/Resource/MessageUpdate.h",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "i",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "UNPACKED/overlay/overlay_0014.bin",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "decode_ov14.py",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "i",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              },
-                              {
-                                  "Target":  "s",
-                                  "Reason":  "missing path or invalid line range",
-                                  "Status":  "unresolved"
-                              }
-                          ],
-    "Unresolved":  [
-                       {
-                           "Target":  "NSBXX_LinkTEX",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "AttachTextureImageToModel",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "AttachTexturePaletteToModel",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "InitializeModelAnimationFromMAM",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "FormatFilename",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "LoadZoneObjectResource",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "ExtractFileFromGP",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "FileIO.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "FontBankLoader.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "FontGlyphTable.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "GlyphMetrics.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "GlyphBitmapContext.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "MessageSystem.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "BmdjScriptNode.h",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "Zone",
-                           "Reason":  "missing or invalid name/address",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromMAM.cpp",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromMAT.cpp",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromMPT.cpp",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "src/NitroSDK/Main/InitializeModelAnimationFromJAC.cpp",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "i",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "include/World/ZoneResourceInitialization.h",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "i",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "include/Resource/MessageGlyphSlot.h",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "include/Resource/MessageUpdate.h",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "i",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "UNPACKED/overlay/overlay_0014.bin",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "decode_ov14.py",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "i",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       },
-                       {
-                           "Target":  "s",
-                           "Reason":  "missing path or invalid line range",
-                           "Status":  "unresolved"
-                       }
-                   ],
-    "AmbiguousTargets":  [
-
-                         ],
-    "Ambiguous":  [
-
-                  ],
-    "Provenance":  {
-                       "Repository":  "https://github.com/ZevyaDev/dqix-decomp",
-                       "Commit":  "0b9299991f2a03717689e531c64804f909bafd98",
-                       "FormatVersion":  1,
-                       "Branch":  "decomp-matching",
-                       "Region":  "USA",
-                       "SourceLicenseNote":  "Reference metadata only. Decomp source code and large datasets are not bundled; redistribution rights must be reviewed before publishing source excerpts.",
-                       "GenerationRecipe":  "Import pinned config (region, modules/overlays, symbols, source ranges) with commit override; label unresolved/ambiguous targets; build immutable commit-bound URLs; serialize small JSON index with provenance. No checkout build or network access. Generated from dqix-decomp-leads.json (27 leads) with \u003c=50 symbols.",
-                       "GeneratedAtUtc":  "2026-10-19T02:59:58.0851271Z"
-                   },
-    "SourceLicenseNote":  "UNVERIFIED: 0 resolved symbols. Index generated from leads only; exact upstream extraction and rights review required before redistribution.",
-    "GenerationRecipe":  "Import pinned config (region, modules/overlays, symbols, source ranges) with commit override; label unresolved/ambiguous targets; build immutable commit-bound URLs; serialize small JSON index with provenance. No checkout build or network access. Generated from dqix-decomp-leads.json (27 leads) with \u003c=50 symbols.",
-    "ImmutableUrl":  "https://github.com/ZevyaDev/dqix-decomp/tree/0b9299991f2a03717689e531c64804f909bafd98",
-    "GeneratedAtUtc":  "2026-10-19T02:59:58.0851271Z"
+{
+    "FormatVersion": 2,
+    "Repository": "https://github.com/ZevyaDev/dqix-decomp",
+    "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+    "Branch": null,
+    "Region": "USA",
+    "Modules": [
+        "arm9",
+        "ov025",
+        "ov000"
+    ],
+    "Overlays": [
+        "ov025",
+        "ov000"
+    ],
+    "ModuleEntries": [
+        {
+            "Name": "arm9",
+            "Module": "arm9",
+            "Overlay": null,
+            "Status": "resolved",
+            "Resolution": "resolved"
+        },
+        {
+            "Name": "ov025",
+            "Module": "ov025",
+            "Overlay": "ov025",
+            "Status": "resolved",
+            "Resolution": "resolved"
+        },
+        {
+            "Name": "ov000",
+            "Module": "ov000",
+            "Overlay": "ov000",
+            "Status": "resolved",
+            "Resolution": "resolved"
+        }
+    ],
+    "Symbols": [
+        {
+            "Name": "_Z28RelocateThreeFields_0206ef48P12List0206f170P17MonsterDefinition",
+            "Symbol": "_Z28RelocateThreeFields_0206ef48P12List0206f170P17MonsterDefinition",
+            "Address": "0x0206ef48",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "relocate",
+            "SourcePath": "src/Combat/Main/RelocateThreeFields.cpp"
+        },
+        {
+            "Name": "_Z31InitEntryListFromSource0206f170P12List0206f170P11Src0206f170PhPFiS0_P17MonsterDefinitionE",
+            "Symbol": "_Z31InitEntryListFromSource0206f170P12List0206f170P11Src0206f170PhPFiS0_P17MonsterDefinitionE",
+            "Address": "0x0206f170",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "table-layout",
+            "SourcePath": "src/Combat/Main/InitEntryListFromSource0206f170.cpp"
+        },
+        {
+            "Name": "func_0206ef94",
+            "Symbol": "func_0206ef94",
+            "Address": "0x0206ef94",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "string-offset",
+            "SourcePath": "src/Combat/Main/func_0206ef94.cpp"
+        },
+        {
+            "Name": "func_0206f230",
+            "Symbol": "func_0206f230",
+            "Address": "0x0206f230",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "numeric-lookup",
+            "SourcePath": "src/Combat/Main/func_0206f230.cpp"
+        },
+        {
+            "Name": "func_ov025_021e771c",
+            "Symbol": "func_ov025_021e771c",
+            "Address": "0x021e771c",
+            "Module": "ov025",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "combat-table-loader",
+            "SourcePath": "src/Combat/Overlay_25/func_ov025_021e771c.cpp"
+        },
+        {
+            "Name": "_Z19LoadGPCFile02166008PvP11GPCReadPairi",
+            "Symbol": "_Z19LoadGPCFile02166008PvP11GPCReadPairi",
+            "Address": "0x02166008",
+            "Module": "ov000",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "enemy-archive-loader",
+            "SourcePath": "src/Combat/Overlay_0/LoadGPCFile02166008.cpp"
+        },
+        {
+            "Name": "func_ov000_02166070",
+            "Symbol": "func_ov000_02166070",
+            "Address": "0x02166070",
+            "Module": "ov000",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "combat-model-loader",
+            "SourcePath": "src/Combat/Overlay_0/func_ov000_02166070.cpp"
+        },
+        {
+            "Name": "_ZN8Object3D25LoadFromCCHROrCMOTArchiveEP21ObjectArchiveLoadInfoPFiPN4BCFG15AnimationRecordEE",
+            "Symbol": "_ZN8Object3D25LoadFromCCHROrCMOTArchiveEP21ObjectArchiveLoadInfoPFiPN4BCFG15AnimationRecordEE",
+            "Address": "0x02036804",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "object-model-loader",
+            "SourcePath": "src/World/Object3D.cpp"
+        },
+        {
+            "Name": "_ZN8Object3D16SetModelFromFileEP13SafeAllocatorPvjN7Model3D18TextureStagingModeE",
+            "Symbol": "_ZN8Object3D16SetModelFromFileEP13SafeAllocatorPvjN7Model3D18TextureStagingModeE",
+            "Address": "0x020360d4",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "object-set-model",
+            "SourcePath": "src/World/Object3D.cpp"
+        },
+        {
+            "Name": "_ZN7Model3D20SetAndProcessRawFileEPvjNS_18TextureStagingModeE",
+            "Symbol": "_ZN7Model3D20SetAndProcessRawFileEPvjNS_18TextureStagingModeE",
+            "Address": "0x0207e3b0",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "model-process",
+            "SourcePath": "src/Graphics/Model3D.cpp"
+        },
+        {
+            "Name": "_ZN7Model3D14ProcessRawFileENS_18TextureStagingModeE",
+            "Symbol": "_ZN7Model3D14ProcessRawFileENS_18TextureStagingModeE",
+            "Address": "0x0207e44c",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "material-link-call",
+            "SourcePath": "src/Graphics/Model3D.cpp"
+        },
+        {
+            "Name": "NSBXX_LinkTEX0ToMDL0",
+            "Symbol": "NSBXX_LinkTEX0ToMDL0",
+            "Address": "0x020b357c",
+            "Module": "arm9",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "Kind": "function",
+            "Key": "material-link",
+            "SourcePath": "src/Graphics/NSBXX/TEX.cpp"
+        }
+    ],
+    "SourceRanges": [
+        {
+            "Path": "include/Resource/MonsterDefinition.h",
+            "Module": "arm9",
+            "Source": "include/Resource/MonsterDefinition.h",
+            "File": "include/Resource/MonsterDefinition.h",
+            "Start": 7,
+            "StartLine": 7,
+            "End": 50,
+            "EndLine": 50,
+            "BinaryStart": null,
+            "BinaryEndExclusive": null,
+            "SourceSHA256": "1d8ae36aa319f331c2602455c7fcf2ae3ef836ae4503895de3165181a1c08122",
+            "Key": "definition",
+            "Symbol": null,
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/include/Resource/MonsterDefinition.h#L7-L50",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/include/Resource/MonsterDefinition.h#L7-L50"
+        },
+        {
+            "Path": "src/Combat/Main/RelocateThreeFields.cpp",
+            "Module": "arm9",
+            "Source": "src/Combat/Main/RelocateThreeFields.cpp",
+            "File": "src/Combat/Main/RelocateThreeFields.cpp",
+            "Start": 6,
+            "StartLine": 6,
+            "End": 12,
+            "EndLine": 12,
+            "BinaryStart": "0x0206ef48",
+            "BinaryEndExclusive": "0x0206ef94",
+            "SourceSHA256": "d88d700abfca0b59fd920f4e3abbba9d29f19bbb0b59a4ddeb75990426f594dd",
+            "Key": "relocate",
+            "Symbol": "_Z28RelocateThreeFields_0206ef48P12List0206f170P17MonsterDefinition",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/RelocateThreeFields.cpp#L6-L12",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/RelocateThreeFields.cpp#L6-L12"
+        },
+        {
+            "Path": "src/Combat/Main/InitEntryListFromSource0206f170.cpp",
+            "Module": "arm9",
+            "Source": "src/Combat/Main/InitEntryListFromSource0206f170.cpp",
+            "File": "src/Combat/Main/InitEntryListFromSource0206f170.cpp",
+            "Start": 6,
+            "StartLine": 6,
+            "End": 23,
+            "EndLine": 23,
+            "BinaryStart": "0x0206f170",
+            "BinaryEndExclusive": "0x0206f200",
+            "SourceSHA256": "c7216f0c5d6e554c9671f2021875586fce9db42004942ef0b811e2a8050af4a0",
+            "Key": "table-layout",
+            "Symbol": "_Z31InitEntryListFromSource0206f170P12List0206f170P11Src0206f170PhPFiS0_P17MonsterDefinitionE",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/InitEntryListFromSource0206f170.cpp#L6-L23",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/InitEntryListFromSource0206f170.cpp#L6-L23"
+        },
+        {
+            "Path": "src/Combat/Main/func_0206ef94.cpp",
+            "Module": "arm9",
+            "Source": "src/Combat/Main/func_0206ef94.cpp",
+            "File": "src/Combat/Main/func_0206ef94.cpp",
+            "Start": 6,
+            "StartLine": 6,
+            "End": 17,
+            "EndLine": 17,
+            "BinaryStart": "0x0206ef94",
+            "BinaryEndExclusive": "0x0206efc4",
+            "SourceSHA256": "6722332dbf8de4ac087f3768f2c02fc709bf039bddf63bf0f87a5ce406cf0905",
+            "Key": "string-offset",
+            "Symbol": "func_0206ef94",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/func_0206ef94.cpp#L6-L17",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/func_0206ef94.cpp#L6-L17"
+        },
+        {
+            "Path": "src/Combat/Main/func_0206f230.cpp",
+            "Module": "arm9",
+            "Source": "src/Combat/Main/func_0206f230.cpp",
+            "File": "src/Combat/Main/func_0206f230.cpp",
+            "Start": 39,
+            "StartLine": 39,
+            "End": 98,
+            "EndLine": 98,
+            "BinaryStart": "0x0206f230",
+            "BinaryEndExclusive": "0x0206f470",
+            "SourceSHA256": "23aa7bfcdaf11c83cf9efc973cd883fd6f2e03c82a636e948c83e20a0a90bf9c",
+            "Key": "numeric-lookup",
+            "Symbol": "func_0206f230",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/func_0206f230.cpp#L39-L98",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Main/func_0206f230.cpp#L39-L98"
+        },
+        {
+            "Path": "src/Combat/Overlay_25/func_ov025_021e771c.cpp",
+            "Module": "ov025",
+            "Source": "src/Combat/Overlay_25/func_ov025_021e771c.cpp",
+            "File": "src/Combat/Overlay_25/func_ov025_021e771c.cpp",
+            "Start": 74,
+            "StartLine": 74,
+            "End": 92,
+            "EndLine": 92,
+            "BinaryStart": "0x021e771c",
+            "BinaryEndExclusive": "0x021e7890",
+            "SourceSHA256": "e500f9fb547a14e8c44201eb3f67a662b0dd40829531e062e50a7d4e3a8a5b6e",
+            "Key": "combat-table-loader",
+            "Symbol": "func_ov025_021e771c",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_25/func_ov025_021e771c.cpp#L74-L92",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_25/func_ov025_021e771c.cpp#L74-L92"
+        },
+        {
+            "Path": "src/Combat/Overlay_0/LoadGPCFile02166008.cpp",
+            "Module": "ov000",
+            "Source": "src/Combat/Overlay_0/LoadGPCFile02166008.cpp",
+            "File": "src/Combat/Overlay_0/LoadGPCFile02166008.cpp",
+            "Start": 10,
+            "StartLine": 10,
+            "End": 18,
+            "EndLine": 18,
+            "BinaryStart": "0x02166008",
+            "BinaryEndExclusive": "0x02166070",
+            "SourceSHA256": "e52626f1089b3e57de67206c7776604db91530803b9c3f7e750f73621bbda54a",
+            "Key": "enemy-archive-loader",
+            "Symbol": "_Z19LoadGPCFile02166008PvP11GPCReadPairi",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_0/LoadGPCFile02166008.cpp#L10-L18",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_0/LoadGPCFile02166008.cpp#L10-L18"
+        },
+        {
+            "Path": "src/Combat/Overlay_0/func_ov000_02166070.cpp",
+            "Module": "ov000",
+            "Source": "src/Combat/Overlay_0/func_ov000_02166070.cpp",
+            "File": "src/Combat/Overlay_0/func_ov000_02166070.cpp",
+            "Start": 80,
+            "StartLine": 80,
+            "End": 123,
+            "EndLine": 123,
+            "BinaryStart": "0x02166070",
+            "BinaryEndExclusive": "0x0216638c",
+            "SourceSHA256": "b9e4548ae64a4031dfbeaa7d320651774f5495ea8e3dd88f83b4ef1bd12ded0a",
+            "Key": "combat-model-loader",
+            "Symbol": "func_ov000_02166070",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_0/func_ov000_02166070.cpp#L80-L123",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Combat/Overlay_0/func_ov000_02166070.cpp#L80-L123"
+        },
+        {
+            "Path": "src/World/Object3D.cpp",
+            "Module": "arm9",
+            "Source": "src/World/Object3D.cpp",
+            "File": "src/World/Object3D.cpp",
+            "Start": 1112,
+            "StartLine": 1112,
+            "End": 1135,
+            "EndLine": 1135,
+            "BinaryStart": "0x02036804",
+            "BinaryEndExclusive": "0x02036d88",
+            "SourceSHA256": "877b83ae093ba2f3246163132fd21c2e8c5e6c75f1079087f24f3e128e46f39f",
+            "Key": "object-model-loader",
+            "Symbol": "_ZN8Object3D25LoadFromCCHROrCMOTArchiveEP21ObjectArchiveLoadInfoPFiPN4BCFG15AnimationRecordEE",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/World/Object3D.cpp#L1112-L1135",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/World/Object3D.cpp#L1112-L1135"
+        },
+        {
+            "Path": "src/World/Object3D.cpp",
+            "Module": "arm9",
+            "Source": "src/World/Object3D.cpp",
+            "File": "src/World/Object3D.cpp",
+            "Start": 870,
+            "StartLine": 870,
+            "End": 878,
+            "EndLine": 878,
+            "BinaryStart": "0x020360d4",
+            "BinaryEndExclusive": "0x02036120",
+            "SourceSHA256": "877b83ae093ba2f3246163132fd21c2e8c5e6c75f1079087f24f3e128e46f39f",
+            "Key": "object-set-model",
+            "Symbol": "_ZN8Object3D16SetModelFromFileEP13SafeAllocatorPvjN7Model3D18TextureStagingModeE",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/World/Object3D.cpp#L870-L878",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/World/Object3D.cpp#L870-L878"
+        },
+        {
+            "Path": "src/Graphics/Model3D.cpp",
+            "Module": "arm9",
+            "Source": "src/Graphics/Model3D.cpp",
+            "File": "src/Graphics/Model3D.cpp",
+            "Start": 87,
+            "StartLine": 87,
+            "End": 93,
+            "EndLine": 93,
+            "BinaryStart": "0x0207e3b0",
+            "BinaryEndExclusive": "0x0207e3e0",
+            "SourceSHA256": "d7a4ef170f5755035a47a933752b25d4cc82e9581df8c299b9f02c5dc7d876eb",
+            "Key": "model-process",
+            "Symbol": "_ZN7Model3D20SetAndProcessRawFileEPvjNS_18TextureStagingModeE",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Graphics/Model3D.cpp#L87-L93",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Graphics/Model3D.cpp#L87-L93"
+        },
+        {
+            "Path": "src/Graphics/Model3D.cpp",
+            "Module": "arm9",
+            "Source": "src/Graphics/Model3D.cpp",
+            "File": "src/Graphics/Model3D.cpp",
+            "Start": 194,
+            "StartLine": 194,
+            "End": 198,
+            "EndLine": 198,
+            "BinaryStart": "0x0207e44c",
+            "BinaryEndExclusive": "0x0207e87c",
+            "SourceSHA256": "d7a4ef170f5755035a47a933752b25d4cc82e9581df8c299b9f02c5dc7d876eb",
+            "Key": "material-link-call",
+            "Symbol": "_ZN7Model3D14ProcessRawFileENS_18TextureStagingModeE",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Graphics/Model3D.cpp#L194-L198",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Graphics/Model3D.cpp#L194-L198"
+        },
+        {
+            "Path": "src/Graphics/NSBXX/TEX.cpp",
+            "Module": "arm9",
+            "Source": "src/Graphics/NSBXX/TEX.cpp",
+            "File": "src/Graphics/NSBXX/TEX.cpp",
+            "Start": 326,
+            "StartLine": 326,
+            "End": 341,
+            "EndLine": 341,
+            "BinaryStart": "0x020b357c",
+            "BinaryEndExclusive": "0x020b362c",
+            "SourceSHA256": "6877705add07ef206615df536b655467d9948a28bcebfbf011a6e8b2ed230e37",
+            "Key": "material-link",
+            "Symbol": "NSBXX_LinkTEX0ToMDL0",
+            "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+            "Status": "resolved",
+            "Resolution": "resolved",
+            "Reason": null,
+            "UnresolvedReason": null,
+            "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Graphics/NSBXX/TEX.cpp#L326-L341",
+            "Url": "https://github.com/ZevyaDev/dqix-decomp/blob/e40c44b35bc9583a8a0afaca2e8751f8da294533/src/Graphics/NSBXX/TEX.cpp#L326-L341"
+        }
+    ],
+    "UnresolvedTargets": [],
+    "Unresolved": [],
+    "AmbiguousTargets": [],
+    "Ambiguous": [],
+    "Provenance": {
+        "Repository": "https://github.com/ZevyaDev/dqix-decomp",
+        "Commit": "e40c44b35bc9583a8a0afaca2e8751f8da294533",
+        "FormatVersion": 2,
+        "Branch": null,
+        "Region": "USA",
+        "SourceLicenseNote": "License: Unlicense. Reference metadata only. Decomp source code and large datasets are not bundled; redistribution rights must be reviewed before publishing source excerpts.",
+        "GenerationRecipe": "Reviewed exact-only offline index: read the reviewed source manifest; require checkout commit equality; resolve modules (arm9/itcm/dtcm/ovNNN) to config/\u003cregion\u003e/arm9 paths; require exactly one ordinal-equal symbol name with kind:function and an exact address match; require per-source delinks .text containment (global section ranges are never attached to a file); verify source SHA256 over CRLF-normalized bytes and source line bounds; emit deterministic format-2 JSON with provenance and exact failure reasons. No network access, no checkout build, no source text bundled.",
+        "GeneratedAtUtc": null
+    },
+    "SourceLicenseNote": "License: Unlicense. Reference metadata only. Decomp source code and large datasets are not bundled; redistribution rights must be reviewed before publishing source excerpts.",
+    "GenerationRecipe": "Reviewed exact-only offline index: read the reviewed source manifest; require checkout commit equality; resolve modules (arm9/itcm/dtcm/ovNNN) to config/\u003cregion\u003e/arm9 paths; require exactly one ordinal-equal symbol name with kind:function and an exact address match; require per-source delinks .text containment (global section ranges are never attached to a file); verify source SHA256 over CRLF-normalized bytes and source line bounds; emit deterministic format-2 JSON with provenance and exact failure reasons. No network access, no checkout build, no source text bundled.",
+    "ImmutableUrl": "https://github.com/ZevyaDev/dqix-decomp/tree/e40c44b35bc9583a8a0afaca2e8751f8da294533",
+    "GeneratedAtUtc": null
 }

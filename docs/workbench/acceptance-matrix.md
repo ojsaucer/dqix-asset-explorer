@@ -27,8 +27,10 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   `Test-DqixViewerResearchSelection.ps1`, 43 checks). Still not
   demonstrated: project schema migration (no older project version exists), persistent
   external reconnect, first-source linking (lease-free tooling/CLI), second-instance/
-  crash/disk-full, exFAT and real drive-letter changes. I1 has 0 resolved symbols
-  (pin/mangled-name mismatch, see R06).
+  crash/disk-full, exFAT and real drive-letter changes. I1 now resolves all 12
+  symbol-backed references and 13 source ranges from the reviewed pilot manifest at the
+  reconciled pin `e40c44b` with exact-only matching (see `decomp-reference-index.md`);
+  coverage is limited to that reviewed manifest.
 - **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
   prepared USA/en workspace) is demonstrated in the actual viewer, cited to the pinned
   decomp revision, saved as a local hypothesis, reviewed, exported, and reopened
@@ -75,6 +77,8 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 `Test-DqixProjectReconnect.ps1` 87 checks;
 `Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
 `Test-DqixViewerShellBinding.ps1` 65 checks;
+`Test-DqixDecompReference.ps1` 135 checks (30 legacy + 105 reviewed generator);
+`Test-DqixDecompUpstreamFormats.ps1` 8 checks;
 `Test-DqixResearchStore.ps1` 136 checks;
 `Test-DqixResearchWorkflow.ps1` 18 checks; `Test-DqixViewerResearchSelection.ps1`
 43 checks; opt-in real-data `Test-DqixMonsterNamingWorkflow.ps1` 23 checks passed twice

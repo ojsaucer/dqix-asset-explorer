@@ -56,9 +56,10 @@ Untested acceptance-matrix cases (not claimed supported):
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
   in the viewer, but that is one monster, one prepared workspace, no second-person
   review, no bestiary/animation semantics, and no upstream acceptance.
-- Decomp reference importer has 0 resolved symbols; the index pin (`0b92999`) and the local
-  checkout (`e40c44b`) are unreconciled and the config names do not match mangled
-  `symbols.txt` entries (R06).
+- Decomp reference index is now generated from the reviewed pilot manifest and the pinned
+  checkout `e40c44b` with exact-only matching (12/12 symbols, 13/13 source ranges, 0
+  unresolved; deterministic format 2); coverage is limited to that manifest and there is
+  no updater or viewer wiring yet (R06 addressed for the reviewed slice).
 - G2/G3 end-to-end pilot is partially exercised against real prepared data (numeric
   monster ID 2: viewer investigation -> cited hypothesis -> local review -> export ->
   reopen). Fresh-ROM extraction, second-person import/review, and manual acceptance
@@ -72,9 +73,9 @@ Untested acceptance-matrix cases (not claimed supported):
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
   pass (26/26 workbench gate including prepared-workspace relocation, project source
-  reconnect, conservative research schema migration, the minimal repair/reconnect UI and
-  the viewer shell binding); packaged startup and release safety pass; G2–G4 evidence
-  incomplete.
+  reconnect, conservative research schema migration, the minimal repair/reconnect UI,
+  the viewer shell binding and the reviewed decomp reference index); packaged startup
+  and release safety pass; G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 
@@ -83,7 +84,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Portable root defaults and layout | Implemented | `DqixPortableProject` model; startup-portability audit |
 | Project directory layout | Implemented | `DqixPortableProject`; completion status P1 |
 | Relative path storage and traversal/rooted/reparse rejection | Implemented | `DqixPortableProject` path checks; 22 checks |
-| Offline decomp reference index (commit-bound URLs) | Implemented | `data/reference-index/*`; `DqixDecompReference` parsers |
+| Offline decomp reference index (commit-bound URLs) | Implemented (reviewed, exact-only) | `data/reference-index/reference-index.json` (format 2, `e40c44b`); `DqixDecompReference` generator; 135 + 8 checks |
 | Source-bound monster naming pilot | Real-data demonstrated (local hypotheses only) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; 39 synthetic + 17 optional private adapter checks; opt-in real-data viewer workflow 23 checks (twice) for numeric monster ID 2 |
 | Browser shell model (Explore/Research) | Implemented (synthetic) | `DqixBrowserShellModel.cs/.ps1`; 22 model checks + `Test-DqixViewerShellBinding.ps1` 65 actual-form checks (mode control, shared instance with the research panel, state retention, page-bounded panes, status, stale guard, preview pause) |
 | Diagnostics model/helpers | Implemented | `DqixDiagnostics.cs/.ps1`; Get/Export/Summary helpers |
@@ -101,7 +102,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Main-form wiring of browser/research UI | Partial | Research tab connected with save/discard on close; Explore/Research shell mode, query/filter/layout/selection/preview-context state and page-bounded panes bound to the real viewer (`Test-DqixViewerShellBinding.ps1`, 65 checks); navigator/inspector redesign and sub-browser pane mirroring still open |
 | Local proposals and review links | Verified | `DqixResearchWorkflow`; 18 checks + 45 actual-control checks (upstream submission deferred) |
 | Monster relationship provider (synthetic) | Verified | 39 checks; real-ROM proof pending (R05) |
-| Decomp reference importer | Implemented | Parsers present; 0 resolved symbols; pins unreconciled (R06) |
+| Decomp reference importer | Implemented (reviewed, exact-only) | Reviewed generation from the pilot manifest + pinned checkout `e40c44b`; 135 checks; 12/12 symbols and 13/13 source ranges resolved; scaffold config deleted; coverage limited to the manifest (R06) |
 | Source-only release bundle | Verified | Packaging succeeded; full bundle audit pending |
 | Packaged startup smoke (synthetic) | Verified | 23 startup checks; `PreparationStarted=False` |
 | Clean-room gate (`Test-DqixCleanRoom.ps1`) | Blocked | Process hangs (CPU idle, no output); not completed |

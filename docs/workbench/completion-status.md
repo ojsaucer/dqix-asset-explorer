@@ -3,20 +3,26 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update (2026-10-19 viewer shell binding slice):
-`Test-DqixWorkbenchAcceptance.ps1` → **26/26 PASS**; `Test-DqixViewerShellBinding.ps1`
-→ **65 checks** (actual main form: Explore/Research mode control, one shared
-`DqixBrowserShellModel` instance with the research panel, query/filter/layout state,
-page-bounded panes, status states, stale preview guard, preview pause); independent
-review probe (9 checks) pinned the exact mode/tab semantics. Previously recorded in this
-pass: source repair/reconnect UI (91 + 43, probe 19); schema migration 99; research store
-136; research workflow 18; relocation 87; project source reconnect 87;
+Verification for this update (2026-10-19 decomp reference index slice):
+`Test-DqixWorkbenchAcceptance.ps1` → **26/26 PASS**; `Test-DqixDecompReference.ps1`
+→ **135 checks** (30 legacy config-import + 105 reviewed exact-only generator checks);
+`Test-DqixDecompUpstreamFormats.ps1` → **8 checks**; the regenerated index resolves
+12/12 symbol-backed references and 13/13 source ranges at the evidence pin
+`e40c44b35bc9583a8a0afaca2e8751f8da294533` (0 unresolved, 0 ambiguous; 23,949 bytes,
+SHA256 `63f625fbc167e845dabb3218535d070ba12d02252b90ab02609c78191de54c40`), and
+regeneration is byte-identical; independent review probe (19 checks) confirmed byte
+identity and raw-file spot checks, fail-closed commit mismatch with no output written,
+case-variant and address-mismatch non-resolution, determinism, and an unchanged
+checkout. Previously recorded in this pass: viewer shell binding 65 (probe 9); source
+repair/reconnect UI (91 + 43, probe 19); schema migration 99; research store 136;
+research workflow 18; relocation 87; project source reconnect 87;
 `Test-DqixReleaseSafety.ps1` **105 checks**;
 `Verify-DqixDependencies.ps1 -SourceOnly` **89 files**;
 `Test-DqixPortableStartup.ps1` **22 checks without a checkpoint** (23 with the existing
 real checkpoint earlier); independent real-shaped relocation probe (15,961 canonical
-assets, exit 0); `Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23 checks
-twice**; `CompileAll2.ps1` compile ok. Details:
+assets, exit 0); `Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23
+checks twice**; `CompileAll2.ps1` compile ok. Details:
+`docs/workbench/decomp-reference-index.md`,
 `docs/workbench/viewer-shell-binding.md`,
 `docs/workbench/source-repair-ui.md`,
 `docs/workbench/schema-migration.md`,
@@ -28,12 +34,12 @@ twice**; `CompileAll2.ps1` compile ok. Details:
 | Task | Status | Evidence / Location | Open blockers / Next owner |
 | --- | --- | --- | --- |
 | D1 startup/portability audit | Implemented | `docs/workbench/startup-portability-audit.md` | None |
-| D2 research/decomp audit | Implemented | `docs/workbench/research-pilot-audit.md` | Commit-pin reconciliation open (index `0b92999`, local checkout `e40c44b`) |
+| D2 research/decomp audit | Implemented | `docs/workbench/research-pilot-audit.md`; `docs/workbench/decomp-reference-index.md` | Pin reconciled: the stale plan pin `0b92999` is retired; manifest, checkout, and regenerated index all carry `e40c44b` |
 | D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Warm-cache baseline recorded (10 ops, 113340 assets, ~674 MB peak); cold/external-drive unmeasured; manual gate 5 recorded with 4 defects |
 | C1 contracts | Implemented | `docs/workbench/contracts/*`; `tests/workbench/contracts/*` | Passing in the 19-test gate |
 | R1 diagnostics | Partial | `DqixDiagnostics.cs/.ps1`; `Test-DqixDiagnostics.ps1` | Hidden-launcher UX still limited; R09 |
 | P1 portable projects | Partial | `DqixPortableProject.cs/.ps1` (storage-3), `DqixWorkspace.ps1`, `Repair-DqixPreparedWorkspace.ps1`, `DqixResearchStore.cs/.ps1`, `Open-DqixSourceRepair.ps1`, `DqixResearchSession.cs`, `DqixResearchPanel.cs`; `Test-DqixPortableProject.ps1`, `Test-DqixRelocationSimulation.ps1`, `Test-DqixWorkspaceRelocation.ps1` (87), `Test-DqixProjectReconnect.ps1` (87), `Test-DqixSchemaMigration.ps1` (99), `Test-DqixSourceRepairUi.ps1` (91), `Test-DqixViewerResearchSelection.ps1` (43) | Lock/storage defects fixed; prepared-workspace relocation/reconnect implemented (v2 relative pointer, plan/apply, backups, fail-closed hash binding, rollback) and independently probed against the real prepared metadata; project `romSource` identity/status/reconnect implemented with full-hash identity, session-only external reconnect and strict `relativePath` rules; research schema v1->v2 migration implemented conservatively (promote only when the package already passes full writable v2 validation; otherwise Blocked with inventory, no invented fields, backup + rollback); minimal repair/reconnect UI implemented (startup relocation prompt, sources dialog, in-process panel connect/clear through the held session lease; no auto-apply). **Still open:** project schemas have no older version to migrate, persistent external reconnect, first-source linking (CLI), future preparation writer v2, exFAT/power-loss; R02/R03 partially closed |
-| I1 decomp importer | Partial | `DqixDecompReference.cs/.ps1`; `data/reference-index/*` | **0 resolved symbols**; 44/44 unresolved because config holds plain names while `symbols.txt` uses mangled C++ names; needs reviewed matching rule; R06 |
+| I1 decomp importer | Implemented (reviewed, exact-only) | `DqixDecompReference.cs/.ps1`; `data/reference-index/reference-index.json` (format 2); `Test-DqixDecompReference.ps1` (135), `Test-DqixDecompUpstreamFormats.ps1` (8) | Reviewed generator consumes the pilot manifest plus the pinned checkout (`e40c44b`): 12/12 symbol-backed references and 13/13 source ranges resolved (0 unresolved, 0 ambiguous) with deterministic format-2 output, distinct binary vs source-line fields, commit-bound URLs, and exact failure reasons. Exact-only matching (no fuzzy/demangle); commit mismatch fails closed without writing. The wrong/truncated scaffold config is deleted. **Open:** coverage is driven by the reviewed manifest only (not the full symbol table/overlays), no updater/viewer wiring, no upstream submission; R06 addressed for this slice |
 | A1 research persistence | Implemented (synthetic) | `DqixResearchStore.cs/.ps1`, `DqixResearchSession.cs`; `Test-DqixResearchStore.ps1` (136 checks), `Test-DqixEndToEndWorkflow.ps1` (45 actual-control checks) | Durable journaled writes, lease-bound save/reopen, all collections, reviews, conflicts, recovery, read-only states verified synthetically; physical power-loss/exFAT uncertified; R07 |
 | L1 monster provider | Partial | `DqixMonsterRelationshipProvider.cs/.ps1`; `Test-DqixMonsterRelationshipProvider.ps1` | Synthetic only; no ROM proof; R05 |
 | L1b monster naming pilot | Real-data demonstrated (not manually accepted) | `DqixMonsterNamingPilot.cs/.ps1`, `dqix-monster-naming-pilot-sources.json`; `Test-DqixMonsterNamingPilot.ps1`, `Test-DqixMonsterNamingWorkflow.ps1` | 39 synthetic + 17 optional private adapter checks (56 total; prepared-only rerun 47); opt-in real-data viewer workflow **23 checks, two consecutive passes** on the prepared workspace (ID 2 resources, exact `z000b_00`/`z000b_01` browser matches, pinned citation, saved hypothesis, local review, export, reopen). Wired into viewer, startup fingerprint, compile lists, and release allowlist. No bestiary/animation/binary-equivalence/upstream claim; no second-person human review |
@@ -41,7 +47,7 @@ twice**; `CompileAll2.ps1` compile ok. Details:
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (26/26); viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (26/26); decomp reference (135) + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
 
 ## Manual gate 5 record (2026-10-19)
 

@@ -1,13 +1,28 @@
 <#
 .SYNOPSIS
-Offline decomp reference importer (Wave 2, task I1).
+Offline decomp reference importer and reviewed index generator (Wave 2, task I1; R06 fix).
 
 .DESCRIPTION
-Imports a pinned decomp configuration (region, module/overlay list, symbols,
-source ranges) and writes a small redistributable reference index JSON with
-provenance. No network access is used and no build scripts or commands supplied
-by imported metadata are executed. Checkouts are validated by reading commit
-identifiers only.
+Two offline paths share this module. Neither uses network access, executes build
+scripts, or executes commands supplied by imported metadata. Checkouts are
+validated by reading commit identifiers only.
+
+Reviewed path (exact-only, generates format-2 indexes):
+  New-DqixDecompReferenceIndex -ManifestPath .\dqix-monster-naming-pilot-sources.json `
+      -CheckoutPath ..\dqix-decomp -OutputPath .\data\reference-index\reference-index.json
+  Reads a reviewed source manifest (SchemaVersion/Repository/Commit/Region/
+  License/References), requires the checkout commit to match the manifest commit,
+  and resolves each reference by exact rules only: exact symbol name (ordinal),
+  exact address equality, kind:function, per-source delinks .text containment,
+  and source SHA256 (CRLF normalized to LF) plus line bounds. The output is
+  deterministic JSON (UTF-8, LF, no timestamps) with provenance and exact failure
+  reasons for unresolved/ambiguous targets. No fuzzy, substring, or
+  case-insensitive matching exists on this path.
+
+Legacy path (bespoke pinned config import, retained):
+  Import-DqixDecompReference -ConfigPath .\pinned-config.json -OutputPath .\reference-index\decomp-reference.json
+  Test-DqixDecompCommit -ConfigPath .\pinned-config.json -CheckoutPath .\optional-checkout
+  Consume the generated index offline. ImmutableUrl fields are commit-bound.
 
 Integration instructions:
 1. Ensure DqixDecompReference.cs is beside this module (same directory).
@@ -15,14 +30,11 @@ Integration instructions:
    if (!('DqixDecompReference' -as [type])) {
        Add-Type -Path "$PSScriptRoot\DqixDecompReference.cs" -ReferencedAssemblies @('System.Web.Extensions','System.Core')
    }
-3. Prepare a pinned config JSON with at least repository, commit, region, modules
-   (or overlays), symbols, and sourceRanges. Provenance fields may be supplied or
-   defaults are used.
-4. Run:
-   Import-DqixDecompReference -ConfigPath .\pinned-config.json -OutputPath .\reference-index\decomp-reference.json
-   Test-DqixDecompCommit -ConfigPath .\pinned-config.json -CheckoutPath .\optional-checkout
-5. Consume the generated index offline. ImmutableUrl fields are commit-bound.
-6. To validate a checkout commit, call Test-DqixDecompCommit. It throws on mismatch.
+3. Generate the reviewed index from the pilot manifest and pinned checkout (read-only).
+4. To validate a checkout commit, call Test-DqixDecompCommit. It throws on mismatch.
+
+.EXAMPLE
+New-DqixDecompReferenceIndex -ManifestPath .\dqix-monster-naming-pilot-sources.json -CheckoutPath ..\dqix-decomp -OutputPath .\data\reference-index\reference-index.json
 
 .EXAMPLE
 Import-DqixDecompReference -ConfigPath .\config.json -OutputPath .\index.json -Commit 9d6df1df52c08f9e07cf39deb357c38e1c7e0037
@@ -45,6 +57,34 @@ function Import-DqixDecompReference {
     if (!(Test-Path -LiteralPath $configFull -PathType Leaf)) { throw "Config not found: $configFull" }
     $outputFull = [IO.Path]::GetFullPath($OutputPath)
     [DqixDecompReference]::WriteIndex($configFull, $outputFull, $Commit)
+    $json = [IO.File]::ReadAllText($outputFull)
+    return ($json | ConvertFrom-Json)
+}
+
+function New-DqixDecompReferenceIndex {
+    <#
+    .SYNOPSIS
+    Generate the reviewed exact-only decomp reference index (format 2).
+    .DESCRIPTION
+    Reads the reviewed source manifest, requires the checkout commit to match,
+    resolves each reference by exact rules only, and writes deterministic JSON
+    (UTF-8, LF, no timestamps, no source text). Throws on a manifest validation
+    failure or commit mismatch; the output file is not written when validation
+    fails. The checkout is read-only.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][Alias('Manifest')][string]$ManifestPath,
+        [Parameter(Mandatory)][Alias('Checkout','CheckoutDirectory','Directory')][string]$CheckoutPath,
+        [Parameter(Mandatory)][Alias('Output','IndexPath','DestinationPath')][string]$OutputPath
+    )
+    $ErrorActionPreference = 'Stop'
+    $manifestFull = [IO.Path]::GetFullPath($ManifestPath)
+    if (!(Test-Path -LiteralPath $manifestFull -PathType Leaf)) { throw "Reviewed manifest not found: $manifestFull" }
+    $checkoutFull = [IO.Path]::GetFullPath($CheckoutPath)
+    if (!(Test-Path -LiteralPath $checkoutFull -PathType Container)) { throw "Checkout not found: $checkoutFull" }
+    $outputFull = [IO.Path]::GetFullPath($OutputPath)
+    [DqixDecompReference]::GenerateReviewedIndex($manifestFull, $checkoutFull, $outputFull) | Out-Null
     $json = [IO.File]::ReadAllText($outputFull)
     return ($json | ConvertFrom-Json)
 }

@@ -3,23 +3,55 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 
-// Offline decomp reference importer (Wave 2, task I1).
+// Offline decomp reference importer and reviewed index generator (Wave 2, task I1).
 //
-// Imports a pinned decomp configuration (region, module/overlay list, symbols,
-// source ranges) and emits a small redistributable reference index with
-// provenance. It performs no network access and never executes build scripts or
+// Legacy path: imports a bespoke pinned decomp configuration (region,
+// module/overlay list, symbols, source ranges) and emits a small redistributable
+// reference index with provenance.
+//
+// Reviewed path (R06 fix): GenerateReviewedIndex builds a deterministic format-2
+// index from a reviewed source manifest (for example
+// dqix-monster-naming-pilot-sources.json) plus a pinned local decomp checkout.
+// Matching is exact-only: exact symbol names (ordinal), exact address equality,
+// kind:function, per-source delinks .text containment, and source SHA256/line
+// checks. No fuzzy, substring, case-insensitive, or demangled matching exists on
+// that path, and every failed check is labeled with an exact reason code instead
+// of a guess.
+//
+// Neither path performs network access, executes build scripts, or executes
 // commands supplied by imported metadata. Checkouts are validated by reading
-// commit identifiers only.
+// commit identifiers only (plain marker files or git metadata files).
 public static class DqixDecompReference
 {
     public const int DefaultFormatVersion = 1;
+    public const int ReviewedFormatVersion = 2;
+    public const int SupportedManifestSchemaVersion = 1;
     public const string DefaultSourceLicenseNote =
         "Reference metadata only. Decomp source code and large datasets are not bundled; redistribution rights must be reviewed before publishing source excerpts.";
     public const string DefaultGenerationRecipe =
         "Import pinned config (region, modules/overlays, symbols, source ranges) with commit override; label unresolved/ambiguous targets; build immutable commit-bound URLs; serialize small JSON index with provenance. No checkout build or network access.";
+    public const string ReviewedGenerationRecipe =
+        "Reviewed exact-only offline index: read the reviewed source manifest; require checkout commit equality; resolve modules (arm9/itcm/dtcm/ovNNN) to config/<region>/arm9 paths; require exactly one ordinal-equal symbol name with kind:function and an exact address match; require per-source delinks .text containment (global section ranges are never attached to a file); verify source SHA256 over CRLF-normalized bytes and source line bounds; emit deterministic format-2 JSON with provenance and exact failure reasons. No network access, no checkout build, no source text bundled.";
+
+    // Exact failure reasons for the reviewed generator. These strings are the
+    // only labels emitted; nothing is guessed, softened, or widened by fallbacks.
+    public const string ReasonUnknownModule = "unknown-module";
+    public const string ReasonBinaryRangeMissing = "binary-range-missing";
+    public const string ReasonNoExactSymbol = "no-exact-symbol";
+    public const string ReasonDuplicateSymbol = "duplicate-symbol";
+    public const string ReasonKindMismatch = "kind-mismatch";
+    public const string ReasonAddressMismatch = "address-mismatch";
+    public const string ReasonDelinksBlockMissing = "delinks-block-missing";
+    public const string ReasonDelinksRangeMismatch = "delinks-range-mismatch";
+    public const string ReasonAmbiguousFileRange = "ambiguous-file-range";
+    public const string ReasonSourceMissing = "source-missing";
+    public const string ReasonSourceHashMismatch = "source-hash-mismatch";
+    public const string ReasonSourceLineOutOfBounds = "source-line-range-out-of-bounds";
 
     // ---------------------------------------------------------------- types
 
@@ -42,18 +74,37 @@ public static class DqixDecompReference
         public string Resolution; // alias for Status
         public string Reason; // unresolved/ambiguous reason
         public string UnresolvedReason; // alias for Reason
+        public string Kind; // symbols.txt kind (function | data); reviewed indexes require "function"
+        public string Key; // reviewed manifest reference key
+        public string SourcePath; // reviewed manifest source path (link to the SourceRangeEntry)
     }
 
+    // Source range entry.
+    //
+    // Field-separation contract (reviewed format 2 indexes):
+    //   BinaryStart/BinaryEndExclusive -- binary address range exactly as the
+    //       reviewed manifest spells it (for example "0x0206ef48"); these are
+    //       strings on purpose so the manifest's "0x..." form is preserved.
+    //   Start/End/StartLine/EndLine -- source LINE NUMBERS (1-based, inclusive)
+    //       only. They never carry binary addresses in reviewed indexes.
+    // Legacy exception for backward compatibility: ParseDelinksText predates the
+    // separation and continues to populate Start/End with parsed binary addresses
+    // (and mirrors them as hex strings in BinaryStart/BinaryEndExclusive); new
+    // code must read BinaryStart/BinaryEndExclusive for binary ranges.
     public sealed class SourceRangeEntry
     {
         public string Path;
         public string Module; // module/overlay identity
         public string Source; // alias for Path
         public string File; // alias for Path
-        public int? Start;
+        public int? Start; // source line (reviewed format 2)
         public int? StartLine; // alias for Start
-        public int? End;
+        public int? End; // source line (reviewed format 2)
         public int? EndLine; // alias for End
+        public string BinaryStart; // binary address range start, manifest spelling
+        public string BinaryEndExclusive; // binary address range end (exclusive), manifest spelling
+        public string SourceSHA256; // reviewed source hash (SHA256, CRLF normalized to LF)
+        public string Key; // reviewed manifest reference key
         public string Symbol;
         public string Commit;
         public string Status; // resolved | unresolved | ambiguous
@@ -69,6 +120,26 @@ public static class DqixDecompReference
         public string Target;
         public string Reason;
         public string Status; // unresolved | ambiguous
+        public string Detail; // exact failing aspect (module/symbol/delinks/source)
+    }
+
+    // One ".text"/".data"/... section line inside a delinks.txt file block.
+    public sealed class DelinksSectionRange
+    {
+        public string Kind; // ".text", ".data", ...
+        public long Start;
+        public long End; // exclusive
+        public int Line; // 1-based delinks.txt line
+    }
+
+    // One per-source block in delinks.txt (a column-0 "path:" header plus its
+    // section lines). Global section lines that appear before the first block
+    // header are deliberately not attached to any file.
+    public sealed class DelinksFileBlock
+    {
+        public string Path;
+        public int HeaderLine; // 1-based delinks.txt line
+        public List<DelinksSectionRange> Ranges = new List<DelinksSectionRange>();
     }
 
     public sealed class ProvenanceManifest
@@ -282,8 +353,713 @@ public static class DqixDecompReference
         return BuildImmutableUrl(repository, commit, null, null, null);
     }
 
+    // ------------------------------------------------- reviewed v2 generator
+
+    // Build a reviewed exact-only index and (when outputPath is non-empty) write
+    // it as deterministic JSON. Validation failures throw before the output file
+    // is touched, so a commit mismatch or malformed manifest never writes bytes.
+    public static ReferenceIndex GenerateReviewedIndex(string manifestPath, string checkoutPath, string outputPath)
+    {
+        ReferenceIndex index = BuildReviewedIndex(manifestPath, checkoutPath);
+        if (!String.IsNullOrWhiteSpace(outputPath))
+        {
+            string outputFull = Path.GetFullPath(outputPath);
+            string dir = Path.GetDirectoryName(outputFull);
+            if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(outputFull, SerializeReviewedIndex(index), new UTF8Encoding(false));
+        }
+        return index;
+    }
+
+    // Read-only variant: validates and builds the index without writing anything.
+    public static ReferenceIndex GenerateReviewedIndex(string manifestPath, string checkoutPath)
+    {
+        return BuildReviewedIndex(manifestPath, checkoutPath);
+    }
+
+    // Exact-only delinks.txt parser: one DelinksFileBlock per column-0 "path:"
+    // header. "//" comments and "complete" are ignored, and section lines that
+    // appear before the first block header (the global linker layout) are never
+    // attached to a file.
+    public static List<DelinksFileBlock> ParseDelinksBlocks(string text)
+    {
+        var result = new List<DelinksFileBlock>();
+        if (String.IsNullOrWhiteSpace(text)) return result;
+        DelinksFileBlock current = null;
+        string[] lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string raw = lines[i];
+            string line = raw.Trim();
+            if (line.Length == 0) continue;
+            if (line.StartsWith("//", StringComparison.Ordinal)) continue;
+            if (String.Equals(line, "complete", StringComparison.OrdinalIgnoreCase)) continue;
+
+            if (line.EndsWith(":", StringComparison.Ordinal) && !Char.IsWhiteSpace(raw[0]))
+            {
+                current = new DelinksFileBlock
+                {
+                    Path = line.Substring(0, line.Length - 1).Trim(),
+                    HeaderLine = i + 1
+                };
+                result.Add(current);
+                continue;
+            }
+
+            int startIndex = line.IndexOf("start:", StringComparison.OrdinalIgnoreCase);
+            int endIndex = line.IndexOf("end:", StringComparison.OrdinalIgnoreCase);
+            if (startIndex <= 0 || endIndex <= startIndex) continue;
+            string kind = line.Substring(0, startIndex).Trim();
+            string startText = line.Substring(startIndex + "start:".Length, endIndex - (startIndex + "start:".Length)).Trim();
+            string endText = line.Substring(endIndex + "end:".Length).Trim();
+            int endSpace = endText.IndexOf(' ');
+            if (endSpace >= 0) endText = endText.Substring(0, endSpace).Trim();
+            long rangeStart;
+            long rangeEnd;
+            if (!TryParseHexAddress(startText, out rangeStart) || !TryParseHexAddress(endText, out rangeEnd)) continue;
+            if (current != null)
+            {
+                current.Ranges.Add(new DelinksSectionRange { Kind = kind, Start = rangeStart, End = rangeEnd, Line = i + 1 });
+            }
+        }
+        return result;
+    }
+
+    private static ReferenceIndex BuildReviewedIndex(string manifestPath, string checkoutPath)
+    {
+        if (String.IsNullOrWhiteSpace(manifestPath)) throw new ArgumentException("Manifest path is required.");
+        if (String.IsNullOrWhiteSpace(checkoutPath)) throw new ArgumentException("Checkout path is required.");
+        string manifestFull = Path.GetFullPath(manifestPath);
+        if (!File.Exists(manifestFull)) throw new FileNotFoundException("Reviewed manifest not found.", manifestFull);
+        string checkoutFull = Path.GetFullPath(checkoutPath);
+        if (!Directory.Exists(checkoutFull)) throw new DirectoryNotFoundException("Checkout not found: " + checkoutFull);
+
+        Dictionary<string, object> manifest = ReadConfig(manifestFull);
+        int schemaVersion = GetInt(manifest, 0, "SchemaVersion", "schemaVersion");
+        if (schemaVersion != SupportedManifestSchemaVersion)
+            throw new InvalidDataException("Unsupported reviewed manifest SchemaVersion '" + schemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) + "'; supported: " + SupportedManifestSchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".");
+        string repository = GetString(manifest, "Repository", "repository");
+        if (String.IsNullOrWhiteSpace(repository)) throw new InvalidDataException("Reviewed manifest is missing Repository.");
+        string commit = GetString(manifest, "Commit", "commit");
+        if (String.IsNullOrWhiteSpace(commit)) throw new InvalidDataException("Reviewed manifest is missing Commit.");
+        string region = GetString(manifest, "Region", "region");
+        if (String.IsNullOrWhiteSpace(region)) throw new InvalidDataException("Reviewed manifest is missing Region.");
+        string license = GetString(manifest, "License", "license");
+        object referencesValue = manifest.ContainsKey("References") ? manifest["References"] : (manifest.ContainsKey("references") ? manifest["references"] : null);
+        var references = new List<object>();
+        foreach (object item in AsList(referencesValue)) references.Add(item);
+        if (references.Count == 0) throw new InvalidDataException("Reviewed manifest has no References.");
+
+        string checkoutCommit = ReadCheckoutCommit(checkoutFull);
+        if (!CommitMatches(commit, checkoutCommit))
+            throw new InvalidDataException("Decomp commit mismatch: expected " + commit + ", actual " + checkoutCommit);
+
+        var symbolEntries = new List<SymbolEntry>();
+        var sourceEntries = new List<SourceRangeEntry>();
+        var unresolved = new List<UnresolvedTarget>();
+        var ambiguous = new List<UnresolvedTarget>();
+        var usedModules = new List<string>();
+        var seenModules = new HashSet<string>(StringComparer.Ordinal);
+
+        for (int i = 0; i < references.Count; i++)
+        {
+            var reference = references[i] as Dictionary<string, object>;
+            if (reference == null) throw new InvalidDataException("Reviewed manifest reference " + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + " must be a JSON object.");
+
+            string key = GetString(reference, "Key", "key");
+            if (String.IsNullOrWhiteSpace(key)) key = "reference[" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]";
+            string module = GetString(reference, "Module", "module");
+            string symbolName = GetString(reference, "Symbol", "symbol");
+            string binaryStart = GetString(reference, "BinaryStart", "binaryStart");
+            string binaryEnd = GetString(reference, "BinaryEndExclusive", "binaryEndExclusive");
+            string sourcePath = GetString(reference, "SourcePath", "sourcePath");
+            int? startLine = GetNullableInt(reference, "SourceStartLine", "sourceStartLine");
+            int? endLine = GetNullableInt(reference, "SourceEndLine", "sourceEndLine");
+            string sourceSha = GetString(reference, "SourceSHA256", "sourceSha256");
+
+            string moduleDir = ResolveModuleDirectory(checkoutFull, region, module);
+            if (moduleDir == null)
+            {
+                unresolved.Add(new UnresolvedTarget
+                {
+                    Target = key,
+                    Reason = ReasonUnknownModule,
+                    Status = "unresolved",
+                    Detail = "module " + (String.IsNullOrWhiteSpace(module) ? "(missing)" : module)
+                });
+            }
+            else if (!seenModules.Contains(module))
+            {
+                seenModules.Add(module);
+                usedModules.Add(module);
+            }
+
+            bool symbolReference = !String.IsNullOrWhiteSpace(symbolName);
+            long binaryStartValue = 0;
+            long binaryEndValue = 0;
+            bool parsedStart = TryParseHexAddress(binaryStart, out binaryStartValue);
+            bool parsedEnd = TryParseHexAddress(binaryEnd, out binaryEndValue);
+            bool hasBinaryRange = parsedStart && parsedEnd && binaryEndValue > binaryStartValue;
+
+            if (symbolReference)
+            {
+                var symbol = new SymbolEntry
+                {
+                    Name = symbolName,
+                    Symbol = symbolName,
+                    Address = binaryStart,
+                    Module = module,
+                    Key = key,
+                    SourcePath = sourcePath
+                };
+                if (moduleDir == null)
+                {
+                    // The module check above already recorded the unresolved target.
+                    symbol.Status = "unresolved";
+                    symbol.Reason = ReasonUnknownModule;
+                }
+                else if (!hasBinaryRange)
+                {
+                    symbol.Status = "unresolved";
+                    symbol.Reason = ReasonBinaryRangeMissing;
+                    unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonBinaryRangeMissing, Status = "unresolved", Detail = "symbol " + symbolName });
+                }
+                else
+                {
+                    var exactMatches = new List<SymbolEntry>();
+                    foreach (SymbolEntry candidate in ReadSymbolTable(moduleDir, module))
+                    {
+                        if (String.Equals(candidate.Name, symbolName, StringComparison.Ordinal)) exactMatches.Add(candidate);
+                    }
+                    if (exactMatches.Count == 0)
+                    {
+                        symbol.Status = "unresolved";
+                        symbol.Reason = ReasonNoExactSymbol;
+                        unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonNoExactSymbol, Status = "unresolved", Detail = "symbol " + symbolName });
+                    }
+                    else if (exactMatches.Count > 1)
+                    {
+                        symbol.Status = "ambiguous";
+                        symbol.Reason = ReasonDuplicateSymbol;
+                        ambiguous.Add(new UnresolvedTarget { Target = key, Reason = ReasonDuplicateSymbol, Status = "ambiguous", Detail = "symbol " + symbolName + " (" + exactMatches.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " exact matches)" });
+                    }
+                    else
+                    {
+                        SymbolEntry match = exactMatches[0];
+                        symbol.Kind = match.Kind;
+                        long symbolAddress = 0;
+                        bool parsedSymbolAddress = TryParseHexAddress(match.Address, out symbolAddress);
+                        if (!String.Equals(match.Kind, "function", StringComparison.Ordinal))
+                        {
+                            symbol.Status = "unresolved";
+                            symbol.Reason = ReasonKindMismatch;
+                            unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonKindMismatch, Status = "unresolved", Detail = "symbol " + symbolName + " kind " + (String.IsNullOrWhiteSpace(match.Kind) ? "(missing)" : match.Kind) });
+                        }
+                        else if (!parsedSymbolAddress || symbolAddress != binaryStartValue)
+                        {
+                            symbol.Status = "unresolved";
+                            symbol.Reason = ReasonAddressMismatch;
+                            unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonAddressMismatch, Status = "unresolved", Detail = "symbol " + symbolName + " at " + (match.Address ?? "(missing)") + ", expected " + (binaryStart ?? "(missing)") });
+                        }
+                        else
+                        {
+                            symbol.Status = "resolved";
+                        }
+                    }
+                }
+                symbol.Resolution = symbol.Status;
+                symbol.UnresolvedReason = symbol.Reason;
+                symbolEntries.Add(symbol);
+            }
+
+            // Delinks containment: only .text ranges of the per-source block for
+            // this reference's SourcePath can satisfy the binary range. Global
+            // section ranges and non-.text sections never qualify.
+            if (moduleDir != null && symbolReference && hasBinaryRange)
+            {
+                var targetBlocks = new List<DelinksFileBlock>();
+                var candidateBlocks = new List<DelinksFileBlock>();
+                int targetCandidateRanges = 0;
+                foreach (DelinksFileBlock block in ReadDelinksTable(moduleDir))
+                {
+                    if (String.Equals(block.Path, sourcePath, StringComparison.Ordinal)) targetBlocks.Add(block);
+                    int hits = 0;
+                    foreach (DelinksSectionRange range in block.Ranges)
+                    {
+                        if (String.Equals(range.Kind, ".text", StringComparison.Ordinal) &&
+                            range.Start <= binaryStartValue && binaryEndValue <= range.End) hits++;
+                    }
+                    if (hits > 0) candidateBlocks.Add(block);
+                    if (targetBlocks.Contains(block)) targetCandidateRanges += hits;
+                }
+                if (targetBlocks.Count == 0)
+                {
+                    unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonDelinksBlockMissing, Status = "unresolved", Detail = "delinks " + (String.IsNullOrWhiteSpace(sourcePath) ? "(missing)" : sourcePath) });
+                }
+                else if (candidateBlocks.Count > 1)
+                {
+                    ambiguous.Add(new UnresolvedTarget { Target = key, Reason = ReasonAmbiguousFileRange, Status = "ambiguous", Detail = "delinks " + sourcePath + " contained by " + candidateBlocks.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " file blocks" });
+                }
+                else if (targetCandidateRanges == 0)
+                {
+                    unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonDelinksRangeMismatch, Status = "unresolved", Detail = "delinks " + sourcePath + " " + (binaryStart ?? "(missing)") + ".." + (binaryEnd ?? "(missing)") });
+                }
+                else if (targetCandidateRanges > 1)
+                {
+                    ambiguous.Add(new UnresolvedTarget { Target = key, Reason = ReasonAmbiguousFileRange, Status = "ambiguous", Detail = "delinks " + sourcePath + " contained by " + targetCandidateRanges.ToString(System.Globalization.CultureInfo.InvariantCulture) + " .text ranges of the same block" });
+                }
+            }
+
+            var source = new SourceRangeEntry
+            {
+                Path = sourcePath,
+                Module = module,
+                Source = sourcePath,
+                File = sourcePath,
+                Start = startLine,
+                StartLine = startLine,
+                End = endLine,
+                EndLine = endLine,
+                BinaryStart = binaryStart,
+                BinaryEndExclusive = binaryEnd,
+                SourceSHA256 = sourceSha,
+                Key = key,
+                Symbol = symbolName,
+                Commit = commit
+            };
+            string sourceFull = ResolveSourcePath(checkoutFull, sourcePath);
+            if (sourceFull == null || !File.Exists(sourceFull))
+            {
+                source.Status = "unresolved";
+                source.Reason = ReasonSourceMissing;
+                unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonSourceMissing, Status = "unresolved", Detail = "source " + (String.IsNullOrWhiteSpace(sourcePath) ? "(missing)" : sourcePath) });
+            }
+            else
+            {
+                byte[] normalized = ReadNormalizedSourceBytes(sourceFull);
+                string computedSha = ComputeSha256Hex(normalized);
+                if (String.IsNullOrWhiteSpace(sourceSha) || !String.Equals(computedSha, sourceSha.Trim(), StringComparison.OrdinalIgnoreCase))
+                {
+                    source.Status = "unresolved";
+                    source.Reason = ReasonSourceHashMismatch;
+                    unresolved.Add(new UnresolvedTarget { Target = key, Reason = ReasonSourceHashMismatch, Status = "unresolved", Detail = "source " + sourcePath });
+                }
+                else
+                {
+                    int lineCount = CountSourceLines(normalized);
+                    bool linesValid = startLine.HasValue && endLine.HasValue &&
+                        startLine.Value >= 1 && endLine.Value >= startLine.Value && endLine.Value <= lineCount;
+                    if (!linesValid)
+                    {
+                        source.Status = "unresolved";
+                        source.Reason = ReasonSourceLineOutOfBounds;
+                        unresolved.Add(new UnresolvedTarget
+                        {
+                            Target = key,
+                            Reason = ReasonSourceLineOutOfBounds,
+                            Status = "unresolved",
+                            Detail = "source " + sourcePath + " lines " + DescribeLineRange(startLine, endLine) + " of " + lineCount.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        });
+                    }
+                    else
+                    {
+                        source.Status = "resolved";
+                    }
+                }
+            }
+            source.Resolution = source.Status;
+            source.UnresolvedReason = source.Reason;
+            if (source.Status == "resolved")
+            {
+                source.ImmutableUrl = BuildImmutableUrl(repository, commit, sourcePath, startLine, endLine);
+                source.Url = source.ImmutableUrl;
+            }
+            sourceEntries.Add(source);
+        }
+
+        var moduleEntries = new List<ModuleEntry>();
+        var overlays = new List<string>();
+        foreach (string used in usedModules)
+        {
+            bool isOverlay = IsOverlayModuleName(used);
+            moduleEntries.Add(new ModuleEntry
+            {
+                Name = used,
+                Module = used,
+                Overlay = isOverlay ? used : null,
+                Status = "resolved",
+                Resolution = "resolved"
+            });
+            if (isOverlay) overlays.Add(used);
+        }
+
+        string licenseNote = "License: " + (String.IsNullOrWhiteSpace(license) ? "unspecified" : license) + ". " + DefaultSourceLicenseNote;
+        var provenance = new ProvenanceManifest
+        {
+            Repository = repository,
+            Commit = commit,
+            FormatVersion = ReviewedFormatVersion,
+            Branch = null,
+            Region = region,
+            SourceLicenseNote = licenseNote,
+            GenerationRecipe = ReviewedGenerationRecipe,
+            GeneratedAtUtc = null
+        };
+
+        return new ReferenceIndex
+        {
+            FormatVersion = ReviewedFormatVersion,
+            Repository = repository,
+            Commit = commit,
+            Branch = null,
+            Region = region,
+            Modules = usedModules.ToArray(),
+            Overlays = overlays.ToArray(),
+            ModuleEntries = moduleEntries.ToArray(),
+            Symbols = symbolEntries.ToArray(),
+            SourceRanges = sourceEntries.ToArray(),
+            UnresolvedTargets = unresolved.ToArray(),
+            Unresolved = unresolved.ToArray(),
+            AmbiguousTargets = ambiguous.ToArray(),
+            Ambiguous = ambiguous.ToArray(),
+            Provenance = provenance,
+            SourceLicenseNote = licenseNote,
+            GenerationRecipe = ReviewedGenerationRecipe,
+            ImmutableUrl = BuildImmutableUrl(repository, commit),
+            GeneratedAtUtc = null
+        };
+    }
+
+    // Map a reviewed manifest module name to its config directory. Unknown names
+    // return null and are labeled unknown-module; no name is ever guessed or
+    // normalized into a different path.
+    private static string ResolveModuleDirectory(string checkoutRoot, string region, string module)
+    {
+        if (String.IsNullOrWhiteSpace(module) || String.IsNullOrWhiteSpace(region)) return null;
+        string arm9 = Path.Combine(checkoutRoot, "config", region.Trim().ToLowerInvariant(), "arm9");
+        if (String.Equals(module, "arm9", StringComparison.Ordinal)) return arm9;
+        if (String.Equals(module, "itcm", StringComparison.Ordinal) || String.Equals(module, "dtcm", StringComparison.Ordinal))
+            return Path.Combine(arm9, module);
+        if (IsOverlayModuleName(module)) return Path.Combine(arm9, "overlays", module);
+        return null;
+    }
+
+    private static bool IsOverlayModuleName(string module)
+    {
+        if (String.IsNullOrEmpty(module)) return false;
+        if (!module.StartsWith("ov", StringComparison.Ordinal)) return false;
+        if (module.Length <= 2) return false;
+        for (int i = 2; i < module.Length; i++)
+        {
+            if (module[i] < '0' || module[i] > '9') return false;
+        }
+        return true;
+    }
+
+    private static List<SymbolEntry> ReadSymbolTable(string moduleDir, string module)
+    {
+        string path = Path.Combine(moduleDir, "symbols.txt");
+        if (!File.Exists(path)) return new List<SymbolEntry>();
+        return ParseSymbolsText(File.ReadAllText(path), module);
+    }
+
+    private static List<DelinksFileBlock> ReadDelinksTable(string moduleDir)
+    {
+        string path = Path.Combine(moduleDir, "delinks.txt");
+        if (!File.Exists(path)) return new List<DelinksFileBlock>();
+        return ParseDelinksBlocks(File.ReadAllText(path));
+    }
+
+    // Resolve a manifest source path inside the checkout; paths that escape the
+    // checkout root return null and are labeled source-missing.
+    private static string ResolveSourcePath(string checkoutRoot, string relativePath)
+    {
+        if (String.IsNullOrWhiteSpace(relativePath)) return null;
+        string normalized = relativePath.Trim().Replace('\\', '/').TrimStart('/');
+        string combined;
+        try
+        {
+            combined = Path.GetFullPath(Path.Combine(checkoutRoot, normalized.Replace('/', Path.DirectorySeparatorChar)));
+        }
+        catch
+        {
+            return null;
+        }
+        string rootPrefix = checkoutRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!combined.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) return null;
+        return combined;
+    }
+
+    // Raw bytes with CRLF normalized to LF (matches "Git blob bytes at this pin").
+    private static byte[] ReadNormalizedSourceBytes(string path)
+    {
+        byte[] raw = File.ReadAllBytes(path);
+        var normalized = new List<byte>(raw.Length);
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] == 13 && i + 1 < raw.Length && raw[i + 1] == 10) continue;
+            normalized.Add(raw[i]);
+        }
+        return normalized.ToArray();
+    }
+
+    private static string ComputeSha256Hex(byte[] bytes)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(bytes);
+            var sb = new StringBuilder(hash.Length * 2);
+            foreach (byte b in hash) sb.Append(b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture));
+            return sb.ToString();
+        }
+    }
+
+    private static int CountSourceLines(byte[] normalized)
+    {
+        if (normalized.Length == 0) return 0;
+        int lines = 0;
+        foreach (byte b in normalized)
+        {
+            if (b == 10) lines++;
+        }
+        if (normalized[normalized.Length - 1] != 10) lines++;
+        return lines;
+    }
+
+    private static string DescribeLineRange(int? startLine, int? endLine)
+    {
+        return (startLine.HasValue ? startLine.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?") + ".." +
+               (endLine.HasValue ? endLine.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "?");
+    }
+
+    private static bool TryParseHexAddress(string text, out long value)
+    {
+        value = 0;
+        if (String.IsNullOrWhiteSpace(text)) return false;
+        string token = text.Trim();
+        if (token.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) token = token.Substring(2);
+        if (token.Length == 0 || token.Length > 16) return false;
+        return Int64.TryParse(token, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out value);
+    }
+
+    // ------------------------------------------------- deterministic output
+    //
+    // Format-2 reviewed index bytes are produced by this explicit writer instead
+    // of the legacy serializer so that field order, indentation, and null
+    // handling are fixed and auditable: UTF-8 without BOM, LF line endings,
+    // four-space indent, no wall-clock timestamps. Two runs over the same inputs
+    // are byte-identical. Legacy WriteIndex keeps using JavaScriptSerializer.
+
+    private static string SerializeReviewedIndex(ReferenceIndex index)
+    {
+        var sb = new StringBuilder(16384);
+        WriteReferenceIndex(sb, index, 0);
+        sb.Append('\n');
+        return sb.ToString();
+    }
+
+    private static void AppendIndent(StringBuilder sb, int depth)
+    {
+        sb.Append(' ', depth * 4);
+    }
+
+    private static void AppendField(StringBuilder sb, int depth, string name, string renderedValue, bool comma)
+    {
+        AppendIndent(sb, depth);
+        sb.Append(Json.Serialize(name));
+        sb.Append(": ");
+        sb.Append(renderedValue);
+        if (comma) sb.Append(',');
+        sb.Append('\n');
+    }
+
+    private static string RenderString(string value)
+    {
+        return value == null ? "null" : Json.Serialize(value);
+    }
+
+    private static string RenderInt(int value)
+    {
+        return value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string RenderNullableInt(int? value)
+    {
+        return value.HasValue ? value.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "null";
+    }
+
+    private static void WriteReferenceIndex(StringBuilder sb, ReferenceIndex x, int depth)
+    {
+        AppendIndent(sb, depth); sb.Append("{\n");
+        AppendField(sb, depth + 1, "FormatVersion", RenderInt(x.FormatVersion), true);
+        AppendField(sb, depth + 1, "Repository", RenderString(x.Repository), true);
+        AppendField(sb, depth + 1, "Commit", RenderString(x.Commit), true);
+        AppendField(sb, depth + 1, "Branch", RenderString(x.Branch), true);
+        AppendField(sb, depth + 1, "Region", RenderString(x.Region), true);
+        AppendField(sb, depth + 1, "Modules", RenderStringArray(x.Modules, depth + 1), true);
+        AppendField(sb, depth + 1, "Overlays", RenderStringArray(x.Overlays, depth + 1), true);
+        AppendField(sb, depth + 1, "ModuleEntries", RenderModuleEntries(x.ModuleEntries, depth + 1), true);
+        AppendField(sb, depth + 1, "Symbols", RenderSymbolEntries(x.Symbols, depth + 1), true);
+        AppendField(sb, depth + 1, "SourceRanges", RenderSourceRanges(x.SourceRanges, depth + 1), true);
+        AppendField(sb, depth + 1, "UnresolvedTargets", RenderTargets(x.UnresolvedTargets, depth + 1), true);
+        AppendField(sb, depth + 1, "Unresolved", RenderTargets(x.Unresolved, depth + 1), true);
+        AppendField(sb, depth + 1, "AmbiguousTargets", RenderTargets(x.AmbiguousTargets, depth + 1), true);
+        AppendField(sb, depth + 1, "Ambiguous", RenderTargets(x.Ambiguous, depth + 1), true);
+        AppendField(sb, depth + 1, "Provenance", RenderProvenance(x.Provenance, depth + 1), true);
+        AppendField(sb, depth + 1, "SourceLicenseNote", RenderString(x.SourceLicenseNote), true);
+        AppendField(sb, depth + 1, "GenerationRecipe", RenderString(x.GenerationRecipe), true);
+        AppendField(sb, depth + 1, "ImmutableUrl", RenderString(x.ImmutableUrl), true);
+        AppendField(sb, depth + 1, "GeneratedAtUtc", RenderString(x.GeneratedAtUtc), false);
+        AppendIndent(sb, depth); sb.Append('}');
+    }
+
+    private static string RenderStringArray(string[] values, int depth)
+    {
+        if (values == null || values.Length == 0) return "[]";
+        var sb = new StringBuilder();
+        sb.Append("[\n");
+        for (int i = 0; i < values.Length; i++)
+        {
+            AppendIndent(sb, depth + 1);
+            sb.Append(RenderString(values[i]));
+            if (i < values.Length - 1) sb.Append(',');
+            sb.Append('\n');
+        }
+        AppendIndent(sb, depth);
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static string RenderModuleEntries(ModuleEntry[] values, int depth)
+    {
+        if (values == null || values.Length == 0) return "[]";
+        var sb = new StringBuilder();
+        sb.Append("[\n");
+        for (int i = 0; i < values.Length; i++)
+        {
+            AppendIndent(sb, depth + 1); sb.Append("{\n");
+            AppendField(sb, depth + 2, "Name", RenderString(values[i].Name), true);
+            AppendField(sb, depth + 2, "Module", RenderString(values[i].Module), true);
+            AppendField(sb, depth + 2, "Overlay", RenderString(values[i].Overlay), true);
+            AppendField(sb, depth + 2, "Status", RenderString(values[i].Status), true);
+            AppendField(sb, depth + 2, "Resolution", RenderString(values[i].Resolution), false);
+            AppendIndent(sb, depth + 1);
+            sb.Append(i < values.Length - 1 ? "},\n" : "}\n");
+        }
+        AppendIndent(sb, depth);
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static string RenderSymbolEntries(SymbolEntry[] values, int depth)
+    {
+        if (values == null || values.Length == 0) return "[]";
+        var sb = new StringBuilder();
+        sb.Append("[\n");
+        for (int i = 0; i < values.Length; i++)
+        {
+            AppendIndent(sb, depth + 1); sb.Append("{\n");
+            AppendField(sb, depth + 2, "Name", RenderString(values[i].Name), true);
+            AppendField(sb, depth + 2, "Symbol", RenderString(values[i].Symbol), true);
+            AppendField(sb, depth + 2, "Address", RenderString(values[i].Address), true);
+            AppendField(sb, depth + 2, "Module", RenderString(values[i].Module), true);
+            AppendField(sb, depth + 2, "Status", RenderString(values[i].Status), true);
+            AppendField(sb, depth + 2, "Resolution", RenderString(values[i].Resolution), true);
+            AppendField(sb, depth + 2, "Reason", RenderString(values[i].Reason), true);
+            AppendField(sb, depth + 2, "UnresolvedReason", RenderString(values[i].UnresolvedReason), true);
+            AppendField(sb, depth + 2, "Kind", RenderString(values[i].Kind), true);
+            AppendField(sb, depth + 2, "Key", RenderString(values[i].Key), true);
+            AppendField(sb, depth + 2, "SourcePath", RenderString(values[i].SourcePath), false);
+            AppendIndent(sb, depth + 1);
+            sb.Append(i < values.Length - 1 ? "},\n" : "}\n");
+        }
+        AppendIndent(sb, depth);
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static string RenderSourceRanges(SourceRangeEntry[] values, int depth)
+    {
+        if (values == null || values.Length == 0) return "[]";
+        var sb = new StringBuilder();
+        sb.Append("[\n");
+        for (int i = 0; i < values.Length; i++)
+        {
+            AppendIndent(sb, depth + 1); sb.Append("{\n");
+            AppendField(sb, depth + 2, "Path", RenderString(values[i].Path), true);
+            AppendField(sb, depth + 2, "Module", RenderString(values[i].Module), true);
+            AppendField(sb, depth + 2, "Source", RenderString(values[i].Source), true);
+            AppendField(sb, depth + 2, "File", RenderString(values[i].File), true);
+            AppendField(sb, depth + 2, "Start", RenderNullableInt(values[i].Start), true);
+            AppendField(sb, depth + 2, "StartLine", RenderNullableInt(values[i].StartLine), true);
+            AppendField(sb, depth + 2, "End", RenderNullableInt(values[i].End), true);
+            AppendField(sb, depth + 2, "EndLine", RenderNullableInt(values[i].EndLine), true);
+            AppendField(sb, depth + 2, "BinaryStart", RenderString(values[i].BinaryStart), true);
+            AppendField(sb, depth + 2, "BinaryEndExclusive", RenderString(values[i].BinaryEndExclusive), true);
+            AppendField(sb, depth + 2, "SourceSHA256", RenderString(values[i].SourceSHA256), true);
+            AppendField(sb, depth + 2, "Key", RenderString(values[i].Key), true);
+            AppendField(sb, depth + 2, "Symbol", RenderString(values[i].Symbol), true);
+            AppendField(sb, depth + 2, "Commit", RenderString(values[i].Commit), true);
+            AppendField(sb, depth + 2, "Status", RenderString(values[i].Status), true);
+            AppendField(sb, depth + 2, "Resolution", RenderString(values[i].Resolution), true);
+            AppendField(sb, depth + 2, "Reason", RenderString(values[i].Reason), true);
+            AppendField(sb, depth + 2, "UnresolvedReason", RenderString(values[i].UnresolvedReason), true);
+            AppendField(sb, depth + 2, "ImmutableUrl", RenderString(values[i].ImmutableUrl), true);
+            AppendField(sb, depth + 2, "Url", RenderString(values[i].Url), false);
+            AppendIndent(sb, depth + 1);
+            sb.Append(i < values.Length - 1 ? "},\n" : "}\n");
+        }
+        AppendIndent(sb, depth);
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static string RenderTargets(UnresolvedTarget[] values, int depth)
+    {
+        if (values == null || values.Length == 0) return "[]";
+        var sb = new StringBuilder();
+        sb.Append("[\n");
+        for (int i = 0; i < values.Length; i++)
+        {
+            AppendIndent(sb, depth + 1); sb.Append("{\n");
+            AppendField(sb, depth + 2, "Target", RenderString(values[i].Target), true);
+            AppendField(sb, depth + 2, "Reason", RenderString(values[i].Reason), true);
+            AppendField(sb, depth + 2, "Status", RenderString(values[i].Status), true);
+            AppendField(sb, depth + 2, "Detail", RenderString(values[i].Detail), false);
+            AppendIndent(sb, depth + 1);
+            sb.Append(i < values.Length - 1 ? "},\n" : "}\n");
+        }
+        AppendIndent(sb, depth);
+        sb.Append(']');
+        return sb.ToString();
+    }
+
+    private static string RenderProvenance(ProvenanceManifest p, int depth)
+    {
+        if (p == null) return "null";
+        var sb = new StringBuilder();
+        sb.Append("{\n");
+        AppendField(sb, depth + 1, "Repository", RenderString(p.Repository), true);
+        AppendField(sb, depth + 1, "Commit", RenderString(p.Commit), true);
+        AppendField(sb, depth + 1, "FormatVersion", RenderInt(p.FormatVersion), true);
+        AppendField(sb, depth + 1, "Branch", RenderString(p.Branch), true);
+        AppendField(sb, depth + 1, "Region", RenderString(p.Region), true);
+        AppendField(sb, depth + 1, "SourceLicenseNote", RenderString(p.SourceLicenseNote), true);
+        AppendField(sb, depth + 1, "GenerationRecipe", RenderString(p.GenerationRecipe), true);
+        AppendField(sb, depth + 1, "GeneratedAtUtc", RenderString(p.GeneratedAtUtc), false);
+        AppendIndent(sb, depth);
+        sb.Append('}');
+        return sb.ToString();
+    }
+
     // Upstream-format parsers (text only; no build execution).
-    // symbols.txt style: "name = 0xADDRESS" or "name 0xADDRESS module"
+    // symbols.txt style (region config):
+    //   name kind:function(thumb,size=0x4) addr:0x0200006a
+    //   name kind:data(byte[104]) addr:0x02000000
+    // Names are preserved verbatim, including C++ / Itanium-mangled names such as
+    // _ZN7Model3D7SetTEX0EP8NSBXXTex. Kind carries the symbols.txt kind token
+    // ("function", "data"). Invented forms ("name = 0xADDRESS", "name 0xADDRESS
+    // module") remain supported for synthetic configs.
     public static List<SymbolEntry> ParseSymbolsText(string text, string module)
     {
         var result = new List<SymbolEntry>();
@@ -331,12 +1107,26 @@ public static class DqixDecompReference
                 int sp2 = address.IndexOf(' ');
                 if (sp2 >= 0) address = address.Substring(0, sp2).Trim();
             }
-            result.Add(new SymbolEntry { Name = name, Symbol = name, Address = address, Module = mod });
+            string kind = null;
+            int kindIdx = line.IndexOf("kind:", StringComparison.OrdinalIgnoreCase);
+            if (kindIdx >= 0)
+            {
+                string afterKind = line.Substring(kindIdx + "kind:".Length).Trim();
+                int cut = afterKind.IndexOfAny(new[] { '(', ' ' });
+                kind = (cut >= 0 ? afterKind.Substring(0, cut) : afterKind).Trim();
+                if (kind.Length == 0) kind = null;
+            }
+            result.Add(new SymbolEntry { Name = name, Symbol = name, Address = address, Module = mod, Kind = kind });
         }
         return result;
     }
 
-    // delinks.txt style: "module startAddress endAddress" or "module: start-end"
+    // Legacy delinks.txt parser. Backward-compatibility exception (see the
+    // SourceRangeEntry comment): Start/End carry parsed BINARY addresses here and
+    // BinaryStart/BinaryEndExclusive mirror them as lowercase hex strings. The
+    // reviewed generator does not use this parser for containment; it uses
+    // ParseDelinksBlocks, which keeps binary ranges out of the line fields.
+    //
     // delinks.txt style: blocks like
     //   src/Menu/Overlay_14/BestiaryUpdate.cpp:
     //       complete
@@ -372,7 +1162,13 @@ public static class DqixDecompReference
                 int? e = ParseAddress(endStr);
                 if (s.HasValue && e.HasValue)
                 {
-                    result.Add(new SourceRangeEntry { Path = path, Module = path, Start = s, End = e, Source = path, File = path });
+                    result.Add(new SourceRangeEntry
+                    {
+                        Path = path, Module = path, Source = path, File = path,
+                        Start = s, End = e,
+                        BinaryStart = "0x" + s.Value.ToString("x"),
+                        BinaryEndExclusive = "0x" + e.Value.ToString("x")
+                    });
                 }
                 continue;
             }
@@ -384,7 +1180,15 @@ public static class DqixDecompReference
                 int? s2 = ParseAddress(parts[1].Trim());
                 int? e2 = ParseAddress(parts[2].Trim());
                 if (s2.HasValue && e2.HasValue)
-                    result.Add(new SourceRangeEntry { Path = module, Module = module, Start = s2, End = e2 });
+                {
+                    result.Add(new SourceRangeEntry
+                    {
+                        Path = module, Module = module,
+                        Start = s2, End = e2,
+                        BinaryStart = "0x" + s2.Value.ToString("x"),
+                        BinaryEndExclusive = "0x" + e2.Value.ToString("x")
+                    });
+                }
             }
         }
         return result;
