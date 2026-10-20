@@ -33,8 +33,9 @@ implemented workbench modules and open gaps. No code changes.
 - Change-set schema is reserved (`changeSetSchemaVersion`) but no editing or application is implemented.
 - Compiled-host adoption and mechanical module moves remain deferred pending parity evidence.
 - The Research tab is connected in the main viewer and honors save/discard on close. The
-  browser shell panes and Explore/Research mode are still model-only, and the viewer opens
-  a borrowed research store until the user creates/opens a project. There is no project
+  browser shell panes and Explore/Research mode are bound to the real viewer for state
+  retention; the navigator/inspector redesign remains deferred. The viewer opens a
+  borrowed research store until the user creates/opens a project. There is no project
   auto-load on startup.
 - Proposals are local-only; upstream submission and naming acceptance are deferred.
 
@@ -62,8 +63,9 @@ Untested acceptance-matrix cases (not claimed supported):
   no updater or viewer wiring yet (R06 addressed for the reviewed slice).
 - G2/G3 end-to-end pilot is partially exercised against real prepared data (numeric
   monster ID 2: viewer investigation -> cited hypothesis -> local review -> export ->
-  reopen). Fresh-ROM extraction, second-person import/review, and manual acceptance
-  are not exercised; G4 evidence not recorded.
+  reopen). The metadata-only second-person review packet and its reviewer round trip are
+  implemented and tested synthetically only; no human second-person review, fresh-ROM
+  extraction, or manual acceptance has been exercised; G4 evidence not recorded.
 
 ## Remaining limitations
 
@@ -72,10 +74,10 @@ Untested acceptance-matrix cases (not claimed supported):
 - Historical Code 1 root cause remains unknown.
 - `Reviewed` means locally reviewed, never accepted upstream.
 - Gate status: contract/diagnostics/portable/decomp/research/browser/workflow/cache suites
-  pass (26/26 workbench gate including prepared-workspace relocation, project source
+  pass (27/27 workbench gate including prepared-workspace relocation, project source
   reconnect, conservative research schema migration, the minimal repair/reconnect UI,
-  the viewer shell binding and the reviewed decomp reference index); packaged startup
-  and release safety pass; G2–G4 evidence incomplete.
+  the viewer shell binding, the reviewed decomp reference index and the second-person
+  review packet); packaged startup and release safety pass; G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 
@@ -101,6 +103,7 @@ Untested acceptance-matrix cases (not claimed supported):
 | Compiled-host adoption and mechanical module moves | Deferred | Organization plan only; no moves performed |
 | Main-form wiring of browser/research UI | Partial | Research tab connected with save/discard on close; Explore/Research shell mode, query/filter/layout/selection/preview-context state and page-bounded panes bound to the real viewer (`Test-DqixViewerShellBinding.ps1`, 65 checks); navigator/inspector redesign and sub-browser pane mirroring still open |
 | Local proposals and review links | Verified | `DqixResearchWorkflow`; 18 checks + 45 actual-control checks (upstream submission deferred) |
+| Second-person review packet (metadata only) | Implemented (synthetic mechanics only) | `New-DqixSecondPersonReviewPacket.ps1`; 71 checks + 28-check reviewer probe; explicit redactions, byte determinism, refusal guarantees; no human second-person review executed; CLI-only (no UI wiring) |
 | Monster relationship provider (synthetic) | Verified | 39 checks; real-ROM proof pending (R05) |
 | Decomp reference importer | Implemented (reviewed, exact-only) | Reviewed generation from the pilot manifest + pinned checkout `e40c44b`; 135 checks; 12/12 symbols and 13/13 source ranges resolved; scaffold config deleted; coverage limited to the manifest (R06) |
 | Source-only release bundle | Verified | Packaging succeeded; full bundle audit pending |

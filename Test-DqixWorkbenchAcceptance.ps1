@@ -32,7 +32,8 @@ $tests=@(
   'Test-DqixResearchWindow.ps1',
   'Test-DqixViewerResearchSelection.ps1',
   'Test-DqixViewerShellBinding.ps1',
-  'Test-DqixEndToEndWorkflow.ps1'
+  'Test-DqixEndToEndWorkflow.ps1',
+  'Test-DqixSecondPersonReviewPacket.ps1'
 )
 $results=@()
 foreach ($t in $tests) {

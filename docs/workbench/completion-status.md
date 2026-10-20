@@ -3,17 +3,17 @@
 Date: 2026-10-19. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 
-Verification for this update (2026-10-19 decomp reference index slice):
-`Test-DqixWorkbenchAcceptance.ps1` → **26/26 PASS**; `Test-DqixDecompReference.ps1`
-→ **135 checks** (30 legacy config-import + 105 reviewed exact-only generator checks);
-`Test-DqixDecompUpstreamFormats.ps1` → **8 checks**; the regenerated index resolves
-12/12 symbol-backed references and 13/13 source ranges at the evidence pin
-`e40c44b35bc9583a8a0afaca2e8751f8da294533` (0 unresolved, 0 ambiguous; 23,949 bytes,
-SHA256 `63f625fbc167e845dabb3218535d070ba12d02252b90ab02609c78191de54c40`), and
-regeneration is byte-identical; independent review probe (19 checks) confirmed byte
-identity and raw-file spot checks, fail-closed commit mismatch with no output written,
-case-variant and address-mismatch non-resolution, determinism, and an unchanged
-checkout. Previously recorded in this pass: viewer shell binding 65 (probe 9); source
+Verification for this update (2026-10-19 second-person review packet slice):
+`Test-DqixWorkbenchAcceptance.ps1` → **27/27 PASS**; `Test-DqixSecondPersonReviewPacket.ps1`
+→ **71 checks** (metadata-only build, redaction, two-build determinism, reviewer round
+trip with explicit conflict choices, refusals that write nothing); reviewer's independent
+probe → **28 checks** (cross-process byte determinism for all six packet files,
+byte-identical copies of the pilot manifest/reference index/guide, allowed in-project
+output, redaction scan, refusals, fresh-project import). Previously recorded in this pass:
+decomp reference index 135 (30 legacy + 105 reviewed) + upstream formats 8 (12/12 symbols
+and 13/13 source ranges at `e40c44b`, byte-identical regeneration, 23,949 bytes, SHA256
+`63f625fbc167e845dabb3218535d070ba12d02252b90ab02609c78191de54c40`; probe 19); viewer
+shell binding 65 (probe 9); source
 repair/reconnect UI (91 + 43, probe 19); schema migration 99; research store 136;
 research workflow 18; relocation 87; project source reconnect 87;
 `Test-DqixReleaseSafety.ps1` **105 checks**;
@@ -22,6 +22,7 @@ research workflow 18; relocation 87; project source reconnect 87;
 real checkpoint earlier); independent real-shaped relocation probe (15,961 canonical
 assets, exit 0); `Test-DqixMonsterNamingWorkflow.ps1` (opt-in, no preparation) **23
 checks twice**; `CompileAll2.ps1` compile ok. Details:
+`docs/workbench/second-person-review-packet.md`,
 `docs/workbench/decomp-reference-index.md`,
 `docs/workbench/viewer-shell-binding.md`,
 `docs/workbench/source-repair-ui.md`,
@@ -36,6 +37,7 @@ checks twice**; `CompileAll2.ps1` compile ok. Details:
 | D1 startup/portability audit | Implemented | `docs/workbench/startup-portability-audit.md` | None |
 | D2 research/decomp audit | Implemented | `docs/workbench/research-pilot-audit.md`; `docs/workbench/decomp-reference-index.md` | Pin reconciled: the stale plan pin `0b92999` is retired; manifest, checkout, and regenerated index all carry `e40c44b` |
 | D3 UX/perf audit | Partial | `docs/workbench/ux-performance-baseline.md`; `docs/workbench/manual-verification-checklist.md` (2026-10-19) | Warm-cache baseline recorded (10 ops, 113340 assets, ~674 MB peak); cold/external-drive unmeasured; manual gate 5 recorded with 4 defects |
+| D3b second-person review packet | Implemented (mechanics only, synthetic) | `New-DqixSecondPersonReviewPacket.ps1`; `Test-DqixSecondPersonReviewPacket.ps1` (71); `docs/workbench/second-person-review-packet.md`; reviewer probe (28) | Metadata-only packet (research export + reviewed manifest/index/guide + deterministic checksummed `packet-manifest.json`, explicit redactions, no wall-clock, refusals write nothing, byte-deterministic including across processes). **Open:** no human second-person review executed (the test is synthetic mechanics, never a review), CLI-only readiness (no UI wiring); gate 3/D |
 | C1 contracts | Implemented | `docs/workbench/contracts/*`; `tests/workbench/contracts/*` | Passing in the 19-test gate |
 | R1 diagnostics | Partial | `DqixDiagnostics.cs/.ps1`; `Test-DqixDiagnostics.ps1` | Hidden-launcher UX still limited; R09 |
 | P1 portable projects | Partial | `DqixPortableProject.cs/.ps1` (storage-3), `DqixWorkspace.ps1`, `Repair-DqixPreparedWorkspace.ps1`, `DqixResearchStore.cs/.ps1`, `Open-DqixSourceRepair.ps1`, `DqixResearchSession.cs`, `DqixResearchPanel.cs`; `Test-DqixPortableProject.ps1`, `Test-DqixRelocationSimulation.ps1`, `Test-DqixWorkspaceRelocation.ps1` (87), `Test-DqixProjectReconnect.ps1` (87), `Test-DqixSchemaMigration.ps1` (99), `Test-DqixSourceRepairUi.ps1` (91), `Test-DqixViewerResearchSelection.ps1` (43) | Lock/storage defects fixed; prepared-workspace relocation/reconnect implemented (v2 relative pointer, plan/apply, backups, fail-closed hash binding, rollback) and independently probed against the real prepared metadata; project `romSource` identity/status/reconnect implemented with full-hash identity, session-only external reconnect and strict `relativePath` rules; research schema v1->v2 migration implemented conservatively (promote only when the package already passes full writable v2 validation; otherwise Blocked with inventory, no invented fields, backup + rollback); minimal repair/reconnect UI implemented (startup relocation prompt, sources dialog, in-process panel connect/clear through the held session lease; no auto-apply). **Still open:** project schemas have no older version to migrate, persistent external reconnect, first-source linking (CLI), future preparation writer v2, exFAT/power-loss; R02/R03 partially closed |
@@ -47,7 +49,7 @@ checks twice**; `CompileAll2.ps1` compile ok. Details:
 | U2 research workflow | Implemented (synthetic) | `DqixResearchWorkflow.cs/.ps1`, `DqixResearchPanel.cs`, `DqixResearchWindow.cs`, `DqixResearchSession.cs`; `Test-DqixResearchWindow.ps1`, `Test-DqixEndToEndWorkflow.ps1` | Research tab in viewer + standalone launcher + compile/startup/release wiring verified; viewer opens a borrowed store until the user creates/opens a project; no project auto-load on startup; R08 |
 | F1 preparation cache | Partial | `DqixPreparationCache.cs/.ps1`; `Test-DqixPreparationCache.ps1` | Key self-compare fixed; byte bounds + safe stage names added; scheduling incomplete; R04 |
 | O1 organization | Plan only | `docs/workbench/organization-plan.md` | No moves performed |
-| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (26/26); decomp reference (135) + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain now demonstrated for one prepared workspace but not second-person reviewed; gate 5 defects open; R10 |
+| Q1 verification | Partial | `Test-DqixWorkbenchAcceptance.ps1` (27/27); second-person review packet (71 + probe 28) + decomp reference (135) + viewer shell binding (65) + source repair/reconnect UI (91) + main-viewer selection/lease sharing (43) + prepared-workspace relocation (87) + project source reconnect (87) + schema migration (99) + relocation simulation (26) + workbench integration (10) + external-path + external-drive + packaged-startup + concurrency tests; `manual-verification-checklist.md` | Clean-room binary gate still not run (historical child-preparation stall unexplained); gate 3 chain demonstrated for one prepared workspace and the packet mechanics verified synthetically, but no human second-person review has been performed (the packet is metadata-only and its test is not a review); gate 5 defects open; R10 |
 
 ## Manual gate 5 record (2026-10-19)
 
@@ -119,8 +121,10 @@ preview/library render artifact.
   is demonstrated and source-cited. Whole-ROM identity and ARM binary equivalence are
   still not certified.
 - **D (research correctness)** — partial: schema/import/review semantics verified
-  synthetically; the ID 2 citation/review/export path is now real for one prepared
-  workspace. No second-person import/review run and no bestiary/animation semantics.
+  synthetically; the ID 2 citation/review/export path is real for one prepared
+  workspace; the metadata-only second-person review packet and its reviewer round trip
+  are implemented and synthetically verified (71 + 28 checks). No human second-person
+  review has been executed and no bestiary/animation semantics.
 - **E (UI workflow)** — real-data automated: opt-in viewer workflow 23 checks (twice);
   the synthetic 45-check suite still applies; the repair/reconnect UI (startup prompt,
   dialog, panel source controls) is covered by 91 + 43 synthetic checks, and the shared

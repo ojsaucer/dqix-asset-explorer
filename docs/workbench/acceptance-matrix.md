@@ -8,7 +8,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G0 — reviewed; partially verified.** Audit reports reviewed; scope/budget decisions
   recorded. Manual usability record now exists but has open defects
   (`docs/workbench/manual-verification-checklist.md`).
-- **G1 — PASS.** Contracts + diagnostics tests pass inside the 26/26 workbench gate;
+- **G1 — PASS.** Contracts + diagnostics tests pass inside the 27/27 workbench gate;
   controlled startup failure shows stage/cause/log path (23 startup checks).
 - **G2 — PARTIAL (stronger).** P1/I1/A1 suites pass synthetically. A synthetic project
   root move preserves research/cache/diagnostics (`Test-DqixRelocationSimulation.ps1`,
@@ -34,8 +34,12 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 - **G3 — PARTIAL.** One real-ROM resource/code chain (numeric monster ID 2 in the
   prepared USA/en workspace) is demonstrated in the actual viewer, cited to the pinned
   decomp revision, saved as a local hypothesis, reviewed, exported, and reopened
-  (`Test-DqixMonsterNamingWorkflow.ps1`, 23 checks, two runs). No second-person
-  import/review run, no fresh-ROM run, and no human manual-acceptance session yet.
+  (`Test-DqixMonsterNamingWorkflow.ps1`, 23 checks, two runs). The metadata-only
+  second-person review packet is implemented with a tested reviewer round trip
+  (`Test-DqixSecondPersonReviewPacket.ps1`, 71 checks; reviewer probe 28 checks):
+  deterministic checksummed package, explicit redactions, refusals that write nothing.
+  No human second-person review has been executed (the test is synthetic mechanics
+  only), no fresh-ROM run, and no human manual-acceptance session yet.
 - **G4 — NOT MET.** Release acceptance is incomplete while gates 3–6 are open.
 
 ## Test cases (synthetic + clean-room)
@@ -51,6 +55,11 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
   (`Test-DqixSchemaMigration.ps1`, 99 checks) with Blocked inventory, byte-identical
   backup, byte-exact promotion and rollback on a denied write. No real legacy package
   was migrated; project schemas have no older version.
+- Second-person review packet: metadata-only build, redaction, byte determinism
+  (including across processes), reviewer round trip with explicit conflict choices, and
+  fail-closed refusals are exercised synthetically
+  (`Test-DqixSecondPersonReviewPacket.ps1`, 71 checks; reviewer probe 28 checks). No
+  human second-person review was executed and the packet contains no ROM/game bytes.
 - Multiple ROMs: discovery ambiguity is rejected (`Test-DqixReleaseSafety.ps1`); a real
   multi-ROM switch is not exercised.
 - Disconnected sources reconnect: prepared-workspace under-scope reconnection is
@@ -69,7 +78,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 
 ## Automated workbench tests
 
-`Test-DqixWorkbenchAcceptance.ps1` → **26/26 PASS** (includes contract tests and all
+`Test-DqixWorkbenchAcceptance.ps1` → **27/27 PASS** (includes contract tests and all
 `Test-Dqix*.ps1`; the opt-in `Test-DqixMonsterNamingWorkflow.ps1` requires
 `-CheckpointPath` and is not part of the runner). Supporting evidence verified
 2026-10-19: `Test-DqixPortableStartup.ps1` 23 checks with `PreparationStarted=False`
@@ -77,6 +86,7 @@ evidenced; G2–G4 are not. This file records what passed, not an acceptance cla
 `Test-DqixProjectReconnect.ps1` 87 checks;
 `Test-DqixSchemaMigration.ps1` 99 checks; `Test-DqixSourceRepairUi.ps1` 91 checks;
 `Test-DqixViewerShellBinding.ps1` 65 checks;
+`Test-DqixSecondPersonReviewPacket.ps1` 71 checks (reviewer probe 28);
 `Test-DqixDecompReference.ps1` 135 checks (30 legacy + 105 reviewed generator);
 `Test-DqixDecompUpstreamFormats.ps1` 8 checks;
 `Test-DqixResearchStore.ps1` 136 checks;
