@@ -53,14 +53,21 @@ support, or framework rewrite this pass. Existing exports/source integrity must 
 - Map source slice: `Export-DqixMapSources.ps1` plus the `maps` preparation stage now
   produce 268 hash-bound OBG sources and copy `obg-sources.csv` into `TEXTURE_LIBRARY`.
   `Test-DqixMapSources.ps1` passes 13 checks; real `C01M0001.obg` preview verified with
-  zero native-tile admissions. This is **source-only and not in R2**; rebuild the package
-  and rerun preparation before claiming Maps. `OBG` source paths are absolute, so map
-  relocation is unverified.
+  zero native-tile admissions. This is in R3; a fresh preparation/checkpoint is still
+  required before claiming Maps for fresh-user acceptance. `OBG` source paths are
+  absolute, so map relocation is unverified.
 - Optional-symbol policy: the VBS passes the private package only when its folder
   exists; `Start-DqixTextureViewer.ps1` defaults to no package, and the Symbols tab
   reports `Symbols unavailable: No optional symbol evidence package is configured.`
   `Test-DqixSymbols.ps1` 206 checks, private candidate test 140 checks, real no-package
-  probe passed. README marks Symbols optional. Not in R2; rebuild before acceptance.
+  probe passed. README marks Symbols optional. This policy is in R3.
+- R3 package: `RELEASE_BUNDLE_CLEAN_20261020_R3` built with 94 files on disk / 93 manifest
+  entries, zip 1,282,951 bytes, all hashes matched, no game assets or symbol package.
+  Packaged `-ValidateOnly` against the real fresh map checkpoint exited 0 with
+  `MapSources=268` and `FullRowsResolved=268`; packaged GUI captures show the populated
+  Maps tab and optional-symbol unavailable state. **Fresh preparation with R3 is not
+  run**; it needs explicit owner approval. R3 default discovery against external prepared
+  data correctly required relocation.
 - Navigation and dark mode are registered in the 31-suite gate: 42 and 33 assertions
   respectively. One full-gate run exposed a masked teardown error; the test now preserves
   the primary exception, writes `failure.json`, and avoids a redundant `Dispose` after

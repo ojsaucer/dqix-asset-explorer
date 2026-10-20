@@ -66,13 +66,19 @@ Untested acceptance-matrix cases (not claimed supported):
   `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 - Public map source slice (post-R2): all 268 OBG sources are indexed with source-byte
   hashes and copied into `TEXTURE_LIBRARY`; real `C01M0001.obg` preview verified with
-  zero native-tile admissions; `Test-DqixMapSources.ps1` 13 checks. Not in the R2 bundle
-  and not yet exercised by fresh preparation; maps are browse-only and map relocation is
+  zero native-tile admissions; `Test-DqixMapSources.ps1` 13 checks. It is in R3 but not
+  yet exercised by fresh preparation; maps are browse-only and map relocation is
   unverified.
 - Symbols are now explicitly optional in source: the launcher uses a private package only
   when present, the viewer defaults to no package with a clear unavailable status, and
-  the README says so. The private symbol workflow remains available when installed. Not
-  in R2.
+  the README says so. The private symbol workflow remains available when installed. This
+  policy is in R3.
+- `RELEASE_BUNDLE_CLEAN_20261020_R3` built after the slices: 94 files on disk / 93
+  manifest entries, zip 1,282,951 bytes, all hashes matched, no game assets or symbol
+  package. Packaged `-ValidateOnly` against the real prepared map checkpoint exited 0
+  with `MapSources=268` and `FullRowsResolved=268`; packaged GUI captures show the
+  populated Maps tab and optional-symbol state. Fresh preparation with R3 has not been
+  run; default discovery against external prepared data correctly required relocation.
 - Monster relationship provider tests pass; real-ROM proof still pending (R05). The
   naming pilot now demonstrates one real prepared chain (numeric ID 2, USA/en combat)
   in the viewer, but that is one monster, one prepared workspace, no second-person
@@ -103,8 +109,9 @@ Untested acceptance-matrix cases (not claimed supported):
   the viewer shell binding, the reviewed decomp reference index, the read-only citation
   check and the second-person review packet); packaged startup and release safety pass;
   fresh binary bundle `RELEASE_BUNDLE_CLEAN_20261020_R2` built and manifest-checked
-  2026-10-20 (92 files, no game assets); fresh-user package acceptance is **partial**
-  (Maps/Symbols gaps; Models pass); G2–G4 evidence incomplete.
+  2026-10-20 (R2: 92 files; R3: 94 files, no game assets); fresh-user package acceptance
+  is **partial** (R2 Maps/Symbols gaps; Models pass; R3 source slices verified but fresh
+  preparation pending); G2–G4 evidence incomplete.
 
 ## Capability status (Stage 3)
 

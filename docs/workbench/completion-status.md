@@ -34,8 +34,8 @@ Map source slice (post-R2): `Export-DqixMapSources.ps1` and the `maps` preparati
 now produce a 268-row `obg-sources.csv` from the existing OBG inventory and copy it into
 `TEXTURE_LIBRARY`; `Test-DqixMapSources.ps1` passes **13 checks** and the full gate is
 **31/31**. Real-data verification produced 268 sources and previewed `C01M0001.obg`
-without native tile admission. This slice is not in R2; the package and checkpoint must
-be rebuilt before Maps can be claimed for fresh-user acceptance. `Test-DqixNavigation.ps1`
+without native tile admission. This slice is in R3; a fresh preparation/checkpoint is
+still required before Maps can be claimed for fresh-user acceptance. `Test-DqixNavigation.ps1`
 now waits for the explicit map error text, not merely the error flag; this is a test-only
 readiness hardening. One 31-suite run hit a transient source-repair `File.Replace` lock
 with successful rollback; standalone and the next full run passed, and no fix is claimed.
@@ -45,7 +45,15 @@ folder exists; the viewer defaults to no package and reports
 `Symbols unavailable: No optional symbol evidence package is configured.` The public
 README now marks Symbols optional. `Test-DqixSymbols.ps1` passes 206 checks and the
 private candidate test 140 checks; a real no-package viewer probe passed. This policy is
-not in R2 and still requires rebuilt-package verification.
+in R3 and the packaged Symbols state was inspected.
+
+R3 package (post-slices): `RELEASE_BUNDLE_CLEAN_20261020_R3` has **94 files on disk / 93
+manifest entries** (92 source files + the pinned tool), zip **1,282,951 bytes**, all
+manifest hashes matched, no game assets/symbol package. Packaged `-ValidateOnly` against
+the real fresh map checkpoint exited 0 with **MapSources=268** and
+**FullRowsResolved=268**; packaged GUI captures show the populated Maps tab and the
+optional-symbol unavailable state. This is not a fresh preparation run; R3 default
+discovery with external prepared data correctly required relocation.
 Navigation/dark mode are registered in the gate: `Test-DqixNavigation.ps1` → **42
 assertions** and `Test-DqixDarkMode.ps1` → **33 assertions**. One full-gate run exposed a
 masked teardown error; the test now preserves the primary exception, writes

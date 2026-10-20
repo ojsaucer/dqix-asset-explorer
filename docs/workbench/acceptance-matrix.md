@@ -130,14 +130,20 @@ See `docs/workbench/fresh-user-acceptance-2026-10-20.md`.
 Map source slice (post-R2): `Export-DqixMapSources.ps1` generates all 268 OBG sources
 with source-byte hashes and copies `obg-sources.csv` into `TEXTURE_LIBRARY`; the new
 `Test-DqixMapSources.ps1` passes 13 checks, and real `C01M0001.obg` previewed with zero
-native-tile admissions. The full gate is 31/31. This is source-only; R2 and its checkpoint
-were not rebuilt, and map relocation is not verified.
+native-tile admissions. The full gate is 31/31. The slice is in R3; fresh preparation and
+its checkpoint were not run, and map relocation is not verified.
 
 Optional-symbol policy (post-R2): the launcher passes the private package only if its
 folder exists; the viewer defaults to no package and shows an explicit configured-
 unavailable status. `Test-DqixSymbols.ps1` 206 checks; private candidate test 140 checks;
-real no-package probe passed. This is source-only and requires rebuilt-package
-verification.
+real no-package probe passed. The policy is in R3; fresh preparation is pending.
+
+R3 package (post-slices): `RELEASE_BUNDLE_CLEAN_20261020_R3` contains 94 files on disk /
+93 manifest entries, zip 1,282,951 bytes, all hashes matched, no game assets or symbol
+package. Packaged `-ValidateOnly` against the real fresh map checkpoint exited 0 with
+`MapSources=268` and `FullRowsResolved=268`; packaged GUI captures show the populated Maps
+tab and optional-symbol unavailable state. This is not a fresh preparation run; R3
+default discovery with external prepared data correctly required relocation.
 
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
 manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier

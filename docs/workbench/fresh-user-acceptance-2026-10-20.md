@@ -7,7 +7,7 @@ recorded below; R2 itself was not rebuilt.
 
 ## Environment
 
-- Bundle: `RELEASE_BUNDLE_CLEAN_20261020_R2`
+- Bundle: `RELEASE_BUNDLE_CLEAN_20261020_R2` (historical run; R3 follow-up below)
 - Extracted archive: `%TEMP%\opencode\dqix-fresh-user-20261020-025702`
 - Extracted manifest: **92/92 files**, 0 hash mismatches; no `DQIX_DATA` existed before
   preparation.
@@ -127,15 +127,37 @@ After this acceptance run, the public preparation gained a bounded map-source st
   configured-unavailable status without a null/preview failure.
 - This policy is **not in R2**; the package must be rebuilt before public acceptance.
 
+## R3 package verification
+
+`RELEASE_BUNDLE_CLEAN_20261020_R3` was built from the reviewed source after the map and
+symbol slices:
+
+- **94 files** on disk, **93 manifest entries** (92 source files + the pinned Apicula
+  tool), zip **1,282,951 bytes**; every manifest hash matched. No game assets and no
+  symbol package are included.
+- Packaged `Start-DqixTextureViewer.ps1 -CheckpointPath <real fresh map checkpoint>
+  -ValidateOnly` exited **0**: `CanonicalAssets=15961`, `Occurrences=20954`,
+  `SpriteSources=1446`, **`MapSources=268`**, **`FullRowsResolved=268`**.
+- Packaged GUI captures show the Maps tab populated with real map names and the Symbols
+  tab reporting `Symbols unavailable: No optional symbol evidence package is configured.`
+  (`%TEMP%\opencode\r3-maps.png`, `%TEMP%\opencode\r3-symbols.png`).
+- This is **not** a fresh preparation run. The map file was generated from the existing
+  fresh `TEXTURE_2D\files.csv` and copied into the existing library; R3's
+  `Prepare-DqixWorkspace.ps1` has not been run end-to-end. The next acceptance action is
+  a fresh ROM preparation with R3, which requires explicit owner approval.
+- R3 default discovery against a pointer copied into the package correctly refused to
+  treat the external prepared data workspace as in-scope (`relocation is required`); the
+  validation above used an explicit checkpoint. Do not claim R3 default discovery until
+  a fresh in-scope preparation is run.
+
 ## Verdict
 
 Do **not** mark the fresh-user packaged acceptance gate passed. The public bundle is a
 working Textures/Sprites/Models browser, but Maps and Symbols do not meet the current
 README/feature claims. The owner selected the fix path. The map source and optional-
-symbol policy slices are now verified in source, but the remaining package work is:
-
-1. rebuild the bundle and rerun fresh preparation/acceptance with the map stage, and
-2. verify the optional-symbol launcher behavior in the rebuilt package.
+symbol policy slices are verified in source, and R3 package verification passed against
+the existing prepared data. The remaining acceptance action is a fresh ROM preparation
+with R3 and default discovery, which requires explicit owner approval.
 
 No production code was changed by this acceptance run; subsequent slices update the
 package and this record.
