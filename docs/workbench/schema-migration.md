@@ -37,8 +37,9 @@ C# (`DqixResearchStore`, model version stays `dqix-research-2`):
 
 ```csharp
 DqixResearchStore.MigrationPlan  PlanMigration(string json)      // never writes
-DqixResearchStore.MigrationPlan  PlanMigrationFile(string path)  // + local-path/size guards
+DqixResearchStore.MigrationPlan  PlanMigrationFile(string path)  // + local-path/size/project guards
 DqixResearchStore.MigrationResult ApplyMigrationFile(string path) // the only writer
+DqixResearchStore.MigrationResult ApplyMigrationFile(string path, Action<string> fault) // test seam
 ```
 
 PowerShell wrappers (`DqixResearchStore.ps1`):
@@ -59,6 +60,19 @@ Invoke-DqixResearchMigration   -Path <json> [-Apply] [-MaxSizeBytes <n>] # plan 
 `MigrationPlan` reports `Status`, `Error`, `CurrentVersion`, `TargetVersion`,
 `MissingFields`, `MissingRootFields`. `MigrationResult` reports `Status`, `Error`,
 `Applied`, `Restored`, `TargetPath`, `BackupPath`, `Backups`, `Writes` and `Plan`.
+
+### Package path scope
+
+`PackagePath` keeps the existing checks (non-empty local path, no UNC/device
+syntax, no reparse-point ancestor) and then walks the ancestors. If an ancestor
+contains `project.json` or `project.json.dqix-journal.json`, the package is
+accepted only when its full path is inside that ancestor's `outputs\` subtree,
+using the same containment rule as `ValidateExportPath`. Anything else throws
+`InvalidDataException` naming a **recognized project** and the **lease-bound
+project writer**; both planning and apply surface that as `Invalid` and write
+nothing. This prevents research migration from bypassing a managed project's
+lease-bound writer. A package under `outputs\` remains migratable intentionally:
+that subtree is the project's exchange area, not durable research.
 
 ## Planner statuses
 
@@ -91,32 +105,62 @@ are no records to inventory).
 
 1. `Apply` runs only from `Migratable`, and the wrapper writes only with explicit
    `-Apply`. No other status ever writes.
-2. Backup before any write: same directory as the package,
+2. One snapshot read: apply reads the package bytes once (`ReadPackageBytes`, which
+   checks existence and `MaxPackageBytes`), decodes the plan input from that snapshot
+   and uses the same snapshot for the backup and the change guard. There is no second
+   read of the original for planning or backup.
+3. After the plan is `Migratable` and the promoted JSON passes v2 validation, apply
+   acquires `<full>.dqix-write-lock` with `FileMode.OpenOrCreate`,
+   `FileAccess.ReadWrite`, `FileShare.None`, and holds it across backup, replace,
+   verification and rollback. The gate is never deleted: its existence is not
+   evidence of a live writer, and deleting/recreating it would split the lock domain.
+   The name coordinates with `DqixDurableJson`'s per-target gate, but this migration
+   covers only standalone packages and the project `outputs\` exchange subtree;
+   durable project research is not migratable. If the gate cannot be held, apply returns
+   `ApplyFailed` before any backup or write, with an error identifying a package
+   **locked by another writer or unavailable for writing**; `Backups` and `Writes`
+   stay empty.
+4. Backup before any write: same directory as the package,
    `<name>.bak-<utcyyyyMMddTHHmmssfffZ>-<id8>`, created with `CreateNew` (an existing
-   backup is never overwritten), flushed, then byte-compared with the read original.
-3. Promotion changes only the root `schemaVersion` value on the parsed dictionary and
-   re-serializes it; the promoted JSON is re-validated as v2 before the write.
-4. The promoted bytes are written to a same-directory temp file
+   backup is never overwritten), flushed, then byte-compared with the snapshot.
+5. Promotion changes only the root `schemaVersion` value on the parsed dictionary and
+   re-serializes it; the promoted JSON is re-validated as v2 before the gate and write.
+6. The promoted bytes are written to a same-directory temp file
    (`<name>.<guid>.tmp`), `Flush(true)`, then replaced with
    `File.Replace(temp, target, null)` (a real C# `null`).
-5. Post-write verification re-reads the target file, requires the exact promoted
+7. Change guard: before the replace, apply re-reads the target and requires exact
+   byte-equality with the snapshot; a mismatch is `ApplyFailed` with the target
+   untouched, the temp removed, the backup retained and `Restored=false`. The guard
+   runs once before the fault seam and again immediately after it, before
+   `File.Replace`, so a change introduced at the seam is still detected. A
+   non-cooperative writer can still change the target between that final read and
+   `File.Replace`; that window is not closable without cooperative writers.
+8. Optional test seam: `ApplyMigrationFile(path, Action<string> fault)` invokes the
+   delegate at exactly `before-backup` (after the gate is held, immediately before
+   `CreateMigrationBackup`), `before-replace` (after the change guard, before
+   `File.Replace`) and `after-replace` (immediately after `File.Replace`, before
+   verification). The single-argument overload passes `null`. No mutable global state
+   is used.
+9. Post-write verification re-reads the target file, requires the exact promoted
    bytes, re-parses to a writable schema 2 store and requires a fresh plan of
    `Current`.
-6. On any write-phase failure the temp file is deleted; if the atomic replace was
-   attempted, the original bytes are verified/restored from the retained backup
-   (byte compare, copy only when different) and `Restored=true` is reported. Backups
-   are retained on success and failure; the original file is never deleted.
-7. A second apply on a migrated file is a `Current` no-op: no writes, no new backup.
-8. A package whose bytes changed after planning is refused before the replace
-   (no overwrite of a concurrent writer); no rollback copy is made because the
-   failure path never touched the target.
-9. Existing behavior is unchanged: v1 packages stay read-only for open/import and
-   no migration is implicit anywhere.
+10. On any write-phase failure the temp file is deleted and the backup is always
+    retained. After the target was touched, rollback re-reads the target:
+    - target byte-equals the snapshot: `Restored=true`, no copy (the read-only /
+      no-mutation failure case);
+    - target byte-equals the promoted bytes, or is absent: restore from the retained
+      backup, verify byte-equality, `Restored=true`;
+    - anything else: do **not** overwrite; `Restored=false`; the error says a
+      concurrent writer was detected, names the retained backup path and states that
+      the target was left untouched.
+11. A second apply on a migrated file is a `Current` no-op: no writes, no new backup.
+12. Existing behavior is unchanged: v1 packages stay read-only for open/import and
+    no migration is implicit anywhere.
 
 ## Tests and evidence
 
 `Test-DqixSchemaMigration.ps1` (synthetic only, unique temp directories, no game
-data; **PASS: 99 checks**, 2026-10-19):
+data; **PASS: 151 checks**, 2026-10-19):
 
 - The synthetic v1 packages are documented downgrades: a valid schema-2 store export
   with root `schemaVersion` set to 1. The test states this is not a claim about
@@ -124,7 +168,7 @@ data; **PASS: 99 checks**, 2026-10-19):
   plan-by-default `Invoke` write nothing (directory snapshot compare); apply creates
   one byte-identical retained backup and promotes; re-import is writable schema 2
   with records identical to the source store; second apply is a `Current` no-op;
-  package plus backup only and no temp/journal residue.
+  package, backup and persistent gate only and no temp/journal residue.
 - The committed real v1 fixture `tests/workbench/contracts/fixtures/research-minimal.json`
   (copied to temp; the repository file is asserted untouched): plan `Blocked` with the
   v2 error and a 19-entry `MissingFields` inventory naming (for example)
@@ -145,6 +189,30 @@ data; **PASS: 99 checks**, 2026-10-19):
 - Denied write (target file read-only): apply fails closed (`ApplyFailed`), the
   original bytes and a byte-identical backup are retained, `Restored=true`, no temp
   residue; after clearing the attribute a retry promotes and reports `Current`.
+- Persistent gate: successful and failed applies leave the documented
+  `<package>.dqix-write-lock` sidecar beside the package. Exact file counts include
+  it; `Assert-NoResidue` keeps its original temp/journal/recovery meaning, and a
+  separate assertion checks the gate is that persistent sidecar rather than residue.
+  Holding the gate with `FileShare.None` makes apply `ApplyFailed` with
+  `locked by another writer`, no backup/write and unchanged original bytes; releasing
+  it and retrying -> `Migrated`.
+- Managed-project scope: a v1 research package under a directory containing
+  `project.json`, or only `project.json.dqix-journal.json`, is `Invalid` for both plan
+  and apply with an error naming the recognized project and lease-bound writer; the
+  directory snapshot is unchanged and no backup or gate appears. The same project
+  with the package under `outputs\` is `Migratable` and `Migrated`, proving the
+  intentional exception.
+- Fault seam: a `before-backup` fault that writes foreign bytes -> `ApplyFailed`,
+  target keeps the foreign bytes, the retained backup is byte-identical to the
+  original v1 snapshot (proving plan and backup come from the single snapshot even
+  though the disk changed before backup), `Restored=false`, no temp residue. A
+  `before-replace` fault that writes foreign bytes -> `ApplyFailed`,
+  target keeps the foreign bytes, backup is the original, `Restored=false`, no temp
+  residue. An `after-replace` foreign write -> `ApplyFailed`, `Restored=false`, error
+  names the concurrent writer and retained backup, target keeps foreign bytes, backup
+  is the original. An `after-replace` fault that throws without changing bytes ->
+  `Restored=true`, target is byte-identical to the original and the backup is
+  retained.
 - Non-local (UNC) paths and missing packages are rejected by the wrappers before any
   read/write.
 
@@ -152,13 +220,16 @@ Run evidence in the working tree (2026-10-19):
 
 | Command | Result |
 | --- | --- |
-| `Test-DqixSchemaMigration.ps1` | PASS 99 checks |
+| `Test-DqixSchemaMigration.ps1` | PASS 151 checks |
 | `Test-DqixResearchStore.ps1` | PASS 136 checks |
 | `Test-DqixResearchWorkflow.ps1` | PASS 18 checks |
-| `Test-DqixWorkbenchAcceptance.ps1` | 24/24 scripts PASS (includes the new test) |
+| `Test-DqixWorkbenchAcceptance.ps1` | 28/28 scripts PASS (full rerun after the migration-safety change) |
 | `Test-DqixReleaseSafety.ps1` | PASS 104 checks |
 | `Test-DqixProjectReconnect.ps1` | PASS 87 checks (regression) |
 | `Verify-DqixDependencies.ps1 -SourceOnly` | verified 88 required files (run with an explicit `-Workspace`) |
+
+The migration row is the targeted rerun after the safety changes. The other rows are
+earlier recorded results from the full-suite run and were not re-run for this change.
 
 No ROM preparation or extraction was run. All fixtures are authored metadata under
 temp directories.
@@ -167,7 +238,10 @@ temp directories.
 
 - **Project schemas are not covered.** `project.json` has no older project version to
   migrate: only `schemaVersion` 1 exists, and a newer/malformed version already fails
-  clearly elsewhere; no project migration path is claimed by this change.
+  clearly elsewhere; no project migration path is claimed by this change. Research
+  packages inside a recognized project are refused for this migration unless they sit
+  under `outputs\`, so the project's lease-bound writer remains the only writer of
+  durable project research.
 - **A v1 package that lacks v2 fields stays read-only and `Blocked`** until a human
   completes or supersedes it as a v2 package. There is no field-filling, no defaults
   and no automatic completion; the inventory is diagnostic evidence only.
@@ -178,6 +252,13 @@ temp directories.
   validation failure, so additional semantic problems surface on later attempts.
 - Backups are integrity copies, not authenticated signatures. `Flush(true)` plus
   atomic replace is not a promise of power-loss durability across all
-  filesystems/controllers; no directory fsync and no file lock are provided.
+  filesystems/controllers; no directory fsync is provided.
+- The `<package>.dqix-write-lock` gate is a kernel-exclusive, cooperative lock shared
+  in name with `DqixDurableJson`'s per-target gate. This migration covers only
+  standalone packages and project `outputs\` exchange packages; durable project
+  research is not migratable. The gate does not stop a writer that ignores it, and the
+  final change guard still leaves a check-to-replace window for non-cooperative
+  writers. A gate file left on disk is normal and must not be deleted to "clear" a
+  lock; it is not evidence of a live writer.
 - Unknown-field handling is intentionally strict; a legacy package with extra fields
   must be reviewed and rewritten by hand before it can become `Migratable`.

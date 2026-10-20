@@ -175,10 +175,15 @@ public class DqixResearchStore
         Require(!String.IsNullOrWhiteSpace(path),"A local package path is required.");
         string full=Path.GetFullPath(path);
         Require(!full.StartsWith("\\\\",StringComparison.Ordinal)&&full.IndexOf(':',2)<0,"Normal local package path required.");
-        for(string p=Path.GetDirectoryName(full);p!=null;p=Path.GetDirectoryName(p))if(Directory.Exists(p)&&(File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Reparse-point package path rejected: "+p);
+        for(string p=Path.GetDirectoryName(full);p!=null;p=Path.GetDirectoryName(p)){
+            if(!Directory.Exists(p))continue;
+            if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Reparse-point package path rejected: "+p);
+            if(File.Exists(Path.Combine(p,"project.json"))||File.Exists(Path.Combine(p,"project.json.dqix-journal.json")))Require(full.StartsWith(Path.Combine(p,"outputs").TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase),"Package belongs to a recognized project; only the lease-bound project writer may write it, except under outputs: "+p);
+        }
         return full;
     }
-    static string ReadPackage(string path){var info=new FileInfo(path);Require(info.Exists,"Package not found: "+path);Require(info.Length<=MaxPackageBytes,"Package exceeds size limit.");return new UTF8Encoding(false,true).GetString(File.ReadAllBytes(path));}
+    static byte[] ReadPackageBytes(string path){var info=new FileInfo(path);Require(info.Exists,"Package not found: "+path);Require(info.Length<=MaxPackageBytes,"Package exceeds size limit.");return File.ReadAllBytes(path);}
+    static string ReadPackage(string path){return new UTF8Encoding(false,true).GetString(ReadPackageBytes(path));}
     // Generation-independent shape of a v1 package: parse/size/depth ran in StrictObject,
     // unknown fields and wrong shapes/types are malformed (Invalid). Missing v2 fields are
     // tolerated here and reported by CollectMissingFields when promotion fails (Blocked).
@@ -239,40 +244,57 @@ public class DqixResearchStore
         }
         throw new IOException("Could not create a unique verified backup beside "+target+"."+(last==null?"":" Last error: "+last.Message));
     }
-    static void RestoreMigrationBackup(string backup,string target,byte[] original){
-        byte[] current=File.Exists(target)?File.ReadAllBytes(target):new byte[0];
-        if(!ByteEqual(current,original))File.Copy(backup,target,true);
-        Require(ByteEqual(File.ReadAllBytes(target),original),"Restore verification failed: "+target);
+    static bool RollbackMigration(string backup,string target,byte[] original,byte[] promoted,out string note){
+        byte[] current=File.Exists(target)?File.ReadAllBytes(target):null;
+        if(ByteEqual(current,original)){note="Original bytes were already intact; no rollback copy was needed.";return true;}
+        if(current==null||ByteEqual(current,promoted)){
+            File.Copy(backup,target,true);
+            Require(ByteEqual(File.ReadAllBytes(target),original),"Restore verification failed: "+target);
+            note="Original bytes verified/restored from the retained backup.";return true;
+        }
+        note="Concurrent writer detected; backup retained at "+backup+"; target left untouched.";return false;
     }
-    public static MigrationResult ApplyMigrationFile(string path){
+    static FileStream MigrationGate(string target){return new FileStream(target+".dqix-write-lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+    static void Fault(Action<string> fault,string stage){if(fault!=null)fault(stage);}
+    public static MigrationResult ApplyMigrationFile(string path){return ApplyMigrationFile(path,null);}
+    public static MigrationResult ApplyMigrationFile(string path,Action<string> fault){
         var result=new MigrationResult();
         try{
-            string full=PackagePath(path);result.targetPath=full;string json=ReadPackage(full);
+            string full=PackagePath(path);result.targetPath=full;
+            byte[] original=ReadPackageBytes(full);string json=new UTF8Encoding(false,true).GetString(original);
             var plan=PlanMigration(json);result.plan=plan;result.status=plan.status;result.error=plan.error;
             if(plan.status!="Migratable")return result;
-            byte[] original=File.ReadAllBytes(full),promoted=new UTF8Encoding(false,true).GetBytes(plan.promotedJson);
+            byte[] promoted=new UTF8Encoding(false,true).GetBytes(plan.promotedJson);
             try{ValidateBoundary(plan.promotedJson,new ImportOptions());}catch(Exception e){result.status="Invalid";result.error="Promoted JSON failed validation before writing: "+e.Message;return result;}
-            string backup;
-            try{backup=CreateMigrationBackup(full,original);}catch(Exception e){result.status="ApplyFailed";result.error="Backup failed before any write; original retained: "+e.Message;return result;}
-            result.backupPath=backup;result.backups.Add(backup);
-            string temp=null;bool touched=false;
-            try{
-                temp=full+"."+Guid.NewGuid().ToString("N")+".tmp";
-                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(promoted,0,promoted.Length);stream.Flush(true);}
-                Require(ByteEqual(File.ReadAllBytes(full),original),"Package bytes changed after planning; refusing to overwrite.");
-                touched=true;File.Replace(temp,full,null);temp=null;
-                byte[] written=File.ReadAllBytes(full);Require(ByteEqual(written,promoted),"Promoted bytes differ from the validated promotion.");
-                string writtenJson=new UTF8Encoding(false,true).GetString(written);
-                var verified=FromJson(writtenJson);Require(!verified.IsReadOnly&&verified.LoadedSchemaVersion==SchemaVersion,"Post-write file is not a writable schema 2 package.");
-                var after=PlanMigration(writtenJson);Require(after.status=="Current","Post-write re-validation returned "+after.status+": "+after.error);
-                result.status="Migrated";result.applied=true;result.writes.Add(full);
-                return result;
-            }catch(Exception e){
-                string note="Package was not modified.";
-                if(temp!=null){try{if(File.Exists(temp))File.Delete(temp);}catch{}}
-                if(touched){try{RestoreMigrationBackup(backup,full,original);result.restored=true;note="Original bytes verified/restored from the retained backup.";}catch(Exception r){note="Rollback failed: "+r.Message;}}
-                result.status="ApplyFailed";result.error=e.Message+" "+note;
-                return result;
+            FileStream gate;
+            try{gate=MigrationGate(full);}catch(Exception e){result.status="ApplyFailed";result.error="Package is locked by another writer or unavailable for writing; no backup or write performed: "+e.Message;return result;}
+            using(gate){
+                Fault(fault,"before-backup");
+                string backup;
+                try{backup=CreateMigrationBackup(full,original);}catch(Exception e){result.status="ApplyFailed";result.error="Backup failed before any write; original retained: "+e.Message;return result;}
+                result.backupPath=backup;result.backups.Add(backup);
+                string temp=null;bool touched=false;
+                try{
+                    temp=full+"."+Guid.NewGuid().ToString("N")+".tmp";
+                    using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){stream.Write(promoted,0,promoted.Length);stream.Flush(true);}
+                    Require(ByteEqual(File.ReadAllBytes(full),original),"Package bytes changed after planning; refusing to overwrite.");
+                    Fault(fault,"before-replace");
+                    Require(ByteEqual(File.ReadAllBytes(full),original),"Package bytes changed before replace; refusing to overwrite.");
+                    touched=true;File.Replace(temp,full,null);temp=null;
+                    Fault(fault,"after-replace");
+                    byte[] written=File.ReadAllBytes(full);Require(ByteEqual(written,promoted),"Promoted bytes differ from the validated promotion.");
+                    string writtenJson=new UTF8Encoding(false,true).GetString(written);
+                    var verified=FromJson(writtenJson);Require(!verified.IsReadOnly&&verified.LoadedSchemaVersion==SchemaVersion,"Post-write file is not a writable schema 2 package.");
+                    var after=PlanMigration(writtenJson);Require(after.status=="Current","Post-write re-validation returned "+after.status+": "+after.error);
+                    result.status="Migrated";result.applied=true;result.writes.Add(full);
+                    return result;
+                }catch(Exception e){
+                    string note="Package was not modified.";
+                    if(temp!=null){try{if(File.Exists(temp))File.Delete(temp);}catch{}}
+                    if(touched){try{result.restored=RollbackMigration(backup,full,original,promoted,out note);}catch(Exception r){note="Rollback failed: "+r.Message;}}
+                    result.status="ApplyFailed";result.error=e.Message+" "+note;
+                    return result;
+                }
             }
         }catch(Exception e){result.status="Invalid";result.error=e.Message;return result;}
     }

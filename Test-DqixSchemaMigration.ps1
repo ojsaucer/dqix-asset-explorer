@@ -25,6 +25,12 @@ function Write-Utf8([string]$Path,[string]$Text){[IO.File]::WriteAllText($Path,$
 function Get-DirSnapshot([string]$Dir){(@(Get-ChildItem -LiteralPath $Dir -Recurse -File | Sort-Object FullName | ForEach-Object { '{0}|{1}|{2}' -f $_.Name,$_.Length,(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }) -join "`n")}
 function Get-BytesHash([byte[]]$Bytes){$sha=[Security.Cryptography.SHA256]::Create();try{return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}}
 function Assert-NoResidue([string]$Dir){$residue=@(Get-ChildItem -LiteralPath $Dir -Recurse -File | Where-Object { $_.Name -match '\.tmp$|\.journal$|\.recovery\.json$|\.restore\.tmp$' });Assert ($residue.Count -eq 0) "Unexpected temp/journal residue: $(@($residue|ForEach-Object FullName) -join ', ')"}
+function Assert-PersistentGate([string]$PackagePath){
+    $gate=$PackagePath+'.dqix-write-lock'
+    Assert (Test-Path -LiteralPath $gate -PathType Leaf) "Persistent write gate present: $gate"
+    Assert ($gate -notmatch '\.tmp$|\.journal$|\.recovery\.json$|\.restore\.tmp$') 'Write gate is the documented persistent sidecar, not temp residue'
+    return $gate
+}
 
 # 0. Baseline: a complete v2 package downgraded to v1 is still plain read-only legacy.
 $store=New-ResearchFixtureStore
@@ -60,7 +66,9 @@ $reimported=[DqixResearchStore]::FromJson($promoted)
 Assert (!$reimported.IsReadOnly -and $reimported.LoadedSchemaVersion -eq 2) 'promoted file re-imports as writable schema 2'
 Assert ([DqixResearchStore]::ExportJson($reimported) -ceq $v2) 'promoted records are identical to the source store'
 Assert (!$promoted.Contains('"schemaVersion":1')) 'promoted file no longer carries schema 1'
-Assert (@(Get-ChildItem -LiteralPath $promoteDir -File).Count -eq 2) 'package plus retained backup only'
+Assert (@(Get-ChildItem -LiteralPath $promoteDir -File).Count -eq 3) 'package, retained backup and persistent gate only'
+$promoteGate=Assert-PersistentGate $pkg
+Assert ($promoteGate -ceq ($pkg+'.dqix-write-lock')) 'gate uses the documented <package>.dqix-write-lock name'
 Assert-NoResidue $promoteDir
 
 # 2. Second apply is an idempotent Current no-op that writes nothing.
@@ -194,12 +202,110 @@ Assert ($readOnlyResult.Restored) 'failed apply verifies the original bytes from
 Assert ((Get-FileHash -LiteralPath $readOnlyPkg -Algorithm SHA256).Hash -ceq $readOnlyHash) 'failed apply retained the original target bytes'
 Assert (@($readOnlyResult.Backups).Count -eq 1 -and (Test-Path -LiteralPath $readOnlyResult.Backups[0] -PathType Leaf)) 'failed apply retained its backup'
 Assert ((Get-FileHash -LiteralPath $readOnlyResult.Backups[0] -Algorithm SHA256).Hash -ceq $readOnlyHash) 'retained backup is byte-identical to the original'
-Assert (@(Get-ChildItem -LiteralPath $readOnlyDir -File).Count -eq 2) 'failed apply left no temp residue'
+Assert (@(Get-ChildItem -LiteralPath $readOnlyDir -File).Count -eq 3) 'failed apply left package, retained backup and persistent gate only'
+Assert-PersistentGate $readOnlyPkg | Out-Null
 Assert-NoResidue $tmp
 $retry=Invoke-DqixResearchMigration -Path $readOnlyPkg -Apply
 Assert ($retry.Status -ceq 'Migrated' -and $retry.Applied) "retry after clearing read-only promotes: $($retry.Error)"
 Assert ((Get-DqixResearchMigrationPlan -Path $readOnlyPkg).Status -ceq 'Current') 'retry result is Current'
 Assert (![DqixResearchStore]::FromJson([IO.File]::ReadAllText($readOnlyPkg,$strictUtf8)).IsReadOnly) 'retry result is writable schema 2'
+
+# 9. Managed projects refuse research-package migration except through their outputs subtree.
+$projectDir=Join-Path $tmp 'managed-project-refusal';[void][IO.Directory]::CreateDirectory((Join-Path $projectDir 'research'))
+Write-Utf8 (Join-Path $projectDir 'project.json') '{"schemaVersion":1}'
+$projectPkg=Join-Path $projectDir 'research\research.json';Write-Utf8 $projectPkg $v1
+$projectBefore=Get-DirSnapshot $projectDir
+$projectPlan=Get-DqixResearchMigrationPlan -Path $projectPkg
+Assert ($projectPlan.Status -ceq 'Invalid') "managed-project research plan is refused: $($projectPlan.Error)"
+Assert ($projectPlan.Error -match 'recognized project' -and $projectPlan.Error -match 'lease-bound project writer') 'managed-project refusal names the lease-bound project writer'
+$projectResult=Invoke-DqixResearchMigration -Path $projectPkg -Apply
+Assert ($projectResult.Status -ceq 'Invalid' -and !$projectResult.Applied) 'managed-project research apply is refused'
+Assert ((Get-DirSnapshot $projectDir) -ceq $projectBefore) 'managed-project refusal leaves every byte unchanged'
+Assert (@($projectResult.Backups).Count -eq 0 -and @($projectResult.Writes).Count -eq 0) 'managed-project refusal creates no backup or write'
+Assert (!(Test-Path -LiteralPath ($projectPkg+'.dqix-write-lock'))) 'managed-project refusal creates no gate'
+
+# 10. A journal marker alone identifies a managed project; outputs stays the only exception.
+$journalProjectDir=Join-Path $tmp 'managed-project-journal-marker';[void][IO.Directory]::CreateDirectory((Join-Path $journalProjectDir 'research'))
+Write-Utf8 (Join-Path $journalProjectDir 'project.json.dqix-journal.json') '{"schemaVersion":1}'
+$journalProjectPkg=Join-Path $journalProjectDir 'research\research.json';Write-Utf8 $journalProjectPkg $v1
+$journalProjectBefore=Get-DirSnapshot $journalProjectDir
+$journalProjectPlan=Get-DqixResearchMigrationPlan -Path $journalProjectPkg
+Assert ($journalProjectPlan.Status -ceq 'Invalid' -and $journalProjectPlan.Error -match 'recognized project') 'journal-marker-only project research plan is refused'
+$journalProjectResult=Invoke-DqixResearchMigration -Path $journalProjectPkg -Apply
+Assert ($journalProjectResult.Status -ceq 'Invalid' -and !$journalProjectResult.Applied) 'journal-marker-only project research apply is refused'
+Assert ((Get-DirSnapshot $journalProjectDir) -ceq $journalProjectBefore) 'journal-marker-only refusal leaves every byte unchanged'
+Assert (!(Test-Path -LiteralPath ($journalProjectPkg+'.dqix-write-lock'))) 'journal-marker-only refusal creates no gate'
+$outputsProjectDir=Join-Path $tmp 'managed-project-outputs';[void][IO.Directory]::CreateDirectory((Join-Path $outputsProjectDir 'outputs'))
+Write-Utf8 (Join-Path $outputsProjectDir 'project.json') '{"schemaVersion":1}'
+$outputsPkg=Join-Path $outputsProjectDir 'outputs\exchange.json';Write-Utf8 $outputsPkg $v1
+$outputsPlan=Get-DqixResearchMigrationPlan -Path $outputsPkg
+Assert ($outputsPlan.Status -ceq 'Migratable') "project outputs package is Migratable: $($outputsPlan.Error)"
+$outputsResult=Invoke-DqixResearchMigration -Path $outputsPkg -Apply
+Assert ($outputsResult.Status -ceq 'Migrated' -and $outputsResult.Applied) "project outputs package applies: $($outputsResult.Error)"
+Assert ((Get-DqixResearchMigrationPlan -Path $outputsPkg).Status -ceq 'Current') 'project outputs package is Current after apply'
+Assert (@(Get-ChildItem -LiteralPath (Join-Path $outputsProjectDir 'outputs') -File).Count -eq 3) 'outputs package, backup and persistent gate only'
+Assert-PersistentGate $outputsPkg | Out-Null
+Assert-NoResidue $outputsProjectDir
+
+# 11. Fault seam: non-cooperative writes around backup/replace are detected, never overwritten on rollback.
+$backupFaultDir=Join-Path $tmp 'fault-before-backup';[void][IO.Directory]::CreateDirectory($backupFaultDir)
+$backupFaultPkg=Join-Path $backupFaultDir 'package.json';Write-Utf8 $backupFaultPkg $v1
+$backupForeign=$utf8.GetBytes('{"schemaVersion":1,"foreign":"pre-backup"}')
+$backupFault=[Action[string]]({param([string]$stage) if($stage -ceq 'before-backup'){[IO.File]::WriteAllBytes($backupFaultPkg,$backupForeign)}}.GetNewClosure())
+$backupFaultResult=[DqixResearchStore]::ApplyMigrationFile($backupFaultPkg,$backupFault)
+Assert ($backupFaultResult.Status -ceq 'ApplyFailed' -and !$backupFaultResult.Applied) "before-backup concurrent change fails apply: $($backupFaultResult.Error)"
+Assert ((Get-FileHash -LiteralPath $backupFaultPkg -Algorithm SHA256).Hash.ToLowerInvariant() -ceq (Get-BytesHash $backupForeign)) 'before-backup foreign bytes are left untouched'
+Assert (@($backupFaultResult.Backups).Count -eq 1 -and (Get-FileHash -LiteralPath $backupFaultResult.Backups[0] -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $v1Hash) 'before-backup backup comes from the original snapshot, not the changed disk'
+Assert (!$backupFaultResult.Restored) 'before-backup concurrent change is not rolled back over the foreign writer'
+Assert (@(Get-ChildItem -LiteralPath $backupFaultDir -File).Count -eq 3) 'before-backup failure leaves foreign target, snapshot backup and gate only'
+Assert-NoResidue $backupFaultDir
+$beforeFaultDir=Join-Path $tmp 'fault-before-replace';[void][IO.Directory]::CreateDirectory($beforeFaultDir)
+$beforeFaultPkg=Join-Path $beforeFaultDir 'package.json';Write-Utf8 $beforeFaultPkg $v1
+$beforeForeign=$utf8.GetBytes('{"schemaVersion":1,"foreign":"pre-replace"}')
+$beforeFault=[Action[string]]({param([string]$stage) if($stage -ceq 'before-replace'){[IO.File]::WriteAllBytes($beforeFaultPkg,$beforeForeign)}}.GetNewClosure())
+$beforeFaultResult=[DqixResearchStore]::ApplyMigrationFile($beforeFaultPkg,$beforeFault)
+Assert ($beforeFaultResult.Status -ceq 'ApplyFailed' -and !$beforeFaultResult.Applied) "pre-replace concurrent change fails apply: $($beforeFaultResult.Error)"
+Assert ((Get-FileHash -LiteralPath $beforeFaultPkg -Algorithm SHA256).Hash.ToLowerInvariant() -ceq (Get-BytesHash $beforeForeign)) 'pre-replace foreign bytes are left untouched'
+Assert (@($beforeFaultResult.Backups).Count -eq 1 -and (Get-FileHash -LiteralPath $beforeFaultResult.Backups[0] -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $v1Hash) 'pre-replace retained backup holds the original bytes'
+Assert (!$beforeFaultResult.Restored) 'pre-replace concurrent change is not rolled back over the foreign writer'
+Assert (@(Get-ChildItem -LiteralPath $beforeFaultDir -File).Count -eq 3) 'pre-replace failure leaves foreign target, backup and gate only'
+Assert-NoResidue $beforeFaultDir
+$afterFaultDir=Join-Path $tmp 'fault-after-replace';[void][IO.Directory]::CreateDirectory($afterFaultDir)
+$afterFaultPkg=Join-Path $afterFaultDir 'package.json';Write-Utf8 $afterFaultPkg $v1
+$afterForeign=$utf8.GetBytes('{"schemaVersion":1,"foreign":"post-replace"}')
+$afterFault=[Action[string]]({param([string]$stage) if($stage -ceq 'after-replace'){[IO.File]::WriteAllBytes($afterFaultPkg,$afterForeign)}}.GetNewClosure())
+$afterFaultResult=[DqixResearchStore]::ApplyMigrationFile($afterFaultPkg,$afterFault)
+Assert ($afterFaultResult.Status -ceq 'ApplyFailed' -and !$afterFaultResult.Applied) "post-replace concurrent change fails apply: $($afterFaultResult.Error)"
+Assert (!$afterFaultResult.Restored -and $afterFaultResult.Error -match 'concurrent writer detected' -and $afterFaultResult.Error -match 'backup retained at') 'post-replace concurrent change refuses to overwrite and retains the backup path in the error'
+Assert ((Get-FileHash -LiteralPath $afterFaultPkg -Algorithm SHA256).Hash.ToLowerInvariant() -ceq (Get-BytesHash $afterForeign)) 'post-replace foreign bytes are left untouched'
+Assert (@($afterFaultResult.Backups).Count -eq 1 -and (Get-FileHash -LiteralPath $afterFaultResult.Backups[0] -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $v1Hash) 'post-replace retained backup holds the original bytes'
+Assert-NoResidue $afterFaultDir
+$throwFaultDir=Join-Path $tmp 'fault-after-replace-throw';[void][IO.Directory]::CreateDirectory($throwFaultDir)
+$throwFaultPkg=Join-Path $throwFaultDir 'package.json';Write-Utf8 $throwFaultPkg $v1
+$throwFault=[Action[string]]({param([string]$stage) if($stage -ceq 'after-replace'){throw 'synthetic post-replace failure'}}.GetNewClosure())
+$throwFaultResult=[DqixResearchStore]::ApplyMigrationFile($throwFaultPkg,$throwFault)
+Assert ($throwFaultResult.Status -ceq 'ApplyFailed' -and !$throwFaultResult.Applied -and $throwFaultResult.Restored) "post-replace fault restores the original: $($throwFaultResult.Error)"
+Assert ((Get-FileHash -LiteralPath $throwFaultPkg -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $v1Hash) 'post-replace fault restores byte-identical original bytes'
+Assert (@($throwFaultResult.Backups).Count -eq 1 -and (Get-FileHash -LiteralPath $throwFaultResult.Backups[0] -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $v1Hash) 'post-replace fault retains the original backup'
+Assert-NoResidue $throwFaultDir
+
+# 12. The persistent gate excludes another writer and survives a later success.
+$gateDir=Join-Path $tmp 'gate-exclusion';[void][IO.Directory]::CreateDirectory($gateDir)
+$gatePkg=Join-Path $gateDir 'package.json';Write-Utf8 $gatePkg $v1
+$gatePath=$gatePkg+'.dqix-write-lock'
+$gateHold=[IO.File]::Open($gatePath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+try{
+    $gateResult=Invoke-DqixResearchMigration -Path $gatePkg -Apply
+    Assert ($gateResult.Status -ceq 'ApplyFailed' -and !$gateResult.Applied) "gate exclusion fails apply: $($gateResult.Error)"
+    Assert ($gateResult.Error -match 'locked by another writer') 'gate failure names the conflicting writer'
+    Assert (@($gateResult.Backups).Count -eq 0 -and @($gateResult.Writes).Count -eq 0) 'gate failure performs no backup and no write'
+    Assert ((Get-FileHash -LiteralPath $gatePkg -Algorithm SHA256).Hash.ToLowerInvariant() -ceq $v1Hash) 'gate failure leaves the original bytes unchanged'
+    Assert (@(Get-ChildItem -LiteralPath $gateDir -File | Where-Object { $_.Name -like '*.bak-*' }).Count -eq 0) 'gate failure creates no backup'
+}finally{$gateHold.Dispose()}
+$gateRetry=Invoke-DqixResearchMigration -Path $gatePkg -Apply
+Assert ($gateRetry.Status -ceq 'Migrated' -and $gateRetry.Applied) "gate release allows migration: $($gateRetry.Error)"
+Assert-PersistentGate $gatePkg | Out-Null
+Assert-NoResidue $gateDir
 
 # 8. Path safety: non-local paths are rejected before any read/write.
 Reject {Get-DqixResearchMigrationPlan -Path '\\server\share\package.json'} 'local'
