@@ -75,10 +75,30 @@ function Stage([string]$Name, [string]$Directory, [scriptblock]$Action) {
         ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $receiptPath -Encoding UTF8
     Progress ("Completed stage: {0} ({1:N1}s total; {2:N1}s action)" -f $Name,$clock.Elapsed.TotalSeconds,($actionMs/1000))
 }
+function ResourceChild([string]$Name,[string]$Arguments){
+    $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=Join-Path $PSHOME 'powershell.exe'
+    $start.Arguments='-NoProfile -STA -ExecutionPolicy Bypass '+$Arguments
+    $start.UseShellExecute=$false;$start.CreateNoWindow=$true;$start.RedirectStandardOutput=$true;$start.RedirectStandardError=$true
+    $child=[Diagnostics.Process]::new();$child.StartInfo=$start
+    try{
+        $CancellationToken.ThrowIfCancellationRequested()
+        if(!$child.Start()){throw "Could not start resource stage: $Name"}
+        $stdout=$child.StandardOutput.ReadToEndAsync();$stderr=$child.StandardError.ReadToEndAsync();$clock=[Diagnostics.Stopwatch]::StartNew()
+        while(!$child.WaitForExit(100)){
+            if($CancellationToken.IsCancellationRequested -or $clock.Elapsed.TotalMinutes-gt 10){
+                $child.Kill();$child.WaitForExit();$CancellationToken.ThrowIfCancellationRequested();throw "Resource stage timed out: $Name"
+            }
+        }
+        [IO.File]::WriteAllText((Join-Path $data ($Name+'-generation.log')),$stdout.Result+"`r`n"+$stderr.Result)
+        if($child.ExitCode-ne 0){throw "Resource generation failed: $Name; see $data\$Name-generation.log"}
+    }finally{$child.Dispose()}
+}
 Stage 'extraction' 'UNPACKED' { & "$PSScriptRoot\Extract-DqixRom.ps1" -RomPath $RomPath -DataWorkspace $data -CancellationToken $CancellationToken }
+Stage 'fonts' 'FONT_MASK_LIBRARY' { ResourceChild 'fonts' ('-File "'+$PSScriptRoot+'\Export-DqixFontMasks.ps1" -RomRoot "'+$data+'\UNPACKED" -OutputPath "'+$data+'\FONT_MASK_LIBRARY"') }
+Stage 'symbols' 'SYMBOL_LIBRARY_ROM' { ResourceChild 'symbols' ('-File "'+$PSScriptRoot+'\Export-DqixRomSymbols.ps1" -Workspace "'+$data+'"') }
 Stage 'textures' 'TEXTURE_EXPORT' { & "$PSScriptRoot\Export-DqixTextures.ps1" -InputPath (Join-Path $data 'UNPACKED\data') -OutputPath (Join-Path $data 'TEXTURE_EXPORT') -SkipConversions -CancellationToken $CancellationToken }
 Stage '2d' 'TEXTURE_2D' { & "$PSScriptRoot\Export-Dqix2D.ps1" -ManifestPath (Join-Path $data 'TEXTURE_EXPORT\files.csv') -OutputDirectory (Join-Path $data 'TEXTURE_2D') -CancellationToken $CancellationToken }
-Stage 'maps' 'TEXTURE_MAPS' { & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath (Join-Path $data 'TEXTURE_2D\files.csv') -OutputPath (Join-Path $data 'TEXTURE_MAPS') }
+Stage 'maps' 'TEXTURE_MAPS' { & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath (Join-Path $data 'TEXTURE_2D\files.csv') -OutputPath (Join-Path $data 'TEXTURE_MAPS') -DataRoot $data }
 Stage 'candidates' 'TEXTURE_CANDIDATES' { & "$PSScriptRoot\Get-DqixTextureCandidates.ps1" -Workspace $data -OutputDirectory (Join-Path $data 'TEXTURE_CANDIDATES') -CancellationToken $CancellationToken }
 Stage 'context' 'TEXTURE_CONTEXT' { & "$PSScriptRoot\Set-DqixCandidateContext.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CANDIDATES') -OutputDirectory (Join-Path $data 'TEXTURE_CONTEXT') }
 Stage 'metadata' 'TEXTURE_METADATA' { & "$PSScriptRoot\Add-DqixReplacementMetadata.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CONTEXT') -OutputDirectory (Join-Path $data 'TEXTURE_METADATA') -CancellationToken $CancellationToken }
@@ -89,7 +109,7 @@ Stage 'library' 'TEXTURE_LIBRARY' {
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_METADATA\candidates.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\candidates.csv')
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_MAPS\obg-sources.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\obg-sources.csv')
 }
-Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -CancellationToken $CancellationToken }
+Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -IncludeResourcePackages -CancellationToken $CancellationToken }
 Progress 'Validating the actual launcher in a fresh process'
 $checkpoint = Join-Path $data 'checkpoint\viewer-checkpoint.json'
 $start = [Diagnostics.ProcessStartInfo]::new()
@@ -120,5 +140,5 @@ $temp = $pointer + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
 $result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $temp -Encoding UTF8
 if (Test-Path -LiteralPath $pointer) { [IO.File]::Replace($temp, $pointer, [NullString]::Value) } else { [IO.File]::Move($temp, $pointer) }
 Remove-Item -LiteralPath $marker
-Progress 'Preparation complete: launcher validation passed. Fonts/Battle UI packages are optional and are not copied from private builds.'
+Progress 'Preparation complete: launcher validated textures, fonts and candidate-only symbols generated from this ROM.'
 [pscustomobject]$result

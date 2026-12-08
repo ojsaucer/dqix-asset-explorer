@@ -1,0 +1,83 @@
+{
+    "SchemaVersion":  1,
+    "Kind":  "dqix-frozen-candidate",
+    "FrozenAt":  "2026-10-22T01:54:49.4596019Z",
+    "BaseHead":  "76c109e98c7fe47ae46df4c545591d127fe2e6a3",
+    "SourceDirty":  true,
+    "SourceTreeSHA256":  "E569E539F24BE8BB3D0DC53CFFF8F2F4C4088B53B3BC98EFFA2D74A2779000FA",
+    "SourceFiles":  93,
+    "ReferenceRomSHA256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "ReferenceRomBytes":  268435456,
+    "Gate":  "46/46 PASS",
+    "GateLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\workbench-candidate-freeze.log",
+    "CleanRoomLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\candidate-cleanroom-20261021-191428.log",
+    "RunRoot":  "C:\\q\\cand-20261021-191428",
+    "AppDirectory":  "C:\\q\\cand-20261021-191428\\app",
+    "AppManifestSHA256":  "B1A3CD7D2F7F37D5D67D307E145906FC417F67E7FA1ACD418C5815F71C7BC7F3",
+    "AppManifestEntries":  93,
+    "AppArchive":  "C:\\q\\cand-20261021-191428\\candidate-app.zip",
+    "AppArchiveSHA256":  "BBCD4358905510C2D877B3119F328ADBC762FA64C9A8F36ED3A39C511929461E",
+    "AppArchiveBytes":  1313208,
+    "GameAssetsPublished":  false,
+    "FreshDataWorkspace":  "C:\\q\\cand-20261021-191428\\data\\a5bbe96f69256d97\\b-4f33f16950d5",
+    "FreshCheckpoint":  "C:\\q\\cand-20261021-191428\\data\\a5bbe96f69256d97\\b-4f33f16950d5\\checkpoint\\viewer-checkpoint.json",
+    "FreshCheckpointSHA256":  "F26141158D4ED709CB452C4C74445EBB81197A0AB431EC68A8304390453F7EFF",
+    "CanonicalAssets":  15961,
+    "Occurrences":  20954,
+    "MapRows":  268,
+    "DistinctMapPaths":  268,
+    "LauncherValidated":  true,
+    "CandidateStatus":  "Frozen and validated",
+    "SourceUnchangedAfterValidation":  true,
+    "AppArchiveSHA256Sidecar":  "bbcd4358905510c2d877b3119f328adbc762fa64c9a8f36ed3a39c511929461e  candidate-app.zip",
+    "ArchiveExtractionCheck":  {
+                                   "Files":  93,
+                                   "Bad":  0
+                               },
+    "R2":  {
+               "Result":  "Pass",
+               "Checks":  45,
+               "Evidence":  "C:\\q\\r2-20261021-195545\\output\\evidence.json",
+               "Log":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\r2-candidate-20261021-195545.log"
+           },
+    "Q2":  {
+               "Result":  "Pass",
+               "Checks":  44,
+               "Evidence":  "C:\\q\\q2-20261021-195815\\q2-evidence.json",
+               "PreMoveLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\q2-candidate-resume6-20261021-200616.log",
+               "PostMoveLog":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\q2-post3-20261021-200616.log",
+               "Note":  "Internal-NTFS disposable relocation; old test-owned root unavailable; default flat launch, saved selection and research reopen passed. Derived copied cache lacked its private ACL, was preserved aside, and the default launcher recreated it; an NTFS move preserves ACLs."
+           },
+    "F2":  {
+               "Result":  "Pass",
+               "FailedChecks":  [
+
+                                ],
+               "Evidence":  "C:\\q\\f2-20261021-201426\\output\\performance.json",
+               "Log":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\f2-candidate-20261021-201426.log",
+               "WarmSearchMaxMs":  272.3,
+               "NativePreviewMaxMs":  46.4,
+               "MapPreviewMaxMs":  93.2,
+               "ColdFirstUsefulMs":  12491.5,
+               "WarmFirstUsefulMaxMs":  11324.1,
+               "FirstModelAvailabilityMaxMs":  45073.4,
+               "WarmHeartbeatP95Ms":  103.3,
+               "WarmHeartbeatMaxMs":  318.1,
+               "WarmPeakWorkingSetBytes":  308215808,
+               "WarmCacheBytes":  [
+                                      142310643,
+                                      142310643,
+                                      142310643
+                                  ]
+           },
+    "SetupIncident":  "Q2 harness initially followed the copied source pointer and rewrote the canonical checkpoint path field. It was restored byte-for-byte from the untouched disposable copy and rehashed F26141158D4ED709CB452C4C74445EBB81197A0AB431EC68A8304390453F7EFF before both Q2 and F2. No canonical app, asset, or checkpoint content remains changed.",
+    "R2Archive":  {
+                      "Result":  "Pass",
+                      "Checks":  45,
+                      "Evidence":  "C:\\q\\r2-archive-20261021-202054\\output\\evidence.json",
+                      "Log":  "C:\\Users\\johnn\\AppData\\Local\\Temp\\opencode\\r2-archive-20261021-202054.log",
+                      "ExtractedApp":  "C:\\q\\candidate-archive-check"
+                  },
+    "ValidatedAt":  "2026-10-22T02:21:25.0146242Z",
+    "GateRows":  46
+}

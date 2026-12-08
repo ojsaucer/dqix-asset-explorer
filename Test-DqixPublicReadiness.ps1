@@ -22,7 +22,10 @@ $suites=@(
     @{File='Test-DqixValidationSnapshot.ps1';Args=@()},
     @{File='Test-DqixTextureRoundTrip.ps1';Args=@('-SyntheticOnly')},
     @{File='Test-DqixAreaScenes.ps1';Args=@('-SkipRealAreas','-SkipUI')},
-    @{File='Test-DqixSymbols.ps1';Args=@()}
+    @{File='Test-DqixSymbols.ps1';Args=@()},
+    @{File='Test-DqixFontMasks.ps1';Args=@()},
+    @{File='Test-DqixRomSymbols.ps1';Args=@()},
+    @{File='Test-DqixResourcePackages.ps1';Args=@()}
 )
 foreach($suite in $suites){
     Write-Host "Running $($suite.File)"

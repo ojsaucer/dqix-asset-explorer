@@ -6,14 +6,8 @@ Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 here = fso.GetParentFolderName(WScript.ScriptFullName)
 summaryPath = fso.BuildPath(fso.GetSpecialFolder(2), fso.GetTempName())
-Dim symbolArgs
-symbolArgs = ""
-If fso.FolderExists(here & "\SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J") Then
-    symbolArgs = " -SymbolPackageRelative ""SYMBOL_LIBRARY_CANDIDATE_BANKS_20261016_J""" & _
-        " -SymbolManifestSHA256 ""66FB16A8C417E37A8F87673DB8F139B29906C7F4D10BC17D0DD26502F56AF96A"""
-End If
 command = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File """ & here & "\Start-DqixTextureViewer.ps1""" & _
-    " -FailureSummaryPath """ & summaryPath & """" & symbolArgs
+    " -FailureSummaryPath """ & summaryPath & """"
 result = shell.Run(command, 0, True)
 If result <> 0 Then
     If fso.FileExists(summaryPath) Then

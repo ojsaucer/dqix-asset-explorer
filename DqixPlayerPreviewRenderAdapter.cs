@@ -1,0 +1,90 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Media.Media3D;
+
+public sealed class DqixPlayerPreviewRenderPart
+{
+    public string PartId = "";
+    public DqixModelMesh Mesh;
+    public DqixPlayerPreviewPartBinding Binding;
+}
+
+// Rest-pose adapter over the existing software rasterizer. It composes only
+// caller-supplied, already-validated model results. It does not decode files,
+// infer skeletons, or attach ambiguous equipment automatically.
+public static class DqixPlayerPreviewRenderAdapter
+{
+    public static Bitmap RenderRestPose(IList<DqixPlayerPreviewRenderPart> inputs, DqixPlayerPreviewCamera sessionCamera, int width, int height, CancellationToken token)
+    {
+        if (inputs == null) throw new ArgumentNullException("inputs");
+        if (inputs.Count == 0) throw new InvalidOperationException("No accepted player parts are available.");
+        List<DqixModelPart> parts = new List<DqixModelPart>();
+        Rect3D bounds = Rect3D.Empty;
+        foreach (DqixPlayerPreviewRenderPart input in inputs)
+        {
+            token.ThrowIfCancellationRequested();
+            if (input == null || input.Mesh == null) throw new InvalidOperationException("Player part has no parsed model mesh.");
+            DqixPlayerPreviewPartBinding binding = input.Binding ?? new DqixPlayerPreviewPartBinding();
+            foreach (DqixModelPart source in input.Mesh.Parts)
+            {
+                DqixModelPart copy = CloneTransformed(source, binding);
+                parts.Add(copy);
+                foreach (Point3D point in copy.Positions) bounds.Union(point);
+            }
+        }
+        if (parts.Count == 0 || bounds.IsEmpty) throw new InvalidOperationException("Accepted player parts contain no geometry.");
+        DqixModelCamera camera = new DqixModelCamera();
+        camera.Center = new Point3D(bounds.X + bounds.SizeX / 2.0, bounds.Y + bounds.SizeY / 2.0, bounds.Z + bounds.SizeZ / 2.0);
+        camera.Radius = Math.Max(1e-6, Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2.0);
+        // Player-preview camera distance is a normalized viewer factor, matching
+        // the model preview's multiplicative zoom controls. Convert it to the
+        // current model radius before applying the bounded world-space clamp.
+        if (sessionCamera != null) { camera.Yaw = sessionCamera.Yaw; camera.Pitch = sessionCamera.Pitch; }
+        camera.Fit(width / (double)Math.Max(1, height));
+        double distanceFactor = sessionCamera == null ? 1.0 : Math.Max(0.1, Math.Min(20.0, sessionCamera.Distance));
+        camera.Distance = Math.Max(camera.Radius * 1.1, Math.Min(camera.Radius * 20, camera.Distance * distanceFactor));
+        DqixModelFrame frame = new DqixModelFrame(width, height, 28, 32, 42);
+        DqixModelRasterOptions options = new DqixModelRasterOptions { Sampling = DqixModelSampling.Nearest, Supersample = 1 };
+        DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part)
+        {
+            if (String.IsNullOrEmpty(part.TexturePath)) return null;
+            try { return DqixModelTexture.FromFile(part.TexturePath); } catch (Exception) { return null; }
+        }, options, token);
+        return frame.ToBitmap();
+    }
+
+    private static DqixModelPart CloneTransformed(DqixModelPart source, DqixPlayerPreviewPartBinding binding)
+    {
+        DqixModelPart copy = new DqixModelPart
+        {
+            MaterialIndex = source.MaterialIndex,
+            ModelIndex = source.ModelIndex,
+            ModelName = source.ModelName,
+            MaterialName = source.MaterialName,
+            TexturePath = source.TexturePath,
+            TextureSHA256 = source.TextureSHA256,
+            AssetId = source.AssetId,
+            Disposition = source.Disposition,
+            Reason = source.Reason,
+            HasAlpha = source.HasAlpha,
+            HasFlatColor = source.HasFlatColor,
+            FlatR = source.FlatR,
+            FlatG = source.FlatG,
+            FlatB = source.FlatB,
+            DoubleSided = source.DoubleSided
+        };
+        double sx = binding.ScaleX == 0 ? 1 : binding.ScaleX;
+        double sy = binding.ScaleY == 0 ? 1 : binding.ScaleY;
+        double sz = binding.ScaleZ == 0 ? 1 : binding.ScaleZ;
+        foreach (Point3D p in source.Positions) copy.Positions.Add(new Point3D(p.X * sx + binding.OffsetX, p.Y * sy + binding.OffsetY, p.Z * sz + binding.OffsetZ));
+        copy.UV.AddRange(source.UV);
+        copy.Indices.AddRange(source.Indices);
+        copy.Normals.AddRange(source.Normals);
+        copy.SourceUV.AddRange(source.SourceUV);
+        return copy;
+    }
+}

@@ -4,24 +4,33 @@ Integrates explicitly reviewed OBG tile candidates into a fresh private cohort.
 .DESCRIPTION
 All sources remain visible in a separate inspection index. Non-English and
 unreviewed tiles remain withheld, with their candidate and review rows retained.
+The prepared data root must be supplied explicitly; it is bound to the complete
+268-source map index that the viewer checkpoint validates.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CandidateDirectory,
     [Parameter(Mandatory=$true)][string]$ReviewPath,
     [Parameter(Mandatory=$true)][string]$OutputDirectory,
+    [Parameter(Mandatory=$true)][string]$SourceRoot,
     [string]$BaseManifestDirectory
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$BaseManifestDirectory){$BaseManifestDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\binding-review-integration-final-20261013\cohort\manifests')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot\DqixWorkspace.ps1"
 $inputRoot=(Resolve-Path $CandidateDirectory).Path
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path $output){throw 'OBG cohort output must be fresh.'}
 $review=Get-Content $ReviewPath -Raw|ConvertFrom-Json
 if($review.SchemaVersion -ne 1 -or $review.Sources.Count -ne 268){throw 'Complete source-context review is required.'}
 $sources=@(Import-Csv "$inputRoot\obg-sources.csv")
+# This development cohort writes the complete 268-source map index, so the
+# viewer checkpoint needs the explicit prepared data root that contains every
+# indexed source. Do not infer it from the process current directory.
+$SourceRoot=(Resolve-Path -LiteralPath $SourceRoot).Path
+if($sources.Count -ne 268){throw 'OBG cohort requires the complete 268-source map index.'}
 $decisions=@{}
 foreach($decision in $review.Sources){
     if($decisions.ContainsKey($decision.Source) -or $decision.SourceSHA256 -notmatch '^[a-f0-9]{64}$' -or
@@ -30,9 +39,17 @@ foreach($decision in $review.Sources){
     $decisions[$decision.Source]=$decision
 }
 foreach($source in $sources){
+    $sourcePath=if([IO.Path]::IsPathRooted([string]$source.SourcePath)){
+        if([string]$source.SourcePath -notmatch '^[A-Za-z]:[\\/]'){throw 'Legacy OBG SourcePath must be a fully qualified local drive path.'}
+        $path=Get-DqixLocalPath $source.SourcePath
+        if(!(Test-DqixInside $path $SourceRoot)){throw 'Legacy OBG source escapes the explicit prepared data root.'}
+        $path
+    } else {
+        Resolve-DqixSafeRelativePath $SourceRoot $source.SourcePath 'OBG SourcePath'
+    }
     if(!$decisions.ContainsKey($source.Source) -or
         $decisions[$source.Source].SourceSHA256 -cne $source.SourceSHA256 -or
-        (Get-FileHash $source.SourcePath -Algorithm SHA256).Hash -ine $source.SourceSHA256){throw 'OBG review source identity changed.'}
+        (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash -ine $source.SourceSHA256){throw 'OBG review source identity changed.'}
     $source.Language=$decisions[$source.Source].Language
     $source.Disposition=if($source.Language -in @('Neutral','English')){'native-tiles-reviewed'}else{'inspection-only-language-excluded'}
 }
@@ -93,4 +110,4 @@ $summary|Add-Member -NotePropertyName ObgSources -NotePropertyValue $sources.Cou
 $summary|Add-Member -NotePropertyName ObgNativeTargets -NotePropertyValue $rows.Count
 $summary|Add-Member -NotePropertyName ObgWithheldTargets -NotePropertyValue $withheld.Count
 $summary|ConvertTo-Json -Depth 10|Set-Content "$manifests\summary.json" -Encoding UTF8
-RunStage 'New-DqixViewerCheckpoint.ps1' @('-ManifestDirectory',$manifests,'-BaselineManifestDirectory',$BaseManifestDirectory,'-OutputDirectory',"$output\checkpoint")
+RunStage 'New-DqixViewerCheckpoint.ps1' @('-ManifestDirectory',$manifests,'-BaselineManifestDirectory',$BaseManifestDirectory,'-SourceRoot',$SourceRoot,'-OutputDirectory',"$output\checkpoint")

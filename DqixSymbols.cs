@@ -480,7 +480,7 @@ public sealed class DqixSymbolLibrary
                 Status = context.Status, BindingSHA256 = BindingSHA256(ById[id], context), Composition = CompositionMetadata(id),
                 OutputSHA256 = Hash(payload), OutputRgbaSHA256 = outputRgba, SelectedTint = custom ? tint : null,
                 DiagnosticStatus = custom ? "USER DIAGNOSTIC COLORS — NOT GAME PALETTE PROOF" : null,
-                CandidateStatus = context.Status == CandidateStatus ? "CANDIDATE — NOT ADMITTED GAME PALETTE; encoded NCER attr2 bank, not a native consumer binding" : null,
+                CandidateStatus = context.Status == CandidateStatus ? "CANDIDATE — NOT ADMITTED GAME PALETTE; source-bound palette recipe, not a native consumer binding" : null,
                 Transformation = custom ? "4bpp index0=(0,0,0,0); index1..15 opaque; sRGB channel=(index*tintChannel+7)/15 integer division; grayscale tint=(255,255,255); native NCER mapping2 selector*128, tile order TL,TR,BL,BR" : null,
                 NativeIndexContext = custom ? json.DeserializeObject(context.ConsumerProof) : (context.Status == CandidateStatus ? json.DeserializeObject(context.ConsumerProof) : null) });
         }

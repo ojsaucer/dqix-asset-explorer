@@ -1,7 +1,13 @@
-param([string]$ManifestDirectory,[string]$BaselineManifestDirectory,[string]$OutputDirectory,[string]$BaselineCheckpointPath)
+param([string]$ManifestDirectory,[string]$BaselineManifestDirectory,[string]$OutputDirectory,[string]$BaselineCheckpointPath,[string]$ExpectedMapIndexSHA256)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Additive checkpoint must be fresh.'}
+$manifestNames=@('assets.csv','occurrences.csv','candidates.csv','review.csv','summary.json','obg-sources.csv')
+$captured=@{}
+foreach($name in $manifestNames){
+    $p=Join-Path $ManifestDirectory $name
+    if(Test-Path -LiteralPath $p -PathType Leaf){$captured[$name]=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash}
+}
 $baseline=Get-Content -LiteralPath $BaselineCheckpointPath -Raw|ConvertFrom-Json
 $summary=Get-Content -LiteralPath "$ManifestDirectory\summary.json" -Raw|ConvertFrom-Json
 if($baseline.Status -cne 'validated' -or !$baseline.ArtifactValidated -or
@@ -19,11 +25,25 @@ foreach($p in $summary.BaseInputs.PSObject.Properties){
 if($summary.BaseCanonicalAssets -ne $baseline.CanonicalAssets -or $summary.BaseOccurrences -ne $baseline.Occurrences){
     throw 'Additive baseline accounting differs.'
 }
-$manifests=@()
-foreach($name in @('assets.csv','occurrences.csv','candidates.csv','review.csv','summary.json','obg-sources.csv')){
-    $p=Join-Path $ManifestDirectory $name
-    if(Test-Path -LiteralPath $p){$manifests+=@{Name=$name;SHA256=(Get-FileHash -LiteralPath $p).Hash}}
+if($ExpectedMapIndexSHA256){
+    if(!$captured.ContainsKey('obg-sources.csv')){throw 'Expected map index disappeared during additive checkpoint validation.'}
+    if($captured['obg-sources.csv'] -ine $ExpectedMapIndexSHA256){throw 'Manifest changed during checkpoint validation.'}
 }
+$manifests=@()
+foreach($name in $manifestNames){
+    $p=Join-Path $ManifestDirectory $name
+    if($captured.ContainsKey($name)){
+        # Freeze the captured set: a manifest deleted after capture must fail
+        # closed instead of being silently omitted from the additive checkpoint.
+        if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Manifest disappeared during additive checkpoint validation: $name"}
+        $hash=(Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
+        if($hash -cne $captured[$name]){throw 'Manifest changed during checkpoint validation.'}
+        $manifests+=@{Name=$name;SHA256=$hash}
+    } elseif(Test-Path -LiteralPath $p){
+        throw "Manifest appeared during additive checkpoint validation: $name"
+    }
+}
+if($manifests.Count -ne $captured.Count){throw 'Manifest set changed during additive checkpoint validation.'}
 $helpers=@()
 foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs',
     'DqixAdditiveCohort.cs','Add-DqixReplacementMetadata.ps1','Add-DqixVerifiedRawMetadata.ps1','Merge-DqixPrivateCohort.ps1',

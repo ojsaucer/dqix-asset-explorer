@@ -148,7 +148,10 @@ function Write-V2Pointer {
     } | ConvertTo-Json)
 }
 
-$run = Join-Path $env:TEMP ('opencode\dqix-workspace-relocation-' + [guid]::NewGuid().ToString('N'))
+# A short, self-contained root keeps this suite independent of the caller's ambient
+# TEMP depth: the retained transaction journals beside a project need path headroom,
+# and that boundary is covered by Test-DqixRepairRestorePathLength.ps1 instead.
+$run = Join-Path $env:TEMP ('wq' + [guid]::NewGuid().ToString('N').Substring(0,8))
 [void][IO.Directory]::CreateDirectory($run)
 $rom = 'a' * 64
 try {
@@ -424,8 +427,36 @@ try {
     Assert (!$mismatch.Applied -and $mismatch.Error) 'Mismatched recorded roots unexpectedly applied.'
     Assert ((Get-FileHash -LiteralPath $mismatchPointerPath -Algorithm SHA256).Hash -ceq $mismatchPointerBefore) 'Mismatched-root apply changed the pointer bytes.'
     Assert ((Get-FileHash -LiteralPath $mismatchCheckpoint -Algorithm SHA256).Hash -ceq $mismatchCheckpointBefore) 'Mismatched-root apply did not restore the checkpoint bytes.'
-    Assert (@($mismatch.Backups).Count -eq 2 -and @($mismatch.Backups | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 2) 'Mismatched-root apply did not retain its backups.'
+    Assert (@($mismatch.Backups).Count -eq 2 -and @($mismatch.Backups | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 2) "Mismatched-root apply did not retain its backups: $($mismatch.Error)"
     Assert-NoResidue $run
+
+    # Recovery supports the same safe custom checkpoint path accepted by apply.
+    $custom = New-TestFixture -Run $run -Name 'custom' -RomSHA256 $rom
+    $customCheckpoint = Join-Path $custom.Data 'checkpoint\custom.json'
+    Move-Item -LiteralPath $custom.Checkpoint -Destination $customCheckpoint
+    $customPointer = Get-Content -LiteralPath $custom.Pointer -Raw -Encoding UTF8 | ConvertFrom-Json
+    $customPointer.Checkpoint = $customCheckpoint
+    Write-Utf8 $custom.Pointer ($customPointer | ConvertTo-Json -Depth 8)
+    $customMoved = Join-Path $run 'custom-moved'
+    Move-Item -LiteralPath $custom.Root -Destination $customMoved
+    $customScope = Join-Path $customMoved $rom.Substring(0,16)
+    $interrupt = Join-Path $run 'custom-interrupt.ps1'
+    Write-Utf8 $interrupt @'
+param([string]$RepairScript,[string]$Root,[string]$Rom)
+. $RepairScript
+$script:atomic = (Get-Command Write-DqixAtomicText).ScriptBlock
+function Write-DqixAtomicText([string]$Path,[string]$Text) {
+    & $script:atomic $Path $Text
+    if ([IO.Path]::GetFileName($Path) -eq 'repair.recovery.json') { [Diagnostics.Process]::GetCurrentProcess().Kill() }
+}
+Repair-DqixPreparedWorkspace -Workspace $Root -RomSHA256 $Rom -Apply
+'@
+    $customCrash = Invoke-TestChild $interrupt ('-RepairScript "' + (Join-Path $PSScriptRoot 'Repair-DqixPreparedWorkspace.ps1') + '" -Root "' + $customMoved + '" -Rom ' + $rom)
+    Assert ($customCrash.ExitCode -ne 0 -and (Test-Path -LiteralPath (Join-Path $customScope 'repair.recovery.json'))) 'Custom-path apply published an interruption-protected transaction.'
+    $customRecovery = Repair-DqixPreparedWorkspace -Workspace $customMoved -RomSHA256 $rom -Recover -Apply
+    Assert ($customRecovery.Recovered -and !$customRecovery.Error) "Custom-path recovery succeeded: $($customRecovery.Error)"
+    $customApply = Repair-DqixPreparedWorkspace -Workspace $customMoved -RomSHA256 $rom -Apply
+    Assert ($customApply.Applied -and $customApply.Status -eq 'Current') "Custom-path repair succeeded after recovery: $($customApply.Error)"
 
     Write-Output "PASS: $script:checks prepared-workspace relocation checks"
 } finally {

@@ -34,7 +34,9 @@ trap {
     $failure=$_
     $failureLog=''
     try {
-        $diagRoot=if ($Workspace) { $Workspace } else { Join-Path $PSScriptRoot 'DQIX_DATA' }
+        # Pending repair must fail without mutating the selected workspace,
+        # including through this failure-diagnostic path.
+        $diagRoot=if ($failure.Exception.Message -match 'RecoveryRequired') { Join-Path $env:TEMP 'opencode\viewer-diagnostics' } elseif ($Workspace) { $Workspace } else { Join-Path $PSScriptRoot 'DQIX_DATA' }
         try { $diagRoot=Get-DqixLocalPath $diagRoot; [void][IO.Directory]::CreateDirectory((Join-Path $diagRoot 'diagnostics')) }
         catch { $diagRoot=Join-Path ([IO.Path]::GetTempPath()) 'DqixViewerDiagnostics' }
         if (!(Get-Command Write-DqixDiagnostic -ErrorAction SilentlyContinue)) { . "$PSScriptRoot\DqixDiagnostics.ps1" }
@@ -95,6 +97,7 @@ if (Test-Path -LiteralPath $sourceRepairScript -PathType Leaf) { . $sourceRepair
 $explicitWorkspace = [bool]$Workspace -or [bool]$env:DQIX_WORKSPACE -or [bool]$env:DQIX_VIEWER_WORKSPACE
 $layout=Resolve-DqixWorkspace $Workspace
 $Workspace=$layout.Workspace
+Assert-DqixWorkspaceNoPendingRepair $Workspace
 [void][IO.Directory]::CreateDirectory((Get-DqixLocalPath (Join-Path $Workspace 'diagnostics')))
 $lifecyclePath=Join-Path $Workspace ('diagnostics\viewer-'+$PID+'-'+[guid]::NewGuid().ToString('N')+'.jsonl')
 Write-DqixViewerLifecycle 'workspace-resolved' ($layout.Source+': '+$Workspace)
@@ -174,10 +177,13 @@ if (!$CheckpointPath) {
 }
 Write-DqixViewerLifecycle 'checkpoint-reading'
 $CheckpointPath = Get-DqixLocalPath $CheckpointPath
-$selectedCheckpoint = Get-Content -LiteralPath $CheckpointPath -Raw | ConvertFrom-Json
+Assert-DqixNoPendingRepair ([IO.Path]::GetDirectoryName($CheckpointPath))
+$selectedCheckpoint = Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($romHash -and (!$selectedCheckpoint.PSObject.Properties['RomSHA256'] -or $selectedCheckpoint.RomSHA256 -cne $romHash)) { throw 'Selected checkpoint does not belong to the supplied ROM.' }
 $dataWorkspace = $PSScriptRoot
 if ($selectedCheckpoint.PSObject.Properties['DataWorkspace']) { $dataWorkspace = Get-DqixLocalPath $selectedCheckpoint.DataWorkspace }
+Assert-DqixNoPendingRepair $dataWorkspace
+if ($selectedCheckpoint.PSObject.Properties['ManifestDirectory']) { Assert-DqixNoPendingRepair $selectedCheckpoint.ManifestDirectory }
 if(!$SavedSelectionDirectory){$SavedSelectionDirectory=Join-Path $dataWorkspace 'VIEWER_USER_DATA\selections'}
 if(!$CacheDirectory){$CacheDirectory=Join-Path $dataWorkspace 'VIEWER_USER_DATA\startup-cache'}
 Add-Type -AssemblyName System.Windows.Forms
@@ -203,7 +209,10 @@ try {
         $cancel.add_Click({$cancellation.Cancel();$cancel.Enabled=$false;$label.Text='Cancelling safely…'})
         $shell.add_FormClosing({
             param($sender,$e)
-            if($null -ne $worker -and !$async.IsCompleted){$e.Cancel=$true;$cancellation.Cancel();$label.Text='Cancelling safely…'}
+            # Cancellation is honored before the worker is assigned too. Closing the loading
+            # window during checkpoint reading must not dispose the shell under the startup
+            # script; the worker will observe the canceled token at its first checkpoint.
+            if($null -eq $worker -or $null -eq $async -or !$async.IsCompleted){$e.Cancel=$true;$cancellation.Cancel();$label.Text='Cancelling safely…'}
         })
         $shell.Controls.AddRange([Windows.Forms.Control[]]@($label,$bar,$cancel))
         $shell.Show();$shell.Refresh();[Windows.Forms.Application]::DoEvents()
@@ -228,7 +237,17 @@ try {
         if($null -ne $shell){[Windows.Forms.Application]::DoEvents()}
         Start-Sleep -Milliseconds 15
     }
-    $output=$worker.EndInvoke($async)
+    try { $output=$worker.EndInvoke($async) }
+    catch {
+        # PowerShell wraps a worker-side OperationCanceledException in EndInvoke. Classify it
+        # from the explicit cancellation request rather than reporting a startup failure.
+        if($cancellation.IsCancellationRequested){
+            Write-DqixViewerLifecycle 'startup-cancelled' 'catalog-initialization: cancellation requested'
+            if($null -ne $shell){$shell.Hide()}
+            exit 0
+        }
+        throw
+    }
     if($output.Count -eq 1){$result=$output[0];$library=$result.Library}
     if($worker.HadErrors){throw $worker.Streams.Error[0].Exception}
     $cancellation.Token.ThrowIfCancellationRequested()
@@ -241,8 +260,14 @@ try {
     [ordered]@{Status='verified';CacheState=$result.CacheState;Fingerprint=$result.Fingerprint;Notice=$state.Notice;Events=$events.ToArray();FullRowsResolved=$library.Catalog.ResolvedRows} |
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $log -Encoding UTF8
     if($state.Notice){Write-Warning $state.Notice}
+    if($null-ne $result.ResourcePackages){
+        if(($SymbolPackageRelative -and $SymbolPackageRelative-cne $result.SymbolPackageRelative) -or ($SymbolManifestSHA256 -and $SymbolManifestSHA256-ine $result.SymbolManifestSHA256)){
+            throw 'Symbol override differs from the ROM checkpoint resource binding.'
+        }
+        $SymbolPackageRelative=$result.SymbolPackageRelative;$SymbolManifestSHA256=$result.SymbolManifestSHA256
+    }
     if($ValidateOnly){
-        [pscustomobject]@{CanonicalAssets=$library.Items.Count;Occurrences=$library.OccurrenceCount;SpriteSources=$library.SpriteSources.Count;MapSources=$mapSources.Count;Checkpoint=$checkpointFile;PrivateOnly=$true;CacheState=$result.CacheState;Fingerprint=$result.Fingerprint;FullRowsResolved=$library.Catalog.ResolvedRows}
+        [pscustomobject]@{CanonicalAssets=$library.Items.Count;Occurrences=$library.OccurrenceCount;SpriteSources=$library.SpriteSources.Count;MapSources=$mapSources.Count;Checkpoint=$checkpointFile;PrivateOnly=$true;CacheState=$result.CacheState;Fingerprint=$result.Fingerprint;FullRowsResolved=$library.Catalog.ResolvedRows;FontEntries=$result.FontEntries;SymbolEntries=$result.SymbolEntries}
         return
     }
     Write-DqixViewerLifecycle 'form-construction-start'
@@ -250,6 +275,7 @@ try {
     $viewer=[DqixTextureViewer]::new($library,$result.SavedSelections)
     Write-DqixViewerLifecycle 'form-constructed'
     $viewer.FontWorkspace=$result.DataWorkspace
+    $viewer.FontManifestSHA256=$result.FontManifestSHA256
     $viewer.SymbolWorkspace=$result.DataWorkspace
     $viewer.SymbolPackageRelative=$SymbolPackageRelative
     $viewer.SymbolManifestSHA256=$SymbolManifestSHA256
@@ -268,6 +294,13 @@ try {
     finally{$viewer.Dispose();$viewer=$null}
 } catch {
     $failure=$_.Exception
+    # A user-requested cancellation is a normal outcome, not a startup failure. Do not write a
+    # failure diagnostic, show an error form, retry, or claim cache recovery for this path.
+    if($cancellation.IsCancellationRequested){
+        try { Write-DqixViewerLifecycle 'startup-cancelled' ($startupStage+': cancellation requested') } catch { }
+        if($null -ne $shell){try { $shell.Hide() } catch { }}
+        exit 0
+    }
     $failedStage=$startupStage
     try { Write-DqixViewerLifecycle 'failure' ($failedStage+': '+$failure.ToString()) }
     catch { Write-Warning 'Could not append lifecycle failure record.' }

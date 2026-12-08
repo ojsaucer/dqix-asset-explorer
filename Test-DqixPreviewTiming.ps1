@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
-Synthetic-clock tests for the shared M1 inspection-timing profile (inspect-v1).
+Synthetic-clock tests for the shared inspection-timing profile (inspect-v2).
 .DESCRIPTION
-Compiles only DqixPreviewTiming.cs and proves the rebase with pure function calls:
+Compiles only DqixPreviewTiming.cs and proves the versioned inspection profile with pure function calls:
 new Normal (u=1) is old half-speed for models (sourceSeconds advances at
-0.5 * u) and 15 * u ticks/s for sprites (was 30 * u); pause/resume, seek,
+0.5 * u) and 60 * u approximate ticks/s for sprites (owner-requested old 4x as Normal);
+pause/resume, seek,
 speed-change and loop re-anchoring never accumulate drift; half-key times stay
 inside one integer source-frame interval so smooth mode has real intermediate
 poses; sprite stepping keeps strict elapsed > duration, link order and terminal
@@ -27,15 +28,17 @@ function Near([double]$Actual, [double]$Expected, [double]$Epsilon = 1e-9) {
 }
 
 # Versioned profile identity and display cadence.
-Assert ([DqixPreviewTiming]::ProfileVersion -ceq 'inspect-v1') 'Timing profile is versioned inspect-v1'
+Assert ([DqixPreviewTiming]::ProfileVersion -ceq 'inspect-v2') 'Timing profile is versioned inspect-v2'
 Assert ([DqixPreviewTiming]::TimingNote -match 'approximate' -and [DqixPreviewTiming]::TimingNote -match 'not native') 'Timing stays marked approximate, never native proof'
-Assert ([DqixPreviewTiming]::TimingSchemaVersion -eq 1) 'Timing schema version is 1'
+Assert ([DqixPreviewTiming]::TimingSchemaVersion -eq 2) 'Timing schema version is 2'
 Assert (Near ([DqixPreviewTiming]::ModelInspectionScale) 0.5) 'Model inspection scale is one half'
-Assert (Near ([DqixPreviewTiming]::SpriteInspectionTicksPerSecond) 15.0) 'Sprite inspection baseline is 15 ticks/s'
+Assert (Near ([DqixPreviewTiming]::SpriteInspectionTicksPerSecond) 60.0) 'Sprite inspection baseline is 60 ticks/s (owner-reported current 4x)'
+Assert (Near ([DqixPreviewTiming]::SpritePriorInspectionTicksPerSecond) 15.0) 'Previous inspect-v1 baseline is recorded as 15 ticks/s'
 Assert (Near ([DqixPreviewTiming]::SpriteLegacyTicksPerSecond) 30.0) 'Legacy sprite baseline recorded as 30 ticks/s'
 Assert (Near ([DqixPreviewTiming]::DisplayTargetHz) 60.0) 'Display target is 60 Hz'
 Assert ([DqixPreviewTiming]::DisplayIntervalMilliseconds -eq 16) 'Display poll interval is 16 ms'
-Assert (Near ([DqixPreviewTiming]::MinUserMultiplier) 0.25 -and (Near ([DqixPreviewTiming]::MaxUserMultiplier) 4.0)) 'User multiplier bounds are 0.25 to 4.0'
+Assert (Near ([DqixPreviewTiming]::MinUserMultiplier) 0.25 -and (Near ([DqixPreviewTiming]::MaxUserMultiplier) 4.0)) 'Model multiplier bounds remain 0.25 to 4.0'
+Assert (Near ([DqixPreviewTiming]::SpriteMinUserMultiplier) 0.25 -and (Near ([DqixPreviewTiming]::SpriteMaxUserMultiplier) 8.0)) 'Sprite multiplier bounds are 0.25 to 8.0 independently of models'
 
 # New Normal = old half-speed for models.
 Assert (Near ([DqixPreviewTiming]::ModelSourceSeconds(5.0, 2.0, 1.0)) 6.0) 'New Normal advances 2 wall seconds to 1 source second'
@@ -92,24 +95,26 @@ Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(60.0, 0.5)) 15.0) 'New 0.5
 Assert (Near ([DqixPreviewTiming]::ModelEffectiveRate(0.0, 1.0)) 0.0) 'Non-positive source rate yields zero effective rate'
 
 # Sprite inspection baseline and multiplier mapping.
-Assert (Near ([DqixPreviewTiming]::SpriteTicksPerSecond(1.0)) 15.0) 'Sprite Normal is 15 ticks/s'
-Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(15.0)) 1.0) 'Rate 15 maps to multiplier 1x'
-Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(30.0)) 2.0) 'Old Normal rate 30 now displays as 2x'
-Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(60.0)) 4.0) 'Rate 60 clamps to multiplier 4x'
-Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier(1.0)) 15.0) 'Multiplier 1x maps back to 15 ticks/s'
-Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier(2.0)) 30.0) 'Multiplier 2x maps back to the old Normal rate'
-Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier([DqixPreviewTiming]::SpriteMultiplierFromRate(15.0))) 15.0) 'In-range rate round-trips exactly'
-Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier([DqixPreviewTiming]::SpriteMultiplierFromRate(30.0))) 30.0) 'Old Normal rate round-trips exactly'
-Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier([DqixPreviewTiming]::SpriteMultiplierFromRate(1.0))) 3.75) 'Sub-minimum rate banks at the clamped 0.25x effective rate'
-Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier([DqixPreviewTiming]::SpriteMultiplierFromRate(120.0))) 60.0) 'Super-maximum rate banks at the clamped 4x effective rate'
-Assert (Near ([DqixPreviewTiming]::SpriteTicksFromWallSeconds(2.0, 1.0)) 30.0) 'Two wall seconds yield 30 inspection ticks under Normal'
+Assert (Near ([DqixPreviewTiming]::SpriteTicksPerSecond(1.0)) 60.0) 'Sprite Normal is 60 approximate inspection ticks/s'
+Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(15.0)) 0.25) 'Rate 15 maps to minimum multiplier 0.25x'
+Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(30.0)) 0.5) 'Prior inspect-v1 Normal rate maps to 0.5x'
+Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(60.0)) 1.0) 'Owner-reported current 4x rate maps to new Normal'
+Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(240.0)) 4.0) 'Rate 240 maps to new 4x'
+Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(480.0)) 8.0) 'Rate 480 maps to new maximum 8x'
+Assert (Near ([DqixPreviewTiming]::SpriteMultiplierFromRate(600.0)) 8.0) 'Rate above 480 clamps at 8x'
+Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier(1.0)) 60.0) 'Multiplier 1x maps back to 60 ticks/s'
+Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier(4.0)) 240.0) 'Multiplier 4x maps to 240 ticks/s'
+Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier(8.0)) 480.0) 'Multiplier 8x maps to 480 ticks/s'
+Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier([DqixPreviewTiming]::SpriteMultiplierFromRate(60.0))) 60.0) 'New Normal rate round-trips exactly'
+Assert (Near ([DqixPreviewTiming]::SpriteRateFromMultiplier([DqixPreviewTiming]::SpriteMultiplierFromRate(1.0))) 15.0) 'Sub-minimum rate banks at the clamped 0.25x effective rate'
+Assert (Near ([DqixPreviewTiming]::SpriteTicksFromWallSeconds(2.0, 1.0)) 120.0) 'Two wall seconds yield 120 inspection ticks under Normal'
 Assert (Near ([DqixPreviewTiming]::SpriteTicksFromWallSeconds(-1.0, 1.0)) 0.0) 'Negative wall time yields no ticks'
 
 # Per-step dwell keeps raw DurationTicks with only the baseline changed.
-Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]8, 1.0)) (9.0 / 15.0)) 'Step dwell is (duration + 1) over the inspection rate'
-Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]60, 1.0)) (61.0 / 15.0)) 'Long step dwell scales with the raw duration'
-Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]8, 2.0)) (9.0 / 30.0)) 'New 2x dwell equals old 1x dwell for the same raw duration'
-Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]8, [DqixPreviewTiming]::SpriteMultiplierFromRate(30.0))) (9.0 / 30.0)) 'Same numeric rate keeps the same physical dwell'
+Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]8, 1.0)) (9.0 / 60.0)) 'Step dwell is (duration + 1) over the new inspection rate'
+Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]60, 1.0)) (61.0 / 60.0)) 'Long step dwell scales with the raw duration'
+Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]8, 2.0)) (9.0 / 120.0)) 'New 2x dwell uses twice the new Normal rate'
+Assert (Near ([DqixPreviewTiming]::SpriteStepDurationSeconds([uint32]8, [DqixPreviewTiming]::SpriteMultiplierFromRate(30.0))) (9.0 / 30.0)) 'Prior inspect-v1 Normal rate keeps the same physical dwell'
 
 # Strict elapsed > duration: equality never advances.
 Assert (-not [DqixPreviewTiming]::SpriteElapsedExceedsDuration(8.0, [uint32]8)) 'Elapsed equal to duration does not advance'
@@ -166,11 +171,13 @@ Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(4.0, $true, 0)) 
 Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(0.25, $true, 0)) 0.5) 'Explicit old model minimum doubles inside the new range'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(3.0, $true, 1)) 3.0) 'Current-schema model multiplier passes through'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacyModelMultiplier(99.0, $true, 1)) 4.0) 'Current-schema model multiplier still clamps'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(30.0, $false, 0)) 15.0) 'Implicit sprite default migrates to the rebased Normal rate'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(30.0, $false, 0)) 60.0) 'Implicit sprite default migrates to owner-confirmed Normal'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(30.0, $true, 0)) 30.0) 'Explicit old sprite rate keeps its numeric physical dwell'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(60.0, $true, 0)) 60.0) 'Explicit fast sprite rate keeps its numeric physical dwell'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(0.5, $true, 0)) 1.0) 'Explicit tiny sprite rate clamps to the floor'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(0.5, $true, 0)) 1.0) 'Explicit tiny pre-v1 sprite rate clamps to its historical floor'
 Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(200.0, $true, 0)) 120.0) 'Explicit huge sprite rate clamps to the ceiling'
-Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(45.0, $true, 1)) 45.0) 'Current-schema sprite rate passes through'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(45.0, $true, 1)) 45.0) 'Inspect-v1 explicit sprite rate preserves physical dwell'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(120.0, $true, 1)) 60.0) 'Inspect-v1 maximum preserves its prior capped physical rate'
+Assert (Near ([DqixPreviewTiming]::MigrateLegacySpriteRate(120.0, $true, 2)) 120.0) 'Inspect-v2 explicit sprite rate passes through'
 
 Write-Host "$($checks.Count) preview-timing assertions passed."

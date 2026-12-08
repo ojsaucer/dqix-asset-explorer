@@ -11,7 +11,7 @@ function Resolve-DqixWorkspace([string]$Workspace, [string]$CodeDirectory = $PSS
         $marker = Join-Path $parent 'dqix-portable.json'
         if (Test-Path -LiteralPath $marker -PathType Leaf) {
             $null = Get-DqixLocalPath $marker
-            $config = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+            $config = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($config.schemaVersion -ne 1 -or $config.applicationDirectory -cne 'app') {
                 throw 'Unsupported portable layout marker; expected schemaVersion 1 and applicationDirectory app.'
             }
@@ -41,7 +41,7 @@ function Assert-DqixPreparationWorkspace([string]$Workspace, [string]$RomPath, [
     }
     # Protect every shipped input even if a future allowlist adds a reserved path.
     $specPath = Join-Path $code 'dqix-release-files.json'
-    $spec = Get-Content -LiteralPath $specPath -Raw | ConvertFrom-Json
+    $spec = Get-Content -LiteralPath $specPath -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($relative in @($spec.Files) + @($spec.Tool.Path)) {
         $inputPath = Get-DqixLocalPath (Join-Path $code $relative)
         if (Test-DqixInside $inputPath $data) { throw "Data workspace contains an application input: $relative" }
@@ -59,9 +59,9 @@ function Test-DqixSafeRelativePath([string]$RelativePath) {
     if ($RelativePath.StartsWith('\\') -or $RelativePath -match '^[A-Za-z]:') { return $false }
     foreach ($segment in ($RelativePath -split '[\\/]')) {
         if (!$segment -or $segment -eq '.' -or $segment -eq '..') { return $false }
-        if ($segment.IndexOf(':') -ge 0 -or $segment -match '[\x00-\x1f]') { return $false }
+        if ($segment -match '[:<>"|?*\x00-\x1f]') { return $false }
         if ($segment.EndsWith('.') -or $segment.EndsWith(' ')) { return $false }
-        if ($segment -match '^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?$') { return $false }
+        if ($segment -match '^(?i:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3]) *(?:\..*)?$') { return $false }
     }
     return $true
 }
@@ -74,13 +74,25 @@ function Resolve-DqixSafeRelativePath([string]$Root, [string]$RelativePath, [str
     if (!(Test-DqixInside $resolved $rootPath)) { throw "$Label escapes its managed root." }
     return $resolved
 }
+# Records a stable workspace-relative spelling for a file that must stay inside the
+# prepared data root. Callers still validate the resolved bytes/hash before use.
+function Get-DqixSafeRelativePath([string]$Path, [string]$Root, [string]$Label) {
+    $full = Get-DqixLocalPath $Path
+    $rootPath = Get-DqixLocalPath $Root
+    if (!(Test-DqixInside $full $rootPath)) { throw "$Label is outside its managed root." }
+    $base = $rootPath.TrimEnd('\')
+    if ($full.Equals($base, [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    $relative = $full.Substring($base.Length).TrimStart('\')
+    if (!(Test-DqixSafeRelativePath $relative)) { throw "$Label is not representable as a safe relative path." }
+    return $relative
+}
 # A prepared pointer is the portable authority for paths. The checkpoint's legacy
 # absolute DataWorkspace/ManifestDirectory must bind to that resolved data root before
 # any caller (including the viewer startup) can use the checkpoint. Otherwise a later
 # root move could silently open the previously recorded location instead of the new one.
 function Assert-DqixCheckpointPathsBound([string]$CheckpointPath, [string]$DataRoot, [string]$Workspace) {
     $checkpoint = $null
-    try { $checkpoint = Get-Content -LiteralPath $CheckpointPath -Raw | ConvertFrom-Json } catch {
+    try { $checkpoint = Get-Content -LiteralPath $CheckpointPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch {
         throw "Prepared workspace checkpoint is not valid JSON: $CheckpointPath"
     }
     $data = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\')
@@ -95,12 +107,50 @@ function Assert-DqixCheckpointPathsBound([string]$CheckpointPath, [string]$DataR
         throw "Prepared workspace checkpoint still records its previous data path; relocation is required. Run Repair-DqixPreparedWorkspace.ps1 -Workspace '$Workspace' (plan first, then -Apply)."
     }
 }
+function Assert-DqixNoPendingRepair([string]$Path) {
+    # Physical ancestry, never a checkpoint's possibly stale recorded data root.
+    for ($directory = Get-DqixLocalPath $Path; $directory; $directory = [IO.Path]::GetDirectoryName($directory)) {
+        if (Test-Path -LiteralPath (Join-Path $directory 'repair.recovery.json')) {
+            throw "RecoveryRequired: interrupted prepared-workspace repair at $directory. Plan recovery with Repair-DqixPreparedWorkspace.ps1 -Scope '$directory' -Workspace '$([IO.Path]::GetDirectoryName($directory))' -Recover; no preparation was started."
+        }
+    }
+}
+function Assert-DqixWorkspaceNoPendingRepair([string]$Workspace) {
+    $root = Get-DqixLocalPath $Workspace
+    Assert-DqixNoPendingRepair $root
+    if (!(Test-Path -LiteralPath $root -PathType Container)) { return }
+    $candidates = New-Object 'System.Collections.Generic.List[string]'
+    # Check direct scopes, plus the portable-root layout the launcher commonly
+    # selects: <root>\DQIX_DATA\<rom>\<scope> and one parent containing a
+    # portable root. -Force matters because a hidden pending scope must not be
+    # invisible to the fail-closed guard.
+    foreach ($child in @(Get-ChildItem -LiteralPath $root -Directory -Force)) {
+        $candidates.Add($child.FullName)
+        if ($child.Name -match '^(?:[a-f0-9]{16}|[a-f0-9]{64})$') { continue }
+        $childData = Join-Path $child.FullName 'DQIX_DATA'
+        if (Test-Path -LiteralPath $childData -PathType Container) { $candidates.Add($childData) }
+    }
+    $dataRoot = Join-Path $root 'DQIX_DATA'
+    if (Test-Path -LiteralPath $dataRoot -PathType Container) { $candidates.Add($dataRoot) }
+    foreach ($data in @($candidates | Where-Object { (Split-Path -Leaf $_) -eq 'DQIX_DATA' })) {
+        foreach ($rom in @(Get-ChildItem -LiteralPath $data -Directory -Force)) {
+            $candidates.Add($rom.FullName)
+            foreach ($scope in @(Get-ChildItem -LiteralPath $rom.FullName -Directory -Force)) {
+                $candidates.Add($scope.FullName)
+            }
+        }
+    }
+    foreach ($candidate in @($candidates | Select-Object -Unique)) {
+        Assert-DqixNoPendingRepair $candidate
+    }
+}
 function Read-DqixPreparedWorkspace([string]$Scope, [string]$RomSHA256) {
     $scopePath = Get-DqixLocalPath $Scope
+    Assert-DqixNoPendingRepair $scopePath
     $pointer = Join-Path $scopePath 'prepared-workspace.json'
     if (!(Test-Path -LiteralPath $pointer -PathType Leaf)) { return $null }
     $null = Get-DqixLocalPath $pointer
-    $result = Get-Content -LiteralPath $pointer -Raw | ConvertFrom-Json
+    $result = Get-Content -LiteralPath $pointer -Raw -Encoding UTF8 | ConvertFrom-Json
     if (($result.SchemaVersion -ne 1 -and $result.SchemaVersion -ne 2) -or $result.Kind -ne 'dqix-prepared-workspace' -or
         $result.RomSHA256 -notmatch '^[a-f0-9]{64}$' -or ($RomSHA256 -and $result.RomSHA256 -cne $RomSHA256)) {
         throw 'Prepared workspace ROM identity differs.'
@@ -143,6 +193,7 @@ function Read-DqixPreparedWorkspace([string]$Scope, [string]$RomSHA256) {
 }
 function Find-DqixCheckpoint([string]$Workspace) {
     $root = Get-DqixLocalPath $Workspace
+    Assert-DqixWorkspaceNoPendingRepair $root
     $direct = @('viewer-checkpoint.json','checkpoint\viewer-checkpoint.json','cohort\checkpoint\viewer-checkpoint.json' |
         ForEach-Object { Join-Path $root $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
     if ($direct.Count -gt 1) { throw 'Multiple checkpoints found; select an explicit -CheckpointPath.' }
@@ -150,13 +201,27 @@ function Find-DqixCheckpoint([string]$Workspace) {
     $prepared = Read-DqixPreparedWorkspace $root ''
     if ($prepared) { return $prepared.Checkpoint }
     if (!(Test-Path -LiteralPath $root -PathType Container)) { return $null }
-    $scopes = @(Get-ChildItem -LiteralPath $root -Directory | Where-Object { $_.Name -match '^(?:[a-f0-9]{16}|[a-f0-9]{64})$' -and
-        (Test-Path -LiteralPath (Join-Path $_.FullName 'prepared-workspace.json')) })
+    $scopes = @(Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object { $_.Name -match '^(?:[a-f0-9]{16}|[a-f0-9]{64})$' -and
+        ((Test-Path -LiteralPath (Join-Path $_.FullName 'prepared-workspace.json')) -or
+         (Test-Path -LiteralPath (Join-Path $_.FullName 'repair.recovery.json'))) })
     if ($scopes.Count -gt 1) { throw 'Multiple prepared ROMs found; select -RomPath or an explicit -CheckpointPath.' }
     if ($scopes.Count -eq 1) {
         $prepared = Read-DqixPreparedWorkspace $scopes[0].FullName ''
         if (!$prepared.RomSHA256.StartsWith($scopes[0].Name, [StringComparison]::Ordinal)) { throw 'ROM scope name differs from its full identity receipt.' }
         return $prepared.Checkpoint
     }
+    # Development/source workspaces may retain the validated checkpoint directly
+    # under a ROM scope and build scope even when no prepared-workspace pointer was
+    # emitted. Search only this bounded, hash-shaped two-level layout; never recurse
+    # through generated assets or infer a checkpoint from archive order.
+    $nested = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($romScope in @(Get-ChildItem -LiteralPath $root -Directory -Force | Where-Object { $_.Name -match '^[a-f0-9]{16,64}$' })) {
+        foreach ($candidate in @(Get-ChildItem -LiteralPath $romScope.FullName -Directory -Force)) {
+            $checkpoint = Join-Path $candidate.FullName 'checkpoint\viewer-checkpoint.json'
+            if (Test-Path -LiteralPath $checkpoint -PathType Leaf) { [void]$nested.Add($checkpoint) }
+        }
+    }
+    if ($nested.Count -gt 1) { throw 'Multiple nested checkpoints found; select an explicit -CheckpointPath.' }
+    if ($nested.Count -eq 1) { return $nested[0] }
     return $null
 }

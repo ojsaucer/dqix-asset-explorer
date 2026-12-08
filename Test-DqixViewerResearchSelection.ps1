@@ -30,6 +30,7 @@ foreach($i in 1..2){
 }
 $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]$assets,[Management.Automation.PSObject[]]@(),$libraryRoot,[string[]]@())
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $tmp 'selections'))
+$viewer.SuppressErrorDialogs=$true
 $panel=$viewer.GetType().GetField('researchPanel',[Reflection.BindingFlags]'NonPublic,Instance').GetValue($viewer)
 $panel.ConfirmSaveDiscardCancel=[Func[string,Windows.Forms.DialogResult]]{param($message) return [Windows.Forms.DialogResult]::No}
 try{
@@ -46,15 +47,42 @@ try{
     Check ($panel.Session.SelectedAssetId -eq 'asset:synthetic-2') 'actual main-form inspection updates the durable research session'
     Check ([Object]::ReferenceEquals($panel.Workflow.ProposalEditor.Store,$panel.Session.Store)) 'main-form selection never reattaches the original borrowed store'
     $pin=New-ResearchFixturePin
-    $panel.add_InvestigationAssetRequested([Action[string]]{param($id) $viewer.Inspect($library.ById[$id]);$image=$library.ReadNative($library.ById[$id]);try{$panel.SetInvestigationPreview($image)}finally{$image.Dispose()} })
     $choices=[Collections.Generic.List[Collections.Generic.KeyValuePair[string,string]]]::new()
     foreach($asset in $library.Items){$choices.Add([Collections.Generic.KeyValuePair[string,string]]::new($asset.Id,$asset.Name))}
     $panel.SetInvestigationBusy($false,'Synthetic investigation, not game evidence')
     $panel.ShowInvestigation('Synthetic source chain for control testing only.','Synthetic fixture record -> named member -> texture; no real-ROM claim.',$choices,[DqixResearchStore+CodeReference[]]@($pin))
+    Check ((Control 'InvestigationAssets').SelectedIndex -eq -1) 'investigation publication does not implicitly change selected research asset'
+    (Control 'InvestigationAssets').SelectedIndex=0
     Check ($panel.Session.SelectedAssetId -eq 'asset:synthetic-1') 'investigation texture chooser uses the actual viewer selection bridge'
     (Control 'InvestigationAssets').SelectedIndex=1
     Check ($panel.Session.SelectedAssetId -eq 'asset:synthetic-2') 'second investigated texture selects the corresponding research asset'
     Check ($null -ne (Control 'InvestigationPreview').Image) 'investigation shows a copied original texture preview'
+    # A tampered/missing native PNG must fail without leaving the previous
+    # investigation preview visible as if it belonged to the new selection.
+    $previewControl=Control 'InvestigationPreview'
+    $tamperPath=$library.Items[1].Path
+    $originalBytes=[IO.File]::ReadAllBytes($tamperPath)
+    try{
+        [IO.File]::WriteAllBytes($tamperPath,[Text.Encoding]::ASCII.GetBytes('not a PNG'))
+        (Control 'InvestigationAssets').SelectedIndex=0
+        Check ($null -ne $previewControl.Image) 'a valid investigated texture publishes a preview before the failure probe'
+        (Control 'InvestigationAssets').SelectedIndex=1
+        Check ($null -eq $previewControl.Image -and $panel.StatusText -match '^ERROR:') 'tampered investigation PNG clears the previous preview and reports the load failure'
+        Check ((Control 'InvestigationStatus').Text -match '^Investigation asset unavailable:') 'tampered investigation PNG reports the failure at the texture chooser'
+    }finally{[IO.File]::WriteAllBytes($tamperPath,$originalBytes)}
+    (Control 'InvestigationAssets').SelectedIndex=0
+    (Control 'InvestigationAssets').SelectedIndex=1
+    Check ($null -ne $previewControl.Image) 'the restored investigated texture publishes a preview again'
+    # Cancel at the unsaved-editor prompt must retain the previous investigation
+    # target and must not publish a preview for the rejected incoming texture.
+    $panel.ConfirmSaveDiscardCancel=[Func[string,Windows.Forms.DialogResult]]{param($message) return [Windows.Forms.DialogResult]::Cancel}
+    Input 'ProposalName' 'unsaved investigation cancel probe'
+    $beforeCancelAsset=$panel.Session.SelectedAssetId
+    (Control 'InvestigationAssets').SelectedIndex=0
+    Check ($panel.Session.SelectedAssetId -eq $beforeCancelAsset -and $null -eq $previewControl.Image) 'Cancel retains the investigated texture and publishes no preview for the rejected selection'
+    $panel.ConfirmSaveDiscardCancel=[Func[string,Windows.Forms.DialogResult]]{param($message) return [Windows.Forms.DialogResult]::No}
+    (Control 'InvestigationAssets').SelectedIndex=1
+    Check ($null -ne $previewControl.Image) 'the original investigation target can be reselected after Cancel'
     (Control 'InvestigationReferences').SelectedIndex=0
     Input 'ProposalName' 'synthetic_texture_role';Input 'Author' 'Synthetic author';Input 'ProposalRationale' 'Synthetic integration test, not real game evidence'
     # The main viewer independently revalidates real source observations before

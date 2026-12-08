@@ -53,6 +53,9 @@ public sealed class DqixBrowserEntry
     public string[] CapabilityNamesList { get { return capabilities; } set { Capabilities = value; } }
 
     public string UnavailableReason { get; set; }
+    // Object-typed for compatibility with legacy partial helper compilations;
+    // the viewer stores a DqixAssetCapability instance here.
+    public object AssetCapability { get; set; }
     public string PreviewRecipe { get; set; }
     public DqixBrowserItemState State { get; set; }
     public bool ExplicitlyUntextured { get; set; }
@@ -106,6 +109,7 @@ public sealed class DqixBrowserEntry
         entry.DisplayLabel = descriptor.Label;
         entry.CapabilityFlags = descriptor.Capabilities;
         entry.UnavailableReason = descriptor.UnavailableReason;
+        entry.AssetCapability = descriptor.AssetCapability;
         entry.State = descriptor.State;
         entry.ExplicitlyUntextured = descriptor.ExplicitlyUntextured;
         return entry;
@@ -118,6 +122,7 @@ public sealed class DqixBrowserEntry
         descriptor.Label = displayLabel;
         descriptor.Capabilities = capabilityFlags;
         descriptor.UnavailableReason = UnavailableReason;
+        descriptor.AssetCapability = AssetCapability;
         descriptor.State = State;
         descriptor.ExplicitlyUntextured = ExplicitlyUntextured;
         return descriptor;

@@ -1,0 +1,8 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+$root=$PSScriptRoot
+$stub=Join-Path $env:TEMP ('DqixRenderStub-'+[Guid]::NewGuid().ToString('N')+'.cs')
+'public class DqixTextureEvidence { public class Texture { public int Width,Height,OriginalWidth,OriginalHeight,Params; } } public class DqixModelResources { public class Addressing { public bool TransformResolved; public int Width,Height,Flags; public double ScaleX,ScaleY,TranslateX,TranslateY,Rotation,UMultiplier,VMultiplier,UOffset,VOffset; } public static void ResolveTextureTransform(Addressing a, DqixTextureEvidence.Texture t) {} public static string Hash(string p,System.Threading.CancellationToken t){return "";} }'|Set-Content $stub -Encoding ASCII
+try { Add-Type -Path @((Join-Path $root 'DqixViewerStartup.cs'),(Join-Path $root 'DqixModelGeometry.cs'),(Join-Path $root 'DqixModelRaster.cs'),(Join-Path $root 'DqixEquipmentInventoryModel.cs'),(Join-Path $root 'DqixPlayerPreview.cs'),(Join-Path $root 'DqixPlayerPreviewSession.cs'),(Join-Path $root 'DqixPlayerPreviewMeshProvider.cs'),(Join-Path $root 'DqixPlayerPreviewRenderAdapter.cs'),(Join-Path $root 'DqixExplicitMeshProvider.cs'),$stub) -ReferencedAssemblies @('System.Drawing','System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore') } finally { Remove-Item $stub -Force -ErrorAction SilentlyContinue }
+$provider=[DqixExplicitMeshProvider]::new();$rejected=$false;try{$provider.Register('r','hash',(Join-Path $env:TEMP 'missing-player-preview.dae'))}catch{$rejected=$true};if(!$rejected){throw 'explicit provider accepted a missing mesh source'};Write-Host 'Explicit mesh provider test passed.'

@@ -25,8 +25,11 @@ $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $dataRoot $romHash) $ro
 if (!$prepared) { throw 'Clean-room preparation did not produce a verified checkpoint receipt.' }
 $checkpoint = Get-Content -LiteralPath $prepared.Checkpoint -Raw | ConvertFrom-Json
 if ($checkpoint.Status -cne 'validated' -or !$checkpoint.ArtifactValidated -or $checkpoint.CanonicalAssets -lt 1 -or $checkpoint.Occurrences -lt 1) { throw 'Clean-room catalog is empty or unvalidated.' }
+if(!$checkpoint.PSObject.Properties['ResourcePackages']){throw 'Clean-room checkpoint omitted ROM-generated fonts/symbols.'}
+. "$PSScriptRoot\DqixResourcePackages.ps1"
+Confirm-DqixResourcePackages $prepared.DataWorkspace $romHash $checkpoint.ResourcePackages
 Child ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$bundle.OutputDirectory+'\Start-DqixTextureViewer.ps1" -CheckpointPath "'+$prepared.Checkpoint+'" -RomPath "'+$RomPath+'" -ValidateOnly') (Join-Path $run 'launcher.log')
 foreach ($private in @('UNPACKED','FONT_MASK_LIBRARY','SYMBOL_LIBRARY','VIEWER_USER_DATA','TEXTURE_EXPORT')) {
     if (Test-Path -LiteralPath (Join-Path $bundle.OutputDirectory $private)) { throw "Application bundle contaminated by private output: $private" }
 }
-[pscustomobject]@{Status='passed';Run=$run;CanonicalAssets=$checkpoint.CanonicalAssets;Occurrences=$checkpoint.Occurrences;LauncherValidated=$true;GameAssetsPublished=$false}
+[pscustomobject]@{Status='passed';Run=$run;CanonicalAssets=$checkpoint.CanonicalAssets;Occurrences=$checkpoint.Occurrences;LauncherValidated=$true;ResourcePackagesValidated=$true;GameAssetsPublished=$false}

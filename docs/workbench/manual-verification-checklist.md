@@ -1,5 +1,11 @@
 # Manual verification checklist
 
+**Latest owner review:** see
+`execution-2026-10-20/owner-review-results-2026-10-21.md` for the 2026-10-21
+development build findings (4 Pass / 4 Fail / 1 Skipped), diagnostic checks and
+follow-through priorities. The 2026-10-19 record below is historical and does not
+supersede the new crash, playback, preview, real-DPI and Research-usability findings.
+
 Status: manual pass recorded 2026-10-19 from owner run. Defects below are real findings,
 not acceptance; no code changes were made for this record.
 

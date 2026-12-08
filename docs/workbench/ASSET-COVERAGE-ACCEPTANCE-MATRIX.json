@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "reportId": "asset-coverage-baseline",
+  "generatedAt": "2026-10-22",
+  "provenance": "synthetic",
+  "families": [
+    { "assetFamily": "model", "nativeSignature": "MDL", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 },
+    { "assetFamily": "texture", "nativeSignature": "NCLR", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 },
+    { "assetFamily": "sprite", "nativeSignature": "NCER", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 },
+    { "assetFamily": "map", "nativeSignature": "MAP", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 },
+    { "assetFamily": "font", "nativeSignature": "NFTR", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 },
+    { "assetFamily": "audio", "nativeSignature": "SDAT", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 },
+    { "assetFamily": "player-part", "nativeSignature": "GP2", "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 }
+  ],
+  "totals": { "viewable": 0, "metadataOnly": 0, "unsupported": 0, "corrupted": 0, "assemblyRequired": 0 }
+}

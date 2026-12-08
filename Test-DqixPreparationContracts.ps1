@@ -10,7 +10,7 @@ function Assert([bool]$Ok,[string]$Message){if(!$Ok){throw $Message};$script:che
 function Reject([scriptblock]$Action,[string]$Pattern){$message='';try{& $Action|Out-Null}catch{$message=$_.Exception.ToString()};Assert ($message -match $Pattern) "Expected '$Pattern', got '$message'."}
 # Import the actual stage verifier without executing the real ROM pipeline.
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Invoke-DqixRomPreparation.ps1'),[ref]$null,[ref]$null)
-foreach($name in @('Progress','Stage')){
+foreach($name in @('Progress','Stage','ResourceChild')){
     $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -75,4 +75,12 @@ Reject {[DqixPreparationFiles]::Capture($snapshot,$run,$none)} 'Reparse'
 Reject {[DqixPreparationFiles]::Verify($snapshot,$run,$paths,$hashes,$none)} 'Reparse'
 $cancel=[Threading.CancellationTokenSource]::new();$cancel.Cancel()
 try{Reject {[DqixPreparationFiles]::Hash((Join-Path $snapshot 'one.txt'),$cancel.Token)} 'cancel'}finally{$cancel.Dispose()}
+ResourceChild 'synthetic-resource-success' '-Command "Write-Output ''fixture success''; exit 0"'
+Assert ([IO.File]::ReadAllText((Join-Path $data 'synthetic-resource-success-generation.log')) -match 'fixture success') 'Resource child output was not drained/recorded.'
+Reject {ResourceChild 'synthetic-resource-failure' '-Command "Write-Error ''fixture failure''; exit 9"'} 'Resource generation failed'
+$cancel=[Threading.CancellationTokenSource]::new();$cancel.CancelAfter(300);$CancellationToken=$cancel.Token;$clock=[Diagnostics.Stopwatch]::StartNew()
+try{
+    Reject {ResourceChild 'synthetic-resource-cancel' '-Command "Start-Sleep -Seconds 30"'} 'cancel'
+    Assert ($clock.Elapsed.TotalSeconds -lt 10) 'Resource child did not stop promptly after cancellation.'
+}finally{$cancel.Dispose();$CancellationToken=[Threading.CancellationToken]::None}
 Write-Output "PASS: $checks preparation stage/context contracts. Synthetic fixtures retained: $run"

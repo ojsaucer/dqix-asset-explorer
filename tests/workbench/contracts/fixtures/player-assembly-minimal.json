@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "manifestId": "player-assembly-synthetic-1",
+  "sourceHash": "0000000000000000000000000000000000000000000000000000000000000000",
+  "provenance": "synthetic",
+  "confidence": "candidate",
+  "parts": [
+    {
+      "partId": "body-1",
+      "sourceHash": "1111111111111111111111111111111111111111111111111111111111111111",
+      "archive": "chara_pc.gp2",
+      "skeletonId": "sk-player",
+      "slot": "body",
+      "status": "candidate",
+      "confidence": "inferred"
+    },
+    {
+      "partId": "head-1",
+      "sourceHash": "2222222222222222222222222222222222222222222222222222222222222222",
+      "archive": "chara_pd.gp2",
+      "skeletonId": "sk-player",
+      "slot": "head",
+      "status": "candidate",
+      "confidence": "inferred"
+    }
+  ],
+  "compatibility": [
+    {
+      "sourceSkeletonId": "sk-player",
+      "targetSkeletonId": "sk-player",
+      "compatible": true,
+      "reason": "same skeleton id",
+      "confidence": "candidate"
+    }
+  ],
+  "candidateSlots": {
+    "body": "body-1",
+    "head": "head-1"
+  }
+}

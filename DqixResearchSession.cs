@@ -62,7 +62,13 @@ public sealed class DqixResearchSession : IDisposable
     public bool Dirty { get { return !IsReadOnly && savedJson!=DqixResearchStore.ExportJson(Store); } }
     public string ResearchPath { get { return Path.Combine(ProjectDirectory,"research","research.json"); } }
     DqixResearchSession() { }
-    static void TransactionPathBudget(string path){if(DqixDurableJson.SafePath(path).Length+60>=260)throw new IOException("Project path is too long for retained transaction journals on this host. Use a shorter portable root; no transaction was started.");}
+    // The longest artifact the durable writer creates beside a target is the resolved
+    // journal: target + ".dqix-journal.json" (19) + ".resolved-" (10) + a 32-hex
+    // transaction id (32) = 61 characters. The 60-character reserve let a 199-character
+    // target pass this check and then fail with an opaque path error while writing the
+    // retained journal, so the reserve now matches the real suffix.
+    const int TransactionJournalReserve = DqixDurableJson.JournalSuffixReserve;
+    static void TransactionPathBudget(string path){if(DqixDurableJson.SafePath(path).Length+TransactionJournalReserve>=260)throw new IOException("Project path is too long for retained transaction journals on this host. Use a shorter portable root; no transaction was started.");}
     public static DqixResearchSession Create(string portableRoot,string name)
     {
         TransactionPathBudget(Path.Combine(portableRoot,"projects",new string('0',32),"research","history",new string('0',32)+"b.json"));

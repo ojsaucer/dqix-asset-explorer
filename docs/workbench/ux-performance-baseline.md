@@ -157,7 +157,9 @@ Progressive-disclosure rules:
 - Saved groups load/replace confirmation behavior.
 - Export byte-exactness and report verification.
 - Map browser regional tile links.
-- Animation play/pause/rate baseline (15 fps normal).
+- Sprite timing after owner review: approximate Normal is now 60 inspection ticks/s
+  (the previous 4x setting) with an 8x ceiling; models retain their prior timing
+  profile. This is not native-rate evidence and still requires owner visual recheck.
 - Manifest hash preservation (no mutation of source manifests).
 
 ## 9. Recommended numeric budgets (placeholders pending measurement)

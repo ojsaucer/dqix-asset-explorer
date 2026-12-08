@@ -1,0 +1,92 @@
+﻿{
+    "schemaVersion":  1,
+    "reportId":  "g2-real-prepared-checkpoint-texture-library",
+    "status":  "measured-scope-not-full-catalog",
+    "checkpoint":  {
+                       "path":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\checkpoint\\viewer-checkpoint.json",
+                       "sha256":  "9993be771e40a4f750610382ce07bb08c5f792326908f1bdae0929b6561c2e73",
+                       "status":  "validated",
+                       "romSha256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+                       "dataWorkspace":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15",
+                       "manifestDirectory":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\TEXTURE_LIBRARY"
+                   },
+    "inputHashes":  {
+                        "assetsCsv":  "d4291581c113ad9c15dbad68acbb97affb3a80c7cb247f442d115ddf074d01c6",
+                        "occurrencesCsv":  "d9086635c8de64d7bb83825a3395dfaac49fd0518448dfc69c1f88196d3021f7",
+                        "summaryJson":  "d2746f434e7bb33a559349188cb7843a8a27138abb28beb53893a7879f1afb9a"
+                    },
+    "totals":  {
+                   "assets":  15961,
+                   "occurrences":  20954,
+                   "viewable":  15961,
+                   "metadataOnly":  0,
+                   "unsupported":  0,
+                   "corrupted":  0,
+                   "assemblyRequired":  0
+               },
+    "reconciliation":  {
+                           "checkpointAssets":  15961,
+                           "checkpointOccurrences":  20954,
+                           "assetOccurrenceSum":  20954,
+                           "passed":  true
+                       },
+    "familyCounts":  [
+                         {
+                             "family":  "texture",
+                             "assets":  15961,
+                             "occurrences":  20954,
+                             "viewable":  15961,
+                             "metadataOnly":  0,
+                             "unsupported":  0,
+                             "corrupted":  0,
+                             "assemblyRequired":  0
+                         }
+                     ],
+    "categoryCounts":  [
+                           {
+                               "name":  "UI",
+                               "assets":  137,
+                               "occurrences":  146
+                           },
+                           {
+                               "name":  "Unclassified",
+                               "assets":  5364,
+                               "occurrences":  7561
+                           },
+                           {
+                               "name":  "Characters",
+                               "assets":  974,
+                               "occurrences":  1542
+                           },
+                           {
+                               "name":  "Effects",
+                               "assets":  2620,
+                               "occurrences":  4329
+                           },
+                           {
+                               "name":  "Items_Equipment",
+                               "assets":  5296,
+                               "occurrences":  5695
+                           },
+                           {
+                               "name":  "Monsters",
+                               "assets":  1413,
+                               "occurrences":  1518
+                           },
+                           {
+                               "name":  "Environments",
+                               "assets":  157,
+                               "occurrences":  163
+                           }
+                       ],
+    "notCoveredByThisCheckpointCatalog":  [
+                                              "model",
+                                              "sprite",
+                                              "map",
+                                              "font",
+                                              "audio",
+                                              "player-part"
+                                          ],
+    "provenance":  "prepared checkpoint TEXTURE_LIBRARY assets.csv/occurrences.csv/summary.json; no inferred non-texture counts",
+    "generatedAt":  "2026-10-24T00:38:54.6770867Z"
+}

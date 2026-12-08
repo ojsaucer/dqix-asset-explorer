@@ -148,6 +148,8 @@ public static class DqixDurableJson
         return true;
     }
     static string JournalPath(string target) { return target + ".dqix-journal.json"; }
+    // Characters the writer needs beside a target for its longest retained artifact.
+    public const int JournalSuffixReserve = 64;
     static FileStream Gate(string target)
     {
         // A stable kernel-exclusive gate; its existence is not evidence of a live
@@ -159,7 +161,16 @@ public static class DqixDurableJson
     public static string Write(string path, string json, Action<string> validate, Action<string> fault, bool journaledRename)
     {
         if (validate == null) throw new ArgumentNullException("validate");
-        path = SafePath(path); Parse(json); validate(json);
+        path = SafePath(path);
+        // The longest artifact written beside a target is the resolved journal:
+        // target + ".dqix-journal.json" (19) + ".resolved-" (10) + a 32-hex
+        // transaction id (32) = 61 characters. Refuse before any file is created
+        // when that suffix cannot fit, so a too-long path reports one actionable
+        // reason instead of an opaque missing-path error during the final move.
+        if (path.Length + JournalSuffixReserve >= 260)
+            throw new IOException("Path is too long for retained transaction journals on this host (" + path.Length +
+                " characters). Use a shorter directory; no transaction was started.");
+        Parse(json); validate(json);
         // Reject unsupported existing versions before even creating a gate file.
         if (File.Exists(path)) { string old = ReadText(path); Parse(old); validate(old); }
         if (File.Exists(JournalPath(path))) throw new IOException("Pending JSON transaction; inspect/recover before saving: " + JournalPath(path));

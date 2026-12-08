@@ -53,6 +53,12 @@ public sealed class DqixBrowserItemDescriptor
     // from Unavailable (no preview at all) and from Loading. Never substituted
     // with an unrelated fallback image.
     public bool ExplicitlyUntextured;
+    // Additive diagnostic capability; existing state/capability flags remain the
+    // presentation contract and are not replaced by this evidence record.
+    // Kept object-typed so legacy Add-Type consumers that compile only the
+    // browser shell remain source-compatible; runtime viewers attach a
+    // DqixAssetCapability instance here.
+    public object AssetCapability;
 }
 
 // Minimal adapter every section exposes so list and grid stay in parity.
@@ -221,12 +227,18 @@ public sealed class DqixModelThumbnailCache
     {
         lock (gate) { Bitmap value; return memory.TryGetValue(key, out value) ? value : null; }
     }
+    // Workers must copy under the same gate as eviction/clear, not retain a borrowed image.
+    public Bitmap CopyMemory(string key)
+    {
+        lock (gate) { Bitmap value; return memory.TryGetValue(key, out value) ? new Bitmap(value) : null; }
+    }
     public void PutMemory(string key, Bitmap image)
     {
         if (String.IsNullOrEmpty(key) || image == null) return;
         lock (gate)
         {
-            if (memory.ContainsKey(key)) return;
+            Bitmap existing;
+            if (memory.TryGetValue(key, out existing)) { if (!Object.ReferenceEquals(existing, image)) image.Dispose(); return; }
             memory.Add(key, image); order.Enqueue(key);
             while (memory.Count > MaxMemoryEntries && order.Count > 0)
             {

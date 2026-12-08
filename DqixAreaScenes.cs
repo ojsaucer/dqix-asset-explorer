@@ -752,6 +752,22 @@ public sealed class DqixAreaCamera
 // allowing the inspector to display associations. No scene conversion is involved.
 public static class DqixAreaAssociationReader
 {
+    public static string ManifestPath(string workspace, string codeDirectory)
+    {
+        string value = Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST");
+        if (!String.IsNullOrEmpty(value)) return value;
+        if (!String.IsNullOrEmpty(workspace))
+        {
+            string candidate = Path.Combine(workspace, "AREA_MODEL_MANIFEST");
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        if (!String.IsNullOrEmpty(codeDirectory))
+        {
+            string candidate = Path.Combine(codeDirectory, "AREA_MODEL_MANIFEST");
+            if (Directory.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
     public sealed class MapLink
     {
         public string Area, Group, MapSource, MapSHA256;
@@ -1184,6 +1200,11 @@ public sealed class DqixAreaBrowser : Forms.Form
     readonly HashSet<Forms.Keys> keys = new HashSet<Forms.Keys>();
     CancellationTokenSource thumbCancel, renderCancel;
     bool thumbBusy, renderBusy, renderDirty, looking;
+    // Last factual scene-thumbnail failure (render or cache write). Thumbnails are optional
+    // derivatives: their failure must not hide otherwise valid scene geometry. Retained for
+    // diagnostics/status instead of being silently swallowed.
+    volatile string thumbnailFailure;
+    public string ThumbnailError { get { return thumbnailFailure; } }
     string desiredArea;
     List<string> allAreas = new List<string>();
     DqixAreaScenes.Scene scene;
@@ -1286,7 +1307,7 @@ public sealed class DqixAreaBrowser : Forms.Form
         proof.Click += delegate { details.Visible = !details.Visible; layout.RowStyles[3].Height = details.Visible ? 140 : 0; };
         associations.Click += delegate
         {
-            var browser = new DqixAreaAssociationsForm(options.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), areas.SelectedItem as string);
+            var browser = new DqixAreaAssociationsForm(options.Workspace, DqixAreaAssociationReader.ManifestPath(options.Workspace, options.CodeDirectory), areas.SelectedItem as string);
             browser.DarkMode = DarkMode;
             browser.Show(this);
         };
@@ -1402,7 +1423,9 @@ public sealed class DqixAreaBrowser : Forms.Form
     }
     void DrawArea(object sender, Forms.DrawItemEventArgs e)
     {
-        if (e.Index < 0 || e.Index >= gallery.Items.Count) return;
+        // Dispose() sets closing before it releases thumbnail images, so a queued paint must not
+        // draw a disposed bitmap (GDI+ reports that as a generic ExternalException).
+        if (closing || e.Index < 0 || e.Index >= gallery.Items.Count) return;
         var theme = DqixAreaTheme.For(DarkMode);
         bool selected = (e.State & Forms.DrawItemState.Selected) == Forms.DrawItemState.Selected;
         if (theme.IsDark)
@@ -1435,6 +1458,42 @@ public sealed class DqixAreaBrowser : Forms.Form
         string directory = DqixModelResources.LocalPath(cache, "scene-thumbnails"); System.IO.Directory.CreateDirectory(directory);
         return DqixModelResources.LocalPath(directory, key + ".png");
     }
+    // GDI+ reports "A generic error occurred in GDI+." for an Image.Save path that exceeds the
+    // legacy MAX_PATH budget, so a long prepared-workspace cache path must be diagnosed before
+    // Save. The cache is optional: callers keep the rendered thumbnail and report this failure.
+    internal const int LegacyPathLimit = 260;
+    internal static string DescribeThumbnailFailure(string stage, string path, Exception error)
+    {
+        Exception root = error; while (root.InnerException != null) root = root.InnerException;
+        string where = String.IsNullOrEmpty(path) ? "" : " at " + path + " (" + path.Length + " chars" +
+            (path.Length >= LegacyPathLimit ? "; legacy MAX_PATH limit is " + LegacyPathLimit : "") + ")";
+        return stage + where + ": " + root.GetType().Name + ": " + root.Message;
+    }
+    internal static void WriteThumbnailCache(Bitmap bitmap, string path, CancellationToken token)
+    {
+        if (bitmap == null) throw new ArgumentNullException("bitmap");
+        if (String.IsNullOrEmpty(path)) throw new ArgumentException("Scene thumbnail path is required.", "path");
+        // Keep the temporary name short and inside the same directory. The previous
+        // "<64-char key>.png.<32-char guid>.tmp" name pushed prepared-workspace cache paths past
+        // MAX_PATH, and GDI+ surfaced that as a generic ExternalException.
+        string directory = System.IO.Path.GetDirectoryName(path);
+        string temp = System.IO.Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+        string sha = path + ".sha256";
+        if (temp.Length >= LegacyPathLimit || sha.Length >= LegacyPathLimit)
+            throw new IOException("Scene thumbnail cache path is at or beyond the legacy MAX_PATH limit (" +
+                LegacyPathLimit + " chars): cache " + path.Length + " chars, temporary " + temp.Length +
+                " chars, hash " + sha.Length + " chars. " + path);
+        try
+        {
+            bitmap.Save(temp, ImageFormat.Png); DqixViewerStartup.NoLinks(path); DqixViewerStartup.NoLinks(sha);
+            if (File.Exists(path)) File.Delete(path); File.Move(temp, path); File.WriteAllText(sha, DqixModelResources.Hash(path, token));
+        }
+        catch (Exception error)
+        {
+            throw new IOException(DescribeThumbnailFailure("Scene thumbnail cache write failed", temp, error), error);
+        }
+        finally { if (File.Exists(temp)) { try { File.Delete(temp); } catch (IOException) { } } }
+    }
     Bitmap ReadThumbnail(string key)
     {
         string path = ThumbnailPath(key);
@@ -1445,23 +1504,19 @@ public sealed class DqixAreaBrowser : Forms.Form
             if (DqixModelResources.Hash(path, CancellationToken.None) != File.ReadAllText(path + ".sha256")) return null;
             using (var b = new Bitmap(path)) { if (b.Width != 144 || b.Height != 96) return null; return new Bitmap(b); }
         }
+        catch (System.Runtime.InteropServices.ExternalException error) { thumbnailFailure = DescribeThumbnailFailure("Scene thumbnail cache read failed", path, error); return null; }
         catch (IOException) { return null; } catch (ArgumentException) { return null; }
     }
-    Bitmap MakeThumbnail(DqixAreaScenes.Scene source, string key, CancellationToken token)
+    Bitmap MakeThumbnail(DqixAreaScenes.Scene source, string key, CancellationToken token, out string cacheFailure)
     {
         var c = new DqixAreaCamera(); c.Fit(source.Bounds, 1.5);
+        cacheFailure = null;
         using (var image = RenderScene(source, c.Snapshot(), 144, 96, 0, 0, token))
         {
             var bitmap = new Bitmap(image);
-            string path = ThumbnailPath(key), temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                bitmap.Save(temp, ImageFormat.Png); DqixViewerStartup.NoLinks(path); DqixViewerStartup.NoLinks(path + ".sha256");
-                if (File.Exists(path)) File.Delete(path); File.Move(temp, path); File.WriteAllText(path + ".sha256", DqixModelResources.Hash(path, token));
-                return bitmap;
-            }
-            catch { bitmap.Dispose(); throw; }
-            finally { if (File.Exists(temp)) File.Delete(temp); }
+            string cachePath = ThumbnailPath(key);
+            try { WriteThumbnailCache(bitmap, cachePath, token); return bitmap; }
+            catch (Exception error) { cacheFailure = DescribeThumbnailFailure("Scene thumbnail cache failed", cachePath, error); return bitmap; }
         }
     }
     void StoreThumbnail(string area, Bitmap bitmap)
@@ -1490,11 +1545,13 @@ public sealed class DqixAreaBrowser : Forms.Form
                 if (bitmap == null)
                 {
                     conversionGate.Wait(cts.Token); held = true;
-                    temporary = DqixAreaScenes.Load(options, area, cts.Token, null); bitmap = MakeThumbnail(temporary, key, cts.Token);
+                    temporary = DqixAreaScenes.Load(options, area, cts.Token, null);
+                    string cacheFailure = null; bitmap = MakeThumbnail(temporary, key, cts.Token, out cacheFailure);
+                    if (cacheFailure != null) thumbnailFailure = cacheFailure;
                 }
             }
             catch (OperationCanceledException) { cancelled = true; }
-            catch (Exception) { /* Per-area failure is sticky for this session, not an endless conversion loop. */ }
+            catch (Exception error) { thumbnailFailure = DescribeThumbnailFailure("Scene thumbnail failed for " + area, null, error); }
             finally { if (temporary != null) temporary.Dispose(); if (held) conversionGate.Release(); }
             var result = bitmap;
             Post(delegate
@@ -1526,12 +1583,16 @@ public sealed class DqixAreaBrowser : Forms.Form
         System.Threading.Tasks.Task.Factory.StartNew(delegate
         {
             DqixAreaScenes.Scene ready = null; Bitmap thumbnail = null; Exception failure = null; string key = null; bool held = false;
+            string thumbnailFailureText = null;
             try
             {
                 conversionGate.Wait(source.Token); held = true;
                 key = Fingerprint(name);
                 ready = DqixAreaScenes.Load(options, name, source.Token, null);
-                thumbnail = MakeThumbnail(ready, key, source.Token); source.Token.ThrowIfCancellationRequested();
+                try { thumbnail = MakeThumbnail(ready, key, source.Token, out thumbnailFailureText); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception error) { thumbnailFailureText = DescribeThumbnailFailure("Scene thumbnail failed for " + name, null, error); }
+                source.Token.ThrowIfCancellationRequested();
             }
             catch (Exception error) { failure = error; }
             finally { if (held) conversionGate.Release(); }
@@ -1545,13 +1606,15 @@ public sealed class DqixAreaBrowser : Forms.Form
                     else { status.Text = cancelled ? "Area load cancelled; choose another area or Retry." : "Area preview unavailable: " + failure.Message; StartNextThumbnail(); }
                     return;
                 }
+                // A scene-thumbnail failure is diagnostic only; it must not discard valid geometry.
+                if (thumbnailFailureText != null) thumbnailFailure = thumbnailFailureText;
                 DqixAreaScenes.Scene old; if (resident.TryGetValue(name, out old)) Retire(old);
-                resident[name] = ready; residentKeys[name] = key; StoreThumbnail(name, thumbnail); Present(ready);
+                resident[name] = ready; residentKeys[name] = key; StoreThumbnail(name, thumbnail); Present(ready, thumbnailFailureText);
             }, delegate { if (ready != null) ready.Dispose(); if (thumbnail != null) thumbnail.Dispose(); source.Dispose(); });
         });
     }
     static void Retire(DqixAreaScenes.Scene old) { System.Threading.Tasks.Task.Factory.StartNew(delegate { old.Dispose(); }); }
-    void Present(DqixAreaScenes.Scene ready)
+    void Present(DqixAreaScenes.Scene ready, string thumbnailFailureText = null)
     {
         scene = ready; recent.Remove(ready.Area); recent.Add(ready.Area);
         while (recent.Count > 3) { string victim = recent[0]; recent.RemoveAt(0); Retire(resident[victim]); resident.Remove(victim); residentKeys.Remove(victim); }
@@ -1560,6 +1623,7 @@ public sealed class DqixAreaBrowser : Forms.Form
         details.Text = scene.Evidence;
         status.Text = scene.Area + ": " + scene.Instances + " instances; " + scene.PatternTracks + " pattern, " + scene.UVTracks + " UV, " + scene.ColorTracks + " material tracks. " +
             scene.MissingResources + " unavailable models; " + scene.OmittedPlacements + " omitted placements. Inspection playback; see Details for limitations.";
+        if (thumbnailFailureText != null) status.Text += " Thumbnail unavailable: " + thumbnailFailureText;
         Fit(); Render(); StartNextThumbnail();
     }
     void Fit()

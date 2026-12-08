@@ -65,7 +65,7 @@ $helpers = @(
     'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixRuntimeResourceRoles.cs', 'DqixCoverage.cs', 'DqixTextureGapAnalysis.cs',
     'DqixTextureCatalog.cs', 'DqixSpritePreview.cs', 'DqixTextureExport.cs',
     'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs', 'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
-    'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs',
+    'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs',
     'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
 Add-Type -Path $helpers -ReferencedAssemblies @(
@@ -286,6 +286,10 @@ if ($collectionReady) {
         @(Import-Csv -LiteralPath "$manifests\assets.csv"),
         @(Import-Csv -LiteralPath "$manifests\occurrences.csv"), $manifests, $keys
     )
+    # Map rows are absolute legacy paths in this historical fixture; give the reader
+    # the explicit test-owned containment root instead of relying on an implicit one.
+    $library.ModelOptions = [DqixModelOptions]::new()
+    $library.ModelOptions.Workspace = $PSScriptRoot
     Check 'UI loads existing 24800-asset baseline without OBG admissions' (
         $library.Items.Count -eq 24800 -and
         @($library.Occurrences | Where-Object { [DqixViewerLibrary]::Field($_, 'Kind') -eq 'obg-tile' }).Count -eq 0

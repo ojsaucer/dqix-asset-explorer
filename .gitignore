@@ -68,3 +68,5 @@ __pycache__/
 /FindLz.ps1
 /RunCmp.ps1
 /Test-Extract.ps1
+# Local backup of the retired Switch port tree (cut 2026-12-08); never committed.
+/_cut-switch-port/

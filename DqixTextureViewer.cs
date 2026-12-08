@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Management.Automation;
@@ -716,7 +717,27 @@ public static class DqixThumbnailImage
 // the CPU or block the UI thread. Keys that fail are remembered and never retried.
 public sealed class DqixThumbnailStore : IDisposable
 {
-    private sealed class Work { public string Key; public Func<Bitmap> Factory; }
+    private static readonly List<WeakReference> stores = new List<WeakReference>();
+    // Called on the UI thread. Weak registration also covers replaced grid stores whose
+    // pumps still own the same gallery; no process-global cancellation of other viewers.
+    public static DqixThumbnailStore[] OwnedBy(Control root)
+    {
+        List<DqixThumbnailStore> snapshot = new List<DqixThumbnailStore>();
+        lock (stores)
+        {
+            for (int i = stores.Count - 1; i >= 0; i--)
+            {
+                DqixThumbnailStore store = stores[i].Target as DqixThumbnailStore;
+                if (store == null) stores.RemoveAt(i); else snapshot.Add(store);
+            }
+        }
+        List<DqixThumbnailStore> result = new List<DqixThumbnailStore>();
+        foreach (DqixThumbnailStore store in snapshot)
+            for (Control control = store.owner; control != null; control = control.Parent)
+                if (control == root) { result.Add(store); break; }
+        return result.ToArray();
+    }
+    private sealed class Work { public string Key; public Func<CancellationToken, Bitmap> Factory; }
     // Bounded queue: visible rows/tiles request first and a small prefetch follows, so fast
     // scrolling or a new search cannot flood the single background worker. Overflow drops the
     // oldest queued-but-unstarted work first; in-flight work runs to its keyed completion and
@@ -729,20 +750,71 @@ public sealed class DqixThumbnailStore : IDisposable
     private readonly HashSet<string> pending = new HashSet<string>(StringComparer.Ordinal);
     private readonly HashSet<string> failed = new HashSet<string>(StringComparer.Ordinal);
     private readonly Queue<Work> queue = new Queue<Work>();
-    private bool disposed;
+    private volatile bool disposed;
+    private bool paused;
+    public void PauseRequests() { lock (gate) { paused = true; while (queue.Count > 0) pending.Remove(queue.Dequeue().Key); } }
+    public void ResumeRequests() { lock (gate) { if (!disposed) paused = false; } }
     private int active;
+    private bool cancelling;
+    private readonly CancellationTokenSource shutdown = new CancellationTokenSource();
+    private bool cancellationDisposed;
+    private readonly ManualResetEventSlim drained = new ManualResetEventSlim(true);
+    public int ActiveWorkers { get { lock (gate) return active + (cancelling ? 1 : 0); } }
+    public bool IsQuiescent { get { lock (gate) return active == 0 && !cancelling && queue.Count == 0; } }
+    // Dispose requests shutdown; only this bounded wait (or IsQuiescent) certifies drain.
+    // Completion never depends on the owner's UI message loop.
+    public bool WaitForShutdown(int millisecondsTimeout)
+    {
+        if (millisecondsTimeout < 0) throw new ArgumentOutOfRangeException("millisecondsTimeout");
+        BeginShutdown();
+        return drained.Wait(millisecondsTimeout);
+    }
+    public void BeginShutdown()
+    {
+        bool cancel;
+        lock (gate)
+        {
+            cancel = !disposed && active != 0; disposed = true;
+            while (queue.Count > 0) pending.Remove(queue.Dequeue().Key);
+            if (cancel) { cancelling = true; drained.Reset(); }
+            if (active == 0 && !cancelling) { ReleaseReady(); drained.Set(); }
+        }
+        // Cancellation callbacks may run arbitrary factory code: never invoke under gate.
+        if (cancel) ThreadPool.QueueUserWorkItem(delegate
+        {
+            try { shutdown.Cancel(); }
+            catch (AggregateException error) { System.Diagnostics.Trace.TraceError(error.ToString()); }
+            finally
+            {
+                lock (gate)
+                {
+                    cancelling = false;
+                    if (active == 0) { try { ReleaseReady(); } finally { drained.Set(); } }
+                }
+            }
+        });
+    }
+    private void ReleaseReady()
+    {
+        foreach (Bitmap image in ready.Values) image.Dispose();
+        ready.Clear(); failed.Clear(); pending.Clear();
+        if (!cancellationDisposed) { shutdown.Dispose(); cancellationDisposed = true; }
+    }
     // Raised on the UI thread after each thumbnail finishes, so a grid view sharing this store can
     // refresh its tiles even though the store only repaints its primary (list) owner.
     public event Action Changed;
     public DqixThumbnailStore(Control owner, int maxWidth, int maxHeight)
     {
         this.owner = owner; this.maxWidth = maxWidth; this.maxHeight = maxHeight;
+        lock (stores) stores.Add(new WeakReference(this));
     }
     public int ThumbnailWidth { get { return maxWidth; } }
     public int ThumbnailHeight { get { return maxHeight; } }
     public Bitmap Get(string key)
     {
-        lock (gate) { Bitmap value; return ready.TryGetValue(key, out value) ? value : null; }
+        // Borrowed for UI painting while open. Owners must detach retained tile references
+        // on their UI thread before shutdown; never allow a later paint to acquire one.
+        lock (gate) { Bitmap value; return !disposed && ready.TryGetValue(key, out value) ? value : null; }
     }
     public bool IsFailed(string key) { lock (gate) return failed.Contains(key); }
     public bool IsPending(string key) { lock (gate) return pending.Contains(key); }
@@ -752,17 +824,21 @@ public sealed class DqixThumbnailStore : IDisposable
     public void ForgetFailures() { lock (gate) failed.Clear(); }
     public void Request(string key, Func<Bitmap> factory)
     {
+        if (factory != null) RequestCancellable(key, delegate(CancellationToken token) { return factory(); });
+    }
+    public void RequestCancellable(string key, Func<CancellationToken, Bitmap> factory)
+    {
         if (String.IsNullOrEmpty(key) || factory == null) return;
         lock (gate)
         {
-            if (disposed || ready.ContainsKey(key) || pending.Contains(key) || failed.Contains(key)) return;
+            if (disposed || paused || ready.ContainsKey(key) || pending.Contains(key) || failed.Contains(key)) return;
             pending.Add(key); queue.Enqueue(new Work { Key = key, Factory = factory });
             while (queue.Count > MaxQueued)
             {
                 Work dropped = queue.Dequeue();
                 pending.Remove(dropped.Key);
             }
-            if (active == 0) { active = 1; ThreadPool.QueueUserWorkItem(Pump); }
+            if (active == 0) { active = 1; drained.Reset(); ThreadPool.QueueUserWorkItem(Pump); }
         }
     }
     public int QueuedCount { get { lock (gate) return queue.Count; } }
@@ -779,18 +855,23 @@ public sealed class DqixThumbnailStore : IDisposable
     }
     private void Pump(object state)
     {
+        try
+        {
         while (true)
         {
             Work work;
             lock (gate)
             {
-                if (disposed || queue.Count == 0) { active = 0; return; }
+                if (disposed || queue.Count == 0)
+                {
+                    return;
+                }
                 work = queue.Dequeue();
             }
             Bitmap thumbnail = null; bool ok = false, cancelled = false;
             try
             {
-                using (Bitmap source = work.Factory()) { if (source != null) { thumbnail = DqixThumbnailImage.Fit(source, maxWidth, maxHeight); ok = thumbnail != null; } }
+                using (Bitmap source = work.Factory(shutdown.Token)) { if (source != null) { shutdown.Token.ThrowIfCancellationRequested(); thumbnail = DqixThumbnailImage.Fit(source, maxWidth, maxHeight); ok = thumbnail != null; } }
             }
             catch (OperationCanceledException) { cancelled = true; }
             catch (Exception error) { System.Diagnostics.Trace.TraceError("Thumbnail " + work.Key + ": " + error.Message); ok = false; }
@@ -801,6 +882,23 @@ public sealed class DqixThumbnailStore : IDisposable
                 else if (ok) ready[work.Key] = thumbnail; else { if (thumbnail != null) thumbnail.Dispose(); failed.Add(work.Key); }
             }
             InvalidateOwner();
+        }
+        }
+        finally
+        {
+            lock (gate)
+            {
+                if (!disposed && queue.Count > 0) ThreadPool.QueueUserWorkItem(Pump);
+                else
+                {
+                    active = 0;
+                    if (!cancelling)
+                    {
+                        try { if (disposed) ReleaseReady(); }
+                        finally { drained.Set(); }
+                    }
+                }
+            }
         }
     }
     private void InvalidateOwner()
@@ -821,12 +919,7 @@ public sealed class DqixThumbnailStore : IDisposable
     }
     public void Dispose()
     {
-        lock (gate)
-        {
-            disposed = true; queue.Clear();
-            foreach (Bitmap image in ready.Values) image.Dispose();
-            ready.Clear(); pending.Clear();
-        }
+        BeginShutdown();
     }
 }
 
@@ -916,6 +1009,19 @@ public sealed class DqixTileGallery : ScrollableControl
     // twice.
     public Size ImageArea { get { return new Size(Math.Max(1, tileWidth - 10), Math.Max(1, tileHeight - (showSubtitles ? 48 : 30))); } }
     public IList<DqixTileItem> Items { get { return items; } }
+    // UI-thread shutdown boundary, including galleries fed by a different list owner
+    // (maps/fonts/symbols). Detach references only; the stores still own these bitmaps.
+    public static void DetachImages(Control root)
+    {
+        if (root.InvokeRequired) throw new InvalidOperationException("Detach thumbnail images on the owning UI thread.");
+        DqixTileGallery gallery = root as DqixTileGallery;
+        if (gallery != null)
+        {
+            foreach (DqixTileItem item in gallery.Items) item.Image = null;
+            gallery.Invalidate();
+        }
+        foreach (Control child in root.Controls) DetachImages(child);
+    }
     public DqixTileItem SelectedItem { get { return selected; } }
     public Func<DqixTileItem, bool> CheckSelector { set { checkSelector = value; } }
     public event Action<DqixTileItem> ItemActivated;
@@ -1145,6 +1251,9 @@ public sealed class DqixTextureViewer : Form
     private DqixViewerPreferences preferences;
     private bool applyingTheme;
     private FlowLayoutPanel navigation;
+    private TableLayoutPanel navigationLayout;
+    private Label navigationHint;
+    private bool applyingNavigationMetrics;
     private readonly Label status = new Label(), nativeStatus = new Label(), spriteStatus = new Label();
     private readonly Label mapping = new Label(), selectionStatus = new Label(), animationDetails = new Label(), previewSpeed = new Label();
     private readonly TextBox provenance = new TextBox();
@@ -1155,6 +1264,7 @@ public sealed class DqixTextureViewer : Form
     private readonly TableLayoutPanel advancedAnimation = new TableLayoutPanel();
     private readonly Button play = new Button(), export = new Button(), cancelExport = new Button(), previous = new Button(), next = new Button();
     private readonly Button exportCurrentSprite = new Button { Name = "ExportCurrentSpritePng", Text = "Export current PNG...", AutoSize = true, Enabled = false, AccessibleName = "Export current sprite PNG" };
+    private readonly Button exportAnimatedSprite = new Button { Name = "ExportAnimatedGif", Text = "Export animated GIF...", AutoSize = true, Enabled = false, AccessibleName = "Export sprite animation GIF" };
     private readonly System.Windows.Forms.Timer animation = new System.Windows.Forms.Timer(), debounce = new System.Windows.Forms.Timer();
     private readonly List<Bitmap> pageThumbnails = new List<Bitmap>();
     private List<DqixViewerAsset> matches;
@@ -1184,7 +1294,7 @@ public sealed class DqixTextureViewer : Form
         public string NativeStatus = "", SpriteStatus = "", Mapping = "", AnimationDetails = "", Clip = "";
         public string Error, Status;
         public int Page, Row = -1, ScrollRow, Frame, ClipStep, NativeZoom = 1, SpriteZoom = 1;
-        public decimal Speed = 15;
+        public decimal Speed = 60;
         public bool Advanced, Details;
         public bool ExcludeSpriteTextures;
         public bool ExcludeModelTextures;
@@ -1209,8 +1319,11 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
+    private Button playerPreviewSectionButton;
+    private Button audioSectionButton;
+    private FlowLayoutPanel sharedFilters, sharedActions;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
@@ -1230,7 +1343,7 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" }[activeSection]; } }
+    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview" }[activeSection]; } }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -1243,6 +1356,8 @@ public sealed class DqixTextureViewer : Form
             if (activeSection == 3) return ModelBrowser != null && ModelBrowser.IndexReady && !ModelBrowser.IsBusy;
             if (activeSection == 4) return FontBrowser != null && FontBrowser.PreviewReady;
             if (activeSection == 5) return SymbolBrowser != null && SymbolBrowser.PreviewReady;
+            if (activeSection == 6) return AudioBrowser != null;
+            if (activeSection == 7) return PlayerPreviewBrowser != null;
             if (tileGallery.Visible)
             {
                 foreach (DqixTileItem tile in tileGallery.Items)
@@ -1258,7 +1373,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" }, section);
+        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview" }, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1319,10 +1434,11 @@ public sealed class DqixTextureViewer : Form
             {
             browseMode.SelectedIndex = index == 1 ? 1 : 0;
             search.Text = state.Query;
-            category.SelectedItem = state.Category == "" ? "(All)" : state.Category;
-            subcategory.SelectedItem = state.Subcategory == "" ? "(All)" : state.Subcategory;
-            sourceFilter.SelectedItem = state.Source == "" ? "(All)" : state.Source;
-            category.Enabled = subcategory.Enabled = sourceFilter.Enabled = index < 2;
+             category.SelectedItem = state.Category == "" ? "(All)" : state.Category;
+             subcategory.SelectedItem = state.Subcategory == "" ? "(All)" : state.Subcategory;
+             sourceFilter.SelectedItem = state.Source == "" ? "(All)" : state.Source;
+             category.Enabled = subcategory.Enabled = sourceFilter.Enabled = index < 2;
+             if (sharedFilters != null) sharedFilters.Visible = index < 6;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
             excludeSpriteTextures.Visible = index == 0;
             excludeModelTextures.Checked = state.ExcludeModelTextures;
@@ -1337,11 +1453,13 @@ public sealed class DqixTextureViewer : Form
             previous.Visible = next.Visible = index < 2 || index == 3;
             Controls.Find("SelectAllMatches", true)[0].Enabled = index < 2;
             relatedSprite.Visible = index == 0;
-            relatedModels.Visible = index == 0;
-            selectSpriteParts.Visible = index == 1;
-            detailsToggle.Text = state.Details ? "Hide details" : "Details";
-            UpdateSectionButtons();
-            sectionHeading.Text = (index == 5 ? "Battle UI" : section) + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             relatedModels.Visible = index == 0;
+             selectSpriteParts.Visible = index == 1;
+             detailsToggle.Text = state.Details ? "Hide details" : "Details";
+             if (sharedActions != null) sharedActions.Visible = index < 6;
+             gridLayoutToggle.Visible = index < 6;
+             UpdateSectionButtons();
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1372,7 +1490,21 @@ public sealed class DqixTextureViewer : Form
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["FontTab"];
                 FontBrowser.SetSharedQuery(state.Query);
                 FontBrowser.ShowDetails(state.Details);
-                status.Text = "Fonts have separate picks and export. White / transparent inspection masks are not game colors.";
+                status.Text = FontBrowser.FontsAvailable
+                    ? "Fonts have separate picks and export. White / transparent inspection masks are not game colors."
+                    : FontBrowser.UnavailableReason;
+            }
+            else if (index == 6)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["AudioTab"];
+                status.Text = "Audio: native formats are metadata-only; PCM WAV playback is bounded.";
+                AudioBrowser.Focus();
+            }
+            else if (index == 7)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["PlayerPreviewTab"];
+                status.Text = "Player Preview: select a controlled 3D-compatible sample.";
+                PlayerPreviewBrowser.Focus();
             }
             else
             {
@@ -1493,14 +1625,125 @@ public sealed class DqixTextureViewer : Form
     }
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
     {
+        // Windows Edit inserts U+007F for Ctrl+Backspace instead of deleting a word. Handle the
+        // command only for the focused editable text control; lists and global shortcuts keep
+        // their existing routing.
+        if (keyData == (Keys.Control | Keys.Back))
+        {
+            TextBoxBase editor = EditableTextEditorFromMessage(msg);
+            if (editor != null) return DeletePreviousTextWord(editor);
+        }
         if (keyData == (Keys.Control | Keys.F)) { search.Focus(); search.SelectAll(); return true; }
         if (keyData >= (Keys.Control | Keys.D1) && keyData <= (Keys.Control | Keys.D6))
         {
-            NavigateTo(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" }[(int)keyData - (int)(Keys.Control | Keys.D1)]); return true;
+            // Same deliberate boundary as a section button click: an unavailable optional
+            // category is reported through the normal error surface, never out of the message loop.
+            Guard(delegate { NavigateTo(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" }[(int)(keyData & Keys.KeyCode) - (int)Keys.D1]); });
+            return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
     }
-    public string LastError { get; private set; }
+    // Resolve the control that owns the key message, then require an editable TextBoxBase.
+    // Read-only details panes (for example the provenance view) keep their native behavior.
+    private TextBoxBase EditableTextEditorFromMessage(Message msg)
+    {
+        Control control = msg.HWnd != IntPtr.Zero ? Control.FromChildHandle(msg.HWnd) : null;
+        if (control == null) control = DeepActiveControl(this);
+        for (Control current = control; current != null; current = current.Parent)
+        {
+            TextBoxBase editor = current as TextBoxBase;
+            if (editor == null) continue;
+            return editor.ReadOnly || !editor.Enabled ? null : editor;
+        }
+        return null;
+    }
+    private static Control DeepActiveControl(ContainerControl container)
+    {
+        Control active = container == null ? null : container.ActiveControl;
+        while (active is ContainerControl)
+        {
+            Control nested = ((ContainerControl)active).ActiveControl;
+            if (nested == null) break;
+            active = nested;
+        }
+        return active;
+    }
+    // Ctrl+Backspace semantics: selection replacement first, otherwise delete the run of
+    // Unicode whitespace plus the word before it. Letters, digits, combining marks, connector
+    // punctuation and format characters form a word; a punctuation/symbol run is removed on
+    // its own when no word precedes the whitespace. The command is consumed even at the start
+    // of the text so the control never receives the DEL character.
+    private static bool DeletePreviousTextWord(TextBoxBase editor)
+    {
+        if (editor.SelectionLength > 0) { editor.SelectedText = ""; return true; }
+        string text = editor.Text ?? "";
+        int caret = Math.Max(0, Math.Min(editor.SelectionStart, text.Length));
+        int start = caret;
+        while (start > 0)
+        {
+            int previous = PreviousTextIndex(text, start);
+            if (!Char.IsWhiteSpace(text, previous)) break;
+            start = previous;
+        }
+        bool word = false;
+        while (start > 0)
+        {
+            int previous = PreviousTextIndex(text, start);
+            if (Char.IsWhiteSpace(text, previous) || !IsTextWordCharacter(text, previous)) break;
+            start = previous;
+            word = true;
+        }
+        if (!word)
+        {
+            while (start > 0)
+            {
+                int previous = PreviousTextIndex(text, start);
+                if (Char.IsWhiteSpace(text, previous) || IsTextWordCharacter(text, previous)) break;
+                start = previous;
+            }
+        }
+        if (start < caret)
+        {
+            editor.Select(start, caret - start);
+            editor.SelectedText = "";
+            editor.SelectionStart = start;
+            editor.SelectionLength = 0;
+        }
+        return true;
+    }
+    private static int PreviousTextIndex(string text, int index)
+    {
+        if (index <= 0) return 0;
+        int previous = index - 1;
+        if (previous > 0 && Char.IsLowSurrogate(text[previous]) && Char.IsHighSurrogate(text[previous - 1])) previous--;
+        return previous;
+    }
+    private static bool IsTextWordCharacter(string text, int index)
+    {
+        switch (Char.GetUnicodeCategory(text, index))
+        {
+            case UnicodeCategory.UppercaseLetter:
+            case UnicodeCategory.LowercaseLetter:
+            case UnicodeCategory.TitlecaseLetter:
+            case UnicodeCategory.ModifierLetter:
+            case UnicodeCategory.OtherLetter:
+            case UnicodeCategory.DecimalDigitNumber:
+            case UnicodeCategory.LetterNumber:
+            case UnicodeCategory.OtherNumber:
+            case UnicodeCategory.ConnectorPunctuation:
+            case UnicodeCategory.NonSpacingMark:
+            case UnicodeCategory.SpacingCombiningMark:
+            case UnicodeCategory.EnclosingMark:
+            case UnicodeCategory.Format:
+                return true;
+            default:
+                return false;
+        }
+    }
+    private string lastError;
+    public string LastError { get { return lastError; } private set { lastError = value; errorRevision++; } }
+    // Completed texture/sprite result-set generation, not input events or thumbnail completion.
+    public long CompletedSearchGeneration { get; private set; }
     public string LastExportDirectory { get; private set; }
     public string ExportParent { get; set; }
     public string CurrentPngExportParent { get; set; }
@@ -1524,8 +1767,11 @@ public sealed class DqixTextureViewer : Form
     public DqixViewerSelection Selection { get { return selection; } }
     public DqixMapBrowser MapBrowser { get; private set; }
     public DqixModelBrowser ModelBrowser { get; private set; }
+    public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
+    public DqixAudioBrowser AudioBrowser { get; private set; }
     public DqixFontBrowser FontBrowser { get; private set; }
     public string FontWorkspace { get; set; }
+    public string FontManifestSHA256 { get; set; }
     public DqixSymbolBrowser SymbolBrowser { get; private set; }
     public string SymbolWorkspace { get; set; }
     public string SymbolPackageRelative { get; set; }
@@ -1544,8 +1790,7 @@ public sealed class DqixTextureViewer : Form
     private void EnsureFonts()
     {
         if (FontBrowser != null) return;
-        if (String.IsNullOrEmpty(FontWorkspace)) throw new InvalidOperationException("Fonts require the verified startup workspace.");
-        DqixFontBrowser browser = new DqixFontBrowser(FontWorkspace, library);
+        DqixFontBrowser browser = new DqixFontBrowser(FontWorkspace ?? String.Empty, library, FontManifestSHA256);
         browser.Canvas.Appearance = previewAppearance;
         FontBrowser = browser;
         TabPage tab = new TabPage("Fonts") { Name = "FontTab" };
@@ -1574,22 +1819,99 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.UseSharedSearch();
             ModelBrowser.QueryChanged += delegate(string value) { SyncQuery(3, value); };
             ModelBrowser.PageChanged += UpdateModelPaging;
+            ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); };
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
             theme.Apply(tab);
         }
+        if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
     }
     // BackgroundWorker clears IsBusy before delivering its UI completion event.
     // Keep the operation busy until evidence publication/citation copying finishes.
     public bool MonsterInvestigationBusy { get { return monsterPilotWorker != null; } }
     public DqixMonsterNamingPilot.Result LastMonsterInvestigation { get { return monsterPilotResult; } }
+    private long errorRevision, investigationErrorRevision = -1;
+    private string investigationError, beforeInvestigationError, beforeInvestigationStatus, beforeInvestigationShellError;
+    private DqixBrowserShellStatus beforeInvestigationShellState;
+    private void GuardInvestigation(Action action)
+    {
+        try { action(); } catch (Exception error) { Pause(); ShowInvestigationError(error); }
+    }
+    private void GuardInvestigationAsset(Action action)
+    {
+        try { action(); }
+        catch (Exception error) {
+            Pause();
+            // Keep the failure visible at the chooser that initiated the load, not
+            // only in the general status line. Citation failures have their own
+            // action-owned message and do not use this path.
+            if (researchPanel != null)
+                researchPanel.ShowInvestigationFailure("Investigation asset unavailable: "+error.Message);
+            ShowInvestigationError(error);
+        }
+    }
+
+    private void ConnectPlayerPreviewProvider()
+    {
+        if (PlayerPreviewBrowser == null || ModelBrowser == null || !ModelBrowser.IndexReady) return;
+        try
+        {
+            DqixPlayerModelContextResolver resolver = new DqixPlayerModelContextResolver(ModelBrowser.Index);
+            DqixIndexedPlayerMeshProvider provider = new DqixIndexedPlayerMeshProvider(ModelBrowser.Resources, delegate(DqixEquipmentInventoryRow row) { return resolver.Resolve(row); });
+            PlayerPreviewBrowser.SetMeshProvider(provider);
+        }
+        catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
+    }
+    private void ShowInvestigationError(Exception error)
+    {
+        if (investigationErrorRevision != errorRevision || LastError != investigationError) {
+            beforeInvestigationError = LastError;
+            beforeInvestigationStatus = status.Text;
+            if (browserShell != null) { beforeInvestigationShellState = browserShell.State; beforeInvestigationShellError = browserShell.LastError; }
+        }
+        investigationError = error.Message;
+        // Tag this write, not a later error that could arrive through a modal
+        // error dialog's nested message loop.
+        investigationErrorRevision = errorRevision + 1;
+        ShowError(error);
+    }
+    private bool ClearInvestigationError()
+    {
+        if (investigationErrorRevision == errorRevision && LastError == investigationError) {
+            LastError = beforeInvestigationError;
+            if (status.Text == "ERROR: " + investigationError) status.Text = beforeInvestigationStatus;
+            // Restore only the shell error still owned by this operation. A section
+            // transition or another subsystem's state must not be inferred from texture rows.
+            if (browserShell != null && browserShell.HasError && browserShell.LastError == investigationError)
+                browserShell.SetStatus(beforeInvestigationShellState,beforeInvestigationShellError);
+        }
+        investigationErrorRevision = -1;
+        return LastError == null && (browserShell == null || !browserShell.HasError);
+    }
     private void StartMonsterInvestigation(bool citationOnly)
     {
         if (MonsterInvestigationBusy) throw new InvalidOperationException("An investigation is already running. Cancel it or wait for completion.");
-        if (library.ModelOptions == null) throw new InvalidOperationException("This investigation requires an existing prepared ROM workspace. No preparation will be started.");
-        if (citationOnly && monsterPilotResult == null) throw new InvalidOperationException("Run the source investigation before selecting a citation.");
+        if (library.ModelOptions == null) {
+            const string reason = "This investigation requires an existing prepared ROM workspace. No preparation will be started.";
+            monsterPilotResult = null;
+            researchPanel.ShowInvestigation(reason,"",new KeyValuePair<string,string>[0],new DqixResearchStore.CodeReference[0]);
+            researchPanel.SetInvestigationBusy(false, "Investigation unavailable: " + reason, false);
+            throw new InvalidOperationException(reason);
+        }
+        if (citationOnly && monsterPilotResult == null) {
+            const string reason = "Run the source investigation before selecting a citation.";
+            researchPanel.ShowInvestigation(reason,"",new KeyValuePair<string,string>[0],new DqixResearchStore.CodeReference[0]);
+            researchPanel.SetInvestigationBusy(false, "Investigation unavailable: " + reason, false);
+            throw new InvalidOperationException(reason);
+        }
         string code = library.ModelOptions.CodeDirectory;
-        if (String.IsNullOrEmpty(code)) throw new InvalidOperationException("The application source-index location is unavailable.");
+        if (String.IsNullOrEmpty(code)) {
+            const string reason = "The application source-index location is unavailable.";
+            monsterPilotResult = null;
+            researchPanel.ShowInvestigation(reason,"",new KeyValuePair<string,string>[0],new DqixResearchStore.CodeReference[0]);
+            researchPanel.SetInvestigationBusy(false, "Investigation unavailable: " + reason, false);
+            throw new InvalidOperationException(reason);
+        }
         var inputs = new DqixMonsterNamingPilot.Inputs {
             DataWorkspace = library.ModelOptions.Workspace,
             SourceIndexPath = Path.Combine(code,"dqix-monster-naming-pilot-sources.json"),
@@ -1621,15 +1943,21 @@ public sealed class DqixTextureViewer : Form
                     string reason = cancellation.IsCancellationRequested || args.Error is OperationCanceledException ? "Investigation cancelled; no preparation was started." : "Investigation unavailable: " + args.Error.Message;
                     researchPanel.ShowInvestigation(reason,"",new KeyValuePair<string,string>[0],new DqixResearchStore.CodeReference[0]);
                     researchPanel.SetInvestigationBusy(false,reason,false);
+                    if (args.Error != null && !(args.Error is OperationCanceledException) && !cancellation.IsCancellationRequested) ShowInvestigationError(args.Error);
+                    else if (ClearInvestigationError()) status.Text = reason;
                     return;
                 }
                 monsterPilotResult = (DqixMonsterNamingPilot.Result)args.Result;
                 researchPanel.SetInvestigationBusy(false,"Source-bound observation ready. Choose a texture and source function; a proposed name remains a hypothesis.",false);
-                if (citationOnly) { Guard(delegate { researchPanel.ApplyInvestigationCitation(); }); return; }
+                if (citationOnly) { if (ClearInvestigationError()) status.Text = "Source investigation completed."; GuardInvestigation(delegate { researchPanel.ApplyInvestigationCitation(); }); return; }
                 PublishMonsterInvestigation(monsterPilotResult);
             } catch (Exception error) {
                 monsterPilotResult = null;
-                if (!IsDisposed && !Disposing && !researchPanel.IsDisposed) researchPanel.SetInvestigationBusy(false,"Investigation unavailable: " + error.Message,false);
+                if (!IsDisposed && !Disposing && !researchPanel.IsDisposed) {
+                    researchPanel.ShowInvestigation("Investigation unavailable: " + error.Message,"",new KeyValuePair<string,string>[0],new DqixResearchStore.CodeReference[0]);
+                    researchPanel.SetInvestigationBusy(false,"Investigation unavailable: " + error.Message,false);
+                    ShowInvestigationError(error);
+                }
             } finally {
                 if (Object.ReferenceEquals(monsterPilotWorker,worker)) monsterPilotWorker = null;
                 if (Object.ReferenceEquals(monsterPilotCancellation,cancellation)) monsterPilotCancellation = null;
@@ -1680,12 +2008,20 @@ public sealed class DqixTextureViewer : Form
         foreach (var reference in result.SourceReferences) if (reference.Key == "combat-table-loader" || reference.Key == "numeric-lookup" || reference.Key == "combat-model-loader" || reference.Key == "object-model-loader" || reference.Key == "material-link") evidence.AppendLine(reference.Key + ": " + reference.ImmutableUrl);
         evidence.AppendLine("Combat resource linkage only. Not a bestiary display number, animation assignment, binary-equivalence certification, runtime observation, or approval of this naming proposal.");
         researchPanel.ShowInvestigation(summary.ToString(),evidence.ToString(),assets,references,sourceUrls);
+        if (ClearInvestigationError()) status.Text = "Source investigation completed.";
     }
     private void SelectInvestigatedAsset(string id)
     {
+        // Clear the prior image before any catalog/session work: a missing or
+        // tampered PNG must fail without leaving an old preview that could be
+        // mistaken for the newly selected citation target.
+        researchPanel.SetInvestigationPreview(null);
         DqixViewerAsset asset;
         if (!library.ById.TryGetValue(id,out asset)) throw new InvalidOperationException("The investigated asset is not in this catalog.");
         Inspect(asset);
+        // Inspect selects the research asset and can be cancelled by the unsaved
+        // editor prompt. Publish only when the session actually accepted it.
+        if (researchPanel.Session != null && researchPanel.Session.SelectedAssetId != id) return;
         using (var image = library.ReadNative(asset)) researchPanel.SetInvestigationPreview(image);
     }
     // The repair/reconnect dialog runs as a separate STA process. That process re-plans
@@ -1739,7 +2075,7 @@ public sealed class DqixTextureViewer : Form
             finally { rendering = false; }
             Inspect(asset); tabs.SelectedIndex = 0;
             status.Text = "Showing an original tile from Maps. The texture search and selected images are unchanged.";
-        }, library.ModelOptions);
+        }, library.ModelOptions, library.ModelOptions == null ? null : library.ModelOptions.Workspace);
         MapBrowser.Theme = theme;
         MapBrowser.PreviewCanvas.Appearance = previewAppearance;
         MapBrowser.UseSharedSearch();
@@ -1791,6 +2127,7 @@ public sealed class DqixTextureViewer : Form
         private readonly Label status = new Label();
         private readonly Action<DqixViewerAsset> inspectNative;
         private readonly DqixModelOptions areaOptions;
+        private readonly string dataRoot;
         private DqixAreaAssociationReader.MapLink areaLink;
         private Source current;
         private int version;
@@ -1816,22 +2153,69 @@ public sealed class DqixTextureViewer : Form
             if (control.Handle == IntPtr.Zero) throw new InvalidOperationException("Map control creation failed.");
             foreach (Control child in control.Controls) PrepareControls(child);
         }
+        private static bool MapPathInside(string path, string root)
+        {
+            string full = Path.GetFullPath(path).TrimEnd('\\');
+            string basePath = Path.GetFullPath(root).TrimEnd('\\');
+            return full.Equals(basePath, StringComparison.OrdinalIgnoreCase) ||
+                full.StartsWith(basePath + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+        // New rows are workspace-relative; legacy absolute rows are accepted only
+        // inside the same validated workspace. Traversal, rooted relative fields,
+        // device syntax and reparse escapes are refused before any file read.
+        private static string ResolveMapSourcePath(string value, string root)
+        {
+            if (String.IsNullOrWhiteSpace(value)) throw new InvalidDataException("OBG source path is empty.");
+            if (Path.IsPathRooted(value))
+            {
+                if (root == null)
+                    throw new InvalidDataException("Legacy absolute OBG source requires a prepared data workspace.");
+                string legacy = Path.GetFullPath(value);
+                if (!MapPathInside(legacy, root))
+                    throw new InvalidDataException("Legacy absolute OBG source escapes the prepared data workspace.");
+                DqixViewerStartup.NoLinks(legacy);
+                return legacy;
+            }
+            if (root == null) throw new InvalidDataException("Relative OBG source requires a prepared data workspace.");
+            if (value.StartsWith("\\", StringComparison.Ordinal) || Regex.IsMatch(value, "^[A-Za-z]:"))
+                throw new InvalidDataException("OBG source must be a non-rooted relative path.");
+            foreach (string segment in value.Split(new char[] { '\\', '/' }))
+            {
+                if (String.IsNullOrEmpty(segment) || segment == "." || segment == "..")
+                    throw new InvalidDataException("OBG source has an empty or traversal segment.");
+                if (segment.IndexOf(':') >= 0 || Regex.IsMatch(segment, "[\\x00-\\x1f]"))
+                    throw new InvalidDataException("OBG source has an unsafe path segment.");
+                if (segment.EndsWith(".", StringComparison.Ordinal) || segment.EndsWith(" ", StringComparison.Ordinal))
+                    throw new InvalidDataException("OBG source has a trailing dot or space.");
+                if (Regex.IsMatch(segment, "^(?i:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\\..*)?$"))
+                    throw new InvalidDataException("OBG source has a reserved device name.");
+            }
+            string resolved = Path.GetFullPath(Path.Combine(root, value.Replace('/', '\\')));
+            if (!MapPathInside(resolved, root))
+                throw new InvalidDataException("OBG source escapes the prepared data workspace.");
+            DqixViewerStartup.NoLinks(resolved);
+            return resolved;
+        }
 
         public DqixMapBrowser(DqixViewerLibrary library, PSObject[] rows, Action<DqixViewerAsset> inspectNative)
             : this(library, rows, inspectNative, null) { }
         public DqixMapBrowser(DqixViewerLibrary library, PSObject[] rows, Action<DqixViewerAsset> inspectNative, DqixModelOptions areaOptions)
+            : this(library, rows, inspectNative, areaOptions, null) { }
+        public DqixMapBrowser(DqixViewerLibrary library, PSObject[] rows, Action<DqixViewerAsset> inspectNative, DqixModelOptions areaOptions, string dataRoot)
         {
             this.inspectNative = inspectNative; this.areaOptions = areaOptions;
+            this.dataRoot = String.IsNullOrEmpty(dataRoot) ? null : Path.GetFullPath(dataRoot);
             Name = "MapBrowser"; Dock = DockStyle.Fill;
             Dictionary<string, Source> bySource = new Dictionary<string, Source>(StringComparer.Ordinal);
             foreach (PSObject row in rows)
             {
                 Source source = new Source {
                     Name = DqixViewerLibrary.Field(row, "Name"), Identity = DqixViewerLibrary.Field(row, "Source"),
-                    Path = DqixViewerLibrary.Field(row, "SourcePath"), Hash = DqixViewerLibrary.Field(row, "SourceSHA256"),
+                    Path = ResolveMapSourcePath(DqixViewerLibrary.Field(row, "SourcePath"), this.dataRoot),
+                    Hash = DqixViewerLibrary.Field(row, "SourceSHA256"),
                     Disposition = DqixViewerLibrary.Field(row, "Disposition")
                 };
-                if (!Regex.IsMatch(source.Hash, "^[0-9a-fA-F]{64}$") || !Path.IsPathRooted(source.Path) ||
+                if (!Regex.IsMatch(source.Hash, "^[0-9a-fA-F]{64}$") || String.IsNullOrEmpty(source.Path) ||
                     !Int32.TryParse(DqixViewerLibrary.Field(row, "Width"), out source.Width) || source.Width <= 0 ||
                     !Int32.TryParse(DqixViewerLibrary.Field(row, "Height"), out source.Height) || source.Height <= 0 ||
                     !Int32.TryParse(DqixViewerLibrary.Field(row, "TileCount"), out source.Tiles) || source.Tiles < 1 ||
@@ -1963,7 +2347,7 @@ public sealed class DqixTextureViewer : Form
                 DqixAreaAssociationReader.MapLink link = null;
                 if (areaOptions != null) try {
                     link = DqixAreaAssociationReader.ResolveMap(areaOptions.Workspace,
-                        Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), selected.Identity, selected.Hash, System.Threading.CancellationToken.None);
+                        DqixAreaAssociationReader.ManifestPath(areaOptions.Workspace, areaOptions.CodeDirectory), selected.Identity, selected.Hash, System.Threading.CancellationToken.None);
                 } catch (IOException) { } catch (UnauthorizedAccessException) { } catch (InvalidDataException) { } catch (ArgumentException) { }
                 e.Result = new Tuple<Bitmap, DqixAreaAssociationReader.MapLink>(DqixObg.RenderMap(obg), link);
             };
@@ -2009,7 +2393,7 @@ public sealed class DqixTextureViewer : Form
             worker.DoWork += delegate(object sender, DoWorkEventArgs e) {
                 if (DqixModelResources.Hash(selected.Path, System.Threading.CancellationToken.None) != link.MapSHA256)
                     throw new InvalidDataException("Selected OBG map changed since the verified index.");
-                var slice = DqixAreaAssociationReader.Area(areaOptions.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"),
+                var slice = DqixAreaAssociationReader.Area(areaOptions.Workspace, DqixAreaAssociationReader.ManifestPath(areaOptions.Workspace, areaOptions.CodeDirectory),
                     target.Area, System.Threading.CancellationToken.None);
                 var entry = slice["Area"] as Dictionary<string, object>;
                 if (entry == null || !entry.ContainsKey("Supported") || (bool)entry["Supported"] != target.Supported ||
@@ -2024,7 +2408,7 @@ public sealed class DqixTextureViewer : Form
                 if (!target.Supported)
                 {
                     DqixAreaAssociationsForm evidence = null;
-                    try { evidence = new DqixAreaAssociationsForm(areaOptions.Workspace, Environment.GetEnvironmentVariable("DQIX_AREA_MODEL_MANIFEST"), target.Area);
+                    try { evidence = new DqixAreaAssociationsForm(areaOptions.Workspace, DqixAreaAssociationReader.ManifestPath(areaOptions.Workspace, areaOptions.CodeDirectory), target.Area);
                         evidence.DarkMode = theme.IsDark;
                         evidence.SelectArea(target.Area); evidence.Show(FindForm());
                         status.Text = "3D preview blocked for " + target.Area + ": " + target.Blocker + " Source evidence opened."; }
@@ -2191,6 +2575,7 @@ public sealed class DqixTextureViewer : Form
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(6) };
+        sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
         AddLabel(filters, "Searc&h"); search.Width = 240; search.Name = "Search"; filters.Controls.Add(search);
@@ -2264,6 +2649,7 @@ public sealed class DqixTextureViewer : Form
         sprite.Controls.Add(spriteCanvas, 0, 2); spriteCanvas.Dock = DockStyle.Fill;
         FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas); AddLabel(spriteTools, "Animation");
         spriteTools.Controls.Add(exportCurrentSprite);
+        spriteTools.Controls.Add(exportAnimatedSprite);
         clip.Width = 160; clip.DropDownStyle = ComboBoxStyle.DropDownList; clip.Name = "Clip"; spriteTools.Controls.Add(clip);
         play.Text = "Play"; play.AutoSize = true; play.Enabled = false; play.Name = "PlayAnimation"; play.AccessibleName = "Play animation"; spriteTools.Controls.Add(play);
         slower.Text = "Slower"; faster.Text = "Faster"; normalSpeed.Text = "Normal";
@@ -2280,8 +2666,8 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel advancedTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(advancedTools, "Source frame (starts at 0)");
         frame.Width = 65; frame.Minimum = 0; frame.Name = "Frame"; frame.AccessibleName = "Source frame"; advancedTools.Controls.Add(frame);
-        AddLabel(advancedTools, "Inspection ticks/s (Normal 15)");
-        speed.Minimum = 1; speed.Maximum = 120; speed.Value = 15; speed.DecimalPlaces = 2; speed.Width = 70; speed.Name = "PreviewUpdateRate"; speed.AccessibleName = "Inspection ticks per second";
+        AddLabel(advancedTools, "Inspection ticks/s (Normal 60; up to 8x)");
+        speed.Minimum = 15; speed.Maximum = 480; speed.Value = 60; speed.DecimalPlaces = 2; speed.Width = 70; speed.Name = "PreviewUpdateRate"; speed.AccessibleName = "Inspection ticks per second";
         advancedTools.Controls.Add(speed); advancedAnimation.Controls.Add(advancedTools, 0, 0);
         ConfigureLabel(mapping); advancedAnimation.Controls.Add(mapping, 0, 1);
         ConfigureLabel(animationDetails); advancedAnimation.Controls.Add(animationDetails, 0, 2);
@@ -2294,10 +2680,17 @@ public sealed class DqixTextureViewer : Form
         TabPage modelTab = new TabPage("3D models") { Name = "ModelTab" };
         modelTab.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Open this tab to discover source-bound individual models. No model scan or conversion runs during startup.\r\nModels whose source container also holds NSBCA animation members can play those same-container clips in the preview: sampled at the source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, not certified game-time assignment.\r\nDerived static approximations are not native picks or replacement/export assets.", Padding = new Padding(12) });
         tabs.TabPages.Add(modelTab);
-        TabPage researchTab = new TabPage("Research") { Name = "ResearchTab" };
+        TabPage researchTab = new TabPage("Research") { Name = "ResearchTab", AutoScroll = true };
         researchStore = new DqixResearchStore();
         browserShell = DqixBrowserShellModel.Create();
-        researchPanel = new DqixResearchPanel { Dock = DockStyle.Fill };
+        researchPanel = new DqixResearchPanel { Dock = DockStyle.None, Anchor = AnchorStyles.Top | AnchorStyles.Left, Size = new Size(600,560) };
+        researchTab.AutoScrollMinSize = researchPanel.MinimumSize;
+        researchTab.Layout += delegate {
+            // Horizontal space follows the real viewport even after font scaling;
+            // vertical content remains scrollable at its scaled minimum height.
+            researchPanel.MinimumSize = new Size(370,researchPanel.MinimumSize.Height);
+            researchPanel.Size = new Size(Math.Max(researchPanel.MinimumSize.Width,researchTab.ClientSize.Width),Math.Max(researchPanel.MinimumSize.Height,researchTab.ClientSize.Height));
+        };
         // Host wiring for the read-only citation check: point the panel at the reviewed
         // offline reference index inside the prepared workspace when one is available.
         // Contexts without a prepared workspace simply leave the path unset (no throw).
@@ -2307,19 +2700,83 @@ public sealed class DqixTextureViewer : Form
         UpdateShellModeControl();
         // Guard keeps a missing prepared workspace or a stale citation a visible local error
         // instead of an unhandled event-handler exception.
-        researchPanel.MonsterInvestigationRequested += delegate { Guard(delegate { StartMonsterInvestigation(false); }); };
+        researchPanel.MonsterInvestigationRequested += delegate { GuardInvestigation(delegate { StartMonsterInvestigation(false); }); };
         researchPanel.MonsterInvestigationCancelled += delegate { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); };
-        researchPanel.InvestigationAssetRequested += delegate(string id) { Guard(delegate { SelectInvestigatedAsset(id); }); };
-        researchPanel.InvestigationCitationRequested += delegate { Guard(delegate { StartMonsterInvestigation(true); }); };
+        researchPanel.InvestigationAssetRequested += delegate(string id) { GuardInvestigationAsset(delegate { SelectInvestigatedAsset(id); }); };
+        researchPanel.InvestigationCitationRequested += delegate { GuardInvestigation(delegate { StartMonsterInvestigation(true); }); };
         researchPanel.SourceRepairRequested += delegate { Guard(delegate { OpenSourceRepairDialog(); }); };
         researchTab.Controls.Add(researchPanel);
         tabs.TabPages.Add(researchTab);
+        TabPage audioTab = new TabPage("Audio") { Name = "AudioTab" };
+        AudioBrowser = new DqixAudioBrowser();
+        audioTab.Controls.Add(AudioBrowser);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+        {
+            string soundRoot = Path.Combine(library.ModelOptions.Workspace, "UNPACKED", "data", "data", "sound");
+            AudioBrowser.LoadFromDirectory(soundRoot);
+        }
+        tabs.TabPages.Add(audioTab);
+        TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
+        PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
+        playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+        {
+            List<string> previewRootList = new List<string>();
+            string previewCursor = library.ModelOptions.Workspace;
+            for (int depth = 0; !String.IsNullOrEmpty(previewCursor) && depth < 8; depth++)
+            {
+                string full = Path.GetFullPath(previewCursor).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                if (!previewRootList.Any(p => String.Equals(p, full, StringComparison.OrdinalIgnoreCase))) previewRootList.Add(full);
+                string parent = Path.GetDirectoryName(full);
+                if (String.IsNullOrEmpty(parent) || String.Equals(parent, full, StringComparison.OrdinalIgnoreCase)) break;
+                previewCursor = parent;
+            }
+            if (!String.IsNullOrEmpty(library.ModelOptions.CodeDirectory)) previewRootList.Add(Path.Combine(library.ModelOptions.CodeDirectory, "DQIX_DATA"));
+            string[] previewRoots = previewRootList.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            foreach (string previewRoot in previewRoots)
+            {
+                if (String.IsNullOrEmpty(previewRoot)) continue;
+                string inventoryPath = Path.Combine(previewRoot, "evidence", "index", "equipment-inventory-index.json");
+                if (File.Exists(inventoryPath) && PlayerPreviewBrowser.TryLoadIndex(inventoryPath)) break;
+            }
+            string[] meshManifests = previewRoots.SelectMany(delegate(string previewRoot) { return String.IsNullOrEmpty(previewRoot) ? new string[0] : new[] {
+                Path.Combine(previewRoot, "evidence", "player-model-samples-full-v2", "manifest.json"),
+                Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd-v2", "manifest.json"),
+                Path.Combine(previewRoot, "evidence", "player-preview-samples", "manifest.json"),
+                Path.Combine(previewRoot, "evidence", "player-model-samples", "manifest.json"),
+                Path.Combine(previewRoot, "evidence", "player-model-samples-full", "manifest.json"),
+                Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd", "manifest.json")
+            }; }).ToArray();
+            bool meshManifestLoaded = false;
+            DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
+            foreach (string meshManifest in meshManifests) if (File.Exists(meshManifest))
+            {
+                try
+                {
+                    DqixExplicitMeshManifest.LoadInto(meshManifest, explicitProvider);
+                    meshManifestLoaded = true;
+                }
+                catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
+            }
+            if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
+        }
+        playerPreviewTab.Enter += delegate
+        {
+            try
+            {
+                EnsureModels();
+                if (ModelBrowser != null) ModelBrowser.Activate(null);
+            }
+            catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
+        };
+        tabs.TabPages.Add(playerPreviewTab);
         tabs.SelectedIndexChanged += delegate {
             // Preview pause follows the actual tab selection, including section navigation.
             UpdatePreviewPauseState();
-            // Remember the newest non-Research tab so Explore mode can always restore it.
-            if (tabs.SelectedTab != researchTab) shellRememberedTab = tabs.SelectedIndex;
-            if (navigating) return;
+             // Remember the newest non-Research tab so Explore mode can always restore it.
+             if (tabs.SelectedTab != researchTab) shellRememberedTab = tabs.SelectedIndex;
+             UpdateSectionButtons();
+             if (navigating) return;
             if (tabs.SelectedTab == modelTab) Guard(delegate { NavigateTo("Models"); });
             else if (tabs.SelectedTab == tabs.TabPages["MapTab"]) NavigateTo("Maps");
             else if (ModelBrowser != null) ModelBrowser.Suspend();
@@ -2328,6 +2785,7 @@ public sealed class DqixTextureViewer : Form
         };
         split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
+        sharedActions = controls;
         previous.Text = "&Previous"; next.Text = "&Next"; previous.AutoSize = next.AutoSize = true;
         previous.AccessibleName = "Previous page"; next.AccessibleName = "Next page";
         previous.Name = "PreviousPage"; next.Name = "NextPage";
@@ -2355,34 +2813,51 @@ public sealed class DqixTextureViewer : Form
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249) };
+        navigationLayout = shell;
+        navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249) };
         string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
         string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
         // Alt mnemonics are unique per letter across the primary chrome.
         string[] mnemonicLabels = { "&Textures", "&Sprites", "M&aps", "M&odels", "&Fonts", "&Battle UI" };
-        // WinForms autoscaling is inert when AutoScaleDimensions matches the runtime font,
-        // so fixed pixel sizes do not grow with DPI. Measure the two-line labels with the
-        // actual font and size the nav column/buttons from that instead.
-        int navWidth = 150;
-        Size[] sectionSizes = new Size[sections.Length];
-        for (int i = 0; i < sections.Length; i++)
-        {
-            string measuredLabel = i == 5 ? "Battle UI" : sections[i];
-            Size measured = TextRenderer.MeasureText(measuredLabel + "\r\n" + descriptions[i], Font);
-            sectionSizes[i] = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
-            navWidth = Math.Max(navWidth, sectionSizes[i].Width + 18);
-        }
-        shell.ColumnStyles[0].Width = navWidth;
+        // WinForms font autoscaling can leave absolutized columns and manually measured
+        // button bounds at their construction-time pixel size. Size the section column and
+        // both text lines from the runtime font, and repeat that measurement whenever the
+        // form font or DPI changes.
         for (int i = 0; i < sections.Length; i++)
         {
             string target = sections[i];
             string label = i == 5 ? "Battle UI" : target;
-            Button button = new Button { Name = "Section" + target, Text = mnemonicLabels[i] + "\r\n" + descriptions[i], Width = navWidth - 18, Height = sectionSizes[i].Height, TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, AccessibleDescription = descriptions[i], TabIndex = i, AutoEllipsis = true };
+            Button button = new Button { Name = "Section" + target, Text = mnemonicLabels[i] + "\r\n" + descriptions[i], TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, AccessibleDescription = descriptions[i], TabIndex = i, AutoEllipsis = true };
             button.Click += delegate { Guard(delegate { NavigateTo(target); }); };
             sectionButtons[i] = button; navigation.Controls.Add(button);
         }
         sectionButtons[0].BackColor = Color.FromArgb(216, 233, 250);
-        navigation.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(navWidth - 18, 0), Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" });
+        audioSectionButton = new Button {
+            Name = "SectionAudio",
+            Text = "Audio\r\nMetadata / PCM WAV",
+            TextAlign = ContentAlignment.MiddleLeft,
+            AccessibleName = "Audio",
+            AccessibleDescription = "Audio metadata and bounded PCM WAV preview",
+            AutoEllipsis = true
+        };
+        audioSectionButton.Click += delegate { Guard(delegate { NavigateTo("Audio"); }); };
+        navigation.Controls.Add(audioSectionButton);
+        playerPreviewSectionButton = new Button {
+            Name = "SectionPlayerPreview",
+            Text = "Player Preview\r\nControlled samples",
+            TextAlign = ContentAlignment.MiddleLeft,
+            AccessibleName = "Player Preview",
+            AccessibleDescription = "Hash-bound controlled player equipment preview",
+            AutoEllipsis = true
+        };
+        playerPreviewSectionButton.Click += delegate {
+            Guard(delegate { NavigateTo("Player Preview"); });
+        };
+        navigation.Controls.Add(playerPreviewSectionButton);
+        navigationHint = new Label { AutoSize = true, Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" };
+        navigation.Controls.Add(navigationHint);
+        navigation.ClientSizeChanged += delegate { ApplySectionNavigationMetrics(); };
+        ApplySectionNavigationMetrics();
         shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0); Controls.Add(shell);
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
@@ -2500,11 +2975,20 @@ public sealed class DqixTextureViewer : Form
             using (var dialog = new FolderBrowserDialog { Description = "Export the current native assembled SPR frame PNG with its source palette and bounds metadata; no picks required." })
                 if (dialog.ShowDialog(this) == DialogResult.OK) Guard(delegate { ExportCurrentSpritePng(dialog.SelectedPath); });
         };
+        exportAnimatedSprite.Click += delegate {
+            Pause();
+            using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the animated sprite GIF export." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Guard(delegate {
+                    var r = ExportSpriteAnimatedPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 0, 0, 0);
+                    status.Text = "Animated exported: " + r.FilePath + " (" + r.FrameCount + " frames)";
+                });
+        };
         selectSpriteParts.Click += delegate { Guard(SelectCurrentSpriteTextures); };
         cancelExport.Click += delegate { cancelRequested = true; cancelExport.Enabled = false; status.Text = "Cancellation requested; partial output will remain marked incomplete."; };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             if (exporting) { e.Cancel = true; cancelRequested = true; status.Text = "Waiting for export cancellation before closing. Close again when it finishes."; }
-            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; }
+            else if (!PrepareThumbnailClose()) { e.Cancel = true; }
+            else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; ResumeThumbnailClose(); }
             else { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); }
         };
         matches = library.Filter("", "", "", "");
@@ -2532,6 +3016,110 @@ public sealed class DqixTextureViewer : Form
         assembledGrid.AccessibleName = "Assembled sprite results";
         tabs.AccessibleName = "Inspector tabs";
         ApplyTheme();
+    }
+
+    // Re-measure the two-line section labels with the font that is actually in effect.
+    // The minimum 150 px column and 56 px rows preserve the 100% layout; larger fonts or
+    // DPI-scaled rendering expand exactly as far as the measured text needs.
+    private void ApplySectionNavigationMetrics()
+    {
+        if (applyingNavigationMetrics || IsDisposed || Disposing || navigationLayout == null || navigation == null || sectionButtons[0] == null) return;
+        applyingNavigationMetrics = true;
+        navigationLayout.SuspendLayout();
+        navigation.SuspendLayout();
+        try
+        {
+        // Form.Scale/DPI autoscaling can scale padding and margins while the measured
+        // absolute column and button sizes are recomputed. Keep these three constants
+        // deterministic so measured text, not accumulated padding, decides the width.
+        navigation.Padding = new Padding(6);
+        navigation.Margin = Padding.Empty;
+        navigationHint.Margin = new Padding(3);
+        for (int i = 0; i < sectionButtons.Length; i++) sectionButtons[i].Margin = new Padding(3);
+        if (audioSectionButton != null) audioSectionButton.Margin = new Padding(3);
+        if (playerPreviewSectionButton != null) playerPreviewSectionButton.Margin = new Padding(3);
+        string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
+        string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
+        int navWidth = 150;
+        Size[] sizes = new Size[sections.Length];
+        for (int i = 0; i < sections.Length; i++)
+        {
+            string label = i == 5 ? "Battle UI" : sections[i];
+            Size measured = TextRenderer.MeasureText(label + "\r\n" + descriptions[i], Font);
+            sizes[i] = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
+            navWidth = Math.Max(navWidth, sizes[i].Width + 18);
+        }
+        int buttonWidth = navWidth - 18;
+        // A vertical scrollbar is needed when the measured rows no longer fit the visible
+        // height. Reserve its width in the column and take it out of the buttons so the
+        // labels keep their measured width and no horizontal scrollbar competes with them.
+        int contentHeight = navigation.Padding.Vertical;
+        for (int i = 0; i < sectionButtons.Length; i++)
+            contentHeight += sizes[i].Height + sectionButtons[i].Margin.Vertical;
+        Size audioSize = Size.Empty;
+        if (audioSectionButton != null)
+        {
+            Size measured = TextRenderer.MeasureText("Audio\r\nMetadata / PCM WAV", Font);
+            audioSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
+            navWidth = Math.Max(navWidth, audioSize.Width + 18);
+            contentHeight += audioSize.Height + audioSectionButton.Margin.Vertical;
+        }
+        Size playerPreviewSize = Size.Empty;
+        if (audioSectionButton != null)
+        {
+            audioSectionButton.Width = buttonWidth;
+            audioSectionButton.Height = audioSize.Height;
+        }
+        if (playerPreviewSectionButton != null)
+        {
+            Size measured = TextRenderer.MeasureText("Player Preview\r\nControlled samples", Font);
+            playerPreviewSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
+            navWidth = Math.Max(navWidth, playerPreviewSize.Width + 18);
+            contentHeight += playerPreviewSize.Height + playerPreviewSectionButton.Margin.Vertical;
+        }
+        if (navigationHint != null)
+            contentHeight += navigationHint.GetPreferredSize(new Size(buttonWidth, 0)).Height + navigationHint.Margin.Vertical;
+        bool verticalScroll = navigation.ClientSize.Height > 0 && contentHeight > navigation.ClientSize.Height;
+        if (verticalScroll) { navWidth += SystemInformation.VerticalScrollBarWidth; buttonWidth -= 4; }
+        navigationLayout.ColumnStyles[0].Width = navWidth;
+        for (int i = 0; i < sectionButtons.Length; i++)
+        {
+            sectionButtons[i].Width = buttonWidth;
+            sectionButtons[i].Height = sizes[i].Height;
+        }
+        if (playerPreviewSectionButton != null)
+        {
+            playerPreviewSectionButton.Width = buttonWidth;
+            playerPreviewSectionButton.Height = playerPreviewSize.Height;
+        }
+        if (navigationHint != null) navigationHint.MaximumSize = new Size(buttonWidth, 0);
+        }
+        finally
+        {
+            navigation.ResumeLayout(true);
+            navigationLayout.ResumeLayout(true);
+            // A previous scroll offset must not shift the measured buttons underneath the
+            // scrollbar when the viewport grows again.
+            if (navigation.HorizontalScroll.Visible) navigation.HorizontalScroll.Value = navigation.HorizontalScroll.Minimum;
+            applyingNavigationMetrics = false;
+        }
+    }
+    protected override void OnFontChanged(EventArgs e)
+    {
+        base.OnFontChanged(e);
+        ApplySectionNavigationMetrics();
+    }
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        ApplySectionNavigationMetrics();
+    }
+    protected override void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        // The window handle now knows the real DPI and font; re-measure once after the
+        // constructor-time estimate so first display at a scaled monitor is already complete.
+        ApplySectionNavigationMetrics();
     }
 
     private static Button MakeButton(string text, Action action)
@@ -2615,6 +3203,7 @@ public sealed class DqixTextureViewer : Form
         else matches = library.Filter(search.Text, FilterValue(category), FilterValue(subcategory), FilterValue(sourceFilter),
             excludeSpriteTextures.Checked, excludeModelTextures.Checked && library.HasModelAssetIds, excludeMapTextures.Checked);
         RenderPage();
+        CompletedSearchGeneration++;
         }
     }
     // The 3D-model image set is derived once, on first use, and never during startup: one bounded
@@ -2659,9 +3248,9 @@ public sealed class DqixTextureViewer : Form
     {
         bool tiles = gridLayout && activeSection < 2;
         tileGallery.Visible = tiles;
-        nativeGrid.Visible = !tiles && activeSection != 1;
+        nativeGrid.Visible = !tiles && activeSection != 1 && activeSection < 6;
         assembledGrid.Visible = !tiles && activeSection == 1;
-        gridLayoutToggle.Visible = true;
+        gridLayoutToggle.Visible = activeSection < 6;
         if (tiles) SyncTileChecks();
         ApplyBrowserGrid();
     }
@@ -2708,6 +3297,22 @@ public sealed class DqixTextureViewer : Form
             sectionButtons[i].BackColor = i == activeSection ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
             sectionButtons[i].ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
             sectionButtons[i].AccessibleDescription = i == activeSection ? "Active section" : "Switch section; selection is retained";
+        }
+        if (playerPreviewSectionButton != null)
+        {
+            bool playerActive = inspectorTabs != null && inspectorTabs.SelectedTab != null && inspectorTabs.SelectedTab.Name == "PlayerPreviewTab";
+            playerPreviewSectionButton.UseVisualStyleBackColor = !theme.IsDark;
+            playerPreviewSectionButton.BackColor = playerActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
+            playerPreviewSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
+            playerPreviewSectionButton.AccessibleDescription = playerActive ? "Active section" : "Switch section; selection is retained";
+        }
+        if (audioSectionButton != null)
+        {
+            bool audioActive = inspectorTabs != null && inspectorTabs.SelectedTab != null && inspectorTabs.SelectedTab.Name == "AudioTab";
+            audioSectionButton.UseVisualStyleBackColor = !theme.IsDark;
+            audioSectionButton.BackColor = audioActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
+            audioSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
+            audioSectionButton.AccessibleDescription = audioActive ? "Active section" : "Switch section; selection is retained";
         }
     }
     private bool PageBack()
@@ -2967,6 +3572,10 @@ public sealed class DqixTextureViewer : Form
         descriptor.Label = label == null ? "" : label;
         descriptor.State = state;
         descriptor.UnavailableReason = reason;
+        string status = state == DqixBrowserItemState.Ready || state == DqixBrowserItemState.PreviewOnly
+            ? "viewable" : (state == DqixBrowserItemState.MetadataOnly ? "metadata-only" : (reason ?? ""));
+        descriptor.AssetCapability = DqixAssetCapabilityAdapter.FromStatus(
+            descriptor.Identity, "", "texture", "", status, reason ?? "", "runtime-status", "inferred");
         return DqixBrowserEntry.FromDescriptor(descriptor);
     }
     private void MarkShellEntryState(string identity, DqixBrowserItemState state, string reason)
@@ -2992,6 +3601,7 @@ public sealed class DqixTextureViewer : Form
         loadVersion++; spriteVersion++; currentAsset = null; document = null; currentSource = null;
         Pause(); spriteStepTicks = 0; nativeCanvas.SetImage(null); spriteCanvas.SetImage(null); spriteSource.Items.Clear(); clip.Items.Clear(); selectSpriteParts.Enabled = false;
         exportCurrentSprite.Enabled = false;
+        exportAnimatedSprite.Enabled = false;
         if (resetText)
         {
             nativeStatus.Text = "No matching images. Change the search or filters."; spriteStatus.Text = ""; mapping.Text = ""; animationDetails.Text = ""; provenance.Text = ""; UpdatePlayback();
@@ -3239,9 +3849,9 @@ public sealed class DqixTextureViewer : Form
     }
     private void RenderSpriteFrame(int index)
     {
-        spriteCanvas.SetImage(null, false); exportCurrentSprite.Enabled = false;
+        spriteCanvas.SetImage(null, false); exportCurrentSprite.Enabled = false; exportAnimatedSprite.Enabled = false;
         spriteCanvas.SetImage(document.RenderFrame(index), false);
-        exportCurrentSprite.Enabled = true;
+        exportCurrentSprite.Enabled = true; exportAnimatedSprite.Enabled = document != null && document.Clips.Count > 0 && clip.SelectedIndex >= 0 && document.Clips[clip.SelectedIndex].SequenceVerified;
         changingFrame = true;
         try { frame.Value = index; }
         finally { changingFrame = false; }
@@ -3253,6 +3863,7 @@ public sealed class DqixTextureViewer : Form
     private void UpdatePlayback()
     {
         exportCurrentSprite.Enabled = document != null && spriteCanvas.Image != null;
+        exportAnimatedSprite.Enabled = document != null && spriteCanvas.Image != null && clip.SelectedIndex >= 0 && document.Clips.Count > clip.SelectedIndex && document.Clips[clip.SelectedIndex].SequenceVerified;
         play.Enabled = document != null && clip.SelectedIndex >= 0 && document.Clips[clip.SelectedIndex].SequenceVerified &&
             document.Clips[clip.SelectedIndex].FrameIndices.Length > 0;
         clip.Enabled = document != null && document.Clips.Count > 0;
@@ -3292,7 +3903,7 @@ public sealed class DqixTextureViewer : Form
         animationDetails.Text = document.AnimationStatus + "\r\n" + document.RenderStatus;
         if (clip.SelectedIndex >= 0) animationDetails.Text += "\r\n" + document.Clips[clip.SelectedIndex].UnsupportedReason;
         animationDetails.Text += "\r\nInspection timing: " + SpriteEffectiveRate().ToString("0.##") +
-            " ticks/s (user " + SpriteUserMultiplier().ToString("0.##") + "x, Normal 15/s); DurationTicks are raw source values with strict elapsed > duration stepping, link order and terminal holds preserved; " +
+            " ticks/s (user " + SpriteUserMultiplier().ToString("0.##") + "x, approximate Normal 60/s, maximum 8x); DurationTicks are raw source values with strict elapsed > duration stepping, link order and terminal holds preserved; " +
             DqixPreviewTiming.ProfileVersion + " " + DqixPreviewTiming.TimingNote + ".";
     }
     private double SpriteInspectionRate()
@@ -3347,7 +3958,7 @@ public sealed class DqixTextureViewer : Form
         }
         catch
         {
-            spriteCanvas.SetImage(null); exportCurrentSprite.Enabled = false;
+            spriteCanvas.SetImage(null); exportCurrentSprite.Enabled = false; exportAnimatedSprite.Enabled = false;
             throw;
         }
     }
@@ -3468,6 +4079,11 @@ public sealed class DqixTextureViewer : Form
     }
      void RunExportPreview()
      {
+         if (activeSection == 4 && (FontBrowser == null || !FontBrowser.CanExport))
+         {
+             status.Text = FontBrowser == null ? "Fonts unavailable." : FontBrowser.UnavailableReason;
+             return;
+         }
          using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the preview export." })
          {
              if (dialog.ShowDialog(this) != DialogResult.OK) return;
@@ -3489,12 +4105,77 @@ public sealed class DqixTextureViewer : Form
              catch (Exception error) { status.Text = "Preview export unavailable: " + error.Message; }
          }
      }
+    private System.Windows.Forms.Timer thumbnailCloseTimer;
+    private bool thumbnailCloseReady;
+    private void ResumeThumbnailClose()
+    {
+        thumbnailCloseReady = false;
+        foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.ResumeRequests();
+        if (ModelBrowser != null) ModelBrowser.ResumeScheduling();
+    }
+    public bool ThumbnailWorkIsQuiescent
+    {
+        get
+        {
+            if (ModelBrowser != null && !ModelBrowser.IsQuiescent) return false;
+            foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) if (!store.IsQuiescent) return false;
+            return true;
+        }
+    }
+    public bool WaitForThumbnailShutdown(int millisecondsTimeout)
+    {
+        if (millisecondsTimeout < 0) throw new ArgumentOutOfRangeException("millisecondsTimeout");
+        // No store may release borrowed images until all retained galleries (including
+        // hidden sections) have detached them. List painters only borrow within a UI draw.
+        DqixTileGallery.DetachImages(this);
+        if (ModelBrowser != null) ModelBrowser.BeginShutdown();
+        foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.BeginShutdown();
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        while (!ThumbnailWorkIsQuiescent)
+        {
+            if (clock.ElapsedMilliseconds >= millisecondsTimeout) return false;
+            Thread.Sleep(5);
+        }
+        return true;
+    }
+    // Preflight is reversible: the research panel's existing TryCloseSession releases its
+    // lease, so invoke it only after work has stopped. Cancel keeps drafts and caches alive.
+    private bool PrepareThumbnailClose()
+    {
+        if (thumbnailCloseReady) return true;
+        if (thumbnailCloseTimer != null) return false;
+        if (ModelBrowser != null) ModelBrowser.BeginCloseDrain();
+        foreach (DqixThumbnailStore store in DqixThumbnailStore.OwnedBy(this)) store.PauseRequests();
+        if (ThumbnailWorkIsQuiescent) { thumbnailCloseReady = true; return true; }
+        Enabled = false;
+        status.Text = "Waiting for model thumbnails before closing...";
+        System.Diagnostics.Stopwatch deadline = System.Diagnostics.Stopwatch.StartNew();
+        thumbnailCloseTimer = new System.Windows.Forms.Timer { Interval = 25 };
+        thumbnailCloseTimer.Tick += delegate
+        {
+            bool complete = ThumbnailWorkIsQuiescent;
+            if (!complete && deadline.ElapsedMilliseconds < 5000) return;
+            thumbnailCloseTimer.Stop(); thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null;
+            Enabled = true;
+            if (complete) { thumbnailCloseReady = true; Close(); }
+            else
+            {
+                ResumeThumbnailClose();
+                status.Text = "Shutdown incomplete: model workers did not stop within 5 seconds. Viewer and research lease retained; retry close when idle.";
+            }
+        };
+        thumbnailCloseTimer.Start();
+        return false;
+    }
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
-            foreach (SectionState state in sectionStates) state.Dispose();
+            if (!WaitForThumbnailShutdown(250))
+                throw new InvalidOperationException("Viewer shutdown incomplete: thumbnail workers are still running. Resources retained; retry after drain.");
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }
+            if (thumbnailCloseTimer != null) { thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null; }
+            foreach (SectionState state in sectionStates) state.Dispose();
             animation.Dispose(); debounce.Dispose();
             foreach (Bitmap bitmap in pageThumbnails) bitmap.Dispose();
             pageThumbnails.Clear();
@@ -3604,6 +4285,107 @@ public sealed class DqixTextureViewer : Form
          }, parent, PreviewRoots(protectedRoots));
      }
      // M3: export the current map preview (OBG screen) to a user destination.
+     public DqixAnimatedExport.AnimatedResult ExportSpriteAnimatedPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
+     {
+         if (document == null || currentSource == null)
+             throw new InvalidOperationException("No verified sprite preview.");
+         int clipIndex = clip.SelectedIndex;
+         if (clipIndex < 0 || clipIndex >= document.Clips.Count)
+             throw new InvalidOperationException("Select an animation clip before exporting an animated sprite preview.");
+         var spriteClip = document.Clips[clipIndex];
+         if (!spriteClip.SequenceVerified || spriteClip.SequenceStepIndices == null || spriteClip.SequenceStepIndices.Length == 0)
+             throw new InvalidOperationException("The selected sprite animation has no verified sequence to export.");
+         double ticksPerSecond = fps > 0 ? fps : SpriteEffectiveRate();
+         if (!(ticksPerSecond > 0)) ticksPerSecond = DqixPreviewTiming.SpriteInspectionTicksPerSecond;
+         int[] steps = spriteClip.SequenceStepIndices;
+         int frameCount = steps.Length;
+         if (frameCount <= 0) throw new InvalidOperationException("The selected sprite animation has no frames to export.");
+         if (frameCount > 3600) throw new ArgumentException("Animated export frame count exceeds 3600.");
+         int w = width > 0 ? width : (spriteCanvas.Image != null ? spriteCanvas.Image.Width : 0);
+         int h = height > 0 ? height : (spriteCanvas.Image != null ? spriteCanvas.Image.Height : 0);
+         if (w <= 0)
+         {
+             foreach (DqixGraphics.Frame sourceFrame in document.Sprite.Frames)
+                 w = Math.Max(w, sourceFrame.Width);
+         }
+         if (h <= 0)
+         {
+             foreach (DqixGraphics.Frame sourceFrame in document.Sprite.Frames)
+                 h = Math.Max(h, sourceFrame.Height);
+         }
+         if (w <= 0 || h <= 0) throw new ArgumentException("Invalid dimensions.");
+         Pause();
+         var recipe = new DqixAnimatedExport.AnimatedRecipe
+         {
+             Section = "Sprites",
+             Identity = currentSource.Source + ":" + spriteClip.Name,
+             Label = currentSource.Source + " " + spriteClip.Name,
+             Width = w,
+             Height = h,
+             FramesPerSecond = ticksPerSecond,
+             FrameCount = frameCount,
+             SamplingMode = "source-step",
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion,
+         };
+         recipe.SourceHashes["sprite-source-sha256"] = currentSource.SHA256;
+         recipe.Limitations.Add(document.RenderStatus);
+         recipe.Limitations.Add("Derived sprite animation; approximate timing; not native export.");
+         foreach (int step in steps)
+         {
+             uint duration = spriteClip.DurationTicks[step];
+             int centis = (int)Math.Round(((duration + 1.0) / ticksPerSecond) * 100.0);
+             if (centis < 1) centis = 1;
+             recipe.FrameDelaysCentiseconds.Add(centis);
+         }
+         try
+         {
+             return DqixAnimatedExport.ExportGif(recipe, delegate(int i)
+             {
+                 int step = steps[i];
+                 int frameIndex = spriteClip.FrameIndices[step];
+                 var rendered = document.RenderFrame(frameIndex);
+                 if (rendered == null) throw new IOException("Sprite preview render failed.");
+                 if (w != rendered.Width || h != rendered.Height)
+                 {
+                     var scaled = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                     using (var g = Graphics.FromImage(scaled))
+                     {
+                         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                         g.DrawImage(rendered, 0, 0, w, h);
+                     }
+                     rendered.Dispose();
+                     return scaled;
+                 }
+                 return rendered;
+             }, parent, PreviewRoots(protectedRoots));
+         }
+         finally
+         {
+             UpdatePlayback();
+         }
+     }
+     public DqixAnimatedExport.AnimatedResult ExportSpriteAnimatedGif(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
+     {
+         return ExportSpriteAnimatedPreview(parent, protectedRoots, width, height, fps);
+     }
+     public DqixAnimatedExport.AnimatedResult ExportAnimatedSpritePreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
+     {
+         return ExportSpriteAnimatedPreview(parent, protectedRoots, width, height, fps);
+     }
+     public DqixAnimatedExport.AnimatedResult ExportAnimatedSpriteGif(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
+     {
+         return ExportSpriteAnimatedPreview(parent, protectedRoots, width, height, fps);
+     }
+     public DqixAnimatedExport.AnimatedResult ExportAnimatedPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
+     {
+         if (activeSection == 1) return ExportSpriteAnimatedPreview(parent, protectedRoots, width, height, fps);
+         throw new InvalidOperationException("No verified animated preview for this section.");
+     }
+     public DqixAnimatedExport.AnimatedResult ExportAnimatedGif(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
+     {
+         return ExportAnimatedPreview(parent, protectedRoots, width, height, fps);
+     }
+
      public DqixPreviewExport.StillResult ExportMapPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
      {
          if (MapBrowser == null || !MapBrowser.PreviewReady || MapBrowser.PreviewCanvas == null || MapBrowser.PreviewCanvas.Image == null)

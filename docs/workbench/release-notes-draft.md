@@ -1,15 +1,22 @@
 # Release notes draft — DQIX portable research workbench
 
-Status: draft for Gate G4, corrected 2026-10-19 against verified source/tests
-(scene/area dark-theme slice included). Documents implemented workbench modules and
-open gaps.
+Status: historical draft, not approved release notes. The current correction and
+verification record is `execution-2026-10-20/correction-progress.md`, supplemented
+by `execution-2026-10-20/parallel-closeout.md`. No candidate is frozen and no new
+clean-room or human/DPI acceptance is implied. Older counts and untested-case lists
+below are historical until reconciled against the final candidate.
 
 ## Portable operation
 
-- Persistent state defaults to the user-selected portable root: `app/`, `reference-index/`, `projects/`, `diagnostics/`, `mode.json`, `settings.json`.
+- A flat application bundle defaults to its contained `DQIX_DATA` workspace. An
+  explicitly marked portable layout can use `app/` and `data/` siblings; explicit
+  workspace parameters/environment overrides remain supported. The conceptual
+  settings/reference directory layout is not a claim that these files all ship.
 - Projects live under `projects/<id>/` as `project.json`, `research/`, `generated/`, `outputs/`, optional `rom/`.
 - Paths are stored relative to an explicit root; traversal, rooted, and reparse-point paths are rejected.
-- Offline decomp reference index supplies immutable commit-bound URLs; normal browsing needs no checkout or network.
+- Normal browsing and the bounded source-cited pilot need no checkout or network.
+  The flat bundle does not ship the default nested reviewed citation index; a
+  metadata review packet supplies its own index for the read-only citation CLI.
 - Browser shell (Explore/Research), diagnostics, research store, and preparation cache are implemented as testable model layers.
 
 ## Migration

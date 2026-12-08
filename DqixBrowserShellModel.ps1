@@ -2,7 +2,7 @@
 .SYNOPSIS
 Shared browsing shell model helpers (Wave 3 U1).
 #>
-$adapter = Join-Path $PSScriptRoot 'DqixBrowserAdapter.cs'
+$adapter = @('DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $shell = Join-Path $PSScriptRoot 'DqixBrowserShellModel.cs'
 $files = @()
 if (Test-Path -LiteralPath $adapter) { $files += $adapter }

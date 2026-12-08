@@ -1,9 +1,11 @@
 [CmdletBinding()]
-param()
+param([string]$TestRoot)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
-$run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\viewer-redesign-20261013\attempt-v2\navigation-'+[guid]::NewGuid().ToString('N'))
+if(!$TestRoot){$TestRoot=Join-Path $env:LOCALAPPDATA ('Temp\opencode\nav-'+[guid]::NewGuid().ToString('N').Substring(0,6))}
+if(Test-Path -LiteralPath $TestRoot){throw 'Navigation TestRoot must be fresh.'}
+$run=[IO.Path]::GetFullPath($TestRoot)
 $env:DQIX_VIEWER_PROFILE='1'
 [void][IO.Directory]::CreateDirectory($run)
 $env:TEMP=Join-Path $run 'compiler-work';$env:TMP=$env:TEMP;[void][IO.Directory]::CreateDirectory($env:TEMP)
@@ -28,8 +30,10 @@ function Key([Windows.Forms.Keys]$Keys){
     $args=[object[]]@($m,$Keys)
     return $viewer.GetType().GetMethod('ProcessCmdKey',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($viewer,$args)
 }
-$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -CacheDirectory "$PSScriptRoot\VIEWER_USER_DATA\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
-$library=$startup.Library;$library.ModelOptions.CacheDirectory=Join-Path $run 'model-cache'
+$startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath "$PSScriptRoot\TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json" -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
+$testModelCache=Join-Path $PSScriptRoot ('VIEWER_USER_DATA\navigation-test-'+[guid]::NewGuid().ToString('N'))
+if(Test-Path -LiteralPath $testModelCache){throw 'Navigation test model-cache root must be fresh.'}
+$library=$startup.Library;$library.ModelOptions.CacheDirectory=$testModelCache
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
 $viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
 $primary=$null
@@ -77,13 +81,13 @@ try{
     (Control 'NextPage').PerformClick();Pump {$viewer.PageReady}
     $spritePage=$viewer.CurrentPage;$spriteSource=$viewer.CurrentSpriteSource
     $frame=Control 'Frame';$frame.Value=[Math]::Min(1,$frame.Maximum);$sourceFrame=$viewer.DisplayedSourceFrame
-    (Control 'PreviewUpdateRate').Value=60
+    (Control 'PreviewUpdateRate').Value=240
     (Control 'AdvancedAnimation').PerformClick()
     $spriteCanvas=Control 'AssembledSpritePreview';$spriteCanvas.Zoom=4
     $viewer.NavigateTo('Textures');Pump {$viewer.PageReady}
     Assert 'Textures restores query, category, inspected identity and shared picks' ($search.Text -eq 'field_satori' -and $category.SelectedItem -eq 'UI' -and $viewer.InspectedAssetId -eq $textureId -and $viewer.Selection.Count -eq 1)
     $viewer.NavigateTo('Sprites');Pump {$viewer.PageReady}
-    Assert 'Sprites restores page, source, frame, speed, zoom and advanced tools' ($viewer.CurrentPage -eq $spritePage -and $viewer.CurrentSpriteSource -eq $spriteSource -and $viewer.DisplayedSourceFrame -eq $sourceFrame -and (Control 'PreviewUpdateRate').Value -eq 60 -and $spriteCanvas.Zoom -eq 4 -and (Control 'AnimationAdvancedPanel').Visible)
+    Assert 'Sprites restores page, source, frame, 4x speed, zoom and advanced tools' ($viewer.CurrentPage -eq $spritePage -and $viewer.CurrentSpriteSource -eq $spriteSource -and $viewer.DisplayedSourceFrame -eq $sourceFrame -and (Control 'PreviewUpdateRate').Value -eq 240 -and $spriteCanvas.Zoom -eq 4 -and (Control 'AnimationAdvancedPanel').Visible)
     [DqixViewerTrace]::Reset()
     [Windows.Forms.DataGridView].GetMethod('OnSelectionChanged',[Reflection.BindingFlags]'Instance,NonPublic').Invoke($grid,@([EventArgs]::Empty))
     Assert 'Inactive native-grid selection events never queue inspection in Sprites' (@([DqixViewerTrace]::Snapshot()|Where-Object {$_.Phase -eq 'inspection.native' -or $_.Phase -eq 'inspection.sprite'}).Count -eq 0 -and $viewer.CurrentSpriteSource -eq $spriteSource)
@@ -187,4 +191,8 @@ try{
         if($null -eq $primary){throw}
         Write-Warning "Cleanup after navigation-test failure: $($_.Exception.Message)"
     }
+    # This unique model-cache subtree is the only generated model output inside the
+    # legacy checkpoint's declared DataWorkspace. It is test-owned; never clear the
+    # sibling/existing VIEWER_USER_DATA cache or the prepared source/manifests.
+    if($testModelCache -and (Test-Path -LiteralPath $testModelCache)){Remove-Item -LiteralPath $testModelCache -Recurse -Force -ErrorAction Stop}
 }

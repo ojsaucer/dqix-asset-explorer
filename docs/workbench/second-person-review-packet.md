@@ -69,10 +69,11 @@ $m.Files | ForEach-Object { $h=(Get-FileHash -LiteralPath (Join-Path $PWD $_.Nam
 
 ## Reviewer steps (through the distributed app, no prepared game data required)
 
-1. Start the distributed viewer (`Start-DqixTextureViewer.ps1` / the packaged
-   startup). It will ask for a prepared workspace; the reviewer creates a **fresh**
-   project instead of reusing the owner's (project directories are never shipped).
-2. Open the Research tab, choose `NewProject`, and name it e.g.
+1. From the extracted application bundle, open the **standalone research window**:
+   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1`.
+   This entry point needs no ROM or prepared workspace. Do not use the ordinary
+   texture-viewer launcher for a metadata-only review: it requires prepared data.
+2. Choose `NewProject` in that window and name it e.g.
    `Second-person review of <packet id>`.
 3. Preview the import: set `ImportPath` to the packet's `research-export.json`,
    choose `PreviewImport`. Confirm the preview is valid and that the conflict grid
@@ -137,6 +138,22 @@ bestiary display number.
   swaps them is wrong;
 - anything not covered by these entries is outside the reviewed index; treat it as
   unverified and note it rather than accepting it.
+
+The flat public bundle does not include the standalone window's default nested
+`data\reference-index\reference-index.json`. Its in-window citation check therefore
+reports unavailable unless an index is configured; this is not a failed import.
+Use the packet's own reviewed index with the bundled read-only CLI instead:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\DqixCitationCheck.ps1 `
+    -IndexPath "<packet>\reference-index.json" `
+    -ResearchPath "<packet>\research-export.json"
+```
+
+Inspect each reported status; successful command execution is not proof that every
+pin matches. This metadata cross-check neither observes the game resources nor
+establishes upstream acceptance. A visible standalone-window packaged smoke check
+was performed on 2026-10-20; it is not a human review or full packet acceptance.
 
 ## Optional reviewer command (private prepared workspace only)
 

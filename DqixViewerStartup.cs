@@ -269,7 +269,10 @@ public static class DqixViewerStartup
         token.ThrowIfCancellationRequested();
         root = Path.GetFullPath(root).TrimEnd('\\'); directory = Path.GetFullPath(directory).TrimEnd('\\');
         Check(Directory.Exists(root) && !root.StartsWith("\\\\", StringComparison.Ordinal), "Manifest root unavailable/not local."); NoLinks(root);
-        Check(identities != null && identities.Length > 0 && identities.Length <= 64 && !String.IsNullOrEmpty(schema), "Invalid startup identity set.");
+        // The viewer now binds the Player Preview contracts and their renderer
+        // helpers in addition to the original catalog helpers. Keep the set
+        // bounded, but allow the complete exact-input identity list.
+        Check(identities != null && identities.Length > 0 && identities.Length <= 128 && !String.IsNullOrEmpty(schema), "Invalid startup identity set.");
         Check(!String.Equals(root, directory, StringComparison.OrdinalIgnoreCase) && !root.StartsWith(directory + "\\", StringComparison.OrdinalIgnoreCase) && !directory.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase), "Cache overlaps manifest tree.");
         foreach (DqixStartupInput input in identities)
             Check(!Path.GetFullPath(input.Path).StartsWith(directory + "\\", StringComparison.OrdinalIgnoreCase), "Cache overlaps authoritative input.");

@@ -81,6 +81,59 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // the full interactive preview. No animated grid tiles.
     readonly DqixTileGallery modelGrid = new DqixTileGallery { Name = "ModelTiles", Dock = Forms.DockStyle.Fill, Visible = false };
     DqixThumbnailStore listThumbs, gridThumbs;
+    readonly List<DqixThumbnailStore> thumbnailStores = new List<DqixThumbnailStore>();
+    void TrackThumbnailStore(DqixThumbnailStore store)
+    {
+        lock (thumbnailStores)
+        {
+            thumbnailStores.RemoveAll(s => s != listThumbs && s != gridThumbs && s.IsQuiescent);
+            thumbnailStores.Add(store);
+        }
+    }
+    bool schedulingPaused, shutdownStarted;
+    public void PauseScheduling() { schedulingPaused = true; searchTimer.Stop(); }
+    public void ResumeScheduling() { if (!shutdownStarted) schedulingPaused = false; }
+    // Reversible close preflight: cancel old thumbnail pumps, but retain the preview,
+    // shared cache and research state. Fresh idle stores keep a cancelled close usable.
+    public void BeginCloseDrain()
+    {
+        if (shutdownStarted) return;
+        PauseScheduling();
+        DqixThumbnailStore[] old;
+        lock (thumbnailStores) old = thumbnailStores.ToArray();
+        foreach (DqixThumbnailStore store in old) store.Changed -= RefreshGridTiles;
+        foreach (DqixTileItem item in modelGrid.Items) item.Image = null;
+        listThumbs = new DqixThumbnailStore(choices, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
+        listThumbs.Changed += RefreshGridTiles;
+        gridThumbs = null;
+        TrackThumbnailStore(listThumbs);
+        if (modelGridLayout) BuildGrid(pendingGridSelect);
+        foreach (DqixThumbnailStore store in old) store.BeginShutdown();
+    }
+    public bool IsQuiescent { get { return ActiveWorkers == 0; } }
+    public void BeginShutdown()
+    {
+        if (shutdownStarted) return;
+        shutdownStarted = true; PauseScheduling();
+        DqixTileGallery.DetachImages(modelGrid);
+        CancelPending();
+        DqixThumbnailStore[] stores;
+        lock (thumbnailStores) stores = thumbnailStores.ToArray();
+        foreach (DqixThumbnailStore store in stores) store.Changed -= RefreshGridTiles;
+        foreach (DqixThumbnailStore store in stores) store.BeginShutdown();
+    }
+    public bool WaitForShutdown(int millisecondsTimeout)
+    {
+        if (millisecondsTimeout < 0) throw new ArgumentOutOfRangeException("millisecondsTimeout");
+        BeginShutdown();
+        Stopwatch clock = Stopwatch.StartNew();
+        while (!IsQuiescent)
+        {
+            if (clock.ElapsedMilliseconds >= millisecondsTimeout) return false;
+            Thread.Sleep(5);
+        }
+        return true;
+    }
     DqixModelThumbnailCache thumbCache;
     readonly DqixBrowserMetrics thumbMetrics = new DqixBrowserMetrics();
     DqixPreviewAppearance previewAppearance = new DqixPreviewAppearance();
@@ -100,6 +153,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     PerspectiveCamera camera;
     Point3D center;
     double radius, distance, yaw = 0.5, pitch = 0.15;
+    // Aspect used for the last Fit(). Viewport resizes re-fit by the ratio between the new and
+    // old fit distance, so the model is never cropped by an aspect change while the user's
+    // relative zoom (and yaw/pitch/centre) is preserved.
+    double lastFitAspect = double.NaN;
     System.Windows.Point lastMouse;
     bool dragging;
     // Software rasterizer path (default). The retained WPF 3D path stays behind an explicit debug flag
@@ -134,6 +191,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     Bitmap surfaceBitmap;
     public string SelectedAssetId { get; private set; }
     public bool IndexReady { get { return index != null; } }
+    public DqixModelResources Resources { get { return resources; } }
+    public event Action IndexReadyChanged;
     public int IndexCount { get { return index == null ? 0 : index.Contexts.Count; } }
     public DqixModelIndex Index { get { return index; } }
     public DqixModelResult CurrentResult { get; private set; }
@@ -141,7 +200,15 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public string LastError { get; private set; }
     string lastTextureError;
     public bool IsBusy { get; private set; }
-    public int ActiveWorkers { get { return Interlocked.CompareExchange(ref activeWorkers, 0, 0); } }
+    public int ActiveWorkers
+    {
+        get
+        {
+            int count = Interlocked.CompareExchange(ref activeWorkers, 0, 0);
+            lock (thumbnailStores) foreach (DqixThumbnailStore store in thumbnailStores) count += store.ActiveWorkers;
+            return count;
+        }
+    }
     public int Generation { get { return version; } }
     public string StatusText { get { return status.Text; } }
     public string ProvenanceText { get { return provenance.Text; } }
@@ -309,6 +376,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         choices.DrawMode = Forms.DrawMode.OwnerDrawFixed; choices.ItemHeight = DqixThumbnailList.RowHeight;
         choices.DrawItem += DrawChoice;
         listThumbs = new DqixThumbnailStore(choices, DqixThumbnailList.ImageSize.Width, DqixThumbnailList.ImageSize.Height);
+        TrackThumbnailStore(listThumbs);
         listThumbs.Changed += RefreshGridTiles;
         modelGrid.Appearance = previewAppearance;
         modelGrid.ItemActivated += delegate(DqixTileItem item) {
@@ -454,6 +522,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     public void StartIndex()
     {
+        if (schedulingPaused || shutdownStarted || disposed) return;
         CancelPending(); index = null; Filter();
         int request = version; var source = new CancellationTokenSource(); cancellation = source;
         IsBusy = true; indexing = true; cancel.Enabled = true; load.Enabled = rebuild.Enabled = false;
@@ -464,7 +533,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
             try
             {
                 var ready = resources.BuildIndex(source.Token, message => Ui(request, delegate { SetStatus(message); }));
-                Ui(request, delegate { index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter(); });
+                Ui(request, delegate { index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter(); if (IndexReadyChanged != null) IndexReadyChanged(); });
             }
             catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; SetStatus("Model indexing cancelled."); }); }
             catch (Exception error) { Ui(request, delegate { IsBusy = false; indexing = false; cancel.Enabled = false; LastError = error.Message; SetStatus("Preview unavailable: model list could not load. " + error.Message); }); }
@@ -602,6 +671,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
         item.Label = context.Source ?? "";
         string state = context.LastDisposition ?? "";
         bool loaded = CurrentContext != null && CurrentResult != null && CurrentContext.Id == context.Id;
+        DqixAssetCapability modelCapability = DqixAssetCapabilityAdapter.FromStatus(
+            context.Id ?? "", context.SourceSHA256 ?? "", "model", "NSBMD", state,
+            context.IndexError ?? context.LastDisposition ?? "", "runtime-status", "inferred");
+        if (state.StartsWith("Verified", StringComparison.Ordinal) ||
+            state.StartsWith("Geometry with explicit untextured", StringComparison.Ordinal))
+        {
+            modelCapability.PreviewStatus = DqixAssetPreviewStatus.Viewable;
+            modelCapability.ReasonCode = DqixAssetCapabilityReasonCodes.None;
+            modelCapability.PreviewStatusText = "viewable";
+        }
+        item.AssetCapability = modelCapability;
         if (state.StartsWith("Unavailable", StringComparison.Ordinal))
         {
             item.State = DqixBrowserItemState.Unavailable;
@@ -658,7 +738,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             DqixModelContext pending = context;
             int width = DqixThumbnailList.ImageSize.Width, height = DqixThumbnailList.ImageSize.Height;
-            listThumbs.Request(context.Id, delegate { return RenderModelThumbnail(pending, width, height, generation); });
+            if (!schedulingPaused) listThumbs.RequestCancellable(context.Id, delegate(CancellationToken token) { return RenderModelThumbnail(pending, width, height, generation, token); });
         }
         string subtitle = failed ? "preview unavailable" : described.Subtitle;
         string error = failed ? "preview unavailable" : null;
@@ -675,6 +755,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             if (gridThumbs != null) { gridThumbs.Changed -= RefreshGridTiles; gridThumbs.Dispose(); }
             gridThumbs = new DqixThumbnailStore(modelGrid, area.Width, area.Height);
+            TrackThumbnailStore(gridThumbs);
             gridThumbs.Changed += RefreshGridTiles;
         }
         foreach (object value in choices.Items) modelGrid.Items.Add(CreateTile((DqixModelContext)value));
@@ -705,7 +786,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         DqixModelContext pending = context;
         System.Drawing.Size area = modelGrid.ImageArea;
         int generation = filterVersion;
-        gridThumbs.Request(context.Id, delegate { return RenderModelThumbnail(pending, area.Width, area.Height, generation); });
+        if (!schedulingPaused) gridThumbs.RequestCancellable(context.Id, delegate(CancellationToken token) { return RenderModelThumbnail(pending, area.Width, area.Height, generation, token); });
     }
     private void RefreshGridTiles()
     {
@@ -741,8 +822,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // Load (never the live CurrentResult mesh or its pose buffers) and shares the
     // verified render/cache pipeline rather than a second converter. ROM-scoped
     // disk cache keyed by exact dependencies plus recipe versions and dimensions.
-    private Bitmap RenderModelThumbnail(DqixModelContext context, int maxWidth, int maxHeight, int generation)
+    private Bitmap RenderModelThumbnail(DqixModelContext context, int maxWidth, int maxHeight, int generation, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (context == null || resources == null) return null;
         if (!String.IsNullOrEmpty(context.IndexError)) return null;
         if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
@@ -766,14 +848,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 // Availability failures are cached separately and retried only when the
                 // dependency fingerprint changes. A hit never bypasses validation below.
                 if (thumbCache.IsFailed(key, fingerprint)) return null;
-                Bitmap remembered = thumbCache.GetMemory(key);
+                Bitmap remembered = thumbCache.CopyMemory(key);
                 if (remembered != null)
                 {
                     try
                     {
-                        Bitmap copy = new Bitmap(remembered);
                         thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
-                        return copy;
+                        return remembered;
                     }
                     catch (Exception) { }
                 }
@@ -785,22 +866,23 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     bool valid = false;
                     try
                     {
-                        valid = String.Equals(DqixModelResources.Hash(context.SourcePath, CancellationToken.None), context.SourceSHA256, StringComparison.OrdinalIgnoreCase) &&
-                            String.Equals(DqixModelResources.Hash(context.NativePath, CancellationToken.None), context.NativeSHA256, StringComparison.OrdinalIgnoreCase);
+                        valid = String.Equals(DqixModelResources.Hash(context.SourcePath, token), context.SourceSHA256, StringComparison.OrdinalIgnoreCase) &&
+                            String.Equals(DqixModelResources.Hash(context.NativePath, token), context.NativeSHA256, StringComparison.OrdinalIgnoreCase);
                     }
                     catch (Exception) { valid = false; }
                     if (!valid) { try { disk.Dispose(); } catch (ObjectDisposedException) { } return null; }
+                    Bitmap copy = new Bitmap(disk);
                     thumbCache.PutMemory(key, disk);
                     thumbMetrics.RecordWarm(clock.Elapsed.TotalMilliseconds);
-                    try { return new Bitmap(disk); }
-                    catch (Exception) { return null; }
+                    return copy;
                 }
             }
             // Keyed by exact dependencies, so a stale search's completed work is reusable
             // rather than harmful; RefreshGridTiles still guards repaints by generation.
             // The result below is discarded when this request went stale mid-load.
             if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
-            DqixModelResult result = resources.LoadThumbnail(context, CancellationToken.None, null);
+            DqixModelResult result = resources.LoadThumbnail(context, token, null);
+            token.ThrowIfCancellationRequested();
             if (disposed || generation != filterVersion) throw new OperationCanceledException("Thumbnail page changed.");
             // Isolated worker result: the live CurrentResult mesh and its pose buffers
             // are never touched; rest pose needs no Pose() call at all.
@@ -825,11 +907,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
                 Dictionary<int, DqixModelTexture> textures = new Dictionary<int, DqixModelTexture>();
                 foreach (var part in result.Mesh.Parts)
                 {
+                    token.ThrowIfCancellationRequested();
                     if (part == null || !part.HasTextureCoordinates || part.TexturePath == null) continue;
                     try
                     {
                         if (!String.IsNullOrEmpty(part.TextureSHA256) &&
-                            !String.Equals(DqixModelResources.Hash(part.TexturePath, CancellationToken.None), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
+                            !String.Equals(DqixModelResources.Hash(part.TexturePath, token), part.TextureSHA256, StringComparison.OrdinalIgnoreCase))
                             continue;
                         textures[part.MaterialIndex] = DqixModelTexture.FromFile(part.TexturePath);
                     }
@@ -839,7 +922,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                     rasterOptions.BackgroundR, rasterOptions.BackgroundG, rasterOptions.BackgroundB);
                 DqixModelRasterizer.Render(frame, camera, result.Mesh.Parts,
                     delegate(DqixModelPart part) { DqixModelTexture found; return textures.TryGetValue(part.MaterialIndex, out found) ? found : null; },
-                    rasterOptions, CancellationToken.None);
+                    rasterOptions, token);
+                token.ThrowIfCancellationRequested();
                 Bitmap bitmap = frame.ToBitmap();
                 if (thumbCache != null)
                 {
@@ -892,6 +976,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     }
     public void StartPreview(bool forceRebuild)
     {
+        if (schedulingPaused || shutdownStarted || disposed) return;
         var selected = choices.SelectedItem as DqixModelContext;
         if (selected == null) throw new InvalidOperationException("Choose an explicit model source.");
         CancelPending(); int request = version; var source = new CancellationTokenSource(); cancellation = source;
@@ -1019,6 +1104,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (surface == null) return;
         if (surface.ClientSize.Width <= 0 || surface.ClientSize.Height <= 0) return;
+        RefitForViewportChange();
         if (CurrentResult != null) RenderSoftwareFrame(CurrentResult);
     }
     void RenderSoftwareFrame(DqixModelResult result)
@@ -1061,14 +1147,26 @@ public sealed class DqixModelBrowser : Forms.UserControl
         Bitmap previous = surfaceBitmap; surfaceBitmap = bitmap; surface.Image = bitmap;
         if (previous != null) previous.Dispose();
     }
-    // Nearest-neighbour integer upscale, centred, so the displayed pixels stay square and chunky like
-    // the DS panel. No filtering is introduced between the rendered frame and the screen.
+    // Nearest-neighbour scaling, centred. Preserve crisp integer enlargement at normal sizes,
+    // but allow a nearest-neighbour downscale when a narrow/small viewport is below 256x192;
+    // forcing scale >= 1 clipped the fixed DS frame at split/minimized sizes.
     Bitmap Upscale(DqixModelFrame native)
     {
         int width = surface.ClientSize.Width, height = surface.ClientSize.Height;
         if (width <= 0 || height <= 0) { width = native.Width; height = native.Height; }
-        int scale = Math.Max(1, Math.Min(width / native.Width, height / native.Height));
-        int drawWidth = native.Width * scale, drawHeight = native.Height * scale;
+        double fitScale = Math.Min(width / (double)native.Width, height / (double)native.Height);
+        int integerScale = Math.Min(width / native.Width, height / native.Height);
+        int drawWidth, drawHeight;
+        if (integerScale >= 1)
+        {
+            drawWidth = native.Width * integerScale;
+            drawHeight = native.Height * integerScale;
+        }
+        else
+        {
+            drawWidth = Math.Max(1, Math.Min(width, (int)Math.Floor(native.Width * fitScale)));
+            drawHeight = Math.Max(1, Math.Min(height, (int)Math.Floor(native.Height * fitScale)));
+        }
         var bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(bitmap))
         {
@@ -1168,7 +1266,28 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (radius <= 0) return;
         double aspect = Aspect();
-        distance = radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, aspect))) * 1.1; UpdateCamera();
+        if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) return;
+        distance = FitDistance(aspect); lastFitAspect = aspect; UpdateCamera();
+    }
+    double FitDistance(double aspect)
+    {
+        if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) aspect = 1;
+        return radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, aspect))) * 1.1;
+    }
+    // Window/splitter resize changes the camera's aspect, not the model. Re-fit by the ratio of
+    // the old and new fit distances so the whole model stays visible; a user zoom is kept as the
+    // same relative factor. DS-screen mode has a fixed 256x192 aspect, so this is a no-op there.
+    void RefitForViewportChange()
+    {
+        if (legacyWpf || radius <= 0) return;
+        double aspect = Aspect();
+        if (aspect <= 0 || Double.IsNaN(aspect) || Double.IsInfinity(aspect)) return;
+        if (!(lastFitAspect > 0)) { lastFitAspect = aspect; return; }
+        if (Math.Abs(aspect - lastFitAspect) <= Math.Max(0.0001, lastFitAspect * 0.001)) return;
+        double ratio = FitDistance(aspect) / FitDistance(lastFitAspect);
+        if (ratio > 0 && !Double.IsNaN(ratio) && !Double.IsInfinity(ratio))
+            distance = Math.Max(radius * 1.1, Math.Min(radius * 20, distance * ratio));
+        lastFitAspect = aspect;
     }
     public void ResetCamera() { yaw = 0.5; pitch = 0.15; Fit(); }
     public string CapturePreview(string fileName)
@@ -1267,8 +1386,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         {
             return DqixAnimatedExport.ExportGif(recipe, delegate(int i)
             {
-                double seconds = i / fps;
-                if (clip.Duration > 0) seconds = seconds % clip.Duration;
+                // Capture on a normalized timeline so the requested clip endpoints are
+                // deterministic and independent of the chosen output FPS.
+                double normalized = DqixPlayerAnimationSampler.NormalizedTime(0.0, 1.0, i, frames);
+                double seconds = DqixPlayerAnimationSampler.ClipSeconds(clip, normalized);
                 DqixModelSkin.Pose(CurrentResult.Mesh, savedClip, seconds, SmoothMotion);
                 if (materialAnimation && (CurrentResult.Mesh.MaterialTracks.Count > 0 || CurrentResult.Mesh.PatternClips.Count > 0))
                 {
@@ -1866,6 +1987,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     {
         if (disposing && !disposed)
         {
+            if (!WaitForShutdown(250))
+                throw new InvalidOperationException("Model browser shutdown incomplete: workers are still running. Resources retained; retry after drain.");
+            foreach (DqixThumbnailStore store in thumbnailStores) store.Dispose();
+            if (thumbCache != null) thumbCache.ClearMemory();
             disposed = true; CancelPending(); searchTimer.Dispose();
             animationTimer.Stop(); animationTimer.Dispose(); restPositions = null;
             if (wpf != null) wpf.ReleaseMouseCapture();

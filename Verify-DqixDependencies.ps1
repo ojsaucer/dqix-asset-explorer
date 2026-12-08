@@ -5,6 +5,9 @@ Verifies the explicit runtime file closure and the licensed, pinned converter.
 param([string]$Workspace = $PSScriptRoot, [switch]$SourceOnly)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# With powershell.exe -File, script-root defaults can bind before PSScriptRoot
+# is populated. Resolve the default in the script body, never against the CWD.
+if ([string]::IsNullOrWhiteSpace($Workspace)) { $Workspace = $PSScriptRoot }
 . "$PSScriptRoot\DqixFileSafety.ps1"
 $root = Get-DqixLocalPath $Workspace
 $spec = Get-Content -LiteralPath (Join-Path $root 'dqix-release-files.json') -Raw | ConvertFrom-Json

@@ -1,0 +1,11 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+$root=$PSScriptRoot
+$files=@('DqixViewerStartup.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixEquipmentInventoryModel.cs','DqixPlayerPreview.cs','DqixPlayerPreviewSession.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs')|%{Join-Path $root $_}
+$stub=Join-Path $env:TEMP ('DqixModelResourcesStub-'+[Guid]::NewGuid().ToString('N')+'.cs')
+'public class DqixTextureEvidence { public class Texture { public int Width,Height,OriginalWidth,OriginalHeight,Params; } } public class DqixModelResources { public class Addressing { public bool TransformResolved; public int Width,Height,Flags; public double ScaleX,ScaleY,TranslateX,TranslateY,Rotation,UMultiplier,VMultiplier,UOffset,VOffset; } public static void ResolveTextureTransform(Addressing a, DqixTextureEvidence.Texture t) { } public static string Hash(string p, System.Threading.CancellationToken t) { return ""; } } public sealed class SyntheticMeshProvider : IDqixPlayerPreviewMeshProvider { public DqixModelMesh Resolve(DqixEquipmentInventoryRow row, System.Threading.CancellationToken token) { var m=new DqixModelMesh(); var p=new DqixModelPart(); p.Positions.Add(new System.Windows.Media.Media3D.Point3D(-1,0,0)); p.Positions.Add(new System.Windows.Media.Media3D.Point3D(1,0,0)); p.Positions.Add(new System.Windows.Media.Media3D.Point3D(0,1,0)); p.Indices.AddRange(new int[]{0,1,2}); m.Parts.Add(p); return m; } }'|Set-Content $stub -Encoding ASCII
+try { Add-Type -Path ($files+$stub) -ReferencedAssemblies @('System.Drawing','System.Core','System.Xml','System.Xml.Linq','WindowsBase','PresentationCore') } finally { Remove-Item $stub -Force -ErrorAction SilentlyContinue }
+$s=[DqixPlayerPreviewSession]::new();$row=[DqixEquipmentInventoryRow]@{RowId='x';Slot='weapon';Compatibility='yes';ThreeDStatus='3d-compatible';SourceHash='hash'};$s.Select($row)
+$service=[DqixPlayerPreviewRenderService]::new([SyntheticMeshProvider]::new());$bmp=$service.Render($s,'',64,64,[Threading.CancellationToken]::None)
+if($null -eq $bmp -or $bmp.Width -ne 64){throw 'render service did not return bitmap'};$bmp.Dispose();Write-Host 'Player preview render service test passed.'

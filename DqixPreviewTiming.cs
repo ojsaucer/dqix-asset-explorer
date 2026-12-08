@@ -11,8 +11,9 @@ using System;
 //   and new 0.5x matches old 0.25x. This is an owner-requested inspection
 //   baseline, not newly established native game timing. Source rate and the
 //   effective inspection rate are reported as distinct fields.
-// - Sprites: the inspection baseline becomes 15 * u ticks/s instead of
-//   30 * u. DurationTicks records keep their raw unsigned source values and
+// - Sprites: after owner playback review, the inspection baseline is 60 * u
+//   ticks/s (current 4x becomes new Normal) with a bounded 8x maximum.
+//   DurationTicks records keep their raw unsigned source values and
 //   the strict elapsed > duration step rule, link order and terminal holds
 //   are preserved. No milliseconds conversion is claimed.
 //
@@ -24,15 +25,21 @@ public static class DqixPreviewTiming
 {
     // Versioned inspection profile. Future natively verified timing uses a new
     // profile version, never a hidden blanket correction of this one.
-    public const string ProfileVersion = "inspect-v1";
+    public const string ProfileVersion = "inspect-v2";
     public const string TimingNote = "approximate inspection timing, not native tick proof";
-    public const int TimingSchemaVersion = 1;
+    public const int TimingSchemaVersion = 2;
+    // The owner-requested sprite profile change does not alter model timing.
+    public const int ModelTimingSchemaVersion = 1;
 
     // Models advance source time at half the authored rate at Normal.
     public const double ModelInspectionScale = 0.5;
-    // Sprites advance 15 inspection ticks per wall second at Normal (was 30).
-    public const double SpriteInspectionTicksPerSecond = 15.0;
+    // Owner-reported current 4x is the new Normal. Previous inspect-v1 was 15/s;
+    // the pre-rebase profile baseline was 30/s. Neither is claimed as native timing.
+    public const double SpriteInspectionTicksPerSecond = 60.0;
+    public const double SpritePriorInspectionTicksPerSecond = 15.0;
     public const double SpriteLegacyTicksPerSecond = 30.0;
+    public const double SpriteMinUserMultiplier = 0.25;
+    public const double SpriteMaxUserMultiplier = 8.0;
     // Display cadence target, independent of source key density and speed.
     public const double DisplayTargetHz = 60.0;
     public const int DisplayIntervalMilliseconds = 16;
@@ -92,7 +99,15 @@ public static class DqixPreviewTiming
     // Sprites: inspection ticks per wall second at multiplier u.
     public static double SpriteTicksPerSecond(double userMultiplier)
     {
-        return SpriteInspectionTicksPerSecond * ClampUserMultiplier(userMultiplier);
+        return SpriteInspectionTicksPerSecond * ClampSpriteMultiplier(userMultiplier);
+    }
+
+    public static double ClampSpriteMultiplier(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value)) return 1.0;
+        if (value < SpriteMinUserMultiplier) return SpriteMinUserMultiplier;
+        if (value > SpriteMaxUserMultiplier) return SpriteMaxUserMultiplier;
+        return value;
     }
 
     public static double SpriteTicksFromWallSeconds(double wallSeconds, double userMultiplier)
@@ -102,7 +117,7 @@ public static class DqixPreviewTiming
     }
 
     // Per-step dwell for bounded inspection playback. DurationTicks is the raw
-    // source value; only the inspection baseline changed (15 instead of 30).
+    // source value; the display profile maps it to the new approximate 60/s Normal.
     public static double SpriteStepDurationSeconds(uint durationTicks, double userMultiplier)
     {
         return ((double)durationTicks + 1.0) / SpriteTicksPerSecond(userMultiplier);
@@ -127,8 +142,8 @@ public static class DqixPreviewTiming
 
     public static double SpriteMultiplierFromRate(double updatesPerSecond)
     {
-        if (!(updatesPerSecond > 0)) return 1.0;
-        return ClampUserMultiplier(updatesPerSecond / SpriteInspectionTicksPerSecond);
+        if (!(updatesPerSecond > 0) || double.IsNaN(updatesPerSecond) || double.IsInfinity(updatesPerSecond)) return 1.0;
+        return ClampSpriteMultiplier(updatesPerSecond / SpriteInspectionTicksPerSecond);
     }
 
     public static double SpriteRateFromMultiplier(double userMultiplier)
@@ -136,13 +151,13 @@ public static class DqixPreviewTiming
         return SpriteTicksPerSecond(userMultiplier);
     }
 
-    // Migration of stored pre-rebase speeds. Implicit defaults move to the new
-    // Normal (u=1); explicitly chosen speeds are doubled in multiplier terms
-    // so their physical playback speed is preserved (new 2x == old 1x).
-    // Stored values carry TimingSchemaVersion; version 0 means pre-rebase.
+    // Implicit speed always moves to the owner-confirmed new Normal. v0 is the
+    // original UI profile, v1 is inspect-v1 (15/s with a 4x effective cap), and
+    // v2 is this 60/s, 8x profile. Explicit values preserve their old effective
+    // wall-clock rate where that rate was previously clamped.
     public static double MigrateLegacyModelMultiplier(double storedFactor, bool wasExplicit, int storedSchemaVersion)
     {
-        if (storedSchemaVersion >= TimingSchemaVersion)
+        if (storedSchemaVersion >= ModelTimingSchemaVersion)
             return ClampUserMultiplier(storedFactor);
         if (!wasExplicit) return 1.0;
         return ClampUserMultiplier(storedFactor * 2.0);
@@ -151,10 +166,12 @@ public static class DqixPreviewTiming
     public static double MigrateLegacySpriteRate(double storedUpdatesPerSecond, bool wasExplicit, int storedSchemaVersion)
     {
         if (storedSchemaVersion >= TimingSchemaVersion)
-            return Math.Max(1.0, Math.Min(120.0, storedUpdatesPerSecond));
+            return Math.Max(SpriteInspectionTicksPerSecond * SpriteMinUserMultiplier,
+                Math.Min(SpriteInspectionTicksPerSecond * SpriteMaxUserMultiplier, storedUpdatesPerSecond));
         if (!wasExplicit) return SpriteInspectionTicksPerSecond;
-        // Same numeric rate keeps the same physical dwell; only the baseline
-        // (and therefore the displayed multiplier) changed.
+        if (storedSchemaVersion == 1)
+            return Math.Max(SpritePriorInspectionTicksPerSecond * MinUserMultiplier,
+                Math.Min(SpritePriorInspectionTicksPerSecond * MaxUserMultiplier, storedUpdatesPerSecond));
         return Math.Max(1.0, Math.Min(120.0, storedUpdatesPerSecond));
     }
 }

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "assetId": "model-synthetic-1",
+  "sourceHash": "4444444444444444444444444444444444444444444444444444444444444444",
+  "assetFamily": "model",
+  "nativeSignature": "MDL",
+  "geometryAvailable": false,
+  "materialAvailable": false,
+  "textureAvailable": false,
+  "animationAvailable": false,
+  "previewStatus": "Unsupported",
+  "reasonCode": "missing-geometry",
+  "detail": "No geometry was decoded.",
+  "provenance": "synthetic",
+  "confidence": "candidate"
+}

@@ -20,6 +20,10 @@ public static class DqixAnimatedExport
         public int FrameCount;
         public string SamplingMode = "smooth"; // smooth / source-step
         public string TimingProfileVersion;
+        // Optional per-frame GIF delays in centiseconds. When it has FrameCount entries,
+        // these override the uniform FramesPerSecond delay (used for variable-duration
+        // sprite steps whose dwell depends on the preview speed).
+        public List<int> FrameDelaysCentiseconds = new List<int>();
         public Dictionary<string, string> SourceHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         public List<string> Limitations = new List<string>();
     }
@@ -61,23 +65,36 @@ public static class DqixAnimatedExport
         try
         {
             string gifPath = Path.Combine(output, "animation.gif");
-            int delay = GifDelayFromFps(recipe.FramesPerSecond);
-            // Build the frame-delay property item once.
-            byte[] delayBytes = new byte[4];
-            delayBytes[0] = (byte)(delay & 0xFF);
-            delayBytes[1] = (byte)((delay >> 8) & 0xFF);
+            int uniformDelay = GifDelayFromFps(recipe.FramesPerSecond);
+            Func<int, int> delayForFrame = delegate(int i)
+            {
+                if (recipe.FrameDelaysCentiseconds != null && recipe.FrameDelaysCentiseconds.Count == recipe.FrameCount)
+                {
+                    int d = recipe.FrameDelaysCentiseconds[i];
+                    if (d < 1) d = 1;
+                    return d;
+                }
+                return uniformDelay;
+            };
             // PropertyTagFrameDelay = 0x5100
-            var delayItem = (PropertyItem)Activator.CreateInstance(typeof(PropertyItem), true);
-            delayItem.Id = 0x5100;
-            delayItem.Type = 4; // PropertyTagTypeLong
-            delayItem.Len = 4;
-            delayItem.Value = delayBytes;
+            Func<int, PropertyItem> delayItemFor = delegate(int delay)
+            {
+                byte[] delayBytes = new byte[4];
+                delayBytes[0] = (byte)(delay & 0xFF);
+                delayBytes[1] = (byte)((delay >> 8) & 0xFF);
+                var item = (PropertyItem)Activator.CreateInstance(typeof(PropertyItem), true);
+                item.Id = 0x5100;
+                item.Type = 4; // PropertyTagTypeLong
+                item.Len = 4;
+                item.Value = delayBytes;
+                return item;
+            };
 
             Bitmap first = frameFactory(0);
             if (first == null) throw new IOException("Frame 0 render failed.");
             try
             {
-                first.SetPropertyItem(delayItem);
+                first.SetPropertyItem(delayItemFor(delayForFrame(0)));
                 var gifCodec = GetGifCodec();
                 var multiParams = new System.Drawing.Imaging.EncoderParameters(1);
                 multiParams.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.SaveFlag, (long)System.Drawing.Imaging.EncoderValue.MultiFrame);
@@ -87,7 +104,7 @@ public static class DqixAnimatedExport
                     using (var frame = frameFactory(i))
                     {
                         if (frame == null) throw new IOException("Frame " + i + " render failed.");
-                        frame.SetPropertyItem(delayItem);
+                        frame.SetPropertyItem(delayItemFor(delayForFrame(i)));
                         var frameParams = new System.Drawing.Imaging.EncoderParameters(1);
                         frameParams.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.SaveFlag, (long)System.Drawing.Imaging.EncoderValue.FrameDimensionTime);
                         first.SaveAdd(frame, frameParams);

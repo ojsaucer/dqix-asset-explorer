@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CheckpointPath,
     [string]$ManifestDirectory,
@@ -15,8 +15,10 @@ try {
     $ProgressState.Phase='Reading validated checkpoint'
     $CancellationToken.ThrowIfCancellationRequested()
     $checkpointFile=(Resolve-Path -LiteralPath $CheckpointPath).Path
+    . "$PSScriptRoot\DqixWorkspace.ps1"
+    Assert-DqixNoPendingRepair ([IO.Path]::GetDirectoryName($checkpointFile))
     $checkpointHash=(Get-FileHash -LiteralPath $checkpointFile -Algorithm SHA256).Hash
-    $checkpoint=Get-Content -LiteralPath $checkpointFile -Raw|ConvertFrom-Json
+    $checkpoint=Get-Content -LiteralPath $checkpointFile -Raw -Encoding UTF8|ConvertFrom-Json
     if((Get-FileHash -LiteralPath $checkpointFile -Algorithm SHA256).Hash -cne $checkpointHash){throw 'Checkpoint changed while reading.'}
     if ($checkpoint.PSObject.Properties['DataWorkspace']) {
         if ($DataWorkspace -and [IO.Path]::GetFullPath($DataWorkspace) -ine [IO.Path]::GetFullPath($checkpoint.DataWorkspace)) { throw 'DataWorkspace differs from selected checkpoint.' }
@@ -25,18 +27,22 @@ try {
     if (!$DataWorkspace) { $DataWorkspace = $PSScriptRoot }
     . "$PSScriptRoot\DqixFileSafety.ps1"
     $DataWorkspace = Get-DqixLocalPath $DataWorkspace
+    Assert-DqixNoPendingRepair $DataWorkspace
     if($checkpoint.SchemaVersion -ne 1 -or $checkpoint.Status -ne 'validated' -or !$checkpoint.ArtifactValidated -or $checkpoint.PublicationPerformed){throw 'Viewer checkpoint is not a validated private cohort.'}
     if(!$ManifestDirectory){$ManifestDirectory=$checkpoint.ManifestDirectory}
     $manifests=(Resolve-Path -LiteralPath $ManifestDirectory).Path.TrimEnd('\')
+    Assert-DqixNoPendingRepair $manifests
     if($manifests -ine [IO.Path]::GetFullPath($checkpoint.ManifestDirectory).TrimEnd('\')){throw 'ManifestDirectory differs from selected checkpoint.'}
-    $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
-        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
+    $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
+        'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs',
+        'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs','DqixAudioInventory.cs')
     $helpers += 'DqixAreaScenes.cs'
     $helpers += 'DqixDurableJson.cs'
     $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
     $bound += 'dqix-monster-naming-pilot-sources.json'
     $bound += 'Open-DqixSourceRepair.ps1'
+    $bound += 'DqixResourcePackages.ps1'
     $hashes=@{}
     foreach($name in $bound){
         $helperPath=Join-Path $PSScriptRoot $name
@@ -49,6 +55,31 @@ try {
     Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
         (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
     $CancellationToken.ThrowIfCancellationRequested()
+    $resourcePackages=$null;$fontPin=$null;$symbolPackage=$null;$symbolPin=$null;$fontEntries=0;$symbolEntries=0
+    if($checkpoint.PSObject.Properties['ResourcePackages']){
+        $ProgressState.Phase='Verifying ROM-bound fonts and candidate symbols'
+        . "$PSScriptRoot\DqixResourcePackages.ps1"
+        Confirm-DqixResourcePackages $DataWorkspace $checkpoint.RomSHA256 $checkpoint.ResourcePackages $CancellationToken
+        $resourcePackages=$checkpoint.ResourcePackages
+        foreach($package in $resourcePackages.Packages){
+            if($package.Kind-ceq 'fonts'){
+                $fontPin=$package.ManifestSHA256
+                $fonts=[DqixFontLibrary]::new($DataWorkspace,$null,$fontPin)
+                foreach($entry in $fonts.Manifest.Entries){$CancellationToken.ThrowIfCancellationRequested();$image=$fonts.ReadNative($entry.Id);if($null-ne $image){$image.Dispose()}}
+                $fontEntries=$fonts.Manifest.EntryCount
+            }else{
+                $symbolPackage=$package.Directory;$symbolPin=$package.ManifestSHA256
+                $symbols=[DqixSymbolLibrary]::new($DataWorkspace,$symbolPackage,$symbolPin,$null)
+                foreach($entry in $symbols.Manifest.Entries){foreach($context in $entry.Contexts){
+                    $CancellationToken.ThrowIfCancellationRequested()
+                    if($context.Status-cne 'candidate-palette-unverified'){throw 'ROM-generated symbols must remain explicitly unverified candidates.'}
+                    $image=$symbols.ReadNative($entry.Id,$context.Id,$false,$true);$image.Dispose()
+                }}
+                $symbolEntries=$symbols.Manifest.Entries.Length
+            }
+        }
+        if($fontEntries-ne 539 -or $symbolEntries-ne 53){throw 'Prepared font/symbol slice has unexpected entry counts.'}
+    }
     $ProgressState.Phase='Verifying sprite layout approvals'
     . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
     $approvals=Read-DqixSpriteLayoutEvidence "$PSScriptRoot\dqix-sprite-layout-evidence.json" $DataWorkspace $true
@@ -94,7 +125,8 @@ try {
     }
     $CancellationToken.ThrowIfCancellationRequested()
     $ProgressState.Phase='Verified catalog ready'
-    [pscustomobject]@{Library=$library;Maps=$maps;SavedSelections=$store;Checkpoint=$checkpointFile;DataWorkspace=$DataWorkspace;ManifestDirectory=$manifests;CacheState=$catalog.CacheState;Fingerprint=$catalog.Fingerprint}
+    [pscustomobject]@{Library=$library;Maps=$maps;SavedSelections=$store;Checkpoint=$checkpointFile;DataWorkspace=$DataWorkspace;ManifestDirectory=$manifests;CacheState=$catalog.CacheState;Fingerprint=$catalog.Fingerprint;
+        ResourcePackages=$resourcePackages;FontManifestSHA256=$fontPin;SymbolPackageRelative=$symbolPackage;SymbolManifestSHA256=$symbolPin;FontEntries=$fontEntries;SymbolEntries=$symbolEntries}
     $catalog=$null
 } finally {
     if($null -ne $catalog){$catalog.Dispose()}

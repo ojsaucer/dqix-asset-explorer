@@ -208,7 +208,7 @@ function Wait-NoRepairWindow([int]$ProcessId,[int]$TimeoutMs=30000){
 }
 function Initialize-RepairPanelTypes {
     if('DqixResearchWindow' -as [type]){return}
-    $files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
+    $files=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
     Add-Type -Path @($files|ForEach-Object{Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Core','System.Drawing','System.Windows.Forms','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
 }
 
@@ -470,11 +470,24 @@ try {
     $startupMoved=Move-RepairFixture $startupOrigin (Join-Path $run 'startup moved with spaces')
     $startupBefore=Snapshot $startupMoved.Scope
     $env:DQIX_SOURCE_REPAIR_PROMPT='suppress'
-    $startupRun=Start-DqixTestChild (Join-Path $PSScriptRoot 'Start-DqixTextureViewer.ps1') ('-Workspace "'+$startupMoved.Root+'" -RomPath "'+$romFile+'" -ValidateOnly') 240000
+    $failureSummary=Join-Path $run 'startup-failure-summary.txt'
+    $startupRun=Start-DqixTestChild (Join-Path $PSScriptRoot 'Start-DqixTextureViewer.ps1') ('-Workspace "'+$startupMoved.Root+'" -RomPath "'+$romFile+'" -FailureSummaryPath "'+$failureSummary+'" -ValidateOnly') 240000
     Check ($startupRun.ExitCode -eq 1) 'a non-interactive startup failure keeps its exit code'
     Check ($startupRun.Stderr -match 'relocation') 'the relocation-required failure presentation is unchanged'
     Check ((Snapshot $startupMoved.Scope) -ceq $startupBefore) 'the suppressed startup prompt wrote nothing'
-    Check ($startupRun.Stderr -match [regex]::Escape($startupMoved.Root)) 'the failure diagnostic stayed inside the resolved workspace (the viewer $Workspace was not clobbered)'
+    # Native stderr wraps long paths; prove actual file containment using the raw
+    # launcher summary rather than a substring in formatted console presentation.
+    Check (Test-Path -LiteralPath $failureSummary -PathType Leaf) 'startup wrote the requested unformatted failure summary'
+    $failureText=[IO.File]::ReadAllText($failureSummary)
+    $logMatch=[regex]::Match($failureText,'(?m)^Local log: (.+)\r?$')
+    Check ($logMatch.Success) 'the unformatted summary reports a diagnostic path'
+    $diagnosticPath=$logMatch.Groups[1].Value.TrimEnd("`r")
+    Check (Test-Path -LiteralPath $diagnosticPath -PathType Leaf) 'the reported startup diagnostic actually exists'
+    $diagnosticParent=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($diagnosticPath))
+    $expectedDiagnosticParent=[IO.Path]::GetFullPath((Join-Path $startupMoved.Root 'diagnostics'))
+    Check ($diagnosticParent.Equals($expectedDiagnosticParent,[StringComparison]::OrdinalIgnoreCase) -and [IO.Path]::GetFileName($diagnosticPath) -match '^diagnostic-[a-fA-F0-9-]{36}\.json$') 'the failure diagnostic stayed directly inside the resolved workspace diagnostics directory'
+    $failureRecord=Get-Content -LiteralPath $diagnosticPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    Check ($failureRecord.message -match 'relocation' -and $failureRecord.stage -match '^checkpoint-(discovery|repair-declined)$') 'the contained diagnostic records the actual checkpoint relocation failure'
     $env:DQIX_SOURCE_REPAIR_PROMPT=$savedPrompt
 
     Assert-NoResidue $run

@@ -1,0 +1,71 @@
+# Repository instructions
+
+## Scope
+
+This project is a **browsing and export toolchain for Dragon Quest IX (Nintendo
+DS, USA `YDQE`) files**. It prepares a user's own ROM into a local, hash-scoped
+workspace and then lets the user inspect and export textures, sprites, maps, 3D
+models, fonts, battle-UI ("Symbols") contexts, audio, and player-part previews.
+
+It is **not** a game runtime, engine port, emulator, or ROM patching tool. The
+experimental Switch runtime port that briefly lived in `port/` and `docs/port/`
+was cut on 2026-12-08 and must not be reintroduced. ROM write-back, general
+model replacement, and full-game coverage claims are out of scope.
+
+Do not commit ROMs, extracted assets, generated PNG libraries, font/symbol
+packages, caches, or test receipts. `.gitignore` is default-deny and re-includes
+only authored source, docs, contract tests, and reviewed metadata.
+
+## Layout
+
+- Root `*.ps1` — the application: preparation pipeline, launchers, builders,
+  and the test suite (`Test-Dqix*.ps1`, 162 scripts).
+- Root `*.cs` — helpers compiled at runtime with `Add-Type` for .NET Framework:
+  the viewer form, model parsing/rasterizing, catalogs, research store, and
+  symbol/palette evidence code.
+- `docs/workbench/` — status, gates, acceptance matrices, and research notes.
+  `docs/workbench/completion-status.md` is the current truth; older plan
+  documents are historical and can be stale.
+- `tests/workbench/` — contract fixtures and assertions used by the gate.
+- `data/` — reviewed, redistributable reference metadata only.
+
+## Running the product
+
+```powershell
+# First run (20-40 min, writes a fresh hash-scoped workspace):
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 -RomPath "D:\Games\dqix.nds"
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTextureViewer.ps1 -RomPath "D:\Games\dqix.nds"
+
+# Metadata-only research window, no ROM preparation needed:
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1
+```
+
+Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with
+`Build-DqixRelease.ps1`; the public allowlist is `dqix-release-files.json`.
+
+## Verification
+
+```powershell
+# Synthetic, ROM-free gate (fast; this is what CI runs):
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+
+# Full clean-room gate (needs a ROM, ~20-40 min, requires explicit approval):
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCleanRoom.ps1 -RomPath <path>
+```
+
+Treat `Implemented` and `Verified` as different states. Never start a ROM
+preparation, clean-room run, or release build without explicit approval; never
+delete existing run directories or use `-Force` to make a check pass.
+
+## Rules for changing code
+
+- Preserve native asset identities and bytes. A derived preview, a candidate
+  palette, and an admitted game-color palette must stay visibly distinct; never
+  replace a missing image with a guess.
+- Keep full-hash identity checks, protected-output/containment guards, and the
+  separate export baskets intact. Do not weaken a guard to simplify a change.
+- Do not rewrite whole modules, add dependencies, or change durable schemas
+  without a reviewed design. New runtime files must be registered in
+  `CompileAll2.ps1`, the startup fingerprint, and `dqix-release-files.json`.
+- Do not claim a test passed unless it ran; report skipped or blocked checks as
+  limitations.

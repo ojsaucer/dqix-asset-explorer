@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "assetId": "audio-synthetic-1",
+  "sourceHash": "3333333333333333333333333333333333333333333333333333333333333333",
+  "signature": "SDAT",
+  "container": "SDAT",
+  "isDirectlyPlayable": false,
+  "isSequence": true,
+  "isBank": false,
+  "isSample": false,
+  "relatedResources": ["bank-1", "sample-1"],
+  "previewStatus": "MetadataOnly",
+  "reasonCode": "metadata-only",
+  "detail": "Sequence requires bank/sample relationship research.",
+  "provenance": "synthetic",
+  "confidence": "candidate"
+}

@@ -1,0 +1,134 @@
+﻿{
+    "schemaVersion":  1,
+    "reportId":  "g2-full-family-prepared-checkpoint-receipt",
+    "status":  "measured-with-explicit-classification-boundaries",
+    "checkpoint":  {
+                       "path":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\checkpoint\\viewer-checkpoint.json",
+                       "sha256":  "9993be771e40a4f750610382ce07bb08c5f792326908f1bdae0929b6561c2e73",
+                       "romSha256":  "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+                       "dataWorkspace":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15",
+                       "manifestDirectory":  "C:\\Users\\johnn\\Desktop\\dqix modding\\DQIX_DATA\\a5bbe96f69256d97\\b-b174f8608d15\\TEXTURE_LIBRARY",
+                       "canonicalAssets":  15961,
+                       "occurrences":  20954
+                   },
+    "inputHashes":  {
+                        "assetsCsv":  "d4291581c113ad9c15dbad68acbb97affb3a80c7cb247f442d115ddf074d01c6",
+                        "occurrencesCsv":  "d9086635c8de64d7bb83825a3395dfaac49fd0518448dfc69c1f88196d3021f7",
+                        "summaryJson":  "d2746f434e7bb33a559349188cb7843a8a27138abb28beb53893a7879f1afb9a",
+                        "obgSourcesCsv":  "1dc872d589af23233f2061c51734409e3141f2b2f130143c1cd2da5e87365cac",
+                        "geometryValidation":  "78e534b46c59fa4e94f39ae2b6f6eb2d283ee1206e05ca7b044eab6b40d47495",
+                        "conversionSummary":  "69e58842e0e45003ee675828e355a1cd31e133ab82baf85482175263e92c94b2",
+                        "fontManifest":  "401c1f5d609001236afd7f89f98b7b6b82327f53f39f6f6b5a8b7d728740c982",
+                        "symbolManifest":  "5c9fcb858cdd0da43a11fbade20b1d0146f49de40ba85d913b87209a0e3aa491"
+                    },
+    "totals":  {
+                   "assets":  22045,
+                   "occurrences":  27038,
+                   "viewable":  18411,
+                   "metadataOnly":  1721,
+                   "unsupported":  0,
+                   "corrupted":  0,
+                   "assemblyRequired":  1913
+               },
+    "families":  [
+                     {
+                         "family":  "texture",
+                         "assets":  15961,
+                         "occurrences":  20954,
+                         "viewable":  15961,
+                         "metadataOnly":  0,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "prepared TEXTURE_LIBRARY assets.csv/occurrences.csv/summary.json"
+                     },
+                     {
+                         "family":  "model",
+                         "assets":  1913,
+                         "occurrences":  1913,
+                         "viewable":  1913,
+                         "metadataOnly":  0,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "player-model-geometry-validation-v2 parsed rows"
+                     },
+                     {
+                         "family":  "player-part",
+                         "assets":  1913,
+                         "occurrences":  1913,
+                         "viewable":  0,
+                         "metadataOnly":  0,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  1913,
+                         "statusBasis":  "all converted player models retain unknown skeleton/semantic status"
+                     },
+                     {
+                         "family":  "sprite",
+                         "assets":  1395,
+                         "occurrences":  1395,
+                         "viewable":  0,
+                         "metadataOnly":  1395,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "distinct sprite-part SourceSHA256 values in validated occurrences.csv; no capability classification attached"
+                     },
+                     {
+                         "family":  "map",
+                         "assets":  268,
+                         "occurrences":  268,
+                         "viewable":  0,
+                         "metadataOnly":  268,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "validated obg-sources.csv rows; no capability classification attached"
+                     },
+                     {
+                         "family":  "font",
+                         "assets":  539,
+                         "occurrences":  539,
+                         "viewable":  537,
+                         "metadataOnly":  2,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "ROM-bound FONT_MASK_LIBRARY manifest"
+                     },
+                     {
+                         "family":  "audio",
+                         "assets":  3,
+                         "occurrences":  3,
+                         "viewable":  0,
+                         "metadataOnly":  3,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "prepared sound files; native decoder intentionally not approved"
+                     },
+                     {
+                         "family":  "symbol",
+                         "assets":  53,
+                         "occurrences":  53,
+                         "viewable":  0,
+                         "metadataOnly":  53,
+                         "unsupported":  0,
+                         "corrupted":  0,
+                         "assemblyRequired":  0,
+                         "statusBasis":  "ROM-bound candidate symbol manifest"
+                     }
+                 ],
+    "unmeasured":  [
+
+                   ],
+    "limitations":  [
+                        "Sprite/map rows are measured source counts and are metadata-only because no per-row capability classifier is attached.",
+                        "Native audio is metadata-only by decision.",
+                        "Player-part rows are assembly-required because skeleton/attachment compatibility is not proven.",
+                        "Family totals intentionally count cross-family evidence surfaces separately; they are not a deduplicated global asset count."
+                    ],
+    "provenance":  "prepared checkpoint plus hash-bound DQIX_DATA evidence artifacts",
+    "generatedAt":  "2026-10-24T01:40:52.3039423Z"
+}
