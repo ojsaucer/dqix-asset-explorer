@@ -3487,6 +3487,28 @@
                                        "DurationSeconds":  1.5
                                    },
                       "Note":  "P2-02 first step: SDAT rows from the listing, parsed with the existing DqixAudioInventoryScanner, counts and spans per signature, refusals for length, header and declared-count disagreements. Synthetic archives in the gate; -BundlePath is the real-checkpoint use."
+                  },
+                  {
+                      "Name":  "Test-DqixModelInventoryEvidence.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelInventoryEvidence.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.7
+                                   },
+                      "Note":  "P2-05 first step: BMD0/BTX0 rows reconciled against the UNPACKED listing, container grouping, model/texture pairing, length agreement, and a magic check through DqixLzDecompressor when the bytes ship. Synthetic files in the gate; -BundlePath is the real-checkpoint use."
                   }
               ],
     "AuditDate":  "2026-12-08"

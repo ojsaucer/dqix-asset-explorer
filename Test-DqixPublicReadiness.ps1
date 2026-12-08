@@ -103,6 +103,7 @@ $suites=@(
     @{File='Test-DqixRomInventoryReconciliation.ps1';Args=@()},
     @{File='Test-DqixArchiveMemberReconciliation.ps1';Args=@()},
     @{File='Test-DqixSoundInventoryEvidence.ps1';Args=@()},
+    @{File='Test-DqixModelInventoryEvidence.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},

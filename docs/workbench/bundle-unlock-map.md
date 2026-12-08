@@ -49,6 +49,16 @@ inventory rows (signatures, area resources, palette/context evidence) and only
 then touches conversion. P2-06 also depends on the checkpoint identity rows, so
 it inherits P1-01's reconciliation.
 
+First step for P2-05, already gated: `Test-DqixModelInventoryEvidence.ps1
+-BundlePath <bundle> -ReceiptPath <new>.json`. It reads the `BMD0`/`BTX0` rows
+from `TEXTURE_EXPORT/files.csv`, reconciles each against the `UNPACKED` listing
+that declares the file set, groups them by container directory, reports how many
+models have a texture beside them and which do not, compares the declared length
+with the recorded byte count, and - when the file itself is shipped - reads its
+magic after `DqixLzDecompressor` has decoded an LZ10 file, refusing a magic that
+disagrees with the record. Rows the listing never declares are refusals; listing
+rows the pass never recorded are reported as a coverage number.
+
 **5. P2-08 text and structured data, then P2-09 unknowns.** Text formats are
 unknown until the size-by-extension breakdown says which archives are worth
 opening; P2-09 is the queue of what P1-02 could not classify, so it must run
