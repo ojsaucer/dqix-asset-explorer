@@ -28,7 +28,7 @@ Assert ($evidence.DecompContract.LocallyVerified -eq $false -and !$evidence.Publ
 # Resolver round-trip on a dynamically discovered member stem: no hardcoded monster id.
 $stem = $evidence.MonsterStructure.SampleMembers[0].Replace('.mon','')
 $gp2Bytes = [IO.File]::ReadAllBytes("$PSScriptRoot\UNPACKED\data\data\pack_lv5\enemy.gp2")
-Add-Type -Path "$PSScriptRoot\DqixGpcVerifier.cs"
+if (!('DqixGpcVerifier' -as [type])) { Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs") }
 $archive = [DqixGpcVerifier]::Read($gp2Bytes)
 Assert ((@($archive.Members | Where-Object { $_.Name -ceq $evidence.MonsterStructure.SampleMembers[0] }).Count) -eq 1) 'Discovered sample member exists in local GPC2'
 $failed = $false
