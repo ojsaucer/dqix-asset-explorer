@@ -23,6 +23,25 @@ public sealed class DqixAudioBrowser : UserControl
     private readonly Button stop = new Button();
     private readonly DqixAudioPreviewSession session = new DqixAudioPreviewSession();
     private readonly List<Entry> entries = new List<Entry>();
+    // Native SDAT contents: one row per stream or sample inside the selected archive, so the archive
+    // is browsed without extracting it first.
+    private sealed class Part
+    {
+        public string Label;
+        public DqixSdatSample Sample;
+        public DqixSdatStream Stream;
+        public byte[] Sdat;
+        public string Path;
+    }
+    private readonly ListBox parts = new ListBox();
+    private readonly Button exportWav = new Button();
+    private readonly Button exportNative = new Button();
+    private readonly List<Part> partRows = new List<Part>();
+    private DqixSdatArchive archive;
+    // Decoding a stream takes a moment, so repeats reuse the last few decoded WAVs. The cache is
+    // bounded by bytes, not entries: one 8-second stream is half a megabyte of samples.
+    private static readonly List<KeyValuePair<string, byte[]>> wavCache = new List<KeyValuePair<string, byte[]>>();
+    private const int WavCacheBytes = 64 * 1024 * 1024;
 
     public DqixAudioBrowser()
     {
@@ -32,15 +51,70 @@ public sealed class DqixAudioBrowser : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "Audio", AutoSize = true, Font = new Font(Font, FontStyle.Bold), ForeColor = Color.White }, 0, 0);
         rows.Dock = DockStyle.Fill; rows.Name = "AudioRows"; rows.SelectedIndexChanged += delegate { UpdateSelection(); }; layout.Controls.Add(rows, 0, 1);
+        parts.Dock = DockStyle.Fill; parts.Name = "AudioParts"; parts.IntegralHeight = false;
+        parts.SelectedIndexChanged += delegate { UpdatePartSelection(); };
+        layout.Controls.Add(parts, 0, 2);
+        layout.RowCount = 5;
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         play.Text = "Play WAV"; play.AutoSize = true; play.Name = "PlayAudioWav"; play.Click += delegate { PlaySelected(); };
         stop.Text = "Stop"; stop.AutoSize = true; stop.Name = "StopAudio"; stop.Click += delegate { session.Stop(); status.Text = "Audio stopped."; };
-        actions.Controls.Add(play); actions.Controls.Add(stop); layout.Controls.Add(actions, 0, 2);
-        status.Text = "No audio inventory attached."; status.AutoSize = true; status.Name = "AudioStatus"; status.ForeColor = Color.White; layout.Controls.Add(status, 0, 3);
+        exportWav.Text = "Export WAV"; exportWav.AutoSize = true; exportWav.Name = "ExportAudioWav"; exportWav.Enabled = false;
+        exportWav.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export this sound as WAV"; dialog.Filter = "WAV (*.wav)|*.wav"; dialog.FileName = "sound.wav"; if (dialog.ShowDialog(this) == DialogResult.OK) ExportSelectedWavTo(dialog.FileName); } };
+        exportNative.Text = "Export native"; exportNative.AutoSize = true; exportNative.Name = "ExportAudioNative"; exportNative.Enabled = false;
+        exportNative.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export the stored bytes"; dialog.Filter = "All files (*.*)|*.*"; dialog.FileName = "sound.bin"; if (dialog.ShowDialog(this) == DialogResult.OK) ExportSelectedNativeTo(dialog.FileName); } };
+        actions.Controls.Add(play); actions.Controls.Add(stop); actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); layout.Controls.Add(actions, 0, 3);
+        status.Text = "No audio inventory attached."; status.AutoSize = true; status.Name = "AudioStatus"; status.ForeColor = Color.White; layout.Controls.Add(status, 0, 4);
         Controls.Add(layout);
     }
 
     public int EntryCount { get { return entries.Count; } }
+    // Selection is exposed for the headless surface: the panel's list boxes are private.
+    public void SelectEntry(string fileName)
+    {
+        for (int i = 0; i < entries.Count; i++)
+            if (String.Equals(Path.GetFileName(entries[i].Path), fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                rows.SelectedIndex = i; UpdateSelection(); return;
+            }
+        throw new ArgumentOutOfRangeException("fileName", "No audio row for \"" + fileName + "\".");
+    }
+    static string CacheKey(Part part)
+    {
+        return part.Path + "|" + part.Label;
+    }
+    static byte[] CachedWav(Part part)
+    {
+        string key = CacheKey(part);
+        for (int i = 0; i < wavCache.Count; i++)
+            if (wavCache[i].Key == key) return wavCache[i].Value;
+        byte[] wav = part.Sample != null ? DqixAudioDecode.SampleWav(part.Sdat, part.Sample) : DqixAudioDecode.StreamWav(part.Sdat, part.Stream);
+        long total = wav.Length;
+        for (int i = 0; i < wavCache.Count; i++) total += wavCache[i].Value.Length;
+        while (wavCache.Count > 0 && total > WavCacheBytes) { total -= wavCache[0].Value.Length; wavCache.RemoveAt(0); }
+        wavCache.Add(new KeyValuePair<string, byte[]>(key, wav));
+        return wav;
+    }
+    public void SelectPart(int index)
+    {
+        if (index < 0 || index >= partRows.Count) throw new ArgumentOutOfRangeException("index", "No archive row " + index + " of " + partRows.Count + ".");
+        parts.SelectedIndex = index; UpdatePartSelection();
+    }
+    public int PartCount { get { return partRows.Count; } }
+    public string ArchiveSummary { get { return archive == null ? null : archive.Describe(); } }
+    public string SelectedPartLabel
+    {
+        get { Part part = SelectedPart; return part == null ? null : part.Label; }
+    }
+    Part SelectedPart
+    {
+        get
+        {
+            int index;
+            try { index = parts.SelectedIndex; } catch (InvalidOperationException) { return null; }
+            return index < 0 || index >= partRows.Count ? null : partRows[index];
+        }
+    }
 
     public void LoadFromDirectory(string directory)
     {
@@ -78,21 +152,131 @@ public sealed class DqixAudioBrowser : UserControl
         Entry entry = new Entry { Path = path, Inventory = item }; entries.Add(entry); rows.Items.Add(entry);
     }
 
+    // Opens the selected archive and lists what is inside it. The archive is parsed once per
+    // selection; nothing is extracted to disk.
+    private void LoadParts(Entry entry)
+    {
+        partRows.Clear(); parts.Items.Clear(); archive = null;
+        exportWav.Enabled = false; exportNative.Enabled = false;
+        if (entry == null) return;
+        if (!String.Equals(entry.Inventory.Signature, "SDAT", StringComparison.Ordinal)) return;
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(entry.Path);
+            archive = DqixSdat.Read(bytes, entry.Path);
+            foreach (DqixSdatStream stream in archive.Streams)
+                AddPart(new Part { Label = stream.Describe(), Stream = stream, Sdat = bytes, Path = entry.Path });
+            const int MaxRows = 4000;
+            foreach (DqixSdatSample sample in archive.Samples)
+            {
+                if (partRows.Count >= MaxRows) break;
+                AddPart(new Part { Label = sample.Describe(), Sample = sample, Sdat = bytes, Path = entry.Path });
+            }
+            status.Text = archive.Describe() + (partRows.Count >= MaxRows ? " Showing the first " + MaxRows + " rows." : "");
+        }
+        catch (Exception error)
+        {
+            status.Text = Path.GetFileName(entry.Path) + " - SDAT refused: " + error.Message;
+        }
+    }
+    private void AddPart(Part part)
+    {
+        partRows.Add(part);
+        parts.Items.Add(part.Label);
+    }
+    private void UpdatePartSelection()
+    {
+        Part part = SelectedPart;
+        bool ready = part != null;
+        exportWav.Enabled = ready; exportNative.Enabled = ready;
+        play.Enabled = ready || (rows.SelectedItem is Entry && ((Entry)rows.SelectedItem).Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable);
+        if (ready) status.Text = part.Label;
+    }
     private void UpdateSelection()
     {
         Entry entry = rows.SelectedItem as Entry;
+        LoadParts(entry);
         if (entry == null) { play.Enabled = false; return; }
         bool wav = entry.Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable;
         play.Enabled = wav;
         status.Text = wav ? "PCM WAV ready: " + Path.GetFileName(entry.Path) : Path.GetFileName(entry.Path) + ": " + entry.Inventory.Detail;
     }
 
+    // Native audio is decoded to PCM WAV and then played through the approved playback slice, so the
+    // player never sees a compressed format it does not support.
     private void PlaySelected()
     {
+        Part part = SelectedPart;
+        if (part != null)
+        {
+            status.Text = "Decoding " + (part.Stream != null ? "stream" : "sample") + "...";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string message;
+                try
+                {
+                    DqixAudioPreviewResult decoded = session.PlayWav(CachedWav(part));
+                    message = decoded.Success ? "Playing decoded " + (part.Stream != null ? "stream" : "sample") + ": " + part.Label : "Decoded playback failed: " + decoded.Detail;
+                }
+                catch (Exception error) { message = "Decode refused: " + error.Message; }
+                try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
+            });
+            return;
+        }
         Entry entry = rows.SelectedItem as Entry;
-        if (entry == null || entry.Inventory.PreviewStatus != DqixAudioPreviewStatus.Playable) { status.Text = "Native audio playback unavailable; only validated PCM WAV is supported."; return; }
+        if (entry == null || entry.Inventory.PreviewStatus != DqixAudioPreviewStatus.Playable) { status.Text = "Native audio playback unavailable; select a sound in the archive or a validated PCM WAV."; return; }
         DqixAudioPreviewResult result = session.PlayWav(File.ReadAllBytes(entry.Path));
         status.Text = result.Success ? "Playing PCM WAV: " + Path.GetFileName(entry.Path) : "WAV playback failed: " + result.Detail;
+    }
+
+    public byte[] SelectedWav()
+    {
+        Part part = SelectedPart;
+        if (part == null) throw new InvalidOperationException("Select a sound inside an archive first.");
+        return CachedWav(part);
+    }
+    // Native export writes exactly the stored bytes: a sample's 12-byte header plus its data, or the
+    // whole STRM file. The destination is refused when it already exists.
+    public byte[] SelectedNativeBytes()
+    {
+        Part part = SelectedPart;
+        if (part == null) throw new InvalidOperationException("Select a sound inside an archive first.");
+        if (part.Sample != null)
+        {
+            byte[] bytes = new byte[12 + part.Sample.ByteLength];
+            Array.Copy(part.Sdat, part.Sample.Offset, bytes, 0, bytes.Length);
+            return bytes;
+        }
+        byte[] strm = new byte[part.Stream.Size];
+        Array.Copy(part.Sdat, part.Stream.Offset, strm, 0, strm.Length);
+        return strm;
+    }
+    public string ExportSelectedWavTo(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        byte[] wav = SelectedWav();
+        File.WriteAllBytes(destination, wav);
+        status.Text = "Exported " + Path.GetFileName(destination) + " (" + wav.Length + " bytes).";
+        return Hash(wav);
+    }
+    public string ExportSelectedNativeTo(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        byte[] bytes = SelectedNativeBytes();
+        File.WriteAllBytes(destination, bytes);
+        status.Text = "Exported native " + Path.GetFileName(destination) + " (" + bytes.Length + " bytes).";
+        return Hash(bytes);
+    }
+    static string Hash(byte[] data)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        {
+            System.Text.StringBuilder text = new System.Text.StringBuilder();
+            foreach (byte value in sha.ComputeHash(data)) text.Append(value.ToString("x2"));
+            return text.ToString();
+        }
     }
 
     protected override void Dispose(bool disposing)

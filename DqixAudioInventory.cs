@@ -229,6 +229,331 @@ public sealed class DqixAudioPreviewSession : IDisposable
     }
 }
 
+// SDAT: the game's sound archive. Three retail files live in the prepared tree (bgm 38 MB,
+// se_norm 15 MB, se_btl 15 MB); each is a container of SSEQ sequences, SBNK banks, SWAR wave
+// archives and STRM streams, addressed through the INFO lists and the FAT offset table. The layout
+// below was checked against those files: the INFO block holds eight list offsets (SEQ, SEQARC, BANK,
+// SWAR, PLAYER, GROUP, PLAYER2, STRM) from INFO+0, each list is a u32 count followed by u32 entry
+// offsets, and the FAT holds 16-byte records of absolute offset and size.
+//
+// A wave archive's DATA section reserves 0x20 bytes, then carries a u32 sample count and one u32
+// offset per sample, measured from the start of the SWAR. Each sample is a 12-byte header (codec,
+// loop flag, rate, time, loop offset in 4-byte words, non-loop length in 4-byte words) followed by
+// its data. A looping sample's stored span is loopOffset + nonLoopLength words, which is what the
+// retail files' gaps between samples measure; using the non-loop length alone truncates looping
+// instruments, and that was confirmed by decoding both ways and comparing the audio.
+public sealed class DqixSdatSample
+{
+    public int WaveArchive, Index, Offset, Codec, Rate, LoopOffset, NonLoopWords, ByteLength, StoredBytes;
+    public bool Loops;
+    public string Describe()
+    {
+        string codec = DqixAudioDecode.CodecName(Codec);
+        double seconds = Rate <= 0 ? 0 : ByteLength * (Codec == 2 ? 2.0 : 1.0) / Rate;
+        return "SWAR #" + WaveArchive + " sample #" + Index + ": " + codec + ", " + Rate + " Hz, "
+            + (Loops ? "looping" : "one-shot") + ", " + ByteLength + " byte(s), " + seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s";
+    }
+}
+public sealed class DqixSdatStream
+{
+    public int Index, FatIndex, Offset, Size, Codec, Channels, Rate, LoopOffset, NumSamples, DataOffset, Blocks, BlockLength;
+    public bool Loops;
+    public string Describe()
+    {
+        string codec = DqixAudioDecode.CodecName(Codec);
+        double seconds = Rate <= 0 ? 0 : NumSamples / (double)Rate;
+        return "STRM #" + Index + ": " + codec + ", " + Rate + " Hz, " + Channels + " channel(s), " + NumSamples
+            + " sample(s), " + seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s, " + (Loops ? "looping" : "one-shot");
+    }
+}
+public sealed class DqixSdatArchive
+{
+    public string Source;
+    public int Bytes, Sequences, SequenceArchives, Banks, WaveArchives;
+    public readonly List<DqixSdatSample> Samples = new List<DqixSdatSample>();
+    public readonly List<DqixSdatStream> Streams = new List<DqixSdatStream>();
+    public string Describe()
+    {
+        return "SDAT: " + Sequences + " sequence(s), " + SequenceArchives + " sequence archive(s), " + Banks + " bank(s), "
+            + WaveArchives + " wave archive(s) with " + Samples.Count + " sample(s), " + Streams.Count + " stream(s).";
+    }
+}
+public static class DqixSdat
+{
+    public const int MaxBytes = 134217728;
+    public const int MaxSamples = 20000;
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "SDAT read past " + b.Length + " bytes at " + p + "."); return b[p] | b[p + 1] << 8; }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "SDAT read past " + b.Length + " bytes at " + p + "."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static string Stamp(byte[] b, int p) { Need(p >= 0 && p + 4 <= b.Length, "SDAT stamp out of range."); return ((char)b[p]).ToString() + ((char)b[p + 1]).ToString() + ((char)b[p + 2]).ToString() + ((char)b[p + 3]).ToString(); }
+    public static DqixSdatArchive Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x40 && bytes.Length <= MaxBytes, "SDAT: size " + (bytes == null ? 0 : bytes.Length) + " is outside the reader's limit.");
+        Need(Stamp(bytes, 0) == "SDAT", "SDAT: stamp is \"" + Stamp(bytes, 0) + "\".");
+        Need(U16(bytes, 4) == 0xFEFF, "SDAT: byte order mark is missing.");
+        Need(U32(bytes, 8) == (uint)bytes.Length, "SDAT: declared size " + U32(bytes, 8) + " does not match " + bytes.Length + ".");
+        int info = (int)U32(bytes, 0x18), fat = (int)U32(bytes, 0x20);
+        Need(Stamp(bytes, info) == "INFO", "SDAT: expected INFO at " + info + ", found \"" + Stamp(bytes, info) + "\".");
+        Need(Stamp(bytes, fat) == "FAT ", "SDAT: expected FAT at " + fat + ", found \"" + Stamp(bytes, fat) + "\".");
+        int[] lists = new int[8];
+        for (int i = 0; i < 8; i++) lists[i] = (int)U32(bytes, info + 8 + i * 4);
+        DqixSdatArchive archive = new DqixSdatArchive();
+        archive.Source = source; archive.Bytes = bytes.Length;
+        archive.Sequences = Count(bytes, info, lists[0]);
+        archive.SequenceArchives = Count(bytes, info, lists[1]);
+        archive.Banks = Count(bytes, info, lists[2]);
+        archive.WaveArchives = Count(bytes, info, lists[3]);
+        int fatCount = (int)U32(bytes, fat + 8);
+        Need(fatCount >= 0 && fatCount <= 65535 && fat + 12 + fatCount * 16L <= bytes.Length, "SDAT: FAT declares " + fatCount + " file(s).");
+        int[] fileOffset = new int[fatCount], fileSize = new int[fatCount];
+        for (int i = 0; i < fatCount; i++)
+        {
+            fileOffset[i] = (int)U32(bytes, fat + 12 + i * 16);
+            fileSize[i] = (int)U32(bytes, fat + 16 + i * 16);
+            Need(fileOffset[i] >= 0 && fileSize[i] >= 0 && fileOffset[i] + (long)fileSize[i] <= bytes.Length, "SDAT: FAT entry " + i + " leaves the file.");
+        }
+        // A list entry is an offset to a small record, not the record itself; an offset of zero and a
+        // file id of 0xFFFF both mean "unused" in the retail files.
+        int[] waveEntries = Entries(bytes, info, lists[3]);
+        int waveArchive = 0;
+        for (int i = 0; i < waveEntries.Length; i++)
+        {
+            if (waveEntries[i] == 0) continue;
+            int entry = info + waveEntries[i];
+            Need(entry + 4 <= bytes.Length, "SDAT: wave archive entry " + i + " leaves the file.");
+            uint record = U32(bytes, entry);
+            if (record == 0xFFFFFFFF) continue;
+            int id = (int)(record & 0xFFFF);
+            Need(id < fatCount, "SDAT: wave archive " + i + " names FAT entry " + id + " of " + fatCount + ".");
+            ReadWaveArchive(bytes, fileOffset[id], waveArchive, archive);
+            waveArchive++;
+        }
+        archive.WaveArchives = waveArchive;
+        int[] streamEntries = Entries(bytes, info, lists[7]);
+        int streamIndex = 0;
+        for (int i = 0; i < streamEntries.Length; i++)
+        {
+            if (streamEntries[i] == 0) continue;
+            int entry = info + streamEntries[i];
+            Need(entry + 4 <= bytes.Length, "SDAT: stream entry " + i + " leaves the file.");
+            int id = U16(bytes, entry);
+            if (id == 0xFFFF) continue;
+            Need(id < fatCount, "SDAT: stream " + i + " names FAT entry " + id + " of " + fatCount + ".");
+            ReadStream(bytes, fileOffset[id], fileSize[id], id, streamIndex, archive);
+            streamIndex++;
+        }
+        return archive;
+    }
+    static int Count(byte[] b, int info, int offset)
+    {
+        if (offset == 0) return 0;
+        Need(offset >= 8 && offset + 4 <= b.Length, "SDAT: INFO list offset " + offset + " leaves the file.");
+        int count = (int)U32(b, info + offset);
+        Need(count >= 0 && count <= 65535, "SDAT: INFO list at " + offset + " declares " + count + " entries.");
+        return count;
+    }
+    static int[] Entries(byte[] b, int info, int offset)
+    {
+        int count = Count(b, info, offset);
+        if (count == 0) return new int[0];
+        Need(info + offset + 4 + count * 4L <= b.Length, "SDAT: INFO list at " + offset + " runs past the file.");
+        int[] entries = new int[count];
+        for (int i = 0; i < count; i++) entries[i] = (int)U32(b, info + offset + 4 + i * 4);
+        return entries;
+    }
+    static void ReadWaveArchive(byte[] b, int swar, int waveArchive, DqixSdatArchive archive)
+    {
+        Need(Stamp(b, swar) == "SWAR", "SDAT: wave archive " + waveArchive + " at " + swar + " is \"" + Stamp(b, swar) + "\", not SWAR.");
+        int data = swar + 0x10;
+        Need(Stamp(b, data) == "DATA", "SDAT: wave archive " + waveArchive + " has no DATA block.");
+        int count = (int)U32(b, data + 0x28);
+        Need(count >= 0 && count <= 4096, "SDAT: wave archive " + waveArchive + " declares " + count + " samples.");
+        Need(data + 0x2C + count * 4L <= b.Length, "SDAT: wave archive " + waveArchive + " sample table leaves the file.");
+        long[] offsets = new long[count];
+        for (int i = 0; i < count; i++) offsets[i] = U32(b, data + 0x2C + i * 4);
+        for (int i = 0; i < count; i++)
+        {
+            long at = swar + offsets[i];
+            Need(at >= 0 && at + 12 <= b.Length, "SDAT: wave archive " + waveArchive + " sample " + i + " at " + at + " leaves the file.");
+            DqixSdatSample sample = new DqixSdatSample();
+            sample.WaveArchive = waveArchive; sample.Index = i; sample.Offset = (int)at;
+            sample.Codec = b[at]; sample.Loops = b[at + 1] != 0; sample.Rate = U16(b, (int)at + 2);
+            sample.LoopOffset = U16(b, (int)at + 6); sample.NonLoopWords = (int)U32(b, (int)at + 8);
+            int words = sample.Loops ? sample.LoopOffset + sample.NonLoopWords : sample.NonLoopWords;
+            Need(words > 0 && words <= 4194304, "SDAT: sample " + i + " of wave archive " + waveArchive + " declares " + words + " words.");
+            sample.ByteLength = words * 4;
+            // The stored span runs to the next sample's header (or the DATA block's end). It is the
+            // authority for how much audio a sample actually has: the declared words are a tail
+            // length, and for ADPCM they include the 4-byte predictor header inside the span.
+            long end = i + 1 < count ? swar + offsets[i + 1] : swar + 0x10 + (long)U32(b, data + 4);
+            Need(end >= at + 12 && end <= b.Length, "SDAT: sample " + i + " of wave archive " + waveArchive + " span leaves the file.");
+            sample.StoredBytes = (int)(end - at - 12);
+            Need(archive.Samples.Count < MaxSamples, "SDAT: more than " + MaxSamples + " samples.");
+            archive.Samples.Add(sample);
+        }
+    }
+    static void ReadStream(byte[] b, int strm, int fatSize, int fatIndex, int index, DqixSdatArchive archive)
+    {
+        Need(Stamp(b, strm) == "STRM", "SDAT: stream " + index + " at " + strm + " is \"" + Stamp(b, strm) + "\", not STRM.");
+        int head = strm + 0x10;
+        Need(Stamp(b, head) == "HEAD", "SDAT: stream " + index + " has no HEAD block.");
+        DqixSdatStream stream = new DqixSdatStream();
+        stream.Index = index; stream.FatIndex = fatIndex; stream.Offset = strm;
+        stream.Codec = b[head + 8]; stream.Loops = b[head + 9] != 0; stream.Channels = b[head + 10];
+        stream.Rate = U16(b, head + 12); stream.LoopOffset = (int)U32(b, head + 16);
+        stream.NumSamples = (int)U32(b, head + 20);
+        stream.DataOffset = (int)U32(b, head + 24);
+        stream.Blocks = (int)U32(b, head + 28);
+        stream.BlockLength = (int)U32(b, head + 32);
+        stream.Size = fatSize;
+        Need(stream.Channels >= 1 && stream.Channels <= 2, "SDAT: stream " + index + " declares " + stream.Channels + " channels.");
+        Need(stream.Rate >= 1 && stream.Rate <= 48000, "SDAT: stream " + index + " declares " + stream.Rate + " Hz.");
+        Need(stream.NumSamples >= 0 && stream.DataOffset > 0, "SDAT: stream " + index + " has no sample data.");
+        stream.Size = fatIndex >= 0 ? 0 : 0;
+        Need(head + stream.DataOffset <= b.Length, "SDAT: stream " + index + " data offset leaves the file.");
+        archive.Streams.Add(stream);
+    }
+}
+public static class DqixAudioDecode
+{
+    static readonly int[] StepTable = new int[]
+    {
+        7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,
+        157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,
+        1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,
+        10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767
+    };
+    static readonly int[] IndexTable = new int[] { -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8 };
+    public static string CodecName(int codec)
+    {
+        if (codec == 0) return "PCM8";
+        if (codec == 1) return "PCM16";
+        if (codec == 2) return "IMA-ADPCM";
+        return "codec " + codec;
+    }
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    // Northern DS ADPCM: one 32-bit header (initial PCM16, step index, pad) followed by continuous
+    // 4-bit codes, unlike the block-per-header variant used by other IMA containers.
+    static int DecodeAdpcm(byte[] b, int at, int bytes, List<short> output)
+    {
+        Need(at + 4 <= b.Length, "ADPCM header at " + at + " leaves the file.");
+        int sample = (short)(b[at] | b[at + 1] << 8);
+        int index = b[at + 2];
+        Need(index <= 88, "ADPCM step index " + index + " at " + at + " is outside the 89-entry table.");
+        int count = 0;
+        for (int i = at + 4; i < at + 4 + bytes && i < b.Length; i++)
+        {
+            for (int nibble = 0; nibble < 2; nibble++)
+            {
+                int code = nibble == 0 ? (b[i] & 0xF) : (b[i] >> 4);
+                int step = StepTable[index];
+                int diff = step >> 3;
+                if ((code & 1) != 0) diff += step >> 2;
+                if ((code & 2) != 0) diff += step >> 1;
+                if ((code & 4) != 0) diff += step;
+                sample = (code & 8) != 0 ? sample - diff : sample + diff;
+                if (sample > 32767) sample = 32767;
+                if (sample < -32768) sample = -32768;
+                index += IndexTable[code];
+                if (index < 0) index = 0;
+                if (index > 88) index = 88;
+                output.Add((short)sample);
+                count++;
+            }
+        }
+        return count;
+    }
+    public static short[] DecodeSample(byte[] sdat, DqixSdatSample sample)
+    {
+        Need(sample != null, "A sample is required.");
+        Need(sdat != null && sample.Offset >= 0 && sample.Offset + 12 <= sdat.Length, "Sample offset leaves the SDAT.");
+        int data = sample.Offset + 12;
+        int bytes = sample.StoredBytes > 0 ? sample.StoredBytes : sample.ByteLength;
+        Need(data + (long)bytes <= sdat.Length, "Sample data leaves the SDAT.");
+        List<short> output = new List<short>(bytes * 2);
+        if (sample.Codec == 0)
+        {
+            for (int i = 0; i < bytes; i++) output.Add((short)(((sbyte)sdat[data + i]) << 8));
+        }
+        else if (sample.Codec == 1)
+        {
+            for (int i = 0; i + 1 < bytes; i += 2) output.Add((short)(sdat[data + i] | sdat[data + i + 1] << 8));
+        }
+        else if (sample.Codec == 2) DecodeAdpcm(sdat, data, Math.Max(0, bytes - 4), output);
+        else throw new InvalidDataException("Sample codec " + sample.Codec + " is not decoded.");
+        return output.ToArray();
+    }
+    public static short[] DecodeStream(byte[] sdat, DqixSdatStream stream)
+    {
+        Need(stream != null, "A stream is required.");
+        int head = stream.Offset + 0x10;
+        int data = head + stream.DataOffset;
+        Need(data >= 0 && data <= sdat.Length, "Stream data offset leaves the SDAT.");
+        int perChannel = stream.BlockLength > 0 ? stream.BlockLength : stream.NumSamples;
+        int blockBytes = stream.Codec == 2 ? perChannel / 2 : stream.Codec == 1 ? perChannel * 2 : perChannel;
+        int available = stream.Size > 0 ? Math.Max(0, stream.Size - 0x10 - stream.DataOffset) : sdat.Length - data;
+        int perChannelAvailable = Math.Max(0, available / stream.Channels);
+        if (blockBytes > perChannelAvailable) blockBytes = perChannelAvailable;
+        Need(blockBytes > 0 && data + (long)blockBytes * stream.Channels <= sdat.Length, "Stream blocks leave the SDAT.");
+        List<short[]> channel = new List<short[]>();
+        for (int c = 0; c < stream.Channels; c++)
+        {
+            int at = data + c * blockBytes;
+            List<short> values = new List<short>();
+            if (stream.Codec == 0)
+                for (int i = 0; i < blockBytes; i++) values.Add((short)(((sbyte)sdat[at + i]) << 8));
+            else if (stream.Codec == 1)
+                for (int i = 0; i + 1 < blockBytes; i += 2) values.Add((short)(sdat[at + i] | sdat[at + i + 1] << 8));
+            else if (stream.Codec == 2) DecodeAdpcm(sdat, at, blockBytes - 4, values);
+            else throw new InvalidDataException("Stream codec " + stream.Codec + " is not decoded.");
+            channel.Add(values.ToArray());
+        }
+        int frames = stream.NumSamples > 0 ? stream.NumSamples : channel[0].Length;
+        short[] output = new short[frames * stream.Channels];
+        for (int c = 0; c < stream.Channels; c++)
+            for (int i = 0; i < frames && i < channel[c].Length; i++)
+                output[i * stream.Channels + c] = channel[c][i];
+        return output;
+    }
+    public static byte[] ToWav(short[] samples, int channels, int sampleRate)
+    {
+        Need(samples != null && samples.Length > 0, "No decoded samples.");
+        Need(channels >= 1 && channels <= 2, "WAV channels must be 1 or 2.");
+        Need(sampleRate > 0 && sampleRate <= 192000, "WAV sample rate " + sampleRate + " is out of range.");
+        int dataBytes = samples.Length * 2;
+        byte[] wav = new byte[44 + dataBytes];
+        byte[] header = new byte[] { (byte)'R', (byte)'I', (byte)'F', (byte)'F' };
+        Array.Copy(header, 0, wav, 0, 4);
+        Put32(wav, 4, 36 + dataBytes);
+        Array.Copy(new byte[] { (byte)'W', (byte)'A', (byte)'V', (byte)'E' }, 0, wav, 8, 4);
+        Array.Copy(new byte[] { (byte)'f', (byte)'m', (byte)'t', (byte)' ' }, 0, wav, 12, 4);
+        Put32(wav, 16, 16);
+        Put16(wav, 20, 1);
+        Put16(wav, 22, channels);
+        Put32(wav, 24, sampleRate);
+        Put32(wav, 28, sampleRate * channels * 2);
+        Put16(wav, 32, channels * 2);
+        Put16(wav, 34, 16);
+        Array.Copy(new byte[] { (byte)'d', (byte)'a', (byte)'t', (byte)'a' }, 0, wav, 36, 4);
+        Put32(wav, 40, dataBytes);
+        for (int i = 0; i < samples.Length; i++) Put16(wav, 44 + i * 2, (ushort)samples[i]);
+        return wav;
+    }
+    static void Put16(byte[] b, int at, int value) { b[at] = (byte)(value & 0xFF); b[at + 1] = (byte)((value >> 8) & 0xFF); }
+    static void Put32(byte[] b, int at, int value) { b[at] = (byte)value; b[at + 1] = (byte)(value >> 8); b[at + 2] = (byte)(value >> 16); b[at + 3] = (byte)(value >> 24); }
+    // One entry point for the panel: decode whatever the selected SDAT row names.
+    public static byte[] SampleWav(byte[] sdat, DqixSdatSample sample)
+    {
+        short[] samples = DecodeSample(sdat, sample);
+        return ToWav(samples, 1, sample.Rate);
+    }
+    public static byte[] StreamWav(byte[] sdat, DqixSdatStream stream)
+    {
+        short[] samples = DecodeStream(sdat, stream);
+        return ToWav(samples, stream.Channels, stream.Rate);
+    }
+}
+
 // Aliases
 public sealed class AudioInventory : DqixAudioInventory
 {

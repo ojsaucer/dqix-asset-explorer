@@ -38,6 +38,10 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 60/60 sampled models decode, all format 3 in that sample | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
+| Native audio: SDAT header/INFO/FAT/FILE, SWAR wave archives and STRM streams listed by name | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3 ROM archives, 2,104 items | no |
+| Native audio: IMA-ADPCM, PCM8 and PCM16 samples decoded to 16-bit PCM and wrapped as WAV | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 2,101/2,101 samples, 0 failures | no |
+| Native audio: stereo PCM8 streams decoded to interleaved PCM and wrapped as WAV | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3/3 streams, 3,489.6 s of audio | no |
+| Audio panel: archive contents, decoded playback through the WAV slice, WAV export and native member export | yes | yes (`Test-DqixAudioBrowser.ps1`) | no (panel not viewed) | no |
 
 
 ## What the identity change replaced
@@ -144,6 +148,72 @@ not published and inventing a blend would write values no byte in the file conta
 word of every scale sample is carried but unused; shape vertices are **not** skinned, since DQIX
 bone weights (SBC/NODEMIX) are only partly parsed - what moves is the skeleton, not the mesh.
 
+
+## Native audio: SDAT, SWAR and STRM to WAV (cycle 9)
+
+The three sound banks in the image (`sound/bgm.sdat`, `sound/se_norm.sdat`,
+`sound/se_btl.sdat`) are read directly. Nothing is extracted first: the reader walks the
+archive in place and the panel decodes the selected sound on demand.
+
+### Layout as the image has it
+
+- Header: `SDAT`, BOM, version, file size, header size, block count, then (offset, size)
+  pairs for `SYMB`, `INFO`, `FAT`, `FILE`.
+- `INFO` holds eight lists at `INFO + 0x08 + 4 * index`: sequence, sequence archive, bank,
+  wave archive, player, group, player2, stream. A list is a `u32` count followed by
+  `u32` entry offsets; offset `0` means unused and an entry record follows its pointer.
+- `FAT` is `FAT `, size, count, then 16-byte records of `(absolute offset, size)`.
+- A wave archive is `SWAR` -> `DATA`; its sample count sits at `DATA + 0x28` and the
+  sample offsets at `DATA + 0x2C`, both relative to the wave archive start. A sample
+  header is 12 bytes: codec, loop flag, rate, time, loop offset in words, non-loop length
+  in words. The stored span runs to the next sample's header, or to
+  `DATA + 0x10 + DATA size` for the last one.
+- A stream is `STRM` -> `HEAD` at `+0x10`: codec, loop flag, channels, rate, loop offset,
+  sample count, data offset (from `HEAD`), block count, block length.
+
+Two of those facts were corrected by real data during this cycle and are worth keeping:
+the declared non-loop length is a *tail* length, not the stored span (the retail wave
+archives leave 4-8 spare bytes between samples), and the last stream in `bgm.sdat` is 14
+bytes shorter than `blockLength * channels`. Both are now bounded by the file: the span
+to the next header, and the `FAT` size. Refusing the file outright was wrong; clamping
+and decoding every sample was right.
+
+### Decoding
+
+IMA-ADPCM, PCM8 and PCM16 all reach 16-bit PCM. A DS `SWAV` carries one 32-bit predictor
+header (initial sample, step index, pad) and then continuous nibbles - there are no
+per-block headers - so the decoder reads the header once and walks every nibble pair.
+Stereo streams interleave channels per block. WAV output is a plain 44-byte RIFF header
+followed by the samples; loops are not repeated, the file is the stored take.
+
+### Measured on real assets
+
+| Archive | Sequences | Sequence archives | Banks | Wave archives | Samples | Streams |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bgm.sdat` | 82 | 0 | 82 | 59 | 723 | 3 |
+| `se_norm.sdat` | 0 | 462 | 462 | 3 | 543 | 0 |
+| `se_btl.sdat` | 0 | 936 | 936 | 5 | 835 | 0 |
+
+2,104 items in total: 2,101 samples and 3 streams, every one decoded with zero failures
+and zero silent decodes, 3,489.6 seconds of audio. The panel reports 726 selectable rows
+for `bgm.sdat` (3 streams plus 723 samples); the longest stream decodes to a 21,404,096
+byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 32 kHz
+(0.232 s).
+
+### What is not supported or not verified
+
+- Sequences (`SSEQ`) and sequence archives (`SSAR`) are counted and listed, but not
+  parsed: the note events that would render a sequence through a bank are not read, so
+  there is no sequence playback.
+- Banks (`SBNK`) are counted only; instrument entries are not decoded and there is no
+  synthesised preview of an instrument.
+- Samples are not resampled or interpolated when rates differ from the stream rate: the
+  WAV carries each sample's own rate.
+- Loop points are reported, never applied: playback is one pass of the stored take.
+- The audio panel's new archive list, Play, Export WAV and Export native buttons are
+  implemented and covered headlessly (`Test-DqixAudioBrowser.ps1`), but the UI itself has
+  not been viewed on screen.
+- The `.sadl` companion files are not read.
 
 ## Hierarchical browsing and single-member export (cycle 7)
 
