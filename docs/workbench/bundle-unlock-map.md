@@ -101,9 +101,12 @@ intake receipt.
    file and stop; nothing else happens until a clean bundle exists.
 2. On acceptance, record the receipt (file count, verified count, bytes, ROM
    SHA256) as the starting measurement for every item below.
-3. P1-01: reconcile the FAT-derived file set in `UNPACKED-listing.csv` against
-   `checkpoint/summary.json` and `TEXTURE_EXPORT/files.csv`. Report matched/total
-   and every unmatched id with its reason.
+3. P1-01: run `Test-DqixRomInventoryReconciliation.ps1 -BundlePath <bundle>
+   -ReceiptPath <new>.json`. It reconciles `UNPACKED-listing.csv` against
+   `TEXTURE_EXPORT/files.csv` and `checkpoint/summary.json`, prints matched/total
+   and every unmatched path with its reason, and refuses on any mismatch. Its
+   assertions already run unattended on synthetic bundles in the gate, so the
+   first real run is measurement rather than debugging.
 4. P1-02: per-container member reconciliation from `TEXTURE_EXPORT`, duplicates
    by occurrence path, unresolved entries by reason.
 5. P2-02 inventory, then P2-03 audio; P2-05 models; P2-07 maps; P2-06 graphics

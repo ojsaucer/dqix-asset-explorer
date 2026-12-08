@@ -3421,6 +3421,28 @@
                                        "DurationSeconds":  3.4
                                    },
                       "Note":  "Runs the collection block from docs/workbench/rom-gated-artifacts-request.md verbatim against a synthetic build and feeds the result to the intake, so the document and the checker cannot drift apart."
+                  },
+                  {
+                      "Name":  "Test-DqixRomInventoryReconciliation.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomInventoryReconciliation.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.4
+                                   },
+                      "Note":  "P1-01 reconciliation. Without parameters it runs on synthetic bundles (gated). With -BundlePath it reconciles a real bundle and writes a receipt; that use is real-checkpoint and stays out of the gate."
                   }
               ],
     "AuditDate":  "2026-12-08"
