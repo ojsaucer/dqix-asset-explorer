@@ -4,21 +4,25 @@ Prepares a hash-scoped local ROM workspace without overwriting earlier builds.
 .DESCRIPTION
 All required stages and actual launcher validation must pass before activation.
 Verified stages resume; -Force starts a fresh build and retains previous output.
+-Plan prints the per-stage cache decision without writing anything.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$RomPath,
     [string]$Workspace,
     [switch]$Force,
-    [switch]$NoGui
+    [switch]$NoGui,
+    [switch]$Plan
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"
 $Workspace = (Resolve-DqixWorkspace $Workspace).Workspace
 $Workspace = Assert-DqixPreparationWorkspace $Workspace $RomPath
-if ($NoGui) {
-    & "$PSScriptRoot\Invoke-DqixRomPreparation.ps1" -RomPath $RomPath -Workspace $Workspace -Force:$Force
+# -Plan reports which stages would be verified, reused or executed and writes
+# nothing. It never prepares implicitly and never replaces a GUI decision.
+if ($NoGui -or $Plan) {
+    & "$PSScriptRoot\Invoke-DqixRomPreparation.ps1" -RomPath $RomPath -Workspace $Workspace -Force:$Force -Plan:$Plan
     return
 }
 Add-Type -AssemblyName System.Windows.Forms

@@ -1,0 +1,266 @@
+# Preparation cache identity model.
+#
+# One registry declares, for every preparation stage, the output directory, the
+# upstream stages whose receipts it consumes, and the exact source files whose
+# contents can change that stage's output. Stage keys and the build directory
+# name are derived only from these declarations. Application-only files (the
+# interactive viewer, research window, launchers, repair tooling, documentation)
+# are named explicitly and cannot invalidate prepared data.
+#
+# Rules enforced by Test-DqixPreparationIncremental.ps1:
+#   * every release-allowlisted file is classified exactly once;
+#   * every declared dependency exists, is release-allowlisted, and is not
+#     application-only;
+#   * every stage key changes when the ROM SHA256 changes;
+#   * a stage key change always changes the data fingerprint (the build name),
+#     because the data fingerprint is the union of all declared dependencies.
+#
+# Invoke-DqixRomPreparation.ps1 is deliberately NOT a stage dependency: it is
+# generic staging, verification and activation code. The invocation that
+# produces each stage's bytes is declared here, so a change to how a stage is
+# produced always changes that stage's key.
+
+function Get-DqixPreparationRegistry {
+    # Shared by every stage: this registry declares each stage's invocation.
+    $declared = @('DqixPreparationStages.ps1')
+    $stages = [ordered]@{}
+    $stages['extraction'] = [pscustomobject]@{
+        Directory = 'UNPACKED'
+        Upstream  = @()
+        Files     = @($declared + @('Extract-DqixRom.ps1', 'DqixRomImport.cs'))
+    }
+    $stages['fonts'] = [pscustomobject]@{
+        Directory = 'FONT_MASK_LIBRARY'
+        Upstream  = @('extraction')
+        Files     = @($declared + @('Export-DqixFontMasks.ps1', 'DqixFileSafety.ps1',
+            'Initialize-DqixSymbolsHelpers.ps1', 'DqixFontMaskExtractor.cs', 'DqixFonts.cs'))
+    }
+    $stages['symbols'] = [pscustomobject]@{
+        Directory = 'SYMBOL_LIBRARY_ROM'
+        Upstream  = @('extraction')
+        Files     = @($declared + @('Export-DqixRomSymbols.ps1', 'Initialize-DqixSymbolsHelpers.ps1',
+            'DqixRomSymbolExtractor.cs', 'DqixSymbols.cs', 'DqixGraphics.cs',
+            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs',
+            'DqixLzDecompressor.cs', 'DqixArchiveExtraction.cs'))
+    }
+    $stages['textures'] = [pscustomobject]@{
+        Directory = 'TEXTURE_EXPORT'
+        Upstream  = @('extraction')
+        Files     = @($declared + @('Export-DqixTextures.ps1', 'Verify-DqixDependencies.ps1',
+            'Extract-DqixRom.ps1', 'DqixRomImport.cs', 'DqixArchiveExtraction.cs',
+            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixLzDecompressor.cs'))
+    }
+    $stages['2d'] = [pscustomobject]@{
+        Directory = 'TEXTURE_2D'
+        Upstream  = @('textures')
+        Files     = @($declared + @('Export-Dqix2D.ps1', 'DqixGraphics.cs'))
+    }
+    $stages['maps'] = [pscustomobject]@{
+        Directory = 'TEXTURE_MAPS'
+        Upstream  = @('2d')
+        Files     = @($declared + @('Export-DqixMapSources.ps1', 'DqixWorkspace.ps1', 'DqixFileSafety.ps1'))
+    }
+    $stages['candidates'] = [pscustomobject]@{
+        Directory = 'TEXTURE_CANDIDATES'
+        Upstream  = @('2d')
+        Files     = @($declared + @('Get-DqixTextureCandidates.ps1', 'DqixGraphics.cs',
+            'DqixGraphicsAdmission.ps1', 'DqixTextureEvidence.cs', 'DqixWorkspace.ps1',
+            'dqix-sprite-layout-evidence.json'))
+    }
+    $stages['context'] = [pscustomobject]@{
+        Directory = 'TEXTURE_CONTEXT'
+        Upstream  = @('candidates')
+        Files     = @($declared + @('Set-DqixCandidateContext.ps1', 'dqix-context-rules.json',
+            'dqix-language-evidence.json'))
+    }
+    $stages['metadata'] = [pscustomobject]@{
+        Directory = 'TEXTURE_METADATA'
+        Upstream  = @('textures', '2d', 'context')
+        Files     = @($declared + @('Add-DqixReplacementMetadata.ps1', 'Add-DqixVerifiedRawMetadata.ps1',
+            'DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
+            'DqixRawMaterialContext.cs', 'dqix-asset-links.json'))
+    }
+    $stages['library'] = [pscustomobject]@{
+        Directory = 'TEXTURE_LIBRARY'
+        Upstream  = @('metadata', 'maps')
+        Files     = @($declared + @('Build-DqixTextureLibrary.ps1', 'DqixTextureCatalog.cs',
+            'DqixCatalogIntegrity.ps1', 'DqixGraphicsAdmission.ps1',
+            'dqix-language-evidence.json', 'dqix-sprite-layout-evidence.json'))
+    }
+    $stages['checkpoint'] = [pscustomobject]@{
+        Directory = 'checkpoint'
+        Upstream  = @('library', 'fonts', 'symbols')
+        Files     = @($declared + @('New-DqixRomCheckpoint.ps1', 'DqixCatalogIntegrity.ps1',
+            'DqixFileSafety.ps1', 'DqixGraphics.cs', 'DqixTextureCatalog.cs',
+            'DqixResourcePackages.ps1', 'DqixWorkspace.ps1', 'DqixPreparationFiles.cs'))
+    }
+    return $stages
+}
+
+# Release-allowlisted files that cannot change prepared data. Compiling these
+# into a stage's helper assembly does not change the bytes that stage writes.
+function Get-DqixPreparationApplicationFiles {
+    return @(
+        'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md', 'DEPENDENCIES.md',
+        'dqix-release-files.json', 'Build-DqixRelease.ps1',
+        'Open-DqixTextureViewer.cmd', 'Open-DqixTextureViewer.vbs', 'Start-DqixTextureViewer.ps1',
+        'Initialize-DqixViewerStartup.ps1', 'Prepare-DqixWorkspace.ps1', 'Invoke-DqixRomPreparation.ps1',
+        'DqixDiagnostics.ps1', 'DqixPortableProject.ps1', 'DqixDecompReference.ps1',
+        'DqixResearchStore.ps1', 'DqixMonsterRelationshipProvider.ps1', 'DqixBrowserShellModel.ps1',
+        'DqixPreparationCache.ps1', 'DqixResearchWorkflow.ps1', 'Open-DqixResearchWindow.ps1',
+        'Repair-DqixPreparedWorkspace.ps1', 'Open-DqixSourceRepair.ps1', 'Get-DqixMonsterNamingPilot.ps1',
+        'DqixCitationCheck.ps1',
+        'DqixSpritePreview.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixBrowserAdapter.cs',
+        'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
+        'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
+        'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
+        'DqixPreviewExport.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
+        'DqixAreaScenes.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
+        'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixPlayerAssemblyEvidence.cs',
+        'DqixPlayerPreview.cs', 'DqixAssetCoverage.cs', 'DqixEquipmentInventoryModel.cs',
+        'DqixEquipmentInventoryJson.cs', 'DqixPlayerPreviewSession.cs', 'DqixPlayerCompatibilityReport.cs',
+        'DqixPlayerAnimationCapture.cs', 'DqixPlayerPreviewRenderAdapter.cs', 'DqixPlayerPreviewMeshProvider.cs',
+        'DqixIndexedPlayerMeshProvider.cs', 'DqixPlayerModelContextResolver.cs', 'DqixExplicitMeshProvider.cs',
+        'DqixExplicitMeshManifest.cs', 'DqixPlayerPreviewBrowser.cs', 'DqixAudioBrowser.cs',
+        'DqixDurableJson.cs', 'DqixPortableProject.cs', 'DqixDecompReference.cs', 'DqixResearchStore.cs',
+        'DqixMonsterRelationshipProvider.cs', 'DqixBrowserShellModel.cs', 'DqixPreparationCache.cs',
+        'DqixResearchWorkflow.cs', 'DqixResearchSession.cs', 'DqixResearchPanel.cs', 'DqixResearchWindow.cs',
+        'DqixOverlayEvidence.cs', 'DqixMonsterNamingPilot.cs', 'DqixCitationCheck.cs',
+        'dqix-monster-naming-pilot-sources.json', 'dqix-runtime-resource-evidence.json', 'dqix-decomp-leads.json'
+    )
+}
+
+function Get-DqixPreparationSpec {
+    param([Parameter(Mandatory = $true)][string]$Root)
+    $path = Join-Path $Root 'dqix-release-files.json'
+    $spec = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $files = New-Object 'System.Collections.Generic.List[string]'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($entry in @($spec.Files)) {
+        if ([string]::IsNullOrWhiteSpace($entry)) { throw 'Release allowlist contains an empty file name.' }
+        if ($seen.Add($entry)) { $files.Add($entry) }
+    }
+    [pscustomobject]@{ Files = $files.ToArray(); ToolPath = [string]$spec.Tool.Path; Root = [IO.Path]::GetFullPath($Root) }
+}
+
+function Get-DqixPreparationHashes {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [switch]$Fresh
+    )
+    $rootPath = [IO.Path]::GetFullPath($Root)
+    $cached = Get-Variable -Name DqixPreparationHashMap -Scope Script -ErrorAction SilentlyContinue
+    if (!$Fresh -and $null -ne $cached -and $null -ne $cached.Value -and $cached.Value.ContainsKey($rootPath)) {
+        return $cached.Value[$rootPath]
+    }
+    $spec = Get-DqixPreparationSpec -Root $rootPath
+    $hashes = [ordered]@{}
+    foreach ($relative in @(@($spec.Files) + @($spec.ToolPath))) {
+        if ($hashes.Contains($relative)) { continue }
+        $path = Join-Path $rootPath $relative
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release allowlisted file is missing: $relative" }
+        $hashes[$relative] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    if ($null -eq $cached) { $script:DqixPreparationHashMap = @{} } elseif ($null -eq $cached.Value) { $script:DqixPreparationHashMap = @{} }
+    $script:DqixPreparationHashMap[$rootPath] = $hashes
+    return $hashes
+}
+
+function ConvertTo-DqixPreparationCanonicalHash {
+    param([Parameter(Mandatory = $true)][string]$Text)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '').ToLowerInvariant()
+    } finally { $sha.Dispose() }
+}
+
+function Get-DqixPreparationIdentity {
+    param(
+        [Parameter(Mandatory = $true)][string]$Root,
+        [Parameter(Mandatory = $true)][string]$RomSHA256,
+        [hashtable]$Hashes,
+        [switch]$Fresh
+    )
+    if ($RomSHA256 -notmatch '^[a-f0-9]{64}$') { throw 'A full ROM SHA256 is required for the preparation identity.' }
+    $rootPath = [IO.Path]::GetFullPath($Root)
+    $spec = Get-DqixPreparationSpec -Root $rootPath
+    if ($null -eq $Hashes) { $Hashes = Get-DqixPreparationHashes -Root $rootPath -Fresh:$Fresh }
+    $registry = Get-DqixPreparationRegistry
+    $application = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($name in @(Get-DqixPreparationApplicationFiles)) {
+        if (-not $application.Add($name)) { throw "Application-only classification repeats: $name" }
+        if (!(Test-Path -LiteralPath (Join-Path $rootPath $name) -PathType Leaf)) { throw "Application-only entry is not a shippable file: $name" }
+    }
+    $allowlisted = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($name in $spec.Files) { [void]$allowlisted.Add($name) }
+    foreach ($name in $application) {
+        if (!$allowlisted.Contains($name)) { throw "Application-only entry is not release-allowlisted: $name" }
+    }
+    foreach ($name in $spec.Files) {
+        if ($application.Contains($name)) { continue }
+        $owner = $false
+        foreach ($stage in $registry.Keys) { if (@($registry[$stage].Files) -ccontains $name) { $owner = $true; break } }
+        if (!$owner) { throw "Release-allowlisted file is not classified for preparation invalidation: $name" }
+    }
+    $dataFiles = New-Object 'System.Collections.Generic.List[string]'
+    $dataSeen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $stageDependencies = [ordered]@{}
+    foreach ($stage in $registry.Keys) {
+        $dependencies = New-Object 'System.Collections.Generic.List[object]'
+        foreach ($name in @($registry[$stage].Files)) {
+            if (!$allowlisted.Contains($name)) { throw "Stage $stage depends on a file that is not release-allowlisted: $name" }
+            if ($application.Contains($name)) { throw "Stage $stage depends on an application-only file: $name" }
+            if (!$Hashes.Contains($name) -or [string]::IsNullOrWhiteSpace([string]$Hashes[$name])) { throw "Stage $stage dependency has no verified hash: $name" }
+            $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
+            if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
+        }
+        $stageDependencies[$stage] = $dependencies.ToArray()
+    }
+    $dataLines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($name in @($dataFiles.ToArray() | Sort-Object)) { $dataLines.Add($name + ':' + [string]$Hashes[$name]) }
+    # The ROM identity is part of the data identity so that a stage key can never
+    # change without the build directory name changing with it.
+    $dataFingerprint = ConvertTo-DqixPreparationCanonicalHash ("dqix-data-fingerprint-2`n" + $RomSHA256 + "`n" + ($dataLines.ToArray() -join "`n"))
+    $applicationLines = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($name in @($spec.Files | Sort-Object)) { $applicationLines.Add($name + ':' + [string]$Hashes[$name]) }
+    $applicationLines.Add('tool:' + [string]$Hashes[$spec.ToolPath])
+    $applicationFingerprint = ConvertTo-DqixPreparationCanonicalHash ($applicationLines.ToArray() -join "`n")
+    $stageKeys = [ordered]@{}
+    $pending = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($stage in $registry.Keys) { $pending.Add($stage) }
+    $guard = 0
+    while ($pending.Count -gt 0) {
+        if ($guard++ -gt 64) { throw 'Preparation stage dependency graph does not converge.' }
+        foreach ($stage in @($pending)) {
+            $ready = $true
+            foreach ($upstream in @($registry[$stage].Upstream)) {
+                if (!$stageKeys.Contains($upstream)) { $ready = $false }
+            }
+            if (!$ready) { continue }
+            $lines = New-Object 'System.Collections.Generic.List[string]'
+            $lines.Add('dqix-stage-key-1')
+            $lines.Add($stage)
+            $lines.Add($RomSHA256)
+            foreach ($dependency in @($stageDependencies[$stage] | Sort-Object -Property Path)) {
+                $lines.Add($dependency.Path + ':' + $dependency.SHA256)
+            }
+            foreach ($upstream in @($registry[$stage].Upstream | Sort-Object)) {
+                $lines.Add('upstream:' + $upstream + ':' + $stageKeys[$upstream])
+            }
+            $stageKeys[$stage] = ConvertTo-DqixPreparationCanonicalHash ($lines.ToArray() -join "`n")
+            [void]$pending.Remove($stage)
+        }
+    }
+    [pscustomobject]@{
+        SchemaVersion          = 1
+        Registry               = $registry
+        RomSHA256              = $RomSHA256
+        DataFiles              = $dataFiles.ToArray()
+        ApplicationFiles       = @($application | Sort-Object)
+        StageDependencies      = $stageDependencies
+        StageKeys              = $stageKeys
+        DataFingerprint        = $dataFingerprint
+        ApplicationFingerprint = $applicationFingerprint
+        ToolSHA256             = [string]$Hashes[$spec.ToolPath]
+    }
+}

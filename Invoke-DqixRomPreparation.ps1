@@ -3,12 +3,14 @@ param(
     [Parameter(Mandatory=$true)][string]$RomPath,
     [string]$Workspace,
     [switch]$Force,
+    [switch]$Plan,
     [hashtable]$ProgressState,
     [Threading.CancellationToken]$CancellationToken = [Threading.CancellationToken]::None
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"
+. "$PSScriptRoot\DqixPreparationStages.ps1"
 $Workspace = (Resolve-DqixWorkspace $Workspace).Workspace
 $RomPath = Get-DqixLocalPath $RomPath
 $Workspace = Assert-DqixPreparationWorkspace $Workspace $RomPath
@@ -18,6 +20,132 @@ if (!('DqixRomImport' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixRomImport
 $identity = [DqixRomImport]::Read($RomPath)
 if (!$identity.Supported) { throw $identity.Reason }
 $scope = [DqixRomImport]::ResolveWorkspace($identity, $Workspace)
+# The build directory is named by the data identity only: files that cannot
+# change prepared bytes (viewer, research, launchers, docs) never rename it, so
+# a UI edit reuses every verified stage instead of starting a new preparation.
+$preparation = Get-DqixPreparationIdentity -Root $PSScriptRoot -RomSHA256 $identity.SHA256
+$fingerprint = $preparation.DataFingerprint
+$applicationFingerprint = $preparation.ApplicationFingerprint
+$script:DqixStageKeys = $preparation.StageKeys
+$script:DqixStageDependencies = $preparation.StageDependencies
+$script:DqixStageRegistry = $preparation.Registry
+$script:DqixStageDonorRoots = $scope
+$build = 'b-' + $fingerprint.Substring(0,12)
+if ($Force) { $build += '-' + [guid]::NewGuid().ToString('N').Substring(0,8) }
+$data = Get-DqixLocalPath (Join-Path $scope $build)
+function Progress([string]$Text) {
+    if ($ProgressState) { $ProgressState.Phase = $Text }
+    Write-Host $Text
+}
+function Get-StageKey([string]$Name) {
+    $keys = Get-Variable -Name DqixStageKeys -Scope Script -ErrorAction SilentlyContinue
+    if ($null -eq $keys -or $null -eq $keys.Value -or !$keys.Value.Contains($Name)) { return $fingerprint }
+    return $keys.Value[$Name]
+}
+function Get-StageDependencies([string]$Name) {
+    $dependencies = Get-Variable -Name DqixStageDependencies -Scope Script -ErrorAction SilentlyContinue
+    if ($null -eq $dependencies -or $null -eq $dependencies.Value -or !$dependencies.Value.Contains($Name)) { return @() }
+    return @($dependencies.Value[$Name])
+}
+function Get-StageUpstream([string]$Name) {
+    $registry = Get-Variable -Name DqixStageRegistry -Scope Script -ErrorAction SilentlyContinue
+    if ($null -eq $registry -or $null -eq $registry.Value -or !$registry.Value.Contains($Name)) { return @() }
+    return @($registry.Value[$Name].Upstream)
+}
+# A verified stage output from any other build of the same ROM may be reused when
+# its declared dependency key is identical. Identity fields are checked before the
+# copy; the copied bytes are then verified against the donor receipt, and outputs
+# that record the donor's own location are refused because paths must stay bound
+# to the active data root.
+function Find-StageDonor([string]$Name, [string]$Directory, [string]$Key) {
+    $roots = Get-Variable -Name DqixStageDonorRoots -Scope Script -ErrorAction SilentlyContinue
+    if ($null -eq $roots -or [string]::IsNullOrWhiteSpace([string]$roots.Value)) { return $null }
+    $candidates = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($buildDirectory in @(Get-ChildItem -LiteralPath $roots.Value -Directory -Force -ErrorAction SilentlyContinue)) {
+        if ($buildDirectory.Name -notlike 'b-*') { continue }
+        if ($buildDirectory.FullName.TrimEnd('\') -ieq $data.TrimEnd('\')) { continue }
+        $candidate = Join-Path $buildDirectory.FullName ('stage-' + $Name + '.json')
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) { $candidates.Add($candidate) }
+    }
+    $ordered = @($candidates | ForEach-Object { [pscustomobject]@{ Path = $_; Stamp = [IO.File]::GetLastWriteTimeUtc($_) } } |
+        Sort-Object -Property Stamp -Descending | ForEach-Object { $_.Path })
+    foreach ($candidate in $ordered) {
+        try { $receipt = Get-Content -LiteralPath $candidate -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+        if ($receipt.SchemaVersion -ne 1 -or $receipt.Stage -cne $Name) { continue }
+        if ($receipt.RomSHA256 -cne $identity.SHA256) { continue }
+        if (!$receipt.PSObject.Properties['StageKey'] -or !$receipt.PSObject.Properties['Directory']) { continue }
+        if ($receipt.Directory -cne $Directory -or $receipt.StageKey -cne $Key) { continue }
+        if (@($receipt.Files).Count -eq 0) { continue }
+        $directoryPath = Join-Path (Split-Path -Parent $candidate) $Directory
+        if (!(Test-Path -LiteralPath $directoryPath -PathType Container)) { continue }
+        return [pscustomobject]@{ Build = (Split-Path -Parent $candidate); Directory = $directoryPath; Receipt = $receipt }
+    }
+    return $null
+}
+function Test-StageReusePathLeak([string]$Target, [string]$DonorBuild, [string[]]$RelativePaths) {
+    $needle = [IO.Path]::GetFullPath($DonorBuild).TrimEnd('\')
+    foreach ($relative in $RelativePaths) {
+        if ($relative -notmatch '\.(?:csv|json|txt|xml|html|htm|js|md|log)$') { continue }
+        $file = [IO.Path]::GetFullPath((Join-Path $data $relative))
+        if (!(Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        if (Select-String -LiteralPath $file -SimpleMatch -Pattern $needle -Quiet) {
+            throw "Reused stage output records its previous workspace location: $relative"
+        }
+    }
+}
+function Get-PreparationPlan([string]$BuildDirectory) {
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($stage in @($script:DqixStageRegistry.Keys)) {
+        $specification = $script:DqixStageRegistry[$stage]
+        $state = 'run'
+        $reason = 'no verified output for this build identity'
+        $donorName = ''
+        $receiptPath = Join-Path $BuildDirectory ('stage-' + $stage + '.json')
+        if (Test-Path -LiteralPath $receiptPath -PathType Leaf) {
+            $receipt = $null
+            try { $receipt = Get-Content -LiteralPath $receiptPath -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $receipt = $null }
+            if ($null -ne $receipt -and $receipt.Stage -ceq $stage -and $receipt.RomSHA256 -ceq $identity.SHA256 -and
+                $receipt.Fingerprint -ceq $fingerprint -and $receipt.PSObject.Properties['StageKey'] -and
+                $receipt.StageKey -ceq (Get-StageKey $stage)) {
+                $state = 'hit'
+                $reason = 'stage receipt matches this build identity'
+            } elseif ($null -ne $receipt) {
+                $state = 'stale'
+                $reason = 'stage receipt identity differs from this build'
+            }
+        }
+        if ($state -ne 'hit') {
+            $donor = Find-StageDonor $stage $specification.Directory (Get-StageKey $stage)
+            if ($null -ne $donor) {
+                $state = 'reuse'
+                $reason = 'verified output exists in another build with the same dependency key'
+                $donorName = Split-Path -Leaf $donor.Build
+            }
+        }
+        $entries.Add([pscustomobject]@{ Stage = $stage; Directory = $specification.Directory; State = $state; Reason = $reason; Donor = $donorName })
+    }
+    return $entries.ToArray()
+}
+if ($Plan) {
+    # $plan would alias the [switch]$Plan parameter; keep the result separate.
+    $stagePlan = Get-PreparationPlan -BuildDirectory $data
+    Write-Host "ROM SHA256:            $($identity.SHA256)"
+    Write-Host "Data fingerprint:      $fingerprint"
+    Write-Host "Application fingerprint: $applicationFingerprint"
+    Write-Host "Build directory:       $data$(if (!(Test-Path -LiteralPath $data -PathType Container)) { ' (absent)' })"
+    Write-Host 'Structural plan only: stage outputs are verified when preparation runs; nothing was written.'
+    foreach ($entry in $stagePlan) {
+        $suffix = if ($entry.Donor) { ' from ' + $entry.Donor } else { '' }
+        Write-Host ("  {0,-11} {1,-6} {2}{3}" -f $entry.Stage, $entry.State, $entry.Reason, $suffix)
+    }
+    return [pscustomobject]@{
+        SchemaVersion = 1; Kind = 'dqix-preparation-plan'; PlanOnly = $true
+        RomSHA256 = $identity.SHA256; DataFingerprint = $fingerprint
+        ApplicationFingerprint = $applicationFingerprint; Build = $build
+        DataWorkspace = $data; BuildExists = (Test-Path -LiteralPath $data -PathType Container)
+        Stages = $stagePlan
+    }
+}
 [void][IO.Directory]::CreateDirectory($scope)
 $identityPath = Get-DqixLocalPath (Join-Path $scope 'rom-identity.json')
 if (Test-Path -LiteralPath $identityPath) {
@@ -30,50 +158,82 @@ if (Test-Path -LiteralPath $identityPath) {
     $stream = [IO.File]::Open($identityPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try { $stream.Write($bytes,0,$bytes.Length) } finally { $stream.Dispose() }
 }
-function Fingerprint {
-    $spec = Get-Content -LiteralPath "$PSScriptRoot\dqix-release-files.json" -Raw | ConvertFrom-Json
-    $lines = @($spec.Files | Sort-Object | ForEach-Object { $_ + ':' + (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $_) -Algorithm SHA256).Hash })
-    $lines += 'tool:' + (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $spec.Tool.Path) -Algorithm SHA256).Hash
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try { return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($lines -join "`n")))).Replace('-','').ToLowerInvariant() }
-    finally { $sha.Dispose() }
-}
-$fingerprint = Fingerprint
-$build = 'b-' + $fingerprint.Substring(0,12)
-if ($Force) { $build += '-' + [guid]::NewGuid().ToString('N').Substring(0,8) }
-$data = Get-DqixLocalPath (Join-Path $scope $build)
 [void][IO.Directory]::CreateDirectory($data)
 $marker = Join-Path $data 'INCOMPLETE.txt'
 Set-Content -LiteralPath $marker -Value 'Preparation is incomplete until all stages and launcher validation succeed.' -Encoding UTF8
-function Progress([string]$Text) {
-    if ($ProgressState) { $ProgressState.Phase = $Text }
-    Write-Host $Text
+# Auditable record of what this build was allowed to reuse, and why each stage
+# key has the value it has. Wall-clock timings stay in the stage receipts.
+$identityStages = New-Object 'System.Collections.Generic.List[object]'
+foreach ($stage in @($preparation.Registry.Keys)) {
+    $identityStages.Add([ordered]@{
+        Stage = $stage; Directory = $preparation.Registry[$stage].Directory
+        Upstream = @($preparation.Registry[$stage].Upstream)
+        StageKey = $preparation.StageKeys[$stage]
+        Dependencies = @($preparation.StageDependencies[$stage] | ForEach-Object { [ordered]@{ Path = $_.Path; SHA256 = $_.SHA256 } })
+    })
+}
+[ordered]@{
+    SchemaVersion = 1; Kind = 'dqix-preparation-identity'; RomSHA256 = $identity.SHA256
+    DataFingerprint = $fingerprint; ApplicationFingerprint = $applicationFingerprint; Build = $build
+    Stages = $identityStages.ToArray()
+} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $data 'preparation-identity.json') -Encoding UTF8
+function Write-StageReceipt([string]$Name, [string]$Directory, [string]$Mode, [double]$ActionMilliseconds, [double]$TotalMilliseconds, [string]$ReusedFrom) {
+    $files = @([DqixPreparationFiles]::Capture((Join-Path $data $Directory),$data,$CancellationToken))
+    if ($files.Count -eq 0) { throw "Stage produced no files: $Name" }
+    $upstreamKeys = [ordered]@{}
+    foreach ($upstream in @(Get-StageUpstream $Name)) { $upstreamKeys[$upstream] = Get-StageKey $upstream }
+    [ordered]@{
+        SchemaVersion = 1; Stage = $Name; Directory = $Directory
+        RomSHA256 = $identity.SHA256; Fingerprint = $fingerprint
+        ApplicationFingerprint = $applicationFingerprint; CacheSchemaVersion = 1
+        StageKey = (Get-StageKey $Name); UpstreamKeys = $upstreamKeys
+        Dependencies = @(Get-StageDependencies $Name | ForEach-Object { [ordered]@{ Path = $_.Path; SHA256 = $_.SHA256 } })
+        Mode = $Mode; ReusedFrom = $ReusedFrom
+        ActionMilliseconds = $ActionMilliseconds; TotalMilliseconds = $TotalMilliseconds
+        Files = $files
+    } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $data ('stage-' + $Name + '.json')) -Encoding UTF8
 }
 function Stage([string]$Name, [string]$Directory, [scriptblock]$Action) {
     $CancellationToken.ThrowIfCancellationRequested()
     $target = Get-DqixLocalPath (Join-Path $data $Directory)
     $receiptPath = Join-Path $data ('stage-' + $Name + '.json')
+    $key = Get-StageKey $Name
     if (Test-Path -LiteralPath $receiptPath) {
         $null = Get-DqixLocalPath $receiptPath
         $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
         if ($receipt.SchemaVersion -ne 1 -or $receipt.RomSHA256 -cne $identity.SHA256 -or $receipt.Fingerprint -cne $fingerprint -or $receipt.Stage -cne $Name) { throw "Stale stage receipt: $Name" }
+        if ($receipt.PSObject.Properties['StageKey'] -and $receipt.StageKey -cne $key) { throw "Stage dependency identity changed inside one build directory: $Name. Use -Force for a fresh build; existing data is retained." }
         if (@($receipt.Files).Count -eq 0) { throw "Empty stage receipt: $Name" }
         [DqixPreparationFiles]::Verify($target,$data,[string[]]@($receipt.Files | ForEach-Object {$_.Path}),[string[]]@($receipt.Files | ForEach-Object {$_.SHA256}),$CancellationToken)
         Progress "Verified completed stage: $Name"
         return
     }
     if (Test-Path -LiteralPath $target) { throw "Incomplete stage $Name retained at $target. Use -Force for a fresh build; no data is deleted." }
-    Progress "Preparing: $Name"
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $donor = Find-StageDonor $Name $Directory $key
+    if ($null -ne $donor) {
+        $donorLabel = Split-Path -Leaf $donor.Build
+        Progress "Reusing verified stage: $Name from $donorLabel"
+        try {
+            Copy-Item -LiteralPath $donor.Directory -Destination $target -Recurse -ErrorAction Stop
+            [DqixPreparationFiles]::Verify($target,$data,[string[]]@($donor.Receipt.Files | ForEach-Object {$_.Path}),[string[]]@($donor.Receipt.Files | ForEach-Object {$_.SHA256}),$CancellationToken)
+            Test-StageReusePathLeak $target $donor.Build ([string[]]@($donor.Receipt.Files | ForEach-Object {$_.Path}))
+            Write-StageReceipt $Name $Directory 'reused' 0 $clock.Elapsed.TotalMilliseconds $donorLabel
+            Progress (("Reused verified stage: {0} from {1} ({2:N1}s)" -f $Name, $donorLabel, $clock.Elapsed.TotalSeconds))
+            return
+        } catch {
+            if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction SilentlyContinue }
+            Progress ("Stage reuse rejected: {0} ({1})" -f $Name, $_.Exception.Message)
+        }
+    }
+    Progress "Preparing: $Name"
+    $clock.Restart()
     & $Action | Out-Null
     $CancellationToken.ThrowIfCancellationRequested()
     $actionMs = $clock.Elapsed.TotalMilliseconds
     Progress "Hashing completed stage: $Name"
-    $files = @([DqixPreparationFiles]::Capture($target,$data,$CancellationToken))
-    if ($files.Count -eq 0) { throw "Stage produced no files: $Name" }
-    [ordered]@{SchemaVersion=1;Stage=$Name;RomSHA256=$identity.SHA256;Fingerprint=$fingerprint;ActionMilliseconds=$actionMs;TotalMilliseconds=$clock.Elapsed.TotalMilliseconds;Files=$files} |
-        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $receiptPath -Encoding UTF8
-    Progress ("Completed stage: {0} ({1:N1}s total; {2:N1}s action)" -f $Name,$clock.Elapsed.TotalSeconds,($actionMs/1000))
+    Write-StageReceipt $Name $Directory 'executed' $actionMs $clock.Elapsed.TotalMilliseconds ''
+    Progress (("Completed stage: {0} ({1:N1}s total; {2:N1}s action)" -f $Name,$clock.Elapsed.TotalSeconds,($actionMs/1000)))
 }
 function ResourceChild([string]$Name,[string]$Arguments){
     $start=[Diagnostics.ProcessStartInfo]::new();$start.FileName=Join-Path $PSHOME 'powershell.exe'
@@ -131,8 +291,12 @@ try {
     if ($process.ExitCode -ne 0) { throw "Launcher validation failed; see $data\startup-validation.log" }
 } finally { $process.Dispose() }
 $CancellationToken.ThrowIfCancellationRequested()
-if ((Fingerprint) -cne $fingerprint) { throw 'Application files changed during preparation; no workspace was activated.' }
-$result = [ordered]@{SchemaVersion=1;Kind='dqix-prepared-workspace';RomSHA256=$identity.SHA256;Fingerprint=$fingerprint;DataWorkspace=$data;
+# Recompute every hash from disk: a stage that reused a donor must never be
+# activated if the sources moved underneath it during the run.
+$finalPreparation = Get-DqixPreparationIdentity -Root $PSScriptRoot -RomSHA256 $identity.SHA256 -Fresh
+if ($finalPreparation.DataFingerprint -cne $fingerprint) { throw 'Preparation source files changed during preparation; no workspace was activated.' }
+$result = [ordered]@{SchemaVersion=1;Kind='dqix-prepared-workspace';RomSHA256=$identity.SHA256;Fingerprint=$fingerprint;
+    ApplicationFingerprint=$applicationFingerprint;DataWorkspace=$data;
     Checkpoint=$checkpoint;CheckpointSHA256=(Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash}
 $pointer = Join-Path $scope 'prepared-workspace.json'
 if (Test-Path -LiteralPath $pointer) { $null = Read-DqixPreparedWorkspace $scope $identity.SHA256 }
