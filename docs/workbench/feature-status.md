@@ -27,6 +27,8 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Native NSBTA (BTA0) UV translation read; scale/rotation reported undecoded | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 695/695 ROM containers | no |
 | Native NSBMA (BMA0) material colour read from the runtime's info words | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 1616/1616 ROM containers | no |
 | All Files panel: decoded clip summary and "Export native clip as JSON" for nsbtp/nsbta/nsbma | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | no | no |
+| Packed package reader: NARC BTNF names, GPC1/GPC2 members, per-member LZ10, payload classification | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 2,311 members across 27 real packages, 0 failed | no |
+| All Files panel: package summary and "Export members" into a chosen directory with name safety | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | yes: real BMD0/BTX0/BCA0 members extracted byte-identically | no |
 
 
 ## What the identity change replaced
@@ -90,6 +92,54 @@ on the extension and reuse the readers. A selection that is not a clip, a build 
 exporter wired in, and an export that refuses all end in a status line rather than an
 exception, and every path is driven by the gated suites.
 
+## Packed archives: the containers the image actually uses (cycle 5)
+
+Models and textures are not loose files in this image, which is why the bare scan found zero
+`BMD0`/`BTX0` containers. They sit inside two package layers:
+
+- **NARC** (`data/data/chara/*.chr`, `data/data/enemy/*.chr`, `data/data/effect/*.chr`): a
+  16-byte header, a `BTAF` allocation table, a `BTNF` name block and a `GMIF` payload. The
+  BTNF block is a directory table of length-prefixed Shift-JIS names, so the packages carry
+  their own member names (`b022a_c.nsbmd`, `b022a_c.nsbca`, `b022a_c.bcfg`).
+- **GPC1/GPC2** (`data/data/pack_lv5/*.gp2`): the Level-5 pack read by `DqixGpcVerifier`,
+  with a CRC-ordered member table and per-member compression. `chara_pc.gp2` alone holds
+  1,373 members: 796 models and 551 textures.
+- A member can be **LZ10**-compressed again inside either container; the reader decodes it and
+  reports the decoded container. A member that fails to decode is counted as undecoded and
+  kept raw rather than silently accepted.
+
+`DqixArchiveView` (in `DqixModelResources.cs`) opens one package in memory, names its members,
+decodes LZ10, classifies what is inside, describes it in one line and extracts it.
+`DqixArchiveActions` is the application adapter; the All Files panel holds
+`ArchiveSummaryProvider` and `ArchiveExporter` delegates, so the panel still compiles alone.
+
+Names are checked before they become paths: a separator, a drive letter, a `..` segment, a
+trailing space or dot, or a reserved device name refuses the whole package instead of renaming
+the user's asset.
+
+### Measured on real packages
+
+27 real packages sampled from the prepared tree (12 `chara/*.chr`, 12 `enemy/*.chr`, and
+three GPC2 packs): **2,311 members, 2,311 named, 801 models, 551 textures, 244 animations,
+0 failures**. Highlights:
+
+| Package | Container | Members | Models | Textures | First model |
+| --- | --- | --- | --- | --- | --- |
+| `pack_lv5/chara_pc.gp2` | GPC2 | 1,373 | 796 | 551 | `p_w025.nsbmd` @0x17F6DC, 1,748 B |
+| `pack_lv5/chara_mp.gp2` | GPC2 | 137 | 0 | 0 | none (animation `.chr` members) |
+| `enemy/z077a_e0.chr` | NARC | 3 | 1 | 0 | `z077a_e0.nsbmd` @0x1304, 9,692 B |
+| `enemy/b022a_c.chr` | NARC | 3 | 1 | 0 | `b022a_c.nsbmd` @0x454, 404 B |
+
+A real model with its texture is reachable in one package: `chara_pc.gp2`'s `p_w025.nsbmd`
+sits at 0x17F6DC (1,748 bytes) and the same package carries `p_h175a.nsbtx` at 0x1055DC
+(1,220 bytes); both export byte-identically through the panel.
+
+Honest limit: what is verified here is the **container** level - container stamps, member
+offsets and lengths, names, decoded classification and byte-identical export. Vertex and
+texture decoding still happens through apicula in the preparation pipeline; this tool does not
+walk `MDL0` vertex data itself, and nothing here claims it does.
+
+
 ## Real-data verification (2026-12-08)
 
 Target: `Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds`,
@@ -139,10 +189,13 @@ kept as the case that drove the fix, and the fixtures were rebuilt to the correc
 
 ### What real data has not verified yet
 
-NSBMD (`BMD0`) and NSBTX (`BTX0`) containers: zero header-valid candidates in the image,
-because models and textures are compressed inside the `.pac`/`GP2` archives rather than
-stored as bare containers. Model and texture real-data verification therefore needs the
-preparation pipeline's extraction, not a bare scan; it is not claimed here.
+NSBMD (`BMD0`) and NSBTX (`BTX0`) containers: zero header-valid candidates in the image
+because models and textures are packed (see "Packed archives" above). They are now reached
+through the package reader with real numbers - 801 BMD0 and 551 BTX0 members over 27
+sampled packages, every one named, decoded and exportable - so the *packaging* gap is
+closed. What remains outstanding is decoding geometry and texels in-process: today that is
+apicula's job in the preparation pipeline, and the model panel still consumes prepared
+output rather than reading a `BMD0` directly.
 
 ## Outstanding real-data work per item
 

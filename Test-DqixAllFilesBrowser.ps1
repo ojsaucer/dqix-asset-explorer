@@ -258,4 +258,28 @@ $bareBrowser.LoadFromRoot($root)
 $bareBrowser.SelectIndex($clipIndex)
 Assert 'Clip export reports itself unavailable when no exporter is wired in' ($null -eq $bareBrowser.ExportSelectedClipTo((Join-Path $run 'exports\bare.json')) -and $bareBrowser.StatusText -match 'unavailable')
 
+[IO.File]::WriteAllBytes((Join-Path $root 'pack.chr'),[Text.Encoding]::ASCII.GetBytes('NARC'))
+$archiveBrowser=[DqixAllFilesBrowser]::new(64)
+$archiveBrowser.LoadFromRoot($root)
+$archiveIndex=-1
+for($i=0;$i -lt $archiveBrowser.EntryCount;$i++){$archiveBrowser.SelectIndex($i);if($archiveBrowser.SelectedRelativePath -eq 'pack.chr'){$archiveIndex=$i;break}}
+Assert 'The package file is listed as its own resource' ($archiveIndex -ge 0)
+$archiveBrowser.ArchiveSummaryProvider=[Func[string,string]]{param($path) if($path -match '\.chr$'){return 'NARC archive: 3 member(s), 3 named, 1 model(s), 1 texture(s), 1 animation(s).'} return $null}
+$archiveBrowser.ArchiveExporter=[Func[string,string,string]]{param($path,$destination) [IO.Directory]::CreateDirectory($destination)|Out-Null;[IO.File]::WriteAllBytes((Join-Path $destination 'm.nsbmd'),[byte[]]@(66,77,68,48));(Get-FileHash -LiteralPath (Join-Path $destination 'm.nsbmd') -Algorithm SHA256).Hash.ToLowerInvariant()}
+$archiveBrowser.SelectIndex($archiveIndex)
+Assert 'A selected package shows what it holds in the status line' ($archiveBrowser.StatusText -match 'NARC archive: 3 member' -and $archiveBrowser.SelectedArchiveSummary -match '1 model')
+$archiveDestination=Join-Path $run 'exports\pack'
+$archiveResult=$archiveBrowser.ExportSelectedArchiveTo($archiveDestination)
+Assert 'Archive export writes through the supplied exporter and reports its hash' ($archiveResult -ceq (Get-FileHash -LiteralPath (Join-Path $archiveDestination 'm.nsbmd') -Algorithm SHA256).Hash.ToLowerInvariant() -and (Test-Path -LiteralPath (Join-Path $archiveDestination 'm.nsbmd')))
+Assert 'Archive export status names the identity and the result' ($archiveBrowser.StatusText -match 'pack\.chr' -and $archiveBrowser.StatusText -match $archiveResult)
+$archiveBrowser.ArchiveExporter=[Func[string,string,string]]{param($path,$destination) throw 'destination already holds a member'}
+Assert 'A refusing archive exporter is reported in the status instead of thrown' ($null -eq $archiveBrowser.ExportSelectedArchiveTo($archiveDestination) -and $archiveBrowser.StatusText -match 'archive export refused')
+$archiveBrowser.SelectIndex($plainIndex)
+Assert 'A file that is not a package is refused with the reason' ($null -eq $archiveBrowser.ExportSelectedArchiveTo((Join-Path $run 'exports\plain')) -and $archiveBrowser.StatusText -match 'is not an archive')
+$bareArchive=[DqixAllFilesBrowser]::new(64)
+$bareArchive.LoadFromRoot($root)
+$bareArchive.SelectIndex($archiveIndex)
+Assert 'Archive export reports itself unavailable when no exporter is wired in' ($null -eq $bareArchive.ExportSelectedArchiveTo((Join-Path $run 'exports\bare-archive')) -and $bareArchive.StatusText -match 'unavailable')
+
+
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"

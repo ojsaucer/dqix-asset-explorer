@@ -343,6 +343,114 @@ try{
     Assert 'BTP0 refuses keyframes that do not ascend' $(try { [void][DqixAnimationFormats]::ReadBtp($badKeys, 'x'); $false } catch { $true })
     Assert 'Animation readers refuse a kind with no native reader' $(try { [void][DqixAnimationFormats]::Read('nsbca', $btp, 'x'); $false } catch { $true })
 
+    # Real assets are packed, not loose: a character or enemy is a NARC whose named members are the
+    # model, texture and animation blocks, and GPC2 packs carry hundreds of them (the retail
+    # chara_pc.gp2 holds 796 models and 551 textures). The fixture below builds that shape - the
+    # BTAF allocation table, a BTNF name table and a GMIF payload - so the catalog is held to the
+    # structure the image uses, including a compressed member.
+    function New-NitroStub([string]$Stamp, [int]$Version) {
+        $stub = New-Object byte[] 16
+        Set-Ascii $stub 0 $Stamp 8
+        Set-U16 $stub 4 0xFFFE
+        Set-U16 $stub 6 $Version
+        Set-U32 $stub 8 16
+        Set-U16 $stub 0x0C 0x10
+        Set-U16 $stub 0x0E 0
+        return ,$stub
+    }
+    function New-NarcFixture([string[]]$Names, [byte[][]]$Payloads) {
+        $nameTable = [Collections.Generic.List[byte]]::new()
+        foreach ($name in $Names) {
+            $nameTable.Add([byte]$name.Length)
+            foreach ($c in $name.ToCharArray()) { $nameTable.Add([byte][char]$c) }
+        }
+        $nameTable.Add(0)
+        while (($nameTable.Count % 4) -ne 0) { $nameTable.Add(0) }
+        $dirCount = 1
+        $btnfSize = 8 + 8 * $dirCount + $nameTable.Count
+        $btafSize = 12 + 8 * $Names.Count
+        $payloadSize = 0
+        foreach ($payload in $Payloads) { $payloadSize += $payload.Length }
+        $total = 16 + $btafSize + $btnfSize + 8 + $payloadSize
+        $buffer = New-Object byte[] $total
+        Set-Ascii $buffer 0 'NARC' 8
+        Set-U16 $buffer 4 0xFFFE
+        Set-U16 $buffer 6 0x100
+        Set-U32 $buffer 8 $total
+        Set-U16 $buffer 0x0C 16
+        Set-U16 $buffer 0x0E 3
+        Set-Ascii $buffer 16 'BTAF' 8
+        Set-U32 $buffer 20 $btafSize
+        Set-U16 $buffer 24 $Names.Count
+        Set-U16 $buffer 26 0
+        $cursor = 0
+        for ($i = 0; $i -lt $Names.Count; $i++) {
+            Set-U32 $buffer (28 + $i * 8) $cursor
+            $cursor += $Payloads[$i].Length
+            Set-U32 $buffer (28 + $i * 8 + 4) $cursor
+        }
+        $btnf = 16 + $btafSize
+        Set-Ascii $buffer $btnf 'BTNF' 8
+        Set-U32 $buffer ($btnf + 4) $btnfSize
+        Set-U32 $buffer ($btnf + 8) 8
+        Set-U16 $buffer ($btnf + 12) 0
+        Set-U16 $buffer ($btnf + 14) $dirCount
+        [Array]::Copy($nameTable.ToArray(), 0, $buffer, $btnf + 16, $nameTable.Count)
+        $gmif = $btnf + $btnfSize
+        Set-Ascii $buffer $gmif 'GMIF' 8
+        Set-U32 $buffer ($gmif + 4) (8 + $payloadSize)
+        $data = $gmif + 8
+        foreach ($payload in $Payloads) { [Array]::Copy($payload, 0, $buffer, $data, $payload.Length); $data += $payload.Length }
+        return ,$buffer
+    }
+
+    $modelStub = New-NitroStub 'BMD0' 2
+    $textureStub = New-NitroStub 'BTX0' 1
+    $animStub = New-NitroStub 'BCA0' 1
+    $narc = New-NarcFixture @('m.nsbmd', 't.nsbtx', 'a.nsbca') @($modelStub, $textureStub, $animStub)
+    $narcView = [DqixArchiveView]::Read($narc, 'fixture/pack.chr')
+    Assert 'A named NARC reports its member, model, texture and animation counts' ($narcView.Members -eq 3 -and $narcView.NamedMembers -eq 3 -and $narcView.Models -eq 1 -and $narcView.Textures -eq 1 -and $narcView.Animations -eq 1)
+    Assert 'The catalog keeps the package names instead of numbering the members' ((($narcView.MemberList | ForEach-Object { $_.Name }) -join ',') -ceq 'm.nsbmd,t.nsbtx,a.nsbca')
+    $firstOffset = $narcView.MemberList[0].Offset
+    Assert 'The reported model offset points at the model bytes inside the package' ([Text.Encoding]::ASCII.GetString($narc, $firstOffset, 4) -ceq 'BMD0')
+    Assert 'The one-line description names the first model with its offset and size' ($narcView.Describe() -ceq ('NARC archive: 3 member(s), 3 named, 1 model(s), 1 texture(s), 1 animation(s). First model "m.nsbmd" at ' + $firstOffset + ' (0x' + $firstOffset.ToString('X') + '), 16 bytes.'))
+    $narcDestination = Join-Path $run 'archives\named'
+    Assert 'Extracting a package writes every member under its own name' ($narcView.Extract($narcDestination) -eq 3 -and (Test-Path -LiteralPath (Join-Path $narcDestination 'm.nsbmd')))
+    Assert 'An extracted member is byte-identical to the packed member' ((Get-FileHash -LiteralPath (Join-Path $narcDestination 'm.nsbmd') -Algorithm SHA256).Hash -ceq (Get-FileHash -InputStream ([IO.MemoryStream]::new($modelStub)) -Algorithm SHA256).Hash)
+    Assert 'A second extraction into the same directory refuses rather than overwriting' $(try { [void]$narcView.Extract($narcDestination); $false } catch { $true })
+
+    # LZ10 with every byte stored as a literal: a valid stream the decoder must accept, built here
+    # so the fixture needs no compressor and no binary asset.
+    function New-Lz10Literal([byte[]]$Data) {
+        $out = [Collections.Generic.List[byte]]::new()
+        $out.Add(0x10)
+        $out.Add([byte]($Data.Length -band 255))
+        $out.Add([byte](($Data.Length -shr 8) -band 255))
+        $out.Add([byte](($Data.Length -shr 16) -band 255))
+        $position = 0
+        while ($position -lt $Data.Length) {
+            $out.Add(0)
+            for ($i = 0; $i -lt 8 -and $position -lt $Data.Length; $i++) { $out.Add($Data[$position]); $position++ }
+        }
+        return ,$out.ToArray()
+    }
+
+    $compressed = New-Lz10Literal $modelStub
+    $compressedNarc = New-NarcFixture @('c.nsbmd') @(,$compressed)
+    $compressedView = [DqixArchiveView]::Read($compressedNarc, 'fixture/packed.chr')
+    Assert 'A compressed member is decoded and classified as the model it holds' ($compressedView.MemberList[0].Decoded -and $compressedView.Models -eq 1 -and $compressedView.UndecodedMembers -eq 0)
+    Assert 'A compressed package is described by the decoded payload, not the packed size' ($compressedView.Describe() -match '1 model\(s\)')
+
+    $unsafeNarc = New-NarcFixture @('../evil.nsbmd') @(,$modelStub)
+    Assert 'A member name that would leave the destination refuses the whole package' $(try { [void][DqixArchiveView]::Read($unsafeNarc, 'fixture/evil.chr'); $false } catch { $true })
+    Assert 'A file that is not a package refuses by signature' $(try { [void][DqixArchiveView]::Read($btp, 'x'); $false } catch { $true })
+
+    [IO.File]::WriteAllBytes((Join-Path $run 'packed.narc'), $narc)
+    Assert 'The application summary describes a real package file and ignores other files' ([DqixArchiveActions]::Summary((Join-Path $run 'packed.narc')) -match 'NARC archive: 3 member' -and $null -eq [DqixArchiveActions]::Summary($jsonPath))
+    $applicationDestination = Join-Path $run 'archives\applied'
+    Assert 'The application export writes the members and reports what it wrote' ([DqixArchiveActions]::Export((Join-Path $run 'packed.narc'), $applicationDestination) -match 'Wrote 3 member' -and (Test-Path -LiteralPath (Join-Path $applicationDestination 't.nsbtx')))
+
+
     # The application adapter the viewer wires into the All Files panel.
     $clipDirectory = Join-Path $run 'clips'
     [IO.Directory]::CreateDirectory($clipDirectory) | Out-Null

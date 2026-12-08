@@ -2722,6 +2722,8 @@ public sealed class DqixTextureViewer : Form
         AllFilesBrowser = new DqixAllFilesBrowser();
         AllFilesBrowser.ClipSummaryProvider = DqixAnimationClipActions.Summary;
         AllFilesBrowser.ClipExporter = DqixAnimationClipActions.Export;
+        AllFilesBrowser.ArchiveSummaryProvider = DqixArchiveActions.Summary;
+        AllFilesBrowser.ArchiveExporter = DqixArchiveActions.Export;
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
             AllFilesBrowser.LoadFromRoot(library.ModelOptions.Workspace);

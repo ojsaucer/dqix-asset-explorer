@@ -2737,4 +2737,290 @@ public static class DqixAnimationFormats
         }
         return escaped.ToString();
     }
-}
+}
+// Real DQIX assets are not loose files. A character, enemy or effect is a NARC package whose
+// members are the animation, model and texture blocks the runtime loads, and those packages
+// live inside GPC2 archives (data/data/pack_lv5/*.gp2) or sit on their own (data/data/chara/*.chr).
+// Individual members can be LZ10-compressed again. This reader opens one such archive in memory,
+// names its members where the package carries a name table, decodes per-member LZ10, and tells
+// the browsing surface what is inside, so a real model and its texture can be reached from the
+// image instead of staying sealed in the pack.
+//
+// Nothing here writes outside the destination the caller names, and every name is checked before
+// it becomes a path: a name with a separator, a drive letter or a ".." segment refuses rather than
+// being rewritten, because a rewritten name would silently mislabel the user's asset.
+public sealed class DqixArchiveMember
+{
+    public int Index { get; private set; }
+    public int Offset { get; private set; }
+    public int Length { get; private set; }
+    public string Name { get; private set; }
+    public byte[] Data { get; private set; }
+    public bool Decoded { get; private set; }
+    public string Signature { get; private set; }
+    public bool Named { get { return !String.IsNullOrEmpty(Name); } }
+    public DqixArchiveMember(int index, int offset, int length, string name, byte[] data, bool decoded, string signature)
+    {
+        Index = index; Offset = offset; Length = length; Name = name; Data = data; Decoded = decoded; Signature = signature;
+    }
+}
+
+public sealed class DqixArchiveView
+{
+    public const int MaxArchiveBytes = 67108864;
+    public const int MaxMembers = 8192;
+    public string Kind { get; private set; }
+    public string Source { get; private set; }
+    public int Members { get { return members.Count; } }
+    public int Models { get; private set; }
+    public int Textures { get; private set; }
+    public int Animations { get; private set; }
+    public int NamedMembers { get; private set; }
+    public int UndecodedMembers { get; private set; }
+    readonly List<DqixArchiveMember> members = new List<DqixArchiveMember>();
+
+    public List<DqixArchiveMember> MemberList { get { return members; } }
+
+    DqixArchiveView(string kind, string source) { Kind = kind; Source = source; }
+
+    static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "NARC name table bounds."); return b[p] | b[p + 1] << 8; }
+    static int U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "NARC name table bounds."); return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
+
+    // NARC carries its names in a BTNF block: a directory table whose entries name files, with
+    // bit 0x80 marking a subdirectory and a length-prefixed Shift-JIS name for each entry. The
+    // walk is bounded by depth, directory count and block size so a crafted package cannot run
+    // it away.
+    static Dictionary<int, string> ReadNames(byte[] b, int blockStart, int blockEnd)
+    {
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        int dirs = U16(b, blockStart + 6);
+        Need(dirs > 0 && dirs <= 4096, "NARC name directory count " + dirs + " is out of range.");
+        WalkDirectory(b, blockStart, blockEnd, 0, dirs, "", names, new HashSet<int>(), 0);
+        return names;
+    }
+    static void WalkDirectory(byte[] b, int start, int end, int id, int dirs, string prefix,
+        Dictionary<int, string> names, HashSet<int> seen, int depth)
+    {
+        Need(depth <= 64, "NARC name directory depth " + depth + " exceeds 64.");
+        Need(id >= 0 && id < dirs, "NARC name directory index " + id + " is outside " + dirs + ".");
+        Need(seen.Add(id), "NARC name directory " + id + " is referenced twice.");
+        int entry = start + id * 8;
+        Need(entry >= start && entry <= end - 8, "NARC name directory " + id + " is outside its block.");
+        int position = start + U32(b, entry), file = U16(b, entry + 4);
+        Need(position >= start + dirs * 8 && position < end, "NARC name entry " + id + " starts at " + position + ", outside [" + (start + dirs * 8) + ", " + end + ").");
+        while (true)
+        {
+            Need(position < end, "NARC name table ends before its terminator.");
+            int tag = b[position++];
+            if (tag == 0) return;
+            int length = tag & 127;
+            Need(length > 0 && position <= end - length, "NARC name at " + position + " claims " + length + " bytes past the block.");
+            string name = Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetString(b, position, length);
+            position += length;
+            Need(name.IndexOf('\\') < 0 && name.IndexOf('/') < 0, "NARC member name \"" + name + "\" carries a path separator.");
+            string relative = prefix + name;
+            if ((tag & 128) != 0)
+            {
+                Need(position <= end - 2, "NARC subdirectory reference at " + position + " is truncated.");
+                WalkDirectory(b, start, end, U16(b, position) - 0xF000, dirs, relative + "/", names, seen, depth + 1);
+                position += 2;
+            }
+            else
+            {
+                Need(!names.ContainsKey(file), "NARC file id " + file + " is named twice.");
+                names.Add(file++, relative);
+            }
+        }
+    }
+
+    // Opens one archive. NARC and GPC1/GPC2 are the two containers the image actually uses for
+    // these assets; anything else refuses by signature so the caller can say what it saw.
+    public static DqixArchiveView Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 16, "Archive is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxArchiveBytes, "Archive size " + bytes.Length + " exceeds " + MaxArchiveBytes + " bytes.");
+        string signature = DqixAssetContainers.Signature(bytes);
+        DqixArchiveView view;
+        if (signature == "NARC")
+        {
+            view = FromNarc(bytes, source);
+        }
+        else if (signature == "GPC1" || signature == "GPC2")
+        {
+            view = FromGpc(bytes, source, signature);
+        }
+        else
+        {
+            throw new InvalidDataException("Signature \"" + signature + "\" is not a NARC or GPC1/GPC2 archive.");
+        }
+        view.Classify();
+        return view;
+    }
+
+    static DqixArchiveView FromNarc(byte[] bytes, string source)
+    {
+        DqixArchiveView view = new DqixArchiveView("NARC", source);
+        List<DqixAssetContainers.Member> raw = DqixAssetContainers.ReadNarc(bytes);
+        Need(raw.Count <= MaxMembers, "NARC member count " + raw.Count + " exceeds " + MaxMembers + ".");
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        int cursor = U16(bytes, 12), blocks = U16(bytes, 14);
+        for (int i = 0; i < blocks; i++)
+        {
+            Need(cursor <= bytes.Length - 8, "NARC block " + i + " at " + cursor + " is truncated.");
+            int size = U32(bytes, cursor + 4);
+            Need(size >= 8 && size <= bytes.Length - cursor, "NARC block " + i + " at " + cursor + " claims " + size + " bytes.");
+            if (Encoding.ASCII.GetString(bytes, cursor, 4) == "BTNF")
+            {
+                int start = cursor + 8;
+                Need(size >= 16, "NARC name block at " + cursor + " is " + size + " bytes, shorter than its header.");
+                // A four-byte subtable offset marks an intentionally nameless NARC; keep the
+                // members numbered rather than inventing names for them.
+                if (U32(bytes, start) != 4) names = ReadNames(bytes, start, cursor + size);
+            }
+            cursor += size;
+        }
+        foreach (DqixAssetContainers.Member member in raw)
+        {
+            string name;
+            if (!names.TryGetValue(member.Index, out name)) name = null;
+            view.members.Add(view.Build(member.Index, member.Offset, member.Length, name, member.Data));
+        }
+        return view;
+    }
+
+    static DqixArchiveView FromGpc(byte[] bytes, string source, string signature)
+    {
+        DqixArchiveView view = new DqixArchiveView(signature, source);
+        DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(bytes);
+        Need(archive.Members.Count <= MaxMembers, "GPC member count " + archive.Members.Count + " exceeds " + MaxMembers + ".");
+        foreach (DqixGpcVerifier.Member member in archive.Members)
+        {
+            Need(member.Data != null, "GPC member " + member.Index + " (\"" + member.Name + "\") decoded to nothing.");
+            view.members.Add(view.Build(member.Index, member.Offset, member.Data.Length, member.Name, member.Data));
+        }
+        return view;
+    }
+
+    DqixArchiveMember Build(int index, int offset, int length, string name, byte[] data)
+    {
+        Need(data != null && data.Length == length, "Member " + index + " length " + length + " does not match its data.");
+        bool decoded = false;
+        if (data.Length >= 4 && data[0] == 0x10)
+        {
+            // A compressed member that fails to decode is kept raw and counted, not hidden: the
+            // summary says how many were not decoded, so nothing reads as a silent success.
+            try { data = DqixAssetContainers.DecodeLz10(data); decoded = true; }
+            catch (InvalidDataException) { UndecodedMembers++; }
+        }
+        string signature = data.Length >= 4 ? DqixAssetContainers.Signature(data) : String.Empty;
+        return new DqixArchiveMember(index, offset, length, name, data, decoded, signature);
+    }
+
+    void Classify()
+    {
+        foreach (DqixArchiveMember member in members)
+        {
+            if (member.Named) NamedMembers++;
+            if (member.Signature == "BMD0") Models++;
+            else if (member.Signature == "BTX0") Textures++;
+            else if (member.Signature == "BCA0" || member.Signature == "BTA0" || member.Signature == "BTP0" || member.Signature == "BMA0") Animations++;
+        }
+    }
+
+    // The one-line description the panel shows. It names the container, the member count and what
+    // classifiable payloads it holds, then the first model with its absolute offset, which is what
+    // makes a failure reportable against the image.
+    public string Describe()
+    {
+        string text = Kind + " archive: " + members.Count + " member(s), " + NamedMembers + " named"
+            + ", " + Models + " model(s), " + Textures + " texture(s), " + Animations + " animation(s)";
+        if (UndecodedMembers > 0) text += ", " + UndecodedMembers + " undecoded";
+        foreach (DqixArchiveMember member in members)
+        {
+            if (member.Signature == "BMD0")
+            {
+                text += ". First model \"" + (member.Named ? member.Name : "#" + member.Index) + "\" at " + member.Offset
+                    + " (0x" + member.Offset.ToString("X") + "), " + member.Length + " bytes";
+                break;
+            }
+        }
+        return text + ".";
+    }
+
+    // Writes the decoded members under the destination the caller chose, preserving the package's
+    // own names. Returns the number written. A name that would leave the destination, collide with
+    // another member or name a Windows device refuses the whole extraction rather than producing a
+    // half-labelled tree.
+    public int Extract(string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "An extraction destination is required.");
+        string root = Path.GetFullPath(destination);
+        Directory.CreateDirectory(root);
+        string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int written = 0;
+        foreach (DqixArchiveMember member in members)
+        {
+            string name = member.Named ? member.Name : member.Index.ToString("D4") + ".bin";
+            CheckName(name);
+            string path = Path.GetFullPath(Path.Combine(root, name));
+            Need(path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase), "Member \"" + name + "\" resolves outside the destination.");
+            Need(used.Add(path), "Two members both resolve to \"" + name + "\".");
+            Need(member.Data != null, "Member \"" + name + "\" has no data.");
+            using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.Write(member.Data, 0, member.Data.Length);
+            written++;
+        }
+        return written;
+    }
+
+    static void CheckName(string name)
+    {
+        Need(!String.IsNullOrEmpty(name), "A member name is empty.");
+        Need(name.IndexOf('\\') < 0 && name.IndexOf('/') < 0 && name.IndexOf(':') < 0, "Member name \"" + name + "\" carries a path separator or drive.");
+        Need(name != "." && name != "..", "Member name \"" + name + "\" is a relative path.");
+        Need(name.TrimEnd(' ', '.') == name, "Member name \"" + name + "\" ends in a space or dot.");
+        string stem = name.Split('.')[0].ToUpperInvariant();
+        Need(stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL", "Member name \"" + name + "\" is a reserved device name.");
+    }
+}
+
+// Application-side adapter that puts the archive reader on the browsing surface, so the All Files
+// panel can report what a selected pack holds and write its members without depending on this file.
+public static class DqixArchiveActions
+{
+    public static string Summary(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return null;
+        FileInfo info = new FileInfo(path);
+        if (!info.Exists) return null;
+        if (info.Length < 16 || info.Length > DqixArchiveView.MaxArchiveBytes) return null;
+        byte[] bytes = new byte[info.Length];
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            int read = 0;
+            while (read < bytes.Length)
+            {
+                int step = stream.Read(bytes, read, bytes.Length - read);
+                if (step <= 0) throw new InvalidDataException("Archive read stopped at " + read + " of " + bytes.Length + " bytes.");
+                read += step;
+            }
+        }
+        string signature = DqixAssetContainers.Signature(bytes);
+        if (signature != "NARC" && signature != "GPC1" && signature != "GPC2") return null;
+        try { return DqixArchiveView.Read(bytes, path).Describe(); }
+        catch (InvalidDataException error) { return "archive refused: " + error.Message; }
+    }
+    public static string Export(string path, string destination)
+    {
+        if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(destination)) throw new ArgumentException("An archive path and destination are required.");
+        byte[] bytes = File.ReadAllBytes(path);
+        DqixArchiveView view = DqixArchiveView.Read(bytes, path);
+        int written = view.Extract(destination);
+        return view.Describe() + " Wrote " + written + " member(s) to " + Path.GetFileName(destination.TrimEnd(Path.DirectorySeparatorChar)) + ".";
+    }
+}

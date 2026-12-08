@@ -459,6 +459,71 @@ public sealed class DqixAllFilesBrowser : UserControl
     public Func<string, string> ClipSummaryProvider;
     public Func<string, string, string> ClipExporter;
 
+    // Archive browsing is supplied the same way: the panel holds the two delegates and the
+    // application answers them with the real archive reader, so this control keeps compiling alone.
+    public Func<string, string> ArchiveSummaryProvider;
+    public Func<string, string, string> ArchiveExporter;
+
+    // What the selected file holds, when it is a package the application can open.
+    public string SelectedArchiveSummary
+    {
+        get { return currentIndex < 0 || currentIndex >= entries.Count ? null : DescribeArchive(entries[currentIndex].FullPath); }
+    }
+    string DescribeArchive(string path)
+    {
+        if (ArchiveSummaryProvider == null) return null;
+        try { return ArchiveSummaryProvider(path); }
+        catch (Exception error) { return "archive preview refused: " + error.Message; }
+    }
+    // Write the selected package's members under a chosen directory. Refuses when the file is not
+    // a package, when no exporter is wired in, or when the export itself refuses.
+    public string ExportSelectedArchiveTo(string destinationPath)
+    {
+        if (currentIndex < 0 || currentIndex >= entries.Count)
+        {
+            status.Text = "Select a file before exporting.";
+            return null;
+        }
+        DqixAllFileEntry entry = entries[currentIndex];
+        if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
+        if (ArchiveExporter == null)
+        {
+            status.Text = "Archive export is unavailable in this build.";
+            return null;
+        }
+        string summary = DescribeArchive(entry.FullPath);
+        if (String.IsNullOrEmpty(summary) || summary.StartsWith("archive preview refused", StringComparison.Ordinal))
+        {
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " is not an archive"
+                + (String.IsNullOrEmpty(summary) ? "." : ": " + summary);
+            return null;
+        }
+        string result;
+        try { result = ArchiveExporter(entry.FullPath, destinationPath); }
+        catch (Exception error)
+        {
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - archive export refused: " + error.Message;
+            return null;
+        }
+        status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - " + result;
+        return result;
+    }
+    public string ExportSelectedArchive()
+    {
+        if (currentIndex < 0 || currentIndex >= entries.Count)
+        {
+            status.Text = "Select a file before exporting.";
+            return null;
+        }
+        DqixAllFileEntry entry = entries[currentIndex];
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose a directory for this package's members";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            return ExportSelectedArchiveTo(dialog.SelectedPath);
+        }
+    }
+
     // Exposed so a test can drive selection without a real click.
     // The selected row is tracked here as well as in the ListBox: a control that
     // has no window yet can refuse a programmatic SelectedIndex, and the hex view
@@ -502,6 +567,8 @@ public sealed class DqixAllFilesBrowser : UserControl
                 + (entry.Length > hexByteLimit ? " (hex preview limited to " + hexByteLimit + " bytes, streamed)" : String.Empty);
             string clipSummary = DescribeClip(entry.FullPath);
             if (!String.IsNullOrEmpty(clipSummary)) status.Text += " - " + clipSummary;
+            string archiveSummary = DescribeArchive(entry.FullPath);
+            if (!String.IsNullOrEmpty(archiveSummary)) status.Text += " - " + archiveSummary;
         }
         catch (Exception error)
         {
