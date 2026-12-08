@@ -11,7 +11,7 @@ $root = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $root) { throw 'Test evidence must be fresh.' }
 if (!$root.StartsWith($PSScriptRoot + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Evidence must stay inside workspace.' }
 [IO.Directory]::CreateDirectory($root) | Out-Null
-Add-Type -Path @("$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixGraphics.cs",
+Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixGraphics.cs",
     "$PSScriptRoot\DqixTextureEvidence.cs","$PSScriptRoot\DqixGpcVerifier.cs",
     "$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixTextureGapAnalysis.cs") `
     -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
