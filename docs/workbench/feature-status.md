@@ -41,6 +41,8 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 9,199 textures across 4,378 real models, every format present and decoded | no |
 | Material palette binding: the pairing dictionary names the palette, textures decode in it | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 982 real models bind a non-first palette, 0 conflicts | no |
 | Sibling NSBTX (BTX0): a model reads the texels stored beside it and exports them | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 1,495 real BTX0 members, 23,585 textures, 0 failures | no |
+| MODS movie container: header, frame table, keyframe table, GOP slice export, frame-table JSON | container only | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 6 real files, 7,996 frames, 298 keyframes, 0 refusals | no |
+| Text resources (`str_*.bin`): record/block header, strings, UTF-8 and JSON export | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 48,824 tables, 225,257 strings, 0 refused | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native audio: SDAT header/INFO/FAT/FILE, SWAR wave archives and STRM streams listed by name | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3 ROM archives, 2,104 items | no |
@@ -220,6 +222,71 @@ byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 
   implemented and covered headlessly (`Test-DqixAudioBrowser.ps1`), but the UI itself has
   not been viewed on screen.
 - The `.sadl` companion files are not read.
+
+## Movies and text: MODS container and string tables (cycle 13)
+
+### MODS (Mobiclip) container
+
+The header layout was checked against the published Mobiclip documentation ("The Mobiclip
+Formats", quatric gist) and the two reference implementations that read this generation: Gericom's
+`MobiclipDecoder` (C#, explicitly supports DS `.mods`) and `pleonex/PlayMobic` (.NET, MODS-only,
+with format docs). The published fields match this file set exactly:
+
+| Offset | Field | Measured |
+| --- | --- | --- |
+| 0x00 | `MODSN3\n` signature | all six files |
+| 0x06 | u16 video codec | 10 in all six |
+| 0x08 | u32 frame count | 285 - 2,310 |
+| 0x0C / 0x10 | u32 width / height | 256 x 192 everywhere |
+| 0x14 | u32 fps / 0x1000000 | 12 on four files, 15 on two |
+| 0x18..0x1C | u16 audio codec, u16 channels, u32 rate | codec 0 (none) on all six |
+| 0x20 / 0x24 | largest frame, audio-info offset | 0 for the audio offset |
+| 0x28 / 0x2C | keyframe table offset / count | 1 - 131 keyframes |
+| 0x30 | `HE` marker | present |
+| 0x34 | frame chunks | `(payload size << 14) \| audio block count` |
+
+Walking the chunks with that word lands on the keyframe table offset to the byte in all six files
+(7,996 frames, 298 keyframe entries, 0 refusals), which is the check that the chunk word is read
+right rather than approximately. `DqixModsMovie` exposes the header, the per-frame offset/size/audio
+block count and the keyframe table; `DqixModsActions` writes a `.frame-table.json` (with
+`"pixelDecoding": "not implemented (Mobiclip)"`) and one native slice per keyframe span.
+
+**Picture decoding is not implemented, and this is why.** Codec 10 is the MobiClip bitstream: an
+H.264-like design with its own VLC tables (residual `rl_vlc`, motion-vector `mv_vlc`), 8x8 IDCT,
+halfpel-only motion compensation, and YCgCo colour with swapped chroma planes on DS (the `moflex`
+bit is 0 here). Producing pictures therefore needs those tables and transforms ported from one of
+the reference decoders (several thousand lines of C#), plus a validation path against known-good
+frames. No partial or approximate decoder was written: a wrong-but-picture-shaped result would be
+worse than the honest "container only" state. This is the largest single remaining gap in the
+media story, and the reference to port is Gericom's `MobiclipDecoder` with `PlayMobic` as the
+MODS-specific second opinion.
+
+### Text resources
+
+`menu/str_*.gp2` members named `str_<id>_<lang>.bin` are string tables. Measured across six
+archives (`menu`, `pack_lv5`, `prm`, `event`, `event_lv5`, `scenario`): 63,814 members scanned,
+**48,824** recognised as text tables, **225,257** strings, **0** refused, encodings 48,797 ASCII and
+27 Shift-JIS. The header is four u32 - record count, string-block offset, block size, string count -
+and every recognised file's block held exactly the declared number of strings, which is what makes
+the recognition a check rather than a guess.
+
+`DqixTextTable` exposes the strings and the counts; `DqixTextActions` writes UTF-8 lines and a JSON
+array. A real example: `menu/str_dc.gp2 -> str_dc_en.bin` gives 34 strings, starting
+"2010/04/08 22:37:45", "090610", "Wardrobe Completion:".
+
+### What is not interpreted or not verified
+
+- The command records before the string block are not interpreted: they bind strings to UI slots,
+  and no slot/record mapping is produced, so the tool shows a language's strings as an ordered
+  list, not attached to a screen.
+- Shift-JIS is inferred when the block is not valid UTF-8; 27 tables take that path and their text
+  has not been visually checked.
+- Dialogue text and UI labels are not distinguished; both are the same table layout as far as this
+  cycle measured.
+- Map data (`ambl`/`amdj`) and scripts (`scenario/*.npc`, `*.gp2`) are still only browsed as
+  archives and members; nothing in them is interpreted.
+- The Models tab, audio panel and any new movie/text surface remain headlessly covered; none was
+  viewed on screen.
 
 ## Sibling NSBTX: models whose texels live in another file (cycle 12)
 

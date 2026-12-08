@@ -645,6 +645,85 @@ try{
     $palette = $tex + 0xB8
     Set-U16 $btx $palette 0x001F
     Set-U16 $btx ($palette + 2) 0x03E0
+    # MODS movie container: header at 0x00, frame chunks from 0x34 whose word is
+    # (payload size << 14) | audio blocks, and a (frame, offset) keyframe table at the end. The
+    # fixture is the same field layout every retail .mods in data/movie shows, and the frame walk
+    # is held to landing exactly on the keyframe table.
+    $mods = New-Object byte[] 0x5C
+    Set-Ascii $mods 0 'MODS' 5
+    Set-Ascii $mods 4 'N3' 3
+    $mods[6] = 0x0A; $mods[7] = 0x00
+    Set-U32 $mods 0x08 3
+    Set-U32 $mods 0x0C 256
+    Set-U32 $mods 0x10 192
+    Set-U32 $mods 0x14 (12 -shl 24)
+    Set-U16 $mods 0x18 0
+    Set-U16 $mods 0x1A 0
+    Set-U32 $mods 0x1C 0
+    Set-U32 $mods 0x20 0
+    Set-U32 $mods 0x24 0
+    Set-U32 $mods 0x28 0x4C
+    Set-U32 $mods 0x2C 2
+    Set-Ascii $mods 0x30 'HE' 3
+    Set-U32 $mods 0x34 (4 -shl 14)
+    $mods[0x38] = 0xAA; $mods[0x39] = 0xBB; $mods[0x3A] = 0xCC; $mods[0x3B] = 0xDD
+    Set-U32 $mods 0x3C (3 -shl 14)
+    $mods[0x40] = 1; $mods[0x41] = 2; $mods[0x42] = 3
+    Set-U32 $mods 0x43 (5 -shl 14)
+    $mods[0x47] = 5; $mods[0x48] = 6; $mods[0x49] = 7; $mods[0x4A] = 8; $mods[0x4B] = 9
+    Set-U32 $mods 0x4C 0
+    Set-U32 $mods 0x50 0x34
+    Set-U32 $mods 0x54 2
+    Set-U32 $mods 0x58 0x43
+    # Text resource: four u32 (records, string-block offset, block size, string count) then the
+    # NUL-terminated string block. The fixture mirrors the retail str_*.bin layout, whose block
+    # always starts exactly at the offset its header declares.
+    $textTable = New-Object byte[] 0x2C
+    Set-U32 $textTable 0 3
+    Set-U32 $textTable 4 0x20
+    Set-U32 $textTable 8 12
+    Set-U32 $textTable 0xC 2
+    Set-Ascii $textTable 0x20 'Hello' 6
+    Set-Ascii $textTable 0x26 'World' 6
+    Assert 'A text resource is recognised only when its header and block agree' ([DqixTextTable]::Looks($textTable) -and -not [DqixTextTable]::Looks($bmd))
+    $text = [DqixTextTable]::Read($textTable, 'fixture/str_en.bin')
+    Assert 'A text resource reads its record count, block and strings' ($text.RecordCount -eq 3 -and $text.BlobOffset -eq 0x20 -and $text.Strings.Count -eq 2 -and $text.Strings[0] -ceq 'Hello' -and $text.Strings[1] -ceq 'World' -and $text.EncodingName -ceq 'ASCII')
+    Assert 'A text resource describes itself and its uninterpreted records' ($text.Describe() -match '2 string' -and $text.Describe() -match 'records that bind strings to slots are not interpreted')
+    $textWrongCount = [byte[]]$textTable.Clone(); Set-U32 $textWrongCount 0xC 3
+    Assert 'A string count that disagrees with the block refuses instead of padding' $(try { [void][DqixTextTable]::Read($textWrongCount, 'x'); $false } catch { $true })
+    $textBadBlob = [byte[]]$textTable.Clone(); Set-U32 $textBadBlob 4 0x40
+    Assert 'A string block outside the file refuses' $(try { [void][DqixTextTable]::Read($textBadBlob, 'x'); $false } catch { $true })
+    $textPath = Join-Path $run 'text\str_en.bin'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $textPath))
+    [IO.File]::WriteAllBytes($textPath, $textTable)
+    $textExport = Join-Path $run 'text\export'
+    $textResult = [DqixTextActions]::Export($textPath, $textExport)
+    Assert 'The text export writes UTF-8 lines and a JSON array' ((Get-Content -LiteralPath (Join-Path $textExport 'str_en.txt') -Raw) -match 'Hello' -and (Get-Content -LiteralPath (Join-Path $textExport 'str_en.json') -Raw) -match '"text":"World"' -and $textResult -match '2 string')
+    Assert 'The text export refuses an existing destination' $(try { [void][DqixTextActions]::Export($textPath, $textExport); $false } catch { $true })
+    Assert 'The text summary names the file as a text resource' ([DqixTextActions]::Summary($textPath) -match 'Text: 2 string')
+
+    $movie = [DqixModsMovie]::Read($mods, 'fixture/movie.mods')
+    Assert 'A MODS header reads its frame count, size, rate and audio state' ($movie.FrameCount -eq 3 -and $movie.Width -eq 256 -and $movie.Height -eq 192 -and [Math]::Abs($movie.Fps - 12) -lt 0.001 -and $movie.AudioCodec -eq 0 -and $movie.VideoCodec -eq 10)
+    Assert 'The frame chunks walk to the keyframe table without guessing a size' ($movie.FrameOffsets.Count -eq 3 -and $movie.FrameOffsets[0] -eq 0x38 -and $movie.FrameSizes[2] -eq 5 -and $movie.FrameOffsets[2] -eq 0x47)
+    Assert 'The keyframe table yields frame indexes and byte offsets' ($movie.KeyFrames.Count -eq 2 -and $movie.KeyFrames[1] -eq 2 -and $movie.KeyOffsets[1] -eq 0x43)
+    Assert 'A MODS file says what it is and that its pictures are not decoded' ($movie.Describe() -match 'MODS: 3 frame' -and $movie.Describe() -match '12 fps' -and $movie.Describe() -match 'Mobiclip picture decoding is not implemented')
+    $movieBad = [byte[]]$mods.Clone(); $movieBad[0x2C] = 3
+    Assert 'A keyframe table that runs past the file refuses' $(try { [void][DqixModsMovie]::Read($movieBad, 'x'); $false } catch { $true })
+    $movieShort = [byte[]]($mods[0..0x40])
+    Assert 'A frame chunk that runs past the frame data refuses' $(try { [void][DqixModsMovie]::Read($movieShort, 'x'); $false } catch { $true })
+    $movieStamp = [byte[]]$mods.Clone(); $movieStamp[0] = [byte][char]'X'
+    Assert 'A container that is not MODS refuses by signature' $(try { [void][DqixModsMovie]::Read($movieStamp, 'x'); $false } catch { $true })
+    $moviePath = Join-Path $run 'movie\fixture.mods'
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $moviePath))
+    [IO.File]::WriteAllBytes($moviePath, $mods)
+    $movieExport = Join-Path $run 'movie\export'
+    $movieResult = [DqixModsActions]::Export($moviePath, $movieExport)
+    $movieJson = Get-Content -LiteralPath (Join-Path $movieExport 'fixture.frame-table.json') -Raw
+    Assert 'The movie export writes the frame table and one slice per keyframe span' ((Test-Path -LiteralPath (Join-Path $movieExport 'fixture.gop-0000.mobiclip')) -and (Test-Path -LiteralPath (Join-Path $movieExport 'fixture.gop-0001.mobiclip')) -and $movieJson -match '"frameTable"' -and $movieResult -match '2 GOP slice')
+    Assert 'A GOP slice is the exact bytes of its span' ((Get-Item -LiteralPath (Join-Path $movieExport 'fixture.gop-0000.mobiclip')).Length -eq (0x43 - 0x34))
+    Assert 'The movie export refuses an existing destination instead of overwriting' $(try { [void][DqixModsActions]::Export($moviePath, $movieExport); $false } catch { $true })
+    Assert 'The movie summary names the file as a MODS container' ([DqixModsActions]::Summary($moviePath) -match 'MODS: 3 frame')
+
     $nsbtx = [DqixNsbtx]::Read($btx, 'fixture/tex.nsbtx')
     Assert 'A standalone NSBTX reads its TEX0 section from the section table' ($nsbtx.TexOffset -eq 0x14 -and $nsbtx.SectionCount -eq 1 -and $nsbtx.Size -eq $btx.Length)
     $btxModel = New-Object DqixNsbmdModel

@@ -5337,6 +5337,316 @@ public static class DqixModelPoseActions
     }
     static string Escape(string value) { return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
 }
+// A text resource: the string tables the menu and message packs ship one per language
+// (str_dc_en.bin, str_da10_fr.bin, ...). Measured on 35 of them: a 16-byte header of four u32 -
+// record count, the byte offset of the string block, that block's size, and how many strings it
+// holds - followed by the string block itself, NUL-terminated UTF-8/ASCII in this ROM's languages.
+// The command records before the block are not interpreted: they are what binds a string to a slot,
+// and this reader exposes the text, not the binding.
+public sealed class DqixTextTable
+{
+    public const int MaxBytes = 8388608;
+    public string Source;
+    public int RecordCount, BlobOffset, BlobSize, DeclaredStrings;
+    public readonly List<string> Strings = new List<string>();
+    public string EncodingName;
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
+
+    public static bool Looks(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length < 0x20 || bytes.Length > MaxBytes) return false;
+        int records = I32(bytes, 0), blob = I32(bytes, 4), size = I32(bytes, 8), strings = I32(bytes, 0xC);
+        if (records <= 0 || records > 65536) return false;
+        if (blob < 0x10 || blob >= bytes.Length) return false;
+        if (size <= 0 || blob + size > bytes.Length) return false;
+        if (strings <= 0 || strings > 65536) return false;
+        return bytes[blob] >= 32 && bytes[blob] < 127;
+    }
+
+    public static DqixTextTable Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x20, "Text table is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "Text table size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        DqixTextTable table = new DqixTextTable();
+        table.Source = source;
+        table.RecordCount = I32(bytes, 0);
+        table.BlobOffset = I32(bytes, 4);
+        table.BlobSize = I32(bytes, 8);
+        table.DeclaredStrings = I32(bytes, 0xC);
+        Need(table.RecordCount > 0 && table.RecordCount <= 65536, "Text table declares " + table.RecordCount + " record(s).");
+        Need(table.BlobOffset >= 0x10 && table.BlobOffset < bytes.Length, "Text string block offset " + table.BlobOffset + " is outside the file.");
+        Need(table.BlobSize > 0 && table.BlobOffset + table.BlobSize <= bytes.Length,
+            "Text string block of " + table.BlobSize + " byte(s) at " + table.BlobOffset + " runs past " + bytes.Length + " bytes.");
+        Need(table.DeclaredStrings > 0 && table.DeclaredStrings <= 65536, "Text table declares " + table.DeclaredStrings + " string(s).");
+
+        byte[] raw = new byte[table.BlobSize];
+        Array.Copy(bytes, table.BlobOffset, raw, 0, table.BlobSize);
+        bool highBytes = false;
+        foreach (byte value in raw) if (value >= 0x80) { highBytes = true; break; }
+        Encoding encoding;
+        if (!highBytes) { encoding = Encoding.ASCII; table.EncodingName = "ASCII"; }
+        else
+        {
+            try { new UTF8Encoding(false, true).GetString(raw); encoding = Encoding.UTF8; table.EncodingName = "UTF-8"; }
+            catch (DecoderFallbackException) { encoding = Encoding.GetEncoding(932); table.EncodingName = "Shift-JIS"; }
+        }
+        int start = 0;
+        for (int i = 0; i <= raw.Length; i++)
+        {
+            if (i < raw.Length && raw[i] != 0) continue;
+            if (i > start) table.Strings.Add(encoding.GetString(raw, start, i - start));
+            else if (i < raw.Length) table.Strings.Add(String.Empty);
+            start = i + 1;
+        }
+        while (table.Strings.Count > 0 && String.IsNullOrEmpty(table.Strings[table.Strings.Count - 1])) table.Strings.RemoveAt(table.Strings.Count - 1);
+        Need(table.Strings.Count == table.DeclaredStrings,
+            "Text table declares " + table.DeclaredStrings + " string(s) but its block holds " + table.Strings.Count + ".");
+        return table;
+    }
+
+    public string Describe()
+    {
+        return "Text: " + Strings.Count + " string(s), " + BlobSize + " byte(s) in the block, " + RecordCount
+            + " record(s), " + EncodingName + "; the records that bind strings to slots are not interpreted.";
+    }
+}
+
+public static class DqixTextActions
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Summary(string path)
+    {
+        Need(!String.IsNullOrEmpty(path) && File.Exists(path), "Text file \"" + path + "\" does not exist.");
+        return DqixTextTable.Read(File.ReadAllBytes(path), path).Describe();
+    }
+
+    // Converted export: UTF-8 lines and a JSON array, plus the original bytes untouched.
+    public static string Export(string path, string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
+        string full = Path.GetFullPath(destination);
+        Need(!Directory.Exists(full), "Destination \"" + full + "\" already exists; refusing to overwrite it.");
+        DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
+        Directory.CreateDirectory(full);
+        string stem = Path.GetFileNameWithoutExtension(path);
+        StringBuilder text = new StringBuilder();
+        foreach (string line in table.Strings) text.Append(line).Append("\r\n");
+        File.WriteAllText(Path.Combine(full, stem + ".txt"), text.ToString(), new UTF8Encoding(false));
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"source\":\"").Append(stem).Append("\",\"encoding\":\"").Append(table.EncodingName)
+            .Append("\",\"records\":").Append(table.RecordCount).Append(",\"strings\":[");
+        for (int i = 0; i < table.Strings.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append("{\"index\":").Append(i).Append(",\"text\":\"").Append(Escape(table.Strings[i])).Append("\"}");
+        }
+        json.Append("]}");
+        File.WriteAllText(Path.Combine(full, stem + ".json"), json.ToString(), new UTF8Encoding(false));
+        return "Wrote " + table.Strings.Count + " string(s) as UTF-8 text and JSON to \"" + full + "\".";
+    }
+
+    static string Escape(string value)
+    {
+        if (value == null) return String.Empty;
+        StringBuilder text = new StringBuilder();
+        foreach (char c in value)
+        {
+            if (c == '\\') text.Append("\\\\");
+            else if (c == '"') text.Append("\\\"");
+            else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.ToString();
+    }
+}
+
+// A MODS movie: the Nintendo DS "Mobiclip" container. The header layout below is the published
+// one (Mobiclip Formats documentation; PlayMobic and Gericom's MobiclipDecoder read the same
+// fields that this file set was measured against): magic "MODSN3\n", a u16 codec at 0x06, frame
+// count at 0x08, width/height at 0x0C/0x10, fps at 0x14 divided by 0x1000000, audio fields at
+// 0x18..0x1C, the largest frame and the audio-info offset at 0x20/0x24, the keyframe table at
+// 0x28 with its count at 0x2C, "HE" at 0x30, then frame chunks from 0x34. Each chunk word is
+// (payload size << 14) | audio block count, which walks all seven retail files to the exact byte
+// where the keyframe table starts.
+//
+// The pictures inside those chunks are a Mobiclip bitstream (H.264-like: custom VLCs, 8x8 IDCT,
+// halfpel motion compensation, YCgCo on DS). This reader demuxes the container and the frame
+// table; it does not decode pictures, so a MODS file is described and exported as chunks and a
+// frame table, never as frames.
+public sealed class DqixModsMovie
+{
+    public const int MaxBytes = 67108864;
+    public string Source;
+    public int VideoCodec, FrameCount, Width, Height, AudioCodec, Channels, SampleRate;
+    public int LargestFrame, AudioInfoOffset, KeyTableOffset, KeyFrameCount;
+    public float Fps;
+    // Per-frame payload offset and size, in file order.
+    public readonly List<int> FrameOffsets = new List<int>();
+    public readonly List<int> FrameSizes = new List<int>();
+    public readonly List<int> FrameAudioBlocks = new List<int>();
+    // Keyframe table: frame index and the byte offset its chunk starts at.
+    public readonly List<int> KeyFrames = new List<int>();
+    public readonly List<int> KeyOffsets = new List<int>();
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
+    static int I16(byte[] b, int p) { return b[p] | b[p + 1] << 8; }
+
+    public static DqixModsMovie Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x38, "MODS is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "MODS size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        Need(Encoding.ASCII.GetString(bytes, 0, 4) == "MODS" && bytes[4] == (byte)'N' && bytes[5] >= (byte)'2' && bytes[5] <= (byte)'3',
+            "Signature is not a MODS N2/N3 container.");
+        Need(bytes[0x30] == (byte)'H' && bytes[0x31] == (byte)'E', "MODS header is missing its HE marker at 0x30.");
+        DqixModsMovie movie = new DqixModsMovie();
+        movie.Source = source;
+        movie.VideoCodec = I16(bytes, 0x06);
+        movie.FrameCount = I32(bytes, 0x08);
+        movie.Width = I32(bytes, 0x0C);
+        movie.Height = I32(bytes, 0x10);
+        movie.Fps = I32(bytes, 0x14) / 16777216f;
+        movie.AudioCodec = I16(bytes, 0x18);
+        movie.Channels = I16(bytes, 0x1A);
+        movie.SampleRate = I32(bytes, 0x1C);
+        movie.LargestFrame = I32(bytes, 0x20);
+        movie.AudioInfoOffset = I32(bytes, 0x24);
+        movie.KeyTableOffset = I32(bytes, 0x28);
+        movie.KeyFrameCount = I32(bytes, 0x2C);
+        Need(movie.FrameCount > 0 && movie.FrameCount <= 1000000, "MODS declares " + movie.FrameCount + " frame(s).");
+        Need(movie.Width > 0 && movie.Width <= 1024 && movie.Height > 0 && movie.Height <= 1024,
+            "MODS declares " + movie.Width + "x" + movie.Height + ".");
+        Need(movie.KeyTableOffset > 0x34 && movie.KeyTableOffset <= bytes.Length, "MODS keyframe table offset " + movie.KeyTableOffset + " is outside the file.");
+        int end = bytes.Length;
+        if (movie.AudioInfoOffset > 0x34 && movie.AudioInfoOffset < end) end = movie.AudioInfoOffset;
+        if (movie.KeyTableOffset < end) end = movie.KeyTableOffset;
+
+        int cursor = 0x34;
+        while (cursor + 4 <= end && movie.FrameOffsets.Count < movie.FrameCount)
+        {
+            int word = I32(bytes, cursor);
+            int size = (int)((uint)word >> 14);
+            int audio = word & 0x3FFF;
+            Need(size > 0, "MODS frame " + movie.FrameOffsets.Count + " at " + cursor + " declares " + size + " payload byte(s).");
+            Need(cursor + 4 + size <= end, "MODS frame " + movie.FrameOffsets.Count + " at " + cursor + " runs past the frame data end " + end + ".");
+            movie.FrameOffsets.Add(cursor + 4);
+            movie.FrameSizes.Add(size);
+            movie.FrameAudioBlocks.Add(audio);
+            cursor += 4 + size;
+        }
+        Need(movie.FrameOffsets.Count == movie.FrameCount,
+            "MODS frame walk found " + movie.FrameOffsets.Count + " chunk(s) but the header declares " + movie.FrameCount + ".");
+        Need(cursor == end, "MODS frame chunks end at " + cursor + " but the frame data ends at " + end + ".");
+
+        Need(movie.KeyFrameCount >= 0 && movie.KeyFrameCount <= movie.FrameCount + 1, "MODS declares " + movie.KeyFrameCount + " keyframe(s).");
+        Need((long)movie.KeyTableOffset + 8L * movie.KeyFrameCount <= bytes.Length,
+            "MODS keyframe table of " + movie.KeyFrameCount + " entries runs past " + bytes.Length + " bytes.");
+        for (int i = 0; i < movie.KeyFrameCount; i++)
+        {
+            int at = movie.KeyTableOffset + i * 8;
+            int frame = I32(bytes, at), offset = I32(bytes, at + 4);
+            Need(frame >= 0 && frame <= movie.FrameCount, "MODS keyframe " + i + " names frame " + frame + ".");
+            Need(offset >= 0x34 && offset < movie.KeyTableOffset, "MODS keyframe " + i + " offset " + offset + " is outside the frame data.");
+            movie.KeyFrames.Add(frame);
+            movie.KeyOffsets.Add(offset);
+        }
+        return movie;
+    }
+
+    public static string AudioCodecName(int code)
+    {
+        if (code == 0) return "none";
+        if (code == 1) return "SX codebook";
+        if (code == 2) return "FastAudio";
+        if (code == 3) return "IMA-ADPCM";
+        if (code == 4) return "PCM16";
+        return "unknown (" + code + ")";
+    }
+
+    public string Describe()
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append("MODS: ").Append(FrameCount).Append(" frame(s), ").Append(Width).Append('x').Append(Height)
+            .Append(" at ").Append(Fps.ToString("0.###", CultureInfo.InvariantCulture)).Append(" fps, video codec ").Append(VideoCodec)
+            .Append(", ").Append(KeyFrameCount).Append(" keyframe(s)");
+        text.Append(", audio ").Append(AudioCodecName(AudioCodec));
+        if (AudioCodec != 0) text.Append(' ').Append(Channels).Append(" channel(s) at ").Append(SampleRate).Append(" Hz");
+        text.Append("; Mobiclip picture decoding is not implemented, so frames are demuxed and exported but not previewed.");
+        return text.ToString();
+    }
+}
+
+public static class DqixModsActions
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Summary(string path)
+    {
+        Need(!String.IsNullOrEmpty(path) && File.Exists(path), "Movie file \"" + path + "\" does not exist.");
+        return DqixModsMovie.Read(File.ReadAllBytes(path), path).Describe();
+    }
+
+    // Writes the frame table as JSON and each keyframe-to-keyframe span as a native slice. Nothing
+    // is written until the destination is known to be new, and no pixel data is produced.
+    public static string Export(string path, string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
+        string full = Path.GetFullPath(destination);
+        Need(!Directory.Exists(full), "Destination \"" + full + "\" already exists; refusing to overwrite it.");
+        DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(path), path);
+        Directory.CreateDirectory(full);
+        string stem = Path.GetFileNameWithoutExtension(path);
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"source\":\"").Append(stem.Replace("\\", "\\\\").Replace("\"", "\\\""))
+            .Append("\",\"videoCodec\":").Append(movie.VideoCodec)
+            .Append(",\"frames\":").Append(movie.FrameCount)
+            .Append(",\"width\":").Append(movie.Width).Append(",\"height\":").Append(movie.Height)
+            .Append(",\"fps\":").Append(movie.Fps.ToString("0.###", CultureInfo.InvariantCulture))
+            .Append(",\"audioCodec\":\"").Append(DqixModsMovie.AudioCodecName(movie.AudioCodec)).Append("\"")
+            .Append(",\"pixelDecoding\":\"not implemented (Mobiclip)\"")
+            .Append(",\"frameTable\":[");
+        for (int i = 0; i < movie.FrameOffsets.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append("{\"frame\":").Append(i).Append(",\"offset\":").Append(movie.FrameOffsets[i])
+                .Append(",\"size\":").Append(movie.FrameSizes[i]).Append(",\"audioBlocks\":").Append(movie.FrameAudioBlocks[i]).Append('}');
+        }
+        json.Append("],\"keyFrames\":[");
+        for (int i = 0; i < movie.KeyFrames.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append("{\"frame\":").Append(movie.KeyFrames[i]).Append(",\"offset\":").Append(movie.KeyOffsets[i]).Append('}');
+        }
+        json.Append("]}");
+        File.WriteAllText(Path.Combine(full, stem + ".frame-table.json"), json.ToString());
+
+        int written = 0;
+        int frameDataEnd = movie.FrameOffsets.Count > 0
+            ? movie.FrameOffsets[movie.FrameOffsets.Count - 1] + movie.FrameSizes[movie.FrameSizes.Count - 1]
+            : movie.KeyTableOffset;
+        for (int i = 0; i < movie.KeyFrames.Count; i++)
+        {
+            int start = movie.KeyOffsets[i];
+            int stop = i + 1 < movie.KeyFrames.Count ? movie.KeyOffsets[i + 1] : frameDataEnd;
+            if (stop <= start || stop > frameDataEnd) continue;
+            string name = stem + ".gop-" + i.ToString("0000") + ".mobiclip";
+            File.WriteAllBytes(Path.Combine(full, name), Slice(File.ReadAllBytes(path), start, stop - start));
+            written++;
+        }
+        return "Wrote " + written + " GOP slice(s) and the frame table for " + movie.FrameCount + " frame(s) to \"" + full + "\" (no pixel decoding).";
+    }
+
+    static byte[] Slice(byte[] source, int offset, int length)
+    {
+        byte[] slice = new byte[length];
+        Array.Copy(source, offset, slice, 0, length);
+        return slice;
+    }
+}
+
 // One member of a package, flattened into the hierarchy a browser can show. Three states are kept
 // distinct on purpose: what the file stores (StoredLength), what the reader decompressed
 // (DecodedLength, Decompressed), and what a format reader could interpret (Description). A member
@@ -5429,6 +5739,16 @@ public static class DqixArchiveTree
             }
             try { return state + "; " + DqixAnimationFormats.Describe(DqixAnimationFormats.Read(kind, member.Data, path)); }
             catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
+        }
+        if (DqixTextTable.Looks(member.Data))
+        {
+            try { return state + "; " + DqixTextTable.Read(member.Data, path).Describe(); }
+            catch (InvalidDataException error) { return state + "; text refused: " + error.Message; }
+        }
+        if (member.Signature == "MODS")
+        {
+            try { return state + "; " + DqixModsMovie.Read(member.Data, path).Describe(); }
+            catch (InvalidDataException error) { return state + "; movie refused: " + error.Message; }
         }
         if (IsArchive(member.Signature)) return state + "; nested archive";
         return state;
