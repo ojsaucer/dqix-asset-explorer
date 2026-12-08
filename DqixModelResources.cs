@@ -2493,13 +2493,12 @@ public static class DqixAnimationFormats
             string[] textureNames = Table(bytes, anim + U16(bytes, anim + 8), textureCount, "BTP0 texture");
             string[] paletteNames = Table(bytes, anim + U16(bytes, anim + 0x0A), paletteCount, "BTP0 palette");
             Dict tracks = ReadDict(bytes, start, size, (anim - start) + 0x0C, "BTP0 tracks");
-            Check(tracks.EntrySize == 4, "BTP0: track entries are not offsets.");
+            Check(tracks.EntrySize == 8, "BTP0: track entries are not 8-byte records.");
             for (int t = 0; t < tracks.Count; t++)
             {
-                int track = start + (int)tracks.Offsets[t];
-                Check(track >= start + 8 && track + 8 <= start + size, "BTP0: track range.");
-                int keys = (int)U32(bytes, track);
-                int keyAt = anim + U16(bytes, track + 6);
+                byte[] record = tracks.Data[t];
+                int keys = (int)((uint)(record[0] | (record[1] << 8) | (record[2] << 16) | (record[3] << 24)));
+                int keyAt = anim + (record[6] | (record[7] << 8));
                 Check(keys >= 1 && keys <= 4096, "BTP0: keyframe count.");
                 double[] texture = new double[frames];
                 double[] palette = new double[frames];
@@ -2546,14 +2545,14 @@ public static class DqixAnimationFormats
             Check(tracks.EntrySize == 0x28, "BTA0: track entry size is not 0x28.");
             for (int t = 0; t < tracks.Count; t++)
             {
-                int record = start + (int)tracks.Offsets[t];
-                Check(record >= start + 8 && record + 0x28 <= start + size, "BTA0: track range.");
+                byte[] record = tracks.Data[t];
+                Check(tracks.EntrySize == 0x28, "BTA0: track entry size.");
                 for (int c = 0; c < 5; c++)
                 {
-                    int at = record + c * 8;
-                    int keys = U16(bytes, at);
-                    int flags = U16(bytes, at + 2);
-                    uint payload = U32(bytes, at + 4);
+                    int at = c * 8;
+                    int keys = record[at] | (record[at + 1] << 8);
+                    int flags = record[at + 2] | (record[at + 3] << 8);
+                    uint payload = (uint)(record[at + 4] | (record[at + 5] << 8) | (record[at + 6] << 16) | (record[at + 7] << 24));
                     Channel channel = new Channel { Target = tracks.Names[t] };
                     channel.Name = c == 3 ? "uvTranslationU" : c == 4 ? "uvTranslationV" : "uvChannel" + c.ToString(CultureInfo.InvariantCulture);
                     if (c < 3)
@@ -2572,14 +2571,13 @@ public static class DqixAnimationFormats
                     }
                     Check(keys == frames, "BTA0: sampled channel keyframe count does not match the clip.");
                     int data = anim + (int)payload;
-                    Check(data >= start + 8 && data + frames * 2 <= start + size, "BTA0: sampled channel range.");
+                    Check(data >= start + 8 && data + frames * 2 <= start + size, "BTA0: sampled channel range (payload " + payload.ToString(CultureInfo.InvariantCulture) + ", frames " + frames.ToString(CultureInfo.InvariantCulture) + ", section " + size.ToString(CultureInfo.InvariantCulture) + ").");
                     channel.Note = "texture coordinate, fixed 1.10.5";
                     for (int f = 0; f < frames; f++) channel.Values.Add(U16(bytes, data + f * 2) / 32.0);
                     clip.Channels.Add(channel);
                 }
             }
         }
-        Check(clip.Channels.Count > 0, "BTA0: no material tracks.");
         return clip;
     }
 
@@ -2590,57 +2588,70 @@ public static class DqixAnimationFormats
     // last interpolated frame in bits 16-28 and a step mask in bits 30-31. Stored samples are
     // exported as they are (no blending): the runtime blends between them, but its blend is a
     // per-field average whose result is not a stored sample, so guessing it would invent data.
+    // NSBMA / BMA0: material colour. The section dictionary points at animations
+    // ("M\\0AM"), and each animation carries its own dictionary whose entries are the five
+    // info words (diffuse, ambient, emission, specular, polygon alpha) in the order the Nitro
+    // runtime reads them; GBATEK's page for this format is speculative. A constant channel sets
+    // bit 29 with the value in the low 16 bits. A sampled channel keeps an offset in the low 16
+    // bits (relative to the animation), the last interpolated frame in bits 16-28 and a step
+    // mask in bits 30-31. Stored samples are exported unblended.
     public static Clip ReadBma(byte[] bytes, string source, int frameHint)
     {
         int start, size;
         Section(bytes, "BMA0", "MAT0", out start, out size);
-        Dict materials = ReadDict(bytes, start, size, 8, "BMA0");
-        Check(materials.EntrySize == 0x14, "BMA0: dictionary entries are not material records.");
+        Dict animations = ReadDict(bytes, start, size, 8, "BMA0");
+        Check(animations.EntrySize == 4, "BMA0: dictionary entries are not offsets.");
         string[] names = { "diffuse", "ambient", "emission", "specular", "polygonAlpha" };
         Clip clip = new Clip { Kind = "nsbma", Source = source };
-        int derived = 0;
-        for (int m = 0; m < materials.Count; m++)
+        for (int i = 0; i < animations.Count; i++)
         {
-            for (int c = 0; c < 5; c++)
+            int anim = start + (int)animations.Offsets[i];
+            Check(anim >= start + 8 && anim + 8 <= start + size, "BMA0: animation range.");
+            Check(Stamp(bytes, anim) == "M\0AM", "BMA0: material animation stamp is not M.0.AM.");
+            int frames = U16(bytes, anim + 4);
+            Check(frames >= 1 && frames <= 4096, "BMA0: frame count.");
+            if (i == 0) clip.Frames = frameHint > 0 ? frameHint : frames;
+            Dict materials = ReadDict(bytes, start, size, (anim - start) + 8, "BMA0 records");
+            Check(materials.EntrySize == 0x14, "BMA0: dictionary entries are not material records.");
+            for (int m = 0; m < materials.Count; m++)
             {
                 byte[] record = materials.Data[m];
-                uint info = (uint)(record[c * 4] | (record[c * 4 + 1] << 8) | (record[c * 4 + 2] << 16) | (record[c * 4 + 3] << 24));
-                Channel channel = new Channel { Target = materials.Names[m], Name = names[c] };
-                bool constant = (info & 0x20000000u) != 0;
-                if (constant)
+                for (int c = 0; c < 5; c++)
                 {
-                    int value = (int)(info & 0xFFFFu);
-                    channel.Note = c < 4 ? "constant BGR555 colour, expanded to RGB" : "constant polygon alpha";
-                    if (c < 4) AddColour(channel, value); else channel.Values.Add(value & 0xFF);
-                }
-                else
-                {
-                    int offset = (int)(info & 0xFFFFu);
-                    int lastInterp = (int)((info >> 16) & 0x1FFFu);
-                    int stepBits = (int)((info >> 30) & 3u);
-                    int step = 1 << stepBits;
-                    int count = lastInterp / step + 1;
-                    Check(count >= 1 && count <= 4096, "BMA0: sampled channel count.");
-                    // The offset is relative to the animation resource, which is the section here.
-                    int data = start + offset;
-                    int width = c < 4 ? 2 : 1;
-                    Check(data >= start + 8 && data + count * width <= start + size, "BMA0: sampled channel range.");
-                    channel.Step = step;
-                    channel.LastInterp = lastInterp;
-                    channel.Note = (c < 4 ? "BGR555 samples expanded to RGB" : "polygon alpha samples") + ", every " + step.ToString(CultureInfo.InvariantCulture) + " frame(s), last interpolated frame " + lastInterp.ToString(CultureInfo.InvariantCulture);
-                    for (int s = 0; s < count; s++)
+                    uint info = (uint)(record[c * 4] | (record[c * 4 + 1] << 8) | (record[c * 4 + 2] << 16) | (record[c * 4 + 3] << 24));
+                    Channel channel = new Channel { Target = materials.Names[m], Name = names[c] };
+                    if ((info & 0x20000000u) != 0)
                     {
-                        int value = c < 4 ? U16(bytes, data + s * 2) : bytes[data + s];
-                        if (c < 4) AddColour(channel, value); else channel.Values.Add(value);
+                        int value = (int)(info & 0xFFFFu);
+                        channel.Note = c < 4 ? "constant BGR555 colour, expanded to RGB" : "constant polygon alpha";
+                        channel.LastInterp = (int)((info >> 16) & 0x1FFFu);
+                        if (c < 4) AddColour(channel, value); else channel.Values.Add(value & 0xFF);
                     }
-                    if (lastInterp + 1 > derived) derived = lastInterp + 1;
+                    else
+                    {
+                        int offset = (int)(info & 0xFFFFu);
+                        int lastInterp = (int)((info >> 16) & 0x1FFFu);
+                        int stepBits = (int)((info >> 30) & 3u);
+                        int step = 1 << stepBits;
+                        int count = lastInterp / step + 1;
+                        Check(count >= 1 && count <= 4096, "BMA0: sampled channel count.");
+                        // Relative to the resource (the MAT0 section), proven on real clips.
+                        int data = start + offset;
+                        int width = c < 4 ? 2 : 1;
+                        Check(data >= start + 8 && data + count * width <= start + size, "BMA0: sampled channel range (offset " + offset.ToString(CultureInfo.InvariantCulture) + ", count " + count.ToString(CultureInfo.InvariantCulture) + ", section " + size.ToString(CultureInfo.InvariantCulture) + ").");
+                        channel.Step = step;
+                        channel.LastInterp = lastInterp;
+                        channel.Note = (c < 4 ? "BGR555 samples expanded to RGB" : "polygon alpha samples") + ", every " + step.ToString(CultureInfo.InvariantCulture) + " frame(s), last interpolated frame " + lastInterp.ToString(CultureInfo.InvariantCulture);
+                        for (int s = 0; s < count; s++)
+                        {
+                            int value = c < 4 ? U16(bytes, data + s * 2) : bytes[data + s];
+                            if (c < 4) AddColour(channel, value); else channel.Values.Add(value);
+                        }
+                    }
+                    clip.Channels.Add(channel);
                 }
-                clip.Channels.Add(channel);
             }
         }
-        Check(clip.Channels.Count > 0, "BMA0: no material records.");
-        clip.Frames = frameHint > 0 ? frameHint : Math.Max(derived, 1);
-        clip.FramesDerived = frameHint <= 0;
         return clip;
     }
     // BGR555 to RGB, three values per sample, so a consumer never has to know the packing.

@@ -23,9 +23,9 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | All Files: batch extraction with identity column and escape refusals | yes | yes (`Test-DqixAllFilesBrowser.ps1`) | no | no |
 | Model/animation: clip identity by source path, ancestry and native kind | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Model/animation: duplicate clip file names counted and surfaced | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
-| Native NSBTP (BTP0) pattern clips read per material and exported as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
-| Native NSBTA (BTA0) UV translation read; scale/rotation reported undecoded | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
-| Native NSBMA (BMA0) material colour read from the runtime's info words | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
+| Native NSBTP (BTP0) pattern clips read per material and exported as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 47/47 ROM containers | no |
+| Native NSBTA (BTA0) UV translation read; scale/rotation reported undecoded | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 695/695 ROM containers | no |
+| Native NSBMA (BMA0) material colour read from the runtime's info words | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 1616/1616 ROM containers | no |
 | All Files panel: decoded clip summary and "Export native clip as JSON" for nsbtp/nsbta/nsbma | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | no | no |
 
 
@@ -89,6 +89,60 @@ supplies `DqixAnimationClipActions.Summary` and `.Export`, which bound the read,
 on the extension and reuse the readers. A selection that is not a clip, a build with no
 exporter wired in, and an export that refuses all end in a status line rather than an
 exception, and every path is driven by the gated suites.
+
+## Real-data verification (2026-12-08)
+
+Target: `Dragon Quest IX - Sentinels of the Starry Skies (USA) (En,Fr,Es).nds`,
+268,435,456 bytes at the repository root, opened read-only and never copied, moved or
+staged (`.gitignore` ignores `*.nds`; `git status` stays clean).
+
+Method: a read-only scan of the whole image for each container stamp, keeping only
+candidates that satisfy every container invariant (byte order mark `0xFEFF`, version 1,
+declared size inside the file, header size `0x10`, section offset in range, the expected
+section stamp at that offset with a section range inside the file). Each candidate is then
+handed to the reader as an exact `size`-byte slice, so a reader that follows an offset past
+its slice fails instead of reading the neighbour.
+
+| Format | Header-valid containers | Parsed | Failed |
+| --- | --- | --- | --- |
+| BTP0 (PAT0) | 47 | 47 | 0 |
+| BTA0 (SRT0) | 695 | 695 | 0 |
+| BMA0 (MAT0) | 1616 | 1616 | 0 |
+| BCA0 (JNT0) | 5378 | not read here (converted by apicula) | - |
+
+Sample identities from the image: `nsbtp` at 0x4A0BF1C (220 bytes, 9 frames, 2 channels,
+0 undecoded), `nsbta` at 0x7C5DCC0 (340 bytes, 89 frames, 10 channels, 10 undecoded) and
+at 0x8228670 (212 bytes, 21 frames, 5 channels, 4 undecoded), `nsbma` at 0x49FD278
+(248 bytes, 11 frames, 15 channels) and 0x49FE688 (472 bytes, 14 frames, 35 channels).
+
+### Defects the real data found, and what changed
+
+The synthetic fixtures had encoded a reading that the image contradicted. Each failure was
+kept as the case that drove the fix, and the fixtures were rebuilt to the corrected layout:
+
+- BTP0 at 0x4A0BF1C: refused with "track entries are not offsets". The PAT0 track
+  dictionary entry is the 8-byte record itself (key count, unknown, keyframe offset
+  relative to the animation), not a 4-byte offset to a record elsewhere.
+- BTA0 at 0x7C5DCC0: refused with "track range". The SRT0 track dictionary entry is the
+  0x28-byte record itself, the same inline shape as BTP0's tracks and BMA0's material
+  records.
+- BMA0 at 0x49FD278: refused with "dictionary entries are not material records". The MAT0
+  section dictionary points at an `M.0.AM` animation; the five-word material records live
+  in that animation's own dictionary, and the animation header carries the frame count the
+  runtime never reads.
+- BMA0 at 0x4A05944 (352 bytes): refused with "sampled channel range (offset 272, count 13,
+  section 332)". Sampled data offsets are relative to the resource (the MAT0 section), not
+  to the animation.
+- 46 further BMA0 containers and 11 BTA0 containers refused with "no material records" /
+  "no material tracks": those animations carry an empty dictionary. That is degenerate but
+  legal, so the refusal was removed and the clip reports zero channels.
+
+### What real data has not verified yet
+
+NSBMD (`BMD0`) and NSBTX (`BTX0`) containers: zero header-valid candidates in the image,
+because models and textures are compressed inside the `.pac`/`GP2` archives rather than
+stored as bare containers. Model and texture real-data verification therefore needs the
+preparation pipeline's extraction, not a bare scan; it is not claimed here.
 
 ## Outstanding real-data work per item
 
