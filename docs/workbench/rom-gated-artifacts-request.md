@@ -1,5 +1,20 @@
 # Request: prepared-workspace artifacts for the ROM-gated backlog
 
+## Start here
+
+Run the collection block in section 1 first - it builds the bundle and writes its
+manifest; put the bundle anywhere outside your workspace (the example below uses
+`D:\dqix-owner-bundle`) and then run this one command against that path:
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixBundleReadiness.ps1 `
+    -BundlePath 'D:\dqix-owner-bundle' -ReceiptDirectory 'D:\dqix-owner-bundle-receipts'
+```
+
+It runs the intake and the eight reconciliations in order and stops at the first
+refusal, printing the step, the question it was answering and its reason; send
+that verdict line and the receipt directory back. Section 6 lists what to send.
+
 Every ROM-free suite in this repository is green (see the gate). What remains in
 the handoff cannot be advanced without data that only exists after a preparation
 run against your own ROM. This document lists exactly what to send, in what
