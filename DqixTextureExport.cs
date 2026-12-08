@@ -558,3 +558,58 @@ public static class DqixTextureExport
         }
     }
 }
+
+// P2-01: one derivation for sprite preview identities. This lives beside the
+// export surface because that is the surface a preview identity must never
+// reach: a frame or clip identity names a composition of a source, never a
+// native asset, so it cannot stand in for the asset identity it came from.
+public static class DqixSpriteIdentity
+{
+    public const string FrameMarker = ":frame:";
+
+    public static string Frame(string source, int frameIndex)
+    {
+        if (String.IsNullOrEmpty(source)) throw new ArgumentException("A sprite source name is required.", "source");
+        if (frameIndex < 0) throw new ArgumentOutOfRangeException("frameIndex");
+        return source + FrameMarker + frameIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public static string Clip(string source, string clipName)
+    {
+        if (String.IsNullOrEmpty(source)) throw new ArgumentException("A sprite source name is required.", "source");
+        if (String.IsNullOrEmpty(clipName)) throw new ArgumentException("A sprite clip name is required.", "clipName");
+        return source + ":" + clipName;
+    }
+
+    public static bool IsFrame(string identity)
+    {
+        if (String.IsNullOrEmpty(identity)) return false;
+        int marker = identity.LastIndexOf(FrameMarker, StringComparison.Ordinal);
+        if (marker <= 0) return false;
+        string tail = identity.Substring(marker + FrameMarker.Length);
+        if (tail.Length == 0) return false;
+        foreach (char character in tail) if (character < '0' || character > '9') return false;
+        return true;
+    }
+
+    // The source a frame identity was built from. Only the frame marker is
+    // unambiguous on its own: a source name may itself contain a separator, so a
+    // clip identity is resolved against the source it names instead of guessed.
+    public static string Parent(string identity)
+    {
+        if (String.IsNullOrEmpty(identity)) throw new ArgumentException("An identity is required.", "identity");
+        if (IsFrame(identity)) return identity.Substring(0, identity.LastIndexOf(FrameMarker, StringComparison.Ordinal));
+        return identity;
+    }
+
+    // The source a preview identity belongs to, given the source to check against.
+    // Returns null when the identity names something else entirely.
+    public static string ParentOf(string identity, string source)
+    {
+        if (String.IsNullOrEmpty(identity)) throw new ArgumentException("An identity is required.", "identity");
+        if (String.IsNullOrEmpty(source)) throw new ArgumentException("A sprite source name is required.", "source");
+        if (String.Equals(identity, source, StringComparison.Ordinal)) return source;
+        if (identity.StartsWith(source + ":", StringComparison.Ordinal)) return source;
+        return null;
+    }
+}

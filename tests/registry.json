@@ -3334,6 +3334,27 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.8
                                    }
+                  },
+                  {
+                      "Name":  "Test-DqixSpriteIdentity.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSpriteIdentity.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.3
+                                   }
                   }
               ],
     "AuditDate":  "2026-12-08"

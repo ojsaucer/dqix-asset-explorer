@@ -96,6 +96,7 @@ $suites=@(
     @{File='Test-DqixWorkbenchIntegration.ps1';Args=@()},
     @{File='Test-DqixAllFilesBrowser.ps1';Args=@()},
     @{File='Test-DqixTextureExportIdentity.ps1';Args=@()},
+    @{File='Test-DqixSpriteIdentity.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},

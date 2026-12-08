@@ -4257,7 +4257,7 @@ public sealed class DqixTextureViewer : Form
          var recipe = new DqixPreviewExport.StillRecipe
          {
              Section = "Sprites",
-             Identity = src.Source + ":frame:" + frameIndex,
+             Identity = DqixSpriteIdentity.Frame(src.Source, frameIndex),
              Label = src.Source + " frame " + frameIndex,
              CaptureMode = "content",
              Width = w,
@@ -4326,7 +4326,7 @@ public sealed class DqixTextureViewer : Form
          var recipe = new DqixAnimatedExport.AnimatedRecipe
          {
              Section = "Sprites",
-             Identity = currentSource.Source + ":" + spriteClip.Name,
+             Identity = DqixSpriteIdentity.Clip(currentSource.Source, spriteClip.Name),
              Label = currentSource.Source + " " + spriteClip.Name,
              Width = w,
              Height = h,
