@@ -10,7 +10,7 @@ if(!$OutputDirectory){$OutputDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY
 if(!$EvidenceDirectory){$EvidenceDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\context-refinement-20261012\evidence')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Add-Type -Path @("$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixContextRefinement20261012.cs")
+Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixContextRefinement20261012.cs")
 Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing
 $inputRoot=(Resolve-Path -LiteralPath $InputDirectory).Path
 $outputRoot=(Resolve-Path -LiteralPath $OutputDirectory).Path

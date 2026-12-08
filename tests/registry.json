@@ -441,7 +441,7 @@
                   {
                       "Name":  "Test-DqixContextRefinement20261012.ps1",
                       "Area":  "general",
-                      "Classification":  "dependency-blocked",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -453,7 +453,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; DqixAssetContainers.cs needs DqixGp2Extractor, DqixGpcVerifier and DqixLzDecompressor. Extending the string in place does not parse, because that file name also occurs inside an inline C# block, so the edit was reverted; the list must be changed at its Add-Type line instead."
+                      "Blocker":  "Measured 2026-12-08: adding DqixLzDecompressor, DqixGp2Extractor and DqixGpcVerifier to its own Add-Type line fixes the build, and it now stops at ResolvePath for the missing TEXTURE_LIBRARY_V2.work\\runtime-icon-audit-input directory. Real prepared input, so no gate."
                   },
                   {
                       "Name":  "Test-DqixCoverageBaseline.ps1",
@@ -1317,7 +1317,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR. It has no helper list variable to extend - it compiles single files inline - so the shared supplement does not apply yet."
+                      "Blocker":  "Measured 2026-12-08: adding DqixLzDecompressor and DqixGpcVerifier still leaves Add-Type failing on DqixAssetContainers.cs(147), which needs DqixGp2Extractor as well; the partial edit was reverted. It also reads UNPACKED enemy data, so it is real input before it is gate material."
                   },
                   {
                       "Name":  "Test-DqixMonsterNamingPilot.ps1",
@@ -1488,8 +1488,8 @@
                   {
                       "Name":  "Test-DqixOptionalFonts.ps1",
                       "Area":  "fonts",
-                      "Classification":  "dependency-blocked",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1499,8 +1499,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; shares the frozen viewer-closure cause documented in DqixTestClosure.ps1."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOptionalFonts.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  8.2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixOverlayEvidence.ps1",
@@ -1547,7 +1551,7 @@
                   {
                       "Name":  "Test-DqixPaletteContexts.ps1",
                       "Area":  "graphics",
-                      "Classification":  "dependency-blocked",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1559,7 +1563,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; shares the frozen viewer-closure cause documented in DqixTestClosure.ps1."
+                      "Blocker":  "Measured 2026-12-08: compiling DqixRuntimeResourceRoles.cs with the palette helpers fixes the missing DqixPaletteBankRule, and the suite now stops at GetContent PathNotFound because it reads prepared evidence that is not in the repository. It cannot gate, and it also needs a synthetic fixture before it could."
                   },
                   {
                       "Name":  "Test-DqixPlayerAnimationCapture.ps1",
@@ -1669,8 +1673,8 @@
                   {
                       "Name":  "Test-DqixPlayerPreviewIntegratedContract.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1680,7 +1684,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewIntegratedContract.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  2.8
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewPlanAcceptance.ps1",
@@ -1696,13 +1705,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 30 s cap or a 120 s cap, so no result is claimed either way; it needs a much longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewRealSample.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1712,13 +1722,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewRealSample.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  5.2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewRenderAdapter.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1728,13 +1743,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewRenderAdapter.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.9
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewRenderService.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1744,13 +1764,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewRenderService.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewSamplesWorkspace.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1760,13 +1785,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewSamplesWorkspace.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  0.9
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewSession.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1776,13 +1806,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewSession.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewUiContract.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1792,13 +1827,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewUiContract.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.4
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewWorkspaceInventory.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1808,12 +1848,17 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerPreviewWorkspaceInventory.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  4.8
+                                   }
                   },
                   {
                       "Name":  "Test-DqixPlayerSampleManifest.ps1",
                       "Area":  "player",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1824,7 +1869,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with MissingMandatoryParameter. Needs an explicit input path, so it cannot run unattended as written."
                   },
                   {
                       "Name":  "Test-DqixPortableLibrary.ps1",
