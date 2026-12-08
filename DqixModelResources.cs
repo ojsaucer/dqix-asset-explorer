@@ -3342,6 +3342,28 @@ public sealed class DqixNsbtx
 
     // Attaching appends this container's textures to the model and decodes them with the palettes
     // its own materials name, so the palette rule is the same one a BMD0's TEX0 uses.
+    // Merge path: decode the sibling against the model's own materials, then take only the
+    // textures the model does not already have. Existing texels keep their decoded RGBA, so a
+    // palette index that referred to the model's own palettes is never re-read under a new list.
+    public static int AttachMissing(byte[] bytes, DqixNsbmdModel model, string source)
+    {
+        Need(model != null, "A model is required to attach textures to.");
+        DqixNsbtx texture = Read(bytes, source);
+        DqixNsbmdModel carrier = new DqixNsbmdModel();
+        carrier.Materials.AddRange(model.Materials);
+        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, carrier, source);
+        int added = 0;
+        foreach (DqixNsbmdTexture candidate in carrier.Textures)
+        {
+            if (model.FindTexture(candidate.Name) != null) continue;
+            model.Textures.Add(candidate);
+            added++;
+        }
+        foreach (int[] palette in carrier.Palettes) model.Palettes.Add(palette);
+        foreach (string name in carrier.PaletteNames) model.PaletteNames.Add(name);
+        return added;
+    }
+
     public static int Attach(byte[] bytes, DqixNsbmdModel model, string source)
     {
         Need(model != null, "A model is required to attach textures to.");
@@ -3420,6 +3442,18 @@ public static class DqixNsbmd
     // A model's file often carries no texels and its textures live in a sibling NSBTX (a map
     // archive stores B01M0500 geometry next to B01M05T1.nsbtx). Reading the model through this
     // entry point binds that sibling when it is unambiguous, and says nothing when it is not.
+    // Public so a caller (and a test) can ask what the model still cannot draw.
+    public static int MissingTextureCount(DqixNsbmdModel model)
+    {
+        int missing = 0;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (String.IsNullOrEmpty(material.TextureName)) continue;
+            if (model.FindTexture(material.TextureName) == null) missing++;
+        }
+        return missing;
+    }
+
     public static DqixNsbmdModel ReadWithTextures(string path)
     {
         Need(!String.IsNullOrEmpty(path), "A model path is required.");
@@ -3434,7 +3468,10 @@ public static class DqixNsbmd
     // accepted only when no stem match exists, and anything else is left unbound rather than guessed.
     public static string AttachSiblingTextures(DqixNsbmdModel model, string path)
     {
-        if (model == null || String.IsNullOrEmpty(path) || model.Textures.Count > 0) return null;
+        if (model == null || String.IsNullOrEmpty(path)) return null;
+        // Presence of any texel is not the question: 242 retail models carry a TEX0 and still name
+        // textures they do not embed. Resolve by name, and only give up when nothing is missing.
+        if (model.Textures.Count > 0 && MissingTextureCount(model) == 0) return null;
         string directory = Path.GetDirectoryName(path);
         if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
         string stem = Path.GetFileNameWithoutExtension(path);
@@ -3447,7 +3484,9 @@ public static class DqixNsbmd
         }
         if (chosen == null) return null;
         byte[] bytes = File.ReadAllBytes(chosen);
-        int added = DqixNsbtx.Attach(bytes, model, chosen);
+        int added = model.Textures.Count == 0
+            ? DqixNsbtx.Attach(bytes, model, chosen)
+            : DqixNsbtx.AttachMissing(bytes, model, chosen);
         if (added <= 0) return null;
         model.SiblingTexture = Path.GetFileName(chosen);
         model.HasEmbeddedTextures = true;

@@ -325,9 +325,13 @@ set, which is what this cycle closes.
 - Map *geometry* is `BMBL` (`B01M0500.bmbl`), not BMD0, so those map models still do not parse;
   only their NSBTX texels do.
 - A model is bound to one sibling only; a scene that needs several NSBTX files is not handled.
-- A model with embedded textures ignores the sibling entirely, even if its materials name textures
-  it does not embed (242 models are in that state); resolving those would mean merging two TEX0
-  blocks by name, which is not done.
+- A model that embeds some texels but names others it does not carry is now merged by name
+  (`DqixNsbtx.AttachMissing`), not skipped: of 242 such models, 48 are fully resolved by a
+  stem-matched sibling (48 textures added, 0 failures). The other 194 still miss at least one
+  named texture because their archive has no sibling that carries it, and each one keeps that
+  gap visible in `MissingTextureCount` instead of substituting a texture.
+- A merged model keeps its own decoded texels untouched; the sibling's palettes are appended after
+  the model's own, and the existing textures' pixels are never re-read against the new list.
 - The Models tab and audio panel remain headlessly covered; I did not view them on screen.
 
 ### Video containers: measured, not implemented

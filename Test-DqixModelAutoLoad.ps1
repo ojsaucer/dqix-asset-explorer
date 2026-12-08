@@ -750,6 +750,31 @@ try{
     [IO.File]::WriteAllBytes((Join-Path $ambiguous 'other.nsbtx'), $btx)
     [IO.File]::WriteAllBytes((Join-Path $ambiguous 'third.nsbtx'), $btx)
     $unbound = [DqixNsbmd]::ReadWithTextures((Join-Path $ambiguous 'fixture.nsbmd'))
+    # Merge path: a model that already carries texels can still name textures it does not embed,
+    # so the sibling is consulted by name rather than by presence.
+    $mergeModel = New-Object DqixNsbmdModel
+    $ownTexture = New-Object DqixNsbmdTexture
+    $ownTexture.Name = 'own'
+    $ownTexture.Width = 8; $ownTexture.Height = 8
+    $ownTexture.Rgba = New-Object byte[] 256
+    $mergeModel.Textures.Add($ownTexture)
+    $mergeMaterial = New-Object DqixNsbmdMaterial
+    $mergeMaterial.TextureName = 'other'
+    $mergeModel.Materials.Add($mergeMaterial)
+    Assert 'A model that names a texture it does not embed reports that name as missing' ([DqixNsbmd]::MissingTextureCount($mergeModel) -eq 1)
+    $addedMerge = [DqixNsbtx]::AttachMissing($btx, $mergeModel, 'fixture/tex.nsbtx')
+    Assert 'The merge adds only the textures the model lacks and keeps its own bytes' ($addedMerge -eq 1 -and $mergeModel.Textures.Count -eq 2 -and [Object]::ReferenceEquals($mergeModel.Textures[0], $ownTexture) -and $null -ne $mergeModel.FindTexture('tex'))
+    Assert 'The merged model still reports one name that the sibling did not carry' ([DqixNsbmd]::MissingTextureCount($mergeModel) -eq 1)
+    $resolvedModel = New-Object DqixNsbmdModel
+    $namedMaterial = New-Object DqixNsbmdMaterial
+    $namedMaterial.TextureName = 'tex'
+    $resolvedModel.Materials.Add($namedMaterial)
+    $texCopy = New-Object DqixNsbmdTexture
+    $texCopy.Name = 'tex'
+    $resolvedModel.Textures.Add($texCopy)
+    Assert 'A model carrying the texture its material names needs no sibling' ([DqixNsbmd]::MissingTextureCount($resolvedModel) -eq 0)
+
+
     Assert 'Two candidate NSBTX files with no stem match are left unbound rather than guessed' ($unbound.Textures.Count -eq 0 -and [String]::IsNullOrEmpty($unbound.SiblingTexture))
 
     $paletteModel.Palettes.Add([int[]]@(-65536, -16711936))
