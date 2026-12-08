@@ -581,6 +581,39 @@ try{
     Set-U32 $badCommand ($shape + 0x0C) 4
     Assert 'A shape whose command list is too short for its opcodes refuses' $(try { [void][DqixNsbmd]::Read($badCommand, 'x'); $false } catch { $true })
 
+    # Texture palettes: one TEX0 block of texels can carry several palettes, and the material
+    # pairing dictionary names which one a material wants (verified against chara/effect.enemy
+    # archives: 982 models bind a texture to a named palette that is not the first one). PLTT_BASE
+    # is a VRAM slot and is zero on every retail material, so it is reported rather than used.
+    $paletteTexture = New-Object DqixNsbmdTexture
+    $paletteTexture.Format = 3
+    $paletteTexture.Width = 2
+    $paletteTexture.Height = 1
+    $paletteTexture.DataOffset = 0
+    $texelBytes = New-Object byte[] 4
+    $texelBytes[0] = 0x10
+    $palettes = New-Object 'System.Collections.Generic.List[int[]]'
+    $palettes.Add([int[]]@(-65536, -16711936))
+    $palettes.Add([int[]]@(-16776961, -1))
+    $fromFirst = [DqixNsbmd]::DecodeTexels($texelBytes, $paletteTexture, $palettes, 0, 0)
+    $fromSecond = [DqixNsbmd]::DecodeTexels($texelBytes, $paletteTexture, $palettes, 0, 1)
+    Assert 'A texture decodes with the palette index it is given, not always the first' ($fromFirst[0] -eq 255 -and $fromFirst[2] -eq 0 -and $fromSecond[0] -eq 0 -and $fromSecond[2] -eq 255)
+    Assert 'Texel index 0 stays transparent whatever the palette entry says' ($fromFirst[3] -eq 0 -and $fromSecond[3] -eq 0 -and $fromFirst[7] -eq 255 -and $fromSecond[7] -eq 255)
+    $clamped = [DqixNsbmd]::DecodeTexels($texelBytes, $paletteTexture, $palettes, 0, 9)
+    Assert 'A palette index past the last palette clamps to the last one instead of reading past it' ($clamped[2] -eq 255 -and $clamped[0] -eq 0)
+
+    $paletteModel = New-Object DqixNsbmdModel
+    $paletteModel.PaletteNames.Add('hole_01')
+    $paletteModel.PaletteNames.Add('hole_02')
+    Assert 'A palette is found by the name the material pairing dictionary stores' ([DqixNsbmd]::PaletteIndexOf($paletteModel, 'HOLE_02') -eq 1 -and [DqixNsbmd]::PaletteIndexOf($paletteModel, 'hole_09') -eq -1 -and [DqixNsbmd]::PaletteIndexOf($paletteModel, $null) -eq -1)
+    Assert 'A model with no palettes reports every name as unknown' ([DqixNsbmd]::PaletteIndexOf((New-Object DqixNsbmdModel), 'hole_01') -eq -1)
+
+    $paletteModel.Textures.Add($paletteTexture)
+    $paletteModel.Palettes.Add([int[]]@(-65536, -16711936))
+    $paletteModel.Palettes.Add([int[]]@(-16776961, -1))
+    Assert 'Repainting a texture with a named palette and an out-of-range palette are distinct' (([DqixNsbmd]::DecodeTexture($texelBytes, $paletteModel, 0, 1))[2] -eq 255 -and $(try { [void][DqixNsbmd]::DecodeTexture($texelBytes, $paletteModel, 0, 2); $false } catch { $true }))
+
+
     # NSBCA: the skeletal clip fixture follows the retail layout this cycle confirmed on real files -
     # J.AC header, u16 track offsets, a track whose flags say translation X is sampled and Y/Z are
     # constants, samples addressed from the animation, and an empty matrix table.

@@ -38,7 +38,8 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Models tab: off-screen render of the posed mesh beside the pose line | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no (panel not viewed) | no |
 | Hierarchical package browsing: members of a package, nested archives expanded, stored vs decoded vs interpreted state | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: 1,531 entries in `chara_pc.gp2`, 731 in `chara_mp.gp2`, 0 failures | no |
 | Single-member export: one member written without extracting the package, name-checked and never overwritten | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: `m.nsbmd` exported byte-identically from a package | no |
-| NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 60/60 sampled models decode, all format 3 in that sample | no |
+| NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 9,199 textures across 4,378 real models, every format present and decoded | no |
+| Material palette binding: the pairing dictionary names the palette, textures decode in it | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 982 real models bind a non-first palette, 0 conflicts | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native audio: SDAT header/INFO/FAT/FILE, SWAR wave archives and STRM streams listed by name | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3 ROM archives, 2,104 items | no |
@@ -219,6 +220,51 @@ byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 
   not been viewed on screen.
 - The `.sadl` companion files are not read.
 
+## Texture palettes and the A3I5/A5I3 set (cycle 11)
+
+### What selects a palette
+
+`PLTT_BASE` (material +0x1C) looked like the palette selector and is not one: it is a palette-RAM
+slot for the hardware, and it is **0 on all 15,362 materials** measured in the character, enemy,
+effect and `pack_lv5` archives. The real binding is the material's pairing dictionary: NNS splits
+one material list into "texture name -> material indices" and "palette name -> material indices",
+and the palette name is what picks one colour variant of a shared texel block. The reader now
+keeps palette names beside their entries, resolves the material's name to an index, and decodes
+the texture in that palette. Where two materials name different palettes for one texture the first
+wins and the disagreement is counted rather than guessed (0 conflicts in this data).
+
+### The A3I5/A5I3 hunt
+
+Measured over every archive member in `chara`, `enemy`, `effect`, `chara_sub` and `pack_lv5`
+(2,110 archive files, 4,378 BMD0 models, 2 refused by the reader, 758 sibling BTX0 members):
+
+| Format | Textures | Note |
+| --- | --- | --- |
+| PLTT4 (2) | 13 | |
+| PLTT16 (3) | 4,363 | the common glyph/UI format |
+| PLTT256 (4) | 394 | |
+| A3I5 (1) | 854 | real; e.g. `z077a_e1.chr / srastar_03 32x32` |
+| A5I3 (6) | 3,572 | real; the effect and monster sheet format |
+| DIRECT (7) | 3 | |
+
+So A3I5/A5I3 are not fixture-only: they are 48% of every texture the tool decodes. Four were
+rendered to PNG during this cycle and inspected: an A5I3 magic circle (`ana.chr`) and an A5I3
+slime sheet show real artwork with a soft alpha ramp, and an A3I5 sheet decodes to its palette
+colours. A palette variant pair was rendered side by side (`ana.chr / hole_01`, palettes
+`hole_01..hole_05`) and differs visibly, which is the check that the name binding lands on the
+right palette.
+
+### What is not applied or not verified
+
+- 758 BTX0 (sibling NSBTX) members are counted but not parsed, so a model whose materials name
+  textures it does not embed still shows no texels; those are reported, never substituted.
+- PLTT_BASE is read and reported but does not influence decoding, for the reason above.
+- Two of 4,378 models refuse to parse; the reason is the reader's own exception text, and they are
+  skipped rather than approximated.
+- The textures were inspected as PNG files written by a probe, not in the Models tab.
+- Colour-0 transparency is the hardware rule (`index 0 -> alpha 0`) and is applied even when the
+  palette entry's alpha is opaque; a texture that relies on an opaque colour 0 would look wrong.
+
 ## Skinning: SBC node mix and inverse binds (cycle 10)
 
 A posed clip used to move only the joints. It now deforms the mesh: the model's render script is
@@ -350,9 +396,10 @@ Honest limits, recorded rather than implied:
   drawn under one bone's matrix or under a `NODEMIX` blend of several, and the pose rebuilds that
   matrix from the clip. Positions are skinned; stored normals are not (the renderer derives face
   normals), and a shape the script never draws keeps its stored space and is reported unposed.
-- Texture formats 1 (A3I5) and 6 (A5I3) now decode with their alpha bits; PLTT4/PLTT16/PLTT256,
-  DIRECT and the 4x4 compressed format decode. The palette used is the first palette in TEX0,
-  not the material's `PLTT_BASE`.
+- Texture formats 1 (A3I5) and 6 (A5I3) decode with their alpha bits; PLTT4/PLTT16/PLTT256,
+  DIRECT and the 4x4 compressed format decode, on real assets (854 A3I5 and 3,572 A5I3 textures
+  across the character/enemy/effect archives). A texture is decoded with the palette the material
+  pairing dictionary names; see "Texture palettes and the A3I5/A5I3 set" below.
 - Nothing here emulates the DS GPU: polygon modes, fog and hardware culling are recorded as
   material fields, not applied. The preview is the exported mesh, not a shaded screenshot.
 

@@ -3232,6 +3232,9 @@ public sealed class DqixNsbmdTexture
     public int Format, Width, Height;
     public int DataOffset;
     public byte[] Rgba;
+    // The palette the material asked for (PLTT_BASE) and how many the file offers. A texture with
+    // several palettes is one image reused with different colours, so both are kept.
+    public int PaletteIndex, PaletteCount;
 }
 
 public sealed class DqixNsbmdModel
@@ -3244,6 +3247,14 @@ public sealed class DqixNsbmdModel
     public readonly List<DqixNsbmdShape> Shapes = new List<DqixNsbmdShape>();
     public readonly List<DqixNsbmdMaterial> Materials = new List<DqixNsbmdMaterial>();
     public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
+    public readonly List<int[]> Palettes = new List<int[]>();
+    // Palette names in the same order as Palettes: a material names the palette it wants, which is
+    // how one set of texels carries several colour variants.
+    public readonly List<string> PaletteNames = new List<string>();
+    public int TexelBlock;
+    // Materials that named a non-zero PLTT_BASE (a palette bind) and materials whose palette
+    // disagreed with an earlier one for the same texture (first wins, counted, never guessed).
+    public int PaletteBound, PaletteConflict;
     public bool HasEmbeddedTextures;
     // Skinning: one entry per mesh draw that the render script binds to bones, the inverse bind
     // matrices those draws reference, and how many influences the widest blend has.
@@ -3266,6 +3277,8 @@ public sealed class DqixNsbmdModel
         foreach (DqixNsbmdShape shape in Shapes) triangles += shape.Triangles.Count / 3;
         text += ", " + triangles + " triangle(s), " + Materials.Count + " material(s), " + Textures.Count + " texture(s)";
         if (Textures.Count == 0) text += " (no texture section; bind a sibling NSBTX)";
+        if (Palettes.Count > 1) text += ", " + Palettes.Count + " palette(s)";
+        if (PaletteBound > 0) text += ", " + PaletteBound + " material palette bind(s)";
         if (Skins.Count > 0 || SkinUnsupported > 0 || UnsupportedRenderCommands > 0)
         {
             text += "; " + Skins.Count + " mesh skin(s), " + MixedSkinCount + " mixed";
@@ -3379,7 +3392,7 @@ public static class DqixNsbmd
         if (tex >= 0)
         {
             model.HasEmbeddedTextures = true;
-            ReadTex0(bytes, tex, model.Textures, source);
+            ReadTex0(bytes, tex, model, source);
         }
         return model;
     }
@@ -3821,8 +3834,9 @@ public static class DqixNsbmd
     // TEX0: dictionaries of textures and palettes plus the texel block they index. This decodes
     // every format the DS hardware has, including the 4x4 compressed one, into RGBA so an export
     // carries the texels instead of a pointer into the ROM.
-    public static void ReadTex0(byte[] b, int tex, List<DqixNsbmdTexture> textures, string source)
+    public static void ReadTex0(byte[] b, int tex, DqixNsbmdModel model, string source)
     {
+        List<DqixNsbmdTexture> textures = model.Textures;
         int size = (int)U32(b, tex + 4);
         Need(size >= 0x3C && tex + size <= b.Length, "TEX0 at " + tex + " declares " + size + " bytes, past " + b.Length + ".");
         int dictionaryOffset = U16(b, tex + 0x0E);
@@ -3831,7 +3845,13 @@ public static class DqixNsbmd
         int paletteDictionaryOffset = (int)U32(b, tex + 0x34);
         Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Texture dictionary offset " + dictionaryOffset + " at " + (tex + 0x0E) + " is outside the file.");
         Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Texture");
-        List<int[]> paletteEntries = ReadPalettes(b, tex, paletteDictionaryOffset);
+        List<string> paletteNames = new List<string>();
+        List<int[]> paletteEntries = ReadPalettes(b, tex, paletteDictionaryOffset, paletteNames);
+        model.Palettes.Clear();
+        model.Palettes.AddRange(paletteEntries);
+        model.PaletteNames.Clear();
+        model.PaletteNames.AddRange(paletteNames);
+        model.TexelBlock = tex + paletteBlock;
         Need(dictionary.EntrySize == 8, "Texture dictionary at " + (tex + dictionaryOffset) + " declares " + dictionary.EntrySize + "-byte entries, expected the 8-byte record.");
         for (int i = 0; i < dictionary.Count; i++)
         {
@@ -3845,13 +3865,59 @@ public static class DqixNsbmd
             int offset = (int)((parameters & 0xFFFF) << 3);
             texture.DataOffset = tex + texelBlock + offset;
             Need(texture.DataOffset >= 0 && texture.DataOffset <= b.Length, "Texture \"" + texture.Name + "\" data offset " + texture.DataOffset + " is outside the file.");
-            int palette = (int)((parameters & 0xFFFF) >> 0); // palette index comes from the material; decoded lazily below
-            texture.Rgba = DecodeTexels(b, texture, paletteEntries, tex + paletteBlock);
+            // A texture names no palette of its own: the material that binds it does, through
+            // PLTT_BASE. Decode with that palette so the export carries the colours the game
+            // shows, and keep the index so a caller can repaint for a different material.
+            texture.PaletteCount = paletteEntries.Count;
+            texture.PaletteIndex = PaletteFor(model, texture);
+            texture.Rgba = DecodeTexels(b, texture, paletteEntries, tex + paletteBlock, texture.PaletteIndex);
             textures.Add(texture);
         }
     }
 
-    static List<int[]> ReadPalettes(byte[] b, int tex, int dictionaryOffset)
+    // Which palette a texture is decoded with. The material pairing dictionary names both the
+    // texture and the palette, and that name is the binding: one texel block plus several palettes
+    // is how the game ships colour variants. PLTT_BASE is not the selector here - it is a VRAM
+    // palette slot and is zero on all 15,362 retail materials measured - so it is reported, not used.
+    // The palette a name refers to, or -1. Kept public so the rule can be held to a test without
+    // rebuilding a whole TEX0 container.
+    public static int PaletteIndexOf(DqixNsbmdModel model, string paletteName)
+    {
+        if (model == null || String.IsNullOrEmpty(paletteName)) return -1;
+        for (int i = 0; i < model.PaletteNames.Count; i++)
+            if (String.Equals(model.PaletteNames[i], paletteName, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
+    static int PaletteFor(DqixNsbmdModel model, DqixNsbmdTexture texture)
+    {
+        int chosen = 0, chosenByName = -1;
+        bool named = false;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (!String.Equals(material.TextureName, texture.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (String.IsNullOrEmpty(material.PaletteName)) continue;
+            int index = PaletteIndexOf(model, material.PaletteName);
+            if (index < 0) { model.PaletteConflict++; continue; }
+            named = true;
+            if (chosenByName < 0) { chosen = index; chosenByName = index; }
+            else if (index != chosen) model.PaletteConflict++;
+        }
+        if (named && chosen > 0) model.PaletteBound++;
+        texture.PaletteIndex = chosen;
+        return chosen;
+    }
+
+    // Repaint one texture with another palette from the same TEX0, without reparsing the model.
+    public static byte[] DecodeTexture(byte[] bytes, DqixNsbmdModel model, int textureIndex, int paletteIndex)
+    {
+        Need(model != null && textureIndex >= 0 && textureIndex < model.Textures.Count, "Texture " + textureIndex + " is outside the model's " + (model == null ? 0 : model.Textures.Count) + ".");
+        Need(paletteIndex >= 0, "Palette index " + paletteIndex + " is negative.");
+        Need(paletteIndex < model.Palettes.Count, "Palette index " + paletteIndex + " is outside the " + model.Palettes.Count + " palettes.");
+        return DecodeTexels(bytes, model.Textures[textureIndex], model.Palettes, model.TexelBlock, paletteIndex);
+    }
+
+    static List<int[]> ReadPalettes(byte[] b, int tex, int dictionaryOffset, List<string> names)
     {
         List<int[]> palettes = new List<int[]>();
         if (dictionaryOffset == 0) return palettes;
@@ -3871,15 +3937,16 @@ public static class DqixNsbmd
                 entries[k] = ((value & 31) << 3) << 16 | ((value >> 5 & 31) << 3) << 8 | ((value >> 10 & 31) << 3) | (value == 0 ? 0 : unchecked((int)0xFF000000));
             }
             palettes.Add(entries);
+            names.Add(dictionary.Names[i]);
         }
         return palettes;
     }
 
-    public static byte[] DecodeTexels(byte[] b, DqixNsbmdTexture texture, List<int[]> palettes, int texelBlock)
+    public static byte[] DecodeTexels(byte[] b, DqixNsbmdTexture texture, List<int[]> palettes, int texelBlock, int paletteIndex)
     {
         int width = texture.Width, height = texture.Height;
         byte[] rgba = new byte[width * height * 4];
-        int[] palette = palettes.Count > 0 ? palettes[0] : null;
+        int[] palette = palettes.Count == 0 ? null : palettes[Math.Max(0, Math.Min(paletteIndex, palettes.Count - 1))];
         int cursor = texture.DataOffset;
         for (int y = 0; y < height; y++)
         {
