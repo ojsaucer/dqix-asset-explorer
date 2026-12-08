@@ -1,0 +1,2815 @@
+﻿{
+    "SchemaVersion":  1,
+    "Kind":  "dqix-test-registry",
+    "Generated":  "2026-12-08",
+    "Source":  "Every root Test-Dqix*.ps1 is listed exactly once. Classification is derived from the script\u0027s own param block plus the gate list; unverified means exactly that. Evidence on a gate entry is a measured local run, not a claim about other bytes.",
+    "Classifications":  [
+                            "rom-free",
+                            "fixture-only",
+                            "real-checkpoint",
+                            "fresh-rom",
+                            "ui-manual",
+                            "dependency-blocked",
+                            "retired",
+                            "unverified"
+                        ],
+    "Areas":  [
+                  "preparation",
+                  "archive",
+                  "graphics",
+                  "audio",
+                  "player",
+                  "model",
+                  "symbols",
+                  "fonts",
+                  "maps",
+                  "research",
+                  "shell",
+                  "workspace",
+                  "release",
+                  "coverage",
+                  "validation",
+                  "general"
+              ],
+    "Tests":  [
+                  {
+                      "Name":  "Test-Dqix2D.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAnimatedExport.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAnimatedExport.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixAnimationSamplingAcceptance.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAreaModelManifest.ps1",
+                      "Area":  "maps",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAreaScenes.ps1",
+                      "Area":  "maps",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  true
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenes.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixAssetCapabilityAdapter.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAssetCapabilityShellBinding.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAssetContainers.ps1",
+                      "Area":  "archive",
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Standalone Add-Type of DqixAssetContainers.cs fails: the harness does not compile the helper dependencies it needs. Fix the harness, not the gate."
+                  },
+                  {
+                      "Name":  "Test-DqixAssetCoverageAcceptance.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAssetCoverageContracts.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCoverageContracts.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.2
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixAssetCoverageMatrix.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAssetCoverageSchemas.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixAudioBrowser.ps1",
+                      "Area":  "audio",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAudioBrowser.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  3.4
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixAudioWavPlayback.ps1",
+                      "Area":  "audio",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAudioWavPlayback.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  0.9
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixBrowserShellModel.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixBrowserShellModel.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.3
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixCandidateContext.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixCandidatePerformanceContract.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixCitationCheck.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixCleanRoom.ps1",
+                      "Area":  "release",
+                      "Classification":  "fresh-rom",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "USA YDQE ROM"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the supported USA YDQE ROM; never run unattended by the gate."
+                  },
+                  {
+                      "Name":  "Test-DqixContactSheet.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixContextRefinement20261012.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixCoverageBaseline.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCoverageBaseline.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.1
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixCurrentAssembledPng.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixDarkMode.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixDecompReference.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixDecompUpstreamFormats.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixDependenciesDefaults.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixDiagnostics.ps1",
+                      "Area":  "validation",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixDurableJson.ps1",
+                      "Area":  "validation",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixEndToEndWorkflow.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixEquipmentInventoryJson.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixEquipmentInventoryModel.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixEquipmentInventoryWorkspace.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "fresh-rom",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "USA YDQE ROM"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the supported USA YDQE ROM; never run unattended by the gate."
+                  },
+                  {
+                      "Name":  "Test-DqixExplicitMeshProvider.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixExport.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixExternalDriveSimulation.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixExternalPathBundle.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixFontMasks.ps1",
+                      "Area":  "fonts",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFontMasks.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixFonts.ps1",
+                      "Area":  "fonts",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixFreshPackageResearch.ps1",
+                      "Area":  "research",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixGeometryRecovery.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixGp2Extractor.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGp2Extractor.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.1
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixGpcVerifier.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGpcVerifier.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.1
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixGraphicsAdmission.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixKeyboardEditing.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixLanguageEvidence.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixLauncherTimingProbe.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixLibraryPipeline.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixLockConcurrency.ps1",
+                      "Area":  "validation",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixLzDecompressor.ps1",
+                      "Area":  "research",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLzDecompressor.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixManagedImport.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixManagedImport.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixMapAreaNavigation.ps1",
+                      "Area":  "maps",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixMapSources.ps1",
+                      "Area":  "maps",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixMergedSymbolEvidence.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixMergedSymbolNavigation.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixModelAutoLoad.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixModelGeometryPreview.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelGeometryPreview.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   },
+                      "OptionalInputs":  true,
+                      "Note":  "Accepts an optional -CheckpointPath for a real-data run; the gate runs it without one, on synthetic helpers."
+                  },
+                  {
+                      "Name":  "Test-DqixModelPreview.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixModelSourceRelationships.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixModelThumbnails.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixModelValidation.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixModelViewportResize.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterAnimationSweep.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterBattleAnimations.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterModelEvidence.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterNamingPilot.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterNamingWorkflow.ps1",
+                      "Area":  "research",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixMonsterRelationshipProvider.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixNavigation.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixNavigationDpi.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixObg.ps1",
+                      "Area":  "maps",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixObgCohort.ps1",
+                      "Area":  "maps",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixObgIntegration.ps1",
+                      "Area":  "maps",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixObgPixels.ps1",
+                      "Area":  "maps",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixOptionalFonts.ps1",
+                      "Area":  "fonts",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixOverlayEvidence.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPackagedStartup.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPaletteContexts.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerAnimationCapture.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerAnimationSampler.ps1",
+                      "Area":  "model",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPlayerAnimationSampler.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerCompatibilityReport.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerModelContextResolver.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewComposition.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewIntegratedContract.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewPlanAcceptance.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewRealSample.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewRenderAdapter.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewRenderService.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewSamplesWorkspace.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewSession.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewUiContract.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerPreviewWorkspaceInventory.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPlayerSampleManifest.ps1",
+                      "Area":  "player",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPortableLibrary.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPortableMapRelocation.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPortableProject.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPortableStartup.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixPreparationCache.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPreparationCleanup.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationCleanup.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPreparationContracts.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationContracts.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPreparationIncremental.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationIncremental.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPreparedResourceIntegration.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPreviewBackground.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPreviewExport.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewExport.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPreviewExportGuards.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewExportGuards.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPreviewTiming.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewTiming.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPrivateCohort.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixPrivateValidation.ps1",
+                      "Area":  "validation",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixProjectReconnect.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixProtectedInputs.ps1",
+                      "Area":  "general",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixProtectedInputs.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixPublicReadiness.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixRawNitroNames.ps1",
+                      "Area":  "archive",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixReleaseReviewPacket.ps1",
+                      "Area":  "research",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixReleaseSafety.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixReleaseSafety.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixRelocationSimulation.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixRepairRestorePathLength.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixRepairReviewCorrections.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixReplacementMetadata.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResearchGuidance.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResearchNavigationAcceptance.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResearchReviewCorrections.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResearchStore.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResearchWindow.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResearchWorkflow.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixResourcePackages.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixResourcePackages.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixReviewedAdmissionIntegration.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixRomCheckpoint.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomCheckpoint.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixRomSymbols.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRomSymbols.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixRuntimeAnimationEvidence.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSavedSelections.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSchemaMigration.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSecondPersonReviewPacket.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSkeletonAttachmentPromotion.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSourceRepairUi.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSpritePreview.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixStartupExpandedParity.ps1",
+                      "Area":  "general",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixStaticMaterialBindings.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSymbolCandidateBanks.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSymbolCandidates.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSymbolDiagnostics.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSymbolEvidenceIntegration.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixSymbolNativeAudit.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixSymbols.ps1",
+                      "Area":  "symbols",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSymbols.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixTestRegistry.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTestRegistry.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixTextureCoverage.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixTextureEvidence.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixTextureGapAnalysis.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixTextureLibrary.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixTextureRoundTrip.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  true
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureRoundTrip.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixTextureSelection.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixTextureViewer.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                  },
+                  {
+                      "Name":  "Test-DqixThumbnailShutdown.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixThumbnailShutdownProbe.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixTransactionPathBudget.ps1",
+                      "Area":  "validation",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixValidationProcess.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixValidationProcess.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixValidationSnapshot.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixValidationSnapshot.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixVerifiedLeaf.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixViewerCheckpoint.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixViewerResearchSelection.ps1",
+                      "Area":  "research",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixViewerShellBinding.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerShellBinding.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  7.7
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixViewerStartup.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerStartup.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08"
+                                   }
+                  },
+                  {
+                      "Name":  "Test-DqixWorkbenchAcceptance.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixWorkbenchIntegration.ps1",
+                      "Area":  "general",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixWorkspaceRelocation.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  },
+                  {
+                      "Name":  "Test-DqixZoneObjectResources.ps1",
+                      "Area":  "maps",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                  }
+              ]
+}

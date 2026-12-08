@@ -57,6 +57,10 @@ Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with
 # detached stdin and a bounded run, so a stall fails instead of hanging:
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
 
+# Test registry: classifies every root Test-Dqix*.ps1 and must agree with the
+# gate. Adding a test script without registering it fails the gate:
+#   tests/registry.json  +  Test-DqixTestRegistry.ps1
+
 # Read-only preparation plan: per-stage cache decisions, writes nothing:
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 -RomPath <rom> -Workspace <data-root> -Plan
 
@@ -89,3 +93,9 @@ delete existing run directories or use `-Force` to make a check pass.
   declare it for that stage instead of relying on a global fingerprint.
 - Do not claim a test passed unless it ran; report skipped or blocked checks as
   limitations.
+- Every new `Test-Dqix*.ps1` must be listed once in `tests/registry.json`. A
+  `rom-free` classification with `Gate: true` requires a PASS evidence record and
+  a matching entry in `Test-DqixPublicReadiness.ps1`; anything else is
+  `unverified`, `real-checkpoint`, `fresh-rom`, `dependency-blocked`, `ui-manual`
+  or `retired`. Do not mark a suite `rom-free` to get it into the gate, and do
+  not weaken `Test-DqixTestRegistry.ps1` to silence a real dishonesty.

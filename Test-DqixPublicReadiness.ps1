@@ -14,6 +14,15 @@ $suites=@(
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
     @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
+    @{File='Test-DqixGp2Extractor.ps1';Args=@()},
+    @{File='Test-DqixGpcVerifier.ps1';Args=@()},
+    @{File='Test-DqixAudioBrowser.ps1';Args=@()},
+    @{File='Test-DqixAudioWavPlayback.ps1';Args=@()},
+    @{File='Test-DqixCoverageBaseline.ps1';Args=@()},
+    @{File='Test-DqixAssetCoverageContracts.ps1';Args=@()},
+    @{File='Test-DqixBrowserShellModel.ps1';Args=@()},
+    @{File='Test-DqixPlayerAnimationSampler.ps1';Args=@()},
+    @{File='Test-DqixViewerShellBinding.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
@@ -30,7 +39,8 @@ $suites=@(
     @{File='Test-DqixSymbols.ps1';Args=@()},
     @{File='Test-DqixFontMasks.ps1';Args=@()},
     @{File='Test-DqixRomSymbols.ps1';Args=@()},
-    @{File='Test-DqixResourcePackages.ps1';Args=@()}
+    @{File='Test-DqixResourcePackages.ps1';Args=@()},
+    @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
 # Suites own their lifecycle; their stdin must never be an interactive console,
 # so a stray read returns EOF instead of blocking the whole gate.
