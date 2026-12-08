@@ -168,4 +168,67 @@ $catalogBrowser.SelectIndex($listedBefore)
 Assert 'A catalog-only entry is selectable and readable' ($catalogBrowser.HexText.StartsWith('00000000  09 09 09'))
 $catalogBrowser.SelectIndex($catalogBrowser.EntryCount-1)
 Assert 'A quoted catalog path is listed under its real name' ($catalogBrowser.StatusText -match 'quoted,name,both\.png')
+# Resource identity: full source path, container ancestry and native identifier.
+[void][IO.Directory]::CreateDirectory((Join-Path $root 'other'))
+[IO.File]::WriteAllBytes((Join-Path $root 'other\c.bin'),[byte[]]@(7,7,7))
+$identityEntries=[DqixAllFiles]::Enumerate($root)
+$sameLeaf=@($identityEntries | Where-Object { $_.RelativePath -match 'c\.bin$' })
+Assert 'Two files with the same leaf name are two entries' ($sameLeaf.Count -eq 2)
+Assert 'Their identities differ although their leaf names match' ($sameLeaf[0].Identity -cne $sameLeaf[1].Identity)
+Assert 'Identity is the workspace-relative full path' ($sameLeaf[0].Identity -ceq 'other\c.bin' -and $sameLeaf[1].Identity -ceq 'sub\c.bin')
+Assert 'Ancestry records the container directory' ($sameLeaf[0].Ancestry -ceq 'other' -and $sameLeaf[1].Ancestry -ceq 'sub')
+Assert 'A root file has empty ancestry' ((@($identityEntries | Where-Object { $_.RelativePath -ceq 'a.txt' })[0]).Ancestry -ceq '')
+Assert 'An empty native identifier is unknown, not zero' ([DqixResourceIdentity]::Native('') -ceq '(none)')
+Assert 'Describe prints path, ancestry and native id' ([DqixResourceIdentity]::Describe('bg\m0001.obg','narc:3') -ceq 'bg\m0001.obg | ancestry: bg | native: narc:3')
+Assert 'Duplicate leaf names are counted rather than assumed away' ([DqixResourceIdentity]::DuplicateLeafCount($identityEntries) -eq 1)
+$dupBrowser=[DqixAllFilesBrowser]::new(4096)
+$dupBrowser.LoadFromRoot($root)
+Assert 'The panel reports duplicated file names as distinct resources' ($dupBrowser.StatusText -match '1 duplicated file name')
+$subIndex=[Array]::IndexOf([object[]]$identityEntries.ToArray(),(@($identityEntries | Where-Object { $_.RelativePath -ceq 'sub\c.bin' })[0]))
+$dupBrowser.SelectIndex($subIndex)
+Assert 'The status line shows identity, ancestry and native id' ($dupBrowser.StatusText -match 'sub\\c\.bin \| ancestry: sub \| native: \(none\)')
+# Bounded stream inspection: a 3 MB member is previewed from the bytes asked for.
+$big=Join-Path $root 'big.bin'
+$bigSize=3*1024*1024
+$bigBytes=New-Object byte[] $bigSize
+$pattern=New-Object byte[] 251
+for($i=0;$i -lt 251;$i++){$pattern[$i]=[byte]$i}
+for($o=0;$o -lt $bigSize;$o+=251){[Array]::Copy($pattern,0,$bigBytes,$o,[Math]::Min(251,$bigSize-$o))}
+[IO.File]::WriteAllBytes($big,$bigBytes)
+$preview=[DqixAllFiles]::ReadHex($big,32)
+Assert 'A bounded preview renders only the bytes requested' (($preview -split "`r`n").Count -eq 2)
+Assert 'A bounded preview keeps the true byte offsets' ((($preview -split "`r`n")[1]).StartsWith('00000010'))
+$range=[DqixAllFiles]::ReadHexRange($big,4096,16)
+Assert 'A ranged read labels rows with their file offset' ($range.StartsWith('00001000'))
+Assert 'A ranged read returns exactly the bytes asked for' ((($range -split "`r`n")[0]).Split(' ')[0] -ceq '00001000' -and (($range -split "`r`n").Count -eq 1))
+$clamped=[DqixAllFiles]::ReadHexRange($big,($bigSize-4),64)
+Assert 'A range that runs past the end is clamped, not refused' ((($clamped -split "`r`n").Count -eq 1) -and $clamped.StartsWith(('{0:X8}' -f ($bigSize-4))))
+Assert 'A range at the end of the file reports empty' ([DqixAllFiles]::ReadHexRange($big,$bigSize,16) -ceq [DqixAllFiles]::EmptyFileText)
+# Streaming export through the guarded path: native bytes and the hash of what was written.
+$blocked=$false
+try{[void][DqixAllFiles]::ExportRaw($big,$root,(Join-Path $root 'copy-inside.bin'))}catch{$blocked=$true}
+Assert 'Export into the prepared workspace is refused' $blocked
+$outsideSource=Join-Path $run 'outside.bin'
+[IO.File]::WriteAllBytes($outsideSource,[byte[]]@(1,2,3))
+$blocked=$false
+try{[void][DqixAllFiles]::ExportRaw($outsideSource,$root,(Join-Path $exports 'outside-copy.bin'))}catch{$blocked=$true}
+Assert 'Export of a source outside the workspace root is refused' $blocked
+$streamedHash=[DqixAllFiles]::ExportRaw($big,$root,(Join-Path $exports 'big-copy.bin'))
+Assert 'Streamed export hashes what it wrote' ($streamedHash -ceq (Get-FileHash -LiteralPath (Join-Path $exports 'big-copy.bin') -Algorithm SHA256).Hash)
+Assert 'Streamed export copies identical bytes' ((Get-FileHash -LiteralPath $big -Algorithm SHA256).Hash -ceq $streamedHash)
+# Batch: identity is the relative path, so escapes and duplicates are refused.
+$batchDir=Join-Path $run 'batch-identity'
+$batchManifest=[DqixAllFiles]::ExportBatch($identityEntries,$root,$batchDir,50,$true)
+Assert 'Batch manifest carries the identity as a fourth column' (@($batchManifest | Where-Object { ($_ -split '  ').Count -eq 4 }).Count -eq @($batchManifest).Count)
+Assert 'Batch manifest identity is the source path, not the leaf' (@($batchManifest | Where-Object { $_ -match '  other/c\.bin$' -or $_ -match '  sub/c\.bin$' }).Count -eq 2)
+$escape=New-Object DqixAllFileEntry
+$escape.RelativePath='..\escape.txt'; $escape.FullPath=(Join-Path $root 'a.txt'); $escape.Length=19; $escape.Identity='..\escape.txt'; $escape.Ancestry=''
+$blocked=$false
+try{[void][DqixAllFiles]::ExportBatch(@($escape),$root,(Join-Path $run 'bad-batch-escape'),10)}catch{$blocked=$true}
+Assert 'A batch entry that steps outside the workspace is refused' $blocked
+$foreign=New-Object DqixAllFileEntry
+$foreign.RelativePath='outside.bin'; $foreign.FullPath=$outsideSource; $foreign.Length=3; $foreign.Identity='outside.bin'; $foreign.Ancestry=''
+$blocked=$false
+try{[void][DqixAllFiles]::ExportBatch(@($foreign),$root,(Join-Path $run 'bad-batch-2'),10)}catch{$blocked=$true}
+Assert 'A batch entry whose source is outside the root is refused' $blocked
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"

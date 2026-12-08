@@ -16,10 +16,76 @@ public sealed class DqixAllFileEntry
     public string RelativePath;
     public string FullPath;
     public long Length;
+    // Identity is the workspace-relative full source path, never the leaf name:
+    // two files called data.bin in different containers are different resources.
+    public string Identity;
+    // Ancestry is the container chain above the file, '>' separated, so a member
+    // extracted from an archive keeps where it came from.
+    public string Ancestry;
+    // NativeId is set only when the caller knows the container's own identifier;
+    // empty means unknown, not zero.
+    public string NativeId;
 
     public override string ToString()
     {
         return RelativePath + "  (" + Length + " bytes)";
+    }
+}
+
+// Identity for a resource in the prepared workspace: the full source path relative
+// to its root, the container ancestry that led to it, and the native identifier
+// when one is known. Leaf names are display labels and are never used as identity.
+public static class DqixResourceIdentity
+{
+    public const string UnknownNative = "(none)";
+
+    public static string Relative(string root, string fullPath)
+    {
+        string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string path = Path.GetFullPath(fullPath);
+        if (!path.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Resource is outside the workspace root: " + path);
+        return path.Substring(full.Length + 1);
+    }
+
+    // The container chain above the file, '>' separated, empty at the root. An
+    // archive member arrives with its parent already describing the archive.
+    public static string Ancestry(string relativePath)
+    {
+        if (String.IsNullOrEmpty(relativePath)) return String.Empty;
+        string directory = Path.GetDirectoryName(relativePath);
+        if (String.IsNullOrEmpty(directory)) return String.Empty;
+        string[] parts = directory.Split(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+        return String.Join(">", parts);
+    }
+
+    public static string Native(string nativeId)
+    {
+        return String.IsNullOrEmpty(nativeId) ? UnknownNative : nativeId;
+    }
+
+    // One line for the status bar and the receipts: what it is, where it sits and
+    // which native identifier it carries.
+    public static string Describe(string relativePath, string nativeId)
+    {
+        string ancestry = Ancestry(relativePath);
+        return relativePath + " | ancestry: " + (ancestry.Length == 0 ? "(root)" : ancestry) + " | native: " + Native(nativeId);
+    }
+
+    // Leaf collisions are what identity by file name gets wrong, so they are
+    // counted rather than assumed away.
+    public static int DuplicateLeafCount(System.Collections.IEnumerable entries)
+    {
+        Dictionary<string, int> seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixAllFileEntry entry in entries)
+        {
+            string leaf = Path.GetFileName(entry.RelativePath);
+            if (!seen.ContainsKey(leaf)) seen.Add(leaf, 0);
+            seen[leaf] = seen[leaf] + 1;
+        }
+        int duplicates = 0;
+        foreach (int count in seen.Values) if (count > 1) duplicates++;
+        return duplicates;
     }
 }
 
@@ -29,23 +95,38 @@ public static class DqixAllFiles
     public const string EmptyFileText = "(empty file)";
 
     // Every regular file under the prepared workspace root, ordered by relative
-    // path so the listing is stable between runs on the same input.
+    // path so the listing is stable between runs on the same input. The walk itself
+    // is lazy: EnumerateFiles yields a path at a time instead of materialising the
+    // whole tree first, and a reparse point is skipped rather than followed, so a
+    // junction cannot pull files from outside the workspace into the listing.
     public static List<DqixAllFileEntry> Enumerate(string root)
     {
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
-        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return entries;
-        string full = Path.GetFullPath(root);
-        List<string> paths = new List<string>(Directory.GetFiles(full, "*", SearchOption.AllDirectories));
-        paths.Sort(StringComparer.Ordinal);
-        foreach (string path in paths)
+        foreach (DqixAllFileEntry entry in EnumerateLazy(root)) entries.Add(entry);
+        entries.Sort(delegate (DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
+        return entries;
+    }
+
+    public static IEnumerable<DqixAllFileEntry> EnumerateLazy(string root)
+    {
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) yield break;
+        string full = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        foreach (string path in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
         {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(path); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
             DqixAllFileEntry entry = new DqixAllFileEntry();
             entry.FullPath = path;
-            entry.RelativePath = path.Substring(full.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            entry.Identity = DqixResourceIdentity.Relative(full, path);
+            entry.RelativePath = entry.Identity;
+            entry.Ancestry = DqixResourceIdentity.Ancestry(entry.RelativePath);
+            entry.NativeId = String.Empty;
             entry.Length = new FileInfo(path).Length;
-            entries.Add(entry);
+            yield return entry;
         }
-        return entries;
     }
 
     public static string RenderHex(byte[] bytes)
@@ -81,11 +162,18 @@ public static class DqixAllFiles
 
     private static string RenderRows(byte[] bytes, int start, int take)
     {
+        return RenderRows(bytes, start, take, start);
+    }
+
+    // labelBase is the true file offset of bytes[start], so a buffer that begins at
+    // a requested offset still prints the offsets the file actually has.
+    private static string RenderRows(byte[] bytes, int start, int take, long labelBase)
+    {
         StringBuilder text = new StringBuilder();
         for (int cursor = start; cursor - start < take; cursor += BytesPerRow)
         {
             if (text.Length > 0) text.Append("\r\n");
-            text.Append(cursor.ToString("X8"));
+            text.Append((labelBase + (cursor - start)).ToString("X8"));
             text.Append("  ");
             int count = Math.Min(BytesPerRow, take - (cursor - start));
             for (int index = 0; index < BytesPerRow; index++)
@@ -105,9 +193,37 @@ public static class DqixAllFiles
         return text.ToString();
     }
 
+    // Bounded read: only the bytes the view will show are read from disk, so a
+    // multi-gigabyte member opens as fast as a small one and never has to fit in
+    // memory. A length of zero or less takes everything up to the limit.
+    public static byte[] ReadRange(string path, long offset, int length)
+    {
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan))
+        {
+            long size = stream.Length;
+            if (offset < 0 || offset > size) throw new ArgumentOutOfRangeException("offset");
+            long available = size - offset;
+            long wanted = length > 0 ? Math.Min(length, available) : available;
+            if (wanted > Int32.MaxValue) wanted = Int32.MaxValue;
+            byte[] buffer = new byte[(int)wanted];
+            stream.Seek(offset, SeekOrigin.Begin);
+            int read = 0;
+            while (read < buffer.Length)
+            {
+                int chunk = stream.Read(buffer, read, buffer.Length - read);
+                if (chunk <= 0) break;
+                read += chunk;
+            }
+            if (read == buffer.Length) return buffer;
+            byte[] shorter = new byte[read];
+            Array.Copy(buffer, shorter, read);
+            return shorter;
+        }
+    }
+
     public static string ReadHex(string path, int maxBytes)
     {
-        return RenderHex(File.ReadAllBytes(path), maxBytes);
+        return RenderHex(ReadRange(path, 0, maxBytes), maxBytes);
     }
 
     public static string Sha256(byte[] bytes)
@@ -121,27 +237,79 @@ public static class DqixAllFiles
         }
     }
 
-    // Copies native bytes unchanged. An existing destination is refused rather
-    // than overwritten, so a raw export cannot silently replace earlier output.
-    public static string ExportRaw(string sourcePath, string destinationPath)
+    public const int CopyBuffer = 1048576;
+
+    private static bool IsInside(string path, string root)
+    {
+        string trimmed = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return String.Equals(path, trimmed, StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith(trimmed + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Copies native bytes unchanged, streaming through a bounded buffer and hashing
+    // as it goes, so an export of a very large member never has to be held in
+    // memory. An existing destination is refused rather than overwritten.
+    public static string CopyVerified(string sourcePath, string destinationPath)
     {
         if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
         string destination = Path.GetFullPath(destinationPath);
         string source = Path.GetFullPath(sourcePath);
         if (String.Equals(destination, source, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Raw export cannot overwrite its own source.");
+        if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("Raw export refused: the source is a reparse point.");
         if (File.Exists(destination))
             throw new InvalidOperationException("Raw export refused: destination already exists.");
-        byte[] bytes = File.ReadAllBytes(source);
         string directory = Path.GetDirectoryName(destination);
         if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
-        File.WriteAllBytes(destination, bytes);
-        return Sha256(bytes);
+        byte[] buffer = new byte[CopyBuffer];
+        string hash;
+        using (SHA256 sha = SHA256.Create())
+        using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBuffer, FileOptions.SequentialScan))
+        using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBuffer))
+        {
+            int read;
+            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                sha.TransformBlock(buffer, 0, read, null, 0);
+                output.Write(buffer, 0, read);
+            }
+            sha.TransformFinalBlock(buffer, 0, 0);
+            StringBuilder text = new StringBuilder(sha.Hash.Length * 2);
+            foreach (byte value in sha.Hash) text.Append(value.ToString("X2"));
+            hash = text.ToString();
+        }
+        return hash;
+    }
+
+    // Guarded form used by the browser: the source must live inside the workspace
+    // root it came from, and the destination must stay outside that root, so an
+    // export can neither read across a boundary nor write back into the prepared
+    // workspace it is inspecting.
+    public static string ExportRaw(string sourcePath, string sourceRoot, string destinationPath)
+    {
+        if (String.IsNullOrEmpty(sourceRoot)) throw new ArgumentException("A source root is required.", "sourceRoot");
+        string root = Path.GetFullPath(sourceRoot);
+        string source = Path.GetFullPath(sourcePath);
+        if (!IsInside(source, root))
+            throw new InvalidOperationException("Raw export refused: the source is outside the workspace root.");
+        if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
+        string destination = Path.GetFullPath(destinationPath);
+        if (IsInside(destination, root))
+            throw new InvalidOperationException("Raw export refused: the destination is inside the prepared workspace.");
+        return CopyVerified(source, destination);
+    }
+
+    public static string ExportRaw(string sourcePath, string destinationPath)
+    {
+        return CopyVerified(sourcePath, destinationPath);
     }
 
     public static string ReadHexRange(string path, long offset, int length)
     {
-        return RenderHexRange(File.ReadAllBytes(path), offset, length);
+        byte[] bytes = ReadRange(path, offset, length);
+        if (bytes.Length == 0) return EmptyFileText;
+        return RenderRows(bytes, 0, bytes.Length, offset);
     }
 
     public const int DefaultBatchLimit = 500;
@@ -151,6 +319,13 @@ public static class DqixAllFiles
     // returns manifest lines of "<SHA256>  <relative path>  <bytes>" so a batch
     // stays verifiable after the fact.
     public static List<string> ExportBatch(System.Collections.IEnumerable requested, string sourceRoot, string destinationRoot, int maxFiles)
+    {
+        return ExportBatch(requested, sourceRoot, destinationRoot, maxFiles, false);
+    }
+
+    // includeIdentity adds the resource identity as a fourth manifest column, so a
+    // batch records where each file came from rather than only its leaf path.
+    public static List<string> ExportBatch(System.Collections.IEnumerable requested, string sourceRoot, string destinationRoot, int maxFiles, bool includeIdentity)
     {
         if (requested == null) throw new ArgumentNullException("requested");
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
@@ -172,17 +347,34 @@ public static class DqixAllFiles
         List<string> manifest = new List<string>();
         foreach (DqixAllFileEntry entry in entries)
         {
+            // The relative path is the identity, so a rooted path, a parent segment
+            // or an escaping full path is refused before anything is written.
+            if (String.IsNullOrEmpty(entry.RelativePath) || Path.IsPathRooted(entry.RelativePath))
+                throw new InvalidOperationException("Batch refused: a relative path is required.");
+            string[] segments = entry.RelativePath.Split(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+            foreach (string segment in segments)
+            {
+                if (segment == ".." || segment == ".")
+                    throw new InvalidOperationException("Batch refused: a relative path may not step outside the workspace: " + entry.RelativePath);
+            }
+            if (!IsInside(Path.GetFullPath(entry.FullPath), source))
+                throw new InvalidOperationException("Batch refused: the source is outside the workspace root: " + entry.RelativePath);
             string target = Path.Combine(destination, entry.RelativePath);
+            if (!IsInside(Path.GetFullPath(target), destination))
+                throw new InvalidOperationException("Batch refused: the target escapes the destination root: " + entry.RelativePath);
             if (File.Exists(target)) throw new InvalidOperationException("Batch refused: destination already exists for " + entry.RelativePath + ".");
         }
         foreach (DqixAllFileEntry entry in entries)
         {
             string target = Path.Combine(destination, entry.RelativePath);
-            string directory = Path.GetDirectoryName(target);
-            if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
-            byte[] bytes = File.ReadAllBytes(entry.FullPath);
-            File.WriteAllBytes(target, bytes);
-            manifest.Add(Sha256(bytes) + "  " + entry.RelativePath.Replace(Path.DirectorySeparatorChar, '/') + "  " + bytes.Length);
+            string hash = CopyVerified(entry.FullPath, target);
+            string line = hash + "  " + entry.RelativePath.Replace(Path.DirectorySeparatorChar, '/') + "  " + new FileInfo(target).Length;
+            if (includeIdentity)
+            {
+                string identity = String.IsNullOrEmpty(entry.Identity) ? entry.RelativePath.Replace(Path.DirectorySeparatorChar, '/') : entry.Identity.Replace(Path.DirectorySeparatorChar, '/');
+                line = line + "  " + identity;
+            }
+            manifest.Add(line);
         }
         return manifest;
     }
@@ -284,9 +476,14 @@ public sealed class DqixAllFilesBrowser : UserControl
         }
         entries.AddRange(DqixAllFiles.Enumerate(root));
         foreach (DqixAllFileEntry entry in entries) rows.Items.Add(entry);
-        status.Text = entries.Count == 0
-            ? "All Files is empty."
-            : "All Files: " + entries.Count + " files. Native bytes only; export copies them unchanged.";
+        if (entries.Count == 0)
+        {
+            status.Text = "All Files is empty.";
+            return;
+        }
+        int duplicateLeaves = DqixResourceIdentity.DuplicateLeafCount(entries);
+        status.Text = "All Files: " + entries.Count + " files. Native bytes only; export copies them unchanged."
+            + (duplicateLeaves > 0 ? " " + duplicateLeaves + " duplicated file name(s) are distinct resources by full source path." : String.Empty);
     }
 
     private void UpdateSelection()
@@ -296,8 +493,8 @@ public sealed class DqixAllFilesBrowser : UserControl
         try
         {
             hex.Text = DqixAllFiles.ReadHex(entry.FullPath, hexByteLimit);
-            status.Text = entry.RelativePath + " - " + entry.Length + " bytes"
-                + (entry.Length > hexByteLimit ? " (hex preview limited to " + hexByteLimit + " bytes)" : String.Empty);
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - " + entry.Length + " bytes"
+                + (entry.Length > hexByteLimit ? " (hex preview limited to " + hexByteLimit + " bytes, streamed)" : String.Empty);
         }
         catch (Exception error)
         {
@@ -471,7 +668,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         DqixAllFileEntry entry = entries[rows.SelectedIndex];
         try
         {
-            string hash = DqixAllFiles.ExportRaw(entry.FullPath, destinationPath);
+            string hash = DqixAllFiles.ExportRaw(entry.FullPath, FindWorkspaceRoot(), destinationPath);
             status.Text = "Exported " + entry.RelativePath + " to " + Path.GetFileName(destinationPath) + " (SHA256 " + hash + ")";
             return hash;
         }

@@ -3311,7 +3311,7 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAllFilesBrowser.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
-                                       "DurationSeconds":  1.2
+                                       "DurationSeconds":  2.1
                                    }
                   },
                   {
