@@ -463,7 +463,12 @@ public sealed class DqixAllFilesBrowser : UserControl
         actions.Controls.Add(offsetBox); actions.Controls.Add(lengthBox); actions.Controls.Add(goToOffset);
         exportMember.Text = "Export member"; exportMember.AutoSize = true; exportMember.Name = "ExportArchiveMember";
         exportMember.Click += delegate { ExportSelectedArchiveMember(null); };
-        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(loadCatalog);
+        // Whole-package export (and the movie/text/raw routes) had no button: ExportSelectedArchive
+        // existed but nothing on screen called it. This is the control for that path.
+        Button exportArchive = new Button();
+        exportArchive.Text = "Export archive..."; exportArchive.AutoSize = true; exportArchive.Name = "ExportWholeArchive";
+        exportArchive.Click += delegate { ExportSelectedArchive(); };
+        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportArchive); actions.Controls.Add(loadCatalog);
         layout.Controls.Add(actions, 0, 3);
         status.Text = "No prepared workspace attached."; status.AutoSize = true; status.Name = "AllFileStatus"; status.ForeColor = Color.White;
         Controls.Add(layout);

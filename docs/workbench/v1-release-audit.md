@@ -28,6 +28,11 @@ Nothing here is a claim about on-screen behaviour: **no GUI surface has been vie
    headless tests only. This is the single largest release risk and cannot be closed by the agent:
    it needs one pass on a machine with the ROM prepared, opening the Models, Audio and All Files
    tabs. Everything else below is smaller than this.
+   **Releasing V1.0 now awaits only that pass.** The steps, the correct result for each, and what to
+   report are in `gui-pass-checklist.md`; it takes about ten minutes. While writing that checklist
+   one gap was found and closed: whole-package export (`ExportSelectedArchive`) existed but no
+   control called it, so the movie, text and package export routes had no button. The All Files
+   panel now has an **"Export archive..."** button that calls it.
 2. **194 models name textures that no archive in the tree carries.** They report the gap and never
    substitute; a user will see a textureless model in those cases. Acceptable for V1.0 if the
    release notes say so.
