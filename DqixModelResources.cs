@@ -23,11 +23,79 @@ public sealed class DqixModelOptions
     public readonly List<string> PreviewProtectedDirectories = new List<string>();
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
 }
+// Identity for an animation member: the source path relative to the workspace, the
+// container chain above it, and the member's native kind. The leaf name stays a display
+// label only - two containers routinely hold a clip with the same file name, and naming a
+// row after the leaf made those two clips one indistinguishable row.
+//
+// This sits beside the model index rather than beside DqixResourceIdentity because several
+// suites compile the model helper set on its own, without the All Files helper.
+public static class DqixAnimationIdentity
+{
+    public const string UnknownNative = "(none)";
+    public static string Relative(string workspace, string inventoryPath)
+    {
+        if (String.IsNullOrEmpty(inventoryPath)) return "";
+        string path = inventoryPath.Replace('/', '\\');
+        if (!String.IsNullOrEmpty(workspace))
+        {
+            string root = Path.GetFullPath(workspace).TrimEnd('\\');
+            if (path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) path = path.Substring(root.Length + 1);
+            else if (String.Equals(path.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase)) path = "";
+        }
+        return path.TrimStart('\\');
+    }
+    // Container chain: the directory segments above the file, outermost first.
+    public static string Ancestry(string relativePath)
+    {
+        if (String.IsNullOrEmpty(relativePath)) return "";
+        int cut = relativePath.LastIndexOf('\\');
+        return cut <= 0 ? "" : relativePath.Substring(0, cut);
+    }
+    public static DqixAnimationMember Create(string workspace, string inventoryPath, string localPath, string kind,
+        string hash, long bytes, uint zoneMask, int zoneSlot)
+    {
+        DqixAnimationMember member = new DqixAnimationMember();
+        member.Path = localPath;
+        member.SHA256 = hash;
+        member.Name = Path.GetFileName(inventoryPath);
+        member.Identity = Relative(workspace, inventoryPath);
+        member.Ancestry = Ancestry(member.Identity);
+        member.NativeId = String.IsNullOrEmpty(kind) ? UnknownNative : kind;
+        member.Bytes = bytes;
+        member.Kind = kind;
+        member.ZoneMask = zoneMask;
+        member.ZoneSlot = zoneSlot;
+        return member;
+    }
+    // Order by identity, never by leaf: the leaf is not unique.
+    public static string SortKey(DqixAnimationMember member)
+    {
+        if (member == null) return "";
+        return String.IsNullOrEmpty(member.Identity) ? member.Name : member.Identity;
+    }
+    public static int DuplicateLeafCount(IEnumerable<DqixAnimationMember> members)
+    {
+        if (members == null) return 0;
+        int duplicates = 0;
+        foreach (var group in members.Where(m => m != null).GroupBy(m => m.Name ?? "", StringComparer.Ordinal))
+            if (group.Count() > 1) duplicates++;
+        return duplicates;
+    }
+    public static string DescribeList(IEnumerable<DqixAnimationMember> members)
+    {
+        int count = members == null ? 0 : members.Count();
+        return count + " animation member(s); " + DuplicateLeafCount(members) + " duplicated file name(s).";
+    }
+}
 public sealed class DqixAnimationMember
 {
     public string Path;      // local absolute source path
     public string SHA256;    // inventory hash, lowercase hex
-    public string Name;      // leaf file name
+    public string Name;      // leaf file name (display label only; not an identity)
+    public string Identity;  // workspace-relative source path: the resource identity
+    public string Ancestry;  // container chain above the file, '\\' separated
+    public string NativeId;  // native clip kind (nsbca/nsbta/nsbma/nsbtp) or "(none)"
     public long Bytes;       // inventory byte length
     public string Kind;      // "nsbca" (skeletal), "nsbta" (material/UV SRT), or "nsbtp" (pattern)
     public uint ZoneMask;    // game flag mask for this clip kind (0x1 BCA0, 0x4 BTA0, 0x8 BTP0); 0 when unclassified
@@ -508,9 +576,8 @@ public sealed class DqixModelResources
                     // evidence on the member; attach/stage behaviour is unchanged.
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbca", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
-                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
-                        Kind = "nsbca", ZoneMask = zoneMask, ZoneSlot = zoneSlot });
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbca", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
                 else if (signature == "BTA0")
                 {
@@ -532,9 +599,8 @@ public sealed class DqixModelResources
                     materialBytes[parent] = total;
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbta", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
-                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
-                        Kind = "nsbta", ZoneMask = zoneMask, ZoneSlot = zoneSlot });
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbta", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
                 else if (signature == "BMA0")
                 {
@@ -556,9 +622,8 @@ public sealed class DqixModelResources
                     colourBytes[parent] = total;
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbma", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
-                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
-                        Kind = "nsbma", ZoneMask = zoneMask, ZoneSlot = zoneSlot });
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbma", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
                 else if (signature == "BTP0")
                 {
@@ -580,9 +645,8 @@ public sealed class DqixModelResources
                     patternBytes[parent] = total;
                     uint zoneMask; int zoneSlot;
                     if (!DqixZoneObjectResources.TryDescribeExtension("nsbtp", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
-                    members.Add(new DqixAnimationMember { Path = LocalPath(workspace, row[columns["Path"]]),
-                        SHA256 = animationHash.ToLowerInvariant(), Name = Path.GetFileName(row[columns["Path"]]), Bytes = bytes,
-                        Kind = "nsbtp", ZoneMask = zoneMask, ZoneSlot = zoneSlot });
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbtp", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
                 }
             }
             index.InventorySHA256 = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
@@ -604,7 +668,7 @@ public sealed class DqixModelResources
             int models; modelCounts.TryGetValue(match.Parent, out models);
             long total = 0; foreach (var member in members) total += member.Bytes;
             if (models == 1 && members.Count <= 64 && total <= 16777216)
-                foreach (var member in members.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                foreach (var member in members.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
                     context.Animations.Add(member);
             else
             {
@@ -620,7 +684,7 @@ public sealed class DqixModelResources
                 int mModels; modelCounts.TryGetValue(match.Parent, out mModels);
                 long mTotal = 0; foreach (var mm in materialList) mTotal += mm.Bytes;
                 if (mModels == 1 && materialList.Count <= 64 && mTotal <= 16777216)
-                    foreach (var member in materialList.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                    foreach (var member in materialList.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
                         context.MaterialAnimations.Add(member);
                 else
                     context.WithheldMaterialAnimations = materialList.Count;
@@ -631,7 +695,7 @@ public sealed class DqixModelResources
                 int cModels; modelCounts.TryGetValue(match.Parent, out cModels);
                 long cTotal = 0; foreach (var cc in colourList) cTotal += cc.Bytes;
                 if (cModels == 1 && colourList.Count <= 64 && cTotal <= 16777216)
-                    foreach (var member in colourList.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                    foreach (var member in colourList.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
                         context.ColourAnimations.Add(member);
                 else
                     context.WithheldColourAnimations = colourList.Count;
@@ -642,11 +706,15 @@ public sealed class DqixModelResources
                 int pModels; modelCounts.TryGetValue(match.Parent, out pModels);
                 long pTotal = 0; foreach (var pp in patternList) pTotal += pp.Bytes;
                 if (pModels == 1 && patternList.Count <= 64 && pTotal <= 16777216)
-                    foreach (var member in patternList.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                    foreach (var member in patternList.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
                         context.PatternAnimations.Add(member);
                 else
                     context.WithheldPatternAnimations = patternList.Count;
             }
+            int duplicateClipNames = DqixAnimationIdentity.DuplicateLeafCount(context.Animations);
+            if (duplicateClipNames > 0)
+                context.AnimationBinding = (context.AnimationBinding == null ? "" : context.AnimationBinding + " ") +
+                    duplicateClipNames + " duplicated clip file name(s); clips are distinct by source path.";
             context.Id = Identity(context);
         }
         AttachMonsterAnimations(contexts.Values, monsterRows, index.InventorySHA256, token, progress);
@@ -661,7 +729,7 @@ public sealed class DqixModelResources
             var lib = new DqixAnimationLibrary { Parent = kv.Key };
             var cand = candidates.FirstOrDefault(c => c.Parent == kv.Key);
             if (cand != null) lib.Source = cand.Path;
-            foreach (var m in kv.Value.OrderBy(m => m.Name, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal)) lib.Members.Add(m);
+            foreach (var m in kv.Value.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal)) lib.Members.Add(m);
             index.AnimationLibraries.Add(lib);
         }
         index.AnimationLibraries.Sort((a, b) => StringComparer.Ordinal.Compare(a.Source ?? a.Parent, b.Source ?? b.Parent));
@@ -711,7 +779,7 @@ public sealed class DqixModelResources
                     continue;
                 }
                 Check(context.Animations.Count == 0, "Monster animations already attached by another association.");
-                foreach (var member in skeletal.OrderBy(m => m.Name, StringComparer.Ordinal)) context.Animations.Add(member);
+                foreach (var member in skeletal.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal)) context.Animations.Add(member);
                 // Material clips can be action-specific. Without BCFG/BACT action mapping, applying all
                 // of them globally would mix unrelated battle actions. Keep this attachment skeletal-only.
                 context.WithheldMaterialAnimations = clips.Members.Count(m => m.Kind == "nsbta");

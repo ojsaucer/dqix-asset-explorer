@@ -149,6 +149,20 @@ try{
         $excludedImages=$library.DeriveModelAssetIds([Threading.CancellationToken]::None,$null)
         Assert 'On-demand 3D-model image set equals the admitted model-index images' ($excludedImages.SetEquals($indexedImages))
     }
+    # Animation identity is the source path, never the leaf file name (cycle 2).
+    $identityWorkspace=Join-Path $run 'identity-ws'
+    $clipA=[DqixAnimationIdentity]::Create($identityWorkspace,(Join-Path $identityWorkspace 'models\a\clip.nsbca'),(Join-Path $identityWorkspace 'models\a\clip.nsbca'),'nsbca','aa',16,[uint32]1,0)
+    $clipB=[DqixAnimationIdentity]::Create($identityWorkspace,(Join-Path $identityWorkspace 'models\b\clip.nsbca'),(Join-Path $identityWorkspace 'models\b\clip.nsbca'),'nsbca','bb',16,[uint32]1,0)
+    Assert 'Animation identity is the workspace-relative source path' ($clipA.Identity -ceq 'models\a\clip.nsbca')
+    Assert 'Animation ancestry records the container chain' ($clipA.Ancestry -ceq 'models\a')
+    Assert 'Animation leaf name stays a display label' ($clipA.Name -ceq 'clip.nsbca')
+    Assert 'Animation native id is the clip kind' ($clipA.NativeId -ceq 'nsbca')
+    Assert 'Two clips with the same file name are two identities' ($clipA.Identity -cne $clipB.Identity -and $clipA.Name -ceq $clipB.Name)
+    Assert 'The duplicated clip file name is counted, not merged' ([DqixAnimationIdentity]::DuplicateLeafCount([DqixAnimationMember[]]@($clipA,$clipB)) -eq 1)
+    Assert 'Ordering uses the identity so same-leaf clips keep a stable order' ([DqixAnimationIdentity]::SortKey($clipA) -clt [DqixAnimationIdentity]::SortKey($clipB))
+    Assert 'List summary names the duplicated file name count' ([DqixAnimationIdentity]::DescribeList([DqixAnimationMember[]]@($clipA,$clipB)) -ceq '2 animation member(s); 1 duplicated file name(s).')
+    Assert 'An inventory path outside the workspace is recorded, not silently rewritten' ([DqixAnimationIdentity]::Relative('C:\ws',(Join-Path $run 'elsewhere\clip.nsbca')) -ceq (Join-Path $run 'elsewhere\clip.nsbca'))
+    Assert 'A clip with no native kind reads as unknown rather than a zero id' ([DqixAnimationIdentity]::Create($identityWorkspace,'clip.nsbta','x',$null,'cc',1,[uint32]4,-2).NativeId -ceq '(none)')
     foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
