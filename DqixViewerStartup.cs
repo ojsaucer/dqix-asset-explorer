@@ -328,18 +328,16 @@ public static class DqixViewerStartup
                     }
                     finally { if (File.Exists(part)) { NoLinks(part); File.Delete(part); } }
                 }
-                try
-                {
-                    // Retain the same read-locked files through import/cache use and the final byte check.
-                    using (DqixViewerTrace.Begin("startup.hash-final-pass"))
-                    for (int i = 0; i < files.Count; i++)
-                    {
-                        progress("Rechecking " + Path.GetFileName(identities[i].Path)); files[i].Position = 0;
-                        Check(String.Equals(Hash(files[i], files[i].Length, token), identities[i].SHA256, StringComparison.OrdinalIgnoreCase), "Input changed while loading.");
-                    }
-                    catalog.Inputs = identities; return catalog;
-                }
-                catch { catalog.Dispose(); throw; }
+                // No second hashing pass. Every input stays open with FileShare.Read
+                // from the pass above until the finally below disposes it, and Windows
+                // enforces that in both directions: a write open is refused while such a
+                // handle is held, and an already-open writer makes the read open fail in
+                // the first place (both measured; see docs/workbench/preparation-cache.md).
+                // The bytes consumed by a rebuild therefore cannot differ from the bytes
+                // hashed and compared to the expected SHA256 above, so re-hashing them
+                // only repeated that work: 1.54 s of a 22 s start. If this share mode is
+                // ever relaxed, this check must come back.
+                catalog.Inputs = identities; return catalog;
             }
             finally { foreach (FileStream file in files) file.Dispose(); }
         }

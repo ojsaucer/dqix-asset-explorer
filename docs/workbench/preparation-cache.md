@@ -167,6 +167,32 @@ own phase log reports:
 | Verifying sprite-layout approvals | 0.2 s |
 | Verifying / rechecking the four catalog manifests | ~2 s |
 
+### Removed: the second hashing pass over every startup input
+
+`DqixViewerStartup.Load` hashed every authoritative input twice: once to build the
+cache key while comparing against the checkpoint's expected SHA256, then again
+over the same retained streams just before returning (phases `startup.hash-final-pass`,
+logged as "Rechecking …").
+
+| Measurement | Value |
+|---|---|
+| Second pass, from the launcher's phase log | 1.54 s (0.82 assets.csv, 0.20 occurrences, 0.23 candidates, 0.22 review, 0.09 helpers) |
+| Warm start before removal | 22.1 s |
+| Warm start after removal (two runs) | 20.9 s, 21.0 s |
+| "Rechecking" phases after removal | 0, with `Status=verified`, `CacheState=warm` |
+
+The pass is genuine duplication rather than a guard, because it cannot observe
+different bytes. Every input is opened with `FileShare.Read` and held until the
+`finally`, and Windows enforces both directions (measured with a probe): while the
+startup holds such a handle, a write open is refused; and if a writer already holds
+the file with share `ReadWrite`, the startup's read open fails outright. A file
+that could change is therefore never the file being read. The pin against the
+checkpoint's expected SHA256 in the first pass is unchanged, so a tampered input
+still fails loudly with `AUTHORITATIVE HASH MISMATCH` before any cache is trusted.
+
+The code comment records the dependency: if that share mode is ever relaxed, the
+second pass must come back.
+
 Narrowing the startup-cache binding would therefore save at most ~4 s and would
 risk serving a stale index. **Not done, deliberately.** The dominant startup cost
 is ROM-bound package verification, which is exactly the integrity check that must
