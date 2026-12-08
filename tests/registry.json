@@ -3443,6 +3443,28 @@
                                        "DurationSeconds":  1.4
                                    },
                       "Note":  "P1-01 reconciliation. Without parameters it runs on synthetic bundles (gated). With -BundlePath it reconciles a real bundle and writes a receipt; that use is real-checkpoint and stays out of the gate."
+                  },
+                  {
+                      "Name":  "Test-DqixArchiveMemberReconciliation.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixArchiveMemberReconciliation.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  0.9
+                                   },
+                      "Note":  "P1-02 reconciliation: recorded members against extracted member files, duplicate CanonicalId chains, orphan members and unresolved reasons. Synthetic stand-ins in the gate; -BundlePath is the real-checkpoint use."
                   }
               ],
     "AuditDate":  "2026-12-08"

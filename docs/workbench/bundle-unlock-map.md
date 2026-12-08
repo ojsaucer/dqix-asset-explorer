@@ -107,8 +107,12 @@ intake receipt.
    and every unmatched path with its reason, and refuses on any mismatch. Its
    assertions already run unattended on synthetic bundles in the gate, so the
    first real run is measurement rather than debugging.
-4. P1-02: per-container member reconciliation from `TEXTURE_EXPORT`, duplicates
-   by occurrence path, unresolved entries by reason.
+4. P1-02: run `Test-DqixArchiveMemberReconciliation.ps1 -BundlePath <bundle>
+   -ReceiptPath <new>.json`. It compares recorded members against the member files
+   extracted under `assets\<id>\files` and `assets\<id>\export`, checks every
+   duplicate's `CanonicalId` points at an extracted container with the same hash
+   in one hop, lists orphan members and counts unresolved rows by the pass's own
+   reason. Its assertions already run on synthetic containers in the gate.
 5. P2-02 inventory, then P2-03 audio; P2-05 models; P2-07 maps; P2-06 graphics
    fidelity; P2-08 text; P2-09 the unresolved queue from step 4.
 6. P3-01 relationship joins on the checkpoint identity rows.
