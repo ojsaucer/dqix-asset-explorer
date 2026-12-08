@@ -1,4 +1,4 @@
-﻿{
+{
     "SchemaVersion":  1,
     "Kind":  "dqix-test-registry",
     "Generated":  "2026-12-08",
@@ -123,8 +123,8 @@
                   {
                       "Name":  "Test-DqixAssetCapabilityAdapter.ps1",
                       "Area":  "general",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -134,13 +134,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCapabilityAdapter.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixAssetCapabilityShellBinding.ps1",
                       "Area":  "shell",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -150,7 +155,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCapabilityShellBinding.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixAssetContainers.ps1",
@@ -208,8 +218,8 @@
                   {
                       "Name":  "Test-DqixAssetCoverageMatrix.ps1",
                       "Area":  "coverage",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -219,7 +229,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAssetCoverageMatrix.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  0.8
+                                   }
                   },
                   {
                       "Name":  "Test-DqixAssetCoverageSchemas.ps1",
@@ -516,8 +531,8 @@
                   {
                       "Name":  "Test-DqixDurableJson.ps1",
                       "Area":  "validation",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -527,7 +542,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDurableJson.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  9.1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixEndToEndWorkflow.ps1",
@@ -770,8 +790,8 @@
                   {
                       "Name":  "Test-DqixGraphicsAdmission.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -781,7 +801,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGraphicsAdmission.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.4
+                                   }
                   },
                   {
                       "Name":  "Test-DqixKeyboardEditing.ps1",
@@ -850,8 +875,8 @@
                   {
                       "Name":  "Test-DqixLockConcurrency.ps1",
                       "Area":  "validation",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -861,7 +886,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLockConcurrency.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  8.3
+                                   }
                   },
                   {
                       "Name":  "Test-DqixLzDecompressor.ps1",
@@ -1621,7 +1651,7 @@
                   {
                       "Name":  "Test-DqixPortableProject.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "rom-free",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1632,12 +1662,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPortableProject.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  18.8
+                                   },
+                      "Note":  "Passes unattended in 18.8 s; kept out of the routine gate because of its cost, not its result."
                   },
                   {
                       "Name":  "Test-DqixPortableStartup.ps1",
                       "Area":  "workspace",
-                      "Classification":  "real-checkpoint",
+                      "Classification":  "rom-free",
                       "Gate":  false,
                       "Prerequisites":  [
                                             "prepared workspace checkpoint"
@@ -1648,7 +1684,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPortableStartup.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  17.1
+                                   },
+                      "Note":  "Passes unattended in 17.1 s; kept out of the routine gate because of its cost, not its result."
                   },
                   {
                       "Name":  "Test-DqixPreparationCache.ps1",
@@ -1745,7 +1787,7 @@
                   {
                       "Name":  "Test-DqixPreviewBackground.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1756,7 +1798,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreviewBackground.ps1 \u003c /dev/null",
+                                       "Result":  "BLOCKED",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.2
+                                   },
+                      "Blocker":  "Measured 2026-12-08: exit 1. Its own Add-Type set fails on DqixTextureViewer.cs(1770) with a missing type or namespace, so the harness is stale rather than the product being broken."
                   },
                   {
                       "Name":  "Test-DqixPreviewExport.ps1",
@@ -2225,8 +2274,8 @@
                   {
                       "Name":  "Test-DqixSchemaMigration.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -2236,7 +2285,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSchemaMigration.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  5.8
+                                   }
                   },
                   {
                       "Name":  "Test-DqixSecondPersonReviewPacket.ps1",
@@ -2811,5 +2865,6 @@
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
                   }
-              ]
+              ],
+    "AuditDate":  "2026-12-08"
 }
