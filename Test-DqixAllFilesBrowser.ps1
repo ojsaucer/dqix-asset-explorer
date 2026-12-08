@@ -1,0 +1,84 @@
+[CmdletBinding()]
+param([string]$TestRoot)
+# Covers the P1-03 surface from the outside: enumeration over a synthetic
+# workspace, canonical hex rendering, and raw export byte-for-byte. No prepared
+# ROM output is read, so it runs unattended in the synthetic gate.
+Set-StrictMode -Version Latest
+$ErrorActionPreference='Stop'
+if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run with Windows PowerShell -STA.'}
+if(!$TestRoot){$TestRoot=Join-Path $PSScriptRoot 'TEST_ALL_FILES'}
+$run=Join-Path $TestRoot ('run-'+[guid]::NewGuid().ToString('N'))
+$root=Join-Path $run 'workspace'
+$exports=Join-Path $run 'exports'
+[void][IO.Directory]::CreateDirectory((Join-Path $root 'sub'))
+[void][IO.Directory]::CreateDirectory($exports)
+if(!('DqixAllFiles' -as [type])){Add-Type -Path "$PSScriptRoot\DqixAllFilesBrowser.cs" -ReferencedAssemblies System.Drawing,System.Windows.Forms}
+$checks=[Collections.Generic.List[object]]::new()
+function Assert([string]$Name,[bool]$Value){$checks.Add([pscustomobject]@{Test=$Name;Passed=$Value});if(!$Value){throw "FAIL: $Name"}}
+# Fixtures: sixteen counting bytes plus three printable ones, an empty file and a nested 512-byte file.
+$counting=New-Object byte[] 16
+for($i=0;$i -lt 16;$i++){$counting[$i]=[byte]$i}
+$text=[Text.Encoding]::ASCII.GetBytes('ABC')
+$first=New-Object byte[] 19
+[Array]::Copy($counting,0,$first,0,16)
+[Array]::Copy($text,0,$first,16,3)
+[IO.File]::WriteAllBytes((Join-Path $root 'a.txt'),$first)
+[IO.File]::WriteAllBytes((Join-Path $root 'b.bin'),(New-Object byte[] 0))
+$nested=New-Object byte[] 512
+for($i=0;$i -lt 512;$i++){$nested[$i]=[byte]($i % 256)}
+[IO.File]::WriteAllBytes((Join-Path $root 'sub\c.bin'),$nested)
+$rootHashBefore=(Get-FileHash -LiteralPath (Join-Path $root 'a.txt') -Algorithm SHA256).Hash
+$countBefore=@(Get-ChildItem -LiteralPath $root -Recurse -File).Count
+# Enumeration
+$entries=[DqixAllFiles]::Enumerate($root)
+Assert 'Enumerates every file in the prepared root' ($entries.Count -eq 3)
+Assert 'Ordering is ordinal by relative path' ($entries[0].RelativePath -eq 'a.txt' -and $entries[1].RelativePath -eq 'b.bin' -and $entries[2].RelativePath.EndsWith('c.bin'))
+Assert 'Nested paths stay relative to the root' ($entries[2].RelativePath -match '^sub[\\/]c\.bin$')
+Assert 'Recorded lengths match the files' ($entries[0].Length -eq 19 -and $entries[1].Length -eq 0 -and $entries[2].Length -eq 512)
+Assert 'Every entry carries an absolute path' (@($entries | Where-Object { [IO.Path]::IsPathRooted($_.FullPath) }).Count -eq 3)
+Assert 'A missing root yields no entries' ([DqixAllFiles]::Enumerate((Join-Path $run 'absent')).Count -eq 0)
+# Hex rendering
+$hex=[DqixAllFiles]::RenderHex($counting)
+$lines=$hex -split "`r`n"
+Assert 'First row is the canonical offset and byte layout' ($lines[0] -ceq '00000000  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F  |................|')
+Assert 'Printable bytes are shown beside the hex' ((($hex -split "`r`n")[0]).Contains('|................|'))
+$abc=[DqixAllFiles]::RenderHex($text)
+Assert 'Printable run is rendered as text' ($abc -ceq '00000000  41 42 43                                         |ABC|')
+Assert 'An empty buffer says so instead of rendering nothing' ([DqixAllFiles]::RenderHex((New-Object byte[] 0)) -eq [DqixAllFiles]::EmptyFileText)
+$bounded=[DqixAllFiles]::RenderHex($nested,16)
+Assert 'A byte limit renders exactly one row' (($bounded -split "`r`n").Count -eq 1 -and $bounded.StartsWith('00000000  00 01 02 03'))
+$multi=[DqixAllFiles]::RenderHex($nested,32)
+Assert 'A 32-byte limit renders two rows with the second offset' (($multi -split "`r`n").Count -eq 2 -and ($multi -split "`r`n")[1].StartsWith('00000010  '))
+Assert 'ReadHex matches rendering the same file bytes' ([DqixAllFiles]::ReadHex((Join-Path $root 'sub\c.bin'),32) -ceq $multi)
+# Raw export
+$destination=Join-Path $exports 'c.bin'
+$hash=[DqixAllFiles]::ExportRaw($entries[2].FullPath,$destination)
+Assert 'Export reports the source SHA256' ($hash -ceq [DqixAllFiles]::Sha256($nested))
+$exported=[IO.File]::ReadAllBytes($destination)
+Assert 'Exported bytes are identical to the source' ($exported.Length -eq 512 -and @(Compare-Object $exported $nested -SyncWindow 0).Count -eq 0)
+$failed=$false
+try{[void][DqixAllFiles]::ExportRaw($entries[2].FullPath,$destination)}catch{$failed=$true}
+Assert 'Raw export refuses to overwrite an existing destination' $failed
+$failed=$false
+try{[void][DqixAllFiles]::ExportRaw((Join-Path $root 'a.txt'),(Join-Path $root 'a.txt'))}catch{$failed=$true}
+Assert 'Raw export refuses to overwrite its own source' $failed
+Assert 'Workspace is unchanged by enumeration and export' ((Get-FileHash -LiteralPath (Join-Path $root 'a.txt') -Algorithm SHA256).Hash -ceq $rootHashBefore -and @(Get-ChildItem -LiteralPath $root -Recurse -File).Count -eq $countBefore)
+# Panel wiring
+$browser=[DqixAllFilesBrowser]::new(16)
+$browser.LoadFromRoot($root)
+Assert 'Panel lists the same entries as the enumeration' ($browser.EntryCount -eq 3)
+Assert 'Panel reports what it holds' ($browser.StatusText -match 'All Files: 3 files')
+$browser.SelectIndex(2)
+Assert 'Selection renders a bounded hex view' ($browser.HexText.StartsWith('00000000  00 01 02 03') -and ($browser.HexText -split "`r`n").Count -eq 1)
+Assert 'Selection reports the preview limit' ($browser.StatusText -match 'hex preview limited to 16 bytes')
+$panelExport=Join-Path $exports 'panel-c.bin'
+$panelHash=$browser.ExportSelectedTo($panelExport)
+Assert 'Panel export writes the same bytes as the direct export' ($panelHash -ceq $hash -and @(Compare-Object ([IO.File]::ReadAllBytes($panelExport)) $nested -SyncWindow 0).Count -eq 0)
+Assert 'Panel reports the export result' ($browser.StatusText -match 'Exported')
+$browser.LoadFromRoot((Join-Path $run 'absent'))
+Assert 'Panel states when no workspace is attached' ($browser.EntryCount -eq 0 -and $browser.StatusText -match 'unavailable')
+$empty=[DqixAllFilesBrowser]::new(16)
+$empty.LoadFromRoot($root)
+$empty.SelectIndex(1)
+Assert 'Empty file renders the explicit empty marker' ($empty.HexText -ceq [DqixAllFiles]::EmptyFileText)
+Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"

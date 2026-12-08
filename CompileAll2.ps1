@@ -2,6 +2,7 @@ $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','Dqi
 $helpers += @('DqixDurableJson.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs')
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helpers += @('DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs')
+$helpers += @('DqixAllFilesBrowser.cs')
 $paths=$helpers | ForEach-Object { Join-Path (Get-Location) $_ }
 Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml') -ErrorAction Stop
 Write-Host 'compile ok'

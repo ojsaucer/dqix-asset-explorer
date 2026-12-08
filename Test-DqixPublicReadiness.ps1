@@ -94,6 +94,7 @@ $suites=@(
     @{File='Test-DqixViewerCheckpoint.ps1';Args=@()},
     @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
     @{File='Test-DqixWorkbenchIntegration.ps1';Args=@()},
+    @{File='Test-DqixAllFilesBrowser.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},

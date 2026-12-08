@@ -108,7 +108,7 @@ if(Test-Path -LiteralPath $OutputDirectory){
     Json $marker ([pscustomobject]@{Kind='dqix-monster-animation-sweep';SchemaVersion=1;NativeWriteback=$false;CreatedUtc=[DateTime]::UtcNow.ToString('o')})
 }
 foreach($name in @('items','frames','logs')){[void][IO.Directory]::CreateDirectory((Join-Path $OutputDirectory $name))}
-$sourceNames=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs',
+$sourceNames=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixAllFilesBrowser.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs',
     'DqixModelGeometry.cs','DqixModelResources.cs','DqixModelRaster.cs','DqixAreaScenes.cs','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1',
     'dqix-language-evidence.json','dqix-sprite-layout-evidence.json','Test-DqixMonsterSweepChecks.cs','apicula-latest-windows\apicula.exe')

@@ -1769,6 +1769,7 @@ public sealed class DqixTextureViewer : Form
     public DqixModelBrowser ModelBrowser { get; private set; }
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
     public DqixAudioBrowser AudioBrowser { get; private set; }
+    public DqixAllFilesBrowser AllFilesBrowser { get; private set; }
     public DqixFontBrowser FontBrowser { get; private set; }
     public string FontWorkspace { get; set; }
     public string FontManifestSHA256 { get; set; }
@@ -2716,6 +2717,13 @@ public sealed class DqixTextureViewer : Form
             AudioBrowser.LoadFromDirectory(soundRoot);
         }
         tabs.TabPages.Add(audioTab);
+        // P1-03: every prepared-workspace file in one read-only surface.
+        TabPage allFilesTab = new TabPage("All Files") { Name = "AllFilesTab" };
+        AllFilesBrowser = new DqixAllFilesBrowser();
+        allFilesTab.Controls.Add(AllFilesBrowser);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            AllFilesBrowser.LoadFromRoot(library.ModelOptions.Workspace);
+        tabs.TabPages.Add(allFilesTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);

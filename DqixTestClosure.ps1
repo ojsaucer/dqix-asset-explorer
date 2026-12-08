@@ -27,7 +27,7 @@ function Get-DqixViewerClosureSupplement {
         'DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs',
         'DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs',
         'DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs',
-        'DqixAudioBrowser.cs','DqixResearchWindow.cs'
+        'DqixAudioBrowser.cs','DqixResearchWindow.cs','DqixAllFilesBrowser.cs'
     )
 }
 function Get-DqixContainerClosureSupplement {

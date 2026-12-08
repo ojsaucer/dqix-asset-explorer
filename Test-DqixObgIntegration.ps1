@@ -68,6 +68,7 @@ $helpers = @(
     'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs',
     'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs'
 ) | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$helpers += @('DqixAllFilesBrowser.cs')
 Add-Type -Path $helpers -ReferencedAssemblies @(
     'System.Drawing', 'System.Windows.Forms', 'System.Core', 'System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
     (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsBase.dll'),
