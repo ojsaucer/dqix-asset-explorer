@@ -1915,7 +1915,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.2 s cap, so no result is claimed; it needs a much longer bounded run."
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 250 s bound. It printed interim PASS lines for individual checks but never completed, so no overall result is claimed; treat it as a documented landmine that needs its own longer run and probably its own reporting."
                   },
                   {
                       "Name":  "Test-DqixPortableProject.ps1",
@@ -2576,7 +2576,7 @@
                   {
                       "Name":  "Test-DqixRuntimeAnimationEvidence.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
+                      "Classification":  "rom-free",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2587,8 +2587,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.2 s cap, so no result is claimed; it needs a much longer bounded run."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixRuntimeAnimationEvidence.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  188.2
+                                   },
+                      "Note":  "Measured 2026-12-08: exits 0 in 188.2 s at a 250 s bound and prints its per-check evidence table, but its own summary line reports VisualCorrectness: not-asserted, so it evidences structure and event counts rather than rendered correctness. Far too slow for the routine gate."
                   },
                   {
                       "Name":  "Test-DqixSavedSelections.ps1",
@@ -2977,7 +2982,7 @@
                   {
                       "Name":  "Test-DqixTextureSelection.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
+                      "Classification":  "rom-free",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2988,8 +2993,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.2 s cap, so no result is claimed; it needs a much longer bounded run."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureSelection.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  87.7
+                                   },
+                      "Note":  "Measured 2026-12-08: exits 0 in 87.7 s at a 250 s bound and prints its result table, which carries a Passed column; there is no single PASS summary line. Kept out of the routine gate on cost."
                   },
                   {
                       "Name":  "Test-DqixTextureViewer.ps1",
