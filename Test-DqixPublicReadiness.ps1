@@ -13,6 +13,7 @@ $suites=@(
     @{File='Test-DqixManagedImport.ps1';Args=@()},
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
+    @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},

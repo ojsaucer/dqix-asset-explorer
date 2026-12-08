@@ -12,7 +12,7 @@
     "DqixDiagnostics.ps1", "DqixPortableProject.ps1", "DqixDecompReference.ps1",
     "DqixResearchStore.ps1", "DqixMonsterRelationshipProvider.ps1", "DqixBrowserShellModel.ps1",
     "DqixPreparationCache.ps1", "DqixResearchWorkflow.ps1", "Open-DqixResearchWindow.ps1",
-    "Repair-DqixPreparedWorkspace.ps1",
+    "Repair-DqixPreparedWorkspace.ps1", "Clear-DqixPreparationBuilds.ps1",
     "DqixResourcePackages.ps1", "Export-DqixFontMasks.ps1", "DqixFontMaskExtractor.cs",
     "Export-DqixRomSymbols.ps1", "DqixRomSymbolExtractor.cs", "Initialize-DqixSymbolsHelpers.ps1",
     "Open-DqixSourceRepair.ps1",

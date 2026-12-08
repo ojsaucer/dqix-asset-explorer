@@ -38,6 +38,13 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTexture
 
 # Metadata-only research window, no ROM preparation needed:
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Open-DqixResearchWindow.ps1
+
+# Reclaim space from an old prepared build. Without the flags it only lists.
+# Removal needs -EnableCleanup plus -Build and -ConfirmBuild naming the same
+# build; it refuses the active build, anything outside a ROM scope, and any
+# reparse point. Nothing invokes it automatically.
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Clear-DqixPreparationBuilds.ps1
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Clear-DqixPreparationBuilds.ps1 -EnableCleanup -Build b-3e8b15a8fadd -ConfirmBuild b-3e8b15a8fadd
 ```
 
 Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with

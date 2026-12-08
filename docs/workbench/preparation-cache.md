@@ -225,16 +225,37 @@ suite passes in seconds once its stdin is not a console.
 * **The clean-room gate was not run.** It needs the ROM and ~20–40 minutes and
   requires explicit approval.
 
-## Next steps
+## Reclaiming space
 
-1. Add an explicit, opt-in, non-destructive build-directory cleanup command.
-   Old builds are retained today; two already exist for one ROM.
-2. Startup cost floor is now known: ~12.5 s of ROM-bound package verification
+Builds are never removed automatically. `Clear-DqixPreparationBuilds.ps1` is the
+only supported way, and it refuses to act unless it is told twice:
+
+| Guard | Behaviour |
+|---|---|
+| No flags | Lists every build with scope, stage receipts, `INCOMPLETE` marker and whether it is active. Writes nothing. |
+| `-Build` only | Refuses; a build name alone never removes anything. |
+| `-EnableCleanup` only | Refuses; the opt-in flag alone never removes anything. |
+| `-EnableCleanup -Build X` | Refuses; the confirmation argument is still missing. |
+| `-ConfirmBuild Y` where `Y` differs from `X` (including case) | Refuses. |
+| Target is the build named by `prepared-workspace.json` | Refuses. Prepare or repair another build first. |
+| Name is not `b-` plus 12 lowercase hex digits | Refuses, before touching the disk. |
+| Path is not a direct child of a ROM scope, or a scope is a junction | Refuses. |
+| Any reparse point inside the build | Refuses; a recursive delete could otherwise leave the build. |
+| All guards pass | Deletes exactly that directory, then verifies the scope, the sibling builds and the pointer still exist. |
+
+`Test-DqixPreparationCleanup.ps1` covers these paths (71 checks) against synthetic
+temp workspaces, including a junction inside a build, a junctioned scope, a build
+outside any scope, and a static check that no other script references the command.
+It has never been run against the owner's data workspace: the tool deletes run
+directories, which stays an explicit human decision.
+
+## Next steps
+1. Startup cost floor is now known: ~12.5 s of ROM-bound package verification
    plus ~2 s of helper compilation. Cheaper startup needs a reviewed,
    measured integrity contract — not a cache tweak. Do not weaken the check to
    win seconds.
-3. Extend the registry to any new data-producing stage before it ships, and keep
+2. Extend the registry to any new data-producing stage before it ships, and keep
    `Test-DqixPreparationIncremental.ps1` green; it fails closed on unclassified
    files.
-4. Only after the loop is fast and trustworthy: P1 inventory and archive graph
+3. Only after the loop is fast and trustworthy: P1 inventory and archive graph
    (see the handoff backlog).
