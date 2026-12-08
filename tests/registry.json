@@ -447,7 +447,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; its own helper set is stale."
+                      "Blocker":  "Measured 2026-12-08: a separate cause from the viewer closure - it compiles DqixAssetContainers.cs alone, which needs DqixGp2Extractor, DqixGpcVerifier and DqixLzDecompressor. Extending the list in place produced UnexpectedToken, so the attempt was reverted and the harness is left as measured."
                   },
                   {
                       "Name":  "Test-DqixCoverageBaseline.ps1",
@@ -489,8 +489,8 @@
                   {
                       "Name":  "Test-DqixDarkMode.ps1",
                       "Area":  "shell",
-                      "Classification":  "dependency-blocked",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -500,8 +500,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; its own helper set is stale."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixDarkMode.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  8.1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixDecompReference.ps1",
@@ -802,7 +806,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; its own helper set is stale."
+                      "Blocker":  "Shares the frozen viewer-closure cause documented in DqixTestClosure.ps1: the harness compiles a list taken before the player-preview browsers existed. DarkMode, KeyboardEditing and NavigationDpi were repaired through the shared supplement and now pass; this one still fails with a missing type."
                   },
                   {
                       "Name":  "Test-DqixFreshPackageResearch.ps1",
@@ -903,8 +907,8 @@
                   {
                       "Name":  "Test-DqixKeyboardEditing.ps1",
                       "Area":  "shell",
-                      "Classification":  "dependency-blocked",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -914,8 +918,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; its own helper set is stale."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixKeyboardEditing.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  7.5
+                                   }
                   },
                   {
                       "Name":  "Test-DqixLanguageEvidence.ps1",
@@ -1111,7 +1119,7 @@
                   {
                       "Name":  "Test-DqixModelAutoLoad.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1122,7 +1130,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Shares the frozen viewer-closure cause documented in DqixTestClosure.ps1: the harness compiles a list taken before the player-preview browsers existed. DarkMode, KeyboardEditing and NavigationDpi were repaired through the shared supplement and now pass; this one still fails with a missing type."
                   },
                   {
                       "Name":  "Test-DqixModelGeometryPreview.ps1",
@@ -1181,7 +1190,7 @@
                   {
                       "Name":  "Test-DqixModelThumbnails.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1192,13 +1201,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Shares the frozen viewer-closure cause documented in DqixTestClosure.ps1: the harness compiles a list taken before the player-preview browsers existed. DarkMode, KeyboardEditing and NavigationDpi were repaired through the shared supplement and now pass; this one still fails with a missing type."
                   },
                   {
                       "Name":  "Test-DqixModelValidation.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1208,13 +1218,18 @@
                                      "Workspace":  true,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelValidation.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  4.1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixModelViewportResize.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1224,13 +1239,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixModelViewportResize.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  14.7
+                                   }
                   },
                   {
                       "Name":  "Test-DqixMonsterAnimationSweep.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1240,7 +1260,12 @@
                                      "Workspace":  true,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterAnimationSweep.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  5.5
+                                   }
                   },
                   {
                       "Name":  "Test-DqixMonsterBattleAnimations.ps1",
@@ -1261,7 +1286,7 @@
                   {
                       "Name":  "Test-DqixMonsterModelEvidence.ps1",
                       "Area":  "model",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1272,13 +1297,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Shares the frozen viewer-closure cause documented in DqixTestClosure.ps1: the harness compiles a list taken before the player-preview browsers existed. DarkMode, KeyboardEditing and NavigationDpi were repaired through the shared supplement and now pass; this one still fails with a missing type."
                   },
                   {
                       "Name":  "Test-DqixMonsterNamingPilot.ps1",
                       "Area":  "research",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1288,7 +1314,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterNamingPilot.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  3.5
+                                   }
                   },
                   {
                       "Name":  "Test-DqixMonsterNamingWorkflow.ps1",
@@ -1309,8 +1340,8 @@
                   {
                       "Name":  "Test-DqixMonsterRelationshipProvider.ps1",
                       "Area":  "research",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1320,12 +1351,17 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMonsterRelationshipProvider.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.5
+                                   }
                   },
                   {
                       "Name":  "Test-DqixNavigation.ps1",
                       "Area":  "shell",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1336,13 +1372,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with PathNotFound. Needs a prepared-workspace input path, so it cannot run unattended as written."
                   },
                   {
                       "Name":  "Test-DqixNavigationDpi.ps1",
                       "Area":  "shell",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -1352,7 +1389,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNavigationDpi.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  13.1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixObg.ps1",
