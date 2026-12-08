@@ -46,8 +46,12 @@ Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with
 ## Verification
 
 ```powershell
-# Synthetic, ROM-free gate (fast; this is what CI runs):
+# Synthetic, ROM-free gate (fast; this is what CI runs). Each suite gets a
+# detached stdin and a bounded run, so a stall fails instead of hanging:
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+
+# Read-only preparation plan: per-stage cache decisions, writes nothing:
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 -RomPath <rom> -Workspace <data-root> -Plan
 
 # Full clean-room gate (needs a ROM, ~20-40 min, requires explicit approval):
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCleanRoom.ps1 -RomPath <path>
@@ -67,5 +71,14 @@ delete existing run directories or use `-Force` to make a check pass.
 - Do not rewrite whole modules, add dependencies, or change durable schemas
   without a reviewed design. New runtime files must be registered in
   `CompileAll2.ps1`, the startup fingerprint, and `dqix-release-files.json`.
+- Preparation cache identity lives in `DqixPreparationStages.ps1`. Every
+  release-allowlisted file must be classified there exactly once: as a declared
+  dependency of one or more stages, or as application-only. Adding a
+  data-producing script or helper without declaring it fails
+  `Test-DqixPreparationIncremental.ps1`; do not widen the application-only list
+  to silence that failure. See `docs/workbench/preparation-cache.md`.
+- Do not make a GUI, research, launcher or documentation change force a new
+  preparation build directory. If a stage's output really depends on a file,
+  declare it for that stage instead of relying on a global fingerprint.
 - Do not claim a test passed unless it ran; report skipped or blocked checks as
   limitations.

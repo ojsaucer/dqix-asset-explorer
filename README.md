@@ -159,6 +159,20 @@ power-loss, exFAT and removable-media behavior is not certified.
 Tests run from a source checkout; test scripts and their private outputs are
 **not** included in portable application bundles.
 
+Prepared data is keyed by the ROM and by the code that produces each stage, not
+by the whole application. Editing the viewer, a research panel, a launcher or
+this README does not create a new preparation build or re-run extraction; the
+existing verified stages are re-used. Changing a decoder invalidates that stage
+and everything downstream of it. Inspect the decision before preparing:
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 `
+    -RomPath "D:\Games\dqix.nds" -Workspace "D:\DQIXData" -Plan
+```
+
+`-Plan` writes nothing and never prepares implicitly. The dependency map and the
+acceptance results are in [docs/workbench/preparation-cache.md](docs/workbench/preparation-cache.md).
+
 ```powershell
 # Synthetic, ROM-free readiness (fast):
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
