@@ -3023,7 +3023,8 @@ public static class DqixArchiveActions
         if (String.IsNullOrEmpty(path)) return null;
         FileInfo info = new FileInfo(path);
         if (!info.Exists) return null;
-        if (info.Length < 16 || info.Length > DqixArchiveView.MaxArchiveBytes) return null;
+        if (info.Length > DqixArchiveView.MaxArchiveBytes) return null;
+        if (info.Length == 0) return "0 byte(s) - empty file; there is nothing to describe or export.";
         byte[] bytes = new byte[info.Length];
         using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
@@ -3053,8 +3054,35 @@ public static class DqixArchiveActions
             try { return DqixTextTable.Read(bytes, path).Describe(); }
             catch (InvalidDataException error) { return "text refused: " + error.Message; }
         }
-        return null;
+        // Nothing else is interpreted, but a row still has to say something true about the file:
+        // its size, its four signature bytes, and that the bytes themselves are exportable.
+        if (bytes.Length < 4) return bytes.Length + " byte(s) - too short to identify a container; the original bytes export unchanged.";
+        string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
+        bool printable = stamp.Length == 4;
+        // "????" is what the signature helper prints for bytes it cannot show; report those as hex.
+        if (stamp.IndexOf('?') >= 0) printable = false;
+        foreach (char c in stamp) if (c < 33 || c > 126) { printable = false; break; }
+        string signatureText = printable ? "\"" + stamp + "\"" : "0x" + BitConverter.ToString(bytes, 0, 4).Replace("-", String.Empty).ToUpperInvariant();
+        return info.Length + " byte(s), signature " + signatureText + " - no interpreter for this container; the original bytes export unchanged.";
     }
+    // Original-form export for a single file whose family has no reader: bytes unchanged, name
+    // validated, and an existing destination file is never overwritten.
+    public static string ExportRaw(string path, string destination, byte[] bytes)
+    {
+        string name = Path.GetFileName(path);
+        Need(!String.IsNullOrEmpty(name), "File \"" + path + "\" has no name to export under.");
+        if (name.IndexOf(Path.DirectorySeparatorChar) >= 0 || name.IndexOf(Path.AltDirectorySeparatorChar) >= 0 || name.IndexOf(':') >= 0 || name == "." || name == "..")
+            throw new InvalidDataException("File name \"" + name + "\" is not a safe export name.");
+        string directory = Path.GetFullPath(destination);
+        Directory.CreateDirectory(directory);
+        string target = Path.Combine(directory, name);
+        using (FileStream stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(bytes, 0, bytes.Length);
+        return "Wrote " + bytes.Length + " byte(s) of " + name + " unchanged to \"" + directory + "\" (no converter for this family).";
+    }
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
     public static string Export(string path, string destination)
     {
         if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(destination)) throw new ArgumentException("An archive path and destination are required.");
@@ -3066,7 +3094,9 @@ public static class DqixArchiveActions
             // reader so the panel does not need a second button for loose files.
             if (signature == "MODS") return DqixModsActions.Export(path, destination);
             if (DqixTextTable.Looks(bytes)) return DqixTextActions.Export(path, destination);
-            throw new InvalidDataException("Signature \"" + signature + "\" is not an archive this tool can open.");
+            // A family with no converter is still exportable in its original form, which is what
+            // V1.0 promises for unknown formats: the bytes go out untouched, under their own name.
+            return ExportRaw(path, destination, bytes);
         }
         DqixArchiveView view = DqixArchiveView.Read(bytes, path);
         int written = view.Extract(destination);

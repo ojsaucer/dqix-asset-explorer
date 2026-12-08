@@ -446,7 +446,7 @@ try{
     Assert 'A file that is not a package refuses by signature' $(try { [void][DqixArchiveView]::Read($btp, 'x'); $false } catch { $true })
 
     [IO.File]::WriteAllBytes((Join-Path $run 'packed.narc'), $narc)
-    Assert 'The application summary describes a real package file and ignores other files' ([DqixArchiveActions]::Summary((Join-Path $run 'packed.narc')) -match 'NARC archive: 3 member' -and $null -eq [DqixArchiveActions]::Summary($jsonPath))
+    Assert 'The application summary describes a real package file and still answers for a file with no interpreter' ([DqixArchiveActions]::Summary((Join-Path $run 'packed.narc')) -match 'NARC archive: 3 member' -and [DqixArchiveActions]::Summary($jsonPath) -match 'no interpreter')
     $applicationDestination = Join-Path $run 'archives\applied'
     Assert 'The application export writes the members and reports what it wrote' ([DqixArchiveActions]::Export((Join-Path $run 'packed.narc'), $applicationDestination) -match 'Wrote 3 member' -and (Test-Path -LiteralPath (Join-Path $applicationDestination 't.nsbtx')))
 
@@ -1002,8 +1002,13 @@ try{
     $looseTextExport = Join-Path $run 'loose\text'
     Assert 'The shared export entry point routes a movie to the movie exporter' (([DqixArchiveActions]::Export($moviePath, $looseMovieExport)) -match 'GOP slice' -and (Test-Path -LiteralPath (Join-Path $looseMovieExport 'fixture.frame-table.json')))
     Assert 'The shared export entry point routes a text table to the text exporter' (([DqixArchiveActions]::Export($textPath, $looseTextExport)) -match 'string\(s\)' -and (Test-Path -LiteralPath (Join-Path $looseTextExport 'str_en.txt')))
-    Assert 'A file that is neither an archive, a movie nor a text table still answers null' ($null -eq [DqixArchiveActions]::Summary($modelPath))
-    Assert 'The shared export entry point refuses a file family it cannot convert' $(try { [void][DqixArchiveActions]::Export($modelPath, (Join-Path $run 'loose\model')); $false } catch { $true })
+    Assert 'A family with no interpreter still answers with its size and signature' ([DqixArchiveActions]::Summary($modelPath) -match 'byte\(s\), signature "BMD0"' -and [DqixArchiveActions]::Summary($modelPath) -match 'no interpreter')
+    $tinyPath = Join-Path $run 'loose\tiny.bin'
+    [IO.File]::WriteAllBytes($tinyPath, [byte[]](1, 2))
+    Assert 'A file too short to carry a signature answers without throwing' ([DqixArchiveActions]::Summary($tinyPath) -match 'too short to identify a container')
+    $rawDestination = Join-Path $run 'loose\raw'
+    $rawResult = [DqixArchiveActions]::Export($modelPath, $rawDestination)
+    Assert 'A family with no converter exports its original bytes unchanged' ($rawResult -match 'unchanged' -and (Get-FileHash -LiteralPath (Join-Path $rawDestination 'fixture.nsbmd') -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $modelPath -Algorithm SHA256).Hash)
     $emptyFolder = Join-Path $run 'loose\empty'
     [void][IO.Directory]::CreateDirectory($emptyFolder)
     Assert 'An empty chosen folder is accepted as an export destination' (([DqixArchiveActions]::Export($moviePath, $emptyFolder)) -match 'GOP slice')

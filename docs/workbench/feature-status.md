@@ -1,5 +1,27 @@
 # Feature status
 
+## Supported formats (V1.0 user summary)
+
+This is the authoritative summary for release. It says what the explorer can open, what it shows
+for it, and what it can write out. Everything below was measured against a real USA ROM image; the
+full per-family verdict, including what is *not* complete, is in `v1-release-audit.md`, and the
+deliberately deferred work is in `post-release-backlog.md`.
+
+| What you have | What the explorer shows | What it can export |
+| --- | --- | --- |
+| **Packages** - `NARC`, `GPC1`, `GPC2`, nested, LZ10 | every member with its stored and decoded size, its format, and whether it was decompressed | one member, or the whole package, into a folder you choose |
+| **3D models** - `BMD0` (including the map models inside `.amdj`) | node, shape and material counts, textures and palettes, the clips that fit it, and a skinned render of a posed frame | the original `.nsbmd`, or OBJ + MTL + PNG textures + skeleton JSON; posed frames as OBJ and JSON |
+| **Textures** - `BTX0`/`NSBTX` and the ones embedded in models | size, format (PLTT4/16/256, A3I5, A5I3, DIRECT, 4x4), how many palettes, and which palette the material names | the original `.nsbtx`, or one PNG per texture |
+| **Animation** - `BCA0` clips and the `BTP0`/`BMA0` family | frame count, per-channel values, and the pose it produces on a model | original bytes, clip JSON, posed mesh |
+| **Audio** - `SDAT` banks (`SWAR` samples, `STRM` streams) | a row per item with codec and duration, grouped by archive | original member bytes, or WAV |
+| **Text** - `str_*.bin` string tables | string count, block size, encoding, and the strings in order | original bytes, UTF-8 text, JSON |
+| **Movies** - `MODS` | frame count, size, rate, codec, keyframe table | original container, frame-table JSON, one native slice per keyframe span |
+| **Map archives** - `.ambl` / `.amdj` | each member described: geometry block, `.dat` text, texture set with its texture count; the `.amdj` models open like any other model | members as original bytes, plus the model and texture exports above |
+| **Anything else** | its size and four signature bytes, and the fact that there is no interpreter for it | its original bytes, unchanged |
+
+Not supported, and labelled as such in the product: Mobiclip movie pictures, script disassembly,
+game logic, map block (`BMBL`) layout, ROM writing, and region support beyond the USA image.
+
 Living record for the feature-delivery phase. Four states are kept apart on purpose,
 because they are different claims:
 
@@ -45,6 +67,7 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Text resources (`str_*.bin`): record/block header, strings, UTF-8 and JSON export | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 48,824 tables, 225,257 strings, 0 refused | no |
 | All Files rows for a loose movie or text file: description and export through the archive entry point | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: fixtures + 6 real movies | no |
 | Map archive rows: BMBL stated as uninterpreted, sibling NSBTX counted, member bytes exportable | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `B01M05.ambl` 19 textures, `B01M06.ambl` 17 | no |
+| Any file or member with no reader: size, signature, and original-form export through the same entry point | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `menu/bg_lv5.pac` 4,464 bytes, SHA-256 equal after export | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native audio: SDAT header/INFO/FAT/FILE, SWAR wave archives and STRM streams listed by name | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3 ROM archives, 2,104 items | no |
@@ -224,6 +247,27 @@ byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 
   implemented and covered headlessly (`Test-DqixAudioBrowser.ps1`), but the UI itself has
   not been viewed on screen.
 - The `.sadl` companion files are not read.
+
+## Every row answers: the raw fallback (cycle 15)
+
+The freeze asks that a family with no surface get raw inspection and native export rather than
+nothing. Two changes make that true for *every* row the tree can show:
+
+- `DqixArchiveActions.Summary` no longer returns null for an uninterpreted file. It reports the size
+  and the four signature bytes - as text when they are printable, as hex otherwise - and states that
+  there is no interpreter for the container. A file shorter than four bytes says so instead of
+  failing, and an empty file says it is empty.
+- `DqixArchiveActions.Export` routes an uninterpreted file to a new raw writer: bytes unchanged, the
+  original name, a validated destination, and `CreateNew` so an existing file is never overwritten.
+
+Real data: `data/menu/bg_lv5.pac` (4,464 bytes, signature `0x828C8296`) describes as raw and exports
+to a byte-identical copy, SHA-256 equal. `data/movie/movielist.bin` turns out to be a Shift-JIS text
+table (10 strings, 4 records) rather than an opaque list.
+
+The audit of what this covers, family by family, is `v1-release-audit.md`. Fonts are the one family
+where the answer is raw-only *and that is the whole truth*: `pack_lv5/font_lv5.gp2` contains a single
+536-byte `f8.mes`, and the only Nitro font container (`RTFN`) anywhere in the dump is
+`data/dwc/utility.bin`, outside the game data tree.
 
 ## V1.0 scope freeze pass (cycle 14)
 
