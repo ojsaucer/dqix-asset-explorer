@@ -70,6 +70,18 @@ count, the map keys they cover, sources per family, and the map keys with no mod
 beside them. Map keys are labelled from the file name; the build's `g<group>r<key>`
 scene folders need the ROM-derived area scene analysis and are not claimed here.
 
+First step for P2-06, already gated: `Test-DqixGraphicsFidelityInventory.ps1
+-BundlePath <bundle> -ReceiptPath <new>.json`. It takes the checkpoint's identity
+rows as given and asks whether they, the library summary's declared counts and the
+texture pass's record still describe the same set: declared `CanonicalAssets`,
+`Occurrences` and `ExactDuplicatesMerged` against the rows present, every
+occurrence's asset against the canonical assets, each asset's recorded
+`OccurrenceCount` against what names it, and every occurrence's source against
+`TEXTURE_EXPORT/files.csv` by name and SHA256. Reported as evidence: canonical
+assets by the source member's signature, the distinct `Palette` values with the
+count that is empty, and assets whose image path is empty - findings, not
+refusals.
+
 **5. P2-08 text and structured data, then P2-09 unknowns.** Text formats are
 unknown until the size-by-extension breakdown says which archives are worth
 opening; P2-09 is the queue of what P1-02 could not classify, so it must run

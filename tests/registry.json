@@ -3531,6 +3531,28 @@
                                        "DurationSeconds":  1.5
                                    },
                       "Note":  "P2-07 first step: the build's map-source inventory and its summary declaration reconciled against TEXTURE_2D/files.csv and the UNPACKED listing, with per-key and per-family counts and keys that have no model. Synthetic bundles in the gate; -BundlePath is the real-checkpoint use."
+                  },
+                  {
+                      "Name":  "Test-DqixGraphicsFidelityInventory.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGraphicsFidelityInventory.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.5
+                                   },
+                      "Note":  "P2-06 first step: checkpoint identity rows reconciled against the library summary's declared counts and the texture pass record, with per-signature canonical counts, palette values and absent images reported. Synthetic checkpoints in the gate; -BundlePath is the real-checkpoint use."
                   }
               ],
     "AuditDate":  "2026-12-08"
