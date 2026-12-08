@@ -82,6 +82,17 @@ assets by the source member's signature, the distinct `Palette` values with the
 count that is empty, and assets whose image path is empty - findings, not
 refusals.
 
+First step for P2-08, already gated: `Test-DqixExtensionBreakdown.ps1 -BundlePath
+<bundle> -ReceiptPath <new>.json [-Top <n>]`. It turns the `UNPACKED` listing into
+count, bytes, inspected count and largest member per extension, ordered by bytes,
+and writes the whole table into the receipt so the unknown-format queue has its
+starting order. Refusals: inspected counts against the pass summary's declared
+`InspectedFiles`, recorded bytes against the listing lengths of the same files, an
+inspected file the listing never declares, and a listing with two entries of the
+same name. `checkpoint/summary.json` declares canonical asset and occurrence
+counts, which are identity counts of images and not file counts, so it is read for
+context and deliberately not compared with a file total.
+
 **5. P2-08 text and structured data, then P2-09 unknowns.** Text formats are
 unknown until the size-by-extension breakdown says which archives are worth
 opening; P2-09 is the queue of what P1-02 could not classify, so it must run

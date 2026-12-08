@@ -3553,6 +3553,28 @@
                                        "DurationSeconds":  1.5
                                    },
                       "Note":  "P2-06 first step: checkpoint identity rows reconciled against the library summary's declared counts and the texture pass record, with per-signature canonical counts, palette values and absent images reported. Synthetic checkpoints in the gate; -BundlePath is the real-checkpoint use."
+                  },
+                  {
+                      "Name":  "Test-DqixExtensionBreakdown.ps1",
+                      "Area":  "general",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExtensionBreakdown.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.3
+                                   },
+                      "Note":  "P2-08 first step: size-by-extension breakdown of the UNPACKED listing with count, bytes, inspected count and largest member per extension, reconciled against the declared InspectedFiles and the recorded byte totals. Synthetic listings in the gate; -BundlePath is the real-checkpoint use."
                   }
               ],
     "AuditDate":  "2026-12-08"
