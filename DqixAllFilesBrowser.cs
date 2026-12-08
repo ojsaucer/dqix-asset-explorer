@@ -62,23 +62,42 @@ public static class DqixAllFiles
         if (bytes.Length == 0) return EmptyFileText;
         int limit = bytes.Length;
         if (maxBytes > 0 && maxBytes < limit) limit = maxBytes;
+        return RenderRows(bytes, 0, limit);
+    }
+
+    // Byte-range view for go-to-offset and range selection. Rows begin at the
+    // requested byte and each row carries its true file offset, so a range never
+    // claims an alignment it does not have. A length of zero takes the rest.
+    public static string RenderHexRange(byte[] bytes, long offset, int length)
+    {
+        if (bytes == null) throw new ArgumentNullException("bytes");
+        if (offset < 0 || offset > bytes.Length) throw new ArgumentOutOfRangeException("offset");
+        if (offset == bytes.Length) return EmptyFileText;
+        int start = (int)offset;
+        int available = bytes.Length - start;
+        int take = length > 0 ? Math.Min(length, available) : available;
+        return RenderRows(bytes, start, take);
+    }
+
+    private static string RenderRows(byte[] bytes, int start, int take)
+    {
         StringBuilder text = new StringBuilder();
-        for (int offset = 0; offset < limit; offset += BytesPerRow)
+        for (int cursor = start; cursor - start < take; cursor += BytesPerRow)
         {
             if (text.Length > 0) text.Append("\r\n");
-            text.Append(offset.ToString("X8"));
+            text.Append(cursor.ToString("X8"));
             text.Append("  ");
-            int count = Math.Min(BytesPerRow, limit - offset);
+            int count = Math.Min(BytesPerRow, take - (cursor - start));
             for (int index = 0; index < BytesPerRow; index++)
             {
-                if (index < count) text.Append(bytes[offset + index].ToString("X2"));
+                if (index < count) text.Append(bytes[cursor + index].ToString("X2"));
                 else text.Append("  ");
                 if (index < BytesPerRow - 1) text.Append(' ');
             }
             text.Append("  |");
             for (int index = 0; index < count; index++)
             {
-                byte value = bytes[offset + index];
+                byte value = bytes[cursor + index];
                 text.Append(value >= 32 && value < 127 ? (char)value : '.');
             }
             text.Append('|');
@@ -119,6 +138,64 @@ public static class DqixAllFiles
         File.WriteAllBytes(destination, bytes);
         return Sha256(bytes);
     }
+
+    public static string ReadHexRange(string path, long offset, int length)
+    {
+        return RenderHexRange(File.ReadAllBytes(path), offset, length);
+    }
+
+    public const int DefaultBatchLimit = 500;
+
+    // Batch extraction keeps relative paths, refuses to write inside the source
+    // tree, refuses to overwrite anything, and stops above the file limit. It
+    // returns manifest lines of "<SHA256>  <relative path>  <bytes>" so a batch
+    // stays verifiable after the fact.
+    public static List<string> ExportBatch(System.Collections.IEnumerable requested, string sourceRoot, string destinationRoot, int maxFiles)
+    {
+        if (requested == null) throw new ArgumentNullException("requested");
+        List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
+        foreach (object item in requested)
+        {
+            DqixAllFileEntry entry = item as DqixAllFileEntry;
+            if (entry == null) throw new ArgumentException("Every batch entry must be an All Files entry.", "requested");
+            entries.Add(entry);
+        }
+        if (String.IsNullOrEmpty(destinationRoot)) throw new ArgumentException("A destination root is required.", "destinationRoot");
+        int limit = maxFiles > 0 ? maxFiles : DefaultBatchLimit;
+        if (entries.Count > limit) throw new InvalidOperationException("Batch refused: " + entries.Count + " files exceeds the limit of " + limit + ".");
+        if (entries.Count == 0) return new List<string>();
+        string source = Path.GetFullPath(sourceRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string destination = Path.GetFullPath(destinationRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (String.Equals(destination, source, StringComparison.OrdinalIgnoreCase)
+            || destination.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Batch refused: the destination is inside the source workspace.");
+        List<string> manifest = new List<string>();
+        foreach (DqixAllFileEntry entry in entries)
+        {
+            string target = Path.Combine(destination, entry.RelativePath);
+            if (File.Exists(target)) throw new InvalidOperationException("Batch refused: destination already exists for " + entry.RelativePath + ".");
+        }
+        foreach (DqixAllFileEntry entry in entries)
+        {
+            string target = Path.Combine(destination, entry.RelativePath);
+            string directory = Path.GetDirectoryName(target);
+            if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
+            byte[] bytes = File.ReadAllBytes(entry.FullPath);
+            File.WriteAllBytes(target, bytes);
+            manifest.Add(Sha256(bytes) + "  " + entry.RelativePath.Replace(Path.DirectorySeparatorChar, '/') + "  " + bytes.Length);
+        }
+        return manifest;
+    }
+
+    public static void WriteManifest(System.Collections.IEnumerable manifest, string path)
+    {
+        if (manifest == null || String.IsNullOrEmpty(path)) throw new ArgumentNullException("manifest");
+        List<string> lines = new List<string>();
+        foreach (object line in manifest) lines.Add(Convert.ToString(line));
+        string directory = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
+    }
 }
 
 public sealed class DqixAllFilesBrowser : UserControl
@@ -129,6 +206,10 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly Button export = new Button();
     private readonly List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
     private readonly int hexByteLimit;
+    private readonly TextBox offsetBox = new TextBox();
+    private readonly TextBox lengthBox = new TextBox();
+    private readonly Button goToOffset = new Button();
+    private readonly Button extractSelected = new Button();
 
     public DqixAllFilesBrowser() : this(4096) { }
 
@@ -142,7 +223,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "All Files", AutoSize = true, Font = new Font(Font, FontStyle.Bold), ForeColor = Color.White }, 0, 0);
-        rows.Dock = DockStyle.Fill; rows.Name = "AllFileRows";
+        rows.Dock = DockStyle.Fill; rows.Name = "AllFileRows"; rows.SelectionMode = SelectionMode.MultiExtended;
         rows.SelectedIndexChanged += delegate { UpdateSelection(); };
         layout.Controls.Add(rows, 0, 1);
         hex.Dock = DockStyle.Fill; hex.Multiline = true; hex.ReadOnly = true; hex.ScrollBars = ScrollBars.Both;
@@ -151,7 +232,14 @@ public sealed class DqixAllFilesBrowser : UserControl
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         export.Text = "Export raw"; export.AutoSize = true; export.Name = "ExportRawFile";
         export.Click += delegate { ExportSelected(); };
-        actions.Controls.Add(export);
+        offsetBox.Name = "AllFileOffset"; offsetBox.Width = 90; offsetBox.Text = "0";
+        lengthBox.Name = "AllFileLength"; lengthBox.Width = 70; lengthBox.Text = "256";
+        goToOffset.Text = "Show bytes"; goToOffset.AutoSize = true; goToOffset.Name = "ShowByteRange";
+        goToOffset.Click += delegate { ShowRequestedRange(); };
+        extractSelected.Text = "Extract selected"; extractSelected.AutoSize = true; extractSelected.Name = "ExtractSelectedFiles";
+        extractSelected.Click += delegate { ExtractSelected(); };
+        actions.Controls.Add(offsetBox); actions.Controls.Add(lengthBox); actions.Controls.Add(goToOffset);
+        actions.Controls.Add(export); actions.Controls.Add(extractSelected);
         layout.Controls.Add(actions, 0, 3);
         status.Text = "No prepared workspace attached."; status.AutoSize = true; status.Name = "AllFileStatus"; status.ForeColor = Color.White;
         Controls.Add(layout);
@@ -218,6 +306,97 @@ public sealed class DqixAllFilesBrowser : UserControl
             dialog.Filter = "All files (*.*)|*.*";
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
             return ExportSelectedTo(dialog.FileName);
+        }
+    }
+
+    // Go-to-offset and range selection both land here, so the buttons and the
+    // test drive the same rendering path.
+    public void ShowByteRange(long offset, int length)
+    {
+        if (rows.SelectedIndex < 0)
+        {
+            status.Text = "Select a file before asking for bytes.";
+            return;
+        }
+        DqixAllFileEntry entry = entries[rows.SelectedIndex];
+        try
+        {
+            hex.Text = DqixAllFiles.ReadHexRange(entry.FullPath, offset, length);
+            status.Text = entry.RelativePath + " - bytes " + offset + ".." + (length > 0 ? offset + length : entry.Length) + " of " + entry.Length;
+        }
+        catch (Exception error)
+        {
+            hex.Text = String.Empty;
+            status.Text = "Byte range refused: " + error.Message;
+        }
+    }
+
+    private void ShowRequestedRange()
+    {
+        long offset;
+        int length;
+        if (!Int64.TryParse(offsetBox.Text.Trim(), out offset))
+        {
+            status.Text = "Byte offset must be a whole number.";
+            return;
+        }
+        if (!Int32.TryParse(lengthBox.Text.Trim(), out length)) length = 0;
+        ShowByteRange(offset, length);
+    }
+
+    public void SelectIndexes(int[] indexes)
+    {
+        rows.ClearSelected();
+        if (indexes == null) return;
+        foreach (int index in indexes)
+        {
+            if (index < 0 || index >= entries.Count) throw new ArgumentOutOfRangeException("indexes");
+            rows.SetSelected(index, true);
+        }
+        if (rows.SelectedIndex >= 0) UpdateSelection();
+    }
+
+    // Batch extraction writes the selected files and a manifest of their hashes;
+    // the button asks for a folder first, and tests call the same method.
+    public List<string> ExtractSelectedTo(string destinationRoot, int maxFiles)
+    {
+        List<DqixAllFileEntry> selected = new List<DqixAllFileEntry>();
+        foreach (int index in rows.SelectedIndices) selected.Add(entries[index]);
+        if (selected.Count == 0)
+        {
+            status.Text = "Select one or more files before extracting.";
+            return null;
+        }
+        try
+        {
+            string source = entries.Count > 0 ? Path.GetDirectoryName(entries[0].FullPath) : null;
+            List<string> manifest = DqixAllFiles.ExportBatch(selected, FindWorkspaceRoot(), destinationRoot, maxFiles);
+            DqixAllFiles.WriteManifest(manifest, Path.Combine(destinationRoot, "manifest.sha256"));
+            status.Text = "Extracted " + selected.Count + " file(s) with manifest.sha256.";
+            return manifest;
+        }
+        catch (Exception error)
+        {
+            status.Text = "Batch extract refused: " + error.Message;
+            return null;
+        }
+    }
+
+    private string FindWorkspaceRoot()
+    {
+        if (entries.Count == 0) return null;
+        string relative = entries[0].RelativePath;
+        string full = entries[0].FullPath;
+        return full.Substring(0, full.Length - relative.Length).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private void ExtractSelected()
+    {
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose where the selected files and manifest.sha256 are written";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            ExtractSelectedTo(dialog.SelectedPath, DqixAllFiles.DefaultBatchLimit);
         }
     }
 

@@ -81,4 +81,52 @@ $empty=[DqixAllFilesBrowser]::new(16)
 $empty.LoadFromRoot($root)
 $empty.SelectIndex(1)
 Assert 'Empty file renders the explicit empty marker' ($empty.HexText -ceq [DqixAllFiles]::EmptyFileText)
+# Byte-range navigation
+$range=[DqixAllFiles]::RenderHexRange($nested,[long]16,32)
+$rangeLines=$range -split "`r`n"
+Assert 'A range starts at the requested byte with its true offset' ($rangeLines[0].StartsWith('00000010  10 11 12 13') -and $rangeLines.Count -eq 2)
+Assert 'The second range row carries the next offset' ($rangeLines[1].StartsWith('00000020  '))
+$unaligned=[DqixAllFiles]::RenderHexRange($nested,[long]3,16)
+Assert 'An unaligned range does not claim alignment' (($unaligned -split "`r`n")[0].StartsWith('00000003  03 04 05 06'))
+$openEnded=[DqixAllFiles]::RenderHexRange($nested,[long]496,0)
+Assert 'A zero length runs to the end of the file' (($openEnded -split "`r`n").Count -eq 1 -and $openEnded.StartsWith('000001F0  F0 F1'))
+Assert 'A range at the end of file reports the empty marker' ([DqixAllFiles]::RenderHexRange($nested,[long]512,16) -eq [DqixAllFiles]::EmptyFileText)
+$failed=$false
+try{[void][DqixAllFiles]::RenderHexRange($nested,[long]513,16)}catch{$failed=$true}
+Assert 'A range beyond the file is refused' $failed
+Assert 'ReadHexRange agrees with rendering the same bytes' ([DqixAllFiles]::ReadHexRange((Join-Path $root 'sub\c.bin'),[long]16,32) -ceq $range)
+# Batch extraction
+$batchDestination=Join-Path $run 'batch'
+$manifest=[DqixAllFiles]::ExportBatch(@($entries[0],$entries[2]),$root,$batchDestination,10)
+Assert 'Batch reports one manifest line per file' ($manifest.Count -eq 2)
+Assert 'Batch preserves relative paths' ((Test-Path -LiteralPath (Join-Path $batchDestination 'a.txt') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $batchDestination 'sub\c.bin') -PathType Leaf))
+Assert 'Batch bytes are identical to the sources' (@(Compare-Object ([IO.File]::ReadAllBytes((Join-Path $batchDestination 'a.txt'))) $first -SyncWindow 0).Count -eq 0)
+Assert 'Manifest lines carry the source hash and size' ($manifest[0] -ceq ([DqixAllFiles]::Sha256($first)+'  a.txt  19'))
+[DqixAllFiles]::WriteManifest($manifest,(Join-Path $run 'manifest-out\manifest.sha256'))
+$manifestText=[IO.File]::ReadAllText((Join-Path $run 'manifest-out\manifest.sha256'))
+Assert 'Manifest file records both entries' ($manifestText -match 'a\.txt' -and $manifestText -match 'sub/c\.bin')
+$failed=$false
+try{[void][DqixAllFiles]::ExportBatch(@($entries[0]),$root,(Join-Path $root 'inside'),10)}catch{$failed=$true}
+Assert 'Batch refuses a destination inside the source workspace' $failed
+$failed=$false
+try{[void][DqixAllFiles]::ExportBatch(@($entries[0]),$root,$batchDestination,10)}catch{$failed=$true}
+Assert 'Batch refuses to overwrite an existing file' $failed
+$failed=$false
+try{[void][DqixAllFiles]::ExportBatch(@($entries),$root,(Join-Path $run 'batch-limit'),1)}catch{$failed=$true}
+Assert 'Batch stops above its file limit' $failed
+# Panel range view and batch path
+$rangeBrowser=[DqixAllFilesBrowser]::new(4096)
+$rangeBrowser.LoadFromRoot($root)
+$rangeBrowser.SelectIndex(2)
+$rangeBrowser.ShowByteRange([long]16,32)
+Assert 'Panel shows the requested byte range' ($rangeBrowser.HexText -ceq $range)
+Assert 'Panel reports the range it is showing' ($rangeBrowser.StatusText -match 'bytes 16..48 of 512')
+$rangeBrowser.ShowByteRange([long]4096,16)
+Assert 'Panel reports a refused range instead of throwing' ($rangeBrowser.HexText -eq '' -and $rangeBrowser.StatusText -match 'refused')
+$panelBatch=Join-Path $run 'panel-batch'
+$rangeBrowser.SelectIndexes([int[]]@(0,2))
+$panelManifest=$rangeBrowser.ExtractSelectedTo($panelBatch,10)
+if($null -eq $panelManifest){throw "Panel batch returned nothing; status was: $($rangeBrowser.StatusText)"}
+Assert 'Panel extracts the selected files' (@($panelManifest).Count -eq 2 -and (Test-Path -LiteralPath (Join-Path $panelBatch 'manifest.sha256')))
+Assert 'Panel reports the extraction' ($rangeBrowser.StatusText -match 'manifest\.sha256')
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"
