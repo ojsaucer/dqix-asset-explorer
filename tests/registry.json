@@ -1102,7 +1102,7 @@
                   {
                       "Name":  "Test-DqixMergedSymbolEvidence.ps1",
                       "Area":  "symbols",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -1114,7 +1114,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 30 s cap or a 120.2 s cap, so no result is claimed either way; it needs a much longer bounded run."
+                      "Blocker":  "Measured 2026-12-08: it declares thirteen mandatory parameters (workspace, package and hash inputs), so it cannot run unattended; launched without them it exits without printing a result, which is not a pass. It is a parameterised private validation, not a suite."
                   },
                   {
                       "Name":  "Test-DqixMergedSymbolNavigation.ps1",
@@ -2367,7 +2367,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR from DqixAssetContainers.cs(147) needing DqixGp2Extractor. Its Add-Type list spans multiple lines so the single-line repair used for RawNitroNames did not apply; the harness is unchanged and still blocked."
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR from DqixAssetContainers.cs(147). Its list has no single decoder reference on one line to extend, so the repair did not apply; the harness is unchanged and still blocked."
                   },
                   {
                       "Name":  "Test-DqixResearchGuidance.ps1",
@@ -2593,7 +2593,7 @@
                   {
                       "Name":  "Test-DqixSavedSelections.ps1",
                       "Area":  "general",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2604,7 +2604,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR. Compiling the shared viewer supplement there broke its syntax (ExpressionsMustBeFirstInPipeline), so that edit was reverted and the harness is unchanged and still blocked."
                   },
                   {
                       "Name":  "Test-DqixSchemaMigration.ps1",
@@ -2744,7 +2745,7 @@
                   {
                       "Name":  "Test-DqixSymbolCandidateBanks.ps1",
                       "Area":  "symbols",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2755,12 +2756,13 @@
                                      "Workspace":  true,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with DirectoryNotFoundException. Needs a prepared symbol candidate directory, so it cannot run unattended."
                   },
                   {
                       "Name":  "Test-DqixSymbolCandidates.ps1",
                       "Area":  "symbols",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2771,12 +2773,13 @@
                                      "Workspace":  true,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with DirectoryNotFoundException. Needs a prepared symbol candidate directory, so it cannot run unattended."
                   },
                   {
                       "Name":  "Test-DqixSymbolDiagnostics.ps1",
                       "Area":  "symbols",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2787,7 +2790,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with MissingMandatoryParameter. Needs an explicit input path, so it cannot run unattended as written."
                   },
                   {
                       "Name":  "Test-DqixSymbolEvidenceIntegration.ps1",
@@ -2808,8 +2812,8 @@
                   {
                       "Name":  "Test-DqixSymbolNativeAudit.ps1",
                       "Area":  "symbols",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -2819,7 +2823,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSymbolNativeAudit.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  9.2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixSymbols.ps1",
@@ -2864,8 +2873,8 @@
                   {
                       "Name":  "Test-DqixTextureCoverage.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -2875,13 +2884,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureCoverage.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  4.1
+                                   }
                   },
                   {
                       "Name":  "Test-DqixTextureEvidence.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -2891,12 +2905,17 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureEvidence.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  2.5
+                                   }
                   },
                   {
                       "Name":  "Test-DqixTextureGapAnalysis.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2907,13 +2926,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR. It has no helper list variable to extend, so the shared supplement does not apply; it is left as measured."
                   },
                   {
                       "Name":  "Test-DqixTextureLibrary.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -2923,7 +2943,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureLibrary.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  7.9
+                                   }
                   },
                   {
                       "Name":  "Test-DqixTextureRoundTrip.ps1",
@@ -2959,7 +2984,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 40 s cap, so no result is claimed; it needs a longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixTextureViewer.ps1",
