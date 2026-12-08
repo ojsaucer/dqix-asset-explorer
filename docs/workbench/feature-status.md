@@ -40,6 +40,7 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Single-member export: one member written without extracting the package, name-checked and never overwritten | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: `m.nsbmd` exported byte-identically from a package | no |
 | NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 9,199 textures across 4,378 real models, every format present and decoded | no |
 | Material palette binding: the pairing dictionary names the palette, textures decode in it | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 982 real models bind a non-first palette, 0 conflicts | no |
+| Sibling NSBTX (BTX0): a model reads the texels stored beside it and exports them | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 1,495 real BTX0 members, 23,585 textures, 0 failures | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native audio: SDAT header/INFO/FAT/FILE, SWAR wave archives and STRM streams listed by name | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3 ROM archives, 2,104 items | no |
@@ -219,6 +220,60 @@ byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 
   implemented and covered headlessly (`Test-DqixAudioBrowser.ps1`), but the UI itself has
   not been viewed on screen.
 - The `.sadl` companion files are not read.
+
+## Sibling NSBTX: models whose texels live in another file (cycle 12)
+
+A model file does not always carry its texels. `chara_pc.gp2` ships `p_h050a.nsbmd` with no TEX0
+at all and `p_h050a.nsbtx` next to it, and map archives keep `B01M0500.bmbl` geometry beside
+`B01M05T1.nsbtx`. Reading the model alone therefore showed a bare surface for a large part of the
+set, which is what this cycle closes.
+
+### What was measured
+
+| Measure | Value |
+| --- | --- |
+| BMD0 models across `pack_lv5`, `chara`, `enemy`, `effect`, `map` | 4,011 |
+| Models with no embedded TEX0 | 361 |
+| Models whose materials name a texture they do not embed | 242 |
+| BTX0 (NSBTX) members in those archives | 1,495 |
+| Textures decoded from those members | 23,585 |
+| BTX0 members the reader refused | 0 |
+
+### How the binding works
+
+- `DqixNsbtx.Read` reads the container: magic `BTX0`, `FEFF` byte order, version, size, header size
+  at 0x0C, section count at 0x0E, section offsets at 0x10; the `TEX0` section is located from that
+  table (a retail `p_h050a.nsbtx` has exactly one, at 0x14, with its dictionary at +0x3C).
+- `DqixNsbtx.Attach` hands that TEX0 to the same reader a BMD0 uses, so the palette rule is the
+  same one: the material's palette name selects the palette, and the texture is decoded in it.
+- `DqixNsbmd.ReadWithTextures(path)` tries the sibling NSBTX in this order: the file with the
+  model's own stem (`name.nsbmd` -> `name.nsbtx`), then a single `*.nsbtx` in the same folder. Two
+  candidates with no stem match are left unbound and reported as unbound - never picked by guess.
+- The model records which file it borrowed from, so `Describe()` says
+  `(texels from sibling p_h050a.nsbtx)`, and the native export writes the decoded PNG from that
+  texture (verified on `p_h050a` and `p_h190a`: OBJ + MTL + PNG + skeleton sidecar).
+
+### What is not supported or not verified
+
+- Map *geometry* is `BMBL` (`B01M0500.bmbl`), not BMD0, so those map models still do not parse;
+  only their NSBTX texels do.
+- A model is bound to one sibling only; a scene that needs several NSBTX files is not handled.
+- A model with embedded textures ignores the sibling entirely, even if its materials name textures
+  it does not embed (242 models are in that state); resolving those would mean merging two TEX0
+  blocks by name, which is not done.
+- The Models tab and audio panel remain headlessly covered; I did not view them on screen.
+
+### Video containers: measured, not implemented
+
+The seven `data/movie/*.mods` files were inspected for the next cycle. Verified structure: magic
+`MODS`, version string `N3\n`, `u16` frame count at 0x08, `u16` width at 0x0C (256), `u16` height
+at 0x10 (192), frame rate byte at 0x17 (12 on four files, 15 on three), a frame-index table offset
+at 0x28 and its entry count at 0x2C, with `(u32 frame index, u32 byte offset)` entries ending the
+file (first frame at 0x34, indexes ascending, offsets ascending; 1-131 key entries per file, up to
+2,310 frames). The frames themselves are a proprietary Mobiclip-style bitstream, not JPEG or MPEG:
+no SOI/RIFF/THP markers exist beyond four stray `FF D8 FF` triples. Decoding pictures therefore
+needs a Mobiclip decoder, which this tool does not have; the container is described only, and no
+preview, native export or converted export is claimed for video yet.
 
 ## Texture palettes and the A3I5/A5I3 set (cycle 11)
 

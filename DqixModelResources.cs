@@ -3256,6 +3256,8 @@ public sealed class DqixNsbmdModel
     // disagreed with an earlier one for the same texture (first wins, counted, never guessed).
     public int PaletteBound, PaletteConflict;
     public bool HasEmbeddedTextures;
+    // Set when the texels came from a sibling NSBTX instead of this file's own TEX0.
+    public string SiblingTexture;
     // Skinning: one entry per mesh draw that the render script binds to bones, the inverse bind
     // matrices those draws reference, and how many influences the widest blend has.
     public readonly List<DqixNsbmdSkin> Skins = new List<DqixNsbmdSkin>();
@@ -3277,6 +3279,7 @@ public sealed class DqixNsbmdModel
         foreach (DqixNsbmdShape shape in Shapes) triangles += shape.Triangles.Count / 3;
         text += ", " + triangles + " triangle(s), " + Materials.Count + " material(s), " + Textures.Count + " texture(s)";
         if (Textures.Count == 0) text += " (no texture section; bind a sibling NSBTX)";
+        else if (!String.IsNullOrEmpty(SiblingTexture)) text += " (texels from sibling " + SiblingTexture + ")";
         if (Palettes.Count > 1) text += ", " + Palettes.Count + " palette(s)";
         if (PaletteBound > 0) text += ", " + PaletteBound + " material palette bind(s)";
         if (Skins.Count > 0 || SkinUnsupported > 0 || UnsupportedRenderCommands > 0)
@@ -3294,6 +3297,58 @@ public sealed class DqixNsbmdModel
         if (String.IsNullOrEmpty(name)) return null;
         foreach (DqixNsbmdTexture texture in Textures) if (String.Equals(texture.Name, name, StringComparison.OrdinalIgnoreCase)) return texture;
         return null;
+    }
+}
+
+// A standalone NSBTX (BTX0): the same TEX0 block a BMD0 can embed, in its own container. Map
+// archives keep geometry and texels apart, so a model there has no texels of its own until the
+// sibling file is read. The layout read here is the one the retail files show: magic, byte-order
+// marker, version, file size, header size at 0x0C, section count at 0x0E, section offsets at 0x10.
+public sealed class DqixNsbtx
+{
+    public const int MaxBytes = 16777216;
+    public string Source;
+    public int Version, Size, TexOffset, SectionCount;
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static DqixNsbtx Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x14, "NSBTX is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "NSBTX size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
+        Need(stamp == "BTX0", "Signature \"" + stamp + "\" is not BTX0.");
+        int order = bytes[4] | bytes[5] << 8;
+        Need(order == 0xFEFF, "NSBTX byte-order marker is " + order.ToString("X4") + ", expected FEFF.");
+        DqixNsbtx texture = new DqixNsbtx();
+        texture.Source = source;
+        texture.Version = (bytes[6] | bytes[7] << 8);
+        texture.Size = bytes[8] | bytes[9] << 8 | bytes[10] << 16 | bytes[11] << 24;
+        Need(texture.Size >= 0x14 && texture.Size <= bytes.Length, "NSBTX declares " + texture.Size + " bytes inside a " + bytes.Length + "-byte file.");
+        texture.SectionCount = bytes[0x0E] | bytes[0x0F] << 8;
+        Need(texture.SectionCount > 0 && texture.SectionCount <= 16, "NSBTX declares " + texture.SectionCount + " sections.");
+        texture.TexOffset = -1;
+        for (int i = 0; i < texture.SectionCount; i++)
+        {
+            int at = 0x10 + i * 4;
+            Need(at + 4 <= bytes.Length, "NSBTX section offset " + i + " is outside the file.");
+            int offset = bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16 | bytes[at + 3] << 24;
+            Need(offset >= 0 && offset <= bytes.Length - 8, "NSBTX section " + i + " at " + offset + " is outside the file.");
+            if (Encoding.ASCII.GetString(bytes, offset, 4) == "TEX0" && texture.TexOffset < 0) texture.TexOffset = offset;
+        }
+        Need(texture.TexOffset >= 0, "NSBTX declares no TEX0 section.");
+        return texture;
+    }
+
+    // Attaching appends this container's textures to the model and decodes them with the palettes
+    // its own materials name, so the palette rule is the same one a BMD0's TEX0 uses.
+    public static int Attach(byte[] bytes, DqixNsbmdModel model, string source)
+    {
+        Need(model != null, "A model is required to attach textures to.");
+        DqixNsbtx texture = Read(bytes, source);
+        int before = model.Textures.Count;
+        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, model, source);
+        return model.Textures.Count - before;
     }
 }
 
@@ -3360,6 +3415,43 @@ public static class DqixNsbmd
             dict.Names[i] = Ascii(b, dict.NamesAt + i * 16, 16);
         }
         return dict;
+    }
+
+    // A model's file often carries no texels and its textures live in a sibling NSBTX (a map
+    // archive stores B01M0500 geometry next to B01M05T1.nsbtx). Reading the model through this
+    // entry point binds that sibling when it is unambiguous, and says nothing when it is not.
+    public static DqixNsbmdModel ReadWithTextures(string path)
+    {
+        Need(!String.IsNullOrEmpty(path), "A model path is required.");
+        byte[] bytes = File.ReadAllBytes(path);
+        DqixNsbmdModel model = Read(bytes, path);
+        AttachSiblingTextures(model, path);
+        return model;
+    }
+
+    // Bind the texels of a sibling NSBTX when the model's own TEX0 has none. The stem match is the
+    // convention the archives use (name.nsbmd next to name.nsbtx); a single .nsbtx in the folder is
+    // accepted only when no stem match exists, and anything else is left unbound rather than guessed.
+    public static string AttachSiblingTextures(DqixNsbmdModel model, string path)
+    {
+        if (model == null || String.IsNullOrEmpty(path) || model.Textures.Count > 0) return null;
+        string directory = Path.GetDirectoryName(path);
+        if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+        string stem = Path.GetFileNameWithoutExtension(path);
+        string exact = Path.Combine(directory, stem + ".nsbtx");
+        string chosen = File.Exists(exact) ? exact : null;
+        if (chosen == null)
+        {
+            string[] candidates = Directory.GetFiles(directory, "*.nsbtx");
+            if (candidates.Length == 1) chosen = candidates[0];
+        }
+        if (chosen == null) return null;
+        byte[] bytes = File.ReadAllBytes(chosen);
+        int added = DqixNsbtx.Attach(bytes, model, chosen);
+        if (added <= 0) return null;
+        model.SiblingTexture = Path.GetFileName(chosen);
+        model.HasEmbeddedTextures = true;
+        return model.SiblingTexture;
     }
 
     public static DqixNsbmdModel Read(byte[] bytes, string source)
@@ -4086,6 +4178,7 @@ public static class DqixNsbmdExport
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
         byte[] bytes = File.ReadAllBytes(sourcePath);
         DqixNsbmdModel model = DqixNsbmd.Read(bytes, sourcePath);
+        DqixNsbmd.AttachSiblingTextures(model, sourcePath);
         Directory.CreateDirectory(destinationDirectory);
         string stem = Path.GetFileNameWithoutExtension(sourcePath);
         string objPath = Path.Combine(destinationDirectory, stem + ".obj");
@@ -5116,7 +5209,7 @@ public static class DqixModelPoseActions
     {
         Need(!String.IsNullOrEmpty(modelPath), "A model path is required before a native pose can be rendered.");
         DqixNsbcaAnimation animation = LoadClip(clip);
-        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath);
         DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
         Need(pose.Shapes.Count > 0, "Clip \"" + animation.Name + "\" poses no mesh on model \"" + model.ModelName + "\" ("
             + model.UnskinnedShapeCount + " shape(s) have no draw instruction).");
@@ -5159,7 +5252,7 @@ public static class DqixModelPoseActions
     public static string Summary(DqixAnimationMember clip, string modelPath, int frame)
     {
         DqixNsbcaAnimation animation = LoadClip(clip);
-        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath);
         DqixModelPose pose = DqixModelPoseBuilder.Motion(model, animation);
         pose.Frame = Math.Max(0, Math.Min(frame, animation.Frames - 1));
         return animation.Describe() + " " + pose.Describe();
@@ -5168,7 +5261,7 @@ public static class DqixModelPoseActions
     {
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
         DqixNsbcaAnimation animation = LoadClip(clip);
-        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath);
         DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
         // The export states how far the clip moves this model, so a reader can tell an animated
         // clip from a static one without loading the JSON.

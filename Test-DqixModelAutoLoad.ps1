@@ -609,6 +609,70 @@ try{
     Assert 'A model with no palettes reports every name as unknown' ([DqixNsbmd]::PaletteIndexOf((New-Object DqixNsbmdModel), 'hole_01') -eq -1)
 
     $paletteModel.Textures.Add($paletteTexture)
+
+    # Sibling NSBTX (BTX0): a map or character archive keeps a model and its texels in separate
+    # members, so a model read on its own has no textures until that file is attached. The fixture
+    # below copies the layout a retail BTX0 shows (header 0x10, section count at 0x0E, section
+    # offset at 0x10 pointing at TEX0, dictionaries and texels all relative to TEX0): p_h050a.nsbtx
+    # declares exactly this shape, one TEX0 at 0x14 with its dictionary at +0x3C.
+    $btx = New-Object byte[] 0x2CC
+    Set-Ascii $btx 0 'BTX0' 5
+    Set-U16 $btx 4 0xFEFF
+    Set-U16 $btx 6 1
+    Set-U32 $btx 8 $btx.Length
+    Set-U16 $btx 0x0C 0x10
+    Set-U16 $btx 0x0E 1
+    Set-U32 $btx 0x10 0x14
+    $tex = 0x14
+    Set-Ascii $btx $tex 'TEX0' 5
+    Set-U32 $btx ($tex + 4) 0x2B8
+    Set-U16 $btx ($tex + 0x0E) 0x40
+    Set-U32 $btx ($tex + 0x14) 0x98
+    Set-U32 $btx ($tex + 0x34) 0x70
+    Set-U32 $btx ($tex + 0x38) 0xB8
+    $texDict = $tex + 0x40
+    $btx[$texDict] = 0; $btx[$texDict + 1] = 1
+    Set-U16 $btx ($texDict + 0x10) 8
+    Set-U32 $btx ($texDict + 0x14) 0x0C000000
+    Set-Ascii $btx ($texDict + 0x1C) 'tex' 16
+    $palDict = $tex + 0x70
+    $btx[$palDict] = 0; $btx[$palDict + 1] = 1
+    Set-U16 $btx ($palDict + 0x10) 4
+    Set-U16 $btx ($palDict + 0x14) 0x17
+    Set-Ascii $btx ($palDict + 0x18) 'pal' 16
+    $texels = $tex + 0x98
+    for ($i = 0; $i -lt 32; $i++) { $btx[$texels + $i] = 0x11 }
+    $palette = $tex + 0xB8
+    Set-U16 $btx $palette 0x001F
+    Set-U16 $btx ($palette + 2) 0x03E0
+    $nsbtx = [DqixNsbtx]::Read($btx, 'fixture/tex.nsbtx')
+    Assert 'A standalone NSBTX reads its TEX0 section from the section table' ($nsbtx.TexOffset -eq 0x14 -and $nsbtx.SectionCount -eq 1 -and $nsbtx.Size -eq $btx.Length)
+    $btxModel = New-Object DqixNsbmdModel
+    Assert 'Attaching an NSBTX appends its decoded textures' ([DqixNsbtx]::Attach($btx, $btxModel, 'fixture/tex.nsbtx') -eq 1 -and $btxModel.Textures.Count -eq 1 -and $btxModel.Palettes.Count -eq 1)
+    Assert 'The attached texture decodes through the same palette path as an embedded one' ($btxModel.Textures[0].Format -eq 3 -and ($btxModel.Textures[0].Rgba[5] -eq 248) -and ($btxModel.Textures[0].Rgba[4] -eq 0) -and ($btxModel.Textures[0].Rgba[7] -eq 255))
+    $wrongStampBtx = [byte[]]$btx.Clone(); $wrongStampBtx[0] = [byte][char]'X'
+    Assert 'A container that is not BTX0 refuses by signature' $(try { [void][DqixNsbtx]::Read($wrongStampBtx, 'x'); $false } catch { $true })
+    $noTexBtx = [byte[]]$btx.Clone()
+    Set-U32 $noTexBtx 0x10 0
+    Assert 'A BTX0 with no TEX0 section refuses instead of reporting zero textures' $(try { [void][DqixNsbtx]::Read($noTexBtx, 'x'); $false } catch { $true })
+
+    # A model on disk finds its texels next to it, by stem first.
+    $pairDirectory = Join-Path $run 'pair'
+    [void][IO.Directory]::CreateDirectory($pairDirectory)
+    [IO.File]::WriteAllBytes((Join-Path $pairDirectory 'fixture.nsbmd'), $bmd)
+    [IO.File]::WriteAllBytes((Join-Path $pairDirectory 'fixture.nsbtx'), $btx)
+    $bound = [DqixNsbmd]::ReadWithTextures((Join-Path $pairDirectory 'fixture.nsbmd'))
+    Assert 'A model file picks up the sibling NSBTX beside it and says so' ($bound.Textures.Count -eq 1 -and $bound.SiblingTexture -ceq 'fixture.nsbtx' -and $bound.Describe() -match 'texels from sibling fixture.nsbtx')
+    $exportedPair = [DqixNsbmdExport]::Export((Join-Path $pairDirectory 'fixture.nsbmd'), (Join-Path $pairDirectory 'obj'))
+    Assert 'The export of a model with a sibling NSBTX writes the borrowed texture PNG' ((Test-Path -LiteralPath (Join-Path $pairDirectory 'obj\tex.png')) -and $exportedPair -match '1 texture PNG')
+    $ambiguous = Join-Path $run 'ambiguous'
+    [void][IO.Directory]::CreateDirectory($ambiguous)
+    [IO.File]::WriteAllBytes((Join-Path $ambiguous 'fixture.nsbmd'), $bmd)
+    [IO.File]::WriteAllBytes((Join-Path $ambiguous 'other.nsbtx'), $btx)
+    [IO.File]::WriteAllBytes((Join-Path $ambiguous 'third.nsbtx'), $btx)
+    $unbound = [DqixNsbmd]::ReadWithTextures((Join-Path $ambiguous 'fixture.nsbmd'))
+    Assert 'Two candidate NSBTX files with no stem match are left unbound rather than guessed' ($unbound.Textures.Count -eq 0 -and [String]::IsNullOrEmpty($unbound.SiblingTexture))
+
     $paletteModel.Palettes.Add([int[]]@(-65536, -16711936))
     $paletteModel.Palettes.Add([int[]]@(-16776961, -1))
     Assert 'Repainting a texture with a named palette and an out-of-range palette are distinct' (([DqixNsbmd]::DecodeTexture($texelBytes, $paletteModel, 0, 1))[2] -eq 255 -and $(try { [void][DqixNsbmd]::DecodeTexture($texelBytes, $paletteModel, 0, 2); $false } catch { $true }))
