@@ -1,0 +1,127 @@
+<#
+.SYNOPSIS
+Measures bulk identity export on a synthetic catalog and pins its invariants.
+.DESCRIPTION
+Exports 256 synthetic assets twice, by identity, and records the measured cost of
+each run in a receipt. The assertions are invariants, not a fixed stopwatch: every
+exported PNG must be byte-identical to its source, names must be identical across
+runs, verification must cover every asset, and the whole run must stay under a
+generous pathological ceiling. The numbers go into the receipt so a later change
+can be compared instead of claimed.
+
+ROM-free. Artifacts stay under TEST_THROUGHPUT\run-<guid>.
+#>
+[CmdletBinding()]
+param([string]$TestRoot)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_THROUGHPUT' }
+Add-Type -AssemblyName System.Drawing
+if (-not ('DqixTextureExport' -as [type])) {
+    if ('DqixTextureCatalog' -as [type]) { throw 'Run throughput tests in a fresh PowerShell process (catalog and export are compiled together).' }
+    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+}
+$assetCount = 256
+$ceilingSeconds = 120.0
+$run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run-' + [Guid]::NewGuid().ToString('N'))
+$manifests = Join-Path $run 'catalog\manifests'
+$textures = Join-Path $run 'catalog\textures'
+$sources = Join-Path $run 'catalog\sources'
+foreach ($dir in @($manifests, $textures, $sources, (Join-Path $run 'export-1'), (Join-Path $run 'export-2'))) {
+    [IO.Directory]::CreateDirectory($dir) | Out-Null
+}
+$checks = New-Object 'System.Collections.Generic.List[object]'
+function Assert([string]$name, [bool]$condition) {
+    if (-not $condition) { throw "FAIL: $name (artifacts: $run)" }
+    $checks.Add([pscustomobject]@{ Test = $name; Passed = $true })
+}
+$sourceFile = Join-Path $sources 'original.bin'
+[IO.File]::WriteAllBytes($sourceFile, [byte[]]@(3, 1, 4, 1, 5, 9))
+$sourceHash = (Get-FileHash -LiteralPath $sourceFile).Hash.ToLowerInvariant()
+$assets = New-Object 'System.Collections.Generic.List[object]'
+$occurrences = New-Object 'System.Collections.Generic.List[object]'
+$nativeBytes = @{}
+$buildStart = [Diagnostics.Stopwatch]::StartNew()
+for ($index = 0; $index -lt $assetCount; $index++) {
+    $id = 'tex:{0:d4}' -f $index
+    $name = 'asset-{0:d4}.png' -f $index
+    $path = Join-Path $textures $name
+    $bitmap = New-Object Drawing.Bitmap(2, 3)
+    try {
+        for ($y = 0; $y -lt 3; $y++) {
+            for ($x = 0; $x -lt 2; $x++) { $bitmap.SetPixel($x, $y, [Drawing.Color]::FromArgb(255, ($index % 256), (($index * 7) % 256), (($index * 13) % 256))) }
+        }
+        $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally { $bitmap.Dispose() }
+    $nativeBytes[$id] = (Get-FileHash -LiteralPath $path).Hash
+    $assets.Add([pscustomobject]@{
+        AssetId = $id; Path = '..\textures\' + $name; Width = '2'; Height = '3'
+        PixelHash = [DqixTextureCatalog]::Read($path).Hash; Category = 'UI'; SourceTexture = 'synthetic'
+        SourcePath = $sourceFile; SourceSHA256 = $sourceHash; OccurrenceCount = '1'
+    })
+    $occurrences.Add([pscustomobject]@{
+        AssetId = $id; Path = '..\textures\' + $name; CanonicalPath = '..\textures\' + $name
+        SourcePath = $sourceFile; SourceSHA256 = $sourceHash; Source = 'alias-' + $id; OriginalId = 'alias-' + $id
+    })
+}
+$buildStart.Stop()
+$assets | Export-Csv -LiteralPath (Join-Path $manifests 'assets.csv') -NoTypeInformation -Encoding UTF8
+$occurrences | Export-Csv -LiteralPath (Join-Path $manifests 'occurrences.csv') -NoTypeInformation -Encoding UTF8
+$ids = @($assets | ForEach-Object { $_.AssetId })
+function Invoke-Export([string]$parent) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $result = [DqixTextureExport]::Export($assets.ToArray(), $occurrences.ToArray(), $manifests, $ids, $parent, $null, $null)
+    $watch.Stop()
+    return [pscustomobject]@{ Result = $result; Seconds = $watch.Elapsed.TotalSeconds }
+}
+$first = Invoke-Export (Join-Path $run 'export-1')
+$second = Invoke-Export (Join-Path $run 'export-2')
+Write-Host ('Measured: fixture build {0:N2} s, export 1 {1:N2} s, export 2 {2:N2} s.' -f $buildStart.Elapsed.TotalSeconds, $first.Seconds, $second.Seconds)
+Assert 'both runs export every asset' ($first.Result.AssetCount -eq $assetCount -and $second.Result.AssetCount -eq $assetCount)
+Assert 'both runs export every occurrence' ($first.Result.OccurrenceCount -eq $assetCount -and $second.Result.OccurrenceCount -eq $assetCount)
+$filesFirst = @(Get-ChildItem -LiteralPath (Join-Path $first.Result.OutputDirectory 'textures') -Filter '*.png')
+$filesSecond = @(Get-ChildItem -LiteralPath (Join-Path $second.Result.OutputDirectory 'textures') -Filter '*.png')
+Assert 'each run writes exactly one PNG per asset' ($filesFirst.Count -eq $assetCount -and $filesSecond.Count -eq $assetCount)
+$rowsFirst = @(Import-Csv (Join-Path $first.Result.OutputDirectory 'assets.csv'))
+$rowsSecond = @(Import-Csv (Join-Path $second.Result.OutputDirectory 'assets.csv'))
+Assert 'export names are deterministic across runs' ((@($rowsFirst | Select-Object -ExpandProperty Path) -join '|') -ceq (@($rowsSecond | Select-Object -ExpandProperty Path) -join '|'))
+$mismatch = New-Object 'System.Collections.Generic.List[string]'
+foreach ($row in $rowsFirst) {
+    $expected = $nativeBytes[$row.AssetId]
+    $actual = (Get-FileHash -LiteralPath (Join-Path $first.Result.OutputDirectory $row.CanonicalPath)).Hash
+    if ($actual -cne $expected) { $mismatch.Add($row.AssetId) }
+}
+Assert 'every exported PNG is byte-identical to its native source' ($mismatch.Count -eq 0)
+$mirrorMismatch = New-Object 'System.Collections.Generic.List[string]'
+foreach ($row in $rowsFirst) {
+    $mirror = @($rowsSecond | Where-Object AssetId -CEQ $row.AssetId)[0]
+    $left = (Get-FileHash -LiteralPath (Join-Path $first.Result.OutputDirectory $row.CanonicalPath)).Hash
+    $right = (Get-FileHash -LiteralPath (Join-Path $second.Result.OutputDirectory $mirror.CanonicalPath)).Hash
+    if ($left -cne $right) { $mirrorMismatch.Add($row.AssetId) }
+}
+Assert 'the second run reproduces the first byte for byte' ($mirrorMismatch.Count -eq 0)
+$proofFirst = Get-Content (Join-Path $first.Result.OutputDirectory 'verification.json') -Raw | ConvertFrom-Json
+$proofSecond = Get-Content (Join-Path $second.Result.OutputDirectory 'verification.json') -Raw | ConvertFrom-Json
+Assert 'verification covers every asset in both runs' ($proofFirst.Completed -and $proofSecond.Completed -and @($proofFirst.Verification).Count -eq $assetCount -and @($proofSecond.Verification).Count -eq $assetCount)
+Assert 'native source binaries are never copied' (@(Get-ChildItem $first.Result.OutputDirectory -Recurse -File | Where-Object Extension -eq '.bin').Count -eq 0)
+Assert 'the first run stays under the pathological ceiling' ($first.Seconds -lt $ceilingSeconds)
+Assert 'the second run stays under the pathological ceiling' ($second.Seconds -lt $ceilingSeconds)
+$perAssetMilliseconds = ($first.Seconds * 1000.0) / $assetCount
+$ratio = if ($first.Seconds -gt 0) { $second.Seconds / $first.Seconds } else { 1.0 }
+$receipt = [pscustomobject]@{
+    SchemaVersion = 1
+    Kind = 'dqix-synthetic-export-throughput'
+    AssetCount = $assetCount
+    FixtureBuildSeconds = [Math]::Round($buildStart.Elapsed.TotalSeconds, 3)
+    FirstExportSeconds = [Math]::Round($first.Seconds, 3)
+    SecondExportSeconds = [Math]::Round($second.Seconds, 3)
+    PerAssetMilliseconds = [Math]::Round($perAssetMilliseconds, 3)
+    SecondToFirstRatio = [Math]::Round($ratio, 3)
+    CeilingSeconds = $ceilingSeconds
+    DeterministicNames = $true
+    ByteExact = ($mismatch.Count -eq 0 -and $mirrorMismatch.Count -eq 0)
+    Note = 'Synthetic 2x3 PNG catalog; measures the export path only, not a ROM build.'
+}
+[IO.File]::WriteAllText((Join-Path $run 'receipt.json'), ($receipt | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding($false)))
+Assert 'the run records its measurement' (Test-Path -LiteralPath (Join-Path $run 'receipt.json'))
+Write-Host ('{0} throughput assertions passed; {1:N1} ms per asset. Receipt: {2}' -f $checks.Count, $perAssetMilliseconds, (Join-Path $run 'receipt.json'))
