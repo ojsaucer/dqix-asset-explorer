@@ -3509,6 +3509,28 @@
                                        "DurationSeconds":  1.7
                                    },
                       "Note":  "P2-05 first step: BMD0/BTX0 rows reconciled against the UNPACKED listing, container grouping, model/texture pairing, length agreement, and a magic check through DqixLzDecompressor when the bytes ship. Synthetic files in the gate; -BundlePath is the real-checkpoint use."
+                  },
+                  {
+                      "Name":  "Test-DqixAreaResourceInventory.ps1",
+                      "Area":  "maps",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaResourceInventory.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  1.5
+                                   },
+                      "Note":  "P2-07 first step: the build's map-source inventory and its summary declaration reconciled against TEXTURE_2D/files.csv and the UNPACKED listing, with per-key and per-family counts and keys that have no model. Synthetic bundles in the gate; -BundlePath is the real-checkpoint use."
                   }
               ],
     "AuditDate":  "2026-12-08"

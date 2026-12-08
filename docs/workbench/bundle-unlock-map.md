@@ -59,6 +59,17 @@ magic after `DqixLzDecompressor` has decoded an LZ10 file, refusing a magic that
 disagrees with the record. Rows the listing never declares are refusals; listing
 rows the pass never recorded are reported as a coverage number.
 
+First step for P2-07, already gated: `Test-DqixAreaResourceInventory.ps1
+-BundlePath <bundle> -ReceiptPath <new>.json`. It reconciles the build's own map
+inventory (`TEXTURE_MAPS\obg-sources.csv` plus its `summary.json` declaration
+kind and source count) against `TEXTURE_2D\files.csv` and `UNPACKED-listing.csv`:
+the summary's `InventorySHA256` must be the shipped inventory's hash, every
+source's hash must equal the texture pass's recorded hash for that file, and every
+length must match the listing. Each is a refusal. Reported as numbers: the OBG
+count, the map keys they cover, sources per family, and the map keys with no model
+beside them. Map keys are labelled from the file name; the build's `g<group>r<key>`
+scene folders need the ROM-derived area scene analysis and are not claimed here.
+
 **5. P2-08 text and structured data, then P2-09 unknowns.** Text formats are
 unknown until the size-by-extension breakdown says which archives are worth
 opening; P2-09 is the queue of what P1-02 could not classify, so it must run
