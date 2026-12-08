@@ -451,6 +451,172 @@ try{
     Assert 'The application export writes the members and reports what it wrote' ([DqixArchiveActions]::Export((Join-Path $run 'packed.narc'), $applicationDestination) -match 'Wrote 3 member' -and (Test-Path -LiteralPath (Join-Path $applicationDestination 't.nsbtx')))
 
 
+    # Native NSBMD geometry: a container with one MDL0 section holds a dictionary, a model record, a
+    # node dictionary, a shape dictionary whose record points at a GXFIFO command stream, and a
+    # material list with its pairing dictionaries. The fixture below builds exactly that shape (the
+    # offsets are the ones the retail files use, verified against chara_pc.gp2 models), so the reader
+    # is held to the real structure rather than to an idealised one.
+    $bmd = New-Object byte[] 0x170
+    Set-Ascii $bmd 0 'BMD0' 8
+    Set-U16 $bmd 4 0xFEFF
+    Set-U16 $bmd 6 2
+    Set-U32 $bmd 8 0x170
+    Set-U16 $bmd 0x0C 0x10
+    Set-U16 $bmd 0x0E 1
+    Set-U32 $bmd 0x10 0x14
+    Set-Ascii $bmd 0x14 'MDL0' 8
+    Set-U32 $bmd 0x18 0x15C
+    # MDL0 dictionary at 0x1C: revision 0, one model, entry size 4, model offset 0x30, name.
+    $bmd[0x1C] = 0; $bmd[0x1D] = 1
+    Set-U16 $bmd 0x1E 0x28
+    Set-U16 $bmd 0x20 8
+    Set-U16 $bmd 0x22 0x10
+    Set-U32 $bmd 0x24 0x17F
+    Set-U32 $bmd 0x28 0x00010045
+    Set-U16 $bmd 0x2C 4
+    Set-U16 $bmd 0x2E 8
+    Set-U32 $bmd 0x30 0x30
+    Set-Ascii $bmd 0x34 'fixture' 16
+    # Model record at 0x44.
+    $model = 0x44
+    Set-U32 $bmd ($model + 0x00) 0x12C
+    Set-U32 $bmd ($model + 0x04) 0
+    Set-U32 $bmd ($model + 0x08) 0xD4
+    Set-U32 $bmd ($model + 0x0C) 0x70
+    Set-U32 $bmd ($model + 0x10) 0
+    $bmd[$model + 0x17] = 1
+    $bmd[$model + 0x18] = 1
+    $bmd[$model + 0x19] = 1
+    Set-U16 $bmd ($model + 0x24) 4
+    Set-U16 $bmd ($model + 0x26) 1
+    Set-U16 $bmd ($model + 0x28) 2
+    Set-U16 $bmd ($model + 0x2A) 1
+    # Node dictionary at model+0x40 (0x84), one node with all-identity flags.
+    $nodes = $model + 0x40
+    $bmd[$nodes] = 0; $bmd[$nodes + 1] = 1
+    Set-U16 $bmd ($nodes + 2) 0x28
+    Set-U16 $bmd ($nodes + 4) 8
+    Set-U16 $bmd ($nodes + 6) 0x10
+    Set-U32 $bmd ($nodes + 8) 0x17F
+    Set-U32 $bmd ($nodes + 0x0C) 0x00010045
+    Set-U16 $bmd ($nodes + 0x10) 4
+    Set-U16 $bmd ($nodes + 0x12) 8
+    Set-U32 $bmd ($nodes + 0x14) 0x28
+    Set-Ascii $bmd ($nodes + 0x18) 'root' 16
+    Set-U16 $bmd ($nodes + 0x28) 7
+    # Shape dictionary at model+0x70 (0xB4) and the record at 0xDC.
+    $shapes = $model + 0x70
+    $bmd[$shapes] = 0; $bmd[$shapes + 1] = 1
+    Set-U16 $bmd ($shapes + 2) 0x28
+    Set-U16 $bmd ($shapes + 4) 8
+    Set-U16 $bmd ($shapes + 6) 0x10
+    Set-U32 $bmd ($shapes + 8) 0x17F
+    Set-U32 $bmd ($shapes + 0x0C) 0x00010045
+    Set-U16 $bmd ($shapes + 0x10) 4
+    Set-U16 $bmd ($shapes + 0x12) 8
+    Set-U32 $bmd ($shapes + 0x14) 0x28
+    Set-Ascii $bmd ($shapes + 0x18) 'body' 16
+    $shape = 0xDC
+    Set-U16 $bmd ($shape + 0x02) 0x10
+    Set-U32 $bmd ($shape + 0x08) 0x10
+    Set-U32 $bmd ($shape + 0x0C) 44
+    # GXFIFO commands at 0xEC: BEGIN quad, four VTX_16, END.
+    $commands = $shape + 0x10
+    $bmd[$commands] = 0x40; $bmd[$commands + 1] = 0x23; $bmd[$commands + 2] = 0x23; $bmd[$commands + 3] = 0x23
+    Set-U32 $bmd ($commands + 4) 1
+    $quad = @(@(0, 0, 0), @(0x1000, 0, 0), @(0x1000, 0x1000, 0), @(0, 0x1000, 0))
+    for ($i = 0; $i -lt 3; $i++) {
+        $at = $commands + 8 + $i * 8
+        Set-U32 $bmd $at (($quad[$i][0] -band 0xFFFF) -bor (($quad[$i][1] -band 0xFFFF) -shl 16))
+        Set-U32 $bmd ($at + 4) ($quad[$i][2] -band 0xFFFF)
+    }
+    $second = $commands + 32
+    $bmd[$second] = 0x23; $bmd[$second + 1] = 0x41; $bmd[$second + 2] = 0; $bmd[$second + 3] = 0
+    Set-U32 $bmd ($second + 4) (($quad[3][0] -band 0xFFFF) -bor (($quad[3][1] -band 0xFFFF) -shl 16))
+    Set-U32 $bmd ($second + 8) ($quad[3][2] -band 0xFFFF)
+    # Material list at model+0xD4 (0x118): no pairing dictionaries, one 0x2C material at list+0x2C.
+    $list = $model + 0xD4
+    Set-U16 $bmd $list 0
+    Set-U16 $bmd ($list + 2) 0
+    $materials = $list + 4
+    $bmd[$materials] = 0; $bmd[$materials + 1] = 1
+    Set-U16 $bmd ($materials + 2) 0x28
+    Set-U16 $bmd ($materials + 4) 8
+    Set-U16 $bmd ($materials + 6) 0x10
+    Set-U32 $bmd ($materials + 8) 0x17F
+    Set-U32 $bmd ($materials + 0x0C) 0x00010045
+    Set-U16 $bmd ($materials + 0x10) 4
+    Set-U16 $bmd ($materials + 0x12) 8
+    Set-U32 $bmd ($materials + 0x14) 0x2C
+    Set-Ascii $bmd ($materials + 0x18) 'skin' 16
+    $material = $list + 0x2C
+    Set-U16 $bmd ($material + 0x02) 0x2C
+    Set-U32 $bmd ($material + 0x04) 0x7FFF7FFF
+    Set-U32 $bmd ($material + 0x0C) 0x001F0000
+    Set-U32 $bmd ($material + 0x18) 0xFFFFFFFF
+    Set-U16 $bmd ($material + 0x1E) 0x1FCE
+    Set-U32 $bmd ($material + 0x24) 0x1000
+    Set-U32 $bmd ($material + 0x28) 0x1000
+
+    $mesh = [DqixNsbmd]::Read($bmd, 'fixture/model.nsbmd')
+    Assert 'A native model reads its node, shape, material and vertex counts' ($mesh.Nodes.Count -eq 1 -and $mesh.Shapes.Count -eq 1 -and $mesh.Materials.Count -eq 1 -and $mesh.VertexCount -eq 4)
+    Assert 'The GXFIFO stream decodes four vertices and two triangles from one quad' ($mesh.Shapes[0].Positions.Count -eq 4 -and $mesh.Shapes[0].Triangles.Count -eq 6)
+    Assert 'Positions are decoded in the 1.3.12 fixed-point the file stores' ($mesh.Shapes[0].Positions[2][0] -eq 1 -and $mesh.Shapes[0].Positions[2][1] -eq 1 -and $mesh.Shapes[0].Positions[1][2] -eq 0)
+    Assert 'The node keeps its identity transform and name' ($mesh.Nodes[0].Name -ceq 'root' -and $mesh.Nodes[0].Translation[0] -eq 0 -and $mesh.Nodes[0].Rotation[0] -eq 1)
+    Assert 'The material keeps its polygon attributes and no texture name' ($mesh.Materials[0].PolygonAttr -eq 0x001F0000 -and [String]::IsNullOrEmpty($mesh.Materials[0].TextureName))
+    Assert 'The model describes itself in one line' ($mesh.Describe() -ceq 'BMD0: model "fixture", 1 node(s), 1 shape(s), 2 triangle(s), 1 material(s), 0 texture(s) (no texture section; bind a sibling NSBTX).')
+    $modelPath = Join-Path $run 'native\fixture.nsbmd'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $modelPath)) | Out-Null
+    [IO.File]::WriteAllBytes($modelPath, $bmd)
+    $objDirectory = Join-Path $run 'native\obj'
+    $exported = [DqixNsbmdExport]::Export($modelPath, $objDirectory)
+    $objText = [IO.File]::ReadAllText((Join-Path $objDirectory 'fixture.obj'))
+    Assert 'Export writes an OBJ with four vertices, two faces and the material library' ((($objText -split "`n" | Where-Object { $_ -match '^v ' }).Count -eq 4) -and (($objText -split "`n" | Where-Object { $_ -match '^f ' }).Count -eq 2) -and $objText.Contains('mtllib fixture.mtl'))
+    Assert 'Export writes the MTL and the skeleton sidecar' ((Test-Path -LiteralPath (Join-Path $objDirectory 'fixture.mtl')) -and (Test-Path -LiteralPath (Join-Path $objDirectory 'fixture.skeleton.json')))
+    Assert 'Export reports what it wrote' ($exported -match '2 triangle\(s\)' -and $exported -match '1 skeleton node')
+    Assert 'A truncated model refuses with its offset' $(try { [void][DqixNsbmd]::Read([byte[]]($bmd[0..200]), 'x'); $false } catch { $true })
+    $badStamp = [byte[]]$bmd.Clone(); $badStamp[0] = [byte][char]'X'
+    Assert 'A container with the wrong signature refuses' $(try { [void][DqixNsbmd]::Read($badStamp, 'x'); $false } catch { $true })
+    $badCommand = [byte[]]$bmd.Clone()
+    Set-U32 $badCommand ($shape + 0x0C) 4
+    Assert 'A shape whose command list is too short for its opcodes refuses' $(try { [void][DqixNsbmd]::Read($badCommand, 'x'); $false } catch { $true })
+
+    # Model panel clip surface: clips listed by source path (two identical leaf names stay distinct),
+    # the decoded channel summary for the selection, and the JSON export of that clip.
+    $clipRoot = Join-Path $run 'native\clips'
+    [IO.Directory]::CreateDirectory((Join-Path $clipRoot 'left')) | Out-Null
+    [IO.Directory]::CreateDirectory((Join-Path $clipRoot 'right')) | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $clipRoot 'left\swing.nsbta'), $bta)
+    [IO.File]::WriteAllBytes((Join-Path $clipRoot 'right\swing.nsbta'), $bta)
+    $clipMembers = [Collections.Generic.List[DqixAnimationMember]]::new()
+    foreach ($side in @('left', 'right')) {
+        $member = [DqixAnimationMember]::new()
+        $member.Path = Join-Path (Join-Path $clipRoot $side) 'swing.nsbta'
+        $member.Identity = $side + '/swing.nsbta'
+        $member.Kind = 'nsbta'
+        $member.Name = 'swing.nsbta'
+        $clipMembers.Add($member)
+    }
+    $clipPanel = [DqixModelClipPanel]::new()
+    $clipPanel.ClipSummaryProvider = [Func[DqixAnimationMember, string]] { param($member) [DqixModelClipActions]::Summary($member) }
+    $clipPanel.ClipExporter = [Func[DqixAnimationMember, string, string]] { param($member, $destination) [DqixModelClipActions]::Export($member, $destination) }
+    $clipPanel.Load($clipMembers)
+    Assert 'The model panel lists both clips even though their leaf names match' ($clipPanel.ClipCount -eq 2 -and $clipPanel.SelectedClipPath -ceq 'left/swing.nsbta')
+    Assert 'The selected clip shows the decoded channel summary from the native reader' ($clipPanel.SummaryText -match 'nsbta clip: 4 frame' -and $clipPanel.SummaryText -match 'left/swing.nsbta')
+    $clipPanel.SelectClip('right/swing.nsbta')
+    Assert 'Selecting by source path moves the summary to that clip' ($clipPanel.SummaryText -match 'right/swing.nsbta')
+    $clipJson = Join-Path $run 'native\clips\right.json'
+    $clipHash = $clipPanel.ExportSelectedClipTo($clipJson)
+    Assert 'The panel exports the selected clip as JSON and reports its hash' ($clipHash -ceq (Get-FileHash -LiteralPath $clipJson -Algorithm SHA256).Hash.ToLowerInvariant())
+    Assert 'The exported clip JSON carries the decoded channels' ([IO.File]::ReadAllText($clipJson).Contains('"kind":"nsbta"'))
+    $clipPanel.ClipExporter = [Func[DqixAnimationMember, string, string]] { param($member, $destination) throw 'destination already exists' }
+    Assert 'A refusing clip exporter is reported in the panel status instead of thrown' ($null -eq $clipPanel.ExportSelectedClipTo($clipJson) -and $clipPanel.StatusText -match 'clip export refused')
+    $bareClipPanel = [DqixModelClipPanel]::new()
+    $bareClipPanel.Load($clipMembers)
+    Assert 'Clip export reports itself unavailable when no exporter is wired in' ($null -eq $bareClipPanel.ExportSelectedClipTo((Join-Path $run 'native\clips\bare.json')) -and $bareClipPanel.StatusText -match 'unavailable')
+    $bareClipPanel.Load([Collections.Generic.List[DqixAnimationMember]]::new())
+    Assert 'A model with no attached clips says so instead of showing an empty list' ($bareClipPanel.ClipCount -eq 0 -and $bareClipPanel.StatusText -match 'no attached clips')
+
     # The application adapter the viewer wires into the All Files panel.
     $clipDirectory = Join-Path $run 'clips'
     [IO.Directory]::CreateDirectory($clipDirectory) | Out-Null

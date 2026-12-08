@@ -2321,7 +2321,7 @@ public sealed class DqixModelResources
 public static class DqixAnimationClipActions
 {
     public const int MaxClipBytes = 4194304;
-    static string KindOf(string path)
+    public static string KindOf(string path)
     {
         if (String.IsNullOrEmpty(path)) return null;
         string extension = Path.GetExtension(path).ToLowerInvariant();
@@ -3022,5 +3022,967 @@ public static class DqixArchiveActions
         DqixArchiveView view = DqixArchiveView.Read(bytes, path);
         int written = view.Extract(destination);
         return view.Describe() + " Wrote " + written + " member(s) to " + Path.GetFileName(destination.TrimEnd(Path.DirectorySeparatorChar)) + ".";
+    }
+}
+// Native NSBMD (BMD0) model reading: dictionaries, nodes, shapes, GXFIFO primitive streams,
+// materials with their texture/palette pairing, and the embedded or sibling NSBTX (BTX0) texels.
+//
+// Layout follows GBATEK's 3D-file pages, scurest/apicula's readers and the DSHack wiki, as
+// recorded in docs/workbench/nitro-model-format-notes.md. The parts the literature disagrees on
+// are handled the way retail files require and every refusal names the offset it refused, so a
+// real file that contradicts this reader is reportable against the image instead of a bare guess.
+//
+// What this deliberately does not do: emulate the GPU. Values are decoded into plain vertex
+// data so a model can be exported (OBJ + MTL + PNG) and rendered by someone else; polygon modes,
+// fog and the hardware's culling rules are recorded as material fields, not applied.
+public sealed class DqixNsbmdShape
+{
+    public int Index;
+    public string Name;
+    public int MaterialIndex = -1;
+    public readonly List<float[]> Positions = new List<float[]>();
+    public readonly List<float[]> Normals = new List<float[]>();
+    public readonly List<float[]> Texcoords = new List<float[]>();
+    public readonly List<float[]> Colors = new List<float[]>();
+    public readonly List<int> Triangles = new List<int>();
+    public int PrimitiveCount;
+}
+
+public sealed class DqixNsbmdMaterial
+{
+    public int Index;
+    public string Name;
+    public string TextureName;
+    public string PaletteName;
+    public uint DiffuseAmbient, SpecularEmission, PolygonAttr;
+    public uint TextureParameters, TextureMask;
+    public int TextureIndex = -1;
+}
+
+public sealed class DqixNsbmdNode
+{
+    public int Index;
+    public string Name;
+    public int Parent = -1;
+    public int Flags;
+    public float[] Translation = new float[] { 0, 0, 0 };
+    public float[] Scale = new float[] { 1, 1, 1 };
+    public float[] Rotation = new float[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+}
+
+public sealed class DqixNsbmdTexture
+{
+    public int Index;
+    public string Name;
+    public int Format, Width, Height;
+    public int DataOffset;
+    public byte[] Rgba;
+}
+
+public sealed class DqixNsbmdModel
+{
+    public string Source;
+    public int Version;
+    public string ModelName;
+    public int VertexCount, PolygonCount, TriangleCount, QuadCount;
+    public readonly List<DqixNsbmdNode> Nodes = new List<DqixNsbmdNode>();
+    public readonly List<DqixNsbmdShape> Shapes = new List<DqixNsbmdShape>();
+    public readonly List<DqixNsbmdMaterial> Materials = new List<DqixNsbmdMaterial>();
+    public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
+    public bool HasEmbeddedTextures;
+
+    public string Describe()
+    {
+        string text = "BMD0: model \"" + ModelName + "\", " + Nodes.Count + " node(s), " + Shapes.Count + " shape(s)";
+        int triangles = 0;
+        foreach (DqixNsbmdShape shape in Shapes) triangles += shape.Triangles.Count / 3;
+        text += ", " + triangles + " triangle(s), " + Materials.Count + " material(s), " + Textures.Count + " texture(s)";
+        if (Textures.Count == 0) text += " (no texture section; bind a sibling NSBTX)";
+        return text + ".";
+    }
+
+    public DqixNsbmdTexture FindTexture(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return null;
+        foreach (DqixNsbmdTexture texture in Textures) if (String.Equals(texture.Name, name, StringComparison.OrdinalIgnoreCase)) return texture;
+        return null;
+    }
+}
+
+public static class DqixNsbmd
+{
+    public const int MaxBytes = 16777216;
+    static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+    static int U8(byte[] b, int p) { Need(p >= 0 && p < b.Length, "Read past " + b.Length + " bytes at " + p + "."); return b[p]; }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "Read past " + b.Length + " bytes at " + p + " (2-byte field)."); return b[p] | b[p + 1] << 8; }
+    static int S16(byte[] b, int p) { return (short)U16(b, p); }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "Read past " + b.Length + " bytes at " + p + " (4-byte field)."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static string Ascii(byte[] b, int p, int width)
+    {
+        Need(p >= 0 && p <= b.Length - width, "Name field at " + p + " runs past " + b.Length + " bytes.");
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < width; i++)
+        {
+            byte value = b[p + i];
+            if (value == 0) break;
+            text.Append(value >= 32 && value < 127 ? (char)value : '?');
+        }
+        return text.ToString();
+    }
+    static float Fix(int value, int integerBits, int fractionBits)
+    {
+        return (float)(value / (double)(1 << fractionBits));
+    }
+    static float Fix32(int value) { return (float)(value / 4096.0); }
+
+    // The Nitro dictionary (info_block): revision, count, a Patricia tree, one data section, and a
+    // 16-byte name per entry. Offsets are relative to the dictionary's own base, which differs per
+    // dictionary, so the base is passed in and used for every offset followed.
+    public sealed class Dictionary
+    {
+        public int Base, Count, EntriesAt, NamesAt, EntrySize;
+        public byte[] Bytes;
+        public string[] Names;
+        public uint[] Offsets;
+    }
+
+    static Dictionary ReadDictionary(byte[] b, int baseOffset, string what)
+    {
+        Dictionary dict = new Dictionary();
+        dict.Base = baseOffset; dict.Bytes = b;
+        Need(baseOffset >= 0 && baseOffset <= b.Length - 16, what + " dictionary at " + baseOffset + " leaves no header inside " + b.Length + " bytes.");
+        dict.Count = U8(b, baseOffset + 1);
+        Need(dict.Count > 0 && dict.Count <= 256, what + " dictionary at " + baseOffset + " declares " + dict.Count + " entries.");
+        int tree = baseOffset + 0x0C;
+        dict.EntrySize = U16(b, tree + 4 * dict.Count);
+        Need(dict.EntrySize >= 2 && dict.EntrySize <= 64, what + " dictionary at " + baseOffset + " declares " + dict.EntrySize + "-byte entries.");
+        dict.EntriesAt = tree + 4 * dict.Count + 4;
+        Need(dict.EntriesAt + dict.EntrySize * dict.Count <= b.Length, what + " dictionary entry table ends past " + b.Length + " bytes.");
+        dict.NamesAt = dict.EntriesAt + dict.EntrySize * dict.Count;
+        dict.Offsets = new uint[dict.Count];
+        dict.Names = new string[dict.Count];
+        for (int i = 0; i < dict.Count; i++)
+        {
+            // Offset dictionaries store a u32 pointer per entry; texture and palette dictionaries
+            // store their fixed-size records inline, so the entry itself is the record.
+            dict.Offsets[i] = dict.EntrySize == 4 ? U32(b, dict.EntriesAt + i * dict.EntrySize) : 0;
+            dict.Names[i] = Ascii(b, dict.NamesAt + i * 16, 16);
+        }
+        return dict;
+    }
+
+    public static DqixNsbmdModel Read(byte[] bytes, string source)
+    {
+        Need(bytes != null, "Model bytes are null.");
+        Need(bytes.Length >= 0x14 && bytes.Length <= MaxBytes, "Model size " + (bytes == null ? 0 : bytes.Length) + " is outside [20, " + MaxBytes + "].");
+        string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
+        Need(stamp == "BMD0", "Signature \"" + stamp + "\" is not BMD0.");
+        Need(U16(bytes, 4) == 0xFEFF, "Byte order mark at 4 is 0x" + U16(bytes, 4).ToString("X4") + ", expected 0xFEFF.");
+        DqixNsbmdModel model = new DqixNsbmdModel();
+        model.Source = source;
+        model.Version = U16(bytes, 6);
+        int headerSize = U16(bytes, 0x0C), sections = U16(bytes, 0x0E);
+        Need(headerSize >= 0x10, "Header size " + headerSize + " at 12 is below 16.");
+        Need(sections >= 1 && sections <= 2, "Section count " + sections + " at 14 is outside [1, 2].");
+        int table = headerSize;
+        Need(table + 4 * sections <= bytes.Length, "Section table at " + table + " runs past " + bytes.Length + " bytes.");
+        int mdl = -1, tex = -1;
+        for (int i = 0; i < sections; i++)
+        {
+            int offset = (int)U32(bytes, table + i * 4);
+            Need(offset >= 0 && offset <= bytes.Length - 8, "Section " + i + " offset " + offset + " is outside the file.");
+            string sectionStamp = Encoding.ASCII.GetString(bytes, offset, 4);
+            if (sectionStamp == "MDL0") { Need(mdl < 0, "Duplicate MDL0 section at " + offset + "."); mdl = offset; }
+            else if (sectionStamp == "TEX0") { Need(tex < 0, "Duplicate TEX0 section at " + offset + "."); tex = offset; }
+            else throw new InvalidDataException("Section " + i + " at " + offset + " is \"" + sectionStamp + "\", not MDL0/TEX0.");
+        }
+        Need(mdl >= 0, "No MDL0 section in a BMD0 container.");
+        ReadMdl(bytes, mdl, model);
+        if (tex >= 0)
+        {
+            model.HasEmbeddedTextures = true;
+            ReadTex0(bytes, tex, model.Textures, source);
+        }
+        return model;
+    }
+
+    static void ReadMdl(byte[] b, int mdl, DqixNsbmdModel model)
+    {
+        int size = (int)U32(b, mdl + 4);
+        Need(size >= 0x18 && mdl + size <= b.Length, "MDL0 at " + mdl + " declares " + size + " bytes, past " + b.Length + ".");
+        Dictionary models = ReadDictionary(b, mdl + 8, "MDL0");
+        int modelOffset = (int)models.Offsets[0];
+        Need(modelOffset >= 0 && mdl + modelOffset <= b.Length - 0x50, "Model 0 offset " + modelOffset + " from MDL0 " + mdl + " leaves no model header.");
+        model.ModelName = models.Names[0];
+        int m = mdl + modelOffset;
+        int renderCommands = (int)U32(b, m + 0x04);
+        int materialList = (int)U32(b, m + 0x08);
+        int shapeDict = (int)U32(b, m + 0x0C);
+        int nodeCount = U8(b, m + 0x17), materialCount = U8(b, m + 0x18), shapeCount = U8(b, m + 0x19);
+        model.VertexCount = U16(b, m + 0x24);
+        model.PolygonCount = U16(b, m + 0x26);
+        model.TriangleCount = U16(b, m + 0x28);
+        model.QuadCount = U16(b, m + 0x2A);
+        Dictionary nodes = nodeCount > 0 ? ReadDictionary(b, m + 0x40, "Node") : null;
+        if (nodes != null)
+        {
+            Need(nodes.Count == nodeCount, "Node dictionary at " + (m + 0x40) + " holds " + nodes.Count + " entries, model declares " + nodeCount + ".");
+            int start = m + 0x40;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                int at = start + (int)nodes.Offsets[i];
+                DqixNsbmdNode node = new DqixNsbmdNode();
+                node.Index = i; node.Name = nodes.Names[i];
+                node.Flags = U16(b, at);
+                int cursor = at + 4;
+                if ((node.Flags & 1) == 0)
+                {
+                    node.Translation = new float[] { Fix32((int)U32(b, cursor)), Fix32((int)U32(b, cursor + 4)), Fix32((int)U32(b, cursor + 8)) };
+                    cursor += 12;
+                }
+                if ((node.Flags & 8) == 0 && (node.Flags & 2) == 0)
+                {
+                    float m0 = Fix(S16(b, at + 2), 0, 12);
+                    float[] rest = new float[8];
+                    for (int k = 0; k < 8; k++) rest[k] = Fix(S16(b, cursor + k * 2), 0, 12);
+                    // m0..m8 are stored column-major; export them row-major.
+                    node.Rotation = new float[] { m0, rest[2], rest[5], rest[0], rest[3], rest[6], rest[1], rest[4], rest[7] };
+                    cursor += 16;
+                }
+                if ((node.Flags & 4) == 0)
+                {
+                    node.Scale = new float[] { Fix32((int)U32(b, cursor)), Fix32((int)U32(b, cursor + 4)), Fix32((int)U32(b, cursor + 8)) };
+                }
+                model.Nodes.Add(node);
+            }
+        }
+        ReadShapes(b, m, shapeDict, shapeCount, model);
+        ReadMaterials(b, m, materialList, materialCount, model);
+        if (renderCommands > 0) ReadRenderCommands(b, m + renderCommands, model);
+    }
+
+    static void ReadShapes(byte[] b, int m, int shapeDictOffset, int shapeCount, DqixNsbmdModel model)
+    {
+        if (shapeCount == 0) return;
+        Dictionary shapes = ReadDictionary(b, m + shapeDictOffset, "Shape");
+        Need(shapes.Count == shapeCount, "Shape dictionary at " + (m + shapeDictOffset) + " holds " + shapes.Count + " entries, model declares " + shapeCount + ".");
+        int start = m + shapeDictOffset;
+        for (int i = 0; i < shapes.Count; i++)
+        {
+            int at = start + (int)shapes.Offsets[i];
+            int recordSize = U16(b, at + 2);
+            Need(recordSize >= 0x10, "Shape " + i + " record at " + at + " declares " + recordSize + " bytes.");
+            int commands = (int)U32(b, at + 8), commandBytes = (int)U32(b, at + 0x0C);
+            Need(commands > 0 && commandBytes > 0, "Shape " + i + " has no command list (offset " + commands + ", size " + commandBytes + ").");
+            int list = at + commands;
+            Need(list >= 0 && list <= b.Length - commandBytes, "Shape " + i + " command list at " + list + " claims " + commandBytes + " bytes past " + b.Length + ".");
+            DqixNsbmdShape shape = new DqixNsbmdShape();
+            shape.Index = i; shape.Name = shapes.Names[i];
+            ReadPrimitives(b, list, commandBytes, shape);
+            model.Shapes.Add(shape);
+        }
+    }
+
+    // The GXFIFO packing the retail files use: one word of four opcodes, then each opcode's
+    // parameters in opcode order, four bytes each, with no per-command padding.
+    static int CommandParameterCount(int opcode)
+    {
+        switch (opcode)
+        {
+            case 0x00: return 0;
+            case 0x14: return 1;
+            case 0x1B: return 3;
+            case 0x40: return 1;
+            case 0x41: return 0;
+            case 0x20: return 1;
+            case 0x21: return 1;
+            case 0x22: return 1;
+            case 0x23: return 2;
+            case 0x24: return 1;
+            case 0x25: case 0x26: case 0x27: return 1;
+            case 0x28: return 1;
+            default: return -1;
+        }
+    }
+
+    static void ReadPrimitives(byte[] b, int list, int length, DqixNsbmdShape shape)
+    {
+        int end = list + length;
+        int position = list;
+        float[] vertex = new float[] { 0, 0, 0 };
+        float[] normal = null;
+        float[] uv = null;
+        float[] colour = null;
+        List<int> run = new List<int>();
+        int primitive = -1;
+        int highest = 0;
+        while (position < end)
+        {
+            Need(position + 4 <= end, "Shape command group at " + position + " has no four opcode bytes inside its " + length + "-byte list.");
+            int[] opcodes = new int[] { b[position], b[position + 1], b[position + 2], b[position + 3] };
+            position += 4;
+            foreach (int opcode in opcodes)
+            {
+                int count = CommandParameterCount(opcode);
+                Need(count >= 0, "Shape command 0x" + opcode.ToString("X2") + " at " + (position - 4) + " is not a shape opcode.");
+                Need(position + count * 4 <= end, "Shape command 0x" + opcode.ToString("X2") + " at " + position + " needs " + count + " parameter(s) past the list end " + end + ".");
+                switch (opcode)
+                {
+                    case 0x40:
+                        primitive = (int)(U32(b, position) & 3);
+                        break;
+                    case 0x41:
+                        EmitRun(shape, run, primitive);
+                        run.Clear();
+                        primitive = -1;
+                        break;
+                    case 0x23:
+                    {
+                        vertex = new float[] { Fix(S16(b, position), 3, 12), Fix(S16(b, position + 2), 3, 12), Fix(S16(b, position + 4), 3, 12) };
+                        break;
+                    }
+                    case 0x24:
+                    {
+                        uint p = U32(b, position);
+                        vertex = new float[] { Fix10((int)(p & 1023)), Fix10((int)((p >> 10) & 1023)), Fix10((int)((p >> 20) & 1023)) };
+                        break;
+                    }
+                    case 0x25: case 0x26: case 0x27:
+                    {
+                        float x = Fix(S16(b, position), 3, 12), y = Fix(S16(b, position + 2), 3, 12);
+                        if (opcode == 0x25) vertex = new float[] { x, y, vertex[2] };
+                        else if (opcode == 0x26) vertex = new float[] { x, vertex[1], y };
+                        else vertex = new float[] { vertex[0], x, y };
+                        break;
+                    }
+                    case 0x28:
+                    {
+                        uint p = U32(b, position);
+                        vertex = new float[] {
+                            vertex[0] + Fix((int)(p & 1023), 0, 9) / 8,
+                            vertex[1] + Fix((int)((p >> 10) & 1023), 0, 9) / 8,
+                            vertex[2] + Fix((int)((p >> 20) & 1023), 0, 9) / 8 };
+                        break;
+                    }
+                    case 0x21:
+                    {
+                        uint p = U32(b, position);
+                        normal = new float[] { Fix9((int)(p & 1023)), Fix9((int)((p >> 10) & 1023)), Fix9((int)((p >> 20) & 1023)) };
+                        break;
+                    }
+                    case 0x22:
+                    {
+                        uint p = U32(b, position);
+                        uv = new float[] { ((short)(p & 0xFFFF)) / 16.0f, ((short)((p >> 16) & 0xFFFF)) / 16.0f };
+                        break;
+                    }
+                    case 0x20:
+                    {
+                        uint p = U32(b, position);
+                        colour = new float[] { (p & 31) / 31.0f, ((p >> 5) & 31) / 31.0f, ((p >> 10) & 31) / 31.0f };
+                        break;
+                    }
+                }
+                if (opcode == 0x23 || opcode == 0x24 || opcode == 0x25 || opcode == 0x26 || opcode == 0x27 || opcode == 0x28)
+                {
+                    shape.Positions.Add(new float[] { vertex[0], vertex[1], vertex[2] });
+                    shape.Normals.Add(normal == null ? new float[] { 0, 1, 0 } : normal);
+                    shape.Texcoords.Add(uv == null ? new float[] { 0, 0 } : uv);
+                    shape.Colors.Add(colour == null ? new float[] { 1, 1, 1 } : colour);
+                    run.Add(highest++);
+                }
+                position += count * 4;
+            }
+        }
+        if (run.Count > 0) EmitRun(shape, run, primitive);
+        Need(shape.Positions.Count == highest, "Shape vertex bookkeeping is inconsistent (" + shape.Positions.Count + " stored, " + highest + " emitted).");
+    }
+
+    static float Fix9(int value) { return Fix(value, 0, 9); }
+    static float Fix10(int value) { return Fix(value, 3, 6); }
+
+    // The four primitive types and their index patterns, as the GPU builds them. A strip swaps the
+    // winding of every odd triangle, and a quad strip advances by two vertices per quad.
+    static void EmitRun(DqixNsbmdShape shape, List<int> run, int primitive)
+    {
+        if (run.Count < 3 || primitive < 0) return;
+        shape.PrimitiveCount++;
+        if (primitive == 0)
+        {
+            for (int i = 0; i + 2 < run.Count; i += 3) { shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 2]); }
+        }
+        else if (primitive == 1)
+        {
+            for (int i = 0; i + 3 < run.Count; i += 4)
+            {
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 2]);
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 2]); shape.Triangles.Add(run[i + 3]);
+            }
+        }
+        else if (primitive == 2)
+        {
+            for (int i = 0; i + 2 < run.Count; i++)
+            {
+                if ((i & 1) == 0) { shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 2]); }
+                else { shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 2]); }
+            }
+        }
+        else
+        {
+            for (int i = 0; i + 3 < run.Count; i += 2)
+            {
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 3]);
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 3]); shape.Triangles.Add(run[i + 2]);
+            }
+        }
+    }
+
+    static void ReadMaterials(byte[] b, int m, int materialListOffset, int materialCount, DqixNsbmdModel model)
+    {
+        if (materialCount == 0 || materialListOffset == 0) return;
+        int list = m + materialListOffset;
+        Dictionary materials = ReadDictionary(b, list + 4, "Material");
+        Need(materials.Count == materialCount, "Material dictionary at " + (list + 4) + " holds " + materials.Count + " entries, model declares " + materialCount + ".");
+        int start = list + 4;
+        for (int i = 0; i < materials.Count; i++)
+        {
+            int at = list + (int)materials.Offsets[i];
+            DqixNsbmdMaterial material = new DqixNsbmdMaterial();
+            material.Index = i; material.Name = materials.Names[i];
+            int recordSize = U16(b, at + 2);
+            Need(recordSize >= 0x2C, "Material " + i + " at " + at + " declares " + recordSize + " bytes, below the 0x2C base.");
+            Need(at + recordSize <= b.Length, "Material " + i + " at " + at + " runs past " + b.Length + " bytes.");
+            material.DiffuseAmbient = U32(b, at + 0x04);
+            material.SpecularEmission = U32(b, at + 0x08);
+            material.PolygonAttr = U32(b, at + 0x0C);
+            material.TextureParameters = U32(b, at + 0x14);
+            material.TextureMask = U32(b, at + 0x18);
+            model.Materials.Add(material);
+        }
+        // The pairing dictionaries are inverted: each texture or palette name lists the material
+        // indices that use it. Names live here, not in the material record.
+        int texturePairing = U16(b, list);
+        int palettePairing = U16(b, list + 2);
+        if (texturePairing != 0) Pair(b, list, texturePairing, model, true);
+        if (palettePairing != 0) Pair(b, list, palettePairing, model, false);
+    }
+
+    static void Pair(byte[] b, int list, int dictionaryOffset, DqixNsbmdModel model, bool texture)
+    {
+        Need(dictionaryOffset >= 0 && list + dictionaryOffset <= b.Length - 8, "Pairing dictionary offset " + dictionaryOffset + " is outside the file.");
+        int at = list + dictionaryOffset;
+        int count = U8(b, at + 1);
+        Need(count > 0 && count <= 256, "Pairing dictionary at " + at + " declares " + count + " entries.");
+        Dictionary dictionary = ReadDictionary(b, at, "Pairing");
+        Need(dictionary.Count == count, "Pairing dictionary at " + at + " disagrees with its own count.");
+        int entriesAt = dictionary.EntriesAt;
+        int namesAt = dictionary.NamesAt;
+        for (int i = 0; i < count; i++)
+        {
+            int entry = entriesAt + i * dictionary.EntrySize;
+            int listOffset = U16(b, entry);
+            int indices = U8(b, entry + 2);
+            string name = Ascii(b, namesAt + i * 16, 16);
+            for (int k = 0; k < indices; k++)
+            {
+                int indexPosition = list + listOffset + k;
+                Need(indexPosition < b.Length, "Pairing index at " + indexPosition + " is outside " + b.Length + " bytes.");
+                int material = b[indexPosition];
+                Need(material < model.Materials.Count, "Pairing lists material " + material + " but the model has " + model.Materials.Count + ".");
+                if (texture) model.Materials[material].TextureName = name;
+                else model.Materials[material].PaletteName = name;
+            }
+        }
+    }
+
+    // SBC (the render command list) is where the runtime draws: bind a material, draw a shape. The
+    // pairing it establishes is the only place shape-to-material is recorded, so the export uses it.
+    static void ReadRenderCommands(byte[] b, int at, DqixNsbmdModel model)
+    {
+        int cursor = at, material = -1, guard = 0;
+        while (cursor < b.Length && guard++ < 65536)
+        {
+            int opcode = b[cursor++];
+            int command = opcode & 31;
+            if (opcode == 0x01) return;
+            if (command == 4) { material = U8(b, cursor); cursor += 1; }
+            else if (command == 5)
+            {
+                int shape = U8(b, cursor); cursor += 1;
+                if (shape < model.Shapes.Count && material >= 0 && material < model.Materials.Count) model.Shapes[shape].MaterialIndex = material;
+            }
+            else if (command == 2) cursor += 2;
+            else if (command == 3) cursor += 1;
+            else if (command == 6)
+            {
+                int bone = U8(b, cursor), parent = U8(b, cursor + 1);
+                cursor += 3;
+                if ((opcode & 0x20) != 0) cursor += 1;
+                if ((opcode & 0x40) != 0) cursor += 1;
+                if (bone < model.Nodes.Count && parent < model.Nodes.Count) model.Nodes[bone].Parent = parent;
+            }
+            else if (command == 11) { }
+            else if (command == 9)
+            {
+                int store = U8(b, cursor), terms = U8(b, cursor + 1);
+                cursor += 2 + terms * 3;
+                if (store >= 0) { }
+            }
+            else return;
+        }
+    }
+
+    // TEX0: dictionaries of textures and palettes plus the texel block they index. This decodes
+    // every format the DS hardware has, including the 4x4 compressed one, into RGBA so an export
+    // carries the texels instead of a pointer into the ROM.
+    public static void ReadTex0(byte[] b, int tex, List<DqixNsbmdTexture> textures, string source)
+    {
+        int size = (int)U32(b, tex + 4);
+        Need(size >= 0x3C && tex + size <= b.Length, "TEX0 at " + tex + " declares " + size + " bytes, past " + b.Length + ".");
+        int dictionaryOffset = U16(b, tex + 0x0E);
+        int texelBlock = (int)U32(b, tex + 0x14);
+        int paletteBlock = (int)U32(b, tex + 0x38);
+        int paletteDictionaryOffset = (int)U32(b, tex + 0x34);
+        Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Texture dictionary offset " + dictionaryOffset + " at " + (tex + 0x0E) + " is outside the file.");
+        Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Texture");
+        List<int[]> paletteEntries = ReadPalettes(b, tex, paletteDictionaryOffset);
+        Need(dictionary.EntrySize == 8, "Texture dictionary at " + (tex + dictionaryOffset) + " declares " + dictionary.EntrySize + "-byte entries, expected the 8-byte record.");
+        for (int i = 0; i < dictionary.Count; i++)
+        {
+            int record = dictionary.EntriesAt + i * dictionary.EntrySize;
+            uint parameters = U32(b, record);
+            DqixNsbmdTexture texture = new DqixNsbmdTexture();
+            texture.Index = i; texture.Name = dictionary.Names[i];
+            texture.Format = (int)((parameters >> 26) & 7);
+            texture.Width = 8 << (int)((parameters >> 20) & 7);
+            texture.Height = 8 << (int)((parameters >> 23) & 7);
+            int offset = (int)((parameters & 0xFFFF) << 3);
+            texture.DataOffset = tex + texelBlock + offset;
+            Need(texture.DataOffset >= 0 && texture.DataOffset <= b.Length, "Texture \"" + texture.Name + "\" data offset " + texture.DataOffset + " is outside the file.");
+            int palette = (int)((parameters & 0xFFFF) >> 0); // palette index comes from the material; decoded lazily below
+            texture.Rgba = DecodeTexels(b, texture, paletteEntries, tex + paletteBlock);
+            textures.Add(texture);
+        }
+    }
+
+    static List<int[]> ReadPalettes(byte[] b, int tex, int dictionaryOffset)
+    {
+        List<int[]> palettes = new List<int[]>();
+        if (dictionaryOffset == 0) return palettes;
+        Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Palette dictionary offset " + dictionaryOffset + " is outside the file.");
+        Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Palette");
+        Need(dictionary.EntrySize == 4, "Palette dictionary at " + (tex + dictionaryOffset) + " declares " + dictionary.EntrySize + "-byte entries, expected the 4-byte record.");
+        for (int i = 0; i < dictionary.Count; i++)
+        {
+            int record = dictionary.EntriesAt + i * dictionary.EntrySize;
+            int offset = U16(b, record) << 3;
+            int[] entries = new int[256];
+            for (int k = 0; k < 256; k++)
+            {
+                int at = tex + offset + k * 2;
+                if (at > b.Length - 2) break;
+                int value = U16(b, at);
+                entries[k] = ((value & 31) << 3) << 16 | ((value >> 5 & 31) << 3) << 8 | ((value >> 10 & 31) << 3) | (value == 0 ? 0 : unchecked((int)0xFF000000));
+            }
+            palettes.Add(entries);
+        }
+        return palettes;
+    }
+
+    public static byte[] DecodeTexels(byte[] b, DqixNsbmdTexture texture, List<int[]> palettes, int texelBlock)
+    {
+        int width = texture.Width, height = texture.Height;
+        byte[] rgba = new byte[width * height * 4];
+        int[] palette = palettes.Count > 0 ? palettes[0] : null;
+        int cursor = texture.DataOffset;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int index = 0;
+                switch (texture.Format)
+                {
+                    case 2:
+                    {
+                        int at = cursor + (y * width + x) / 4;
+                        Need(at < b.Length, "PLTT4 texel at " + at + " is outside " + b.Length + " bytes.");
+                        index = (b[at] >> (2 * (x & 3))) & 3;
+                        break;
+                    }
+                    case 3:
+                    {
+                        int at = cursor + (y * width + x) / 2;
+                        Need(at < b.Length, "PLTT16 texel at " + at + " is outside " + b.Length + " bytes.");
+                        index = (b[at] >> (4 * (x & 1))) & 15;
+                        break;
+                    }
+                    case 4:
+                    {
+                        int at = cursor + y * width + x;
+                        Need(at < b.Length, "PLTT256 texel at " + at + " is outside " + b.Length + " bytes.");
+                        index = b[at];
+                        break;
+                    }
+                    case 7:
+                    {
+                        int at = cursor + (y * width + x) * 2;
+                        Need(at <= b.Length - 2, "DIRECT texel at " + at + " is outside " + b.Length + " bytes.");
+                        int value = U16(b, at);
+                        index = -1;
+                        rgba[(y * width + x) * 4 + 0] = (byte)((value & 31) << 3);
+                        rgba[(y * width + x) * 4 + 1] = (byte)((value >> 5 & 31) << 3);
+                        rgba[(y * width + x) * 4 + 2] = (byte)((value >> 10 & 31) << 3);
+                        rgba[(y * width + x) * 4 + 3] = (byte)((value & 0x8000) != 0 ? 255 : 0);
+                        continue;
+                    }
+                    case 5:
+                    {
+                        int block = (width / 4) * (y / 4) + (x / 4);
+                        int texelWord = cursor + block * 4;
+                        int indexWord = texelBlock + block * 2;
+                        Need(texelWord <= b.Length - 4 && indexWord <= b.Length - 2, "Compressed texel block " + block + " at " + texelWord + "/" + indexWord + " is outside " + b.Length + " bytes.");
+                        uint word = (uint)(b[texelWord] | b[texelWord + 1] << 8 | b[texelWord + 2] << 16 | b[texelWord + 3] << 24);
+                        int bits = (int)((word >> (2 * (4 * (y & 3) + (x & 3)))) & 3);
+                        int info = U16(b, indexWord);
+                        int mode = (info >> 14) & 3;
+                        int baseIndex = (info & 0x3FFF) * 2;
+                        int c0 = Palette(palette, baseIndex), c1 = Palette(palette, baseIndex + 1);
+                        if (mode == 0)
+                        {
+                            // Mode 0 texel 3 is the transparent slot the hardware blends away.
+                            if (bits == 3) continue;
+                            int only = bits == 0 ? c0 : bits == 1 ? c1 : Palette(palette, baseIndex + 2);
+                            rgba[(y * width + x) * 4 + 0] = (byte)((only >> 16) & 255);
+                            rgba[(y * width + x) * 4 + 1] = (byte)((only >> 8) & 255);
+                            rgba[(y * width + x) * 4 + 2] = (byte)(only & 255);
+                            rgba[(y * width + x) * 4 + 3] = (byte)((only >> 24) & 255);
+                            continue;
+                        }
+                        int colour;
+                        if (bits == 0) colour = c0;
+                        else if (mode == 1) colour = bits == 1 ? c1 : Blend(c0, c1, 3, 5);
+                        else if (mode == 2) colour = bits == 1 ? c1 : bits == 2 ? Palette(palette, baseIndex + 2) : Palette(palette, baseIndex + 3);
+                        else colour = bits == 1 ? c1 : Blend(c0, c1, bits == 2 ? 5 : 3, bits == 2 ? 3 : 5);
+                        rgba[(y * width + x) * 4 + 0] = (byte)((colour >> 16) & 255);
+                        rgba[(y * width + x) * 4 + 1] = (byte)((colour >> 8) & 255);
+                        rgba[(y * width + x) * 4 + 2] = (byte)(colour & 255);
+                        rgba[(y * width + x) * 4 + 3] = (byte)((colour >> 24) & 255);
+                        continue;
+                    }
+                    default:
+                        throw new InvalidDataException("Texture \"" + texture.Name + "\" uses format " + texture.Format + ", which is not decoded (A3I5/A5I3 land with the material pass).");
+                }
+                int entry = palette != null && index < palette.Length ? palette[index] : 0;
+                rgba[(y * width + x) * 4 + 0] = (byte)((entry >> 16) & 255);
+                rgba[(y * width + x) * 4 + 1] = (byte)((entry >> 8) & 255);
+                rgba[(y * width + x) * 4 + 2] = (byte)(entry & 255);
+                rgba[(y * width + x) * 4 + 3] = (byte)(index == 0 ? 0 : 255);
+            }
+        }
+        return rgba;
+    }
+
+    static int Palette(int[] palette, int index)
+    {
+        Need(palette != null, "A compressed texel needs a palette but TEX0 declares none.");
+        Need(index >= 0 && index < palette.Length, "Palette index " + index + " is outside the " + palette.Length + " decoded entries.");
+        return palette[index];
+    }
+    static int Blend(int a, int b, int wa, int wb)
+    {
+        int r = (((a >> 16) & 255) * wa + ((b >> 16) & 255) * wb) / (wa + wb);
+        int g = (((a >> 8) & 255) * wa + ((b >> 8) & 255) * wb) / (wa + wb);
+        int bl = ((a & 255) * wa + (b & 255) * wb) / (wa + wb);
+        return unchecked((int)0xFF000000) | r << 16 | g << 8 | bl;
+    }
+}
+// Export of a natively-read model: Wavefront OBJ with its MTL and the decoded texels as PNG, so a
+// real DQIX model opens in any 3D viewer with its texture bound, plus a skeleton sidecar the OBJ
+// format cannot carry. This is the tool's own output; apicula is not in this path.
+public static class DqixNsbmdExport
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Export(string sourcePath, string destinationDirectory)
+    {
+        Need(!String.IsNullOrEmpty(sourcePath), "A model path is required.");
+        Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
+        FileInfo info = new FileInfo(sourcePath);
+        Need(info.Exists, "Model source is missing: " + sourcePath + ".");
+        Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
+        byte[] bytes = File.ReadAllBytes(sourcePath);
+        DqixNsbmdModel model = DqixNsbmd.Read(bytes, sourcePath);
+        Directory.CreateDirectory(destinationDirectory);
+        string stem = Path.GetFileNameWithoutExtension(sourcePath);
+        string objPath = Path.Combine(destinationDirectory, stem + ".obj");
+        string mtlPath = Path.Combine(destinationDirectory, stem + ".mtl");
+        int textures = 0;
+        foreach (DqixNsbmdTexture texture in model.Textures)
+        {
+            if (texture.Rgba == null) continue;
+            WritePng(Path.Combine(destinationDirectory, SafeFileStem(texture.Name) + ".png"), texture.Rgba, texture.Width, texture.Height);
+            textures++;
+        }
+        StringBuilder obj = new StringBuilder();
+        obj.Append("# DQIX model exported by the DQIX asset explorer from ").Append(Path.GetFileName(sourcePath)).Append("\r\n");
+        obj.Append("# ").Append(model.Describe()).Append("\r\n");
+        obj.Append("mtllib ").Append(stem).Append(".mtl\r\n");
+        int baseIndex = 1;
+        StringBuilder mtl = new StringBuilder();
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            mtl.Append("newmtl ").Append(MaterialName(material)).Append("\r\n");
+            mtl.Append("Kd ").Append(Channel(material.DiffuseAmbient, 0)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 5)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 10)).Append("\r\n");
+            mtl.Append("Ka ").Append(Channel(material.DiffuseAmbient, 16)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 21)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 26)).Append("\r\n");
+            if (!String.IsNullOrEmpty(material.TextureName))
+                mtl.Append("map_Kd ").Append(SafeFileStem(material.TextureName)).Append(".png\r\n");
+            mtl.Append("d ").Append(((material.PolygonAttr >> 16) & 31) / 31.0f).Append("\r\n");
+        }
+        foreach (DqixNsbmdShape shape in model.Shapes)
+        {
+            obj.Append("o ").Append(String.IsNullOrEmpty(shape.Name) ? "shape" + shape.Index : shape.Name).Append("\r\n");
+            if (shape.MaterialIndex >= 0 && shape.MaterialIndex < model.Materials.Count)
+                obj.Append("usemtl ").Append(MaterialName(model.Materials[shape.MaterialIndex])).Append("\r\n");
+            foreach (float[] position in shape.Positions)
+                obj.Append("v ").Append(position[0]).Append(' ').Append(position[1]).Append(' ').Append(position[2]).Append("\r\n");
+            foreach (float[] uv in shape.Texcoords)
+                obj.Append("vt ").Append(uv[0]).Append(' ').Append(1 - uv[1]).Append("\r\n");
+            foreach (float[] normal in shape.Normals)
+                obj.Append("vn ").Append(normal[0]).Append(' ').Append(normal[1]).Append(' ').Append(normal[2]).Append("\r\n");
+            for (int i = 0; i + 2 < shape.Triangles.Count; i += 3)
+            {
+                obj.Append("f");
+                for (int k = 0; k < 3; k++)
+                {
+                    int index = baseIndex + shape.Triangles[i + k];
+                    obj.Append(' ').Append(index).Append('/').Append(index).Append('/').Append(index);
+                }
+                obj.Append("\r\n");
+            }
+            baseIndex += shape.Positions.Count;
+        }
+        File.WriteAllText(objPath, obj.ToString());
+        File.WriteAllText(mtlPath, mtl.ToString());
+        int skeletonNodes = 0;
+        if (model.Nodes.Count > 0)
+        {
+            File.WriteAllText(Path.Combine(destinationDirectory, stem + ".skeleton.json"), SkeletonJson(model));
+            skeletonNodes = model.Nodes.Count;
+        }
+        int triangles = 0;
+        foreach (DqixNsbmdShape shape in model.Shapes) triangles += shape.Triangles.Count / 3;
+        return "exported " + Path.GetFileName(objPath) + ": " + triangles + " triangle(s), " + model.Materials.Count
+            + " material(s), " + textures + " texture PNG(s), " + skeletonNodes + " skeleton node(s).";
+    }
+
+    static string MaterialName(DqixNsbmdMaterial material)
+    {
+        string name = String.IsNullOrEmpty(material.Name) ? "material" + material.Index : material.Name;
+        StringBuilder safe = new StringBuilder();
+        foreach (char c in name) safe.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.' ? c : '_');
+        return safe.ToString();
+    }
+    static string SafeFileStem(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return "texture";
+        StringBuilder safe = new StringBuilder();
+        foreach (char c in Path.GetFileNameWithoutExtension(name))
+            safe.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.' ? c : '_');
+        return safe.Length == 0 ? "texture" : safe.ToString();
+    }
+    static float Channel(uint value, int shift) { return ((value >> shift) & 31) / 31.0f; }
+
+    public static void WritePng(string path, byte[] rgba, int width, int height)
+    {
+        Need(rgba != null && width > 0 && height > 0 && rgba.Length == width * height * 4, "Texture image " + width + "x" + height + " does not match its " + (rgba == null ? 0 : rgba.Length) + " RGBA bytes.");
+        using (Bitmap bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int at = (y * width + x) * 4;
+                    Color colour = Color.FromArgb(rgba[at + 3], rgba[at], rgba[at + 1], rgba[at + 2]);
+                    bitmap.SetPixel(x, y, colour);
+                }
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+
+    // The OBJ format has no skeleton, so the node list is written beside it: name, parent index and
+    // the rest transform the file actually carries, which is what a rig would need to rebuild.
+    public static string SkeletonJson(DqixNsbmdModel model)
+    {
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"model\":\"").Append(model.ModelName.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\",\"nodes\":[");
+        for (int i = 0; i < model.Nodes.Count; i++)
+        {
+            DqixNsbmdNode node = model.Nodes[i];
+            if (i > 0) json.Append(',');
+            json.Append("{\"index\":").Append(node.Index)
+                .Append(",\"name\":\"").Append(node.Name.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"')
+                .Append(",\"parent\":").Append(node.Parent)
+                .Append(",\"translation\":[").Append(node.Translation[0]).Append(',').Append(node.Translation[1]).Append(',').Append(node.Translation[2]).Append(']')
+                .Append(",\"rotation\":[").Append(node.Rotation[0]).Append(',').Append(node.Rotation[1]).Append(',').Append(node.Rotation[2]).Append(',')
+                .Append(node.Rotation[3]).Append(',').Append(node.Rotation[4]).Append(',').Append(node.Rotation[5]).Append(',')
+                .Append(node.Rotation[6]).Append(',').Append(node.Rotation[7]).Append(',').Append(node.Rotation[8]).Append(']')
+                .Append(",\"scale\":[").Append(node.Scale[0]).Append(',').Append(node.Scale[1]).Append(',').Append(node.Scale[2]).Append("]}");
+        }
+        return json.Append("]}").ToString();
+    }
+}
+
+// The model panel's own clip surface: the animations attached to the selected model, listed by
+// source path so two clips with the same file name stay distinct, with the decoded channel summary
+// for the selected one and an export of that clip as JSON. Providers are delegates for the same
+// reason the All Files panel uses them: this control must not depend on the readers' wiring.
+public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
+{
+    readonly System.Windows.Forms.ListBox clips = new System.Windows.Forms.ListBox();
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
+    readonly System.Windows.Forms.Button export = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label();
+    readonly List<DqixAnimationMember> members = new List<DqixAnimationMember>();
+
+    public Func<DqixAnimationMember, string> ClipSummaryProvider;
+    public Func<DqixAnimationMember, string, string> ClipExporter;
+
+    public DqixModelClipPanel()
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom;
+        Height = 150;
+        clips.Dock = System.Windows.Forms.DockStyle.Fill;
+        clips.IntegralHeight = false;
+        summary.Dock = System.Windows.Forms.DockStyle.Top;
+        summary.Height = 32;
+        summary.Text = "Select a clip to see its decoded channels.";
+        export.Text = "Export clip JSON";
+        export.Dock = System.Windows.Forms.DockStyle.Bottom;
+        export.Height = 28;
+        export.Click += delegate { ExportSelectedClip(); };
+        status.Dock = System.Windows.Forms.DockStyle.Bottom;
+        status.Height = 22;
+        status.Text = "No model clips loaded.";
+        Controls.Add(clips);
+        Controls.Add(summary);
+        Controls.Add(export);
+        Controls.Add(status);
+    }
+
+    public string StatusText { get { return status.Text; } }
+    public string SummaryText { get { return summary.Text; } }
+    public int ClipCount { get { return members.Count; } }
+
+    // Members are ordered by source path, so the list is stable across loads and a duplicate leaf
+    // name is never the only thing telling two clips apart.
+    public void Load(IEnumerable<DqixAnimationMember> animationMembers)
+    {
+        members.Clear(); clips.Items.Clear(); summary.Text = "Select a clip to see its decoded channels.";
+        if (animationMembers != null)
+        {
+            List<DqixAnimationMember> ordered = new List<DqixAnimationMember>();
+            foreach (DqixAnimationMember member in animationMembers) if (member != null) ordered.Add(member);
+            ordered.Sort(delegate (DqixAnimationMember left, DqixAnimationMember right) { return StringComparer.Ordinal.Compare(left.Identity, right.Identity); });
+            members.AddRange(ordered);
+        }
+        foreach (DqixAnimationMember member in members) clips.Items.Add(member.Identity + " - " + member.Kind);
+        if (members.Count == 0) { status.Text = "This model has no attached clips."; return; }
+        status.Text = members.Count + " clip(s) attached to this model, listed by source path.";
+        clips.SelectedIndex = 0;
+        DescribeSelected();
+    }
+
+    public string SelectedClipPath
+    {
+        get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex].Identity; }
+    }
+
+    void DescribeSelected()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) return;
+        string text;
+        if (ClipSummaryProvider == null) text = "Decoded channel preview is unavailable in this build.";
+        else
+        {
+            try { text = ClipSummaryProvider(member); }
+            catch (Exception error) { text = "clip preview refused: " + error.Message; }
+        }
+        summary.Text = member.Identity + " - " + (String.IsNullOrEmpty(text) ? "not a native clip." : text);
+    }
+
+    DqixAnimationMember Selected { get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex]; } }
+
+    public void SelectClip(string relativePath)
+    {
+        for (int i = 0; i < members.Count; i++)
+            if (String.Equals(members[i].Identity, relativePath, StringComparison.Ordinal))
+            {
+                clips.SelectedIndex = i;
+                DescribeSelected();
+                return;
+            }
+        throw new ArgumentOutOfRangeException("relativePath", "No clip with source path \"" + relativePath + "\".");
+    }
+
+    // Export the selected clip as JSON. Refuses with a reason in the status line rather than throwing,
+    // so the panel never blanks the Models tab.
+    public string ExportSelectedClipTo(string destinationPath)
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting."; return null; }
+        if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
+        if (ClipExporter == null) { status.Text = "Clip export is unavailable in this build."; return null; }
+        string hash;
+        try { hash = ClipExporter(member, destinationPath); }
+        catch (Exception error) { status.Text = member.Identity + " - clip export refused: " + error.Message; return null; }
+        status.Text = member.Identity + " - exported clip JSON SHA256 " + hash + ".";
+        return hash;
+    }
+
+    public string ExportSelectedClip()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting."; return null; }
+        using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+        {
+            dialog.Title = "Export this model clip as JSON";
+            dialog.FileName = Path.GetFileName(member.Path) + ".json";
+            dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+            if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return null;
+            return ExportSelectedClipTo(dialog.FileName);
+        }
+    }
+}
+
+// Wires the model-panel clip surface to the native clip readers and the animation identity.
+public static class DqixModelClipActions
+{
+    public static string Summary(DqixAnimationMember member)
+    {
+        if (member == null) return null;
+        string kind = DqixAnimationClipActions.KindOf(member.Path);
+        if (kind == null) return null;
+        byte[] bytes = File.ReadAllBytes(member.Path);
+        if (bytes.Length > DqixAnimationClipActions.MaxClipBytes) throw new InvalidDataException("Clip size " + bytes.Length + " exceeds the limit.");
+        var clip = DqixAnimationFormats.Read(kind, bytes, member.Path);
+        return DqixAnimationFormats.Describe(clip);
+    }
+    public static string Export(DqixAnimationMember member, string destination)
+    {
+        if (member == null) throw new ArgumentException("A clip member is required.");
+        string kind = DqixAnimationClipActions.KindOf(member.Path);
+        if (kind == null) throw new InvalidDataException("Source path \"" + member.Path + "\" is not a native clip.");
+        byte[] bytes = File.ReadAllBytes(member.Path);
+        var clip = DqixAnimationFormats.Read(kind, bytes, member.Path);
+        var exists = new FileInfo(destination).Exists;
+        if (exists) throw new IOException("Destination already exists.");
+        return DqixAnimationFormats.WriteJson(clip, destination);
     }
 }

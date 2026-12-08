@@ -29,6 +29,9 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | All Files panel: decoded clip summary and "Export native clip as JSON" for nsbtp/nsbta/nsbma | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | no | no |
 | Packed package reader: NARC BTNF names, GPC1/GPC2 members, per-member LZ10, payload classification | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 2,311 members across 27 real packages, 0 failed | no |
 | All Files panel: package summary and "Export members" into a chosen directory with name safety | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | yes: real BMD0/BTX0/BCA0 members extracted byte-identically | no |
+| Native NSBMD (BMD0) reader: dictionaries, nodes, shapes, GXFIFO primitives, materials, embedded TEX0 texels | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 205/205 sampled real models, 0 failed | no |
+| Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
+| Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 
 
 ## What the identity change replaced
@@ -91,6 +94,54 @@ supplies `DqixAnimationClipActions.Summary` and `.Export`, which bound the read,
 on the extension and reuse the readers. A selection that is not a clip, a build with no
 exporter wired in, and an export that refuses all end in a status line rather than an
 exception, and every path is driven by the gated suites.
+
+## Native geometry: MDL0 and TEX0 (cycle 6)
+
+The tool now reads a model itself instead of converting it. `DqixNsbmd` parses the BMD0
+container, its MDL0 dictionary chain, the model record, the node dictionary, the shape
+dictionary and the GXFIFO command stream each shape points at, decodes the material list with
+its texture/palette pairing dictionaries, and decodes the embedded TEX0 texels.
+`DqixNsbmdExport` writes OBJ + MTL + PNG + a skeleton sidecar. apicula is not in this path.
+
+The layout was taken from GBATEK, scurest/apicula and the DSHack wiki, then corrected against
+the image. Four things the literature leaves ambiguous or wrong, and what the retail files
+required:
+
+- **Material entries are relative to the MaterialList, not its dictionary.** Material 0 sits
+  at `list + 0x80` while the dictionary header starts at `list + 4`; using the dictionary as
+  the base reads a zero size field at the record (seen at `p_w025.nsbmd`).
+- **The pairing dictionaries hold their records inline.** Each entry is `u16 indexOffset`,
+  `u8 count`, `u8 pad`; the index list is found at `MaterialList + indexOffset`. Adding the
+  dictionary base again (the obvious reading) lands outside the file on most models.
+- **TEX0 dictionaries are not offset dictionaries.** Texture entries are the 8-byte
+  `TEXIMAGE_PARAM` + dimension record itself and palette entries the 4-byte offset/flags
+  record; only the MDL0-side dictionaries store `u32` pointers. Treating them as pointers made
+  the reader chase `0x0D200060` past a 1,748-byte file.
+- **The GXFIFO stream is packed four opcodes per word**, with each opcode's parameters in
+  order and no per-command padding; shape records carry only the stream offset and length.
+
+### Measured on real models
+
+205 real models sampled from `chara_pc.gp2` (the first 200 `BMD0` members) and the `BMD0`
+members of 12 `enemy/*.chr` packages: **205 parsed, 0 failed**. Examples: `p_w025.nsbmd`
+(1 node, 1 shape, 32 triangles, 1 material, 1 texture), `p_p235.nsbmd` (14 nodes, 2 shapes, 82
+triangles, 2 materials, 2 textures), `z000d_c.chr`'s `z000d_c.nsbmd` (12 nodes).
+
+Export of `p_w025.nsbmd` writes `model.obj` (3,776 bytes, 32 triangles), `model.mtl`, the
+1-node skeleton sidecar and a 519-byte `p_w025_00.png` decoded from the embedded TEX0, so a
+real DQIX model opens in any OBJ viewer with its texture bound.
+
+Honest limits, recorded rather than implied:
+
+- Bone weights are not applied. NSBMD has no per-vertex weight table; weights are `NODEMIX`
+  operands in the SBC bytecode. The reader consumes SBC for shape-to-material binding and node
+  parents, not for skinning sums, so vertices are exported in the space the file stores them.
+- Texture formats 1 (A3I5) and 6 (A5I3) refuse with their format number; PLTT4/PLTT16/PLTT256,
+  DIRECT and the 4x4 compressed format decode. The palette used is the first palette in TEX0,
+  not the material's `PLTT_BASE`.
+- Nothing here emulates the DS GPU: polygon modes, fog and hardware culling are recorded as
+  material fields, not applied. The preview is the exported mesh, not a shaded screenshot.
+
 
 ## Packed archives: the containers the image actually uses (cycle 5)
 
