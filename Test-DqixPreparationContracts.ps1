@@ -16,6 +16,7 @@ foreach($name in @('Progress','Get-StageKey','Get-StageDependencies','Get-StageU
     $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
+Write-Host 'step: stage verification'
 $data=Join-Path $run 'stages';[void][IO.Directory]::CreateDirectory($data)
 $fingerprint='f'*64;$applicationFingerprint='e'*64;$identity=[pscustomobject]@{SHA256=('a'*64)};$ProgressState=$null
 $CancellationToken=[Threading.CancellationToken]::None;$script:stageActions=0
@@ -39,6 +40,7 @@ $cancel=[Threading.CancellationTokenSource]::new();$cancel.Cancel();$Cancellatio
 try{Reject {Stage 'cancelled' 'cancelled' {throw 'Must not execute'}} 'cancel'}finally{$cancel.Dispose();$CancellationToken=[Threading.CancellationToken]::None}
 # Context classification must read the data workspace's 2D inventory, not a
 # development TEXTURE_2D folder beside the application scripts.
+Write-Host 'step: context classification'
 $input=Join-Path $run 'candidates';[void][IO.Directory]::CreateDirectory($input)
 [pscustomobject]@{Source='synthetic.spr';SourcePath=(Join-Path $run 'native.bin');ImagePath=(Join-Path $run 'native.png');Category='Unclassified';Language='Neutral';Kind='sprite-part';OriginalId='fixture:1'} |
     Export-Csv -LiteralPath (Join-Path $input 'candidates.csv') -NoTypeInformation
@@ -52,6 +54,7 @@ Assert ($summary.Existing2DFailuresCarriedIntoReview -eq 1) 'Context stage read 
 Assert (@(Import-Csv -LiteralPath (Join-Path $out 'candidates.csv')).Count -eq 1) 'Context stage lost the synthetic candidate.'
 # The optimized native receipt implementation must preserve every guard, including
 # empty directory junctions (not just reparse ancestors of enumerated files).
+Write-Host 'step: native receipt guards'
 $snapshot=Join-Path $run 'snapshot';[void][IO.Directory]::CreateDirectory((Join-Path $snapshot 'sub'))
 [IO.File]::WriteAllText((Join-Path $snapshot 'one.txt'),'first')
 [IO.File]::WriteAllText((Join-Path $snapshot 'sub\two.txt'),'second')
@@ -77,6 +80,7 @@ Reject {[DqixPreparationFiles]::Capture($snapshot,$run,$none)} 'Reparse'
 Reject {[DqixPreparationFiles]::Verify($snapshot,$run,$paths,$hashes,$none)} 'Reparse'
 $cancel=[Threading.CancellationTokenSource]::new();$cancel.Cancel()
 try{Reject {[DqixPreparationFiles]::Hash((Join-Path $snapshot 'one.txt'),$cancel.Token)} 'cancel'}finally{$cancel.Dispose()}
+Write-Host 'step: resource children'
 ResourceChild 'synthetic-resource-success' '-Command "Write-Output ''fixture success''; exit 0"'
 Assert ([IO.File]::ReadAllText((Join-Path $data 'synthetic-resource-success-generation.log')) -match 'fixture success') 'Resource child output was not drained/recorded.'
 Reject {ResourceChild 'synthetic-resource-failure' '-Command "Write-Error ''fixture failure''; exit 9"'} 'Resource generation failed'
