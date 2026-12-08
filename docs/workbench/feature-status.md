@@ -23,6 +23,9 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | All Files: batch extraction with identity column and escape refusals | yes | yes (`Test-DqixAllFilesBrowser.ps1`) | no | no |
 | Model/animation: clip identity by source path, ancestry and native kind | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Model/animation: duplicate clip file names counted and surfaced | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
+| Native NSBTP (BTP0) pattern clips read per material and exported as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
+| Native NSBTA (BTA0) UV translation read; scale/rotation reported undecoded | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
+| Native NSBMA (BMA0) material colour read from the runtime's info words | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 
 
 ## What the identity change replaced
@@ -49,6 +52,32 @@ says out loud that two rows share a name and are distinct by source path.
 The identity primitives live beside the model index rather than beside
 `DqixResourceIdentity`, because several suites compile the model helper set without the
 All Files helper; the meaning of the two is the same.
+## Native animation readers (cycle 3)
+
+`DqixAnimationFormats` reads BTP0, BTA0 and BMA0 into one shape: `Kind`, `Source`,
+`Frames`, `FrameRate` (60, the only cadence any source states), and a list of channels
+carrying `Target` (material name), `Name`, `Unsupported`, `Note`, optional `Step` and
+`LastInterp`, and `Values`. `Describe` renders one line and `ToJson` writes a
+deterministic document; `WriteJson` refuses an existing destination and returns the hash
+of exactly the bytes written. These are the three formats apicula deliberately does not
+export (BTA and BTP) or does not read at all (BMA), so nothing here duplicates the
+existing skeletal conversion.
+
+BTP expands each keyframe's hold-until-next semantics into one value per frame, and
+names the texture and palette tables so an export is resolvable. BTA decodes only U and
+V translation (fixed 1.10.5); channels 0-2 are recorded as unsupported with their raw
+flag instead of being written as zeros, because no published parser decodes texture
+scale or rotation. BMA reads the five info words in runtime order (diffuse, ambient,
+emission, specular, polygon alpha), expands BGR555 samples to RGB, keeps `Step` and
+`LastInterp` for machine use, and derives the clip length from the last interpolated
+frame because MAT0 carries no frame count that the runtime reads; stored samples are
+exported unblended rather than inventing the runtime's per-field average.
+
+Every offset is bounds-checked before it is followed, and the container invariants
+(stamp, byte order mark, version, declared size, section range) are checked first, so a
+truncated or wrapped file fails closed. Fixtures for all three are hand-built in the
+suite; no ROM is involved.
+
 ## Outstanding real-data work per item
 
 Every row above needs an accepted owner bundle for real-data verification. Nothing else

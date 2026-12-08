@@ -2306,3 +2306,373 @@ public sealed class DqixModelResources
         return MonsterArchiveSelector + " > " + member;
     }
 }
+// Native Nitro animation formats, read into one exportable shape.
+//
+// The layouts follow the published structure recorded in
+// docs/workbench/nitro-animation-format-notes.md: a 16-byte container header, one section,
+// and a dictionary whose entries point at the animations (or, for MAT0, are the material
+// records themselves). Every offset is bounds-checked before it is followed, and anything
+// the literature leaves undecoded is reported as unsupported rather than guessed at. The
+// three formats here are the ones apicula deliberately does not export (BTA, BTP) or does
+// not read at all (BMA).
+public static class DqixAnimationFormats
+{
+    public sealed class Channel
+    {
+        public string Target;          // material name the channel drives
+        public string Name;            // textureIndex, uvTranslationU, diffuse, ...
+        public bool Unsupported;       // true when no published parser decodes this channel
+        public string Note;            // units, or why the values are absent
+        public int Step = 1;           // BMA0 only: stored every Nth frame
+        public int LastInterp;         // BMA0 only: last frame that is still interpolated
+        public List<double> Values = new List<double>();
+    }
+    public sealed class Clip
+    {
+        public string Kind, Source;
+        public int Frames, FrameRate = 60;
+        public bool FramesDerived;     // true when the file carries no frame count we may trust
+        public readonly List<Channel> Channels = new List<Channel>();
+    }
+    static void Check(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string Stamp(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 4 <= bytes.Length, "Animation stamp is out of range.");
+        return ((char)bytes[at]).ToString() + ((char)bytes[at + 1]).ToString() + ((char)bytes[at + 2]).ToString() + ((char)bytes[at + 3]).ToString();
+    }
+    static int U16(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 2 <= bytes.Length, "Animation read is out of range.");
+        return bytes[at] | (bytes[at + 1] << 8);
+    }
+    static uint U32(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 4 <= bytes.Length, "Animation read is out of range.");
+        return (uint)(bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24));
+    }
+    static string Name(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 16 <= bytes.Length, "Animation name is out of range.");
+        int length = 0;
+        while (length < 16 && bytes[at + length] != 0) length++;
+        return Encoding.ASCII.GetString(bytes, at, length);
+    }
+    // Container invariants: stamp, byte order mark, version, declared size, header layout and
+    // one section whose range lies inside the file. These catch a truncated or wrapped file
+    // before any offset is followed.
+    static void Section(byte[] bytes, string stamp, string sectionStamp, out int start, out int size)
+    {
+        Check(bytes != null && bytes.Length >= 0x18 && bytes.Length <= 16777216, stamp + ": file size limit.");
+        Check(Stamp(bytes, 0) == stamp, stamp + ": stamp mismatch, found " + Stamp(bytes, 0) + ".");
+        Check(U16(bytes, 4) == 0xFEFF, stamp + ": byte order mark missing.");
+        Check(U16(bytes, 6) == 1, stamp + ": unsupported version.");
+        Check(U32(bytes, 8) == (uint)bytes.Length, stamp + ": declared size does not match the file.");
+        Check(U16(bytes, 0x0C) == 0x10 && U16(bytes, 0x0E) >= 1, stamp + ": header layout.");
+        start = (int)U32(bytes, 0x10);
+        Check(start >= 0x14 && start + 8 <= bytes.Length, stamp + ": section offset.");
+        size = (int)U32(bytes, start + 4);
+        Check(size >= 0x10 && start + size <= bytes.Length, stamp + ": section range.");
+        Check(Stamp(bytes, start) == sectionStamp, stamp + ": expected section " + sectionStamp + ", found " + Stamp(bytes, start) + ".");
+    }
+    sealed class Dict
+    {
+        public int Count, EntrySize;
+        public string[] Names;
+        public uint[] Offsets;
+        public byte[][] Data;
+    }
+    // Dictionary: dummy byte, count, size, tree offset, data offset, then at the data offset an
+    // entry size and data-info size followed by the entries and their 16-byte names. The
+    // Patricia tree is skipped, which is safe for reading.
+    static Dict ReadDict(byte[] bytes, int start, int size, int offset, string what)
+    {
+        int at = start + offset;
+        Check(offset >= 0 && offset + 0x0C <= size, what + ": dictionary offset.");
+        int count = bytes[at + 1];
+        int total = U16(bytes, at + 2);
+        int data = U16(bytes, at + 6);
+        Check(count >= 0 && count <= 128 && total >= 0x0C && offset + total <= size, what + ": dictionary size.");
+        Check(data >= 0x0C && data + 4 <= total, what + ": dictionary data offset.");
+        int info = at + data;
+        int entrySize = U16(bytes, info);
+        int infoSize = U16(bytes, info + 2);
+        Check(entrySize >= 1 && entrySize <= 0x40 && infoSize >= 4 && data + infoSize <= total, what + ": dictionary entry size.");
+        int entries = info + 4;
+        int names = at + data + infoSize;
+        Check(entries + count * entrySize <= start + size, what + ": dictionary entries.");
+        Check(names + count * 16 <= start + size, what + ": dictionary names.");
+        Dict dict = new Dict { Count = count, EntrySize = entrySize, Names = new string[count], Offsets = new uint[count], Data = new byte[count][] };
+        for (int i = 0; i < count; i++)
+        {
+            dict.Offsets[i] = U32(bytes, entries + i * entrySize);
+            dict.Data[i] = new byte[entrySize];
+            Array.Copy(bytes, entries + i * entrySize, dict.Data[i], 0, entrySize);
+            dict.Names[i] = Name(bytes, names + i * 16);
+        }
+        return dict;
+    }
+    static string[] Table(byte[] bytes, int at, int count, string what)
+    {
+        Check(count >= 0 && count <= 128 && at >= 0 && at + count * 16 <= bytes.Length, what + ": name table range.");
+        string[] names = new string[count];
+        for (int i = 0; i < count; i++) names[i] = Name(bytes, at + i * 16);
+        return names;
+    }
+    static string Flags(int flags) { return "0x" + flags.ToString("X4", CultureInfo.InvariantCulture); }
+
+    // NSBTP / BTP0: a per-material flipbook of texture and palette indices. Each keyframe holds
+    // until the next one, so the exported channel is already expanded to one value per frame.
+    public static Clip ReadBtp(byte[] bytes, string source)
+    {
+        int start, size;
+        Section(bytes, "BTP0", "PAT0", out start, out size);
+        Dict materials = ReadDict(bytes, start, size, 8, "BTP0");
+        Check(materials.EntrySize == 4, "BTP0: dictionary entries are not offsets.");
+        Clip clip = new Clip { Kind = "nsbtp", Source = source };
+        for (int i = 0; i < materials.Count; i++)
+        {
+            int anim = start + (int)materials.Offsets[i];
+            Check(anim >= start + 8 && anim + 0x0C <= start + size, "BTP0: animation range.");
+            Check(Stamp(bytes, anim) == "M\0PT", "BTP0: pattern animation stamp is not M.0.PT.");
+            int frames = U16(bytes, anim + 4);
+            Check(frames >= 1 && frames <= 4096, "BTP0: frame count.");
+            if (i == 0) clip.Frames = frames; else Check(frames == clip.Frames, "BTP0: clips disagree on frame count.");
+            int textureCount = bytes[anim + 6];
+            int paletteCount = bytes[anim + 7];
+            string[] textureNames = Table(bytes, anim + U16(bytes, anim + 8), textureCount, "BTP0 texture");
+            string[] paletteNames = Table(bytes, anim + U16(bytes, anim + 0x0A), paletteCount, "BTP0 palette");
+            Dict tracks = ReadDict(bytes, start, size, (anim - start) + 0x0C, "BTP0 tracks");
+            Check(tracks.EntrySize == 4, "BTP0: track entries are not offsets.");
+            for (int t = 0; t < tracks.Count; t++)
+            {
+                int track = start + (int)tracks.Offsets[t];
+                Check(track >= start + 8 && track + 8 <= start + size, "BTP0: track range.");
+                int keys = (int)U32(bytes, track);
+                int keyAt = anim + U16(bytes, track + 6);
+                Check(keys >= 1 && keys <= 4096, "BTP0: keyframe count.");
+                double[] texture = new double[frames];
+                double[] palette = new double[frames];
+                int last = -1;
+                for (int k = 0; k < keys; k++)
+                {
+                    int key = keyAt + k * 4;
+                    Check(key + 4 <= start + size, "BTP0: keyframe range.");
+                    int frame = U16(bytes, key);
+                    Check(frame > last && frame < frames, "BTP0: keyframes must ascend inside the clip.");
+                    last = frame;
+                    int textureIndex = bytes[key + 2];
+                    int paletteIndex = bytes[key + 3];
+                    Check(textureIndex < textureCount && paletteIndex < paletteCount, "BTP0: keyframe index is out of range.");
+                    for (int f = frame; f < frames; f++) { texture[f] = textureIndex; palette[f] = paletteIndex; }
+                }
+                clip.Channels.Add(new Channel { Target = tracks.Names[t], Name = "textureIndex", Note = "texture names: " + String.Join(", ", textureNames), Values = new List<double>(texture) });
+                clip.Channels.Add(new Channel { Target = tracks.Names[t], Name = "paletteIndex", Note = "palette names: " + String.Join(", ", paletteNames), Values = new List<double>(palette) });
+            }
+        }
+        Check(clip.Channels.Count > 0, "BTP0: no pattern tracks.");
+        return clip;
+    }
+
+    // NSBTA / BTA0: texture-coordinate animation. Channels 3 and 4 are U and V translation and
+    // are the only ones any published parser decodes; channels 0-2 are reported unsupported
+    // with their raw flag rather than being treated as zero.
+    public static Clip ReadBta(byte[] bytes, string source)
+    {
+        int start, size;
+        Section(bytes, "BTA0", "SRT0", out start, out size);
+        Dict animations = ReadDict(bytes, start, size, 8, "BTA0");
+        Check(animations.EntrySize == 4, "BTA0: dictionary entries are not offsets.");
+        Clip clip = new Clip { Kind = "nsbta", Source = source };
+        for (int i = 0; i < animations.Count; i++)
+        {
+            int anim = start + (int)animations.Offsets[i];
+            Check(anim >= start + 8 && anim + 8 <= start + size, "BTA0: animation range.");
+            Check(Stamp(bytes, anim) == "M\0AT", "BTA0: material animation stamp is not M.0.AT.");
+            int frames = U16(bytes, anim + 4);
+            Check(frames >= 1 && frames <= 4096, "BTA0: frame count.");
+            if (i == 0) clip.Frames = frames; else Check(frames == clip.Frames, "BTA0: clips disagree on frame count.");
+            Dict tracks = ReadDict(bytes, start, size, (anim - start) + 8, "BTA0 tracks");
+            Check(tracks.EntrySize == 0x28, "BTA0: track entry size is not 0x28.");
+            for (int t = 0; t < tracks.Count; t++)
+            {
+                int record = start + (int)tracks.Offsets[t];
+                Check(record >= start + 8 && record + 0x28 <= start + size, "BTA0: track range.");
+                for (int c = 0; c < 5; c++)
+                {
+                    int at = record + c * 8;
+                    int keys = U16(bytes, at);
+                    int flags = U16(bytes, at + 2);
+                    uint payload = U32(bytes, at + 4);
+                    Channel channel = new Channel { Target = tracks.Names[t] };
+                    channel.Name = c == 3 ? "uvTranslationU" : c == 4 ? "uvTranslationV" : "uvChannel" + c.ToString(CultureInfo.InvariantCulture);
+                    if (c < 3)
+                    {
+                        channel.Unsupported = true;
+                        channel.Note = "texture scale/rotation is not decoded by any published parser (flag " + Flags(flags) + ")";
+                        clip.Channels.Add(channel);
+                        continue;
+                    }
+                    if (flags != 0x1000)
+                    {
+                        channel.Unsupported = true;
+                        channel.Note = "constant texture coordinate is undecoded (flag " + Flags(flags) + ", payload 0x" + payload.ToString("X8", CultureInfo.InvariantCulture) + ")";
+                        clip.Channels.Add(channel);
+                        continue;
+                    }
+                    Check(keys == frames, "BTA0: sampled channel keyframe count does not match the clip.");
+                    int data = anim + (int)payload;
+                    Check(data >= start + 8 && data + frames * 2 <= start + size, "BTA0: sampled channel range.");
+                    channel.Note = "texture coordinate, fixed 1.10.5";
+                    for (int f = 0; f < frames; f++) channel.Values.Add(U16(bytes, data + f * 2) / 32.0);
+                    clip.Channels.Add(channel);
+                }
+            }
+        }
+        Check(clip.Channels.Count > 0, "BTA0: no material tracks.");
+        return clip;
+    }
+
+    // NSBMA / BMA0: material colour. The dictionary entries are the five info words themselves
+    // (diffuse, ambient, emission, specular, polygon alpha), which is what the Nitro runtime
+    // reads; GBATEK's page for this format is speculative. A constant channel sets bit 29 and
+    // the value in the low 16 bits. A sampled channel keeps an offset in the low 16 bits, the
+    // last interpolated frame in bits 16-28 and a step mask in bits 30-31. Stored samples are
+    // exported as they are (no blending): the runtime blends between them, but its blend is a
+    // per-field average whose result is not a stored sample, so guessing it would invent data.
+    public static Clip ReadBma(byte[] bytes, string source, int frameHint)
+    {
+        int start, size;
+        Section(bytes, "BMA0", "MAT0", out start, out size);
+        Dict materials = ReadDict(bytes, start, size, 8, "BMA0");
+        Check(materials.EntrySize == 0x14, "BMA0: dictionary entries are not material records.");
+        string[] names = { "diffuse", "ambient", "emission", "specular", "polygonAlpha" };
+        Clip clip = new Clip { Kind = "nsbma", Source = source };
+        int derived = 0;
+        for (int m = 0; m < materials.Count; m++)
+        {
+            for (int c = 0; c < 5; c++)
+            {
+                byte[] record = materials.Data[m];
+                uint info = (uint)(record[c * 4] | (record[c * 4 + 1] << 8) | (record[c * 4 + 2] << 16) | (record[c * 4 + 3] << 24));
+                Channel channel = new Channel { Target = materials.Names[m], Name = names[c] };
+                bool constant = (info & 0x20000000u) != 0;
+                if (constant)
+                {
+                    int value = (int)(info & 0xFFFFu);
+                    channel.Note = c < 4 ? "constant BGR555 colour, expanded to RGB" : "constant polygon alpha";
+                    if (c < 4) AddColour(channel, value); else channel.Values.Add(value & 0xFF);
+                }
+                else
+                {
+                    int offset = (int)(info & 0xFFFFu);
+                    int lastInterp = (int)((info >> 16) & 0x1FFFu);
+                    int stepBits = (int)((info >> 30) & 3u);
+                    int step = 1 << stepBits;
+                    int count = lastInterp / step + 1;
+                    Check(count >= 1 && count <= 4096, "BMA0: sampled channel count.");
+                    // The offset is relative to the animation resource, which is the section here.
+                    int data = start + offset;
+                    int width = c < 4 ? 2 : 1;
+                    Check(data >= start + 8 && data + count * width <= start + size, "BMA0: sampled channel range.");
+                    channel.Step = step;
+                    channel.LastInterp = lastInterp;
+                    channel.Note = (c < 4 ? "BGR555 samples expanded to RGB" : "polygon alpha samples") + ", every " + step.ToString(CultureInfo.InvariantCulture) + " frame(s), last interpolated frame " + lastInterp.ToString(CultureInfo.InvariantCulture);
+                    for (int s = 0; s < count; s++)
+                    {
+                        int value = c < 4 ? U16(bytes, data + s * 2) : bytes[data + s];
+                        if (c < 4) AddColour(channel, value); else channel.Values.Add(value);
+                    }
+                    if (lastInterp + 1 > derived) derived = lastInterp + 1;
+                }
+                clip.Channels.Add(channel);
+            }
+        }
+        Check(clip.Channels.Count > 0, "BMA0: no material records.");
+        clip.Frames = frameHint > 0 ? frameHint : Math.Max(derived, 1);
+        clip.FramesDerived = frameHint <= 0;
+        return clip;
+    }
+    // BGR555 to RGB, three values per sample, so a consumer never has to know the packing.
+    static void AddColour(Channel channel, int value)
+    {
+        channel.Values.Add((value & 0x1F) * 255 / 31);
+        channel.Values.Add(((value >> 5) & 0x1F) * 255 / 31);
+        channel.Values.Add(((value >> 10) & 0x1F) * 255 / 31);
+    }
+
+    public static Clip Read(string kind, byte[] bytes, string source)
+    {
+        if (kind == "nsbtp") return ReadBtp(bytes, source);
+        if (kind == "nsbta") return ReadBta(bytes, source);
+        if (kind == "nsbma") return ReadBma(bytes, source, 0);
+        throw new InvalidDataException("No native reader for animation kind " + kind + ".");
+    }
+    public static string Describe(Clip clip)
+    {
+        if (clip == null) return "no animation clip";
+        int unsupported = clip.Channels.Count(c => c.Unsupported);
+        return clip.Kind + " clip: " + clip.Frames.ToString(CultureInfo.InvariantCulture) + " frame(s) at " +
+            clip.FrameRate.ToString(CultureInfo.InvariantCulture) + " Hz, " + clip.Channels.Count.ToString(CultureInfo.InvariantCulture) +
+            " channel(s), " + unsupported.ToString(CultureInfo.InvariantCulture) + " undecoded" +
+            (clip.FramesDerived ? ", length derived from the data" : "") + ".";
+    }
+    // Deterministic JSON: channels keep their file order, values keep full precision, and every
+    // channel says whether it is decoded or merely recorded.
+    public static string ToJson(Clip clip)
+    {
+        if (clip == null) throw new ArgumentNullException("clip");
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"kind\":\"").Append(Escape(clip.Kind)).Append("\",\"source\":\"").Append(Escape(clip.Source ?? ""));
+        json.Append("\",\"frames\":").Append(clip.Frames.ToString(CultureInfo.InvariantCulture));
+        json.Append(",\"frameRate\":").Append(clip.FrameRate.ToString(CultureInfo.InvariantCulture));
+        json.Append(",\"framesDerived\":").Append(clip.FramesDerived ? "true" : "false");
+        json.Append(",\"channels\":[");
+        for (int i = 0; i < clip.Channels.Count; i++)
+        {
+            Channel channel = clip.Channels[i];
+            if (i > 0) json.Append(',');
+            json.Append("{\"target\":\"").Append(Escape(channel.Target ?? "")).Append("\",\"name\":\"").Append(Escape(channel.Name ?? ""));
+            json.Append("\",\"unsupported\":").Append(channel.Unsupported ? "true" : "false");
+            if (channel.Step != 1 || channel.LastInterp != 0)
+            {
+                json.Append(",\"step\":").Append(channel.Step.ToString(CultureInfo.InvariantCulture));
+                json.Append(",\"lastInterp\":").Append(channel.LastInterp.ToString(CultureInfo.InvariantCulture));
+            }
+            json.Append(",\"note\":\"").Append(Escape(channel.Note ?? "")).Append("\",\"values\":[");
+            for (int v = 0; v < channel.Values.Count; v++)
+            {
+                if (v > 0) json.Append(',');
+                json.Append(channel.Values[v].ToString("0.####", CultureInfo.InvariantCulture));
+            }
+            json.Append("]}");
+        }
+        json.Append("]}");
+        return json.ToString();
+    }
+    // Export the clip as JSON next to the user's other exports. Refuses an empty or existing
+    // destination and reports the hash of exactly the bytes it wrote.
+    public static string WriteJson(Clip clip, string path)
+    {
+        if (clip == null) throw new ArgumentNullException("clip");
+        Check(!String.IsNullOrEmpty(path) && Path.IsPathRooted(path), "Animation export needs a rooted destination.");
+        Check(!File.Exists(path), "Animation export refused: destination already exists.");
+        string directory = Path.GetDirectoryName(path);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        byte[] bytes = new UTF8Encoding(false).GetBytes(ToJson(clip) + "\n");
+        File.WriteAllBytes(path, bytes);
+        using (SHA256 sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+    static string Escape(string text)
+    {
+        StringBuilder escaped = new StringBuilder();
+        foreach (char c in text)
+        {
+            if (c == '"' || c == '\\') escaped.Append('\\').Append(c);
+            else if (c == '\n') escaped.Append("\\n");
+            else if (c == '\r') escaped.Append("\\r");
+            else if (c < 32) escaped.Append(' ');
+            else escaped.Append(c);
+        }
+        return escaped.ToString();
+    }
+}

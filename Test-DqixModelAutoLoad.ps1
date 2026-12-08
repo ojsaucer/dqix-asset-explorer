@@ -163,6 +163,172 @@ try{
     Assert 'List summary names the duplicated file name count' ([DqixAnimationIdentity]::DescribeList([DqixAnimationMember[]]@($clipA,$clipB)) -ceq '2 animation member(s); 1 duplicated file name(s).')
     Assert 'An inventory path outside the workspace is recorded, not silently rewritten' ([DqixAnimationIdentity]::Relative('C:\ws',(Join-Path $run 'elsewhere\clip.nsbca')) -ceq (Join-Path $run 'elsewhere\clip.nsbca'))
     Assert 'A clip with no native kind reads as unknown rather than a zero id' ([DqixAnimationIdentity]::Create($identityWorkspace,'clip.nsbta','x',$null,'cc',1,[uint32]4,-2).NativeId -ceq '(none)')
+    # Native animation formats: BTP0, BTA0 and BMA0 read into one exportable shape, then
+    # exported as JSON. Every fixture below is hand-built here, so no ROM or prepared asset is
+    # involved; each byte position is asserted by the values that come back out.
+    function Set-U16([byte[]]$Buffer, [int]$At, [int]$Value) {
+        $Buffer[$At] = [byte]($Value -band 255)
+        $Buffer[$At + 1] = [byte](($Value -shr 8) -band 255)
+    }
+    function Set-U32([byte[]]$Buffer, [int]$At, [long]$Value) {
+        for ($i = 0; $i -lt 4; $i++) { $Buffer[$At + $i] = [byte](($Value -shr (8 * $i)) -band 255) }
+    }
+    function Set-Ascii([byte[]]$Buffer, [int]$At, [string]$Text, [int]$Width) {
+        for ($i = 0; $i -lt [Math]::Min($Text.Length, $Width - 1); $i++) { $Buffer[$At + $i] = [byte][char]$Text[$i] }
+    }
+    function New-Nitro([string]$Stamp, [string]$Section, [int]$SectionSize) {
+        $buffer = New-Object byte[] (0x14 + $SectionSize)
+        Set-Ascii $buffer 0 $Stamp 8
+        Set-U16 $buffer 4 0xFEFF
+        Set-U16 $buffer 6 1
+        Set-U32 $buffer 8 $buffer.Length
+        Set-U16 $buffer 0x0C 0x10
+        Set-U16 $buffer 0x0E 1
+        Set-U32 $buffer 0x10 0x14
+        Set-Ascii $buffer 0x14 $Section 8
+        Set-U32 $buffer 0x18 $SectionSize
+        return ,$buffer
+    }
+
+    # BTP0: one material, 4 frames, two texture names and one palette name, keyframes at 0 and 2.
+    $btp = New-Nitro 'BTP0' 'PAT0' 164
+    $dict = 0x1C
+    $btp[$dict] = 0; $btp[$dict + 1] = 1
+    Set-U16 $btp ($dict + 2) 40
+    Set-U16 $btp ($dict + 4) 8
+    Set-U16 $btp ($dict + 6) 0x0C
+    $btp[$dict + 8] = 0x7F
+    Set-U16 $btp ($dict + 12) 4
+    Set-U16 $btp ($dict + 14) 8
+    Set-U32 $btp ($dict + 16) 48
+    Set-Ascii $btp ($dict + 20) 'mat' 16
+    $anim = 0x44
+    $btp[$anim] = [byte][char]'M'; $btp[$anim + 1] = 0; $btp[$anim + 2] = [byte][char]'P'; $btp[$anim + 3] = [byte][char]'T'
+    Set-U16 $btp ($anim + 4) 4
+    $btp[$anim + 6] = 2; $btp[$anim + 7] = 1
+    Set-U16 $btp ($anim + 8) 52
+    Set-U16 $btp ($anim + 10) 84
+    $inner = $anim + 12
+    $btp[$inner] = 0; $btp[$inner + 1] = 1
+    Set-U16 $btp ($inner + 2) 40
+    Set-U16 $btp ($inner + 4) 8
+    Set-U16 $btp ($inner + 6) 0x0C
+    $btp[$inner + 8] = 0x7F
+    Set-U16 $btp ($inner + 12) 4
+    Set-U16 $btp ($inner + 14) 8
+    Set-U32 $btp ($inner + 16) 148
+    Set-Ascii $btp ($inner + 20) 'mat' 16
+    Set-Ascii $btp ($anim + 52) 't0' 16
+    Set-Ascii $btp ($anim + 68) 't1' 16
+    Set-Ascii $btp ($anim + 84) 'pal' 16
+    Set-U32 $btp ($anim + 100) 2
+    Set-U16 $btp ($anim + 106) 108
+    Set-U16 $btp ($anim + 108) 0
+    $btp[$anim + 110] = 0; $btp[$anim + 111] = 0
+    Set-U16 $btp ($anim + 112) 2
+    $btp[$anim + 114] = 1; $btp[$anim + 115] = 0
+
+    $btpClip = [DqixAnimationFormats]::ReadBtp($btp, 'fixture/pack.nsbtp')
+    Assert 'BTP0 clip reports the frame count from the animation header' ($btpClip.Frames -eq 4 -and $btpClip.Kind -ceq 'nsbtp')
+    Assert 'BTP0 exposes texture and palette channels per material' ($btpClip.Channels.Count -eq 2 -and $btpClip.Channels[0].Target -ceq 'mat' -and $btpClip.Channels[0].Name -ceq 'textureIndex')
+    Assert 'BTP0 keyframes hold until the next keyframe' ((($btpClip.Channels[0].Values) -join ',') -ceq '0,0,1,1')
+    Assert 'BTP0 palette index holds when it never changes' ((($btpClip.Channels[1].Values) -join ',') -ceq '0,0,0,0')
+    Assert 'BTP0 names the referenced textures so an export is resolvable' ($btpClip.Channels[0].Note -match 't0, t1')
+    Assert 'BTP0 describe reads as one line' ([DqixAnimationFormats]::Describe($btpClip) -ceq 'nsbtp clip: 4 frame(s) at 60 Hz, 2 channel(s), 0 undecoded.')
+    $btpJson = [DqixAnimationFormats]::ToJson($btpClip)
+    Assert 'BTP0 JSON keeps the kind, frame count and per-frame values' ($btpJson.Contains('"kind":"nsbtp"') -and $btpJson.Contains('"frames":4') -and $btpJson.Contains('"values":[0,0,1,1]'))
+
+    # BTA0: one material, 4 frames, channels 0-2 undecoded, U and V sampled at 1.10.5 fixed point.
+    $bta = New-Nitro 'BTA0' 'SRT0' 188
+    $bta[$dict] = 0; $bta[$dict + 1] = 1
+    Set-U16 $bta ($dict + 2) 40
+    Set-U16 $bta ($dict + 4) 8
+    Set-U16 $bta ($dict + 6) 0x0C
+    $bta[$dict + 8] = 0x7F
+    Set-U16 $bta ($dict + 12) 4
+    Set-U16 $bta ($dict + 14) 8
+    Set-U32 $bta ($dict + 16) 48
+    Set-Ascii $bta ($dict + 20) 'mat' 16
+    $bta[$anim] = [byte][char]'M'; $bta[$anim + 1] = 0; $bta[$anim + 2] = [byte][char]'A'; $bta[$anim + 3] = [byte][char]'T'
+    Set-U16 $bta ($anim + 4) 4
+    $btaInner = $anim + 8
+    $bta[$btaInner] = 0; $bta[$btaInner + 1] = 1
+    Set-U16 $bta ($btaInner + 2) 76
+    Set-U16 $bta ($btaInner + 4) 8
+    Set-U16 $bta ($btaInner + 6) 0x0C
+    $bta[$btaInner + 8] = 0x7F
+    Set-U16 $bta ($btaInner + 12) 0x28
+    Set-U16 $bta ($btaInner + 14) 0x2C
+    Set-U32 $bta ($btaInner + 16) 132
+    Set-Ascii $bta ($btaInner + 56) 'mat' 16
+    $track = $anim + 84
+    for ($c = 0; $c -lt 5; $c++) {
+        Set-U16 $bta ($track + $c * 8) 4
+        Set-U16 $bta ($track + $c * 8 + 2) 0
+        Set-U32 $bta ($track + $c * 8 + 4) 0
+    }
+    Set-U16 $bta ($track + 3 * 8 + 2) 0x1000
+    Set-U32 $bta ($track + 3 * 8 + 4) 124
+    Set-U16 $bta ($track + 4 * 8 + 2) 0x1000
+    Set-U32 $bta ($track + 4 * 8 + 4) 132
+    $u = $anim + 124
+    Set-U16 $bta $u 0; Set-U16 $bta ($u + 2) 32; Set-U16 $bta ($u + 4) 64; Set-U16 $bta ($u + 6) 96
+    $v = $anim + 132
+    for ($i = 0; $i -lt 4; $i++) { Set-U16 $bta ($v + $i * 2) 16 }
+
+    $btaClip = [DqixAnimationFormats]::ReadBta($bta, 'fixture/pack.nsbta')
+    Assert 'BTA0 clip reports its frame count' ($btaClip.Frames -eq 4 -and $btaClip.Kind -ceq 'nsbta')
+    Assert 'BTA0 exposes one channel per material channel' ($btaClip.Channels.Count -eq 5 -and $btaClip.Channels[0].Target -ceq 'mat')
+    Assert 'BTA0 decodes U translation from fixed 1.10.5 samples' ((($btaClip.Channels[3].Values) -join ',') -ceq '0,1,2,3')
+    Assert 'BTA0 decodes V translation and keeps a constant value constant' ((($btaClip.Channels[4].Values) -join ',') -ceq '0.5,0.5,0.5,0.5')
+    Assert 'BTA0 marks texture scale and rotation as undecoded rather than zero' (@($btaClip.Channels | Where-Object { $_.Unsupported }).Count -eq 3 -and $btaClip.Channels[0].Values.Count -eq 0)
+    Assert 'BTA0 describe counts the undecoded channels' ([DqixAnimationFormats]::Describe($btaClip) -ceq 'nsbta clip: 4 frame(s) at 60 Hz, 5 channel(s), 3 undecoded.')
+
+    # BMA0: one material, five constant-or-sampled info words, exactly the layout the Nitro
+    # runtime reads (dictionary entries are the records themselves, entry size 0x14).
+    $bma = New-Nitro 'BMA0' 'MAT0' 68
+    $bma[$dict] = 0; $bma[$dict + 1] = 1
+    Set-U16 $bma ($dict + 2) 56
+    Set-U16 $bma ($dict + 4) 8
+    Set-U16 $bma ($dict + 6) 0x0C
+    $bma[$dict + 8] = 0x7F
+    Set-U16 $bma ($dict + 12) 0x14
+    Set-U16 $bma ($dict + 14) 24
+    Set-Ascii $bma ($dict + 36) 'mat' 16
+    $record = $dict + 16
+    Set-U32 $bma $record ((1 -shl 16) -bor 64)
+    Set-U32 $bma ($record + 4) 0x200003E0
+    Set-U32 $bma ($record + 8) 0x2000001F
+    Set-U32 $bma ($record + 12) 0x20000000
+    Set-U32 $bma ($record + 16) 0x2000000C
+    Set-U16 $bma 0x54 0x1F
+    Set-U16 $bma 0x56 0x3E0
+
+    $bmaClip = [DqixAnimationFormats]::ReadBma($bma, 'fixture/pack.nsbma', 0)
+    Assert 'BMA0 derives its length from the last interpolated frame' ($bmaClip.Frames -eq 2 -and $bmaClip.FramesDerived)
+    Assert 'BMA0 exposes the five material channels in runtime order' ($bmaClip.Channels.Count -eq 5 -and (($bmaClip.Channels | ForEach-Object { $_.Name }) -join ',') -ceq 'diffuse,ambient,emission,specular,polygonAlpha')
+    Assert 'BMA0 expands sampled BGR555 into RGB per sample' ((($bmaClip.Channels[0].Values) -join ',') -ceq '255,0,0,0,255,0')
+    Assert 'BMA0 expands a constant channel once with its RGB' ((($bmaClip.Channels[1].Values) -join ',') -ceq '0,255,0')
+    Assert 'BMA0 reads polygon alpha from the low byte' ((($bmaClip.Channels[4].Values) -join ',') -ceq '12')
+    Assert 'BMA0 keeps the step and last-interpolated frame for a sampled channel' ($bmaClip.Channels[0].Step -eq 1 -and $bmaClip.Channels[0].LastInterp -eq 1)
+    $bmaJson = [DqixAnimationFormats]::ToJson($bmaClip)
+    Assert 'BMA0 JSON carries the material target and values' ($bmaJson.Contains('"target":"mat"') -and $bmaJson.Contains('"values":[255,0,0,0,255,0]'))
+
+    $jsonPath = Join-Path $run 'exports\fixture.nsbtp.json'
+    $jsonHash = [DqixAnimationFormats]::WriteJson($btpClip, $jsonPath)
+    Assert 'Animation export writes the JSON it hashed' ($jsonHash -ceq (Get-FileHash -LiteralPath $jsonPath -Algorithm SHA256).Hash.ToLowerInvariant())
+    Assert 'Animation export refuses an existing destination' $(try { [void][DqixAnimationFormats]::WriteJson($btpClip, $jsonPath); $false } catch { $true })
+
+    # Refusals: a truncated file, a wrong byte order mark and descending keyframes must fail closed.
+    Assert 'BTP0 refuses a truncated file' $(try { [void][DqixAnimationFormats]::ReadBtp([byte[]]($btp[0..150]), 'x'); $false } catch { $true })
+    $badBom = [byte[]]$btp.Clone()
+    $badBom[4] = 0
+    Assert 'BTP0 refuses a missing byte order mark' $(try { [void][DqixAnimationFormats]::ReadBtp($badBom, 'x'); $false } catch { $true })
+    $badKeys = [byte[]]$btp.Clone()
+    Set-U16 $badKeys ($anim + 108) 2
+    Set-U16 $badKeys ($anim + 112) 0
+    Assert 'BTP0 refuses keyframes that do not ascend' $(try { [void][DqixAnimationFormats]::ReadBtp($badKeys, 'x'); $false } catch { $true })
+    Assert 'Animation readers refuse a kind with no native reader' $(try { [void][DqixAnimationFormats]::Read('nsbca', $btp, 'x'); $false } catch { $true })
     foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
