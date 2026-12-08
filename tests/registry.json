@@ -1717,7 +1717,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 30 s cap or a 120 s cap, so no result is claimed either way; it needs a much longer bounded run."
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.3 s cap, so no result is claimed; it needs a much longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixPlayerPreviewRealSample.ps1",
@@ -1915,7 +1915,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 45 s cap, so no result is claimed; it needs a longer bounded run."
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.2 s cap, so no result is claimed; it needs a much longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixPortableProject.ps1",
@@ -2588,7 +2588,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 40 s cap, so no result is claimed; it needs a longer bounded run."
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.2 s cap, so no result is claimed; it needs a much longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixSavedSelections.ps1",
@@ -2605,7 +2605,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR. Compiling the shared viewer supplement there broke its syntax (ExpressionsMustBeFirstInPipeline), so that edit was reverted and the harness is unchanged and still blocked."
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR. Adding the shared supplement before its Add-Type call was attempted with the append placed directly ahead of the call and still fails; the harness was restored to its committed state and the cause stays recorded."
                   },
                   {
                       "Name":  "Test-DqixSchemaMigration.ps1",
@@ -2915,8 +2915,8 @@
                   {
                       "Name":  "Test-DqixTextureGapAnalysis.ps1",
                       "Area":  "graphics",
-                      "Classification":  "dependency-blocked",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -2926,8 +2926,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR. It has no helper list variable to extend, so the shared supplement does not apply; it is left as measured."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureGapAnalysis.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  4.2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixTextureLibrary.ps1",
@@ -2985,7 +2989,7 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 40 s cap, so no result is claimed; it needs a longer bounded run."
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.2 s cap, so no result is claimed; it needs a much longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixTextureViewer.ps1",
@@ -3006,7 +3010,7 @@
                   {
                       "Name":  "Test-DqixThumbnailShutdown.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -3017,12 +3021,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; shares the frozen viewer-closure cause documented in DqixTestClosure.ps1."
                   },
                   {
                       "Name":  "Test-DqixThumbnailShutdownProbe.ps1",
                       "Area":  "graphics",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -3033,13 +3038,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; shares the frozen viewer-closure cause documented in DqixTestClosure.ps1."
                   },
                   {
                       "Name":  "Test-DqixTransactionPathBudget.ps1",
                       "Area":  "validation",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -3049,7 +3055,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTransactionPathBudget.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  2.5
+                                   }
                   },
                   {
                       "Name":  "Test-DqixValidationProcess.ps1",
@@ -3094,8 +3105,8 @@
                   {
                       "Name":  "Test-DqixVerifiedLeaf.ps1",
                       "Area":  "general",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -3105,13 +3116,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixVerifiedLeaf.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  3
+                                   }
                   },
                   {
                       "Name":  "Test-DqixViewerCheckpoint.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -3121,13 +3137,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerCheckpoint.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  14.8
+                                   }
                   },
                   {
                       "Name":  "Test-DqixViewerResearchSelection.ps1",
                       "Area":  "research",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -3137,7 +3158,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixViewerResearchSelection.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  8.7
+                                   }
                   },
                   {
                       "Name":  "Test-DqixViewerShellBinding.ps1",
@@ -3194,13 +3220,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: did not finish within a 40.3 s cap, so no result is claimed; it needs a much longer bounded run."
                   },
                   {
                       "Name":  "Test-DqixWorkbenchIntegration.ps1",
                       "Area":  "general",
-                      "Classification":  "unverified",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
 
                                         ],
@@ -3210,12 +3237,17 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixWorkbenchIntegration.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  4.2
+                                   }
                   },
                   {
                       "Name":  "Test-DqixWorkspaceRelocation.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "rom-free",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -3226,12 +3258,18 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixWorkspaceRelocation.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  19.3
+                                   },
+                      "Note":  "Passes unattended in 19.3 s (90 prepared-workspace relocation checks); kept out of the routine gate because of its cost, not its result."
                   },
                   {
                       "Name":  "Test-DqixZoneObjectResources.ps1",
                       "Area":  "maps",
-                      "Classification":  "unverified",
+                      "Classification":  "dependency-blocked",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -3242,7 +3280,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it."
+                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
+                      "Blocker":  "Measured 2026-12-08: exit 1 with Add-Type SOURCE_CODE_ERROR; shares the frozen viewer-closure cause documented in DqixTestClosure.ps1."
                   }
               ],
     "AuditDate":  "2026-12-08"
