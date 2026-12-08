@@ -30,6 +30,9 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Packed package reader: NARC BTNF names, GPC1/GPC2 members, per-member LZ10, payload classification | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 2,311 members across 27 real packages, 0 failed | no |
 | All Files panel: package summary and "Export members" into a chosen directory with name safety | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | yes: real BMD0/BTX0/BCA0 members extracted byte-identically | no |
 | Native NSBMD (BMD0) reader: dictionaries, nodes, shapes, GXFIFO primitives, materials, embedded TEX0 texels | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 205/205 sampled real models, 0 failed | no |
+| Native NSBCA (BCA0) skeletal clip reader: frames, tracks, translation/rotation/scale curves, pivot and basis rotation matrices | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 5,148/5,148 BCA0 clips parsed across packages, 0 failures | yes: frames between samples hold the previous sample (interpolant unpublished) |
+| Skeletal pose: bind a clip's tracks to a model's bones by index, compose world transforms, measure joint motion | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 4,822 poses built, 62,620 bound tracks, 4,608 clips measurably move a joint | no: mesh vertices are not skinned (SBC weights unparsed) |
+| Pose export: OBJ joints and bone lines at a chosen frame plus per-frame world joint JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: exported for real model/clip pairs, oversize/overwrite refused | no |
 | Hierarchical package browsing: members of a package, nested archives expanded, stored vs decoded vs interpreted state | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: 1,531 entries in `chara_pc.gp2`, 731 in `chara_mp.gp2`, 0 failures | no |
 | Single-member export: one member written without extracting the package, name-checked and never overwritten | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: `m.nsbmd` exported byte-identically from a package | no |
 | NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 60/60 sampled models decode, all format 3 in that sample | no |
@@ -97,6 +100,50 @@ supplies `DqixAnimationClipActions.Summary` and `.Export`, which bound the read,
 on the extension and reuse the readers. A selection that is not a clip, a build with no
 exporter wired in, and an export that refuses all end in a status line rather than an
 exception, and every path is driven by the gated suites.
+
+## Skeletal animation: NSBCA reading and posing (cycle 8)
+
+The clip readers covered pattern, material-SRT and material-colour animations; the clip that
+actually moves a character - NSBCA (`BCA0`/`JNT0`) - was only identified, never decoded. It is now
+read and applied.
+
+`DqixNsbca` reads the container, the JNT0 dictionary, and each `J.AC` animation: frame count, track
+count, the pivot/basis matrix offsets, one `u16` track offset per track, and three curve groups per
+track. A curve is either a constant value stored inline or a sampled range (`start`, `end`, width,
+rate) whose samples live at an offset from the animation. Rotation samples are not angles: each one
+is an index into the animation's pivot matrices (6 bytes, a 1.3.12 cos/sin pair arranged by `form`)
+or basis matrices (5 `u16` packing six 13-bit `1.0.12` values), and both are expanded to row-major
+3x3 matrices, so a consumer never has to know which encoding the file used. The layout was checked
+against a retail clip byte by byte before the reader was written; two of the assumptions the first
+draft made (matrix tables before the tracks, pivot table size a multiple of six) were wrong on real
+files and were corrected from the data, not from the documentation.
+
+`DqixModelPoseBuilder` then applies a clip to a model: each track drives the bone its target index
+names, using the clip's translation, rotation and scale where it has them and the model's rest
+values where it does not; world transforms compose parent-first and joint positions come out of
+them. `Motion` samples the clip and reports the largest joint displacement, so a caller can say
+whether a clip does anything instead of only naming it.
+
+In the Models tab the model browser now hosts the clip panel: selecting a model loads its attached
+clips, selecting a skeletal clip shows its pose line for the chosen frame, the frame spinner walks
+the clip, and **Export posed skeleton** writes a pose OBJ (joints plus bone lines at that frame) and
+a JSON of world joint positions sampled across the clip.
+
+### Measured on real assets
+
+| Measure | Result |
+| --- | --- |
+| BCA0 clips parsed (6 packs, 80 `.chr` files) | 5,148 of 5,148, 0 failures |
+| Total frames decoded | 76,384 |
+| Clips posed onto a paired model | 4,822 |
+| Tracks bound to model bones | 62,620 (15,763 target bones the paired model does not have) |
+| Clips that measurably move a joint | 4,608 |
+
+Honest limits: frames between samples keep the previous sample, because the Nitro interpolant is
+not published and inventing a blend would write values no byte in the file contains; the second
+word of every scale sample is carried but unused; shape vertices are **not** skinned, since DQIX
+bone weights (SBC/NODEMIX) are only partly parsed - what moves is the skeleton, not the mesh.
+
 
 ## Hierarchical browsing and single-member export (cycle 7)
 

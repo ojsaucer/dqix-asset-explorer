@@ -581,6 +581,71 @@ try{
     Set-U32 $badCommand ($shape + 0x0C) 4
     Assert 'A shape whose command list is too short for its opcodes refuses' $(try { [void][DqixNsbmd]::Read($badCommand, 'x'); $false } catch { $true })
 
+    # NSBCA: the skeletal clip fixture follows the retail layout this cycle confirmed on real files -
+    # J.AC header, u16 track offsets, a track whose flags say translation X is sampled and Y/Z are
+    # constants, samples addressed from the animation, and an empty matrix table.
+    $bca = New-Object byte[] 0x80
+    [Text.Encoding]::ASCII.GetBytes('BCA0').CopyTo($bca, 0)
+    Set-U16 $bca 4 0xFEFF
+    Set-U16 $bca 6 1
+    Set-U32 $bca 8 0x80
+    Set-U16 $bca 0x0C 0x10
+    Set-U16 $bca 0x0E 1
+    Set-U32 $bca 0x10 0x14
+    [Text.Encoding]::ASCII.GetBytes('JNT0').CopyTo($bca, 0x14)
+    Set-U32 $bca 0x18 (0x80 - 0x14)
+    $dict = 0x1C
+    $bca[$dict] = 0; $bca[$dict + 1] = 1
+    Set-U16 $bca ($dict + 2) 0x28
+    Set-U16 $bca ($dict + 4) 8
+    Set-U16 $bca ($dict + 6) 0x10
+    Set-U16 $bca ($dict + 0x10) 4
+    Set-U16 $bca ($dict + 0x12) 8
+    Set-U32 $bca ($dict + 0x14) 0x30
+    Set-Ascii $bca ($dict + 0x18) 'stand' 16
+    $anim = 0x44
+    $bca[$anim] = [byte][char]'J'; $bca[$anim + 1] = 0; $bca[$anim + 2] = [byte][char]'A'; $bca[$anim + 3] = [byte][char]'C'
+    Set-U16 $bca ($anim + 4) 2
+    Set-U16 $bca ($anim + 6) 1
+    Set-U32 $bca ($anim + 8) 3
+    Set-U32 $bca ($anim + 0x0C) 0x2C
+    Set-U32 $bca ($anim + 0x10) 0x2C
+    Set-U16 $bca ($anim + 0x14) 0x18
+    $track = $anim + 0x18
+    Set-U16 $bca $track 0x270
+    $bca[$track + 2] = 0; $bca[$track + 3] = 0
+    Set-U32 $bca ($track + 4) 0x00020000
+    Set-U32 $bca ($track + 8) 0x34
+    Set-U32 $bca ($track + 0x0C) 8192
+    Set-U32 $bca ($track + 0x10) 0
+    Set-U32 $bca ($anim + 0x34) 0
+    Set-U32 $bca ($anim + 0x38) 4096
+    $skeletal = [DqixNsbca]::Read($bca, 'fixture/stand.nsbca')
+    Assert 'A native skeletal clip reads its frames, tracks and sampled channel' ($skeletal.Count -eq 1 -and $skeletal[0].Frames -eq 2 -and $skeletal[0].Tracks.Count -eq 1)
+    Assert 'The track keeps which properties it animates and which are constant' ($skeletal[0].Tracks[0].HasTranslation -and -not $skeletal[0].Tracks[0].HasRotation -and -not $skeletal[0].Tracks[0].HasScale -and -not $skeletal[0].Tracks[0].ConstantTranslation)
+    Assert 'Sampled translation keeps the file fixed-point and constant axes are expanded per frame' ([Math]::Abs($skeletal[0].Tracks[0].TranslationX[1] - 1.0) -lt 0.0001 -and [Math]::Abs($skeletal[0].Tracks[0].TranslationY[0] - 2.0) -lt 0.0001)
+    Assert 'The skeletal clip describes itself in one line' ($skeletal[0].Describe() -ceq 'BCA0: skeletal clip "stand", 2 frame(s), 1 track(s) (1 translated, 0 rotated, 0 scaled, 1 sampled), 0 pivot matrix(es), 0 basis matrix(es).')
+    Assert 'A skeletal clip whose declared size disagrees with the file refuses' $(try { [void][DqixNsbca]::Read([byte[]]($bca[0..0x7E]), 'x'); $false } catch { $true })
+
+    # The pose is what makes the chosen clip do something: at frame 1 the single bone must sit where
+    # the clip's sample puts it, and the motion figure must see that displacement.
+    $posedModel = [DqixNsbmd]::Read($bmd, 'fixture/model.nsbmd')
+    $pose = [DqixModelPoseBuilder]::Build($posedModel, $skeletal[0], 1)
+    Assert 'A skeletal clip poses the model bone at the sampled frame' ($pose.AppliedTracks -eq 1 -and [Math]::Abs($pose.Positions[0][0] - 1.0) -lt 0.0001 -and [Math]::Abs($pose.Positions[0][1] - 2.0) -lt 0.0001)
+    Assert 'The pose line reports bound tracks and the largest joint displacement' ($pose.Describe() -match '1 track\(s\) bound' -and ([DqixModelPoseBuilder]::Motion($posedModel, $skeletal[0])).MaxMotion -gt 0.5)
+    $skeletalPath = Join-Path $run 'native\clips\stand.nsbca'
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $skeletalPath)) | Out-Null
+    [IO.File]::WriteAllBytes($skeletalPath, $bca)
+    $skeletalMember = [DqixAnimationMember]::new()
+    $skeletalMember.Path = $skeletalPath; $skeletalMember.Identity = 'stand.nsbca'
+    $skeletalMember.Kind = 'nsbca'; $skeletalMember.Name = 'stand.nsbca'
+    $poseDirectory = Join-Path $run 'native\pose'
+    $poseReport = [DqixModelPoseActions]::Export($skeletalMember, $modelPath, 1, $poseDirectory)
+    $poseObj = [IO.File]::ReadAllText((Join-Path $poseDirectory 'fixture.stand.f1.pose.obj'))
+    $poseJson = [IO.File]::ReadAllText((Join-Path $poseDirectory 'fixture.stand.f1.pose.json'))
+    Assert 'Pose export writes joints and bone lines for the chosen frame' (@($poseObj -split "`n" | Where-Object { $_ -match '^v ' }).Count -eq 1 -and $poseObj -match 'moves')
+    Assert 'Pose export writes per-frame joint positions as JSON' ($poseJson -match '"frames":2' -and $poseJson -match '"sampledFrames"' -and $poseJson -match '"name":"root"')
+    Assert 'Pose export reports what it wrote without overwriting' ($poseReport -match '1 joint\(s\)' -and $(try { [void][DqixModelPoseActions]::Export($skeletalMember, $modelPath, 1, $poseDirectory); $false } catch { $true }))
     # Hierarchical browsing: the package above holds the fixture model and an animation stub, so the
     # tree has to expose both members with their interpretation and export exactly one of them.
     $packPayloads = @(, $bmd) + @(, $bta)
@@ -616,11 +681,15 @@ try{
         $member.Name = 'swing.nsbta'
         $clipMembers.Add($member)
     }
+    $skeletalPanelMember = [DqixAnimationMember]::new()
+    $skeletalPanelMember.Path = $skeletalPath; $skeletalPanelMember.Identity = 'stand.nsbca'
+    $skeletalPanelMember.Kind = 'nsbca'; $skeletalPanelMember.Name = 'stand.nsbca'
+    $clipMembers.Add($skeletalPanelMember)
     $clipPanel = [DqixModelClipPanel]::new()
     $clipPanel.ClipSummaryProvider = [Func[DqixAnimationMember, string]] { param($member) [DqixModelClipActions]::Summary($member) }
     $clipPanel.ClipExporter = [Func[DqixAnimationMember, string, string]] { param($member, $destination) [DqixModelClipActions]::Export($member, $destination) }
     $clipPanel.Load($clipMembers)
-    Assert 'The model panel lists both clips even though their leaf names match' ($clipPanel.ClipCount -eq 2 -and $clipPanel.SelectedClipPath -ceq 'left/swing.nsbta')
+    Assert 'The model panel lists both clips even though their leaf names match' ($clipPanel.ClipCount -eq 3 -and $clipPanel.SelectedClipPath -ceq 'left/swing.nsbta')
     Assert 'The selected clip shows the decoded channel summary from the native reader' ($clipPanel.SummaryText -match 'nsbta clip: 4 frame' -and $clipPanel.SummaryText -match 'left/swing.nsbta')
     $clipPanel.SelectClip('right/swing.nsbta')
     Assert 'Selecting by source path moves the summary to that clip' ($clipPanel.SummaryText -match 'right/swing.nsbta')
@@ -630,6 +699,20 @@ try{
     Assert 'The exported clip JSON carries the decoded channels' ([IO.File]::ReadAllText($clipJson).Contains('"kind":"nsbta"'))
     $clipPanel.ClipExporter = [Func[DqixAnimationMember, string, string]] { param($member, $destination) throw 'destination already exists' }
     Assert 'A refusing clip exporter is reported in the panel status instead of thrown' ($null -eq $clipPanel.ExportSelectedClipTo($clipJson) -and $clipPanel.StatusText -match 'clip export refused')
+    Assert 'The model panel lists the skeletal clip beside the material clips' ($clipPanel.ClipCount -eq 3)
+    $clipPanel.ModelPath = $modelPath
+    $clipPanel.PoseSummaryProvider = [Func[DqixAnimationMember, int, string]] { param($member, $frame) [DqixModelPoseActions]::Summary($member, $modelPath, $frame) }
+    $clipPanel.PoseExporter = [Func[DqixAnimationMember, int, string, string]] { param($member, $frame, $destination) [DqixModelPoseActions]::Export($member, $modelPath, $frame, $destination) }
+    $clipPanel.SelectClip('stand.nsbca')
+    Assert 'Selecting a skeletal clip shows its pose line for the chosen frame' ($clipPanel.PoseText -match 'BCA0 pose "stand"' -and $clipPanel.PoseText -match 'track\(s\) bound' -and $clipPanel.FrameValue -eq 0)
+    $clipPanel.SelectFrame(1)
+    Assert 'The frame selector poses the clip at the frame it names' ($clipPanel.FrameValue -eq 1 -and $clipPanel.PoseText -match 'frame 1/2')
+    $panelPoseDirectory = Join-Path $run 'native\panel-pose'
+    $panelPose = $clipPanel.ExportSelectedPoseTo($panelPoseDirectory)
+    Assert 'The panel exports the posed skeleton it is previewing' ($panelPose -match '1 joint\(s\)' -and (Test-Path -LiteralPath (Join-Path $panelPoseDirectory 'fixture.stand.f1.pose.obj')))
+    $clipPanel.SelectClip('left/swing.nsbta')
+    Assert 'A material clip says a pose needs a skeletal clip instead of posing nonsense' ($clipPanel.PoseText -match 'skeletal \(nsbca\)')
+    Assert 'A pose export without a skeletal clip refuses in the status line' ($null -eq $clipPanel.ExportSelectedPoseTo((Join-Path $run 'native\panel-pose-no')))
     $bareClipPanel = [DqixModelClipPanel]::new()
     $bareClipPanel.Load($clipMembers)
     Assert 'Clip export reports itself unavailable when no exporter is wired in' ($null -eq $bareClipPanel.ExportSelectedClipTo((Join-Path $run 'native\clips\bare.json')) -and $bareClipPanel.StatusText -match 'unavailable')

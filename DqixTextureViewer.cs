@@ -1767,6 +1767,7 @@ public sealed class DqixTextureViewer : Form
     public DqixViewerSelection Selection { get { return selection; } }
     public DqixMapBrowser MapBrowser { get; private set; }
     public DqixModelBrowser ModelBrowser { get; private set; }
+    public DqixModelClipPanel ModelClipPanel { get; private set; }
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
     public DqixAudioBrowser AudioBrowser { get; private set; }
     public DqixAllFilesBrowser AllFilesBrowser { get; private set; }
@@ -1823,9 +1824,37 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.IndexReadyChanged += delegate { ConnectPlayerPreviewProvider(); };
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
+            ModelClipPanel = new DqixModelClipPanel { Dock = DockStyle.Bottom };
+            ModelClipPanel.ClipSummaryProvider = DqixModelClipActions.Summary;
+            ModelClipPanel.ClipExporter = DqixModelClipActions.Export;
+            ModelClipPanel.PoseSummaryProvider = delegate(DqixAnimationMember member, int frame)
+            { return DqixModelPoseActions.Summary(member, ModelClipPanel.ModelPath, frame); };
+            ModelClipPanel.PoseExporter = delegate(DqixAnimationMember member, int frame, string destination)
+            { return DqixModelPoseActions.Export(member, ModelClipPanel.ModelPath, frame, destination); };
+            tab.Controls.Add(ModelClipPanel);
+            ModelBrowser.SelectionChanged += delegate { RefreshModelClips(); };
             theme.Apply(tab);
         }
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
+        RefreshModelClips();
+    }
+    // The clip panel follows the model browser: the selected context supplies the model file the pose
+    // is built on and the animations attached to it, so a clip and a frame can be tried on the model
+    // the user is actually looking at instead of on a file name typed somewhere else.
+    private void RefreshModelClips()
+    {
+        if (ModelClipPanel == null || ModelBrowser == null) return;
+        DqixModelContext context = ModelBrowser.CurrentContext;
+        ModelClipPanel.ModelPath = context == null || String.IsNullOrEmpty(context.NativePath) ? null : context.NativePath;
+        List<DqixAnimationMember> clips = new List<DqixAnimationMember>();
+        if (context != null)
+        {
+            clips.AddRange(context.Animations);
+            clips.AddRange(context.MaterialAnimations);
+            clips.AddRange(context.ColourAnimations);
+            clips.AddRange(context.PatternAnimations);
+        }
+        ModelClipPanel.Load(clips);
     }
     // BackgroundWorker clears IsBusy before delivering its UI completion event.
     // Keep the operation busy until evidence publication/citation copying finishes.

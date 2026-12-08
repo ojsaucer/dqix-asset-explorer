@@ -193,6 +193,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public bool IndexReady { get { return index != null; } }
     public DqixModelResources Resources { get { return resources; } }
     public event Action IndexReadyChanged;
+    // Raised when the selected model context changes (including to nothing), so a clip panel beside
+    // the browser can reload the animations that belong to the model the user is looking at.
+    public event Action SelectionChanged;
     public int IndexCount { get { return index == null ? 0 : index.Contexts.Count; } }
     public DqixModelIndex Index { get { return index; } }
     public DqixModelResult CurrentResult { get; private set; }
@@ -996,6 +999,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
                         materialAnimation = result.Mesh.MaterialTracks.Count > 0 || result.Mesh.PatternClips.Count > 0;
                         if (materialAnimationToggle.Checked != materialAnimation) materialAnimationToggle.Checked = materialAnimation;
                         Present(result); CurrentContext = selected; CurrentResult = result; selected.LastDisposition = result.Disposition;
+                        Action changed = SelectionChanged;
+                        if (changed != null) changed();
                         PrepareAnimation();
                         UpdatePatternFrameIndicator();
                         provenance.Text = result.Provenance; LastError = lastTextureError;

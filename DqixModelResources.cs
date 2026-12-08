@@ -2325,6 +2325,7 @@ public static class DqixAnimationClipActions
     {
         if (String.IsNullOrEmpty(path)) return null;
         string extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension == ".nsbca") return "nsbca";
         if (extension == ".nsbtp") return "nsbtp";
         if (extension == ".nsbta") return "nsbta";
         if (extension == ".nsbma") return "nsbma";
@@ -2333,6 +2334,7 @@ public static class DqixAnimationClipActions
     public static bool IsNativeClip(string path) { return KindOf(path) != null; }
     public static string KindOfSignature(string signature)
     {
+        if (signature == "BCA0") return "nsbca";
         if (signature == "BTP0") return "nsbtp";
         if (signature == "BTA0") return "nsbta";
         if (signature == "BMA0") return "nsbma";
@@ -2366,11 +2368,25 @@ public static class DqixAnimationClipActions
     // Null when the file is not a clip, so a caller can tell "nothing to preview" from a failure.
     public static string Summary(string path)
     {
-        if (KindOf(path) == null) return null;
+        string kind = KindOf(path);
+        if (kind == null) return null;
+        if (kind == "nsbca") return DqixNsbca.Describe(DqixNsbca.Read(ReadBounded(path), path));
         return DqixAnimationFormats.Describe(Load(path));
     }
     public static string Export(string path, string destination)
     {
+        if (KindOf(path) == "nsbca")
+        {
+            if (new FileInfo(destination).Exists) throw new IOException("Destination already exists.");
+            byte[] text = Encoding.UTF8.GetBytes(DqixNsbca.ToJson(DqixNsbca.Read(ReadBounded(path), path)));
+            File.WriteAllBytes(destination, text);
+            using (SHA256 sha = SHA256.Create())
+            {
+                StringBuilder hash = new StringBuilder();
+                foreach (byte value in sha.ComputeHash(text)) hash.Append(value.ToString("x2"));
+                return hash.ToString();
+            }
+        }
         return DqixAnimationFormats.WriteJson(Load(path), destination);
     }
 }
@@ -3879,11 +3895,20 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     readonly System.Windows.Forms.ListBox clips = new System.Windows.Forms.ListBox();
     readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
     readonly System.Windows.Forms.Button export = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.NumericUpDown frameSpinner = new System.Windows.Forms.NumericUpDown();
+    readonly System.Windows.Forms.Label pose = new System.Windows.Forms.Label();
+    readonly System.Windows.Forms.Button exportPose = new System.Windows.Forms.Button();
     readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label();
     readonly List<DqixAnimationMember> members = new List<DqixAnimationMember>();
 
     public Func<DqixAnimationMember, string> ClipSummaryProvider;
     public Func<DqixAnimationMember, string, string> ClipExporter;
+    // Skeletal pose: the model the selected clip is posed onto, the pose line for the chosen frame,
+    // and the export of the posed skeleton. All three are delegates so this control stays readable
+    // without the readers being wired in.
+    public Func<DqixAnimationMember, int, string> PoseSummaryProvider;
+    public Func<DqixAnimationMember, int, string, string> PoseExporter;
+    public string ModelPath;
 
     public DqixModelClipPanel()
     {
@@ -3901,13 +3926,33 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         status.Dock = System.Windows.Forms.DockStyle.Bottom;
         status.Height = 22;
         status.Text = "No model clips loaded.";
+        frameSpinner.Minimum = 0; frameSpinner.Maximum = 0; frameSpinner.Width = 64;
+        frameSpinner.Name = "PoseFrame";
+        frameSpinner.ValueChanged += delegate { RefreshPose(); };
+        exportPose.Text = "Export posed skeleton";
+        exportPose.AutoSize = true; exportPose.Name = "ExportPose";
+        exportPose.Click += delegate { ExportSelectedPose(); };
+        pose.Dock = System.Windows.Forms.DockStyle.Bottom;
+        pose.Height = 46;
+        pose.Text = "Select a skeletal clip and a frame to pose it on the model.";
+        System.Windows.Forms.FlowLayoutPanel poseRow = new System.Windows.Forms.FlowLayoutPanel();
+        poseRow.Dock = System.Windows.Forms.DockStyle.Bottom;
+        poseRow.Height = 30;
+        poseRow.Controls.Add(new System.Windows.Forms.Label { Text = "Frame", AutoSize = true, Margin = new System.Windows.Forms.Padding(3, 8, 3, 3) });
+        poseRow.Controls.Add(frameSpinner);
+        poseRow.Controls.Add(exportPose);
+        Height = 210;
         Controls.Add(clips);
         Controls.Add(summary);
+        Controls.Add(pose);
+        Controls.Add(poseRow);
         Controls.Add(export);
         Controls.Add(status);
     }
 
     public string StatusText { get { return status.Text; } }
+    public string PoseText { get { return pose.Text; } }
+    public int FrameValue { get { return (int)frameSpinner.Value; } }
     public string SummaryText { get { return summary.Text; } }
     public int ClipCount { get { return members.Count; } }
 
@@ -3946,7 +3991,66 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
             try { text = ClipSummaryProvider(member); }
             catch (Exception error) { text = "clip preview refused: " + error.Message; }
         }
+        try
+        {
+            DqixNsbcaAnimation animation = DqixModelPoseActions.LoadClip(member);
+            frameSpinner.Maximum = Math.Max(0, animation.Frames - 1);
+            frameSpinner.Value = Math.Min(frameSpinner.Value, frameSpinner.Maximum);
+        }
+        catch (Exception) { frameSpinner.Maximum = 0; frameSpinner.Value = 0; }
         summary.Text = member.Identity + " - " + (String.IsNullOrEmpty(text) ? "not a native clip." : text);
+        RefreshPose();
+    }
+
+    // The pose line is what proves the chosen clip does something: it names the frame, the number of
+    // bound tracks and the largest joint displacement the clip produces on this model.
+    void RefreshPose()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { pose.Text = "Select a skeletal clip and a frame to pose it on the model."; return; }
+        if (!String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase))
+        {
+            pose.Text = "Pose preview needs a skeletal (nsbca) clip; " + member.Kind + " drives materials or textures instead.";
+            return;
+        }
+        if (String.IsNullOrEmpty(ModelPath)) { pose.Text = "No model is selected to pose onto."; return; }
+        if (PoseSummaryProvider == null) { pose.Text = "Pose preview is unavailable in this build."; return; }
+        try { pose.Text = PoseSummaryProvider(member, (int)frameSpinner.Value); }
+        catch (Exception error) { pose.Text = "pose refused: " + error.Message; }
+    }
+
+    public void SelectFrame(int frame)
+    {
+        if (frame < frameSpinner.Minimum) frame = (int)frameSpinner.Minimum;
+        if (frame > frameSpinner.Maximum) frame = (int)frameSpinner.Maximum;
+        frameSpinner.Value = frame;
+        RefreshPose();
+    }
+
+    public string ExportSelectedPoseTo(string destinationDirectory)
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting a pose."; return null; }
+        if (!String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase)) { status.Text = member.Identity + " is not a skeletal clip."; return null; }
+        if (String.IsNullOrEmpty(destinationDirectory)) throw new ArgumentException("A destination directory is required.", "destinationDirectory");
+        if (PoseExporter == null) { status.Text = "Pose export is unavailable in this build."; return null; }
+        string summary;
+        try { summary = PoseExporter(member, (int)frameSpinner.Value, destinationDirectory); }
+        catch (Exception error) { status.Text = member.Identity + " - pose export refused: " + error.Message; return null; }
+        status.Text = member.Identity + " - " + summary;
+        return summary;
+    }
+
+    public string ExportSelectedPose()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting a pose."; return null; }
+        using (System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog())
+        {
+            dialog.Description = "Export the posed skeleton into this folder";
+            if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return null;
+            return ExportSelectedPoseTo(dialog.SelectedPath);
+        }
     }
 
     DqixAnimationMember Selected { get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex]; } }
@@ -4017,6 +4121,613 @@ public static class DqixModelClipActions
         if (exists) throw new IOException("Destination already exists.");
         return DqixAnimationFormats.WriteJson(clip, destination);
     }
+}
+// NSBCA / BCA0: skeletal animation. This reader was written against the layout the retail files
+// actually use, and the numbers below were confirmed on a real clip before any code depended on
+// them: the container is BCA0 with one JNT0 section, the section dictionary points at "J\0AC"
+// animations, and each animation is frame count (u16), track count (u16), one unused word, the
+// pivot and basis matrix offsets, then one u16 track offset per track. A track carries a flags word,
+// a dummy byte and a target bone index, then up to seven curves: three translation, one rotation,
+// three scale. Each curve is constant (its value follows inline) or sampled (a start/end frame, a
+// width and a rate, then an offset to samples that is relative to the animation, not the section).
+// Rotation is neither angles nor a quaternion here: every rotation sample is an index into the
+// animation's pivot matrices (6 bytes: a 1.3.12 cos/sin pair arranged by form) or basis matrices
+// (5 u16 packing six 13-bit 1.0.12 values). Both are expanded into plain row-major 3x3 matrices.
+//
+// Deliberate limits, stated rather than hidden: frames between samples keep the previous sample.
+// The Nitro runtime interpolates, but its interpolant is not published, and inventing a blend would
+// put values into an export that no byte in the file contains. The second word of every scale
+// sample is carried but unused (its meaning is not established). Tracks are bound to bones by
+// target index only; a track whose index leaves the model keeps its data and is not applied.
+public sealed class DqixNsbcaTrack
+{
+    public int Index, Target, Flags;
+    public bool HasTranslation, HasRotation, HasScale;
+    public bool ConstantTranslation, ConstantRotation, ConstantScale;
+    public double[] TranslationX, TranslationY, TranslationZ;
+    public int[] RotationIndex;
+    public bool[] RotationIsPivot;
+    public double[] ScaleX, ScaleY, ScaleZ;
+    public string TargetName;
+}
+public sealed class DqixNsbcaAnimation
+{
+    public string Source, Name;
+    public int Frames, DeclaredTracks, UnknownHeader;
+    public readonly List<DqixNsbcaTrack> Tracks = new List<DqixNsbcaTrack>();
+    public readonly List<float[]> PivotMatrices = new List<float[]>();
+    public readonly List<float[]> BasisMatrices = new List<float[]>();
+    public string Describe()
+    {
+        int translated = 0, rotated = 0, scaled = 0, sampled = 0;
+        foreach (DqixNsbcaTrack track in Tracks)
+        {
+            if (track.HasTranslation) translated++;
+            if (track.HasRotation) rotated++;
+            if (track.HasScale) scaled++;
+            if (!track.ConstantTranslation || !track.ConstantRotation || !track.ConstantScale) sampled++;
+        }
+        return "BCA0: skeletal clip \"" + Name + "\", " + Frames + " frame(s), " + Tracks.Count + " track(s) (" +
+            translated + " translated, " + rotated + " rotated, " + scaled + " scaled, " + sampled + " sampled), " +
+            PivotMatrices.Count + " pivot matrix(es), " + BasisMatrices.Count + " basis matrix(es).";
+    }
+    public float[] RotationAt(int frame, int trackIndex)
+    {
+        DqixNsbcaTrack track = Tracks[trackIndex];
+        if (!track.HasRotation) return null;
+        int index = track.RotationIndex[frame];
+        if (track.RotationIsPivot[frame]) return index >= 0 && index < PivotMatrices.Count ? PivotMatrices[index] : null;
+        return index >= 0 && index < BasisMatrices.Count ? BasisMatrices[index] : null;
+    }
+}
+public static class DqixNsbca
+{
+    public const int MaxBytes = 16777216;
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U8(byte[] b, int p) { Need(p >= 0 && p < b.Length, "BCA0 read past " + b.Length + " bytes at " + p + "."); return b[p]; }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "BCA0 read past " + b.Length + " bytes at " + p + " (2-byte field)."); return b[p] | b[p + 1] << 8; }
+    static int S16(byte[] b, int p) { return (short)U16(b, p); }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "BCA0 read past " + b.Length + " bytes at " + p + " (4-byte field)."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static int S32(byte[] b, int p) { return (int)U32(b, p); }
+    static string Stamp(byte[] b, int p) { Need(p >= 0 && p + 4 <= b.Length, "BCA0 stamp out of range."); return ((char)b[p]).ToString() + ((char)b[p + 1]).ToString() + ((char)b[p + 2]).ToString() + ((char)b[p + 3]).ToString(); }
+    static string Ascii(byte[] b, int p, int width)
+    {
+        Need(p >= 0 && p + width <= b.Length, "BCA0 name field out of range.");
+        int length = 0;
+        while (length < width && b[p + length] != 0) length++;
+        return Encoding.ASCII.GetString(b, p, length);
+    }
+    static double[] Fill(int frames, double value) { double[] values = new double[frames]; for (int i = 0; i < frames; i++) values[i] = value; return values; }
+    static int[] FillInt(int frames, int value) { int[] values = new int[frames]; for (int i = 0; i < frames; i++) values[i] = value; return values; }
+    static bool[] FillBool(int frames, bool value) { bool[] values = new bool[frames]; for (int i = 0; i < frames; i++) values[i] = value; return values; }
+    static void Range(byte[] b, int start, int size, int anim, int offset, int bytes, string what)
+    {
+        int at = anim + offset;
+        Need(offset >= 0 && at >= start && at + bytes <= start + size, "BCA0 " + what + " samples at " + offset + " (" + bytes + " bytes) leave the section.");
+    }
+    public static List<DqixNsbcaAnimation> Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x18 && bytes.Length <= MaxBytes, "BCA0: size " + (bytes == null ? 0 : bytes.Length) + " is outside the reader's limit.");
+        Need(Stamp(bytes, 0) == "BCA0", "BCA0: stamp is \"" + Stamp(bytes, 0) + "\", not BCA0.");
+        Need(U16(bytes, 4) == 0xFEFF, "BCA0: byte order mark is missing.");
+        Need(U32(bytes, 8) == (uint)bytes.Length, "BCA0: declared size " + U32(bytes, 8) + " does not match " + bytes.Length + ".");
+        int start = (int)U32(bytes, 0x10);
+        Need(start >= 0x14 && start + 8 <= bytes.Length, "BCA0: section offset " + start + ".");
+        Need(Stamp(bytes, start) == "JNT0", "BCA0: expected section JNT0, found \"" + Stamp(bytes, start) + "\".");
+        int size = (int)U32(bytes, start + 4);
+        Need(size >= 0x10 && start + size <= bytes.Length, "BCA0: section size " + size + ".");
+        int entrySize; int[] offsets; string[] names;
+        int count = Dictionary(bytes, start, size, 8, out entrySize, out offsets, out names);
+        Need(entrySize == 4, "BCA0: animation dictionary entries are " + entrySize + " bytes, not offsets.");
+        Need(count >= 1, "BCA0: the JNT0 section names no animations.");
+        List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
+        for (int i = 0; i < count; i++) animations.Add(ReadAnimation(bytes, start, size, offsets[i], names[i], source));
+        return animations;
+    }
+    static int Dictionary(byte[] b, int start, int size, int offset, out int entrySize, out int[] offsets, out string[] names)
+    {
+        int at = start + offset;
+        Need(offset >= 0 && offset + 0x0C <= size, "BCA0: dictionary offset " + offset + " outside the section.");
+        int count = b[at + 1];
+        int total = U16(b, at + 2);
+        int data = U16(b, at + 6);
+        Need(total >= 0x0C && offset + total <= size, "BCA0: dictionary size " + total + " outside the section.");
+        Need(data >= 0x0C && data + 4 <= total, "BCA0: dictionary data offset " + data + ".");
+        int info = at + data;
+        entrySize = U16(b, info);
+        int infoSize = U16(b, info + 2);
+        Need(entrySize >= 1 && entrySize <= 0x40 && infoSize >= 4 && data + infoSize <= total, "BCA0: dictionary entry size " + entrySize + ".");
+        int entries = info + 4;
+        int nameAt = at + data + infoSize;
+        Need(entries + count * entrySize <= start + size, "BCA0: dictionary entries leave the section.");
+        Need(nameAt + count * 16 <= start + size, "BCA0: dictionary names leave the section.");
+        offsets = new int[count];
+        names = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            offsets[i] = entrySize == 4 ? (int)U32(b, entries + i * entrySize) : 0;
+            names[i] = Ascii(b, nameAt + i * 16, 16);
+        }
+        return count;
+    }
+    static void Matrices(byte[] b, int start, int size, int anim, int pivotAt, int basisAt, int pivotCount, int basisCount, DqixNsbcaAnimation animation)
+    {
+        Need(pivotAt >= 0 && pivotAt <= basisAt && anim + basisAt <= start + size, "BCA0: matrix blocks (" + pivotAt + ", " + basisAt + ") leave the section.");
+        // The pivot table is padded to a 4-byte boundary, so its size is not a clean multiple of six.
+        // The number of entries that are actually referenced is exact; that is what gets read.
+        int pivots = pivotCount;
+        Need(anim + pivotAt + pivots * 6 <= start + size && pivotAt + pivots * 6 <= basisAt, "BCA0: " + pivots + " pivot matrix(es) at " + pivotAt + " overrun their table.");
+        for (int i = 0; i < pivots; i++)
+        {
+            int at = anim + pivotAt + i * 6;
+            int flags = U16(b, at);
+            double a = S16(b, at + 2) / 4096.0;
+            double sigma = S16(b, at + 4) / 4096.0;
+            double one = (flags & 0x10) != 0 ? -1 : 1;
+            double c = (flags & 0x20) != 0 ? -a : a;
+            double d = (flags & 0x40) != 0 ? -sigma : sigma;
+            float[] m = new float[9];
+            switch (flags & 0xF)
+            {
+                case 0: m[0] = (float)one; m[4] = (float)a; m[5] = (float)c; m[7] = (float)sigma; m[8] = (float)d; break;
+                case 1: m[1] = (float)a; m[2] = (float)c; m[3] = (float)one; m[7] = (float)sigma; m[8] = (float)d; break;
+                case 2: m[1] = (float)a; m[2] = (float)c; m[4] = (float)sigma; m[5] = (float)d; m[6] = (float)one; break;
+                case 3: m[1] = (float)one; m[3] = (float)a; m[5] = (float)c; m[6] = (float)sigma; m[8] = (float)d; break;
+                case 4: m[0] = (float)a; m[2] = (float)c; m[4] = (float)one; m[6] = (float)sigma; m[8] = (float)d; break;
+                case 5: m[0] = (float)a; m[2] = (float)c; m[3] = (float)sigma; m[5] = (float)d; m[4] = (float)one; break;
+                case 6: m[2] = (float)one; m[3] = (float)a; m[4] = (float)c; m[6] = (float)sigma; m[7] = (float)d; break;
+                case 7: m[0] = (float)a; m[1] = (float)c; m[5] = (float)one; m[6] = (float)sigma; m[7] = (float)d; break;
+                default: m[0] = (float)a; m[1] = (float)c; m[3] = (float)sigma; m[4] = (float)d; m[8] = (float)one; break;
+            }
+            animation.PivotMatrices.Add(m);
+        }
+        int bases = basisCount;
+        Need(basisAt >= 0 && anim + basisAt + bases * 10 <= start + size, "BCA0: " + bases + " basis matrix(es) at " + basisAt + " leave the section.");
+        for (int i = 0; i < bases; i++)
+        {
+            int at = anim + basisAt + i * 10;
+            int[] xs = new int[5];
+            for (int k = 0; k < 5; k++) xs[k] = U16(b, at + k * 2);
+            int[] ys = new int[] { xs[4], xs[0], xs[1], xs[2], xs[3] };
+            double[] zs = new double[6];
+            long run = 0;
+            for (int k = 0; k < 5; k++)
+            {
+                zs[k] = (ys[k] >> 3) / 4096.0;
+                run = run << 3 | (uint)(ys[k] & 7);
+            }
+            zs[5] = run / 4096.0;
+            // Two columns are stored; the third is their cross product, which closes the matrix.
+            double ax = zs[1], ay = zs[2], az = zs[3];
+            double bx = zs[4], by = zs[0], bz = zs[5];
+            double cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+            animation.BasisMatrices.Add(new float[] { (float)ax, (float)bx, (float)cx, (float)ay, (float)by, (float)cy, (float)az, (float)bz, (float)cz });
+        }
+    }
+    static DqixNsbcaAnimation ReadAnimation(byte[] b, int start, int size, int offset, string name, string source)
+    {
+        int anim = start + offset;
+        Need(offset >= 0 && anim + 0x14 <= start + size, "BCA0: animation \"" + name + "\" offset " + offset + " leaves the section.");
+        Need(Stamp(b, anim) == "J\0AC", "BCA0: animation \"" + name + "\" stamp is not J.AC.");
+        DqixNsbcaAnimation animation = new DqixNsbcaAnimation();
+        animation.Source = source; animation.Name = name;
+        animation.Frames = U16(b, anim + 4);
+        animation.DeclaredTracks = U16(b, anim + 6);
+        animation.UnknownHeader = S32(b, anim + 8);
+        Need(animation.Frames >= 1 && animation.Frames <= 4096, "BCA0: animation \"" + name + "\" declares " + animation.Frames + " frames.");
+        Need(animation.DeclaredTracks >= 1 && animation.DeclaredTracks <= 256, "BCA0: animation \"" + name + "\" declares " + animation.DeclaredTracks + " tracks.");
+        int pivotAt = (int)U32(b, anim + 0x0C), basisAt = (int)U32(b, anim + 0x10);
+        int[] trackAt = new int[animation.DeclaredTracks];
+        for (int i = 0; i < animation.DeclaredTracks; i++)
+        {
+            trackAt[i] = U16(b, anim + 0x14 + i * 2);
+            Need(trackAt[i] >= 0x14 + animation.DeclaredTracks * 2 && anim + trackAt[i] + 4 <= start + size,
+                "BCA0: track " + i + " offset " + trackAt[i] + " leaves the animation.");
+        }
+        int usedPivot = 0, usedBasis = 0;
+        for (int i = 0; i < animation.DeclaredTracks; i++)
+        {
+            DqixNsbcaTrack track = ReadTrack(b, start, size, anim, trackAt[i], i, animation);
+            animation.Tracks.Add(track);
+            if (!track.HasRotation) continue;
+            for (int f = 0; f < track.RotationIndex.Length; f++)
+            {
+                if (track.RotationIsPivot[f]) { if (track.RotationIndex[f] + 1 > usedPivot) usedPivot = track.RotationIndex[f] + 1; }
+                else if (track.RotationIndex[f] + 1 > usedBasis) usedBasis = track.RotationIndex[f] + 1;
+            }
+        }
+        Matrices(b, start, size, anim, pivotAt, basisAt, usedPivot, usedBasis, animation);
+        return animation;
+    }
+    static DqixNsbcaTrack ReadTrack(byte[] b, int start, int size, int anim, int offset, int index, DqixNsbcaAnimation animation)
+    {
+        int at = anim + offset;
+        DqixNsbcaTrack track = new DqixNsbcaTrack();
+        track.Index = index;
+        track.Flags = U16(b, at);
+        track.Target = U8(b, at + 3);
+        int flags = track.Flags;
+        int cursor = at + 4;
+        int frames = animation.Frames;
+        if ((flags & 1) != 0) return track;
+        track.HasTranslation = ((flags >> 1) & 3) == 0;
+        track.ConstantTranslation = (flags & 0x08) != 0 && (flags & 0x10) != 0 && (flags & 0x20) != 0;
+        track.HasRotation = ((flags >> 6) & 3) == 0;
+        track.ConstantRotation = (flags & 0x100) != 0;
+        track.HasScale = ((flags >> 9) & 3) == 0;
+        track.ConstantScale = (flags & 0x0800) != 0 && (flags & 0x1000) != 0 && (flags & 0x2000) != 0;
+        if (track.HasTranslation)
+        {
+            track.TranslationX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x08) != 0, false, "translation X");
+            track.TranslationY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x10) != 0, false, "translation Y");
+            track.TranslationZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x20) != 0, false, "translation Z");
+            if (track.TranslationX == null || track.TranslationY == null || track.TranslationZ == null) track.HasTranslation = false;
+        }
+        if (track.HasRotation)
+        {
+            if ((flags & 0x100) != 0)
+            {
+                int matrix = U16(b, cursor); cursor += 4;
+                track.RotationIndex = FillInt(frames, matrix & 0x7FFF);
+                track.RotationIsPivot = FillBool(frames, (matrix & 0x8000) != 0);
+            }
+            else
+            {
+                RotationCurve(b, start, size, anim, ref cursor, animation, out track.RotationIndex, out track.RotationIsPivot);
+                if (track.RotationIndex == null) track.HasRotation = false;
+            }
+        }
+        if (track.HasScale)
+        {
+            track.ScaleX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x0800) != 0, true, "scale X");
+            track.ScaleY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x1000) != 0, true, "scale Y");
+            track.ScaleZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x2000) != 0, true, "scale Z");
+            if (track.ScaleX == null || track.ScaleY == null || track.ScaleZ == null) track.HasScale = false;
+        }
+        return track;
+    }
+    static double[] Axis(byte[] b, int start, int size, int anim, ref int cursor, int frames, bool constant, bool scale, string what)
+    {
+        if (constant)
+        {
+            double value = S32(b, cursor) / 4096.0;
+            cursor += scale ? 8 : 4;
+            return Fill(frames, value);
+        }
+        int frameInfo = S32(b, cursor); cursor += 4;
+        int offset = S32(b, cursor); cursor += 4;
+        int begin = frameInfo & 0xFFFF;
+        int end = (frameInfo >> 16) & 0xFFF;
+        int width = (frameInfo >> 28) & 3;
+        int rate = 1 << ((frameInfo >> 30) & 3);
+        if (begin >= end) return null;
+        Need(end <= frames, "BCA0: " + what + " curve range " + begin + ".." + end + " leaves " + frames + " frames.");
+        int count = (end - begin + rate - 1) / rate;
+        int sampleBytes = scale ? (width == 0 ? 8 : 4) : (width == 0 ? 4 : 2);
+        Range(b, start, size, anim, offset, count * sampleBytes, what);
+        double[] values = new double[frames];
+        for (int i = 0; i < count; i++)
+        {
+            double value = width == 0 ? S32(b, anim + offset + i * sampleBytes) / 4096.0 : S16(b, anim + offset + i * sampleBytes) / 4096.0;
+            int from = begin + i * rate;
+            int to = Math.Min(frames, from + rate);
+            for (int f = from; f < to; f++) values[f] = value;
+        }
+        for (int f = 0; f < begin && f < frames; f++) values[f] = values[begin];
+        for (int f = end; f < frames; f++) values[f] = values[end - 1];
+        return values;
+    }
+    static void RotationCurve(byte[] b, int start, int size, int anim, ref int cursor, DqixNsbcaAnimation animation, out int[] indices, out bool[] pivot)
+    {
+        int frameInfo = S32(b, cursor); cursor += 4;
+        int offset = S32(b, cursor); cursor += 4;
+        int begin = frameInfo & 0xFFFF;
+        int end = (frameInfo >> 16) & 0xFFF;
+        int rate = 1 << ((frameInfo >> 30) & 3);
+        if (begin >= end) { indices = null; pivot = null; return; }
+        Need(end <= animation.Frames, "BCA0: rotation curve range " + begin + ".." + end + " leaves " + animation.Frames + " frames.");
+        int count = (end - begin + rate - 1) / rate;
+        Range(b, start, size, anim, offset, count * 2, "rotation");
+        indices = new int[animation.Frames];
+        pivot = new bool[animation.Frames];
+        for (int i = 0; i < count; i++)
+        {
+            int value = U16(b, anim + offset + i * 2);
+            int from = begin + i * rate;
+            int to = Math.Min(animation.Frames, from + rate);
+            for (int f = from; f < to; f++) { indices[f] = value & 0x7FFF; pivot[f] = (value & 0x8000) != 0; }
+        }
+        for (int f = 0; f < begin && f < animation.Frames; f++) { indices[f] = indices[begin]; pivot[f] = pivot[begin]; }
+        for (int f = end; f < animation.Frames; f++) { indices[f] = indices[end - 1]; pivot[f] = pivot[end - 1]; }
+    }
+    public static string Describe(List<DqixNsbcaAnimation> animations)
+    {
+        if (animations == null || animations.Count == 0) return "BCA0: no animations.";
+        if (animations.Count == 1) return animations[0].Describe();
+        int frames = 0, tracks = 0;
+        foreach (DqixNsbcaAnimation animation in animations) { frames += animation.Frames; tracks += animation.Tracks.Count; }
+        return "BCA0: " + animations.Count + " skeletal clip(s), " + frames + " frame(s) in total, " + tracks + " track(s); first is \"" + animations[0].Name + "\".";
+    }
+    static string Array(double[] values)
+    {
+        StringBuilder text = new StringBuilder("[");
+        for (int i = 0; i < values.Length; i++) { if (i > 0) text.Append(','); text.Append(values[i].ToString("0.#########", CultureInfo.InvariantCulture)); }
+        return text.Append(']').ToString();
+    }
+    static string Escape(string value) { return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
+    public static string ToJson(List<DqixNsbcaAnimation> animations)
+    {
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"kind\":\"nsbca\",\"animations\":[");
+        for (int a = 0; a < animations.Count; a++)
+        {
+            DqixNsbcaAnimation animation = animations[a];
+            if (a > 0) json.Append(',');
+            json.Append("{\"name\":\"").Append(Escape(animation.Name)).Append("\",\"frames\":").Append(animation.Frames)
+                .Append(",\"pivotMatrices\":").Append(animation.PivotMatrices.Count)
+                .Append(",\"basisMatrices\":").Append(animation.BasisMatrices.Count)
+                .Append(",\"tracks\":[");
+            for (int t = 0; t < animation.Tracks.Count; t++)
+            {
+                DqixNsbcaTrack track = animation.Tracks[t];
+                if (t > 0) json.Append(',');
+                json.Append("{\"index\":").Append(track.Index).Append(",\"target\":").Append(track.Target)
+                    .Append(",\"flags\":").Append(track.Flags)
+                    .Append(",\"translation\":").Append(track.HasTranslation ? "true" : "false")
+                    .Append(",\"rotation\":").Append(track.HasRotation ? "true" : "false")
+                    .Append(",\"scale\":").Append(track.HasScale ? "true" : "false");
+                if (track.HasTranslation)
+                    json.Append(",\"translationX\":").Append(Array(track.TranslationX))
+                        .Append(",\"translationY\":").Append(Array(track.TranslationY))
+                        .Append(",\"translationZ\":").Append(Array(track.TranslationZ));
+                if (track.HasScale)
+                    json.Append(",\"scaleX\":").Append(Array(track.ScaleX)).Append(",\"scaleY\":").Append(Array(track.ScaleY)).Append(",\"scaleZ\":").Append(Array(track.ScaleZ));
+                if (track.HasRotation)
+                {
+                    json.Append(",\"rotationPerFrame\":[");
+                    for (int f = 0; f < animation.Frames; f++)
+                    {
+                        if (f > 0) json.Append(',');
+                        float[] m = animation.RotationAt(f, t);
+                        json.Append('[');
+                        if (m == null) json.Append("null");
+                        else for (int k = 0; k < 9; k++) { if (k > 0) json.Append(','); json.Append(m[k].ToString("0.#########", CultureInfo.InvariantCulture)); }
+                        json.Append(']');
+                    }
+                    json.Append(']');
+                }
+                json.Append('}');
+            }
+            json.Append("]}");
+        }
+        return json.Append("]}").ToString();
+    }
+}
+// Applying a clip to a model. A track drives one bone by index, so the pose is a pure function of
+// the clip's frame and the model's rest transforms: bone local transform = track translation,
+// rotation and scale where the clip has them, the model's own rest values where it does not. World
+// transforms compose parent-first, with parent scale applied to the child's local translation, and
+// a joint's position is the translation of its world transform.
+//
+// What this does NOT do: it does not deform the mesh. DQIX binds shape vertices to bones through
+// node weights (SBC/NODEMIX) that this reader only partly parses, so vertex skinning is not applied
+// and is not claimed. What moves here is the skeleton the clip actually animates, which is enough
+// to show that a chosen clip does something measurable and to export it for a real rig.
+public sealed class DqixModelPose
+{
+    public string ModelName, ClipName, Source;
+    public int Frame, Frames, AppliedTracks, UnboundTracks;
+    public readonly List<string> NodeNames = new List<string>();
+    public readonly List<int> Parents = new List<int>();
+    public readonly List<float[]> Positions = new List<float[]>();
+    public float MaxMotion;
+    public string MostMovedNode;
+    public string Describe()
+    {
+        string text = "BCA0 pose \"" + ClipName + "\" at frame " + Frame + "/" + Frames + ": " + AppliedTracks + " track(s) bound to bones";
+        if (UnboundTracks > 0) text += ", " + UnboundTracks + " outside the model";
+        text += "; " + NodeNames.Count + " joint(s) positioned";
+        if (MaxMotion > 0 && MostMovedNode != null)
+            text += ", \"" + MostMovedNode + "\" moves " + MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s) from frame 0";
+        return text + ".";
+    }
+}
+public static class DqixModelPoseBuilder
+{
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    // Rotation is row-major 3x3; scale is per-axis; the transform maps x to R*(S*x) + t.
+    static double[] Multiply(double[] left, double[] right)
+    {
+        double[] product = new double[9];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                product[r * 3 + c] = left[r * 3] * right[c] + left[r * 3 + 1] * right[3 + c] + left[r * 3 + 2] * right[6 + c];
+        return product;
+    }
+    static double[] Apply(double[] rotation, double[] scale, double[] vector)
+    {
+        double[] scaled = new double[] { scale[0] * vector[0], scale[1] * vector[1], scale[2] * vector[2] };
+        return new double[]
+        {
+            rotation[0] * scaled[0] + rotation[1] * scaled[1] + rotation[2] * scaled[2],
+            rotation[3] * scaled[0] + rotation[4] * scaled[1] + rotation[5] * scaled[2],
+            rotation[6] * scaled[0] + rotation[7] * scaled[1] + rotation[8] * scaled[2]
+        };
+    }
+    static double[] Rest(DqixNsbmdNode node) { double[] m = new double[9]; for (int i = 0; i < 9; i++) m[i] = node.Rotation[i]; return m; }
+    public static DqixModelPose Build(DqixNsbmdModel model, DqixNsbcaAnimation animation, int frame)
+    {
+        Need(model != null, "A parsed model is required for a pose.");
+        Need(animation != null, "A parsed clip is required for a pose.");
+        Need(model.Nodes.Count > 0, "Model \"" + model.ModelName + "\" has no bones to pose.");
+        int at = frame;
+        if (at < 0) at = 0;
+        if (at >= animation.Frames) at = animation.Frames - 1;
+        DqixModelPose pose = new DqixModelPose();
+        pose.ModelName = model.ModelName; pose.ClipName = animation.Name; pose.Source = animation.Source;
+        pose.Frame = at; pose.Frames = animation.Frames;
+        DqixNsbcaTrack[] tracks = new DqixNsbcaTrack[model.Nodes.Count];
+        foreach (DqixNsbcaTrack track in animation.Tracks)
+        {
+            if (track.Target >= 0 && track.Target < tracks.Length)
+            {
+                if (tracks[track.Target] == null) { tracks[track.Target] = track; pose.AppliedTracks++; }
+            }
+            else pose.UnboundTracks++;
+        }
+        int count = model.Nodes.Count;
+        double[][] worldRotation = new double[count][];
+        double[][] worldScale = new double[count][];
+        double[][] worldPosition = new double[count][];
+        for (int i = 0; i < count; i++)
+        {
+            DqixNsbmdNode node = model.Nodes[i];
+            Need(node.Index == i, "Node " + i + " reports index " + node.Index + "; the pose needs the file's own node order.");
+            double[] rotation = Rest(node);
+            double[] scale = new double[] { node.Scale[0], node.Scale[1], node.Scale[2] };
+            double[] position = new double[] { node.Translation[0], node.Translation[1], node.Translation[2] };
+            DqixNsbcaTrack track = tracks[i];
+            if (track != null)
+            {
+                track.TargetName = node.Name;
+                if (track.HasTranslation)
+                    position = new double[] { track.TranslationX[at], track.TranslationY[at], track.TranslationZ[at] };
+                if (track.HasRotation)
+                {
+                    float[] matrix = animation.RotationAt(at, track.Index);
+                    if (matrix != null) { rotation = new double[9]; for (int k = 0; k < 9; k++) rotation[k] = matrix[k]; }
+                }
+                if (track.HasScale) scale = new double[] { track.ScaleX[at], track.ScaleY[at], track.ScaleZ[at] };
+            }
+            if (node.Parent >= 0 && node.Parent < count && node.Parent < i)
+            {
+                int parent = node.Parent;
+                worldRotation[i] = Multiply(worldRotation[parent], rotation);
+                worldScale[i] = new double[] { worldScale[parent][0] * scale[0], worldScale[parent][1] * scale[1], worldScale[parent][2] * scale[2] };
+                double[] offset = Apply(worldRotation[parent], worldScale[parent], position);
+                worldPosition[i] = new double[] { offset[0] + worldPosition[parent][0], offset[1] + worldPosition[parent][1], offset[2] + worldPosition[parent][2] };
+            }
+            else
+            {
+                worldRotation[i] = rotation;
+                worldScale[i] = scale;
+                worldPosition[i] = position;
+            }
+            pose.NodeNames.Add(node.Name);
+            pose.Parents.Add(node.Parent);
+            pose.Positions.Add(new float[] { (float)worldPosition[i][0], (float)worldPosition[i][1], (float)worldPosition[i][2] });
+        }
+        return pose;
+    }
+    // Motion is measured against frame 0 across the clip so a caller can say whether a clip actually
+    // moves anything, instead of only naming it. At most 32 frames are sampled.
+    public static DqixModelPose Motion(DqixNsbmdModel model, DqixNsbcaAnimation animation)
+    {
+        DqixModelPose first = Build(model, animation, 0);
+        DqixModelPose last = first;
+        int step = Math.Max(1, animation.Frames / 32);
+        for (int frame = step; frame < animation.Frames; frame += step)
+        {
+            DqixModelPose sample = Build(model, animation, frame);
+            for (int i = 0; i < first.Positions.Count && i < sample.Positions.Count; i++)
+            {
+                double dx = sample.Positions[i][0] - first.Positions[i][0];
+                double dy = sample.Positions[i][1] - first.Positions[i][1];
+                double dz = sample.Positions[i][2] - first.Positions[i][2];
+                float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (distance > first.MaxMotion) { first.MaxMotion = distance; first.MostMovedNode = first.NodeNames[i]; }
+            }
+            last = sample;
+        }
+        return first;
+    }
+}
+// Panel-side adapter: pose one attached clip onto one model file and export the posed skeleton as an
+// OBJ (joints and bone lines at the chosen frame) plus a JSON of per-frame world joint positions.
+public static class DqixModelPoseActions
+{
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string Stem(string path) { string name = Path.GetFileNameWithoutExtension(path); return String.IsNullOrEmpty(name) ? "model" : name; }
+    public static DqixNsbcaAnimation LoadClip(DqixAnimationMember clip)
+    {
+        Need(clip != null, "A clip member is required.");
+        Need(String.Equals(clip.Kind, "nsbca", StringComparison.OrdinalIgnoreCase), "Clip \"" + clip.Name + "\" is " + clip.Kind + ", which is not a skeletal clip.");
+        byte[] bytes = File.ReadAllBytes(clip.Path);
+        Need(bytes.Length <= DqixNsbca.MaxBytes, "Clip size " + bytes.Length + " exceeds the limit.");
+        List<DqixNsbcaAnimation> animations = DqixNsbca.Read(bytes, clip.Path);
+        Need(animations.Count >= 1, "Clip \"" + clip.Name + "\" holds no animation.");
+        return animations[0];
+    }
+    public static string Summary(DqixAnimationMember clip, string modelPath, int frame)
+    {
+        DqixNsbcaAnimation animation = LoadClip(clip);
+        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        DqixModelPose pose = DqixModelPoseBuilder.Motion(model, animation);
+        pose.Frame = Math.Max(0, Math.Min(frame, animation.Frames - 1));
+        return animation.Describe() + " " + pose.Describe();
+    }
+    public static string Export(DqixAnimationMember clip, string modelPath, int frame, string destinationDirectory)
+    {
+        Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
+        DqixNsbcaAnimation animation = LoadClip(clip);
+        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
+        // The export states how far the clip moves this model, so a reader can tell an animated
+        // clip from a static one without loading the JSON.
+        DqixModelPose motion = DqixModelPoseBuilder.Motion(model, animation);
+        pose.MaxMotion = motion.MaxMotion; pose.MostMovedNode = motion.MostMovedNode;
+        Directory.CreateDirectory(destinationDirectory);
+        string stem = Stem(modelPath) + "." + Stem(clip.Name) + ".f" + pose.Frame;
+        string objPath = Path.Combine(destinationDirectory, stem + ".pose.obj");
+        string jsonPath = Path.Combine(destinationDirectory, stem + ".pose.json");
+        Need(!File.Exists(objPath) && !File.Exists(jsonPath), "Pose export refuses to overwrite " + stem + ".");
+        StringBuilder obj = new StringBuilder();
+        obj.Append("# DQIX posed skeleton from ").Append(Path.GetFileName(modelPath)).Append(" and ").Append(clip.Name).Append("\r\n");
+        obj.Append("# ").Append(pose.Describe()).Append("\r\n");
+        for (int i = 0; i < pose.Positions.Count; i++)
+            obj.Append("v ").Append(pose.Positions[i][0].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                .Append(pose.Positions[i][1].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                .Append(pose.Positions[i][2].ToString("0.####", CultureInfo.InvariantCulture)).Append("\r\n");
+        for (int i = 0; i < pose.Parents.Count; i++)
+            if (pose.Parents[i] >= 0) obj.Append("l ").Append(pose.Parents[i] + 1).Append(' ').Append(i + 1).Append("\r\n");
+        File.WriteAllText(objPath, obj.ToString());
+        File.WriteAllText(jsonPath, PoseJson(model, animation, pose));
+        return "exported " + Path.GetFileName(objPath) + ": " + pose.Positions.Count + " joint(s), " + pose.AppliedTracks
+            + " bound track(s), max motion " + pose.MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s).";
+    }
+    static string PoseJson(DqixNsbmdModel model, DqixNsbcaAnimation animation, DqixModelPose pose)
+    {
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"model\":\"").Append(Escape(model.ModelName)).Append("\",\"clip\":\"").Append(Escape(animation.Name))
+            .Append("\",\"frames\":").Append(animation.Frames).Append(",\"frame\":").Append(pose.Frame)
+            .Append(",\"sampledFrames\":[");
+        int step = Math.Max(1, animation.Frames / 32);
+        int written = 0;
+        for (int frame = 0; frame < animation.Frames; frame += step)
+        {
+            DqixModelPose sample = DqixModelPoseBuilder.Build(model, animation, frame);
+            if (written > 0) json.Append(',');
+            json.Append("{\"frame\":").Append(frame).Append(",\"joints\":[");
+            for (int i = 0; i < sample.Positions.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append('[').Append(sample.Positions[i][0].ToString("0.####", CultureInfo.InvariantCulture)).Append(',')
+                    .Append(sample.Positions[i][1].ToString("0.####", CultureInfo.InvariantCulture)).Append(',')
+                    .Append(sample.Positions[i][2].ToString("0.####", CultureInfo.InvariantCulture)).Append(']');
+            }
+            json.Append("]}");
+            written++;
+        }
+        json.Append("],\"nodes\":[");
+        for (int i = 0; i < pose.NodeNames.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            json.Append("{\"index\":").Append(i).Append(",\"name\":\"").Append(Escape(pose.NodeNames[i]))
+                .Append("\",\"parent\":").Append(pose.Parents[i]).Append('}');
+        }
+        return json.Append("]}").ToString();
+    }
+    static string Escape(string value) { return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
 }
 // One member of a package, flattened into the hierarchy a browser can show. Three states are kept
 // distinct on purpose: what the file stores (StoredLength), what the reader decompressed
@@ -4103,6 +4814,11 @@ public static class DqixArchiveTree
         string kind = DqixAnimationClipActions.KindOfSignature(member.Signature);
         if (kind != null)
         {
+            if (kind == "nsbca")
+            {
+                try { return state + "; " + DqixNsbca.Describe(DqixNsbca.Read(member.Data, path)); }
+                catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
+            }
             try { return state + "; " + DqixAnimationFormats.Describe(DqixAnimationFormats.Read(kind, member.Data, path)); }
             catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
         }
