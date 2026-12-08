@@ -72,6 +72,8 @@ $suites=@(
     @{File='Test-DqixPlayerPreviewSession.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewUiContract.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewWorkspaceInventory.ps1';Args=@()},
+    @{File='Test-DqixPreparationCache.ps1';Args=@()},
+    @{File='Test-DqixProjectReconnect.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
