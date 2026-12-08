@@ -3575,6 +3575,50 @@
                                        "DurationSeconds":  1.3
                                    },
                       "Note":  "P2-08 first step: size-by-extension breakdown of the UNPACKED listing with count, bytes, inspected count and largest member per extension, reconciled against the declared InspectedFiles and the recorded byte totals. Synthetic listings in the gate; -BundlePath is the real-checkpoint use."
+                  },
+                  {
+                      "Name":  "Test-DqixUnknownQueue.ps1",
+                      "Area":  "general",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUnknownQueue.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  0.8
+                                   },
+                      "Note":  "P2-09 first step: joins the extension breakdown receipt and the archive-member receipt into one ordered queue, recording unmeasured byte counts as unmeasured, and refusing foreign, double-counted and non-additive entries. Synthetic receipts in the gate; -BreakdownPath/-MemberReceiptPath are the real-checkpoint use."
+                  },
+                  {
+                      "Name":  "Test-DqixBundleReadiness.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixBundleReadiness.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  10.7
+                                   },
+                      "Note":  "One-command bundle run: nine steps in unlock-map order, stopping at the first refusal with the step, question and reason printed. Gate mode builds three synthetic bundles and runs all nine steps against them; -BundlePath is the real-checkpoint use and writes the readiness receipt."
                   }
               ],
     "AuditDate":  "2026-12-08"

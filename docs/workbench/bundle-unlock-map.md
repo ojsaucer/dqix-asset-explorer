@@ -175,3 +175,25 @@ intake receipt.
 Each step lands as its own suite: `real-checkpoint` while it needs the bundle,
 promoted to gate material only if the same assertions can run unattended on
 synthetic stand-ins.
+
+## Run it as one command
+
+The bundle steps are also available as one run, which is what to hand back:
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixBundleReadiness.ps1 `
+    -BundlePath <bundle> -ReceiptDirectory <new directory>
+```
+
+It runs nine steps in the order above - intake, root inventory, archive members,
+sound, models, maps, graphics, extension breakdown, unknown queue - each in its
+own process with the same detached bounded invocation the gate uses, and stops at
+the first refusal. The refusal prints the step number, the question that step was
+answering, and that step's own reason lines, then exits non-zero; the receipts
+written so far stay where the verdict says they are. A passing run prints one
+verdict line and writes `readiness.json` beside the step receipts.
+
+Its own assertions run in the gate on three synthetic bundles: one all nine steps
+accept, one that must refuse at the inventory step, and a path that is not a
+bundle at all. So both the stopping behaviour and the reporting are measured, and
+the first real run is measurement rather than debugging.

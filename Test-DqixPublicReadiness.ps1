@@ -107,6 +107,8 @@ $suites=@(
     @{File='Test-DqixAreaResourceInventory.ps1';Args=@()},
     @{File='Test-DqixGraphicsFidelityInventory.ps1';Args=@()},
     @{File='Test-DqixExtensionBreakdown.ps1';Args=@()},
+    @{File='Test-DqixUnknownQueue.ps1';Args=@()},
+    @{File='Test-DqixBundleReadiness.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
