@@ -3396,7 +3396,7 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOwnerBundle.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
-                                       "DurationSeconds":  1.8
+                                       "DurationSeconds":  2.4
                                    },
                       "Note":  "Without parameters it checks the intake code against synthetic bundles (gated). With -BundlePath it accepts or refuses a real owner bundle; that use is real-checkpoint and stays out of the gate."
                   }

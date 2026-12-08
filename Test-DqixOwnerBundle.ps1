@@ -144,6 +144,25 @@ function Test-Bundle([string]$bundle) {
     if (-not $rom.Agree) { $refusals.Add('ROM SHA256 disagrees between summary.json and viewer-checkpoint.json') }
     return [pscustomobject]@{ Manifest = $manifest; Structure = $structure; Rom = $rom; Refusals = $refusals; Accepted = ($refusals.Count -eq 0) }
 }
+# The accepting path, used by -BundlePath and by the synthetic fixtures, so the
+# owner-facing branch is covered by the same assertions as the refusals.
+function Invoke-AcceptedBundle([string]$bundle, [string]$receiptPath) {
+    $result = Test-Bundle $bundle
+    Write-Host ('Bundle: {0} files listed, {1} verified, {2:N1} MB.' -f $result.Manifest.Rows, $result.Manifest.Verified, ($result.Manifest.Bytes / 1MB))
+    Write-Host ('ROM SHA256: summary={0} receipt={1} agree={2}' -f $result.Rom.SummaryHash, $result.Rom.ReceiptHash, $result.Rom.Agree)
+    if ($result.Refusals.Count -gt 0) { throw ('Bundle refused: ' + ($result.Refusals -join '; ')) }
+    Assert 'the bundle is accepted' $result.Accepted
+    Assert 'every manifest row verified' ($result.Manifest.Verified -eq $result.Manifest.Rows)
+    if ($receiptPath) {
+        $receipt = [pscustomobject]@{
+            SchemaVersion = 1; Kind = 'dqix-owner-bundle-intake'; Bundle = [IO.Path]::GetFullPath($bundle)
+            Files = $result.Manifest.Rows; Verified = $result.Manifest.Verified; Bytes = $result.Manifest.Bytes
+            RomSHA256 = $result.Rom.ReceiptHash; OptionalDirectories = ($result.Structure.PresentOptional -join ','); Accepted = $true
+        }
+        Write-Utf8 $receiptPath ($receipt | ConvertTo-Json -Depth 4)
+    }
+    return $result
+}
 function New-SyntheticBundle([string]$root) {
     $romHash = ('AB' * 32)
     Write-Utf8 (Join-Path $root 'checkpoint\assets.csv') ("NamespaceId,AssetId,PixelHash,Path,Width,Height,OccurrenceCount`r`nns,asset:one,deadbeef,..\textures\one.png,2,3,1`r`n")
@@ -170,20 +189,7 @@ function Copy-Bundle([string]$source, [string]$destination) {
 $workRoot = Join-Path ([IO.Path]::GetTempPath()) ('dqix-bundle-' + [Guid]::NewGuid().ToString('N'))
 try {
     if ($BundlePath) {
-        $result = Test-Bundle ([IO.Path]::GetFullPath($BundlePath))
-        Write-Host ('Bundle: {0} files listed, {1} verified, {2:N1} MB.' -f $result.Manifest.Rows, $result.Manifest.Verified, ($result.Manifest.Bytes / 1MB))
-        Write-Host ('ROM SHA256: summary={0} receipt={1} agree={2}' -f $result.Rom.SummaryHash, $result.Rom.ReceiptHash, $result.Rom.Agree)
-        if ($result.Refusals.Count -gt 0) { throw ('Bundle refused: ' + ($result.Refusals -join '; ')) }
-        Assert 'the real bundle is accepted' $result.Accepted
-        Assert 'every manifest row verified' ($result.Manifest.Verified -eq $result.Manifest.Rows)
-        if ($ReceiptPath) {
-            $receipt = [pscustomobject]@{
-                SchemaVersion = 1; Kind = 'dqix-owner-bundle-intake'; Bundle = [IO.Path]::GetFullPath($BundlePath)
-                Files = $result.Manifest.Rows; Verified = $result.Manifest.Verified; Bytes = $result.Manifest.Bytes
-                RomSHA256 = $result.Rom.ReceiptHash; OptionalDirectories = ($result.Structure.PresentOptional -join ','); Accepted = $true
-            }
-            Write-Utf8 $ReceiptPath ($receipt | ConvertTo-Json -Depth 4)
-        }
+        $null = Invoke-AcceptedBundle ([IO.Path]::GetFullPath($BundlePath)) $ReceiptPath
         Write-Host ('{0} bundle acceptance assertions passed.' -f $checks.Count)
         return
     }
@@ -195,6 +201,17 @@ try {
     Assert 'the verified byte count is measured' ($accepted.Manifest.Bytes -gt 0)
     Assert 'the ROM identity is read from both files' ($accepted.Rom.SummaryHash -and $accepted.Rom.ReceiptHash -and $accepted.Rom.Agree)
     Assert 'optional directories are reported, not demanded' ($accepted.Structure.MissingDirectories.Count -eq 0 -and $accepted.Structure.PresentOptional.Count -eq 0)
+    # The accepting branch, end to end, on the same fixture the refusals use.
+    $acceptReceipt = Join-Path $workRoot 'receipts\accepted.json'
+    $acceptedRun = Invoke-AcceptedBundle $good $acceptReceipt
+    Assert 'the accepting path reports the same counts as the check' ($acceptedRun.Manifest.Rows -eq $accepted.Manifest.Rows -and $acceptedRun.Manifest.Verified -eq $accepted.Manifest.Rows)
+    Assert 'the accepting path writes its receipt' (Test-Path -LiteralPath $acceptReceipt -PathType Leaf)
+    $parsedReceipt = Get-Content -LiteralPath $acceptReceipt -Raw | ConvertFrom-Json
+    Assert 'the receipt records counts, bytes and ROM identity' ($parsedReceipt.Files -eq $accepted.Manifest.Rows -and $parsedReceipt.Verified -eq $accepted.Manifest.Rows -and [long]$parsedReceipt.Bytes -eq $accepted.Manifest.Bytes -and $parsedReceipt.RomSHA256 -ceq $accepted.Rom.ReceiptHash -and $parsedReceipt.Accepted)
+    Assert 'the receipt names the bundle it accepted' ($parsedReceipt.Bundle -ceq [IO.Path]::GetFullPath($good))
+    $firstReceiptText = [IO.File]::ReadAllText($acceptReceipt)
+    $null = Invoke-AcceptedBundle $good $acceptReceipt
+    Assert 'a second acceptance of the same bundle is idempotent' ($firstReceiptText -ceq [IO.File]::ReadAllText($acceptReceipt))
     $tampered = Copy-Bundle $good (Join-Path $workRoot 'tampered')
     # Same length, different bytes: the refusal must come from the hash, not the size.
     [IO.File]::WriteAllText((Join-Path $tampered 'TEXTURE_LIBRARY\textures\one.png'), 'synthetic-bytez')
@@ -207,6 +224,10 @@ try {
     $lengthRows | Export-Csv -LiteralPath (Join-Path $shortened 'bundle-manifest.csv') -NoTypeInformation -Encoding UTF8
     $lengthResult = Test-Bundle $shortened
     Assert 'a truncated file is refused by length or hash' (-not $lengthResult.Accepted -and (($lengthResult.Refusals -join ' ') -match 'wrong length|wrong hash'))
+    $refusedReceipt = Join-Path $workRoot 'receipts\refused.json'
+    $refusedThrew = $false
+    try { $null = Invoke-AcceptedBundle $tampered $refusedReceipt } catch { $refusedThrew = $true }
+    Assert 'a refused bundle writes no receipt' ($refusedThrew -and -not (Test-Path -LiteralPath $refusedReceipt))
     $removed = Copy-Bundle $good (Join-Path $workRoot 'removed')
     Remove-Item -LiteralPath (Join-Path $removed 'TEXTURE_EXPORT\summary.json') -Force
     $removedResult = Test-Bundle $removed
