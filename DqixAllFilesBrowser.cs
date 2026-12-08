@@ -210,6 +210,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly TextBox lengthBox = new TextBox();
     private readonly Button goToOffset = new Button();
     private readonly Button extractSelected = new Button();
+    private int currentIndex = -1;
 
     public DqixAllFilesBrowser() : this(4096) { }
 
@@ -238,8 +239,18 @@ public sealed class DqixAllFilesBrowser : UserControl
         goToOffset.Click += delegate { ShowRequestedRange(); };
         extractSelected.Text = "Extract selected"; extractSelected.AutoSize = true; extractSelected.Name = "ExtractSelectedFiles";
         extractSelected.Click += delegate { ExtractSelected(); };
+        Button loadCatalog = new Button();
+        loadCatalog.Text = "Load catalog"; loadCatalog.AutoSize = true; loadCatalog.Name = "LoadCatalog";
+        loadCatalog.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose the manifest directory that holds assets.csv";
+                if (dialog.ShowDialog(this) == DialogResult.OK) LoadCatalog(dialog.SelectedPath);
+            }
+        };
         actions.Controls.Add(offsetBox); actions.Controls.Add(lengthBox); actions.Controls.Add(goToOffset);
-        actions.Controls.Add(export); actions.Controls.Add(extractSelected);
+        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(loadCatalog);
         layout.Controls.Add(actions, 0, 3);
         status.Text = "No prepared workspace attached."; status.AutoSize = true; status.Name = "AllFileStatus"; status.ForeColor = Color.White;
         Controls.Add(layout);
@@ -247,15 +258,19 @@ public sealed class DqixAllFilesBrowser : UserControl
     }
 
     public int EntryCount { get { return entries.Count; } }
-    public string SelectedRelativePath { get { return rows.SelectedIndex < 0 ? null : entries[rows.SelectedIndex].RelativePath; } }
+    public string SelectedRelativePath { get { return currentIndex < 0 || currentIndex >= entries.Count ? null : entries[currentIndex].RelativePath; } }
     public string HexText { get { return hex.Text; } }
     public string StatusText { get { return status.Text; } }
 
     // Exposed so a test can drive selection without a real click.
+    // The selected row is tracked here as well as in the ListBox: a control that
+    // has no window yet can refuse a programmatic SelectedIndex, and the hex view
+    // must follow the selection the caller asked for either way.
     public void SelectIndex(int index)
     {
         if (index < 0 || index >= entries.Count) throw new ArgumentOutOfRangeException("index");
-        rows.SelectedIndex = index;
+        currentIndex = index;
+        try { rows.SelectedIndex = index; } catch (ArgumentOutOfRangeException) { }
         UpdateSelection();
     }
 
@@ -276,8 +291,8 @@ public sealed class DqixAllFilesBrowser : UserControl
 
     private void UpdateSelection()
     {
-        if (rows.SelectedIndex < 0) return;
-        DqixAllFileEntry entry = entries[rows.SelectedIndex];
+        if (currentIndex < 0 || currentIndex >= entries.Count) return;
+        DqixAllFileEntry entry = entries[currentIndex];
         try
         {
             hex.Text = DqixAllFiles.ReadHex(entry.FullPath, hexByteLimit);
@@ -313,12 +328,12 @@ public sealed class DqixAllFilesBrowser : UserControl
     // test drive the same rendering path.
     public void ShowByteRange(long offset, int length)
     {
-        if (rows.SelectedIndex < 0)
+        if (currentIndex < 0 || currentIndex >= entries.Count)
         {
             status.Text = "Select a file before asking for bytes.";
             return;
         }
-        DqixAllFileEntry entry = entries[rows.SelectedIndex];
+        DqixAllFileEntry entry = entries[currentIndex];
         try
         {
             hex.Text = DqixAllFiles.ReadHexRange(entry.FullPath, offset, length);
@@ -344,6 +359,46 @@ public sealed class DqixAllFilesBrowser : UserControl
         ShowByteRange(offset, length);
     }
 
+    // Catalog assets join the listing, so an entry reachable only through
+    // assets.csv is still visible and exportable. A declared path that is missing
+    // is counted and named in the status line instead of being dropped.
+    public DqixCatalogAsset[] LoadCatalog(string manifestDirectory)
+    {
+        List<DqixCatalogAsset> assets;
+        try
+        {
+            assets = DqixCatalogInventory.ReadAssets(manifestDirectory);
+        }
+        catch (Exception error)
+        {
+            status.Text = "Catalog not loaded: " + error.Message;
+            return new DqixCatalogAsset[0];
+        }
+        Dictionary<string, DqixAllFileEntry> listed = new Dictionary<string, DqixAllFileEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixAllFileEntry entry in entries) listed[entry.FullPath] = entry;
+        List<DqixCatalogAsset> missing = new List<DqixCatalogAsset>();
+        int added = 0;
+        foreach (DqixCatalogAsset asset in assets)
+        {
+            if (!asset.Exists)
+            {
+                missing.Add(asset);
+                continue;
+            }
+            if (listed.ContainsKey(asset.ResolvedPath)) continue;
+            DqixAllFileEntry addedEntry = new DqixAllFileEntry();
+            addedEntry.FullPath = asset.ResolvedPath;
+            addedEntry.RelativePath = asset.DeclaredPath;
+            addedEntry.Length = new FileInfo(asset.ResolvedPath).Length;
+            entries.Add(addedEntry);
+            listed[asset.ResolvedPath] = addedEntry;
+            rows.Items.Add(addedEntry.ToString());
+            added++;
+        }
+        status.Text = DqixCatalogInventory.Describe(assets) + " " + added + " added to the list, " + missing.Count + " missing.";
+        return missing.ToArray();
+    }
+
     public void SelectIndexes(int[] indexes)
     {
         rows.ClearSelected();
@@ -353,7 +408,8 @@ public sealed class DqixAllFilesBrowser : UserControl
             if (index < 0 || index >= entries.Count) throw new ArgumentOutOfRangeException("indexes");
             rows.SetSelected(index, true);
         }
-        if (rows.SelectedIndex >= 0) UpdateSelection();
+        if (rows.SelectedIndex >= 0) currentIndex = rows.SelectedIndex;
+        UpdateSelection();
     }
 
     // Batch extraction writes the selected files and a manifest of their hashes;
@@ -361,7 +417,11 @@ public sealed class DqixAllFilesBrowser : UserControl
     public List<string> ExtractSelectedTo(string destinationRoot, int maxFiles)
     {
         List<DqixAllFileEntry> selected = new List<DqixAllFileEntry>();
-        foreach (int index in rows.SelectedIndices) selected.Add(entries[index]);
+        foreach (int index in rows.SelectedIndices)
+        {
+            if (index >= 0 && index < entries.Count) selected.Add(entries[index]);
+        }
+        if (selected.Count == 0 && currentIndex >= 0 && currentIndex < entries.Count) selected.Add(entries[currentIndex]);
         if (selected.Count == 0)
         {
             status.Text = "Select one or more files before extracting.";
@@ -420,5 +480,129 @@ public sealed class DqixAllFilesBrowser : UserControl
             status.Text = "Raw export refused: " + error.Message;
             return null;
         }
+    }
+}
+
+// P1-03: a catalog entry is part of "every file". The paths assets.csv declares
+// are reconciled against the workspace so an asset reachable only through the
+// catalog still appears in the list, and a declared path that is missing is
+// reported rather than hidden.
+public sealed class DqixCatalogAsset
+{
+    public string AssetId;
+    public string DeclaredPath;
+    public string PixelHash;
+    public string ResolvedPath;
+    public bool Exists;
+}
+
+public static class DqixCatalogInventory
+{
+    // RFC 4180: quoted fields may hold commas and doubled quotes; CRLF and LF
+    // both end a record.
+    public static List<string[]> ReadCsv(string path)
+    {
+        if (!File.Exists(path)) throw new FileNotFoundException("Catalog file not found: " + path, path);
+        string text = File.ReadAllText(path);
+        List<string[]> rows = new List<string[]>();
+        List<string> row = new List<string>();
+        StringBuilder field = new StringBuilder();
+        bool quoted = false;
+        for (int index = 0; index < text.Length; index++)
+        {
+            char current = text[index];
+            if (quoted)
+            {
+                if (current == '"')
+                {
+                    if (index + 1 < text.Length && text[index + 1] == '"') { field.Append('"'); index++; }
+                    else quoted = false;
+                }
+                else field.Append(current);
+                continue;
+            }
+            if (current == '"') { quoted = true; continue; }
+            if (current == ',') { row.Add(field.ToString()); field.Length = 0; continue; }
+            if (current == '\r') continue;
+            if (current == '\n') { row.Add(field.ToString()); field.Length = 0; rows.Add(row.ToArray()); row.Clear(); continue; }
+            field.Append(current);
+        }
+        if (field.Length > 0 || row.Count > 0) { row.Add(field.ToString()); rows.Add(row.ToArray()); }
+        return rows;
+    }
+
+    public static List<DqixCatalogAsset> ReadAssets(string manifestDirectory)
+    {
+        if (String.IsNullOrEmpty(manifestDirectory)) throw new ArgumentNullException("manifestDirectory");
+        List<string[]> rows = ReadCsv(Path.Combine(manifestDirectory, "assets.csv"));
+        List<DqixCatalogAsset> assets = new List<DqixCatalogAsset>();
+        if (rows.Count == 0) return assets;
+        Dictionary<string, int> positions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int index = 0; index < rows[0].Length; index++)
+        {
+            string trimmed = rows[0][index].Trim();
+            if (trimmed.Length > 0 && !positions.ContainsKey(trimmed)) positions.Add(trimmed, index);
+        }
+        for (int rowIndex = 1; rowIndex < rows.Count; rowIndex++)
+        {
+            string[] cells = rows[rowIndex];
+            if (cells.Length == 1 && cells[0].Length == 0) continue;
+            DqixCatalogAsset asset = new DqixCatalogAsset();
+            asset.AssetId = Cell(cells, positions, "AssetId");
+            asset.DeclaredPath = Cell(cells, positions, "Path");
+            asset.PixelHash = Cell(cells, positions, "PixelHash");
+            if (asset.DeclaredPath.Length > 0)
+            {
+                string resolved = Path.IsPathRooted(asset.DeclaredPath) ? asset.DeclaredPath : Path.Combine(manifestDirectory, asset.DeclaredPath);
+                asset.ResolvedPath = Path.GetFullPath(resolved);
+                asset.Exists = File.Exists(asset.ResolvedPath);
+            }
+            assets.Add(asset);
+        }
+        return assets;
+    }
+
+    private static string Cell(string[] cells, Dictionary<string, int> positions, string name)
+    {
+        int index;
+        if (!positions.TryGetValue(name, out index) || index >= cells.Length) return String.Empty;
+        return cells[index];
+    }
+
+    public static int PresentCount(System.Collections.IEnumerable assets)
+    {
+        int count = 0;
+        foreach (DqixCatalogAsset asset in assets) if (asset.Exists) count++;
+        return count;
+    }
+
+    public static int MissingCount(System.Collections.IEnumerable assets)
+    {
+        int count = 0;
+        foreach (DqixCatalogAsset asset in assets) if (!asset.Exists) count++;
+        return count;
+    }
+
+    public static int DuplicatePathCount(System.Collections.IEnumerable assets)
+    {
+        Dictionary<string, int> seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixCatalogAsset asset in assets)
+        {
+            if (String.IsNullOrEmpty(asset.DeclaredPath)) continue;
+            if (!seen.ContainsKey(asset.DeclaredPath)) seen.Add(asset.DeclaredPath, 0);
+            seen[asset.DeclaredPath] = seen[asset.DeclaredPath] + 1;
+        }
+        int duplicates = 0;
+        foreach (int count in seen.Values) if (count > 1) duplicates++;
+        return duplicates;
+    }
+
+    // One line, so the panel can report the catalog without a dialog.
+    public static string Describe(System.Collections.IEnumerable assets)
+    {
+        int total = 0;
+        foreach (object ignored in assets) total++;
+        return total + " catalog assets: " + PresentCount(assets) + " present, " + MissingCount(assets) + " missing, "
+            + DuplicatePathCount(assets) + " duplicated path(s).";
     }
 }

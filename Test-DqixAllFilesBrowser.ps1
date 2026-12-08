@@ -129,4 +129,43 @@ $panelManifest=$rangeBrowser.ExtractSelectedTo($panelBatch,10)
 if($null -eq $panelManifest){throw "Panel batch returned nothing; status was: $($rangeBrowser.StatusText)"}
 Assert 'Panel extracts the selected files' (@($panelManifest).Count -eq 2 -and (Test-Path -LiteralPath (Join-Path $panelBatch 'manifest.sha256')))
 Assert 'Panel reports the extraction' ($rangeBrowser.StatusText -match 'manifest\.sha256')
+# Catalog reconciliation
+$manifestDir=Join-Path $run 'manifests'
+[void][IO.Directory]::CreateDirectory($manifestDir)
+$catalogPath=Join-Path $manifestDir 'assets.csv'
+$catalogText=@(
+    'NamespaceId,AssetId,PixelHash,Path,Width,Height',
+    'tex,Asset:catalog-only,deadbeef,catalog-only.png,8,8',
+    'tex,Asset:already-listed,deadbeef,sub/c.bin,8,8',
+    'tex,Asset:missing,deadbeef,gone.png,8,8',
+    'tex,Asset:quoted,deadbeef,"quoted,name,both.png",8,8',
+    'tex,Asset:dup,deadbeef,catalog-only.png,8,8'
+) -join "`r`n"
+[IO.File]::WriteAllText($catalogPath,$catalogText,(New-Object Text.UTF8Encoding($false)))
+[IO.File]::WriteAllBytes((Join-Path $manifestDir 'catalog-only.png'),[byte[]](9,9,9))
+[IO.File]::WriteAllBytes((Join-Path $manifestDir 'quoted,name,both.png'),[byte[]](8,8))
+$catalogRows=[DqixCatalogInventory]::ReadCsv($catalogPath)
+Assert 'Catalog parsing keeps every row' (@($catalogRows).Count -eq 6)
+Assert 'Catalog parsing keeps a comma inside quotes' ($catalogRows[4][3] -ceq 'quoted,name,both.png')
+$catalog=[DqixCatalogInventory]::ReadAssets($manifestDir)
+Assert 'Catalog reads one asset per row' (@($catalog).Count -eq 5)
+Assert 'Catalog resolves a declared path against the manifest directory' ($catalog[0].Exists -and $catalog[0].ResolvedPath -eq (Join-Path $manifestDir 'catalog-only.png'))
+Assert 'Catalog reports a missing declared path' (!$catalog[2].Exists)
+Assert 'Catalog counts present and missing' ([DqixCatalogInventory]::PresentCount($catalog) -eq 3 -and [DqixCatalogInventory]::MissingCount($catalog) -eq 2)
+Assert 'Catalog counts duplicated declared paths' ([DqixCatalogInventory]::DuplicatePathCount($catalog) -eq 1)
+Assert 'Catalog summary reads as one line' ([DqixCatalogInventory]::Describe($catalog) -ceq '5 catalog assets: 3 present, 2 missing, 1 duplicated path(s).')
+$failed=$false
+try{[void][DqixCatalogInventory]::ReadAssets((Join-Path $run 'no-manifest'))}catch{$failed=$true}
+Assert 'Catalog refuses a directory with no assets.csv' $failed
+$catalogBrowser=[DqixAllFilesBrowser]::new(4096)
+$catalogBrowser.LoadFromRoot($root)
+$listedBefore=$catalogBrowser.EntryCount
+$missingAssets=$catalogBrowser.LoadCatalog($manifestDir)
+Assert 'Catalog adds only the entries the listing lacks' ($catalogBrowser.EntryCount -eq $listedBefore+2)
+Assert 'Catalog returns the missing assets' (@($missingAssets).Count -eq 2)
+Assert 'Catalog status reports the reconciliation' ($catalogBrowser.StatusText -match '5 catalog assets: 3 present, 2 missing' -and $catalogBrowser.StatusText -match '2 added to the list')
+$catalogBrowser.SelectIndex($listedBefore)
+Assert 'A catalog-only entry is selectable and readable' ($catalogBrowser.HexText.StartsWith('00000000  09 09 09'))
+$catalogBrowser.SelectIndex($catalogBrowser.EntryCount-1)
+Assert 'A quoted catalog path is listed under its real name' ($catalogBrowser.StatusText -match 'quoted,name,both\.png')
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"
