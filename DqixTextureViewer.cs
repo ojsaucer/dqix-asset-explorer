@@ -2720,6 +2720,8 @@ public sealed class DqixTextureViewer : Form
         // P1-03: every prepared-workspace file in one read-only surface.
         TabPage allFilesTab = new TabPage("All Files") { Name = "AllFilesTab" };
         AllFilesBrowser = new DqixAllFilesBrowser();
+        AllFilesBrowser.ClipSummaryProvider = DqixAnimationClipActions.Summary;
+        AllFilesBrowser.ClipExporter = DqixAnimationClipActions.Export;
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
             AllFilesBrowser.LoadFromRoot(library.ModelOptions.Workspace);

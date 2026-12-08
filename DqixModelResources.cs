@@ -2315,6 +2315,57 @@ public sealed class DqixModelResources
 // the literature leaves undecoded is reported as unsupported rather than guessed at. The
 // three formats here are the ones apicula deliberately does not export (BTA, BTP) or does
 // not read at all (BMA).
+// Application-side adapter that puts the native clip readers on the browsing surface. The All
+// Files panel holds delegates rather than calling this directly, so the panel still compiles on
+// its own; this class is the wiring the viewer supplies.
+public static class DqixAnimationClipActions
+{
+    public const int MaxClipBytes = 4194304;
+    static string KindOf(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return null;
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension == ".nsbtp") return "nsbtp";
+        if (extension == ".nsbta") return "nsbta";
+        if (extension == ".nsbma") return "nsbma";
+        return null;
+    }
+    public static bool IsNativeClip(string path) { return KindOf(path) != null; }
+    static byte[] ReadBounded(string path)
+    {
+        FileInfo info = new FileInfo(path);
+        if (!info.Exists) throw new FileNotFoundException("Clip source is missing.", path);
+        if (info.Length < 0x18 || info.Length > MaxClipBytes) throw new InvalidDataException("Clip size limit: " + info.Length + " bytes.");
+        byte[] bytes = new byte[info.Length];
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            int read = 0;
+            while (read < bytes.Length)
+            {
+                int step = stream.Read(bytes, read, bytes.Length - read);
+                if (step <= 0) throw new InvalidDataException("Clip source ended early.");
+                read += step;
+            }
+        }
+        return bytes;
+    }
+    public static DqixAnimationFormats.Clip Load(string path)
+    {
+        string kind = KindOf(path);
+        if (kind == null) throw new InvalidDataException("Not a native animation clip: " + path);
+        return DqixAnimationFormats.Read(kind, ReadBounded(path), path);
+    }
+    // Null when the file is not a clip, so a caller can tell "nothing to preview" from a failure.
+    public static string Summary(string path)
+    {
+        if (KindOf(path) == null) return null;
+        return DqixAnimationFormats.Describe(Load(path));
+    }
+    public static string Export(string path, string destination)
+    {
+        return DqixAnimationFormats.WriteJson(Load(path), destination);
+    }
+}
 public static class DqixAnimationFormats
 {
     public sealed class Channel

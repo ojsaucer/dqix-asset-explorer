@@ -231,4 +231,31 @@ $foreign.RelativePath='outside.bin'; $foreign.FullPath=$outsideSource; $foreign.
 $blocked=$false
 try{[void][DqixAllFiles]::ExportBatch(@($foreign),$root,(Join-Path $run 'bad-batch-2'),10)}catch{$blocked=$true}
 Assert 'A batch entry whose source is outside the root is refused' $blocked
+# Native clip surface: the panel renders the decoded summary and exports through the
+# application delegates, so the control stays free of the animation readers.
+[IO.File]::WriteAllBytes((Join-Path $root 'scene.nsbtp'),[byte[]]@(66,84,80,48))
+$clipBrowser=[DqixAllFilesBrowser]::new(64)
+$clipBrowser.LoadFromRoot($root)
+$clipIndex=-1
+for($i=0;$i -lt $clipBrowser.EntryCount;$i++){if($clipBrowser.EntryCount -gt 0){$clipBrowser.SelectIndex($i);if($clipBrowser.SelectedRelativePath -eq 'scene.nsbtp'){$clipIndex=$i;break}}}
+Assert 'The new clip file is listed as its own resource' ($clipIndex -ge 0)
+$clipBrowser.ClipSummaryProvider=[Func[string,string]]{param($path) if($path -match '\.nsbtp$'){return 'nsbtp clip: 4 frame(s) at 60 Hz, 2 channel(s), 0 undecoded.'} return $null}
+$clipBrowser.ClipExporter=[Func[string,string,string]]{param($path,$destination) [IO.File]::WriteAllBytes($destination,[byte[]]@(123,125));(Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()}
+$clipBrowser.SelectIndex($clipIndex)
+Assert 'A selected native clip shows its decoded summary in the status line' ($clipBrowser.StatusText -match 'nsbtp clip: 4 frame' -and $clipBrowser.SelectedClipSummary -match '2 channel')
+$clipDestination=Join-Path $run 'exports\scene.nsbtp.json'
+$clipExported=$clipBrowser.ExportSelectedClipTo($clipDestination)
+Assert 'Clip export writes through the supplied exporter and reports its hash' ($clipExported -ceq (Get-FileHash -LiteralPath $clipDestination -Algorithm SHA256).Hash.ToLowerInvariant())
+Assert 'Clip export status names the identity and the summary' ($clipBrowser.StatusText -match 'scene\.nsbtp' -and $clipBrowser.StatusText -match 'Exported JSON SHA256')
+$clipBrowser.ClipExporter=[Func[string,string,string]]{param($path,$destination) throw 'destination already exists'}
+Assert 'A refusing clip exporter is reported in the status instead of thrown' ($null -eq $clipBrowser.ExportSelectedClipTo($clipDestination) -and $clipBrowser.StatusText -match 'clip export refused')
+$plainIndex=-1
+for($i=0;$i -lt $clipBrowser.EntryCount;$i++){$clipBrowser.SelectIndex($i);if($clipBrowser.SelectedRelativePath -eq 'a.txt'){$plainIndex=$i;break}}
+$clipBrowser.SelectIndex($plainIndex)
+Assert 'A file that is not a native clip is refused with the reason' ($null -eq $clipBrowser.ExportSelectedClipTo((Join-Path $run 'exports\a.txt.json')) -and $clipBrowser.StatusText -match 'is not a native clip')
+$bareBrowser=[DqixAllFilesBrowser]::new(64)
+$bareBrowser.LoadFromRoot($root)
+$bareBrowser.SelectIndex($clipIndex)
+Assert 'Clip export reports itself unavailable when no exporter is wired in' ($null -eq $bareBrowser.ExportSelectedClipTo((Join-Path $run 'exports\bare.json')) -and $bareBrowser.StatusText -match 'unavailable')
+
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"

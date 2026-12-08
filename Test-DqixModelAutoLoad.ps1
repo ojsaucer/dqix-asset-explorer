@@ -329,6 +329,21 @@ try{
     Set-U16 $badKeys ($anim + 112) 0
     Assert 'BTP0 refuses keyframes that do not ascend' $(try { [void][DqixAnimationFormats]::ReadBtp($badKeys, 'x'); $false } catch { $true })
     Assert 'Animation readers refuse a kind with no native reader' $(try { [void][DqixAnimationFormats]::Read('nsbca', $btp, 'x'); $false } catch { $true })
+    # The application adapter the viewer wires into the All Files panel.
+    $clipDirectory = Join-Path $run 'clips'
+    [IO.Directory]::CreateDirectory($clipDirectory) | Out-Null
+    $btpPath = Join-Path $clipDirectory 'fixture.nsbtp'
+    [IO.File]::WriteAllBytes($btpPath, $btp)
+    Assert 'Clip actions recognise a native clip by extension' ([DqixAnimationClipActions]::IsNativeClip($btpPath) -and -not [DqixAnimationClipActions]::IsNativeClip((Join-Path $clipDirectory 'x.png')))
+    Assert 'Clip actions summarise the file they read from disk' ([DqixAnimationClipActions]::Summary($btpPath) -ceq [DqixAnimationFormats]::Describe($btpClip))
+    $diskJson = Join-Path $run 'exports\disk.nsbtp.json'
+    $diskHash = [DqixAnimationClipActions]::Export($btpPath, $diskJson)
+    Assert 'Clip actions export the bytes they read and report the hash' ($diskHash -ceq (Get-FileHash -LiteralPath $diskJson -Algorithm SHA256).Hash.ToLowerInvariant())
+    Assert 'Clip actions report no summary for a file that is not a clip' ($null -eq [DqixAnimationClipActions]::Summary((Join-Path $clipDirectory 'x.png')))
+    Assert 'Clip actions refuse to load a file that is not a native clip' $(try { [void][DqixAnimationClipActions]::Load((Join-Path $clipDirectory 'x.png')); $false } catch { $true })
+    $shortClip = Join-Path $clipDirectory 'short.nsbtp'
+    [IO.File]::WriteAllBytes($shortClip, [byte[]]@(66,84,80,48))
+    Assert 'Clip actions refuse a clip below the minimum size' $(try { [void][DqixAnimationClipActions]::Load($shortClip); $false } catch { $true })
     foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8

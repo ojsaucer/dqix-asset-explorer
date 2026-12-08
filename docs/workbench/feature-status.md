@@ -26,6 +26,7 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Native NSBTP (BTP0) pattern clips read per material and exported as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native NSBTA (BTA0) UV translation read; scale/rotation reported undecoded | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native NSBMA (BMA0) material colour read from the runtime's info words | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
+| All Files panel: decoded clip summary and "Export native clip as JSON" for nsbtp/nsbta/nsbma | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | no | no |
 
 
 ## What the identity change replaced
@@ -77,6 +78,17 @@ Every offset is bounds-checked before it is followed, and the container invarian
 (stamp, byte order mark, version, declared size, section range) are checked first, so a
 truncated or wrapped file fails closed. Fixtures for all three are hand-built in the
 suite; no ROM is involved.
+
+## Clip surface in the panel (cycle 4)
+
+The All Files panel now shows the decoded summary of a selected `nsbtp`, `nsbta` or
+`nsbma` file in its status line and exports it as JSON through "Export native clip as
+JSON". The panel holds two delegates (`ClipSummaryProvider`, `ClipExporter`) rather than
+calling the readers, because several suites compile the panel on its own; the viewer
+supplies `DqixAnimationClipActions.Summary` and `.Export`, which bound the read, dispatch
+on the extension and reuse the readers. A selection that is not a clip, a build with no
+exporter wired in, and an export that refuses all end in a status line rather than an
+exception, and every path is driven by the gated suites.
 
 ## Outstanding real-data work per item
 

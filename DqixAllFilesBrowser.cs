@@ -453,6 +453,11 @@ public sealed class DqixAllFilesBrowser : UserControl
     public string SelectedRelativePath { get { return currentIndex < 0 || currentIndex >= entries.Count ? null : entries[currentIndex].RelativePath; } }
     public string HexText { get { return hex.Text; } }
     public string StatusText { get { return status.Text; } }
+    // A native clip preview and export are supplied by the application, so this control keeps
+    // compiling on its own: the panel renders the summary and exports through the same paths the
+    // application wires in, instead of depending on the animation readers directly.
+    public Func<string, string> ClipSummaryProvider;
+    public Func<string, string, string> ClipExporter;
 
     // Exposed so a test can drive selection without a real click.
     // The selected row is tracked here as well as in the ListBox: a control that
@@ -495,6 +500,8 @@ public sealed class DqixAllFilesBrowser : UserControl
             hex.Text = DqixAllFiles.ReadHex(entry.FullPath, hexByteLimit);
             status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - " + entry.Length + " bytes"
                 + (entry.Length > hexByteLimit ? " (hex preview limited to " + hexByteLimit + " bytes, streamed)" : String.Empty);
+            string clipSummary = DescribeClip(entry.FullPath);
+            if (!String.IsNullOrEmpty(clipSummary)) status.Text += " - " + clipSummary;
         }
         catch (Exception error)
         {
@@ -503,6 +510,67 @@ public sealed class DqixAllFilesBrowser : UserControl
         }
     }
 
+    // The decoded summary of the selected file, or null when it is not a native clip.
+    public string SelectedClipSummary
+    {
+        get { return currentIndex < 0 || currentIndex >= entries.Count ? null : DescribeClip(entries[currentIndex].FullPath); }
+    }
+    string DescribeClip(string path)
+    {
+        if (ClipSummaryProvider == null) return null;
+        try { return ClipSummaryProvider(path); }
+        catch (Exception error) { return "clip preview refused: " + error.Message; }
+    }
+    // Export the selected native clip as JSON through the application exporter. Refuses when the
+    // selection is not a clip, when no exporter is wired in, or when the export itself refuses.
+    public string ExportSelectedClipTo(string destinationPath)
+    {
+        if (currentIndex < 0 || currentIndex >= entries.Count)
+        {
+            status.Text = "Select a file before exporting.";
+            return null;
+        }
+        DqixAllFileEntry entry = entries[currentIndex];
+        if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
+        if (ClipExporter == null)
+        {
+            status.Text = "Clip export is unavailable in this build.";
+            return null;
+        }
+        string summary = DescribeClip(entry.FullPath);
+        if (String.IsNullOrEmpty(summary) || summary.StartsWith("clip preview refused", StringComparison.Ordinal))
+        {
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " is not a native clip"
+                + (String.IsNullOrEmpty(summary) ? "." : ": " + summary);
+            return null;
+        }
+        string hash;
+        try { hash = ClipExporter(entry.FullPath, destinationPath); }
+        catch (Exception error)
+        {
+            status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - clip export refused: " + error.Message;
+            return null;
+        }
+        status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - " + summary + " Exported JSON SHA256 " + hash + ".";
+        return hash;
+    }
+    public string ExportSelectedClip()
+    {
+        if (currentIndex < 0 || currentIndex >= entries.Count)
+        {
+            status.Text = "Select a file before exporting.";
+            return null;
+        }
+        DqixAllFileEntry entry = entries[currentIndex];
+        using (SaveFileDialog dialog = new SaveFileDialog())
+        {
+            dialog.Title = "Export native clip as JSON";
+            dialog.FileName = Path.GetFileName(entry.FullPath) + ".json";
+            dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            return ExportSelectedClipTo(dialog.FileName);
+        }
+    }
     public string ExportSelected()
     {
         if (rows.SelectedIndex < 0)
