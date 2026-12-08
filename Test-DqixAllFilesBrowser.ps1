@@ -282,4 +282,25 @@ $bareArchive.SelectIndex($archiveIndex)
 Assert 'Archive export reports itself unavailable when no exporter is wired in' ($null -eq $bareArchive.ExportSelectedArchiveTo((Join-Path $run 'exports\bare-archive')) -and $bareArchive.StatusText -match 'unavailable')
 
 
+$memberView = [DqixArchiveMemberView]::new()
+$memberView.Path = 'm.nsbmd'
+$memberView.Description = '1748 bytes stored; BMD0: model "fixture", 1 node(s).'
+$memberView.Data = [byte[]]@(66, 77, 68, 48, 0, 0, 0, 0)
+$memberViews = [Collections.Generic.List[DqixArchiveMemberView]]::new()
+$memberViews.Add($memberView)
+$archiveBrowser.ArchiveMemberProvider = [Func[string, Collections.Generic.List[DqixArchiveMemberView]]] { param($path) $memberViews }
+$archiveBrowser.ArchiveMemberExporter = [Func[string, DqixArchiveMemberView, string, string]] { param($path, $member, $destination) [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null; [IO.File]::WriteAllBytes($destination, $member.Data); (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant() }
+$archiveBrowser.SelectIndex($archiveIndex)
+Assert 'A selected package fills the member list without extracting it' ($archiveBrowser.ArchiveMemberCount -eq 1 -and $archiveBrowser.SelectedArchiveMemberPath -ceq 'm.nsbmd')
+Assert 'The member list shows the member interpretation in the status line' ($archiveBrowser.StatusText -match 'BMD0: model "fixture"')
+$memberDestination = Join-Path $run 'exports\pack-members\m.nsbmd'
+$memberExported = $archiveBrowser.ExportSelectedArchiveMember($memberDestination)
+Assert 'The panel exports exactly one member and reports its hash' ($memberExported -ceq (Get-FileHash -LiteralPath $memberDestination -Algorithm SHA256).Hash.ToLowerInvariant())
+$archiveBrowser.ArchiveMemberExporter = [Func[string, DqixArchiveMemberView, string, string]] { param($path, $member, $destination) throw 'destination already exists' }
+Assert 'A refusing member exporter is reported in the status instead of thrown' ($null -eq $archiveBrowser.ExportSelectedArchiveMember($memberDestination) -and $archiveBrowser.StatusText -match 'member export refused')
+$bareMemberBrowser = [DqixAllFilesBrowser]::new(64)
+$bareMemberBrowser.ArchiveMemberProvider = [Func[string, Collections.Generic.List[DqixArchiveMemberView]]] { param($path) $memberViews }
+$bareMemberBrowser.LoadFromRoot($root)
+$bareMemberBrowser.SelectIndex($archiveIndex)
+Assert 'Member export reports itself unavailable when no exporter is wired in' ($null -eq $bareMemberBrowser.ExportSelectedArchiveMember((Join-Path $run 'exports\bare-member')) -and $bareMemberBrowser.StatusText -match 'unavailable')
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"

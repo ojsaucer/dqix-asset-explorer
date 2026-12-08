@@ -390,6 +390,15 @@ public static class DqixAllFiles
     }
 }
 
+// One member of a package as the browser shows it: the path inside the package, the
+// interpretation line, and the decoded bytes for the hex view and for export.
+public sealed class DqixArchiveMemberView
+{
+    public string Path;
+    public string Description;
+    public byte[] Data;
+}
+
 public sealed class DqixAllFilesBrowser : UserControl
 {
     private readonly ListBox rows = new ListBox();
@@ -402,6 +411,9 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly TextBox lengthBox = new TextBox();
     private readonly Button goToOffset = new Button();
     private readonly Button extractSelected = new Button();
+    private readonly ListBox memberRows = new ListBox();
+    private readonly Button exportMember = new Button();
+    private readonly List<DqixArchiveMemberView> archiveMembers = new List<DqixArchiveMemberView>();
     private int currentIndex = -1;
 
     public DqixAllFilesBrowser() : this(4096) { }
@@ -421,7 +433,14 @@ public sealed class DqixAllFilesBrowser : UserControl
         layout.Controls.Add(rows, 0, 1);
         hex.Dock = DockStyle.Fill; hex.Multiline = true; hex.ReadOnly = true; hex.ScrollBars = ScrollBars.Both;
         hex.WordWrap = false; hex.Font = new Font(FontFamily.GenericMonospace, 9f); hex.Name = "AllFileHex";
-        layout.Controls.Add(hex, 0, 2);
+        TableLayoutPanel content = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+        memberRows.Dock = DockStyle.Fill; memberRows.Name = "ArchiveMemberRows";
+        memberRows.SelectedIndexChanged += delegate { UpdateMemberSelection(); };
+        content.Controls.Add(memberRows, 0, 0);
+        content.Controls.Add(hex, 1, 0);
+        layout.Controls.Add(content, 0, 2);
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         export.Text = "Export raw"; export.AutoSize = true; export.Name = "ExportRawFile";
         export.Click += delegate { ExportSelected(); };
@@ -442,7 +461,9 @@ public sealed class DqixAllFilesBrowser : UserControl
             }
         };
         actions.Controls.Add(offsetBox); actions.Controls.Add(lengthBox); actions.Controls.Add(goToOffset);
-        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(loadCatalog);
+        exportMember.Text = "Export member"; exportMember.AutoSize = true; exportMember.Name = "ExportArchiveMember";
+        exportMember.Click += delegate { ExportSelectedArchiveMember(null); };
+        actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(loadCatalog);
         layout.Controls.Add(actions, 0, 3);
         status.Text = "No prepared workspace attached."; status.AutoSize = true; status.Name = "AllFileStatus"; status.ForeColor = Color.White;
         Controls.Add(layout);
@@ -463,6 +484,9 @@ public sealed class DqixAllFilesBrowser : UserControl
     // application answers them with the real archive reader, so this control keeps compiling alone.
     public Func<string, string> ArchiveSummaryProvider;
     public Func<string, string, string> ArchiveExporter;
+    // Member-level browsing: the members of the selected package, and the export of one of them.
+    public Func<string, List<DqixArchiveMemberView>> ArchiveMemberProvider;
+    public Func<string, DqixArchiveMemberView, string, string> ArchiveMemberExporter;
 
     // What the selected file holds, when it is a package the application can open.
     public string SelectedArchiveSummary
@@ -507,6 +531,102 @@ public sealed class DqixAllFilesBrowser : UserControl
         }
         status.Text = DqixResourceIdentity.Describe(entry.RelativePath, entry.NativeId) + " - " + result;
         return result;
+    }
+    public int ArchiveMemberCount { get { return archiveMembers.Count; } }
+    public string SelectedArchiveMemberPath
+    {
+        get
+        {
+            int index = MemberRowIndex;
+            return index < 0 || index >= archiveMembers.Count ? null : archiveMembers[index].Path;
+        }
+    }
+    public string SelectedArchiveMemberDescription
+    {
+        get
+        {
+            int index = MemberRowIndex;
+            return index < 0 || index >= archiveMembers.Count ? null : archiveMembers[index].Description;
+        }
+    }
+    int MemberRowIndex
+    {
+        get
+        {
+            try { return memberRows.SelectedIndex; }
+            catch (InvalidOperationException) { return -1; }
+        }
+    }
+    // Selecting a member shows that member's own bytes and interpretation, so the browser can open
+    // one resource inside a package without the package being extracted first.
+    void UpdateMemberSelection()
+    {
+        int index = MemberRowIndex;
+        if (index < 0 || index >= archiveMembers.Count) return;
+        DqixArchiveMemberView member = archiveMembers[index];
+        try
+        {
+            hex.Text = member.Data == null ? String.Empty : DqixAllFiles.RenderHex(member.Data, hexByteLimit);
+            status.Text = member.Path + " - " + member.Description;
+        }
+        catch (Exception error)
+        {
+            hex.Text = String.Empty;
+            status.Text = "Member preview failed: " + error.Message;
+        }
+    }
+    void LoadArchiveMembers()
+    {
+        archiveMembers.Clear(); memberRows.Items.Clear();
+        if (currentIndex < 0 || currentIndex >= entries.Count) return;
+        DqixAllFileEntry entry = entries[currentIndex];
+        if (ArchiveMemberProvider == null) return;
+        List<DqixArchiveMemberView> members;
+        try { members = ArchiveMemberProvider(entry.FullPath); }
+        catch (Exception error) { status.Text += " Member list refused: " + error.Message; return; }
+        if (members == null || members.Count == 0) return;
+        archiveMembers.AddRange(members);
+        foreach (DqixArchiveMemberView member in archiveMembers)
+            memberRows.Items.Add(new string(' ', member.Path.Split('/').Length - 1) + member.Path);
+        try { memberRows.SelectedIndex = 0; } catch (InvalidOperationException) { }
+        status.Text += " " + archiveMembers.Count + " member(s) inside; select one to preview or export it.";
+    }
+    public void SelectArchiveMember(string path)
+    {
+        for (int i = 0; i < archiveMembers.Count; i++)
+            if (String.Equals(archiveMembers[i].Path, path, StringComparison.Ordinal))
+            {
+                memberRows.SelectedIndex = i;
+                UpdateMemberSelection();
+                return;
+            }
+        throw new ArgumentOutOfRangeException("path", "No member with path \"" + path + "\".");
+    }
+    // Exports exactly one member. When destinationPath is null the caller supplies it; a refusal is
+    // reported in the status line so the panel never throws at a click.
+    public string ExportSelectedArchiveMember(string destinationPath)
+    {
+        int index = MemberRowIndex;
+        if (index < 0 || index >= archiveMembers.Count) { status.Text = "Select a package member before exporting."; return null; }
+        DqixArchiveMemberView member = archiveMembers[index];
+        if (currentIndex < 0 || currentIndex >= entries.Count) { status.Text = "Select a file before exporting."; return null; }
+        DqixAllFileEntry entry = entries[currentIndex];
+        if (ArchiveMemberExporter == null) { status.Text = "Member export is unavailable in this build."; return null; }
+        if (String.IsNullOrEmpty(destinationPath))
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export one package member";
+                dialog.FileName = Path.GetFileName(member.Path);
+                if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                destinationPath = dialog.FileName;
+            }
+        }
+        string hash;
+        try { hash = ArchiveMemberExporter(entry.FullPath, member, destinationPath); }
+        catch (Exception error) { status.Text = member.Path + " - member export refused: " + error.Message; return null; }
+        status.Text = member.Path + " - exported " + member.Description + " SHA256 " + hash + ".";
+        return hash;
     }
     public string ExportSelectedArchive()
     {
@@ -569,6 +689,7 @@ public sealed class DqixAllFilesBrowser : UserControl
             if (!String.IsNullOrEmpty(clipSummary)) status.Text += " - " + clipSummary;
             string archiveSummary = DescribeArchive(entry.FullPath);
             if (!String.IsNullOrEmpty(archiveSummary)) status.Text += " - " + archiveSummary;
+            LoadArchiveMembers();
         }
         catch (Exception error)
         {

@@ -581,6 +581,25 @@ try{
     Set-U32 $badCommand ($shape + 0x0C) 4
     Assert 'A shape whose command list is too short for its opcodes refuses' $(try { [void][DqixNsbmd]::Read($badCommand, 'x'); $false } catch { $true })
 
+    # Hierarchical browsing: the package above holds the fixture model and an animation stub, so the
+    # tree has to expose both members with their interpretation and export exactly one of them.
+    $packPayloads = @(, $bmd) + @(, $bta)
+    $packNarc = New-NarcFixture @('m.nsbmd', 'a.nsbca') $packPayloads
+    $treeEntries = [DqixArchiveTree]::Read($packNarc, 'fixture/pack.chr')
+    Assert 'The member tree lists every member of a package' ($treeEntries.Count -eq 2 -and $treeEntries[0].Path -ceq 'm.nsbmd' -and $treeEntries[1].Path -ceq 'a.nsbca')
+    Assert 'The tree keeps stored, decoded and interpreted state separate' ($treeEntries[0].StoredLength -eq $bmd.Length -and $treeEntries[0].DecodedLength -eq $bmd.Length -and -not $treeEntries[0].Decompressed)
+    Assert 'A model member is interpreted by the native reader in the tree' ($treeEntries[0].Description -match 'BMD0: model "fixture"' -and $treeEntries[0].Description -match '2 triangle')
+    Assert 'An animation member is interpreted by the native clip reader in the tree' ($treeEntries[1].Description -match 'nsbta clip: 4 frame')
+    $packPath = Join-Path $run 'native\pack.chr'
+    [IO.File]::WriteAllBytes($packPath, $packNarc)
+    $memberPath = Join-Path $run 'native\members\m.nsbmd'
+    $memberHash = [DqixArchiveTree]::ExportMember($packNarc, 'fixture/pack.chr', 'm.nsbmd', $memberPath)
+    Assert 'Exporting one member writes only that member' ((Get-Item -LiteralPath $memberPath).Length -eq $bmd.Length -and $memberHash -ceq (Get-FileHash -InputStream ([IO.MemoryStream]::new($bmd)) -Algorithm SHA256).Hash.ToLowerInvariant())
+    Assert 'Exporting a member that is not in the package refuses' $(try { [void][DqixArchiveTree]::ExportMember($packNarc, 'fixture/pack.chr', 'missing.nsbmd', (Join-Path $run 'native\members\missing')); $false } catch { $true })
+    Assert 'The browser adapter returns package members as views' (([DqixArchiveMemberActions]::Members($packPath)).Count -eq 2)
+    $views = [DqixArchiveMemberActions]::Members($packPath)
+    $viewHash = [DqixArchiveMemberActions]::Export($packPath, $views[0], (Join-Path $run 'native\members\via-adapter.nsbmd'))
+    Assert 'The browser adapter exports a single member and reports its hash' ($viewHash -ceq $memberHash)
     # Model panel clip surface: clips listed by source path (two identical leaf names stay distinct),
     # the decoded channel summary for the selection, and the JSON export of that clip.
     $clipRoot = Join-Path $run 'native\clips'

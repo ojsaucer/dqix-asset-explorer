@@ -2331,6 +2331,14 @@ public static class DqixAnimationClipActions
         return null;
     }
     public static bool IsNativeClip(string path) { return KindOf(path) != null; }
+    public static string KindOfSignature(string signature)
+    {
+        if (signature == "BTP0") return "nsbtp";
+        if (signature == "BTA0") return "nsbta";
+        if (signature == "BMA0") return "nsbma";
+        return null;
+    }
+
     static byte[] ReadBounded(string path)
     {
         FileInfo info = new FileInfo(path);
@@ -3056,6 +3064,8 @@ public sealed class DqixNsbmdMaterial
     public string PaletteName;
     public uint DiffuseAmbient, SpecularEmission, PolygonAttr;
     public uint TextureParameters, TextureMask;
+    // Palette base in the material record; it shifts the palette the texture indexes.
+    public int PaletteBase;
     public int TextureIndex = -1;
 }
 
@@ -3460,6 +3470,7 @@ public static class DqixNsbmd
             material.PolygonAttr = U32(b, at + 0x0C);
             material.TextureParameters = U32(b, at + 0x14);
             material.TextureMask = U32(b, at + 0x18);
+            material.PaletteBase = U16(b, at + 0x1C);
             model.Materials.Add(material);
         }
         // The pairing dictionaries are inverted: each texture or palette name lists the material
@@ -3602,7 +3613,7 @@ public static class DqixNsbmd
         {
             for (int x = 0; x < width; x++)
             {
-                int index = 0;
+                int index = 0, texelAlpha = -1;
                 switch (texture.Format)
                 {
                     case 2:
@@ -3624,6 +3635,27 @@ public static class DqixNsbmd
                         int at = cursor + y * width + x;
                         Need(at < b.Length, "PLTT256 texel at " + at + " is outside " + b.Length + " bytes.");
                         index = b[at];
+                        break;
+                    }
+                    case 1:
+                    {
+                        // A3I5: five palette bits and a 3-bit alpha the hardware expands as a*4 + a/2.
+                        int at = cursor + y * width + x;
+                        Need(at < b.Length, "A3I5 texel at " + at + " is outside " + b.Length + " bytes.");
+                        int value = b[at];
+                        index = value & 31;
+                        int a3 = (value >> 5) & 7;
+                        texelAlpha = a3 * 4 + a3 / 2;
+                        break;
+                    }
+                    case 6:
+                    {
+                        // A5I3: three palette bits and a 5-bit alpha.
+                        int at = cursor + y * width + x;
+                        Need(at < b.Length, "A5I3 texel at " + at + " is outside " + b.Length + " bytes.");
+                        int value = b[at];
+                        index = value & 7;
+                        texelAlpha = ((value >> 3) & 31) * 255 / 31;
                         break;
                     }
                     case 7:
@@ -3679,7 +3711,7 @@ public static class DqixNsbmd
                 rgba[(y * width + x) * 4 + 0] = (byte)((entry >> 16) & 255);
                 rgba[(y * width + x) * 4 + 1] = (byte)((entry >> 8) & 255);
                 rgba[(y * width + x) * 4 + 2] = (byte)(entry & 255);
-                rgba[(y * width + x) * 4 + 3] = (byte)(index == 0 ? 0 : 255);
+                rgba[(y * width + x) * 4 + 3] = (byte)(texelAlpha >= 0 ? texelAlpha : (index == 0 ? 0 : 255));
             }
         }
         return rgba;
@@ -3984,5 +4016,169 @@ public static class DqixModelClipActions
         var exists = new FileInfo(destination).Exists;
         if (exists) throw new IOException("Destination already exists.");
         return DqixAnimationFormats.WriteJson(clip, destination);
+    }
+}
+// One member of a package, flattened into the hierarchy a browser can show. Three states are kept
+// distinct on purpose: what the file stores (StoredLength), what the reader decompressed
+// (DecodedLength, Decompressed), and what a format reader could interpret (Description). A member
+// whose bytes are an archive is expanded one level, prefixed with its own name, so a GPC2 pack ->
+// NARC package -> animation member chain is one tree instead of three files on disk.
+public sealed class DqixArchiveEntry
+{
+    public string Path;
+    public int Depth;
+    public string Signature;
+    public int StoredLength;
+    public int DecodedLength;
+    public bool Decompressed;
+    public bool IsArchive;
+    public byte[] Data;
+    public string Description;
+}
+
+public static class DqixArchiveTree
+{
+    public const int MaxDepth = 3;
+    public const int MaxEntries = 20000;
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static List<DqixArchiveEntry> Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 16, "Archive \"" + source + "\" has no header (" + (bytes == null ? 0 : bytes.Length) + " bytes).");
+        DqixArchiveView view = DqixArchiveView.Read(bytes, source);
+        List<DqixArchiveEntry> entries = new List<DqixArchiveEntry>();
+        Expand(view, "", 0, entries);
+        return entries;
+    }
+
+    static void Expand(DqixArchiveView view, string prefix, int depth, List<DqixArchiveEntry> entries)
+    {
+        foreach (DqixArchiveMember member in view.MemberList)
+        {
+            string name = member.Named ? member.Name : "#" + member.Index;
+            DqixArchiveEntry entry = new DqixArchiveEntry();
+            entry.Path = prefix + name;
+            entry.Depth = depth;
+            entry.Signature = member.Signature;
+            entry.StoredLength = member.Length;
+            entry.DecodedLength = member.Data.Length;
+            entry.Decompressed = member.Decoded;
+            entry.Data = member.Data;
+            entry.IsArchive = IsArchive(member.Signature);
+            entry.Description = Describe(member, entry.Path);
+            Need(entries.Count < MaxEntries, "Archive \"" + view.Source + "\" expands past " + MaxEntries + " entries.");
+            entries.Add(entry);
+            if (!entry.IsArchive || depth + 1 >= MaxDepth) continue;
+            DqixArchiveView nested;
+            try { nested = DqixArchiveView.Read(member.Data, entry.Path); }
+            catch (InvalidDataException error)
+            {
+                // A member that looks like an archive but does not open is kept as a leaf and says
+                // why, so an unreadable package never disappears from the tree.
+                entry.Description += " Nested archive refused: " + error.Message;
+                continue;
+            }
+            Expand(nested, entry.Path + "/", depth + 1, entries);
+        }
+    }
+
+    static bool IsArchive(string signature)
+    {
+        return signature == "NARC" || signature == "GPC1" || signature == "GPC2";
+    }
+
+    // The interpretation line: stored and decompressed sizes always, then whatever the format
+    // reader could make of the bytes. A reader that refuses contributes its message, not silence.
+    static string Describe(DqixArchiveMember member, string path)
+    {
+        string state = member.Length == member.Data.Length ? member.Length + " bytes stored"
+            : member.Length + " bytes stored, " + member.Data.Length + " decoded";
+        if (member.Decoded) state += " (LZ10)";
+        if (member.Signature == "BMD0")
+        {
+            try { return state + "; " + DqixNsbmd.Read(member.Data, path).Describe(); }
+            catch (InvalidDataException error) { return state + "; model refused: " + error.Message; }
+        }
+        string kind = DqixAnimationClipActions.KindOfSignature(member.Signature);
+        if (kind != null)
+        {
+            try { return state + "; " + DqixAnimationFormats.Describe(DqixAnimationFormats.Read(kind, member.Data, path)); }
+            catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
+        }
+        if (IsArchive(member.Signature)) return state + "; nested archive";
+        return state;
+    }
+
+    // Writes exactly one member, without extracting the package around it. The member name is
+    // checked before it becomes a path and an existing destination is never overwritten.
+    public static string ExportMember(byte[] archiveBytes, string source, string memberPath, string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "A destination path is required.");
+        List<DqixArchiveEntry> entries = Read(archiveBytes, source);
+        DqixArchiveEntry found = null;
+        foreach (DqixArchiveEntry entry in entries) if (String.Equals(entry.Path, memberPath, StringComparison.Ordinal)) { found = entry; break; }
+        Need(found != null, "Archive \"" + source + "\" has no member \"" + memberPath + "\".");
+        Need(found.Data != null && found.Data.Length > 0, "Member \"" + memberPath + "\" has no bytes.");
+        string name = Path.GetFileName(memberPath);
+        Need(!String.IsNullOrEmpty(name), "Member \"" + memberPath + "\" has no file name.");
+        CheckName(name);
+        string path = Path.GetFullPath(destination);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(found.Data, 0, found.Data.Length);
+        return (GetHash(found.Data));
+    }
+
+    static string GetHash(byte[] data)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(data);
+            StringBuilder text = new StringBuilder();
+            foreach (byte value in hash) text.Append(value.ToString("x2"));
+            return text.ToString();
+        }
+    }
+
+    public static void CheckName(string name)
+    {
+        Need(!String.IsNullOrEmpty(name), "A member name is empty.");
+        Need(name.IndexOf('\\') < 0 && name.IndexOf('/') < 0 && name.IndexOf(':') < 0, "Member name \"" + name + "\" carries a path separator or drive.");
+        Need(name != "." && name != "..", "Member name \"" + name + "\" is a relative path.");
+        Need(name.TrimEnd(' ', '.') == name, "Member name \"" + name + "\" ends in a space or dot.");
+        string stem = name.Split('.')[0].ToUpperInvariant();
+        Need(stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL", "Member name \"" + name + "\" is a reserved device name.");
+    }
+}
+
+// Application adapter for the browser: the members of one package, and the export of exactly one
+// of them. The panel holds views rather than readers so it still compiles on its own.
+public static class DqixArchiveMemberActions
+{
+    public static List<DqixArchiveMemberView> Members(string archivePath)
+    {
+        if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath)) return null;
+        byte[] bytes = File.ReadAllBytes(archivePath);
+        string signature = DqixAssetContainers.Signature(bytes);
+        if (signature != "NARC" && signature != "GPC1" && signature != "GPC2") return null;
+        List<DqixArchiveMemberView> views = new List<DqixArchiveMemberView>();
+        foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(bytes, archivePath))
+        {
+            DqixArchiveMemberView view = new DqixArchiveMemberView();
+            view.Path = entry.Path;
+            view.Description = entry.Description;
+            view.Data = entry.Data;
+            views.Add(view);
+        }
+        return views;
+    }
+
+    public static string Export(string archivePath, DqixArchiveMemberView member, string destination)
+    {
+        if (member == null) throw new ArgumentException("A member is required.");
+        if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath)) throw new FileNotFoundException("Archive source is missing.", archivePath);
+        byte[] bytes = File.ReadAllBytes(archivePath);
+        return DqixArchiveTree.ExportMember(bytes, archivePath, member.Path, destination);
     }
 }

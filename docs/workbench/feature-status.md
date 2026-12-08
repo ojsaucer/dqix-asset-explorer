@@ -30,6 +30,9 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Packed package reader: NARC BTNF names, GPC1/GPC2 members, per-member LZ10, payload classification | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 2,311 members across 27 real packages, 0 failed | no |
 | All Files panel: package summary and "Export members" into a chosen directory with name safety | yes | yes (`Test-DqixAllFilesBrowser.ps1`, `Test-DqixModelAutoLoad.ps1`) | yes: real BMD0/BTX0/BCA0 members extracted byte-identically | no |
 | Native NSBMD (BMD0) reader: dictionaries, nodes, shapes, GXFIFO primitives, materials, embedded TEX0 texels | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 205/205 sampled real models, 0 failed | no |
+| Hierarchical package browsing: members of a package, nested archives expanded, stored vs decoded vs interpreted state | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: 1,531 entries in `chara_pc.gp2`, 731 in `chara_mp.gp2`, 0 failures | no |
+| Single-member export: one member written without extracting the package, name-checked and never overwritten | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: `m.nsbmd` exported byte-identically from a package | no |
+| NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 60/60 sampled models decode, all format 3 in that sample | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 
@@ -95,6 +98,38 @@ on the extension and reuse the readers. A selection that is not a clip, a build 
 exporter wired in, and an export that refuses all end in a status line rather than an
 exception, and every path is driven by the gated suites.
 
+## Hierarchical browsing and single-member export (cycle 7)
+
+A package is now browsable as a tree instead of a single summary line. `DqixArchiveTree`
+expands a package's members and, when a member is itself a NARC or GPC1/GPC2 archive,
+expands that one level under its own name, so a `chara_mp.gp2` member `mp0200be.chr` shows its
+`attack1a.nsbca` inside it. Each entry keeps three states apart, as the directive asks:
+
+- **Stored**: the byte count the member occupies in the package.
+- **Decoded**: the byte count after LZ10, when the member was compressed (the entry says so).
+- **Interpreted**: what a format reader made of the decoded bytes - a model's node/shape/
+  triangle/material/texture counts, a clip's frames and channels, or "nested archive", or the
+  reader's own refusal message.
+
+The All Files panel shows the member list for the selected package, previews the selected
+member's bytes in the hex view, reports its interpretation in the status line and exports
+**that one member** without extracting the package. Export checks the member name before it
+becomes a path (separator, drive, `..`, trailing space or dot, reserved device name), never
+overwrites an existing file, and hashes what it wrote.
+
+### Measured on real packages
+
+| Package | Entries | Nested (depth 1) | Models | Example |
+| --- | --- | --- | --- | --- |
+| `pack_lv5/chara_pc.gp2` | 1,531 | 158 | 796 | `p_w025.nsbmd` -> 1,748 bytes stored; 1 node, 32 triangles, 1 material, 1 texture |
+| `pack_lv5/chara_mp.gp2` | 731 | 594 | 3 | `mp0200be.chr/attack1a.nsbca` reached inside the member package |
+| `chara/ms10_daijya_e.chr` | 3 | 0 | 1 | `ms10_daijya.nsbmd` -> 18,664 bytes; 16 nodes, 6 shapes, 288 triangles, 4 materials, 2 textures |
+| `enemy/z077a_e3.chr` | 4 | 0 | 1 | `z077a_e3.nsbmd` -> 32,020 bytes; 20 nodes, 6 shapes, 403 triangles, 6 materials, 5 textures |
+
+Across 60 sampled `chara_pc.gp2` models every embedded texture was format 3 (PLTT16); the
+A3I5 and A5I3 decoders added in this cycle are exercised by fixture, not by this sample.
+
+
 ## Native geometry: MDL0 and TEX0 (cycle 6)
 
 The tool now reads a model itself instead of converting it. `DqixNsbmd` parses the BMD0
@@ -136,7 +171,7 @@ Honest limits, recorded rather than implied:
 - Bone weights are not applied. NSBMD has no per-vertex weight table; weights are `NODEMIX`
   operands in the SBC bytecode. The reader consumes SBC for shape-to-material binding and node
   parents, not for skinning sums, so vertices are exported in the space the file stores them.
-- Texture formats 1 (A3I5) and 6 (A5I3) refuse with their format number; PLTT4/PLTT16/PLTT256,
+- Texture formats 1 (A3I5) and 6 (A5I3) now decode with their alpha bits; PLTT4/PLTT16/PLTT256,
   DIRECT and the 4x4 compressed format decode. The palette used is the first palette in TEX0,
   not the material's `PLTT_BASE`.
 - Nothing here emulates the DS GPU: polygon modes, fog and hardware culling are recorded as
