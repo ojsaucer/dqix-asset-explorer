@@ -60,6 +60,7 @@ try {
         $ProgressState.Phase='Verifying ROM-bound fonts and candidate symbols'
         . "$PSScriptRoot\DqixResourcePackages.ps1"
         Confirm-DqixResourcePackages $DataWorkspace $checkpoint.RomSHA256 $checkpoint.ResourcePackages $CancellationToken
+        $ProgressState.Phase='Decoding verified font masks and symbol candidates'
         $resourcePackages=$checkpoint.ResourcePackages
         foreach($package in $resourcePackages.Packages){
             if($package.Kind-ceq 'fonts'){

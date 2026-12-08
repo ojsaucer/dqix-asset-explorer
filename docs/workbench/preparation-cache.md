@@ -161,11 +161,44 @@ own phase log reports:
 
 | Phase | Time |
 |---|---|
-| Reading checkpoint | 0.2 s |
-| Compiling verified viewer helpers (`Add-Type`, ~60 files) | 2.0 s |
-| Verifying ROM-bound font and symbol packages | **12.5 s** |
-| Verifying sprite-layout approvals | 0.2 s |
-| Verifying / rechecking the four catalog manifests | ~2 s |
+| Reading checkpoint | 0.06 s |
+| Compiling verified viewer helpers (`Add-Type`, ~70 files) | 2.78 s |
+| Verifying ROM-bound package hashes (receipts, manifests, 592 package files, every manifest source) | 2.45 s |
+| Decoding every font mask and symbol candidate (539 masks, 53 candidates) | **11.75 s** |
+| Verifying sprite-layout approvals | 0.12 s |
+| Verifying the four catalog manifests (first pass only now) | ~0.8 s |
+
+The launcher previously reported the two middle steps as one phase. The split is
+now permanent, so the progress window distinguishes "verifying hashes" from
+"decoding", and the timings above are separated by the log itself.
+
+### Kept: the exhaustive decode (measured rejection)
+
+Against a floor of about 21 s, the ROM-bound step breaks down as **2.45 s of hash
+verification** and **11.75 s of decoding**. The decode calls `ReadNative` for every
+font mask and every symbol candidate, so per image it re-hashes the file and, for
+symbols, re-hashes every source and evidence input — on top of what
+`Confirm-DqixResourcePackages` already verified.
+
+That overlap is not redundancy that can be dropped. The two steps prove different
+things:
+
+| Step | Proves |
+|---|---|
+| Hash verification | The bytes are exactly the ones preparation produced and the checkpoint pinned: receipts, manifests, all 592 package files, and every manifest source. |
+| Exhaustive decode | The *current* decoder can read those bytes: `DqixFonts.cs` / `DqixSymbols.cs` still parse every mask and compose every candidate context, and geometry/`VerifyInputs` still hold. A hash cannot catch a decoder or format regression, because the bytes would still match. |
+
+Options considered and rejected now, with their numbers:
+
+| Option | Saving | Why not taken |
+|---|---|---|
+| Decode a bounded sample per package | ~11 s | Trades per-entry coverage for speed; a mask that fails only at entry 500 would surface when the user clicks it instead of at startup. Not a redundancy finding, so it stays a correctness decision. |
+| Skip the decode when the decoder helper hashes are unchanged | ~11 s | Needs a durable receipt (new schema) to remember that a given decoder already decoded this package. That is a reviewed design, not a startup tweak. |
+| Parallelise the 592 decodes | ~8 s (estimate, unmeasured) | Threads in the startup path that hands a library to the UI thread, for a once-per-session cost. An estimate is not evidence, so it is not claimed. |
+
+Decision: **keep both steps**. The decode is the only check that the shipped viewer
+can still read the shipped package, and the recorded split is now the budget any
+future proposal has to beat.
 
 ### Removed: the second hashing pass over every startup input
 
@@ -195,9 +228,9 @@ second pass must come back.
 
 Narrowing the startup-cache binding would therefore save at most ~4 s and would
 risk serving a stale index. **Not done, deliberately.** The dominant startup cost
-is ROM-bound package verification, which is exactly the integrity check that must
-not be weakened; making it cheaper needs a reviewed, measured correctness
-contract (for example a per-session verification budget), not a cache-key change.
+is the exhaustive decode of the ROM-bound package (11.75 s of the ~21 s start),
+which the hashes cannot replace; making it cheaper needs a reviewed, measured
+correctness contract, not a cache-key change.
 
 ## Acceptance matrix (all ROM-free)
 
@@ -237,8 +270,8 @@ suite passes in seconds once its stdin is not a console.
 * **No `-Force` bypass.** `-Force` still starts a cold build with a random
   suffix.
 * **Startup-cache binding is unchanged.** It was measured, not assumed: the index
-  costs ~4 s to rebuild, while ROM-bound package verification costs 12.5 s of a
-  19 s warm start. Narrowing the binding would buy ~4 s at the cost of a
+  costs ~4 s to rebuild, while the ROM-bound step costs 2.45 s of hashing plus
+  11.75 s of decoding in a ~21 s warm start. Narrowing the binding would buy ~4 s at the cost of a
   possible stale index, so it is rejected on evidence. `DqixPreparationStages.ps1`
   is release-allowlisted but deliberately absent from the startup binding: the
   launcher never loads it, and adding it would force a pointless index rebuild.
@@ -276,10 +309,11 @@ It has never been run against the owner's data workspace: the tool deletes run
 directories, which stays an explicit human decision.
 
 ## Next steps
-1. Startup cost floor is now known: ~12.5 s of ROM-bound package verification
-   plus ~2 s of helper compilation. Cheaper startup needs a reviewed,
-   measured integrity contract — not a cache tweak. Do not weaken the check to
-   win seconds.
+1. Startup cost floor is now known and split: 2.78 s of helper compilation,
+   2.45 s of ROM-bound hash verification and 11.75 s of exhaustive decoding. A
+   cheaper start needs a reviewed contract for the decode (sampling, or a
+   receipt that remembers a decoder already decoded a pinned package) — not a
+   cache tweak, and not a silently weakened check.
 2. Extend the registry to any new data-producing stage before it ships, and keep
    `Test-DqixPreparationIncremental.ps1` green; it fails closed on unclassified
    files.
