@@ -93,3 +93,23 @@ back into your workspace and nothing is committed to the repository.
 - `UNPACKED` contents beyond the listing, unless the table above names a specific
   file set (audio, video, BMD/BTX) and the listing shows it is small enough to
   send.
+
+## 6. What to send, and where to put it
+
+1. Run the block in section 1. It reads your existing prepared build and writes
+   `D:\dqix-owner-bundle` (or any path outside the workspace) plus
+   `UNPACKED-listing.csv` and `bundle-manifest.csv`.
+2. Zip that directory, or just leave it in place and tell me the path. Nothing
+   else is needed — no ROM image, no saves, no screenshots.
+3. I run the intake check first, on that exact directory:
+   `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixOwnerBundle.ps1 -BundlePath <your path> -ReceiptPath <somewhere new>.json`
+4. It refuses, by name, if any manifest hash or length does not match the file on
+   disk, if `checkpoint`, `TEXTURE_EXPORT` or `TEXTURE_LIBRARY` is absent, if a
+   required checkpoint file is missing, if `assets.csv` or `occurrences.csv` lacks
+   its identity columns, or if the ROM SHA256 disagrees between
+   `checkpoint/summary.json` and `checkpoint/viewer-checkpoint.json`. A refusal
+   tells you exactly which file to re-copy, so one re-run finishes the job.
+5. An accepted run prints the file count, verified count, byte total and the ROM
+   SHA256 it accepted, and writes those numbers to the receipt. That receipt is
+   the starting point for every ROM-gated item, and no item begins before it
+   exists.
