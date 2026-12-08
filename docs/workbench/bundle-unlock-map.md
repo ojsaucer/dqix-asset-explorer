@@ -73,3 +73,44 @@ stays a separate approval.
   regression and is reverted, with the measured cause recorded here.
 - Nothing from the bundle is committed. Tests take it by parameter or environment
   variable, never by a path in the repository.
+
+## State at this commit
+
+The ROM-free surface is exhausted for this backlog. Every suite that can run
+without prepared data is written, gated and green: **109 ROM-free suites, 2074
+registry checks**. What is finished:
+
+- P1-03 in full: All Files listing, hex view with byte ranges, raw export, bounded
+  batch extraction with a manifest, catalog reconciliation, all gated.
+- P2-01: identity-driven export parity, sprite/frame identity derivation, and the
+  refusal properties that keep a preview identity out of an asset identity.
+- P3-02's synthetic half: measured export throughput with a receipt.
+- The owner path: the collection block in `rom-gated-artifacts-request.md`, the
+  intake acceptance check, and a fixture that runs the document's block verbatim
+  so the instructions and the checker cannot drift apart. That fixture already
+  found two real defects in the request itself - the manifest listing itself and a
+  re-run nesting each stage directory inside itself - both fixed in the document.
+
+**The single remaining precondition is one accepted bundle.** Everything after
+this point is measurement against prepared data, and the first measurement is the
+intake receipt.
+
+### The moment the bundle arrives, in this order
+
+1. Run the intake command from the request document. On refusal, report the named
+   file and stop; nothing else happens until a clean bundle exists.
+2. On acceptance, record the receipt (file count, verified count, bytes, ROM
+   SHA256) as the starting measurement for every item below.
+3. P1-01: reconcile the FAT-derived file set in `UNPACKED-listing.csv` against
+   `checkpoint/summary.json` and `TEXTURE_EXPORT/files.csv`. Report matched/total
+   and every unmatched id with its reason.
+4. P1-02: per-container member reconciliation from `TEXTURE_EXPORT`, duplicates
+   by occurrence path, unresolved entries by reason.
+5. P2-02 inventory, then P2-03 audio; P2-05 models; P2-07 maps; P2-06 graphics
+   fidelity; P2-08 text; P2-09 the unresolved queue from step 4.
+6. P3-01 relationship joins on the checkpoint identity rows.
+7. P3-02's clean-room half, which needs the owner's own clean-room run.
+
+Each step lands as its own suite: `real-checkpoint` while it needs the bundle,
+promoted to gate material only if the same assertions can run unattended on
+synthetic stand-ins.

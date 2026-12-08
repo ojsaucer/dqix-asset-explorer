@@ -3396,9 +3396,31 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOwnerBundle.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
-                                       "DurationSeconds":  2.4
+                                       "DurationSeconds":  2.5
                                    },
                       "Note":  "Without parameters it checks the intake code against synthetic bundles (gated). With -BundlePath it accepts or refuses a real owner bundle; that use is real-checkpoint and stays out of the gate."
+                  },
+                  {
+                      "Name":  "Test-DqixOwnerBundleCollection.ps1",
+                      "Area":  "validation",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixOwnerBundleCollection.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-08",
+                                       "DurationSeconds":  3.4
+                                   },
+                      "Note":  "Runs the collection block from docs/workbench/rom-gated-artifacts-request.md verbatim against a synthetic build and feeds the result to the intake, so the document and the checker cannot drift apart."
                   }
               ],
     "AuditDate":  "2026-12-08"

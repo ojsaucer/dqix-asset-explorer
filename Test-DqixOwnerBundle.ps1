@@ -65,11 +65,15 @@ function Test-BundleManifest([string]$bundle) {
     $missing = New-Object 'System.Collections.Generic.List[string]'
     $wrongLength = New-Object 'System.Collections.Generic.List[string]'
     $wrongHash = New-Object 'System.Collections.Generic.List[string]'
+    $selfReferential = 0
     $verified = 0
     $bytes = 0L
     foreach ($row in $rows) {
         $relative = [string]$row.FullName
         if ([IO.Path]::IsPathRooted($relative)) { $relative = Get-Relative $bundle $relative }
+        # A manifest cannot vouch for its own bytes, and a collection pass that
+        # enumerated while writing lists itself. Such a row is counted, not trusted.
+        if ($relative -eq 'bundle-manifest.csv') { $selfReferential++; continue }
         $target = Join-Path $bundle $relative
         if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $missing.Add($relative); continue }
         $length = (Get-Item -LiteralPath $target).Length
@@ -78,7 +82,7 @@ function Test-BundleManifest([string]$bundle) {
         $verified++
         $bytes += $length
     }
-    return [pscustomobject]@{ Rows = $rows.Count; Verified = $verified; Bytes = $bytes; Missing = $missing; WrongLength = $wrongLength; WrongHash = $wrongHash; Path = $manifestPath }
+    return [pscustomobject]@{ Rows = $rows.Count; SelfReferential = $selfReferential; Verified = $verified; Bytes = $bytes; Missing = $missing; WrongLength = $wrongLength; WrongHash = $wrongHash; Path = $manifestPath }
 }
 function Test-BundleStructure([string]$bundle) {
     $missingDirectories = @($requiredDirectories | Where-Object { -not (Test-Path -LiteralPath (Join-Path $bundle $_) -PathType Container) })
@@ -152,7 +156,7 @@ function Invoke-AcceptedBundle([string]$bundle, [string]$receiptPath) {
     Write-Host ('ROM SHA256: summary={0} receipt={1} agree={2}' -f $result.Rom.SummaryHash, $result.Rom.ReceiptHash, $result.Rom.Agree)
     if ($result.Refusals.Count -gt 0) { throw ('Bundle refused: ' + ($result.Refusals -join '; ')) }
     Assert 'the bundle is accepted' $result.Accepted
-    Assert 'every manifest row verified' ($result.Manifest.Verified -eq $result.Manifest.Rows)
+    Assert 'every manifest row verified' (($result.Manifest.Verified + $result.Manifest.SelfReferential) -eq $result.Manifest.Rows)
     if ($receiptPath) {
         $receipt = [pscustomobject]@{
             SchemaVersion = 1; Kind = 'dqix-owner-bundle-intake'; Bundle = [IO.Path]::GetFullPath($bundle)
@@ -198,6 +202,15 @@ try {
     $accepted = Test-Bundle $good
     Assert 'a well-formed bundle is accepted' ($accepted.Accepted -and $accepted.Refusals.Count -eq 0)
     Assert 'every manifest row is verified' ($accepted.Manifest.Verified -eq $accepted.Manifest.Rows -and $accepted.Manifest.Rows -ge 8)
+    Assert 'a manifest that does not list itself is the normal case' ($accepted.Manifest.SelfReferential -eq 0)
+    # A collection pass that enumerated while writing lists the manifest itself;
+    # that row cannot be verified, so it is counted rather than trusted.
+    $selfListed = Copy-Bundle $good (Join-Path $workRoot 'self-listed')
+    $selfRows = @(Import-Csv -LiteralPath (Join-Path $selfListed 'bundle-manifest.csv'))
+    $selfRows += [pscustomobject]@{ FullName = 'bundle-manifest.csv'; Length = (Get-Item -LiteralPath (Join-Path $selfListed 'bundle-manifest.csv')).Length; SHA256 = ('0' * 64) }
+    $selfRows | Export-Csv -LiteralPath (Join-Path $selfListed 'bundle-manifest.csv') -NoTypeInformation -Encoding UTF8
+    $selfResult = Test-Bundle $selfListed
+    Assert 'a self-listed manifest row is counted, not trusted' ($selfResult.Accepted -and $selfResult.Manifest.SelfReferential -eq 1)
     Assert 'the verified byte count is measured' ($accepted.Manifest.Bytes -gt 0)
     Assert 'the ROM identity is read from both files' ($accepted.Rom.SummaryHash -and $accepted.Rom.ReceiptHash -and $accepted.Rom.Agree)
     Assert 'optional directories are reported, not demanded' ($accepted.Structure.MissingDirectories.Count -eq 0 -and $accepted.Structure.PresentOptional.Count -eq 0)

@@ -27,7 +27,12 @@ New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 foreach ($d in $dirs) {
     $source = Join-Path $build $d
     if (Test-Path -LiteralPath $source) {
-        Copy-Item -LiteralPath $source -Destination (Join-Path $bundle $d) -Recurse -Force
+        # Copy the contents into a directory of the same name. Copy-Item with a
+        # directory destination that already exists would nest the source inside
+        # it (checkpoint\checkpoint\...), which the intake would then refuse.
+        $target = Join-Path $bundle $d
+        if (-not (Test-Path -LiteralPath $target)) { New-Item -ItemType Directory -Force -Path $target | Out-Null }
+        Copy-Item -Path (Join-Path $source '*') -Destination $target -Recurse -Force
     }
 }
 # The UNPACKED listing is required; the files themselves are not.
@@ -35,8 +40,11 @@ Get-ChildItem -LiteralPath (Join-Path $build 'UNPACKED') -Recurse -File |
     Select-Object FullName, Length,
         @{ Name = 'SHA256'; Expression = { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash } } |
     Export-Csv -LiteralPath (Join-Path $bundle 'UNPACKED-listing.csv') -NoTypeInformation -Encoding UTF8
-# Manifest of the bundle itself.
+# Manifest of the bundle itself. The manifest is excluded: Export-Csv creates the
+# file before the enumeration runs, so without the filter the manifest lists itself
+# with a hash that changes every run.
 Get-ChildItem -LiteralPath $bundle -Recurse -File |
+    Where-Object Name -ne 'bundle-manifest.csv' |
     Select-Object FullName, Length,
         @{ Name = 'SHA256'; Expression = { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash } } |
     Export-Csv -LiteralPath (Join-Path $bundle 'bundle-manifest.csv') -NoTypeInformation -Encoding UTF8
