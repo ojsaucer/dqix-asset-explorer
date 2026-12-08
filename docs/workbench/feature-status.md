@@ -43,6 +43,8 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Sibling NSBTX (BTX0): a model reads the texels stored beside it and exports them | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 1,495 real BTX0 members, 23,585 textures, 0 failures | no |
 | MODS movie container: header, frame table, keyframe table, GOP slice export, frame-table JSON | container only | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 6 real files, 7,996 frames, 298 keyframes, 0 refusals | no |
 | Text resources (`str_*.bin`): record/block header, strings, UTF-8 and JSON export | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 48,824 tables, 225,257 strings, 0 refused | no |
+| All Files rows for a loose movie or text file: description and export through the archive entry point | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: fixtures + 6 real movies | no |
+| Map archive rows: BMBL stated as uninterpreted, sibling NSBTX counted, member bytes exportable | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `B01M05.ambl` 19 textures, `B01M06.ambl` 17 | no |
 | Native model export: OBJ + MTL + decoded PNG textures + skeleton sidecar, no apicula in the path | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: `p_w025.nsbmd` -> 32 triangles, 1 material, 1 texture PNG, 1 node | no |
 | Model panel clip list: clips by source path, decoded channel line, export that clip as JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no | no |
 | Native audio: SDAT header/INFO/FAT/FILE, SWAR wave archives and STRM streams listed by name | yes | yes (`Test-DqixAudioBrowser.ps1`) | yes: 3 ROM archives, 2,104 items | no |
@@ -222,6 +224,49 @@ byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 
   implemented and covered headlessly (`Test-DqixAudioBrowser.ps1`), but the UI itself has
   not been viewed on screen.
 - The `.sadl` companion files are not read.
+
+## V1.0 scope freeze pass (cycle 14)
+
+The owner froze V1.0 scope. The deferred work - Mobiclip picture decoding, exact Nitro curve
+sampling, hardware audio mixing, GPU-faithful rendering, script interpretation and every editing
+or gameplay item - is now written down in `docs/workbench/post-release-backlog.md` with the size
+and risk estimate for each, so it cannot be mistaken for release work.
+
+What this pass did instead, in the order the freeze asks for:
+
+### Implemented functionality is now reachable from the panel
+
+`DqixArchiveActions` is the single summary/export entry point the All Files panel calls for
+whatever row is selected. It used to answer only for `NARC`/`GPC1`/`GPC2`; it now also answers for a
+loose `MODS` movie (container description) and a loose text resource (`str_*.bin`), and its export
+routes to `DqixModsActions` or `DqixTextActions` for those families. A file that is none of these
+still answers null and its export is refused, so nothing is guessed. Measured on the fixtures and
+on all six real `data/movie/*.mods` files: description, frame-table JSON and GOP slices come out of
+the same path the archives use.
+
+### Map archives say what their members are
+
+A map `.ambl` holds a `BMBL` geometry block, a small `.dat`, and a sibling `NSBTX`. Each row now
+describes itself: the geometry block is labelled *layout not interpreted, bytes exportable as a
+member*, the texture set reports its texture and palette counts, and the `.dat` is read as the text
+resource it turns out to be. Real examples: `B01M05.ambl` -> 176-byte `B01M0500.bmbl`,
+48-byte `.dat` (1 string), `B01M05T1.nsbtx` with 19 textures and 19 palettes; `B01M06.ambl` -> 17
+textures. The geometry block is not interpreted: that stays in the post-release backlog, and the
+raw member export is the V1.0 answer for it.
+
+### What was deliberately not done
+
+- No Mobiclip decoder, no Nitro curve-exact sampling, no audio mixer: see the backlog file.
+- No script disassembly or map-layout reverse engineering.
+- No new readers: the added behaviour is wiring plus two descriptions on readers that already had
+  tests.
+- The 194 models that name textures no sibling carries still report the gap; nothing substitutes.
+
+### Surfaces still not seen on screen
+
+The Models tab, the audio panel, and the movie/text rows in All Files are covered by headless
+tests only. No screenshot or live interaction was performed, so "wiredup" here means the code path
+the panel calls, not a verified on-screen result.
 
 ## Movies and text: MODS container and string tables (cycle 13)
 

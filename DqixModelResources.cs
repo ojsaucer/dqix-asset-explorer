@@ -3036,14 +3036,38 @@ public static class DqixArchiveActions
             }
         }
         string signature = DqixAssetContainers.Signature(bytes);
-        if (signature != "NARC" && signature != "GPC1" && signature != "GPC2") return null;
-        try { return DqixArchiveView.Read(bytes, path).Describe(); }
-        catch (InvalidDataException error) { return "archive refused: " + error.Message; }
+        if (signature == "NARC" || signature == "GPC1" || signature == "GPC2")
+        {
+            try { return DqixArchiveView.Read(bytes, path).Describe(); }
+            catch (InvalidDataException error) { return "archive refused: " + error.Message; }
+        }
+        // The All Files panel asks this one question for whatever is selected, so the loose-file
+        // formats the tool understands answer here rather than leaving the row blank.
+        if (signature == "MODS")
+        {
+            try { return DqixModsMovie.Read(bytes, path).Describe(); }
+            catch (InvalidDataException error) { return "movie refused: " + error.Message; }
+        }
+        if (DqixTextTable.Looks(bytes))
+        {
+            try { return DqixTextTable.Read(bytes, path).Describe(); }
+            catch (InvalidDataException error) { return "text refused: " + error.Message; }
+        }
+        return null;
     }
     public static string Export(string path, string destination)
     {
         if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(destination)) throw new ArgumentException("An archive path and destination are required.");
         byte[] bytes = File.ReadAllBytes(path);
+        string signature = DqixAssetContainers.Signature(bytes);
+        if (signature != "NARC" && signature != "GPC1" && signature != "GPC2")
+        {
+            // Same entry point, different family: a movie or a text table exports through its own
+            // reader so the panel does not need a second button for loose files.
+            if (signature == "MODS") return DqixModsActions.Export(path, destination);
+            if (DqixTextTable.Looks(bytes)) return DqixTextActions.Export(path, destination);
+            throw new InvalidDataException("Signature \"" + signature + "\" is not an archive this tool can open.");
+        }
         DqixArchiveView view = DqixArchiveView.Read(bytes, path);
         int written = view.Extract(destination);
         return view.Describe() + " Wrote " + written + " member(s) to " + Path.GetFileName(destination.TrimEnd(Path.DirectorySeparatorChar)) + ".";
@@ -5467,7 +5491,8 @@ public static class DqixTextActions
     {
         Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
         string full = Path.GetFullPath(destination);
-        Need(!Directory.Exists(full), "Destination \"" + full + "\" already exists; refusing to overwrite it.");
+        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
+            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
         DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
         Directory.CreateDirectory(full);
         string stem = Path.GetFileNameWithoutExtension(path);
@@ -5634,7 +5659,8 @@ public static class DqixModsActions
     {
         Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
         string full = Path.GetFullPath(destination);
-        Need(!Directory.Exists(full), "Destination \"" + full + "\" already exists; refusing to overwrite it.");
+        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
+            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(path), path);
         Directory.CreateDirectory(full);
         string stem = Path.GetFileNameWithoutExtension(path);
@@ -5779,6 +5805,18 @@ public static class DqixArchiveTree
             try { return state + "; " + DqixAnimationFormats.Describe(DqixAnimationFormats.Read(kind, member.Data, path)); }
             catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
         }
+        if (member.Signature == "BTX0")
+        {
+            try
+            {
+                DqixNsbmdModel carrier = new DqixNsbmdModel();
+                int textures = DqixNsbtx.Attach(member.Data, carrier, path);
+                return state + "; BTX0: " + textures + " texture(s), " + carrier.Palettes.Count + " palette(s)";
+            }
+            catch (InvalidDataException error) { return state + "; texture set refused: " + error.Message; }
+        }
+        if (path != null && path.EndsWith(".bmbl", StringComparison.OrdinalIgnoreCase))
+            return state + "; BMBL map block: layout not interpreted, bytes exportable as a member";
         if (DqixTextTable.Looks(member.Data))
         {
             try { return state + "; " + DqixTextTable.Read(member.Data, path).Describe(); }

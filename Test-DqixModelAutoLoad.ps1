@@ -702,6 +702,8 @@ try{
     Assert 'The text export refuses an existing destination' $(try { [void][DqixTextActions]::Export($textPath, $textExport); $false } catch { $true })
     Assert 'The text summary names the file as a text resource' ([DqixTextActions]::Summary($textPath) -match 'Text: 2 string')
 
+
+
     $movie = [DqixModsMovie]::Read($mods, 'fixture/movie.mods')
     Assert 'A MODS header reads its frame count, size, rate and audio state' ($movie.FrameCount -eq 3 -and $movie.Width -eq 256 -and $movie.Height -eq 192 -and [Math]::Abs($movie.Fps - 12) -lt 0.001 -and $movie.AudioCodec -eq 0 -and $movie.VideoCodec -eq 10)
     Assert 'The frame chunks walk to the keyframe table without guessing a size' ($movie.FrameOffsets.Count -eq 3 -and $movie.FrameOffsets[0] -eq 0x38 -and $movie.FrameSizes[2] -eq 5 -and $movie.FrameOffsets[2] -eq 0x47)
@@ -992,6 +994,30 @@ try{
     $shortClip = Join-Path $clipDirectory 'short.nsbtp'
     [IO.File]::WriteAllBytes($shortClip, [byte[]]@(66,84,80,48))
     Assert 'Clip actions refuse a clip below the minimum size' $(try { [void][DqixAnimationClipActions]::Load($shortClip); $false } catch { $true })
+    # The All Files panel asks one summary/export question for whatever file is selected, so the
+    # loose movie and text files have to answer through the same entry points the archives use.
+    Assert 'The All Files summary describes a loose movie through the shared entry point' ([DqixArchiveActions]::Summary($moviePath) -match 'MODS: 3 frame')
+    Assert 'The All Files summary describes a loose text table through the shared entry point' ([DqixArchiveActions]::Summary($textPath) -match 'Text: 2 string')
+    $looseMovieExport = Join-Path $run 'loose\movie'
+    $looseTextExport = Join-Path $run 'loose\text'
+    Assert 'The shared export entry point routes a movie to the movie exporter' (([DqixArchiveActions]::Export($moviePath, $looseMovieExport)) -match 'GOP slice' -and (Test-Path -LiteralPath (Join-Path $looseMovieExport 'fixture.frame-table.json')))
+    Assert 'The shared export entry point routes a text table to the text exporter' (([DqixArchiveActions]::Export($textPath, $looseTextExport)) -match 'string\(s\)' -and (Test-Path -LiteralPath (Join-Path $looseTextExport 'str_en.txt')))
+    Assert 'A file that is neither an archive, a movie nor a text table still answers null' ($null -eq [DqixArchiveActions]::Summary($modelPath))
+    Assert 'The shared export entry point refuses a file family it cannot convert' $(try { [void][DqixArchiveActions]::Export($modelPath, (Join-Path $run 'loose\model')); $false } catch { $true })
+    $emptyFolder = Join-Path $run 'loose\empty'
+    [void][IO.Directory]::CreateDirectory($emptyFolder)
+    Assert 'An empty chosen folder is accepted as an export destination' (([DqixArchiveActions]::Export($moviePath, $emptyFolder)) -match 'GOP slice')
+
+    # Map archives: the archive rows themselves have to say what each member is, because a map's
+    # geometry block is not a format this reader interprets and its textures are a sibling BTX0.
+    $mapBlock = New-Object byte[] 16
+    Set-U32 $mapBlock 0 9
+    $mapNarc = New-NarcFixture @('B01M0500.bmbl', 'B01M05T1.nsbtx') @($mapBlock, $btx)
+    $mapView = [DqixArchiveTree]::Read($mapNarc, 'fixture/map.ambl')
+    $mapEntries = @($mapView)
+    Assert 'A map archive names its geometry block as uninterpreted but exportable' (($mapEntries | Where-Object { $_.Path -like '*.bmbl' }).Description -match 'BMBL map block: layout not interpreted')
+    Assert 'A map archive reports the texture count of its sibling NSBTX row' (($mapEntries | Where-Object { $_.Path -like '*.nsbtx' }).Description -match 'BTX0: 1 texture')
+
     foreach($name in $helpers){Assert "Helper unchanged during tests: $name" ((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash -eq $hashes[$name])}
     [pscustomobject]@{Status='passed';Checks=$checks.Count;Tests=$checks;HelperHashes=$hashes;NativeSmoke=[bool]$NativeSmoke;Qualification='Hidden real model browser and production worker rejection paths. Optional native smoke checks source-bound loading and scene construction, not screen rendering fidelity.'}|
         ConvertTo-Json -Depth 6|Set-Content -LiteralPath (Join-Path $run 'completion.json') -Encoding UTF8
