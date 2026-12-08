@@ -2,13 +2,17 @@
 ROM-free Windows regression gate; each suite runs in a fresh PowerShell process.
 #>
 [CmdletBinding()]
-param()
+param(
+    # A suite that never returns is a failed gate, not a reason to wait forever.
+    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $suites=@(
     @{File='Test-DqixLzDecompressor.ps1';Args=@()},
     @{File='Test-DqixManagedImport.ps1';Args=@()},
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
+    @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
@@ -27,9 +31,42 @@ $suites=@(
     @{File='Test-DqixRomSymbols.ps1';Args=@()},
     @{File='Test-DqixResourcePackages.ps1';Args=@()}
 )
+# Suites own their lifecycle; their stdin must never be an interactive console,
+# so a stray read returns EOF instead of blocking the whole gate.
+function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $PSHOME 'powershell.exe'
+    $command = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot $File) + '"'
+    foreach ($argument in @($SuiteArguments)) { if ($argument) { $command += ' ' + $argument } }
+    $start.Arguments = $command
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = [Diagnostics.Process]::new(); $process.StartInfo = $start
+    try {
+        if (!$process.Start()) { throw "Could not start $File." }
+        $process.StandardInput.Close()
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (!$process.WaitForExit(250)) {
+            if ($clock.Elapsed.TotalMinutes -gt $SuiteTimeoutMinutes) {
+                $process.Kill(); $process.WaitForExit()
+                throw "ROM-free release gate failed: $File did not finish within $SuiteTimeoutMinutes minutes."
+            }
+        }
+        foreach ($text in @($stdout.Result, $stderr.Result)) {
+            if (![string]::IsNullOrWhiteSpace($text)) { Write-Host $text.TrimEnd() }
+        }
+        return $process.ExitCode
+    } finally {
+        $process.Dispose()
+    }
+}
 foreach($suite in $suites){
     Write-Host "Running $($suite.File)"
-    & (Join-Path $PSHOME 'powershell.exe') -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $suite.File) @($suite.Args)
-    if($LASTEXITCODE -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $LASTEXITCODE)."}
+    $code = Invoke-Suite $suite.File $suite.Args
+    if($code -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $code)."}
 }
 Write-Output "PASS: all $($suites.Count) ROM-free readiness suites. Local-ROM clean-room validation remains a separate mandatory binary release gate."

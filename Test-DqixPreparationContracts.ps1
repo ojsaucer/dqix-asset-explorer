@@ -2,6 +2,8 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+# Never block on an interactive confirmation when this suite runs from a console.
+$ConfirmPreference='None'
 . "$PSScriptRoot\DqixWorkspace.ps1"
 $run=Join-Path $env:TEMP ('opencode\dqix-prep-contracts-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
@@ -10,12 +12,12 @@ function Assert([bool]$Ok,[string]$Message){if(!$Ok){throw $Message};$script:che
 function Reject([scriptblock]$Action,[string]$Pattern){$message='';try{& $Action|Out-Null}catch{$message=$_.Exception.ToString()};Assert ($message -match $Pattern) "Expected '$Pattern', got '$message'."}
 # Import the actual stage verifier without executing the real ROM pipeline.
 $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'Invoke-DqixRomPreparation.ps1'),[ref]$null,[ref]$null)
-foreach($name in @('Progress','Stage','ResourceChild')){
+foreach($name in @('Progress','Get-StageKey','Get-StageDependencies','Get-StageUpstream','Find-StageDonor','Test-StageReusePathLeak','Write-StageReceipt','Stage','ResourceChild')){
     $fn=$ast.Find({param($n)$n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
 $data=Join-Path $run 'stages';[void][IO.Directory]::CreateDirectory($data)
-$fingerprint='f'*64;$identity=[pscustomobject]@{SHA256=('a'*64)};$ProgressState=$null
+$fingerprint='f'*64;$applicationFingerprint='e'*64;$identity=[pscustomobject]@{SHA256=('a'*64)};$ProgressState=$null
 $CancellationToken=[Threading.CancellationToken]::None;$script:stageActions=0
 $action={ $script:stageActions++;[void][IO.Directory]::CreateDirectory((Join-Path $data 'unit'));[IO.File]::WriteAllText((Join-Path $data 'unit\one.txt'),'original') }
 Stage 'unit' 'unit' $action
