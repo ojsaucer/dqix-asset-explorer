@@ -32,7 +32,10 @@ outstanding. It is never marked verified on the strength of a synthetic fixture.
 | Native NSBMD (BMD0) reader: dictionaries, nodes, shapes, GXFIFO primitives, materials, embedded TEX0 texels | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 205/205 sampled real models, 0 failed | no |
 | Native NSBCA (BCA0) skeletal clip reader: frames, tracks, translation/rotation/scale curves, pivot and basis rotation matrices | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 5,148/5,148 BCA0 clips parsed across packages, 0 failures | yes: frames between samples hold the previous sample (interpolant unpublished) |
 | Skeletal pose: bind a clip's tracks to a model's bones by index, compose world transforms, measure joint motion | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 4,822 poses built, 62,620 bound tracks, 4,608 clips measurably move a joint | no: mesh vertices are not skinned (SBC weights unparsed) |
-| Pose export: OBJ joints and bone lines at a chosen frame plus per-frame world joint JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: exported for real model/clip pairs, oversize/overwrite refused | no |
+| Pose export: OBJ joints and bone lines at a chosen frame plus per-frame world joint JSON | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: exported for real model/clip pairs, oversize/overwrite refused |
+| Skinning: SBC render-script bone binding and NODEMIX blends with inverse bind matrices | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 2,517/2,517 ROM models with geometry | no |
+| Posed mesh: clip frame deforms the vertices, measured per vertex, exported in the pose OBJ | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 485,627 vertices, 279,033 triangles | no |
+| Models tab: off-screen render of the posed mesh beside the pose line | yes | yes (`Test-DqixModelAutoLoad.ps1`) | no (panel not viewed) | no |
 | Hierarchical package browsing: members of a package, nested archives expanded, stored vs decoded vs interpreted state | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: 1,531 entries in `chara_pc.gp2`, 731 in `chara_mp.gp2`, 0 failures | no |
 | Single-member export: one member written without extracting the package, name-checked and never overwritten | yes | yes (`Test-DqixModelAutoLoad.ps1`, `Test-DqixAllFilesBrowser.ps1`) | yes: `m.nsbmd` exported byte-identically from a package | no |
 | NSBTX texel formats: PLTT4/PLTT16/PLTT256, A3I5, A5I3, DIRECT, 4x4 compressed | yes | yes (`Test-DqixModelAutoLoad.ps1`) | yes: 60/60 sampled models decode, all format 3 in that sample | no |
@@ -146,7 +149,8 @@ a JSON of world joint positions sampled across the clip.
 Honest limits: frames between samples keep the previous sample, because the Nitro interpolant is
 not published and inventing a blend would write values no byte in the file contains; the second
 word of every scale sample is carried but unused; shape vertices are **not** skinned, since DQIX
-bone weights (SBC/NODEMIX) are only partly parsed - what moves is the skeleton, not the mesh.
+bone weights (SBC/NODEMIX) are read from the render script and the posed mesh deforms with the
+clip; see "Skinning: SBC node mix and inverse binds" below for what that does not cover.
 
 
 ## Native audio: SDAT, SWAR and STRM to WAV (cycle 9)
@@ -214,6 +218,63 @@ byte WAV, and an ADPCM sample of 3,704 stored bytes decodes to 7,400 samples at 
   implemented and covered headlessly (`Test-DqixAudioBrowser.ps1`), but the UI itself has
   not been viewed on screen.
 - The `.sadl` companion files are not read.
+
+## Skinning: SBC node mix and inverse binds (cycle 10)
+
+A posed clip used to move only the joints. It now deforms the mesh: the model's render script is
+read as the matrix algebra it is, and the pose rebuilds that algebra from the clip's node
+transforms instead of the file's rest matrices.
+
+### What the render script says
+
+- `0x06` (and its `0x26/0x46/0x66` variants) composes a bone's matrix and can load and store a
+  matrix stack slot. Two facts only real files settled: the runtime hands the script a stack
+  already filled with every bone's matrix - a `NODEMIX` command can name slot 10 without the
+  script ever storing it - and when both optional slots are present the *store* slot is written
+  before the load slot in the parameter list (`0x66` on bone 12 stores to slot 14 and loads slot
+  2). Reading them the other way round left exactly the slots that a later blend needed empty.
+- `0x09` is `NODEMIX`: a store slot, a term count, then `(stack slot, inverse bind index,
+  weight/256)` per term. Blends nest, so the reader keeps the whole expression tree rather than a
+  flattened weight list.
+- The inverse bind matrices are 12 fixed-point words each in column-major order for a 3x4 block;
+  only the indices a script references are read, and an index that leaves the file refuses.
+- A mesh drawn with a single bone has its vertices stored in that bone's space, so its matrix is
+  the bone's world matrix and no inverse bind applies. A blended mesh applies
+  `sum(weight * world(bone) * inverseBind(bone))` and normalises the weights.
+
+### Measured on real assets
+
+| Measure | Value |
+| --- | --- |
+| BMD0 models in `pack_lv5` | 2,520 |
+| Models with geometry | 2,517 |
+| Models with at least one skin | 2,517 (100%) |
+| Models with a mixed (multi-bone) skin | 43 |
+| Widest blend | 5 influences |
+| Skinned vertices / triangles | 485,627 / 279,033 |
+| Shapes the render script never draws | 34 |
+| Render commands the reader does not know | 4 |
+| Models refused | 0 |
+
+A clip posed onto 24 of those models produces 1,470 skinned vertices and 24 shaped meshes, with
+per-vertex motion reported separately from joint motion; the four rendered PNGs inspected during
+this cycle show the parts moving apart with the clip (pose-0 through pose-3 in the probe).
+
+### What is not applied or not verified
+
+- Normals are not skinned. The rasterizer derives face normals, so lighting is geometric rather
+  than the file's stored normals.
+- The `0x06` multiply form is treated as the bone's own matrix: the load slot is consumed but the
+  product is not recomputed, because `world(bone) = world(parent) * local(bone)` already gives the
+  same matrix for the hierarchical chains these scripts build. A script that multiplied two
+  arbitrary matrices would be read as the bone's matrix instead.
+- A shape with no draw instruction is left at its stored positions and counted (34 shapes); it is
+  not guessed into a bone space.
+- Four render commands in the whole set are unknown; the walk stops there and the count is kept
+  per model rather than inventing a length.
+- UVs are untouched by skinning and are carried through unmodified.
+- The panel's new posed-mesh image is covered headlessly and its bitmap was inspected as a file,
+  but the live Models tab has not been viewed on screen.
 
 ## Hierarchical browsing and single-member export (cycle 7)
 
@@ -285,9 +346,10 @@ real DQIX model opens in any OBJ viewer with its texture bound.
 
 Honest limits, recorded rather than implied:
 
-- Bone weights are not applied. NSBMD has no per-vertex weight table; weights are `NODEMIX`
-  operands in the SBC bytecode. The reader consumes SBC for shape-to-material binding and node
-  parents, not for skinning sums, so vertices are exported in the space the file stores them.
+- Bone weights are applied through the SBC render script, not a per-vertex table: a mesh is
+  drawn under one bone's matrix or under a `NODEMIX` blend of several, and the pose rebuilds that
+  matrix from the clip. Positions are skinned; stored normals are not (the renderer derives face
+  normals), and a shape the script never draws keeps its stored space and is reported unposed.
 - Texture formats 1 (A3I5) and 6 (A5I3) now decode with their alpha bits; PLTT4/PLTT16/PLTT256,
   DIRECT and the 4x4 compressed format decode. The palette used is the first palette in TEX0,
   not the material's `PLTT_BASE`.

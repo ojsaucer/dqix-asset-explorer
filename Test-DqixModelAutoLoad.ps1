@@ -646,6 +646,54 @@ try{
     Assert 'Pose export writes joints and bone lines for the chosen frame' (@($poseObj -split "`n" | Where-Object { $_ -match '^v ' }).Count -eq 1 -and $poseObj -match 'moves')
     Assert 'Pose export writes per-frame joint positions as JSON' ($poseJson -match '"frames":2' -and $poseJson -match '"sampledFrames"' -and $poseJson -match '"name":"root"')
     Assert 'Pose export reports what it wrote without overwriting' ($poseReport -match '1 joint\(s\)' -and $(try { [void][DqixModelPoseActions]::Export($skeletalMember, $modelPath, 1, $poseDirectory); $false } catch { $true }))
+    # Skinning: the render script is what binds a shape to bones. This fixture draws the quad with a
+    # two-term blend of the model's single bone through an identity inverse bind matrix, so the posed
+    # vertex is the joint's animated position plus the stored vertex - motion a bone-only preview
+    # cannot produce. The script is appended after the model's own data and the header is repointed.
+    $skinned = New-Object byte[] 0x200
+    [Array]::Copy($bmd, 0, $skinned, 0, 0x170)
+    Set-U32 $skinned 8 0x200
+    Set-U32 $skinned 0x18 (0x200 - 0x14)
+    Set-U32 $skinned ($model + 0x00) (0x200 - $model)
+    Set-U32 $skinned ($model + 0x04) 0x12C
+    Set-U32 $skinned ($model + 0x10) 0x14C
+    $sbc = 0x170
+    $skinned[$sbc] = 0x26; $skinned[$sbc + 1] = 0; $skinned[$sbc + 2] = 0; $skinned[$sbc + 3] = 0; $skinned[$sbc + 4] = 1
+    $blend = $sbc + 5
+    $skinned[$blend] = 0x09; $skinned[$blend + 1] = 2; $skinned[$blend + 2] = 2
+    $skinned[$blend + 3] = 1; $skinned[$blend + 4] = 0; $skinned[$blend + 5] = 128
+    $skinned[$blend + 6] = 1; $skinned[$blend + 7] = 0; $skinned[$blend + 8] = 128
+    $draw = $blend + 9
+    $skinned[$draw] = 0x03; $skinned[$draw + 1] = 2
+    $skinned[$draw + 2] = 0x04; $skinned[$draw + 3] = 0
+    $skinned[$draw + 4] = 0x05; $skinned[$draw + 5] = 0
+    $skinned[$draw + 6] = 0x01
+    $bind = $model + 0x14C
+    for ($k = 0; $k -lt 12; $k++) {
+        Set-U32 $skinned ($bind + 4 * $k) $(if ($k -eq 0 -or $k -eq 4 -or $k -eq 8) { 4096 } else { 0 })
+    }
+    $skinnedModel = [DqixNsbmd]::Read($skinned, 'fixture/skinned.nsbmd')
+    Assert 'The render script binds the shape to bones as a two-term blend' ($skinnedModel.Skins.Count -eq 1 -and $skinnedModel.Skins[0].Mixed -and $skinnedModel.MaxInfluences -eq 2 -and $skinnedModel.MixedSkinCount -eq 1)
+    Assert 'The inverse bind matrix is read at the index the script references' ($skinnedModel.InverseBinds.Count -eq 1 -and $skinnedModel.InverseBinds[0][0] -eq 1 -and $skinnedModel.InverseBinds[0][9] -eq 0)
+    Assert 'The model line names the skin it carries' ($skinnedModel.Describe() -match '1 mesh skin\(s\), 1 mixed up to 2 influence')
+    $skinnedPose = [DqixModelPoseBuilder]::Build($skinnedModel, $skeletal[0], 1)
+    Assert 'A blended skin deforms the mesh with the posed joint' ($skinnedPose.Shapes.Count -eq 1 -and $skinnedPose.PosedVertices -eq 4 -and $skinnedPose.PosedTriangles -eq 2)
+    Assert 'Skinned vertices are the animated joint applied to the stored positions' ([Math]::Abs($skinnedPose.Shapes[0].Positions[0][0] - 1) -lt 0.0001 -and [Math]::Abs($skinnedPose.Shapes[0].Positions[0][1] - 2) -lt 0.0001 -and [Math]::Abs($skinnedPose.Shapes[0].Positions[1][0] - 2) -lt 0.0001)
+    Assert 'The pose line reports the skinned mesh and its vertex motion' ($skinnedPose.Describe() -match 'mesh skinned: 4 vertex/vertices and 2 triangle')
+    Assert 'Vertex motion is measured separately from joint motion' ((([DqixModelPoseBuilder]::Motion($skinnedModel, $skeletal[0])).MaxVertexMotion) -gt 0.5)
+    Assert 'A model with no render script reports no posed mesh instead of guessing' (([DqixModelPoseBuilder]::Build($posedModel, $skeletal[0], 1)).Shapes.Count -eq 0)
+    $skinnedPath = Join-Path $run 'native\fixture-skinned.nsbmd'
+    [IO.File]::WriteAllBytes($skinnedPath, $skinned)
+    $skinnedDirectory = Join-Path $run 'native\pose-skinned'
+    [void][DqixModelPoseActions]::Export($skeletalMember, $skinnedPath, 1, $skinnedDirectory)
+    $skinnedObj = [IO.File]::ReadAllText((Join-Path $skinnedDirectory 'fixture-skinned.stand.f1.pose.obj'))
+    $skinnedJson = [IO.File]::ReadAllText((Join-Path $skinnedDirectory 'fixture-skinned.stand.f1.pose.json'))
+    Assert 'The pose export carries the posed mesh beside the joints' ((@($skinnedObj -split "`n" | Where-Object { $_ -match '^v ' })).Count -eq 5 -and (@($skinnedObj -split "`n" | Where-Object { $_ -match '^f ' })).Count -eq 2)
+    Assert 'The pose JSON records the skinned vertex count and its motion' ($skinnedJson -match '"posedVertices":4' -and $skinnedJson -match '"posedTriangles":2' -and $skinnedJson -match '"posedVertexMotion"')
+    $poseImage = [DqixModelPoseActions]::RenderBitmap($skeletalMember, $skinnedPath, 1, 96, 96)
+    Assert 'The Models tab renders the posed mesh off-screen at the size it is asked for' ($null -ne $poseImage -and $poseImage.Width -eq 96 -and $poseImage.Height -eq 96)
+    $poseImage.Dispose()
+    Assert 'Rendering a pose without a model refuses instead of drawing nothing' $(try { [void][DqixModelPoseActions]::RenderBitmap($skeletalMember, $null, 1, 96, 96); $false } catch { $true })
     # Hierarchical browsing: the package above holds the fixture model and an animation stub, so the
     # tree has to expose both members with their interpretation and export exactly one of them.
     $packPayloads = @(, $bmd) + @(, $bta)
@@ -706,6 +754,15 @@ try{
     $clipPanel.SelectClip('stand.nsbca')
     Assert 'Selecting a skeletal clip shows its pose line for the chosen frame' ($clipPanel.PoseText -match 'BCA0 pose "stand"' -and $clipPanel.PoseText -match 'track\(s\) bound' -and $clipPanel.FrameValue -eq 0)
     $clipPanel.SelectFrame(1)
+    $clipPanel.PoseRenderProvider = [Func[DqixAnimationMember, int, int, int, System.Drawing.Bitmap]] { param($member, $frame, $width, $height) [DqixModelPoseActions]::RenderBitmap($member, $clipPanel.ModelPath, $frame, $width, $height) }
+    $clipPanel.ModelPath = $skinnedPath
+    $clipPanel.PoseSummaryProvider = [Func[DqixAnimationMember, int, string]] { param($member, $frame) [DqixModelPoseActions]::Summary($member, $clipPanel.ModelPath, $frame) }
+    $clipPanel.SelectClip('stand.nsbca')
+    $clipPanel.SelectFrame(1)
+    Assert 'The Models tab shows the posed mesh of the selected clip, not only its bones' ($clipPanel.PoseImageVisible -and $clipPanel.PoseText -match 'mesh skinned')
+    $clipPanel.ModelPath = $modelPath
+    $clipPanel.SelectClip('stand.nsbca')
+    Assert 'A model without skinned shapes hides the mesh preview and says why' (-not $clipPanel.PoseImageVisible -and $clipPanel.PoseText -match 'no mesh')
     Assert 'The frame selector poses the clip at the frame it names' ($clipPanel.FrameValue -eq 1 -and $clipPanel.PoseText -match 'frame 1/2')
     $panelPoseDirectory = Join-Path $run 'native\panel-pose'
     $panelPose = $clipPanel.ExportSelectedPoseTo($panelPoseDirectory)

@@ -10,6 +10,7 @@ using System.Management.Automation;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows.Media.Media3D;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -3072,6 +3073,134 @@ public sealed class DqixNsbmdShape
     public int PrimitiveCount;
 }
 
+// The render script's matrix algebra, kept as an expression so the pose can rebuild it from the
+// clip: a bone's world matrix, that matrix scaled by the script's up/down scale, or a weighted
+// blend of terms with inverse bind matrices (the NODEMIX case). Blends nest in real files.
+public abstract class DqixSkinExpression
+{
+    public abstract double[] Evaluate(DqixNsbmdModel model, double[][] world);
+    public abstract void CollectBinds(List<int> into);
+    public abstract int Influences { get; }
+    public abstract void Describe(StringBuilder text);
+}
+
+public sealed class DqixSkinBone : DqixSkinExpression
+{
+    public int Bone;
+    public override double[] Evaluate(DqixNsbmdModel model, double[][] world)
+    {
+        if (Bone < 0 || Bone >= world.Length) return null;
+        return world[Bone];
+    }
+    public override void CollectBinds(List<int> into) { }
+    public override int Influences { get { return 1; } }
+    public override void Describe(StringBuilder text) { text.Append("bone ").Append(Bone); }
+}
+
+public sealed class DqixSkinScaled : DqixSkinExpression
+{
+    public DqixSkinExpression Inner;
+    public float Scale = 1;
+    public override double[] Evaluate(DqixNsbmdModel model, double[][] world)
+    {
+        double[] inner = Inner == null ? null : Inner.Evaluate(model, world);
+        if (inner == null || Scale <= 0) return null;
+        double[] scaled = new double[12];
+        for (int k = 0; k < 12; k++) scaled[k] = inner[k] * Scale;
+        return scaled;
+    }
+    public override void CollectBinds(List<int> into) { if (Inner != null) Inner.CollectBinds(into); }
+    public override int Influences { get { return Inner == null ? 0 : Inner.Influences; } }
+    public override void Describe(StringBuilder text)
+    {
+        text.Append('(');
+        if (Inner != null) Inner.Describe(text); else text.Append("none");
+        text.Append(" x").Append(Scale.ToString("0.###", CultureInfo.InvariantCulture)).Append(')');
+    }
+}
+
+public sealed class DqixSkinBlend : DqixSkinExpression
+{
+    public DqixSkinExpression[] Terms;
+    public int[] Binds;
+    public float[] Weights;
+    public override double[] Evaluate(DqixNsbmdModel model, double[][] world)
+    {
+        double[] result = new double[12];
+        double total = 0;
+        for (int i = 0; i < Terms.Length; i++)
+        {
+            double[] left = Terms[i] == null ? null : Terms[i].Evaluate(model, world);
+            int bind = Binds[i];
+            if (left == null || bind < 0 || bind >= model.InverseBinds.Count) return null;
+            float[] inverse = model.InverseBinds[bind];
+            if (inverse == null) return null;
+            double[] term = DqixNsbmdSkin.Multiply(left, inverse);
+            if (term == null) return null;
+            for (int k = 0; k < 12; k++) result[k] += term[k] * Weights[i];
+            total += Weights[i];
+        }
+        if (total <= 0) return null;
+        if (Math.Abs(total - 1) > 1e-6) for (int k = 0; k < 12; k++) result[k] /= total;
+        return result;
+    }
+    public override void CollectBinds(List<int> into) { for (int i = 0; i < Binds.Length; i++) into.Add(Binds[i]); for (int i = 0; i < Terms.Length; i++) if (Terms[i] != null) Terms[i].CollectBinds(into); }
+    public override int Influences { get { return Terms.Length; } }
+    public override void Describe(StringBuilder text)
+    {
+        text.Append("blend of ").Append(Terms.Length);
+        for (int i = 0; i < Terms.Length; i++)
+        {
+            text.Append(" [");
+            if (Terms[i] != null) Terms[i].Describe(text);
+            text.Append("/inv ").Append(Binds[i]).Append('=')
+                .Append(Weights[i].ToString("0.###", CultureInfo.InvariantCulture)).Append(']');
+        }
+    }
+}
+
+// One mesh draw's bone binding as the render script computed it.
+public sealed class DqixNsbmdSkin
+{
+    public int MeshIndex;
+    public DqixSkinExpression Expression;
+    public bool Mixed { get { return Expression is DqixSkinBlend; } }
+    public int Influences { get { return Expression == null ? 0 : Expression.Influences; } }
+    public DqixNsbmdSkin Copy()
+    {
+        DqixNsbmdSkin copy = new DqixNsbmdSkin();
+        copy.MeshIndex = MeshIndex; copy.Expression = Expression;
+        return copy;
+    }
+    public string Describe()
+    {
+        if (Expression == null) return "unbound";
+        StringBuilder text = new StringBuilder();
+        Expression.Describe(text);
+        return text.ToString();
+    }
+    public void CollectBinds(List<int> into) { if (Expression != null) Expression.CollectBinds(into); }
+    // A 3x4 world matrix times a 3x4 inverse bind matrix; both use a row-major 3x3 followed by a
+    // translation, while the stored inverse bind is column-major, hence the [c * 3 + k] indexing.
+    public static double[] Multiply(double[] left, float[] inverse)
+    {
+        double[] result = new double[12];
+        for (int r = 0; r < 3; r++)
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                double sum = 0;
+                for (int k = 0; k < 3; k++) sum += left[r * 3 + k] * inverse[c * 3 + k];
+                result[r * 3 + c] = sum;
+            }
+            double offset = left[9 + r];
+            for (int k = 0; k < 3; k++) offset += left[r * 3 + k] * inverse[9 + k];
+            result[9 + r] = offset;
+        }
+        return result;
+    }
+}
+
 public sealed class DqixNsbmdMaterial
 {
     public int Index;
@@ -3116,6 +3245,19 @@ public sealed class DqixNsbmdModel
     public readonly List<DqixNsbmdMaterial> Materials = new List<DqixNsbmdMaterial>();
     public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
     public bool HasEmbeddedTextures;
+    // Skinning: one entry per mesh draw that the render script binds to bones, the inverse bind
+    // matrices those draws reference, and how many influences the widest blend has.
+    public readonly List<DqixNsbmdSkin> Skins = new List<DqixNsbmdSkin>();
+    public readonly List<float[]> InverseBinds = new List<float[]>();
+    public int InverseBindOffset, MaxInfluences;
+    // Declared bounding box (x/y/z minimum and size, already multiplied by the model scale). A posed
+    // mesh should land inside it; it is also what the preview camera frames.
+    public readonly float[] Bounds = new float[6];
+    public float UpScale = 1;
+    public int MixedSkinCount, SingleSkinCount, UnskinnedShapeCount, SkinUnsupported, UnsupportedRenderCommands;
+    // First reason a render script could not be resolved; diagnostic only, never used to guess.
+    public string SkinFailure;
+    public bool FullySkinned { get { return Shapes.Count > 0 && UnskinnedShapeCount == 0 && SkinUnsupported == 0; } }
 
     public string Describe()
     {
@@ -3124,6 +3266,13 @@ public sealed class DqixNsbmdModel
         foreach (DqixNsbmdShape shape in Shapes) triangles += shape.Triangles.Count / 3;
         text += ", " + triangles + " triangle(s), " + Materials.Count + " material(s), " + Textures.Count + " texture(s)";
         if (Textures.Count == 0) text += " (no texture section; bind a sibling NSBTX)";
+        if (Skins.Count > 0 || SkinUnsupported > 0 || UnsupportedRenderCommands > 0)
+        {
+            text += "; " + Skins.Count + " mesh skin(s), " + MixedSkinCount + " mixed";
+            if (MaxInfluences > 1) text += " up to " + MaxInfluences + " influence(s)";
+            if (UnskinnedShapeCount > 0) text += ", " + UnskinnedShapeCount + " shape(s) without a draw";
+            if (SkinUnsupported > 0) text += ", " + SkinUnsupported + " skin(s) the script could not resolve";
+        }
         return text + ".";
     }
 
@@ -3248,6 +3397,8 @@ public static class DqixNsbmd
         int materialList = (int)U32(b, m + 0x08);
         int shapeDict = (int)U32(b, m + 0x0C);
         int nodeCount = U8(b, m + 0x17), materialCount = U8(b, m + 0x18), shapeCount = U8(b, m + 0x19);
+        model.UpScale = Fix32((int)U32(b, m + 0x1C));
+        for (int i = 0; i < 6; i++) model.Bounds[i] = Fix(S16(b, m + 0x2C + 2 * i), 3, 12) * model.UpScale;
         model.VertexCount = U16(b, m + 0x24);
         model.PolygonCount = U16(b, m + 0x26);
         model.TriangleCount = U16(b, m + 0x28);
@@ -3285,9 +3436,22 @@ public static class DqixNsbmd
                 model.Nodes.Add(node);
             }
         }
+        model.InverseBindOffset = (int)U32(b, m + 0x10);
+        int modelSize = (int)U32(b, m);
         ReadShapes(b, m, shapeDict, shapeCount, model);
         ReadMaterials(b, m, materialList, materialCount, model);
-        if (renderCommands > 0) ReadRenderCommands(b, m + renderCommands, model);
+        if (renderCommands > 0)
+        {
+            Need(renderCommands > 0 && m + renderCommands < b.Length, "Render commands at " + (m + renderCommands) + " leave the file.");
+            int limit = modelSize > 0 && m + modelSize <= b.Length ? m + modelSize : b.Length;
+            ReadRenderCommands(b, m, m + renderCommands, limit, model);
+            List<int> binds = new List<int>();
+            foreach (DqixNsbmdSkin skin in model.Skins) skin.CollectBinds(binds);
+            foreach (int index in binds) EnsureInverseBind(b, m, model, index);
+            int skinned = 0;
+            foreach (DqixNsbmdShape shape in model.Shapes) if (model.Skins.Exists(delegate(DqixNsbmdSkin skin) { return skin.MeshIndex == shape.Index; })) skinned++;
+            model.UnskinnedShapeCount = model.Shapes.Count - skinned;
+        }
     }
 
     static void ReadShapes(byte[] b, int m, int shapeDictOffset, int shapeCount, DqixNsbmdModel model)
@@ -3527,39 +3691,131 @@ public static class DqixNsbmd
 
     // SBC (the render command list) is where the runtime draws: bind a material, draw a shape. The
     // pairing it establishes is the only place shape-to-material is recorded, so the export uses it.
-    static void ReadRenderCommands(byte[] b, int at, DqixNsbmdModel model)
+    // The render script is what binds geometry to bones: 0x06 composes a bone's local-to-world
+    // matrix and can load/store a matrix stack slot, 0x09 blends several of those with inverse bind
+    // matrices (the NODEMIX case), and 0x05 draws a mesh with whatever matrix is current. Recording
+    // the symbols instead of the file's rest numbers lets a posed frame rebuild the same matrix from
+    // the clip. A command this reader does not know stops the walk and is counted, never guessed.
+    static void ReadRenderCommands(byte[] b, int m, int at, int limit, DqixNsbmdModel model)
     {
         int cursor = at, material = -1, guard = 0;
-        while (cursor < b.Length && guard++ < 65536)
+        int up = (int)U32(b, m + 0x1C), down = (int)U32(b, m + 0x20);
+        DqixNsbmdSkin current = null;
+        DqixNsbmdSkin[] stack = new DqixNsbmdSkin[256];
+        // The runtime hands the script a matrix stack already filled with every bone's matrix, so a
+        // skin command can name a slot by bone index without the script ever storing one. Retail
+        // blends do exactly that (slots 10 and 12 for inverse binds 10 and 12 in one model here).
+        for (int i = 0; i < stack.Length && i < model.Nodes.Count; i++)
+            stack[i] = new DqixNsbmdSkin { Expression = new DqixSkinBone { Bone = i } };
+        while (cursor < limit && guard++ < 65536)
         {
-            int opcode = b[cursor++];
+            int opcode = U8(b, cursor++);
             int command = opcode & 31;
-            if (opcode == 0x01) return;
+            if (command == 1) break;
+            if (command == 0) continue;
             if (command == 4) { material = U8(b, cursor); cursor += 1; }
             else if (command == 5)
             {
                 int shape = U8(b, cursor); cursor += 1;
                 if (shape < model.Shapes.Count && material >= 0 && material < model.Materials.Count) model.Shapes[shape].MaterialIndex = material;
+                if (current != null && shape < model.Shapes.Count)
+                {
+                    DqixNsbmdSkin skin = current.Copy(); skin.MeshIndex = shape; model.Skins.Add(skin);
+                }
             }
             else if (command == 2) cursor += 2;
-            else if (command == 3) cursor += 1;
+            else if (command == 3)
+            {
+                int slot = U8(b, cursor); cursor += 1;
+                Need(slot < stack.Length, "Render script loads matrix stack slot " + slot + " of " + stack.Length + ".");
+                current = stack[slot];
+            }
             else if (command == 6)
             {
+                Need(cursor + 3 <= limit, "Render script bone command at " + (cursor - 1) + " leaves the script end " + limit + ".");
                 int bone = U8(b, cursor), parent = U8(b, cursor + 1);
                 cursor += 3;
-                if ((opcode & 0x20) != 0) cursor += 1;
-                if ((opcode & 0x40) != 0) cursor += 1;
+                // The two optional slots are stored before they are loaded, which the retail scripts
+                // prove: 0x66 on bone 12 names slot 14 first (its result) and slot 2 second (the
+                // parent matrix to multiply), and a later skin command reads slot 14 expecting
+                // bone 12's matrix there. Reading them in the other order left slot 14 empty.
+                int storeSlot = -1;
+                if ((opcode & 0x40) != 0 && (opcode & 0x20) != 0) { storeSlot = U8(b, cursor); cursor += 2; }
+                else if ((opcode & 0x20) != 0) { storeSlot = U8(b, cursor); cursor += 1; }
+                else if ((opcode & 0x40) != 0) cursor += 1;
+                current = new DqixNsbmdSkin();
+                current.Expression = new DqixSkinBone { Bone = bone };
+                if (storeSlot >= 0)
+                {
+                    Need(storeSlot < stack.Length, "Render script stores matrix stack slot " + storeSlot + " of " + stack.Length + ".");
+                    stack[storeSlot] = current;
+                }
                 if (bone < model.Nodes.Count && parent < model.Nodes.Count) model.Nodes[bone].Parent = parent;
             }
-            else if (command == 11) { }
+            else if (command == 7) cursor += (opcode & 0x40) != 0 ? 2 : 1;
+            else if (command == 8) cursor += 1;
             else if (command == 9)
             {
+                Need(cursor + 2 <= limit, "Render script skin command at " + (cursor - 1) + " leaves the script end " + limit + ".");
                 int store = U8(b, cursor), terms = U8(b, cursor + 1);
-                cursor += 2 + terms * 3;
-                if (store >= 0) { }
+                cursor += 2;
+                Need(cursor + terms * 3 <= limit, "Render script skin command declares " + terms + " term(s) past the script end " + limit + ".");
+                bool usable = terms >= 1 && terms <= 16;
+                DqixSkinExpression[] parts = new DqixSkinExpression[terms];
+                int[] binds = new int[terms];
+                float[] weights = new float[terms];
+                for (int i = 0; i < terms; i++)
+                {
+                    int slot = U8(b, cursor), bind = U8(b, cursor + 1), weight = U8(b, cursor + 2);
+                    cursor += 3;
+                    DqixNsbmdSkin term = slot < stack.Length ? stack[slot] : null;
+                    if (term == null || term.Expression == null)
+                    {
+                        usable = false;
+                        if (model.SkinFailure == null) model.SkinFailure = "skin at " + (cursor - 3) + ": matrix slot " + slot + " is empty (terms " + terms + ", bones " + model.Nodes.Count + ")";
+                    }
+                    else { parts[i] = term.Expression; binds[i] = bind; weights[i] = weight / 256f; }
+                }
+                if (!usable) { model.SkinUnsupported++; current = null; }
+                else
+                {
+                    DqixSkinBlend blend = new DqixSkinBlend();
+                    blend.Terms = parts; blend.Binds = binds; blend.Weights = weights;
+                    model.MaxInfluences = Math.Max(model.MaxInfluences, terms);
+                    current = new DqixNsbmdSkin();
+                    current.Expression = blend;
+                }
+                if (store < stack.Length) stack[store] = current;
             }
-            else return;
+            else if (command == 0x0B)
+            {
+                if (current != null && current.Expression != null)
+                {
+                    DqixNsbmdSkin scaled = current.Copy();
+                    scaled.Expression = new DqixSkinScaled { Inner = current.Expression, Scale = (opcode == 0x2B ? down : up) / 4096f };
+                    current = scaled;
+                }
+            }
+            else if (command == 0x0C || command == 0x0D) cursor += 2;
+            else { model.UnsupportedRenderCommands++; break; }
         }
+        foreach (DqixNsbmdSkin skin in model.Skins) if (skin.Mixed) model.MixedSkinCount++; else model.SingleSkinCount++;
+    }
+
+    // An inverse bind matrix is 12 num(1.19.12) words in column-major order for a 3x4 block (the
+    // fourth row of the 4x4 is (0 0 0 1) and is not stored). Only the indices a render script
+    // actually references are read, so an unknown record count costs nothing.
+    static void EnsureInverseBind(byte[] b, int m, DqixNsbmdModel model, int index)
+    {
+        Need(index >= 0 && index < 256, "Inverse bind index " + index + " is outside [0, 256].");
+        while (model.InverseBinds.Count <= index) model.InverseBinds.Add(null);
+        if (model.InverseBinds[index] != null) return;
+        Need(model.InverseBindOffset > 0, "A render script references inverse bind matrix " + index + " but the model declares none.");
+        int at = m + model.InverseBindOffset + index * 84;
+        Need(at >= 0 && at + 48 <= b.Length, "Inverse bind matrix " + index + " at " + at + " leaves " + b.Length + " bytes.");
+        float[] values = new float[12];
+        for (int i = 0; i < 12; i++) values[i] = unchecked((int)U32(b, at + 4 * i)) / 4096f;
+        model.InverseBinds[index] = values;
     }
 
     // TEX0: dictionaries of textures and palettes plus the texel block they index. This decodes
@@ -3899,6 +4155,7 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     readonly System.Windows.Forms.Label pose = new System.Windows.Forms.Label();
     readonly System.Windows.Forms.Button exportPose = new System.Windows.Forms.Button();
     readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label();
+    readonly System.Windows.Forms.PictureBox poseImage = new System.Windows.Forms.PictureBox();
     readonly List<DqixAnimationMember> members = new List<DqixAnimationMember>();
 
     public Func<DqixAnimationMember, string> ClipSummaryProvider;
@@ -3908,6 +4165,9 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     // without the readers being wired in.
     public Func<DqixAnimationMember, int, string> PoseSummaryProvider;
     public Func<DqixAnimationMember, int, string, string> PoseExporter;
+    // The posed mesh itself: the renderer is a delegate for the same reason the other providers are,
+    // and the picture box simply hides when no renderer is wired in or the model has no skinned shape.
+    public Func<DqixAnimationMember, int, int, int, System.Drawing.Bitmap> PoseRenderProvider;
     public string ModelPath;
 
     public DqixModelClipPanel()
@@ -3941,12 +4201,20 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         poseRow.Controls.Add(new System.Windows.Forms.Label { Text = "Frame", AutoSize = true, Margin = new System.Windows.Forms.Padding(3, 8, 3, 3) });
         poseRow.Controls.Add(frameSpinner);
         poseRow.Controls.Add(exportPose);
-        Height = 210;
+        poseImage.Dock = System.Windows.Forms.DockStyle.Bottom;
+        poseImage.Height = 150;
+        poseImage.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
+        poseImage.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+        poseImage.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+        poseImage.Name = "PoseMesh";
+        poseImage.Visible = false;
+        Height = 360;
         Controls.Add(clips);
         Controls.Add(summary);
         Controls.Add(pose);
         Controls.Add(poseRow);
         Controls.Add(export);
+        Controls.Add(poseImage);
         Controls.Add(status);
     }
 
@@ -3960,7 +4228,7 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     // name is never the only thing telling two clips apart.
     public void Load(IEnumerable<DqixAnimationMember> animationMembers)
     {
-        members.Clear(); clips.Items.Clear(); summary.Text = "Select a clip to see its decoded channels.";
+        members.Clear(); clips.Items.Clear(); ClearPoseImage(); summary.Text = "Select a clip to see its decoded channels.";
         if (animationMembers != null)
         {
             List<DqixAnimationMember> ordered = new List<DqixAnimationMember>();
@@ -4017,6 +4285,41 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         if (PoseSummaryProvider == null) { pose.Text = "Pose preview is unavailable in this build."; return; }
         try { pose.Text = PoseSummaryProvider(member, (int)frameSpinner.Value); }
         catch (Exception error) { pose.Text = "pose refused: " + error.Message; }
+        RenderPoseImage(member);
+    }
+
+    public bool PoseImageVisible { get { return poseImage.Visible; } }
+
+    // The mesh preview is the difference between a bone-only pose and a posed model: the vertices are
+    // the ones the skinning equation produced for this frame, rendered by the same rasterizer the
+    // prepared model view uses. Bound to 320x150 so a large model cannot stall the panel.
+    void RenderPoseImage(DqixAnimationMember member)
+    {
+        if (PoseRenderProvider == null || member == null || !String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase) || String.IsNullOrEmpty(ModelPath))
+        {
+            ClearPoseImage();
+            return;
+        }
+        try
+        {
+            System.Drawing.Bitmap bitmap = PoseRenderProvider(member, (int)frameSpinner.Value, 320, 150);
+            System.Drawing.Bitmap previous = poseImage.Image as System.Drawing.Bitmap;
+            poseImage.Image = bitmap;
+            poseImage.Visible = true;
+            poseImage.AccessibleDescription = "Posed mesh at frame " + (int)frameSpinner.Value;
+            if (previous != null && !ReferenceEquals(previous, bitmap)) previous.Dispose();
+        }
+        catch (Exception error)
+        {
+            ClearPoseImage();
+            pose.Text = (pose.Text ?? "") + " Mesh preview: " + error.Message;
+        }
+    }
+    void ClearPoseImage()
+    {
+        System.Drawing.Bitmap previous = poseImage.Image as System.Drawing.Bitmap;
+        poseImage.Image = null; poseImage.Visible = false;
+        if (previous != null) previous.Dispose();
     }
 
     public void SelectFrame(int frame)
@@ -4513,6 +4816,15 @@ public static class DqixNsbca
 // node weights (SBC/NODEMIX) that this reader only partly parses, so vertex skinning is not applied
 // and is not claimed. What moves here is the skeleton the clip actually animates, which is enough
 // to show that a chosen clip does something measurable and to export it for a real rig.
+public sealed class DqixModelPoseShape
+{
+    public int ShapeIndex;
+    public string Name;
+    public string Skin;
+    public readonly List<float[]> Positions = new List<float[]>();
+    public readonly List<int> Triangles = new List<int>();
+}
+
 public sealed class DqixModelPose
 {
     public string ModelName, ClipName, Source;
@@ -4520,13 +4832,22 @@ public sealed class DqixModelPose
     public readonly List<string> NodeNames = new List<string>();
     public readonly List<int> Parents = new List<int>();
     public readonly List<float[]> Positions = new List<float[]>();
-    public float MaxMotion;
-    public string MostMovedNode;
+    // The same frame applied to the mesh: one entry per shape the render script binds to bones.
+    public readonly List<DqixModelPoseShape> Shapes = new List<DqixModelPoseShape>();
+    public int PosedVertices, PosedTriangles;
+    public float MaxMotion, MaxVertexMotion;
+    public string MostMovedNode, MostMovedShape;
     public string Describe()
     {
         string text = "BCA0 pose \"" + ClipName + "\" at frame " + Frame + "/" + Frames + ": " + AppliedTracks + " track(s) bound to bones";
         if (UnboundTracks > 0) text += ", " + UnboundTracks + " outside the model";
         text += "; " + NodeNames.Count + " joint(s) positioned";
+        if (Shapes.Count > 0)
+        {
+            text += "; mesh skinned: " + PosedVertices + " vertex/vertices and " + PosedTriangles + " triangle(s) in " + Shapes.Count + " shape(s)";
+            if (MaxVertexMotion > 0 && MostMovedShape != null)
+                text += ", \"" + MostMovedShape + "\" moves " + MaxVertexMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s)";
+        }
         if (MaxMotion > 0 && MostMovedNode != null)
             text += ", \"" + MostMovedNode + "\" moves " + MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s) from frame 0";
         return text + ".";
@@ -4617,7 +4938,55 @@ public static class DqixModelPoseBuilder
             pose.Parents.Add(node.Parent);
             pose.Positions.Add(new float[] { (float)worldPosition[i][0], (float)worldPosition[i][1], (float)worldPosition[i][2] });
         }
+        // The world transform of a node maps its own local space to world space: rotation*scale in
+        // the upper 3x3 and the world position in the last column.
+        double[][] world = new double[count][];
+        for (int i = 0; i < count; i++)
+        {
+            double[] matrix = new double[12];
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) matrix[r * 3 + c] = worldRotation[i][r * 3 + c] * worldScale[i][c];
+            matrix[9] = worldPosition[i][0]; matrix[10] = worldPosition[i][1]; matrix[11] = worldPosition[i][2];
+            world[i] = matrix;
+        }
+        SkinShapes(model, pose, world);
         return pose;
+    }
+    // The skinning equation the render script describes. A single-bone mesh is drawn with that
+    // bone's world matrix (its vertices are stored in bone space); a blended mesh is the weighted
+    // sum of each bone's world matrix times that bone's inverse bind matrix (column-major 3x4).
+    // Vertices are the stored position under that matrix. A shape the script never draws keeps no
+    // posed copy: its storage space is unknown, and guessing one would be worse than reporting it.
+    static void SkinShapes(DqixNsbmdModel model, DqixModelPose pose, double[][] world)
+    {
+        foreach (DqixNsbmdShape shape in model.Shapes)
+        {
+            DqixNsbmdSkin skin = null;
+            foreach (DqixNsbmdSkin candidate in model.Skins) if (candidate.MeshIndex == shape.Index) { skin = candidate; break; }
+            if (skin == null || skin.Expression == null || shape.Positions.Count == 0) continue;
+            double[] matrix = SkinMatrix(model, skin, world);
+            if (matrix == null) continue;
+            DqixModelPoseShape posed = new DqixModelPoseShape();
+            posed.ShapeIndex = shape.Index; posed.Name = shape.Name; posed.Skin = skin.Describe();
+            foreach (float[] position in shape.Positions)
+            {
+                double x = position[0], y = position[1], z = position[2];
+                posed.Positions.Add(new float[]
+                {
+                    (float)(matrix[0] * x + matrix[1] * y + matrix[2] * z + matrix[9]),
+                    (float)(matrix[3] * x + matrix[4] * y + matrix[5] * z + matrix[10]),
+                    (float)(matrix[6] * x + matrix[7] * y + matrix[8] * z + matrix[11])
+                });
+            }
+            posed.Triangles.AddRange(shape.Triangles);
+            pose.Shapes.Add(posed);
+            pose.PosedVertices += posed.Positions.Count;
+            pose.PosedTriangles += posed.Triangles.Count / 3;
+        }
+    }
+    static double[] SkinMatrix(DqixNsbmdModel model, DqixNsbmdSkin skin, double[][] world)
+    {
+        return skin.Expression == null ? null : skin.Expression.Evaluate(model, world);
     }
     // Motion is measured against frame 0 across the clip so a caller can say whether a clip actually
     // moves anything, instead of only naming it. At most 32 frames are sampled.
@@ -4636,6 +5005,21 @@ public static class DqixModelPoseBuilder
                 double dz = sample.Positions[i][2] - first.Positions[i][2];
                 float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
                 if (distance > first.MaxMotion) { first.MaxMotion = distance; first.MostMovedNode = first.NodeNames[i]; }
+            }
+            if (first.PosedVertices > 0 && first.PosedVertices <= 40000)
+            {
+                for (int s = 0; s < first.Shapes.Count && s < sample.Shapes.Count; s++)
+                {
+                    DqixModelPoseShape before = first.Shapes[s], after = sample.Shapes[s];
+                    for (int v = 0; v < before.Positions.Count && v < after.Positions.Count; v++)
+                    {
+                        double dx = after.Positions[v][0] - before.Positions[v][0];
+                        double dy = after.Positions[v][1] - before.Positions[v][1];
+                        double dz = after.Positions[v][2] - before.Positions[v][2];
+                        float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                        if (distance > first.MaxVertexMotion) { first.MaxVertexMotion = distance; first.MostMovedShape = before.Name; }
+                    }
+                }
             }
             last = sample;
         }
@@ -4658,6 +5042,53 @@ public static class DqixModelPoseActions
         Need(animations.Count >= 1, "Clip \"" + clip.Name + "\" holds no animation.");
         return animations[0];
     }
+    // A small software render of the posed mesh, for the Models tab: the same rasterizer the prepared
+    // model view uses, fed the vertices the skinning equation produced for this frame instead of a
+    // converted file. Off-screen and bounded, so it can be drawn in a panel without a GPU.
+    public static System.Drawing.Bitmap RenderBitmap(DqixAnimationMember clip, string modelPath, int frame, int width, int height)
+    {
+        Need(!String.IsNullOrEmpty(modelPath), "A model path is required before a native pose can be rendered.");
+        DqixNsbcaAnimation animation = LoadClip(clip);
+        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
+        Need(pose.Shapes.Count > 0, "Clip \"" + animation.Name + "\" poses no mesh on model \"" + model.ModelName + "\" ("
+            + model.UnskinnedShapeCount + " shape(s) have no draw instruction).");
+        List<DqixModelPart> parts = new List<DqixModelPart>();
+        double minX = Double.MaxValue, minY = Double.MaxValue, minZ = Double.MaxValue;
+        double maxX = Double.MinValue, maxY = Double.MinValue, maxZ = Double.MinValue;
+        foreach (DqixModelPoseShape shape in pose.Shapes)
+        {
+            DqixModelPart part = new DqixModelPart();
+            part.ModelName = model.ModelName;
+            part.MaterialName = "shape" + shape.ShapeIndex;
+            part.Disposition = "native-pose";
+            part.HasFlatColor = true;
+            part.NativeAlpha = 31;
+            part.FlatR = 90 + (shape.ShapeIndex * 61) % 140;
+            part.FlatG = 120 + (shape.ShapeIndex * 97) % 110;
+            part.FlatB = 150 + (shape.ShapeIndex * 37) % 100;
+            foreach (float[] position in shape.Positions)
+            {
+                part.Positions.Add(new Point3D(position[0], position[1], position[2]));
+                minX = Math.Min(minX, position[0]); minY = Math.Min(minY, position[1]); minZ = Math.Min(minZ, position[2]);
+                maxX = Math.Max(maxX, position[0]); maxY = Math.Max(maxY, position[1]); maxZ = Math.Max(maxZ, position[2]);
+            }
+            part.Indices.AddRange(shape.Triangles);
+            if (part.Indices.Count >= 3) parts.Add(part);
+        }
+        Need(parts.Count > 0, "The posed mesh has no triangles to render.");
+        double radius = Math.Max(0.5, Math.Max(maxX - minX, Math.Max(maxY - minY, maxZ - minZ)) * 0.5);
+        DqixModelCamera camera = new DqixModelCamera();
+        camera.Center = new Point3D((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+        camera.Radius = radius;
+        camera.Distance = radius * 2.8;
+        camera.Yaw = 0.6; camera.Pitch = 0.2;
+        int w = Math.Max(64, Math.Min(512, width)), h = Math.Max(64, Math.Min(512, height));
+        DqixModelFrame target = new DqixModelFrame(w, h, 28, 32, 42);
+        DqixModelRasterizer.Render(target, camera, parts, null, new DqixModelRasterOptions { DrawTextured = false }, System.Threading.CancellationToken.None);
+        return target.ToBitmap();
+    }
+
     public static string Summary(DqixAnimationMember clip, string modelPath, int frame)
     {
         DqixNsbcaAnimation animation = LoadClip(clip);
@@ -4690,16 +5121,33 @@ public static class DqixModelPoseActions
                 .Append(pose.Positions[i][2].ToString("0.####", CultureInfo.InvariantCulture)).Append("\r\n");
         for (int i = 0; i < pose.Parents.Count; i++)
             if (pose.Parents[i] >= 0) obj.Append("l ").Append(pose.Parents[i] + 1).Append(' ').Append(i + 1).Append("\r\n");
+        int start = pose.Positions.Count;
+        foreach (DqixModelPoseShape shape in pose.Shapes)
+        {
+            obj.Append("g ").Append(shape.Name).Append("\r\n");
+            foreach (float[] position in shape.Positions)
+                obj.Append("v ").Append(position[0].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(position[1].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(position[2].ToString("0.####", CultureInfo.InvariantCulture)).Append("\r\n");
+            for (int t = 0; t + 2 < shape.Triangles.Count; t += 3)
+                obj.Append("f ").Append(start + shape.Triangles[t] + 1).Append(' ').Append(start + shape.Triangles[t + 1] + 1)
+                    .Append(' ').Append(start + shape.Triangles[t + 2] + 1).Append("\r\n");
+            start += shape.Positions.Count;
+        }
         File.WriteAllText(objPath, obj.ToString());
         File.WriteAllText(jsonPath, PoseJson(model, animation, pose));
         return "exported " + Path.GetFileName(objPath) + ": " + pose.Positions.Count + " joint(s), " + pose.AppliedTracks
-            + " bound track(s), max motion " + pose.MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s).";
+            + " bound track(s), max motion " + pose.MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s), "
+            + pose.PosedVertices + " skinned vertex/vertices and " + pose.PosedTriangles + " triangle(s), max vertex motion "
+            + pose.MaxVertexMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s).";
     }
     static string PoseJson(DqixNsbmdModel model, DqixNsbcaAnimation animation, DqixModelPose pose)
     {
         StringBuilder json = new StringBuilder();
         json.Append("{\"model\":\"").Append(Escape(model.ModelName)).Append("\",\"clip\":\"").Append(Escape(animation.Name))
             .Append("\",\"frames\":").Append(animation.Frames).Append(",\"frame\":").Append(pose.Frame)
+            .Append(",\"posedVertices\":").Append(pose.PosedVertices).Append(",\"posedTriangles\":").Append(pose.PosedTriangles)
+            .Append(",\"posedVertexMotion\":").Append(pose.MaxVertexMotion.ToString("0.####", CultureInfo.InvariantCulture))
             .Append(",\"sampledFrames\":[");
         int step = Math.Max(1, animation.Frames / 32);
         int written = 0;

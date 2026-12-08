@@ -1831,6 +1831,8 @@ public sealed class DqixTextureViewer : Form
             { return DqixModelPoseActions.Summary(member, ModelClipPanel.ModelPath, frame); };
             ModelClipPanel.PoseExporter = delegate(DqixAnimationMember member, int frame, string destination)
             { return DqixModelPoseActions.Export(member, ModelClipPanel.ModelPath, frame, destination); };
+            ModelClipPanel.PoseRenderProvider = delegate(DqixAnimationMember member, int frame, int width, int height)
+            { return DqixModelPoseActions.RenderBitmap(member, ModelClipPanel.ModelPath, frame, width, height); };
             tab.Controls.Add(ModelClipPanel);
             ModelBrowser.SelectionChanged += delegate { RefreshModelClips(); };
             theme.Apply(tab);
