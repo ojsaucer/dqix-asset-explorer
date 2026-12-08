@@ -34,6 +34,16 @@ job first: every entry type, its offsets and sizes, reconciled against the
 started after that inventory exists, because a decoder without an inventory
 cannot state what it does not handle.
 
+First step, already gated: `Test-DqixSoundInventoryEvidence.ps1 -BundlePath
+<bundle> -ReceiptPath <new>.json [-ExpectationsPath <declared.json>]`. It reads
+the SDAT rows from `UNPACKED-listing.csv`, parses each archive it can find with
+the existing `DqixAudioInventoryScanner` (no second parser), and reports per
+archive the entries per signature and the byte span each signature accounts for
+(a span measured to the next signature, labelled a span rather than a declared
+length). Archives declared but not shipped are reported as not-present and
+counted. With an expectations file every declared count is compared with the
+parse and a disagreement refuses, naming the archive and the signature.
+
 **4. P2-05 models, P2-07 maps, P2-06 graphics fidelity.** Each starts with its
 inventory rows (signatures, area resources, palette/context evidence) and only
 then touches conversion. P2-06 also depends on the checkpoint identity rows, so
