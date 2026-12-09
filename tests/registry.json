@@ -33,6 +33,23 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixExportSafety.ps1",
+                      "Area":  "export",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace bgm.sdat and xenlon_OP_A.mods"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Asks every headless exporter to do something it must refuse: empty destination, existing file, destination inside the prepared workspace, source outside its root. 16 assertions. Measured 2026-12-09.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixMobiclipHeader.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",

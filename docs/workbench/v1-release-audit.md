@@ -229,6 +229,55 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### Map layout search in the DQI-haX repositories (2026-12-09)
+
+Looked before working around the gap. `DQIX/dqix-decomp` does mention maps, and the named things are
+these:
+
+- `include/World/Zone3D.h` — `mapAMBLLoadHandle_` ("loads things like data/map/Z02M01.ambl"),
+  `mapAMDJLoadHandle_`, `atsAMBLLoadHandle_`, and `grottoTileMapData_420_`, commented "Populated from
+  BMBL and BPOS scripts ... warps and placement of stairs/chests in grottos".
+- `src/World/Zone3D.cpp` — the format strings it loads: `"%s/%s.ambl"`, `".bmbl"`, `"%s/%s.amdj"`,
+  `"%s/%sa.amdj"`, `"%s/%sb.amdj"`, `"%s/ats_%c.ambl"`; and line 178 allocates the grotto tile map as
+  `0x48 * 256` entries before calling `func_02013490` per entry.
+- `DQIX/dqix-functions` — `symbols/arm9_field.yml` has 189 lines and **no** map, tile, cell, ambl,
+  amdj or bmbl symbol. The same repositories' `ArchiveTool` and `dqix-script-disasm` do not mention
+  maps at all.
+
+So the field map loads `.ambl`, `.amdj` and a `.bmbl` sidecar, and the only named tile map is the
+grotto one, which is generated at runtime, not stored. No named function or script field gives the
+cell grid's byte layout; the decompilation stops at the load handle and an opaque `char substruct_6c_[0x88]`.
+The sidecar exists in this workspace only under `TEXTURE_EXPORT/assets/*/files/*.bmbl` (for example
+`a004954/files/B01M0500.bmbl`, 107 bytes) and is not in `UNPACKED`, so the layout data is there but
+its encoding is still undefined.
+
+The emulator route (TASVideos "[DQ9] Scrape Map Data (USA) v2") was not started: it needs a running
+emulator with the ROM loaded and a Lua host, and this workspace has neither configured. What it would
+take is an emulator with Lua support (DeSmuME or melonDS), the user's own ROM, and the script's memory
+addresses, which then have to be reconciled with the file formats we read.
+
+### R9 export safety sweep (2026-12-09)
+
+Every exporter is listed with the guard that protects it. "Tested" means
+`Test-DqixExportSafety.ps1` asks that exporter to do the wrong thing and sees it refused; it passes 16
+assertions.
+
+| Exporter | Destination rule | Overwrite | Escape / containment | Tested |
+| --- | --- | --- | --- | --- |
+| Loose file, `DqixAllFiles.ExportRaw` | path required | copy is verified after writing | source must be inside the workspace root; destination must be outside it | yes |
+| Archive member / archive export | directory required, must be new or empty | empty-folder rule | member path is resolved inside the package | partly (panel path is manual) |
+| Model export (`DqixModelResources` BMD0/BTX0) | directory required, must be new or empty | empty-folder rule | output name comes from the native id, not the user string | partly |
+| glTF export, `DqixGltfExport` | `.gltf` path required | refuses an existing file | name is the model id with a fixed extension | partly (the button path is manual) |
+| MIDI export, `DqixMidiExport` | path required | refuses an existing file | single file, no member names used | yes |
+| Movie JSON, `DqixModsActions.Export` | directory required | refuses a folder that holds files | fixed names from the file stem | yes |
+| MP4 export, `DqixMovieTools.ExportMp4` | path required | refuses an existing file | runs the external FFmpeg with quoted paths | yes |
+| WAV / native audio, `DqixAudioBrowser` | path required | refuses an existing file | writes the bytes it decoded, no member path | partly (panel path is manual) |
+| Text tables, record CSV/JSON | path required | refuses an existing file | names built from the table id | partly |
+
+The sweep is honest about its reach: four exporters have a headless refusal test today, five are
+guarded in code but exercised only through the panel, which this turn did not click. Closing R9 fully
+needs a refusal test for the panel-driven ones, which the GUI test rig can do.
+
 ### R8 status (2026-12-09): the piece that is missing
 
 One real map resource was opened end to end. `data/data/map/B01M05.ambl` is 17,544 bytes: a `NARC`
