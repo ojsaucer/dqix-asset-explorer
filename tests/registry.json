@@ -33,6 +33,23 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixMobiclipHeader.ps1",
+                      "Area":  "video",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace xenlon_OP_A.mods"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Reads Mobiclip frame headers from xenlon_OP_A.mods with DqixMobiclip: frame 0 intra, MODS variant, quantizer in range, 10 bits; frames 1-4 inter with in-range deltas. The picture body is not decoded. Measured 2026-12-09.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixMidiExport.ps1",
                       "Area":  "audio",
                       "Classification":  "real-checkpoint",

@@ -214,6 +214,25 @@ and nothing is vendored:
   and either vendored with its licence beside it or built by a script the user runs. Until such a
   library is chosen, R6 stays without a shipped decoder.
 
+Stage one of an in-repo decoder was attempted and is **not reached**. `DqixMobiclip.cs` carries our own
+bit reader (MSB-first over byte-swapped 16-bit words) and the frame header from `The Mobiclip
+Formats` (quatric gist, sections 2.2 and 2.3), with no code copied from FFmpeg or LibMobiclip. It
+reads frame 0 of `xenlon_OP_A.mods` as an intra frame, MODS variant (YCgCo, planes V then U),
+dct table 2, quantizer 62, in 10 bits, and frames 1-4 as inter frames whose running quantizer stays
+inside 12..161. `Test-DqixMobiclipHeader.ps1` passes 10 assertions on that.
+
+The picture itself is unproven, and the reason is the sources, not the code: the published document
+gives the header, the quantizer tables' shape and the YCgCo formula, but **not** the intra mode VLC,
+the block mask to Golomb tables, or the run/level VLC table set, and it states the MODS variant uses
+"its own tables again". The PlayMobic spec that would carry them is gone: `github.com/pleonex/PlayMobic`
+answers 404 and the Wayback Machine holds no snapshot of `docs/articles/specs/codec-mobiclip.md`.
+Frame 5's header also reads a quantizer of 1, outside 12..161, which says the header layout in the
+document is incomplete for intra frames that are not the first. Neither fact is guessed at in code:
+the reader stops at the header and says so.
+
+So the digest `0db88720d92e...b539a6` is **not** reproduced, no frame is decoded by repo code, and
+R6 stays where it was. What is proven is the container, the bit order and the first frame header.
+
 FFmpeg check on this machine: `ffmpeg` is version 4.2.3 (from ImageMagick). Its decoder list has **no
 `mobiclip` entry** (`ffmpeg -decoders | grep -ci mobiclip` returns 0), no `mods` demuxer is listed,
 and `ffmpeg -i xenlon_OP_A.mods` stops with `Invalid data found when processing input`. So this
