@@ -266,3 +266,36 @@ Before this run the gate stopped twice on suites that compiled `DqixAllFilesBrow
 edited. `Test-DqixAssetContainers.ps1` now finds its `b003a.cchr` fixture by name under either
 `TEXTURE_EXPORT` or a prepared `DQIX_DATA` build (the asset folder id differs per build) and skips
 loudly with the paths it tried if no tree has it.
+
+## Skipped-test accounting (2026-12-09)
+
+`tests/registry.json` lists 189 scripts: 132 `rom-free` (118 of them in `Test-DqixPublicReadiness.ps1`),
+44 `real-checkpoint`, 7 `dependency-blocked`, 3 `unverified`, 2 `fresh-rom` and 1 `retired`. A suite
+exits 0 when it prints `SKIPPED:`, so a gate pass alone did not say every case ran.
+
+Six suites print a skip, and the gate skips two more with its own flags.
+
+| Suite | In gate | What the skip covers | On this machine |
+| --- | --- | --- | --- |
+| `Test-DqixTextureCoverage.ps1` | yes | shared-leaf case over a real effect model named by a build-specific export folder id (`a000005`) | **now runs**: the file is resolved by name under `TEXTURE_EFFECTS`, `TEXTURE_EXPORT` or `DQIX_DATA`; PASS 254 checks |
+| `Test-DqixOptionalFonts.ps1` | yes | the private `FONT_MASK_LIBRARY` cases (sealed manifest, verified browsing and export) | **now runs**: the manifest is resolved from a prepared build; 29 assertions, 0 skipped |
+| `Test-DqixAssetContainers.ps1` | no | whole suite until a `b003a.cchr` fixture is found | **now runs**: 28 assertions pass |
+| `Test-DqixObg.ps1` | yes | corpus census against the research source-layout proof CSV | **cannot run**: that CSV is not in the repo or in any build; it is a research artifact and is not regenerated here |
+| `Test-DqixObgIntegration.ps1` | no | same census, plus the prepared checkpoint | **cannot run**: same missing CSV |
+| `Test-DqixAreaModelManifest.ps1` | no | coverage-gap reconciliation when `files.csv` differs from the pinned inventory | not run this session (about 62 s); the skip depends on where `files.csv` comes from |
+
+The gate's own flags skip work too: `Test-DqixAreaScenes.ps1` runs with `-SkipRealAreas -SkipUI`, and
+`Test-DqixTextureRoundTrip.ps1` runs with `-SyntheticOnly`. Run without the flags on the prepared data
+this session:
+
+- `Test-DqixAreaScenes.ps1`: **FAIL** at `S03 combined native material and UV tracks are attached`
+  (`$scene.ColorTracks` and `$scene.UVTracks` are zero). Its real-area part reads a repo `UNPACKED`
+  tree, which this machine does not have; the failure was not investigated further.
+- `Test-DqixTextureRoundTrip.ps1 -LibraryRoot <prepared build>\TEXTURE_LIBRARY`: **FAIL** at
+  `Current library has original tiles and palette`, because the prepared library's asset rows do not
+  carry the `Kind` and `Palette` fields that suite expects. Its real-library path needs a library
+  rebuilt by its own script, which is prepared data and is not regenerated here.
+
+No assertion was weakened and no prepared data was regenerated. `Test-DqixPublicReadiness.ps1` now
+collects every skip line a suite prints and reports the count with the pass, so `PASS: all 118 ROM-free
+readiness suites with N skip report(s)` cannot hide a skip again.
