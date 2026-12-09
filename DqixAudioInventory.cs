@@ -564,3 +564,237 @@ public sealed class AudioPreviewResult : DqixAudioPreviewResult
 {
     public AudioPreviewResult() : base() { }
 }
+
+// SSEQ (Nitro sound sequence). Proven against this ROM's own files: the DATA block starts at the
+// offset the header names (0x1C in every file seen), carries no track count and no offset table, and
+// its first byte is already an event. Tracks are opened by 0x93 <track> <u24 offset from DATA>, and
+// the sequence starts on track 0. Ticks are SSEQ ticks: 48 per quarter note.
+//
+// Opcode widths for 0xE1 (tempo), 0xE7 (time signature) and the 0xC0 family come from the published
+// SSEQ spec, not from bytes seen here. Each one is validated by what follows it: after decoding, the
+// next byte must be a legal opcode and inside the track. If it is not, the command is counted by
+// opcode and that track stops there, so a wrong width can never produce a note that the file does not
+// hold. Every skip is reported.
+public sealed class DqixSseqNote
+{
+    public int Track, Key, Velocity;
+    public long Tick, Duration;
+}
+
+public sealed class DqixSseqTrack
+{
+    public int Index, OpenedAt;
+    public long EndTick;
+    public int Events, Notes, Skipped;
+    public readonly List<DqixSseqNote> NoteList = new List<DqixSseqNote>();
+}
+
+public sealed class DqixSseq
+{
+    public const int MaxBytes = 4194304;
+    public string Source;
+    public int Tracks, CommandsDecoded, NotesDecoded, SkippedCommands;
+    public long TickRange;
+    public readonly List<DqixSseqTrack> TrackList = new List<DqixSseqTrack>();
+    public readonly List<int> Tempos = new List<int>();
+    public readonly List<string> TimeSignatures = new List<string>();
+    public readonly SortedDictionary<int, int> SkippedByOpcode = new SortedDictionary<int, int>();
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static uint U32(byte[] b, int p) { return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+
+    // The sequence index selects an INFO SEQ list row, whose file id indexes a FAT record of absolute
+    // offset and size. That FAT layout is the one DqixSdat already reads and Test-DqixAudioBrowser
+    // covers, so it is not walked a second way here.
+    public static DqixSseq ReadSdatSequence(byte[] sdat, int sequenceIndex, string source)
+    {
+        Need(sdat != null && sdat.Length > 0x30, "SDAT is too small to hold a sequence list.");
+        Need(System.Text.Encoding.ASCII.GetString(sdat, 0, 4) == "SDAT", "Not an SDAT file: " + source);
+        int info = (int)U32(sdat, 0x18), fat = (int)U32(sdat, 0x20);
+        Need(info > 0 && info + 16 <= sdat.Length, "SDAT INFO offset is outside the file.");
+        Need(fat > 0 && fat + 12 <= sdat.Length, "SDAT FAT offset is outside the file.");
+        uint sequences = U32(sdat, info + 8), listOffset = U32(sdat, info + 12);
+        Need(sequences > 0 && sequences <= 65535, "SDAT declares " + sequences + " sequence(s).");
+        Need(sequenceIndex >= 0 && sequenceIndex < sequences, "Sequence index " + sequenceIndex + " is outside 0.." + (sequences - 1) + ".");
+        int row = info + (int)listOffset + sequenceIndex * 4;
+        Need(row + 4 <= sdat.Length, "SDAT sequence row leaves the file.");
+        uint id = U32(sdat, row);
+        uint count = U32(sdat, fat + 8);
+        Need(id < count, "Sequence " + sequenceIndex + " names FAT entry " + id + " of " + count + ".");
+        int entry = fat + 12 + (int)id * 16;
+        Need(entry + 16 <= sdat.Length, "SDAT FAT entry leaves the file.");
+        uint offset = U32(sdat, entry), size = U32(sdat, entry + 4);
+        Need(offset + (long)size <= sdat.Length, "Sequence bytes leave the SDAT file.");
+        byte[] bytes = new byte[size];
+        Array.Copy(sdat, (int)offset, bytes, 0, (int)size);
+        return Read(bytes, source + "#" + sequenceIndex);
+    }
+
+    static bool LegalOpcode(int opcode)
+    {
+        if (opcode >= 0x00 && opcode <= 0x80) return true;
+        if (opcode == 0x93 || opcode == 0x94 || opcode == 0x95 || opcode == 0xE0 || opcode == 0xE1 || opcode == 0xE7) return true;
+        if (opcode >= 0xC0 && opcode <= 0xCF) return true;
+        if (opcode == 0xFE || opcode == 0xFF) return true;
+        return false;
+    }
+
+    public static DqixSseq Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x20, "SSEQ is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "SSEQ size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        Need(System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "SSEQ", "Not an SSEQ file: " + source);
+        Need(System.Text.Encoding.ASCII.GetString(bytes, 0x10, 4) == "DATA", "SSEQ has no DATA block: " + source);
+        int dataStart = (int)U32(bytes, 0x18);
+        Need(dataStart >= 0x1C && dataStart < bytes.Length, "SSEQ DATA offset " + dataStart + " is outside the file.");
+
+        DqixSseq sseq = new DqixSseq { Source = source };
+        Queue<int[]> opened = new Queue<int[]>();
+        Dictionary<int, int> starts = new Dictionary<int, int> { { 0, dataStart } };
+        int guard = 0;
+        while (starts.Count > 0 && guard++ < 64)
+        {
+            int index = -1, start = -1;
+            foreach (KeyValuePair<int, int> pair in starts) { index = pair.Key; start = pair.Value; break; }
+            starts.Remove(index);
+            DqixSseqTrack track = new DqixSseqTrack { Index = index, OpenedAt = start };
+            DecodeTrack(bytes, dataStart, start, track, opened, sseq);
+            sseq.TrackList.Add(track);
+            sseq.TickRange = Math.Max(sseq.TickRange, track.EndTick);
+            sseq.NotesDecoded += track.Notes;
+            sseq.SkippedCommands += track.Skipped;
+            while (opened.Count > 0)
+            {
+                int[] next = opened.Dequeue();
+                if (!starts.ContainsKey(next[0])) starts[next[0]] = next[1];
+            }
+        }
+        sseq.Tracks = sseq.TrackList.Count;
+        Need(sseq.Tracks > 0, "SSEQ \"" + source + "\" opened no track.");
+        return sseq;
+    }
+
+    static int Variable(byte[] bytes, ref int at, int end)
+    {
+        int value = 0;
+        while (at < end)
+        {
+            int b = bytes[at++];
+            value = value << 8 | b;
+            if ((b & 0x80) == 0) return value;
+            value &= 0x7F | 0xFF00 | 0xFF0000;
+        }
+        throw new InvalidDataException("SSEQ variable-length operand leaves the track.");
+    }
+
+    static void Skip(DqixSseq sseq, DqixSseqTrack track, int opcode)
+    {
+        track.Skipped++;
+        int count;
+        sseq.SkippedByOpcode.TryGetValue(opcode, out count);
+        sseq.SkippedByOpcode[opcode] = count + 1;
+    }
+
+    // One track's event walk. A command whose width is unproven is only kept when the byte after it is
+    // a legal opcode inside this track; otherwise it is counted and the track stops.
+    static void DecodeTrack(byte[] bytes, int dataStart, int start, DqixSseqTrack track, Queue<int[]> opened, DqixSseq sseq)
+    {
+        if (start < dataStart || start >= bytes.Length) { Skip(sseq, track, -1); return; }
+        int at = start;
+        long ticks = 0;
+        int lastNote = -1;
+        while (at < bytes.Length)
+        {
+            int opcode = bytes[at];
+            if (opcode == 0xFE)
+            {
+                if (at + 3 > bytes.Length) { Skip(sseq, track, opcode); break; }
+                at += 3; track.Events++; sseq.CommandsDecoded++; continue;
+            }
+            if (opcode == 0x93)
+            {
+                if (at + 5 > bytes.Length) { Skip(sseq, track, opcode); break; }
+                int index = bytes[at + 1];
+                int offset = bytes[at + 2] | bytes[at + 3] << 8 | bytes[at + 4] << 16;
+                int target = dataStart + offset;
+                if (index < 0 || index > 15 || target < 0 || target >= bytes.Length) { Skip(sseq, track, opcode); break; }
+                opened.Enqueue(new int[] { index, target });
+                at += 5; track.Events++; sseq.CommandsDecoded++; continue;
+            }
+            if (opcode == 0xE0) { track.Events++; sseq.CommandsDecoded++; at++; break; }
+            if (opcode == 0x80)
+            {
+                int cursor = at + 1;
+                int wait;
+                try { wait = Variable(bytes, ref cursor, bytes.Length); }
+                catch (InvalidDataException) { Skip(sseq, track, opcode); break; }
+                ticks += wait; at = cursor; track.Events++; sseq.CommandsDecoded++; continue;
+            }
+            if (opcode >= 0x00 && opcode <= 0x7F)
+            {
+                if (at + 2 > bytes.Length) { Skip(sseq, track, opcode); break; }
+                int velocity = bytes[at + 1];
+                int cursor = at + 2;
+                int duration;
+                try { duration = Variable(bytes, ref cursor, bytes.Length); }
+                catch (InvalidDataException) { Skip(sseq, track, opcode); break; }
+                DqixSseqNote note = new DqixSseqNote { Track = track.Index, Key = opcode, Velocity = velocity, Tick = ticks, Duration = duration };
+                track.NoteList.Add(note);
+                track.Notes++;
+                lastNote = opcode;
+                ticks += duration;
+                at = cursor; track.Events++; sseq.CommandsDecoded++; continue;
+            }
+            if (opcode == 0xFF)
+            {
+                if (lastNote < 0 || at + 1 >= bytes.Length) { Skip(sseq, track, opcode); break; }
+                int velocity = bytes[at + 1];
+                int cursor = at + 2;
+                int duration;
+                try { duration = Variable(bytes, ref cursor, bytes.Length); }
+                catch (InvalidDataException) { Skip(sseq, track, opcode); break; }
+                track.NoteList.Add(new DqixSseqNote { Track = track.Index, Key = lastNote, Velocity = velocity, Tick = ticks, Duration = duration });
+                track.Notes++;
+                ticks += duration;
+                at = cursor; track.Events++; sseq.CommandsDecoded++; continue;
+            }
+
+            // Spec-derived widths. The next byte decides whether the width was right for this file.
+            int width = opcode == 0xE1 ? 3 : opcode == 0xE7 ? 3 : (opcode >= 0xC0 && opcode <= 0xCF) ? 2 : 0;
+            if (width == 0 || at + width > bytes.Length) { Skip(sseq, track, opcode); break; }
+            int after = at + width;
+            if (after < bytes.Length && !LegalOpcode(bytes[after])) { Skip(sseq, track, opcode); break; }
+            if (opcode == 0xE1)
+            {
+                int tempo = bytes[at + 1] | bytes[at + 2] << 8;
+                if (tempo <= 0 || tempo > 1000 || after >= bytes.Length) { Skip(sseq, track, opcode); break; }
+                sseq.Tempos.Add(tempo);
+            }
+            else if (opcode == 0xE7)
+            {
+                int numerator = bytes[at + 1], denominator = bytes[at + 2];
+                if (numerator < 1 || numerator > 32 || denominator > 7) { Skip(sseq, track, opcode); break; }
+                sseq.TimeSignatures.Add(numerator + "/" + (1 << denominator));
+            }
+            at = after; track.Events++; sseq.CommandsDecoded++;
+        }
+        track.EndTick = ticks;
+    }
+
+    public string Describe()
+    {
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        text.Append("SSEQ \"").Append(Path.GetFileName(Source ?? String.Empty)).Append("\": ").Append(Tracks).Append(" track(s), ")
+            .Append(CommandsDecoded).Append(" command(s), ").Append(NotesDecoded).Append(" note(s), ").Append(TickRange)
+            .Append(" tick(s) (48 per quarter note)");
+        if (Tempos.Count > 0) text.Append(", tempo ").Append(String.Join(", ", Tempos.ConvertAll(t => t.ToString()).ToArray()));
+        if (TimeSignatures.Count > 0) text.Append(", time signature ").Append(String.Join(", ", TimeSignatures.ToArray()));
+        if (SkippedCommands > 0)
+        {
+            List<string> parts = new List<string>();
+            foreach (KeyValuePair<int, int> pair in SkippedByOpcode) parts.Add("0x" + pair.Key.ToString("X2") + " x" + pair.Value);
+            text.Append("; ").Append(SkippedCommands).Append(" command(s) skipped after a width check: ").Append(String.Join(", ", parts.ToArray()));
+        }
+        return text.Append('.').ToString();
+    }
+}
