@@ -2,6 +2,16 @@
 # A flat bundle/check-out owns only the reserved DQIX_DATA child. An explicitly
 # marked portable root may instead contain app/ and data/ siblings. No migration
 # or directory creation occurs during resolution.
+
+# A bundle must never write inside its own folder. When the caller names no workspace and no prepared
+# DQIX_DATA sits beside the code, the data root is the user's local application folder. The folder is
+# only created by the caller that writes there; resolving a path creates nothing.
+function Get-DqixUserDataRoot {
+    $root = $null
+    if ($env:LOCALAPPDATA) { $root = Join-Path $env:LOCALAPPDATA 'DQIXAssetExplorer' }
+    if (!$root) { $root = Join-Path ([IO.Path]::GetTempPath()) 'DQIXAssetExplorer' }
+    return Get-DqixLocalPath $root
+}
 function Resolve-DqixWorkspace([string]$Workspace, [string]$CodeDirectory = $PSScriptRoot) {
     $code = Get-DqixLocalPath $CodeDirectory
     $portable = $code
@@ -23,7 +33,15 @@ function Resolve-DqixWorkspace([string]$Workspace, [string]$CodeDirectory = $PSS
     if ($Workspace) { $source = 'parameter' }
     elseif ($env:DQIX_WORKSPACE) { $Workspace = $env:DQIX_WORKSPACE; $source = 'DQIX_WORKSPACE' }
     elseif ($env:DQIX_VIEWER_WORKSPACE) { $Workspace = $env:DQIX_VIEWER_WORKSPACE; $source = 'DQIX_VIEWER_WORKSPACE' }
-    else { $Workspace = $default }
+    else {
+        $Workspace = $default
+        # No explicit workspace and no prepared DQIX_DATA beside the code: use the user-local data
+        # root so a shipped bundle stays untouched. A prepared DQIX_DATA still wins, unchanged.
+        if ($default -ieq (Join-Path $code 'DQIX_DATA') -and !(Test-Path -LiteralPath $default)) {
+            $Workspace = Get-DqixUserDataRoot
+            $source = 'user-local'
+        }
+    }
     [pscustomobject]@{PortableRoot=$portable;CodeDirectory=$code;Workspace=(Get-DqixLocalPath $Workspace);Source=$source}
 }
 

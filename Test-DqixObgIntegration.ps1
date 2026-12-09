@@ -60,23 +60,10 @@ function Inspect([byte[]]$Bytes) {
 }
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Windows.Forms
-$helpers = @(
-    'DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
-    'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixRuntimeResourceRoles.cs', 'DqixCoverage.cs', 'DqixTextureGapAnalysis.cs',
-    'DqixTextureCatalog.cs', 'DqixSpritePreview.cs', 'DqixTextureExport.cs',
-    'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs', 'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
-    'DqixRawMaterialContext.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs', 'DqixAreaScenes.cs', 'DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs', 'DqixModelPreview.cs', 'DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs', 'DqixFonts.cs', 'DqixSymbols.cs',
-    'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs'
-) | ForEach-Object { Join-Path $PSScriptRoot $_ }
-$helpers += @('DqixAllFilesBrowser.cs')
-Add-Type -Path $helpers -ReferencedAssemblies @(
-    'System.Drawing', 'System.Windows.Forms', 'System.Core', 'System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsBase.dll'),
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\PresentationCore.dll'),
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\PresentationFramework.dll'),
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsFormsIntegration.dll'),
-    [Management.Automation.PSObject].Assembly.Location
-)
+# Compile the same helper set the application loads, plus the gap-analysis helper this suite needs,
+# so a new application helper cannot break the suite again.
+$DqixCompileExtras = @('DqixCoverage.cs','DqixTextureGapAnalysis.cs')
+. (Join-Path $PSScriptRoot 'CompileAll2.ps1')
 
 # Three native tiles, a two-cell screen referencing only tile 0, and arbitrary byte 3.
 $bytes = New-Object byte[] 140

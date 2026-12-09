@@ -36,7 +36,8 @@ trap {
     try {
         # Pending repair must fail without mutating the selected workspace,
         # including through this failure-diagnostic path.
-        $diagRoot=if ($failure.Exception.Message -match 'RecoveryRequired') { Join-Path $env:TEMP 'opencode\viewer-diagnostics' } elseif ($Workspace) { $Workspace } else { Join-Path $PSScriptRoot 'DQIX_DATA' }
+        if (!(Get-Command Get-DqixUserDataRoot -ErrorAction SilentlyContinue)) { . "$PSScriptRoot\DqixWorkspace.ps1" }
+        $diagRoot=if ($failure.Exception.Message -match 'RecoveryRequired') { Join-Path $env:TEMP 'opencode\viewer-diagnostics' } elseif ($Workspace) { $Workspace } else { Get-DqixUserDataRoot }
         try { $diagRoot=Get-DqixLocalPath $diagRoot; [void][IO.Directory]::CreateDirectory((Join-Path $diagRoot 'diagnostics')) }
         catch { $diagRoot=Join-Path ([IO.Path]::GetTempPath()) 'DqixViewerDiagnostics' }
         if (!(Get-Command Write-DqixDiagnostic -ErrorAction SilentlyContinue)) { . "$PSScriptRoot\DqixDiagnostics.ps1" }
@@ -48,7 +49,8 @@ trap {
         }
         $failureLog=Join-Path $diagRoot $rec.logPath
     } catch { $failureLog='Diagnostic writing failed: '+$_.Exception.Message }
-    $summary="DQIX viewer failed at $startupStage.`r`n$($failure.Exception.Message)`r`nLocal log: $failureLog"
+    $dataRootLine=if ($Workspace) { $Workspace } else { $null }
+    $summary="DQIX viewer failed at $startupStage.`r`n$($failure.Exception.Message)`r`nData workspace: $dataRootLine`r`nLocal log: $failureLog"
     if ($FailureSummaryPath) {
         try { [IO.File]::WriteAllText([IO.Path]::GetFullPath($FailureSummaryPath),$summary,[Text.Encoding]::Unicode) } catch { Write-Warning 'Launcher summary could not be written.' }
     }
