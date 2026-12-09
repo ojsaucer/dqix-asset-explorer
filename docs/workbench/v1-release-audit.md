@@ -229,6 +229,36 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### `.bmbl` are LZ10 streams (2026-12-09)
+
+Byte 0 `0x10` is the method byte, as suspected. `DqixLzDecompressor.DecompressLz10` was run over
+**every** `.bmbl` in this workspace:
+
+- **1,992 of 1,992 decompress.** No file needs LZ11, Huffman, RLE or the Level-5 variant, and none
+  failed.
+- Decompressed sizes are **always a multiple of 16**, from **144** to **4,320** bytes (113 distinct
+  sizes over 664 distinct file names; several assets share a base name, so the dump kept 664 files).
+  The most common outputs are 176 bytes (423 files) and 160 bytes (177).
+- The header's own size field and the output length agree: the decompressor allocates from that field,
+  so a decoded buffer cannot disagree with it. (The count of 1,383 "mismatches" in my first pass came
+  from re-reading the field with PowerShell's `-shl`/`-bor` precedence trap, the same one that broke
+  the MIDI test; the C# read is the authority.)
+
+Layout arithmetic on the decompressed bytes, over the 664 distinct files:
+
+- `size % 16 == 0`: **664 of 664**. So the payload is a whole number of 16-byte units.
+- First `u32` is small (`8`..`15` values account for most files; `9` appears 160 times), but
+  `16 + 16 * first` equals the size in only **3 of 664** files, `first == size / 16 - 1` in **3**, and
+  no other header/count relation tested holds for more than a handful.
+- `B01M0500` decompresses to **176 bytes** beginning
+  `09 00 00 00 90 00 00 00 12 00 00 00 02 00 00 00 6e 00 04 aa …`, and 176 is `16 + 10 × 16` while
+  the first word is 9, so even the simplest "header, count, records" reading fails on the sample that
+  matters.
+
+Result: the compression question is **answered** (LZ10, all files), the layout question is **not**.
+No picture is drawn, R8 stays at 3, and the next target is concrete: a 176-byte payload of 16-byte
+units whose first four words are `9, 144, 18, 2` for `B01M0500`.
+
 ### The `.bmbl` sidecars, measured across all 1,992 files (2026-12-09)
 
 Evidence first, hypothesis second. Every `*.bmbl` in this workspace was measured:
