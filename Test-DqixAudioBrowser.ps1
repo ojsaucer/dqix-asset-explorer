@@ -179,6 +179,99 @@ try {
     Write-Output 'PASS: Selecting an archive selects its first sound, so Play WAV works at once'
     $auto.Dispose()
 
+    # R5: one sequence, one bank and one wave archive in one file. The INFO rows are offsets to entry
+    # records whose first word is the FAT file id (GBATEK SDAT lists), so this also covers the record
+    # path that reading the row itself as a file id used to get wrong past entry 0.
+    $seq = New-Object byte[] 0x2A0
+    Set-Text $seq 0 'SDAT'; Set-U16 $seq 4 0xFEFF; Set-U16 $seq 6 0x0100; Set-U32 $seq 8 0x2A0
+    Set-U16 $seq 0x0C 0x40; Set-U16 $seq 0x0E 4
+    Set-U32 $seq 0x10 0; Set-U32 $seq 0x14 0
+    Set-U32 $seq 0x18 0x40; Set-U32 $seq 0x1C 0x60
+    Set-U32 $seq 0x20 0xA0; Set-U32 $seq 0x24 0x3C
+    Set-U32 $seq 0x28 0x120; Set-U32 $seq 0x2C 0x180
+    Set-Text $seq 0x40 'INFO'; Set-U32 $seq 0x44 0x60
+    Set-U32 $seq 0x48 0x28; Set-U32 $seq 0x4C 0
+    Set-U32 $seq 0x50 0x30; Set-U32 $seq 0x54 0x38
+    # sequence list: one entry, whose record at INFO+0x40 names FAT file 0
+    Set-U32 $seq 0x68 1; Set-U32 $seq 0x6C 0x40
+    Set-U16 $seq 0x80 0
+    # bank list: one entry, record at INFO+0x44 names FAT file 1 and wave archive slot 0
+    Set-U32 $seq 0x70 1; Set-U32 $seq 0x74 0x44
+    Set-U16 $seq 0x84 1; Set-U16 $seq 0x86 0
+    Set-U16 $seq 0x88 0; Set-U16 $seq 0x8A 0xFFFF; Set-U16 $seq 0x8C 0xFFFF; Set-U16 $seq 0x8E 0xFFFF
+    # wave-archive list: one entry, record at INFO+0x50 names FAT file 2
+    Set-U32 $seq 0x78 1; Set-U32 $seq 0x7C 0x50
+    Set-U16 $seq 0x90 2
+    Set-Text $seq 0xA0 'FAT '
+    Set-U32 $seq 0xA4 0x3C; Set-U32 $seq 0xA8 3
+    Set-U32 $seq 0xAC 0x120; Set-U32 $seq 0xB0 0x40
+    Set-U32 $seq 0xBC 0x180; Set-U32 $seq 0xC0 0x60
+    Set-U32 $seq 0xCC 0x200; Set-U32 $seq 0xD0 0x70
+    # SSEQ: DATA at 0x1C, one C4 note for 24 ticks, then the track ends
+    Set-Text $seq 0x120 'SSEQ'; Set-U16 $seq 0x124 0xFEFF; Set-U16 $seq 0x126 0x0100
+    Set-U32 $seq 0x128 0x40; Set-U16 $seq 0x12C 0x10; Set-U16 $seq 0x12E 1
+    Set-Text $seq 0x130 'DATA'; Set-U32 $seq 0x134 0x30; Set-U32 $seq 0x138 0x1C
+    $seq[0x13C] = 0x3C; $seq[0x13D] = 0x7F; $seq[0x13E] = 0x18; $seq[0x13F] = 0xE0
+    # SBNK: one instrument, program 0, a single note definition at file offset 0x48
+    Set-Text $seq 0x180 'SBNK'; Set-U16 $seq 0x184 0xFEFF; Set-U16 $seq 0x186 0x0100
+    Set-U32 $seq 0x188 0x60; Set-U16 $seq 0x18C 0x10; Set-U16 $seq 0x18E 1
+    Set-Text $seq 0x190 'DATA'; Set-U32 $seq 0x194 0x50
+    Set-U32 $seq 0x1B8 1; $seq[0x1BC] = 1; Set-U16 $seq 0x1BD 0x48; $seq[0x1BF] = 0
+    Set-U16 $seq 0x1C8 0; Set-U16 $seq 0x1CA 0; $seq[0x1CC] = 60
+    $seq[0x1CD] = 127; $seq[0x1CE] = 127; $seq[0x1CF] = 127; $seq[0x1D0] = 127; $seq[0x1D1] = 64
+    # SWAR: one PCM8 sample at SWAR+0x48 with four words of data at SWAR+0x54
+    Set-Text $seq 0x200 'SWAR'; Set-U16 $seq 0x204 0xFEFF; Set-U16 $seq 0x206 0x0100
+    Set-U32 $seq 0x208 0x70; Set-U16 $seq 0x20C 0x10; Set-U16 $seq 0x20E 1
+    Set-Text $seq 0x210 'DATA'; Set-U32 $seq 0x214 0x60
+    Set-U32 $seq 0x238 1; Set-U32 $seq 0x23C 0x48
+    $seq[0x249] = 1; Set-U16 $seq 0x24A 8000; Set-U32 $seq 0x250 4
+    for ($i = 0; $i -lt 16; $i++) { $seq[0x254 + $i] = if (($i % 4) -lt 2) { 0x40 } else { 0xC0 } }
+    [IO.File]::WriteAllBytes((Join-Path $dir 'sequence.sdat'), $seq)
+
+    $seqArchive = [DqixSdat]::Read($seq, 'sequence.sdat')
+    if ($seqArchive.Sequences -ne 1 -or $seqArchive.Banks -ne 1 -or $seqArchive.WaveArchives -ne 1) {
+        throw "sequence fixture: $($seqArchive.Sequences) sequence(s), $($seqArchive.Banks) bank(s), $($seqArchive.WaveArchives) wave archive(s)"
+    }
+    Write-Output 'PASS: A sequence fixture lists one sequence, one bank and one wave archive'
+    $bankIds = [DqixSdatIndex]::ListFileIds($seq, 2)
+    if ($bankIds.Count -ne 1 -or $bankIds[0] -ne 1) { throw "bank list: $($bankIds -join ',')" }
+    $bankInfo = [DqixSbnk]::ReadBank($seq, 0)
+    if ($bankInfo.FileId -ne 1 -or $bankInfo.WaveArchives[0] -ne 0 -or $bankInfo.WaveArchives[1] -ne -1) { throw "bank record: $($bankInfo.Describe())" }
+    Write-Output 'PASS: A bank list row is an offset to a record whose first word is the FAT file id'
+    $instruments = [DqixSbnk]::Read($seq, 0)
+    $definition = $null
+    if ($instruments.Count -eq 1) { $definition = $instruments[0].For(60) }
+    if ($null -eq $definition -or $definition.Note -ne 60 -or $definition.SampleNumber -ne 0 -or $definition.WaveSlot -ne 0 -or $definition.Pan -ne 64) {
+        throw 'bank instrument did not resolve key 60 to sample 0 of slot 0'
+    }
+    Write-Output 'PASS: An instrument resolves a key to its sample, slot and envelope'
+    $sequence = [DqixSseq]::ReadSdatSequence($seq, 0, 'sequence.sdat')
+    if ($sequence.Tracks -ne 1 -or $sequence.TrackList[0].NoteList.Count -ne 1 -or $sequence.TrackList[0].NoteList[0].Key -ne 60) {
+        throw "sequence read: $($sequence.Tracks) track(s), $($sequence.NotesDecoded) note(s)"
+    }
+    Write-Output 'PASS: The sequence list record names the SSEQ that parses to its one note'
+    $render = [DqixSequenceAudio]::RenderWav($seq, $seqArchive, $sequence, 0, 4000)
+    if ($render.Voices -ne 1 -or $render.UnresolvedNotes -ne 0 -or $render.Milliseconds -le 0) { throw "render: $($render.Detail)" }
+    if ([Text.Encoding]::ASCII.GetString($render.Wav, 0, 4) -ne 'RIFF' -or [BitConverter]::ToInt32($render.Wav, 24) -ne 32768) { throw 'render did not write a 32 kHz PCM WAV' }
+    $peak = 0
+    for ($i = 44; $i -lt $render.Wav.Length; $i += 2) { $value = [Math]::Abs([BitConverter]::ToInt16($render.Wav, $i)); if ($value -gt $peak) { $peak = $value } }
+    if ($peak -lt 1000) { throw "sequence render is silent (peak $peak)" }
+    Write-Output 'PASS: A sequence renders with its bank instrument to audible 32 kHz PCM'
+
+    $browser.LoadFromDirectory($dir)
+    $browser.SelectEntry('sequence.sdat')
+    $browser.SelectSequence(0)
+    if (-not $browser.SequencePlaybackEnabled) { throw 'sequence playback stayed disabled after a sequence was selected' }
+    $panelRender = $browser.RenderSelectedSequence()
+    if ($panelRender.Voices -ne 1 -or $panelRender.Wav.Length -ne $render.Wav.Length) { throw 'the panel render differs from the direct render' }
+    $seqWav = Join-Path $dir 'sequence-out.wav'
+    [void]$browser.ExportSelectedSequenceWavTo($seqWav)
+    if (-not (Test-Path -LiteralPath $seqWav) -or (Get-Item -LiteralPath $seqWav).Length -ne $render.Wav.Length) { throw 'sequence WAV export wrote the wrong bytes' }
+    $seqRefused = $null
+    try { [void]$browser.ExportSelectedSequenceWavTo($seqWav) } catch { $seqRefused = $_.Exception.Message }
+    if ($null -eq $seqRefused) { throw 'sequence WAV export overwrote an existing file' }
+    Write-Output 'PASS: The panel plays and exports the selected sequence through its bank, refusing an existing file'
+
     $bare = [DqixAudioBrowser]::new()
     $bareError = $null
     try { [void]$bare.SelectedWav() } catch { $bareError = $_.Exception.Message }

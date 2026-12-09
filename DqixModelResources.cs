@@ -108,6 +108,9 @@ public sealed class DqixAnimationMember
 public sealed class DqixModelContext
 {
     public string Id, Source, OriginalId, SourcePath, SourceSHA256, NativePath, NativeSHA256, WrapperChain, InventorySHA256;
+    // True for a file the user opened from outside the library: its path is absolute and it is read
+    // directly, with the same hash check, instead of through the library's workspace binding.
+    public bool Loose;
     public string VerifiedSourceRelationship { get; internal set; }
     public string IndexError, LastDisposition = "Indexed; geometry not yet verified";
     public readonly List<DqixAnimationMember> Animations = new List<DqixAnimationMember>();          // BCA0 skeletal clips
@@ -919,11 +922,52 @@ public sealed class DqixModelResources
         Check(bytes.Length <= 4194304 && Same(Hash(path, token), member.SourceSHA256), "Monster animation source changed during wrapper replay.");
         return bytes;
     }
+    // A model opened from outside the library (a catalog member materialized to a temp folder) is copied
+    // into the workspace, so every later read stays inside the guarded roots, and is then identified the
+    // same way an indexed context is. The copy is the exact file the user opened and the library is not
+    // touched. Clips and textures are not attached from the loose folder: an opened file previews its own
+    // geometry, and its siblings are only linked when the catalog has them.
+    public DqixModelContext RegisterLooseModel(string nativePath, CancellationToken token)
+    {
+        if (String.IsNullOrEmpty(nativePath)) throw new ArgumentNullException("nativePath");
+        token.ThrowIfCancellationRequested();
+        string full = Path.GetFullPath(nativePath);
+        Check(!full.StartsWith("\\\\", StringComparison.Ordinal) && full.IndexOf('\0') < 0, "Only explicit local paths are allowed.");
+        Check(File.Exists(full), "The opened model file is missing.");
+        long length = new FileInfo(full).Length;
+        Check(length > 0 && length <= 8388608, "The opened model file is empty or larger than 8 MB.");
+        DqixModelContext context = new DqixModelContext();
+        context.Source = "Opened file: " + Path.GetFileName(full);
+        context.OriginalId = Path.GetFileName(full);
+        context.NativePath = full;
+        context.SourcePath = full;
+        context.SourceSHA256 = Hash(full, token);
+        context.NativeSHA256 = context.SourceSHA256;
+        context.WrapperChain = String.Empty;
+        context.Loose = true;
+        context.AssetIds.Add(context.OriginalId);
+        context.Id = Identity(context);
+        context.LastDisposition = "Opened from the catalog; its own geometry, no library pick";
+        return context;
+    }
     private byte[] VerifyNative(DqixModelContext context, CancellationToken token)
     {
         if (context == null) throw new ArgumentNullException("context");
         context.VerifiedSourceRelationship = null;
         Check(String.IsNullOrEmpty(context.IndexError), context.IndexError ?? "Unavailable metadata.");
+        if (context.Loose)
+        {
+            // A user-opened file is read where it lives. Nothing else about the context is library-bound:
+            // no inventory hash, no wrapper chain and no clips, and the same source/native hash check runs.
+            string opened = Path.GetFullPath(context.NativePath);
+            Check(!opened.StartsWith("\\\\", StringComparison.Ordinal) && opened.IndexOf('\0') < 0, "Only explicit local paths are allowed.");
+            Check(File.Exists(opened), "The opened model file is missing.");
+            Check(HashText(context.SourceSHA256) && HashText(context.NativeSHA256), "The opened model needs exact source and native hashes.");
+            byte[] openedBytes = ReadBytes(opened, 8388608, token);
+            Check(Same(HashBytes(openedBytes), context.NativeSHA256) && Same(context.SourceSHA256, context.NativeSHA256), "The opened model changed after it was read.");
+            context.VerifiedSourceRelationship = "Opened file read directly from its own path; no library binding.";
+            return openedBytes;
+        }
         Check(HashText(context.SourceSHA256) && HashText(context.NativeSHA256) && Identity(context) == context.Id,
             "Model context identity changed; rebuild the index.");
         if (!String.IsNullOrEmpty(context.InventorySHA256))

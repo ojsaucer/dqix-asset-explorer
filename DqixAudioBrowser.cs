@@ -22,6 +22,8 @@ public sealed class DqixAudioBrowser : UserControl
     private readonly Button play = new Button();
     private readonly Button stop = new Button();
     private readonly DqixAudioPreviewSession session = new DqixAudioPreviewSession();
+    private readonly Button playSequence = new Button();
+    private readonly Button exportSequenceWav = new Button();
     private readonly List<Entry> entries = new List<Entry>();
     // Native SDAT contents: one row per stream or sample inside the selected archive, so the archive
     // is browsed without extracting it first.
@@ -73,7 +75,21 @@ public sealed class DqixAudioBrowser : UserControl
         exportMidi.Text = "Export MIDI..."; exportMidi.AutoSize = true; exportMidi.Name = "ExportAudioMidi"; exportMidi.Enabled = false;
         exportMidi.AccessibleDescription = "Select an SDAT archive, then a sequence, to export MIDI.";
         exportMidi.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export this sequence as MIDI"; dialog.Filter = "MIDI (*.mid)|*.mid"; dialog.FileName = "sequence.mid"; if (dialog.ShowDialog(this) == DialogResult.OK) RunMidiExport(dialog.FileName); } };
-        actions.Controls.Add(play); actions.Controls.Add(stop); actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); actions.Controls.Add(exportMidi); layout.Controls.Add(actions, 0, 4);
+        playSequence.Text = "Play sequence"; playSequence.AutoSize = true; playSequence.Name = "PlayAudioSequence"; playSequence.Enabled = false;
+        playSequence.Click += delegate { PlaySelectedSequence(); };
+        exportSequenceWav.Text = "Export sequence WAV..."; exportSequenceWav.AutoSize = true; exportSequenceWav.Name = "ExportAudioSequenceWav"; exportSequenceWav.Enabled = false;
+        exportSequenceWav.Click += delegate
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export this sequence as WAV"; dialog.Filter = "WAV (*.wav)|*.wav";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportSelectedSequenceWavTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "Sequence export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(play); actions.Controls.Add(stop); actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); actions.Controls.Add(exportMidi);
+        actions.Controls.Add(playSequence); actions.Controls.Add(exportSequenceWav); layout.Controls.Add(actions, 0, 4);
         FlowLayoutPanel midiRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         midiRow.Controls.Add(new Label { Text = "Sequence", AutoSize = true, ForeColor = Color.White });
         midiRow.Controls.Add(sequenceBox);
@@ -196,7 +212,7 @@ public sealed class DqixAudioBrowser : UserControl
     {
         partRows.Clear(); parts.Items.Clear(); archive = null;
         exportWav.Enabled = false; exportNative.Enabled = false;
-        sequenceBox.Items.Clear(); exportMidi.Enabled = false;
+        sequenceBox.Items.Clear(); exportMidi.Enabled = false; playSequence.Enabled = exportSequenceWav.Enabled = false;
         exportMidi.AccessibleDescription = "Select an SDAT archive, then a sequence, to export MIDI.";
         if (entry == null) return;
         if (!String.Equals(entry.Inventory.Signature, "SDAT", StringComparison.Ordinal)) return;
@@ -330,6 +346,53 @@ public sealed class DqixAudioBrowser : UserControl
         return Hash(wav);
     }
     public bool MidiExportEnabled { get { return exportMidi.Enabled; } }
+    // Sequenced playback (R5): the selected sequence is rendered offline with the bank of the same
+    // index (or bank 0 when the archive has fewer banks) and played through the same PCM path as a
+    // sample. The preview is one pass through each track; the SSEQ reader steps over loops.
+    public bool SequencePlaybackEnabled { get { return playSequence.Enabled; } }
+    public DqixSequenceRenderResult RenderSelectedSequence()
+    {
+        if (archive == null || sequenceBox.SelectedIndex < 0) throw new InvalidOperationException("Select a sequence first.");
+        int index = sequenceBox.SelectedIndex;
+        byte[] bytes = File.ReadAllBytes(archive.Source);
+        DqixSdatArchive parsed = DqixSdat.Read(bytes, archive.Source);
+        DqixSseq sequence = DqixSseq.ReadSdatSequence(bytes, index, archive.Source);
+        // The bank of the same index is the sequence's bank in a file that keeps them aligned; when that
+        // row is unused (retail files start with one), the first declared bank is used instead.
+        int[] bankIds = DqixSdatIndex.ListFileIds(bytes, 2);
+        int bank = index < bankIds.Length && bankIds[index] >= 0 ? index : -1;
+        if (bank < 0) for (int candidate = 0; candidate < bankIds.Length; candidate++) if (bankIds[candidate] >= 0) { bank = candidate; break; }
+        if (bank < 0) throw new InvalidOperationException("This archive declares no usable instrument bank.");
+        return DqixSequenceAudio.RenderWav(bytes, parsed, sequence, bank, DqixSequenceAudio.MaxMilliseconds);
+    }
+    public void PlaySelectedSequence()
+    {
+        Entry entry = rows.SelectedItem as Entry;
+        int index = sequenceBox.SelectedIndex;
+        if (entry == null || index < 0) { status.Text = "Select an SDAT archive and a sequence first."; return; }
+        status.Text = "Rendering sequence " + index + "...";
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            string message;
+            try
+            {
+                DqixSequenceRenderResult render = RenderSelectedSequence();
+                DqixAudioPreviewResult played = session.PlayWav(render.Wav);
+                message = render.Detail + (played.Success ? "" : " Playback refused: " + played.Detail);
+            }
+            catch (Exception error) { message = "Sequence preview refused: " + error.Message; }
+            try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
+        });
+    }
+    public string ExportSelectedSequenceWavTo(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        DqixSequenceRenderResult render = RenderSelectedSequence();
+        File.WriteAllBytes(destination, render.Wav);
+        status.Text = "Exported " + Path.GetFileName(destination) + ": " + render.Detail;
+        return render.Detail;
+    }
     public int SequenceCount { get { return sequenceBox.Items.Count; } }
     public void SelectSequence(int index)
     {
@@ -340,6 +403,10 @@ public sealed class DqixAudioBrowser : UserControl
     {
         bool ready = archive != null && sequenceBox.SelectedIndex >= 0;
         exportMidi.Enabled = ready;
+        playSequence.Enabled = exportSequenceWav.Enabled = ready;
+        playSequence.AccessibleDescription = exportSequenceWav.AccessibleDescription = ready
+            ? "Render sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " with the matching instrument bank."
+            : (archive == null ? "Select an SDAT archive, then a sequence, to play it." : "Select a sequence to play it.");
         exportMidi.AccessibleDescription = ready
             ? "Export sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " as a MIDI file."
             : (archive == null ? "Select an SDAT archive, then a sequence, to export MIDI." : "Select a sequence to export MIDI.");

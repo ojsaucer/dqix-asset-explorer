@@ -269,18 +269,33 @@ try{
     foreach($p in @('texture-export-status.json','dqix-language-evidence.json','dqix-sprite-layout-evidence.json')){Remember (Join-Path $PSScriptRoot $p)}
     foreach($p in @(Get-ChildItem "$PSScriptRoot\VIEWER_USER_DATA\selections" -File -Recurse -ErrorAction SilentlyContinue)){Remember $p.FullName}
     $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory "$run\startup-cache" -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken $token
-    $library=$startup.Library;$library.ModelOptions.CacheDirectory="$run\model-cache"
-    Assert 'Full compact catalog exact asset/occurrence counts' ($library.Items.Count -eq 113340 -and $library.OccurrenceCount -eq 139170 -and $library.Catalog)
+    # The model cache and the saved-selection store are both guarded against escaping the checkpoint
+    # workspace. When the run folder sits outside the prepared build (it usually does) both move to a
+    # fresh folder inside that build and are removed with the rest of the run.
+    $scratchRoot="$run"
+    if($checkpoint.DataWorkspace){$scratchRoot=Join-Path $checkpoint.DataWorkspace ('VIEWER_USER_DATA\model-preview-'+[guid]::NewGuid().ToString('N'))}
+    $library=$startup.Library;$library.ModelOptions.CacheDirectory="$scratchRoot\model-cache"
+    # The counts are the checkpoint's own declaration, not one build's constants: the library must
+    # load exactly what the checkpoint it was given says it holds.
+    $declaredAssets=[int]$checkpoint.CanonicalAssets; $declaredOccurrences=[int]$checkpoint.Occurrences
+    Assert 'Full compact catalog exact asset/occurrence counts' ($declaredAssets -gt 0 -and $declaredOccurrences -gt 0 -and $library.Items.Count -eq $declaredAssets -and $library.OccurrenceCount -eq $declaredOccurrences -and $library.Catalog)
     Assert 'No eager PSObject assets/occurrences storage' (!$library.GetType().GetFields([Reflection.BindingFlags]'Instance,NonPublic,Public').Where({$_.FieldType -eq [Management.Automation.PSObject[]]}).Count)
     $resources=[DqixModelResources]::new($library,$library.ModelOptions)
     [Windows.Forms.Application]::EnableVisualStyles()
-    $viewer=[DqixTextureViewer]::new($library,"$run\selections");$viewer.SuppressErrorDialogs=$true
+    # The viewer guards its saved-selection directory against escaping the workspace, so when the run folder
+    # sits outside the prepared build the selections go to a fresh folder inside the checkpoint workspace and
+    # are removed with the rest of the run.
+    $selectionsRoot="$scratchRoot\selections"
+    $viewer=[DqixTextureViewer]::new($library,$selectionsRoot);$viewer.SuppressErrorDialogs=$true
     $viewer.AttachMaps($startup.Maps)
     $viewer.Show()
     Pump {$viewer.InspectorReady} 'native inspector'
     Assert 'Model tab is lazy: no browser before explicit activation' ($null -eq $viewer.ModelBrowser)
     $viewer.OpenModels();$browser=$viewer.ModelBrowser
-    Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index'
+    # The index is built on a worker: waiting for idle workers alone can return in the gap before the
+    # worker registers. Wait for the index itself, then for the workers to settle.
+    Pump {$browser.IndexReady} 'production source index'
+    Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'production source index workers'
     Assert 'Production model index is available before individual preview certification' $browser.IndexReady
     $index=$browser.Index
     $index.Contexts|Select-Object Id,OriginalId,Source,IndexError,@{n='Assets';e={$_.AssetIds.Count}}|Export-Csv "$run\contexts.csv" -NoTypeInformation -Encoding UTF8
@@ -290,8 +305,14 @@ try{
     $loosePath = Join-Path $PSScriptRoot 'TEXTURE_EFFECTS\assets\a000006\files\ev999990400.nsbmd'
     if (Test-Path -LiteralPath $loosePath) {
         $looseId = $browser.OpenLooseModel($loosePath)
+        # Show() in a headless run does not always make the form the active window, so the panel's own
+        # selection-driven preview can stay unstarted. Start it exactly the way the panel does.
+        if ($null -eq $browser.CurrentContext -and !$browser.IsBusy) { $browser.StartPreview($false) }
         Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'opened loose model'
-        Assert 'An opened model file becomes its own context and is previewed' ($looseId -eq 'opened:ev999990400.nsbmd' -and $null -ne $browser.CurrentContext -and $browser.CurrentContext.Id -eq $looseId -and $null -ne $browser.CurrentResult)
+        Write-Host "Opened model: id=$looseId context=$(if($browser.CurrentContext){$browser.CurrentContext.Id}else{'<none>'}) result=$(if($browser.CurrentResult){'present'}else{'<none>'}) status=$($browser.StatusText) error=$($browser.LastError)"
+        # The context ID is the same identity hash an indexed context carries, so the normal verification
+        # runs on the opened copy; the file name travels in Source instead.
+        Assert 'An opened model file becomes its own context and is previewed' ($looseId -match '^[0-9a-f]{64}$' -and $null -ne $browser.CurrentContext -and $browser.CurrentContext.Id -eq $looseId -and $browser.CurrentContext.Source -match 'ev999990400\.nsbmd' -and $null -ne $browser.CurrentResult -and $browser.CurrentResult.Mesh.Triangles -gt 0)
         Assert 'Opening the same file twice reuses its context' (($browser.OpenLooseModel($loosePath)) -eq $looseId)
     } else { Write-Host 'SKIPPED: no TEXTURE_EFFECTS model fixture for the opened-file check.' }
     Assert 'Index groups bounded metadata resolutions instead of full occurrence materialization' ($index.MetadataRowsResolved -lt $index.AdmittedOccurrenceRows)
@@ -748,6 +769,7 @@ finally{
     if($viewer){$viewer.Dispose()}
     if($library -and $library.Catalog){$library.Catalog.Dispose()}
     if(Test-Path "$run\startup-cache"){Remove-Item -LiteralPath "$run\startup-cache" -Recurse -Force}
+    if($scratchRoot -and $checkpoint.DataWorkspace -and (Test-Path -LiteralPath $scratchRoot)){Remove-Item -LiteralPath $scratchRoot -Recurse -Force}
     $checks|Export-Csv "$run\assertions.csv" -NoTypeInformation -Encoding UTF8
     $models|ConvertTo-Json -Depth 6|Set-Content "$run\models.json" -Encoding UTF8
     $rejections|ConvertTo-Json -Depth 6|Set-Content "$run\rejections.json" -Encoding UTF8

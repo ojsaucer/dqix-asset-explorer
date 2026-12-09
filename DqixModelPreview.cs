@@ -407,6 +407,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
     public DqixModelResult CurrentResult { get; private set; }
 
     public DqixModelContext CurrentContext { get; private set; }
+    // Absolute source path to context id, so opening the same member twice reuses one context.
+    private readonly Dictionary<string, string> openedPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     public string LastError { get; private set; }
 
@@ -1949,43 +1951,31 @@ public sealed class DqixModelBrowser : Forms.UserControl
     // A file opened from the catalog (a package member or a loose model) gets a context of its own, so
     // the Models panel shows it with no second pick. It is not added to the texture library and it
     // claims no verified texture binding: textures and clips come from the file and its siblings only.
+    // A file opened from the catalog (a package member or a loose model) gets a context of its own, so
+    // the Models panel shows it with no second pick. The copy lives inside the workspace under
+    // VIEWER_USER_DATA\opened and is identified like any other context, so the normal verification runs.
     public string OpenLooseModel(string nativePath)
-
     {
-
         if (String.IsNullOrEmpty(nativePath) || !File.Exists(nativePath)) throw new FileNotFoundException("Model file not found.", nativePath);
-
         if (index == null) throw new InvalidOperationException("Wait for model index.");
-
-        string id = "opened:" + Path.GetFileName(nativePath);
-
-        foreach (DqixModelContext existing in index.Contexts)
+        string key = Path.GetFullPath(nativePath);
+        string known;
+        if (openedPaths.TryGetValue(key, out known))
         {
-            if (!String.Equals(existing.Id, id, StringComparison.Ordinal)) continue;
-            SelectContext(id);
-            if (!active) StartPreview(false);
-            return id;
+            foreach (DqixModelContext existing in index.Contexts)
+            {
+                if (!String.Equals(existing.Id, known, StringComparison.Ordinal)) continue;
+                SelectContext(known);
+                if (!active) StartPreview(false);
+                return known;
+            }
         }
-
-        string hash = DqixModelResources.Hash(nativePath, CancellationToken.None);
-
-        DqixModelContext context = new DqixModelContext
-        {
-            Id = id, Source = "Opened file: " + Path.GetFileName(nativePath), OriginalId = id,
-            SourcePath = nativePath, SourceSHA256 = hash, NativePath = nativePath, NativeSHA256 = hash,
-            LastDisposition = "Opened from the catalog; textures and clips resolved from its own files"
-        };
-
-        context.AssetIds.Add(id);
-
+        DqixModelContext context = resources.RegisterLooseModel(nativePath, CancellationToken.None);
         index.Contexts.Add(context);
-
-        SelectContext(id);
-
+        openedPaths[key] = context.Id;
+        SelectContext(context.Id);
         if (!active) StartPreview(false);
-
-        return id;
-
+        return context.Id;
     }
 
     public void PreviewOriginalId(string originalId)

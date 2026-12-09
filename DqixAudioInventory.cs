@@ -325,7 +325,9 @@ public static class DqixSdat
             if (record == 0xFFFFFFFF) continue;
             int id = (int)(record & 0xFFFF);
             Need(id < fatCount, "SDAT: wave archive " + i + " names FAT entry " + id + " of " + fatCount + ".");
-            ReadWaveArchive(bytes, fileOffset[id], waveArchive, archive);
+            // A bank names its SWAR by the wave-archive list index, not by a running count, so the
+            // sample keeps the list position (retail files keep a leading unused row at index 0).
+            ReadWaveArchive(bytes, fileOffset[id], i, archive);
             waveArchive++;
         }
         archive.WaveArchives = waveArchive;
@@ -629,20 +631,16 @@ public sealed class DqixSseq
         int info = (int)U32(sdat, 0x18), fat = (int)U32(sdat, 0x20);
         Need(info > 0 && info + 16 <= sdat.Length, "SDAT INFO offset is outside the file.");
         Need(fat > 0 && fat + 12 <= sdat.Length, "SDAT FAT offset is outside the file.");
-        uint sequences = U32(sdat, info + 8), listOffset = U32(sdat, info + 12);
-        Need(sequences > 0 && sequences <= 65535, "SDAT declares " + sequences + " sequence(s).");
-        Need(sequenceIndex >= 0 && sequenceIndex < sequences, "Sequence index " + sequenceIndex + " is outside 0.." + (sequences - 1) + ".");
-        int row = info + (int)listOffset + sequenceIndex * 4;
-        Need(row + 4 <= sdat.Length, "SDAT sequence row leaves the file.");
-        uint id = U32(sdat, row);
-        uint count = U32(sdat, fat + 8);
-        Need(id < count, "Sequence " + sequenceIndex + " names FAT entry " + id + " of " + count + ".");
-        int entry = fat + 12 + (int)id * 16;
-        Need(entry + 16 <= sdat.Length, "SDAT FAT entry leaves the file.");
-        uint offset = U32(sdat, entry), size = U32(sdat, entry + 4);
-        Need(offset + (long)size <= sdat.Length, "Sequence bytes leave the SDAT file.");
+        // The sequence list is a record table: its rows are offsets to 12-byte entries that start with
+        // the FAT file id. The row itself is not the file id (GBATEK SDAT INFO lists).
+        int[] ids = DqixSdatIndex.ListFileIds(sdat, 0);
+        Need(ids.Length > 0, "SDAT declares no sequence list.");
+        Need(sequenceIndex >= 0 && sequenceIndex < ids.Length, "Sequence index " + sequenceIndex + " is outside 0.." + (ids.Length - 1) + ".");
+        Need(ids[sequenceIndex] >= 0, "Sequence " + sequenceIndex + " is an unused list entry.");
+        int offset, size;
+        DqixSdatIndex.Record(sdat, ids[sequenceIndex], out offset, out size);
         byte[] bytes = new byte[size];
-        Array.Copy(sdat, (int)offset, bytes, 0, (int)size);
+        Array.Copy(sdat, offset, bytes, 0, size);
         return Read(bytes, source + "#" + sequenceIndex);
     }
 
@@ -1011,5 +1009,389 @@ public static class DqixMidiExport
             bytes.AddRange(body);
         }
         public byte[] ToArray() { return bytes.ToArray(); }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// SDAT index entries, banks, and sequenced playback (R5).
+//
+// An INFO list is a record table: a 32-bit count, then one 32-bit offset per entry, and the entry
+// record at INFO+offset starts with the FAT file id (GBATEK: SDAT INFO lists, SBNK BANK entries).
+// Reading the row itself as a file id is right for entry 0 only, which is why a one-sequence file
+// looked correct and every later sequence or bank pointed at the wrong FAT record.
+public static class DqixSdatIndex
+{
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p + 2 <= b.Length, "SDAT index read past the file at " + p + "."); return b[p] | b[p + 1] << 8; }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p + 4 <= b.Length, "SDAT index read past the file at " + p + "."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static void Blocks(byte[] sdat, out int info, out int fat)
+    {
+        Need(sdat != null && sdat.Length >= 0x40, "SDAT is too small to hold an index.");
+        Need(System.Text.Encoding.ASCII.GetString(sdat, 0, 4) == "SDAT", "Not an SDAT file.");
+        info = (int)U32(sdat, 0x18); fat = (int)U32(sdat, 0x20);
+        Need(info > 0 && info + 0x28 <= sdat.Length, "SDAT INFO offset is outside the file.");
+        Need(fat > 0 && fat + 12 <= sdat.Length, "SDAT FAT offset is outside the file.");
+    }
+    public static int FatCount(byte[] sdat)
+    {
+        int info, fat; Blocks(sdat, out info, out fat);
+        uint count = U32(sdat, fat + 8);
+        Need(count <= 65535 && fat + 12 + count * 16L <= sdat.Length, "SDAT FAT declares " + count + " file(s).");
+        return (int)count;
+    }
+    public static int[] ListFileIds(byte[] sdat, int listIndex)
+    {
+        int info, fat; Blocks(sdat, out info, out fat);
+        Need(listIndex >= 0 && listIndex < 8, "INFO list " + listIndex + " is outside the eight declared lists.");
+        uint listOffset = U32(sdat, info + 8 + listIndex * 4);
+        if (listOffset == 0) return new int[0];
+        Need(listOffset >= 8 && info + listOffset + 4 <= sdat.Length, "INFO list " + listIndex + " offset leaves the file.");
+        uint count = U32(sdat, info + (int)listOffset);
+        Need(count <= 65535 && info + listOffset + 4 + count * 4L <= sdat.Length, "INFO list " + listIndex + " declares " + count + " entries.");
+        int[] ids = new int[count];
+        int fatCount = FatCount(sdat);
+        for (int i = 0; i < count; i++)
+        {
+            uint entry = U32(sdat, info + (int)listOffset + 4 + i * 4);
+            // Retail files keep a leading zero row for "no entry here" (DQIX bgm.sdat has one in each
+            // list), so a zero offset is unused, not an error.
+            if (entry == 0) { ids[i] = -1; continue; }
+            Need(info + entry + 2 <= sdat.Length, "INFO list " + listIndex + " entry " + i + " leaves the file.");
+            int id = U16(sdat, info + (int)entry);
+            Need(id == 0xFFFF || id < fatCount, "INFO list " + listIndex + " entry " + i + " names FAT file " + id + " of " + fatCount + ".");
+            ids[i] = id == 0xFFFF ? -1 : id;
+        }
+        return ids;
+    }
+    public static byte[] FileBytes(byte[] sdat, int fileId)
+    {
+        int offset, size; Record(sdat, fileId, out offset, out size);
+        byte[] bytes = new byte[size];
+        Array.Copy(sdat, offset, bytes, 0, size);
+        return bytes;
+    }
+    // The absolute offset of one list entry record, which starts with the FAT file id at +0 and, for
+    // banks, the four associated wave-archive slots at +4.
+    public static int EntryRecordOffset(byte[] sdat, int listIndex, int entryIndex)
+    {
+        int info, fat; Blocks(sdat, out info, out fat);
+        Need(listIndex >= 0 && listIndex < 8, "INFO list " + listIndex + " is outside the eight declared lists.");
+        uint listOffset = U32(sdat, info + 8 + listIndex * 4);
+        Need(listOffset >= 8 && info + listOffset + 4 <= sdat.Length, "INFO list " + listIndex + " offset leaves the file.");
+        uint count = U32(sdat, info + (int)listOffset);
+        Need(entryIndex >= 0 && entryIndex < count, "INFO list " + listIndex + " entry " + entryIndex + " is outside 0.." + ((long)count - 1) + ".");
+        uint entry = U32(sdat, info + (int)listOffset + 4 + entryIndex * 4);
+        Need(entry > 0 && info + entry + 12 <= sdat.Length, "INFO list " + listIndex + " entry " + entryIndex + " leaves the file.");
+        return info + (int)entry;
+    }
+    public static void Record(byte[] sdat, int fileId, out int offset, out int size)
+    {
+        int info, fat; Blocks(sdat, out info, out fat);
+        int count = FatCount(sdat);
+        Need(fileId >= 0 && fileId < count, "FAT file " + fileId + " is outside 0.." + (count - 1) + ".");
+        offset = (int)U32(sdat, fat + 12 + fileId * 16);
+        size = (int)U32(sdat, fat + 16 + fileId * 16);
+        Need(offset >= 0 && size >= 0 && offset + (long)size <= sdat.Length, "FAT file " + fileId + " leaves the file.");
+    }
+}
+
+public sealed class DqixSdatBank
+{
+    public int Index, FileId, Bytes;
+    public readonly int[] WaveArchives = new int[] { -1, -1, -1, -1 };
+    public string Describe()
+    {
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        text.Append("SBNK bank ").Append(Index).Append(" (FAT ").Append(FileId).Append(", ").Append(Bytes).Append(" bytes); wave archive slot(s): ");
+        bool any = false;
+        for (int i = 0; i < WaveArchives.Length; i++)
+        {
+            if (WaveArchives[i] < 0) continue;
+            if (any) text.Append(", ");
+            text.Append(i).Append("=").Append(WaveArchives[i]);
+            any = true;
+        }
+        return text.Append(any ? "." : "none.").ToString();
+    }
+}
+
+// One note definition: the sample to play, the SWAR slot that holds it, the key the sample was
+// recorded at, and the envelope the bank asks for.
+public sealed class DqixSbnkNote
+{
+    public int LowKey, HighKey, SampleNumber, WaveSlot, Note, Attack, Decay, Sustain, Release, Pan;
+}
+
+public sealed class DqixSbnkInstrument
+{
+    public int Program, RecordType;
+    public readonly List<DqixSbnkNote> Notes = new List<DqixSbnkNote>();
+    public DqixSbnkNote For(int key)
+    {
+        foreach (DqixSbnkNote note in Notes) if (key >= note.LowKey && key <= note.HighKey) return note;
+        return null;
+    }
+}
+
+public static class DqixSbnk
+{
+    public const int MaxBytes = 4194304;
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p + 2 <= b.Length, "SBNK read past the file at " + p + "."); return b[p] | b[p + 1] << 8; }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p + 4 <= b.Length, "SBNK read past the file at " + p + "."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    public static DqixSdatBank ReadBank(byte[] sdat, int bankIndex)
+    {
+        int[] ids = DqixSdatIndex.ListFileIds(sdat, 2);
+        Need(ids.Length > 0, "The SDAT declares no bank list.");
+        Need(bankIndex >= 0 && bankIndex < ids.Length, "Bank " + bankIndex + " is outside 0.." + (ids.Length - 1) + ".");
+        Need(ids[bankIndex] >= 0, "Bank " + bankIndex + " is unused.");
+        DqixSdatBank bank = new DqixSdatBank();
+        bank.Index = bankIndex; bank.FileId = ids[bankIndex];
+        int offset, size; DqixSdatIndex.Record(sdat, bank.FileId, out offset, out size);
+        bank.Bytes = size;
+        int record = DqixSdatIndex.EntryRecordOffset(sdat, 2, bankIndex);
+        for (int slot = 0; slot < 4; slot++)
+        {
+            int archive = U16(sdat, record + 4 + slot * 2);
+            bank.WaveArchives[slot] = archive == 0xFFFF ? -1 : archive;
+        }
+        return bank;
+    }
+    public static List<DqixSbnkInstrument> Read(byte[] sdat, int bankIndex)
+    {
+        DqixSdatBank bank = ReadBank(sdat, bankIndex);
+        Need(bank.Bytes >= 0x40 && bank.Bytes <= MaxBytes, "SBNK " + bank.FileId + " is " + bank.Bytes + " bytes.");
+        byte[] bytes = DqixSdatIndex.FileBytes(sdat, bank.FileId);
+        Need(System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "SBNK", "FAT file " + bank.FileId + " is not an SBNK.");
+        Need(System.Text.Encoding.ASCII.GetString(bytes, 0x10, 4) == "DATA", "SBNK " + bank.FileId + " has no DATA block.");
+        int count = (int)U32(bytes, 0x38);
+        Need(count >= 0 && count <= 1024 && 0x3C + count * 4L + 10 <= bytes.Length, "SBNK " + bank.FileId + " declares " + count + " instrument(s).");
+        int table = 0x3C;
+        List<DqixSbnkInstrument> instruments = new List<DqixSbnkInstrument>();
+        for (int program = 0; program < count; program++)
+        {
+            int recordType = bytes[table + program * 4];
+            int offset = U16(bytes, table + program * 4 + 1);
+            if (recordType == 0 || offset == 0) continue;
+            DqixSbnkInstrument instrument = new DqixSbnkInstrument();
+            instrument.Program = program; instrument.RecordType = recordType;
+            if (recordType < 16)
+            {
+                Need(offset + 10 <= bytes.Length, "SBNK " + bank.FileId + " program " + program + " leaves the file.");
+                instrument.Notes.Add(Note(bytes, offset, 0, 127));
+            }
+            else if (recordType == 16)
+            {
+                int low = bytes[offset], high = bytes[offset + 1];
+                Need(high >= low && high <= 127, "SBNK " + bank.FileId + " program " + program + " names key range " + low + ".." + high + ".");
+                // The range entry holds one 12-byte record per key: two bytes, then the definition.
+                for (int key = low; key <= high; key++)
+                {
+                    int at = offset + 2 + (key - low) * 12 + 2;
+                    Need(at + 10 <= bytes.Length, "SBNK " + bank.FileId + " program " + program + " key " + key + " leaves the file.");
+                    instrument.Notes.Add(Note(bytes, at, key, key));
+                }
+            }
+            else if (recordType == 17)
+            {
+                int[] ends = new int[8];
+                for (int i = 0; i < 8; i++) ends[i] = bytes[offset + i];
+                int low = 0;
+                for (int i = 0; i < 8; i++)
+                {
+                    int high = ends[i];
+                    if (high == 0) break;
+                    if (high < low) { low = high + 1; continue; }
+                    int at = offset + 8 + i * 12 + 2;
+                    Need(at + 10 <= bytes.Length, "SBNK " + bank.FileId + " program " + program + " region " + i + " leaves the file.");
+                    instrument.Notes.Add(Note(bytes, at, low, high));
+                    low = high + 1;
+                    if (low > 127) break;
+                }
+            }
+            else throw new InvalidDataException("SBNK " + bank.FileId + " program " + program + " uses record type " + recordType + ", which is not a note, range or regional definition.");
+            instruments.Add(instrument);
+        }
+        return instruments;
+    }
+    static DqixSbnkNote Note(byte[] bytes, int at, int low, int high)
+    {
+        DqixSbnkNote note = new DqixSbnkNote();
+        note.LowKey = low; note.HighKey = high;
+        note.SampleNumber = U16(bytes, at); note.WaveSlot = U16(bytes, at + 2);
+        note.Note = bytes[at + 4]; note.Attack = bytes[at + 5]; note.Decay = bytes[at + 6];
+        note.Sustain = bytes[at + 7]; note.Release = bytes[at + 8]; note.Pan = bytes[at + 9];
+        return note;
+    }
+}
+
+public sealed class DqixSequenceRenderResult
+{
+    public byte[] Wav;
+    public int SampleRate, Milliseconds, Notes, Voices, UnresolvedNotes, SkippedNotes, ClippedSamples;
+    public string Detail;
+}
+
+// Offline preview of one SSEQ sequence with one SBNK bank: every note picks the instrument in force
+// on its track at that tick, the instrument resolves the key to a note definition, and the note
+// definition names an SWAR slot and a sample inside it. The mix is mono at the Nitro output rate.
+// The SSEQ reader steps over jumps and calls, so the preview is one pass through each track and
+// does not repeat a loop; the bank's loops inside a sample are honoured.
+public static class DqixSequenceAudio
+{
+    public const int SampleRate = 32768;
+    public const int MaxMilliseconds = 15000;
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+
+    public static DqixSequenceRenderResult RenderWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds)
+    {
+        Need(sdat != null && archive != null && sseq != null, "A sequence, its SDAT and the parsed archive are required.");
+        Need(maxMilliseconds > 0 && maxMilliseconds <= MaxMilliseconds, "Preview length " + maxMilliseconds + " ms is outside 1.." + MaxMilliseconds + ".");
+        DqixSdatBank bank = DqixSbnk.ReadBank(sdat, bankIndex);
+        List<DqixSbnkInstrument> instruments = DqixSbnk.Read(sdat, bankIndex);
+        Need(instruments.Count > 0, "Bank " + bankIndex + " holds no playable instrument.");
+
+        // Tempo map: the value in force at a tick, starting from the default 120 BPM at tick 0.
+        List<DqixSseqTempo> tempo = new List<DqixSseqTempo>();
+        tempo.Add(new DqixSseqTempo { Tick = 0, Value = 120 });
+        foreach (DqixSseqTempo change in sseq.TempoList)
+        {
+            int insert = tempo.Count;
+            for (int i = 0; i < tempo.Count; i++) if (tempo[i].Tick > change.Tick) { insert = i; break; }
+            tempo.Insert(insert, change);
+        }
+        double[] tempoAtTick = new double[tempo.Count];
+        double[] tempoAtMs = new double[tempo.Count];
+        double[] tempoAtValue = new double[tempo.Count];
+        double elapsed = 0;
+        for (int i = 0; i < tempo.Count; i++)
+        {
+            tempoAtTick[i] = tempo[i].Tick; tempoAtMs[i] = elapsed; tempoAtValue[i] = tempo[i].Value;
+            if (i + 1 < tempo.Count) elapsed += (tempo[i + 1].Tick - tempo[i].Tick) * 60000.0 / (48.0 * tempo[i].Value);
+        }
+        double endMs = TickToMilliseconds(tempoAtTick, tempoAtMs, tempoAtValue, sseq.TickRange) + 400;
+        if (endMs > maxMilliseconds) endMs = maxMilliseconds;
+        int frames = (int)(endMs * SampleRate / 1000.0);
+        Need(frames > 0, "The sequence is empty at this bank.");
+        float[] mix = new float[frames];
+
+        Dictionary<int, short[]> decoded = new Dictionary<int, short[]>();
+        DqixSequenceRenderResult result = new DqixSequenceRenderResult();
+        result.SampleRate = SampleRate;
+        foreach (DqixSseqTrack track in sseq.TrackList)
+        {
+            List<DqixSseqInstrument> changes = new List<DqixSseqInstrument>();
+            foreach (DqixSseqInstrument change in sseq.Instruments) if (change.Track == track.Index) changes.Add(change);
+            int changeAt = 0;
+            DqixSbnkInstrument instrument = Instrument(instruments, 0);
+            foreach (DqixSseqNote note in track.NoteList)
+            {
+                while (changeAt < changes.Count && changes[changeAt].Tick <= note.Tick)
+                {
+                    DqixSbnkInstrument switchedIn = Instrument(instruments, changes[changeAt].Program);
+                    if (switchedIn != null) instrument = switchedIn;
+                    changeAt++;
+                }
+                result.Notes++;
+                if (instrument == null) { result.UnresolvedNotes++; continue; }
+                DqixSbnkNote definition = instrument.For(note.Key);
+                if (definition == null) { result.UnresolvedNotes++; continue; }
+                if (definition.WaveSlot < 0 || definition.WaveSlot >= bank.WaveArchives.Length || bank.WaveArchives[definition.WaveSlot] < 0) { result.UnresolvedNotes++; continue; }
+                int sampleIndex = SampleIndex(archive, bank.WaveArchives[definition.WaveSlot], definition.SampleNumber);
+                if (sampleIndex < 0) { result.UnresolvedNotes++; continue; }
+                short[] source;
+                if (!decoded.TryGetValue(sampleIndex, out source))
+                {
+                    try { source = DqixAudioDecode.DecodeSample(sdat, archive.Samples[sampleIndex]); }
+                    catch (InvalidDataException) { source = null; }
+                    decoded[sampleIndex] = source;
+                }
+                if (source == null || source.Length == 0) { result.UnresolvedNotes++; continue; }
+                DqixSdatSample sample = archive.Samples[sampleIndex];
+
+                double startMs = TickToMilliseconds(tempoAtTick, tempoAtMs, tempoAtValue, note.Tick);
+                double stopMs = TickToMilliseconds(tempoAtTick, tempoAtMs, tempoAtValue, note.Tick + note.Duration);
+                int start = (int)(startMs * SampleRate / 1000.0);
+                int length = (int)((stopMs - startMs) * SampleRate / 1000.0);
+                if (start >= frames) { result.SkippedNotes++; continue; }
+                if (length < 1) length = 1;
+                if (start + length > frames) length = frames - start;
+                if (start < 0) { length += start; start = 0; }
+                if (length < 1) { result.SkippedNotes++; continue; }
+                result.Voices++;
+
+                double step = Math.Pow(2.0, (note.Key - definition.Note) / 12.0) * (sample.Rate / (double)SampleRate);
+                double attack = 0.002 + (127 - definition.Attack) / 127.0 * 0.04;
+                double release = 0.01 + (127 - definition.Release) / 127.0 * 0.10;
+                // One voice peaks well under full scale, so a chord of several voices does not clip.
+                double level = Math.Pow(note.Velocity / 127.0, 1.5) * 0.35;
+                double seconds = length / (double)SampleRate;
+                // LoopOffset is in 4-byte words, so one word holds 4 PCM8 samples, 2 PCM16 samples or
+                // 8 IMA-ADPCM samples.
+                int loopStart = 0, loopEnd = source.Length;
+                if (sample.Loops)
+                {
+                    loopStart = sample.LoopOffset * (sample.Codec == 1 ? 2 : sample.Codec == 2 ? 8 : 4);
+                    if (loopStart < 0 || loopStart >= loopEnd) loopStart = 0;
+                }
+                double position = 0;
+                for (int i = 0; i < length; i++)
+                {
+                    int at = (int)position;
+                    if (at >= loopEnd)
+                    {
+                        if (!sample.Loops || loopEnd <= loopStart) break;
+                        position = loopStart + (position - loopEnd) % (loopEnd - loopStart);
+                        at = (int)position;
+                    }
+                    double envelope = 1;
+                    double t = i / (double)SampleRate;
+                    if (t < attack) envelope = t / attack;
+                    else if (t > seconds - release) envelope = Math.Max(0, (seconds - t) / release);
+                    if (envelope <= 0) { position += step; continue; }
+                    float value = (float)(source[at] / 32768.0 * level * envelope);
+                    mix[start + i] += value;
+                    position += step;
+                }
+            }
+        }
+
+        // Normalise the whole preview instead of clipping it: a chord of many voices would otherwise
+        // sit on the rail for its whole length.
+        double peak = 0;
+        for (int i = 0; i < frames; i++) { double magnitude = Math.Abs((double)mix[i]); if (magnitude > peak) peak = magnitude; }
+        double scale = peak > 0.9 ? 0.9 / peak : 1.0;
+        short[] samples = new short[frames];
+        for (int i = 0; i < frames; i++)
+        {
+            double value = mix[i] * scale;
+            if (value > 1) { value = 1; result.ClippedSamples++; }
+            if (value < -1) { value = -1; result.ClippedSamples++; }
+            samples[i] = (short)Math.Round(value * 32000);
+        }
+        result.Wav = DqixAudioDecode.ToWav(samples, 1, SampleRate);
+        result.Milliseconds = frames * 1000 / SampleRate;
+        result.Detail = "Rendered " + result.Voices + " of " + result.Notes + " note(s) with bank " + bankIndex + " (" + bank.Describe() + ")"
+            + ", " + result.UnresolvedNotes + " unresolved, " + result.SkippedNotes + " past the " + maxMilliseconds + " ms cap"
+            + ", " + result.Milliseconds + " ms at " + SampleRate + " Hz.";
+        return result;
+    }
+
+    static DqixSbnkInstrument Instrument(List<DqixSbnkInstrument> instruments, int program)
+    {
+        foreach (DqixSbnkInstrument instrument in instruments) if (instrument.Program == program) return instrument;
+        return instruments.Count > 0 ? instruments[0] : null;
+    }
+    static int SampleIndex(DqixSdatArchive archive, int waveArchive, int sampleNumber)
+    {
+        for (int i = 0; i < archive.Samples.Count; i++)
+            if (archive.Samples[i].WaveArchive == waveArchive && archive.Samples[i].Index == sampleNumber) return i;
+        return -1;
+    }
+    static double TickToMilliseconds(double[] ticks, double[] milliseconds, double[] tempos, long tick)
+    {
+        int chosen = 0;
+        for (int i = 0; i < ticks.Length; i++) if (ticks[i] <= tick) chosen = i;
+        return milliseconds[chosen] + (tick - ticks[chosen]) * 60000.0 / (48.0 * tempos[chosen]);
     }
 }

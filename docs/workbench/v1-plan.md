@@ -55,12 +55,32 @@ skeleton, and animation sampled from the matched clips. Opens in Blender with we
 No FBX writer and no new dependency.
 Level: models 4 -> 5; animation 4 -> 5.
 
-## 6. Sequenced music playback and export (R5)
+## 6. Sequenced music playback and export (R5) - done for PCM banks
 
 Walk `SSEQ` sequence events with the existing SDAT reader, render a short preview for playback in the
 audio tab, and export Standard MIDI File (SMF). Bank and sample mapping come from the `SWAR` data the
 tool already reads.
-Level: sequences 3 -> 5.
+
+What was built: `DqixSdatIndex` follows the INFO record tables (each row is an offset to an entry
+record whose first word is the FAT file id; a zero row is unused, which retail files keep at index 0).
+That also fixed sequence export: reading the row itself as a file id was right for entry 0 only.
+`DqixSbnk` reads the bank instrument table (count at 0x38, records at 0x3C, absolute note-definition
+offsets) for single, range and regional records, and maps a key to its SWAR slot, sample and
+envelope. `DqixSequenceAudio.RenderWav` renders one pass of every track at the Nitro output rate with
+the sequence's tempo map, the bank notes in force on each track, sample-loop following inside a
+sample, and one normalised mix; the audio tab plays it (`Play sequence`) and writes it (`Export
+sequence WAV...`), both disclosed with the voice and unresolved counts.
+
+Measured on `bgm.sdat` from the unpacked ROM (`data/data/sound`, build b-50987fd22d0f): 82 sequences,
+82 banks, 59 wave archives, 723 samples; every one of the 2050 note definitions resolves to a PCM
+sample. Sequence 1 with bank 1 renders 121 voices and reports 17 unresolved notes in the first 6 s;
+sequence 17 reports 1 unresolved of 36. Unresolved notes are counted in the status line, never
+hidden.
+
+Not implemented and not claimed: PSG (square/noise) instruments, following jumps and calls in
+playback (the reader steps over them, so a preview is one pass and does not repeat a loop), and
+sample-rate conversion beyond linear interpolation.
+Level: sequences 3 -> 4.
 
 ## 7. Movie playback and standard video export (R6)
 
