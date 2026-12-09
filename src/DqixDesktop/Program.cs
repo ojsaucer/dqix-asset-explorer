@@ -41,6 +41,9 @@ namespace Dqix
             // temporary folder) on an existing build, so a test can reach reuse and failure without a ROM.
             string mapsBuild = Value(args, "-StageMaps");
             if (!String.IsNullOrEmpty(mapsBuild)) return StageMaps(mapsBuild, args);
+            // Headless 2D slice of the candidates stage, for parity and stage tests until the Nitro half lands.
+            string candidatesBuild = Value(args, "-Candidates2d");
+            if (!String.IsNullOrEmpty(candidatesBuild)) return Candidates2d(candidatesBuild, args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
@@ -267,6 +270,19 @@ namespace Dqix
                 " PNGs, " + summary.StaticFrames + " sprite frames, " + summary.TileSheets + " tile sheets, " + summary.ScreenLayers +
                 " screen layers, " + summary.Failed + " failed, " + summary.Unresolved + " unresolved, " + summary.SkippedUpstream +
                 " skipped upstream, " + summary.SkippedMetadata + " skipped metadata");
+            return 0;
+        }
+
+        static int Candidates2d(string buildDirectory, string[] args)
+        {
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            Dqix.Preparation.CandidateStage.Summary summary = Dqix.Preparation.CandidateStage.RunTwoDimensional(
+                buildDirectory, sourceRoot, output, delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGECANDIDATES " + summary.CandidateOccurrences + " rows, " + summary.ReviewItems + " review, " +
+                summary.NitroContexts + " contexts, " + summary.Images + " images");
             return 0;
         }
 

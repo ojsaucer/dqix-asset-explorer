@@ -3056,6 +3056,30 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixTextureCandidates.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace TEXTURE_2D",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureCandidates.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-09",
+                                       "DurationSeconds":  224
+                                   },
+                      "Note":  "Passes in 224 s on this machine (10 assertions, measured 2026-12-09) and prints SKIP without a prepared build or the desktop build. Compares the compiled 2D slice of the candidates stage with Get-DqixTextureCandidates.ps1 -TwoDimensionalOnly on the same TEXTURE_2D: 11,818 files both sides, 11,815 PNGs with the same SHA256, identical review.csv and summary.json, identical candidates.csv after the output folder name is normalised, and a refused second run that leaves the output untouched. The Nitro half of the stage is a later slice and is not covered.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixTextureEvidence.ps1",
                       "Area":  "graphics",
                       "Classification":  "rom-free",
