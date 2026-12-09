@@ -1782,3 +1782,164 @@ public sealed class DqixAreaBrowser : Forms.Form
         base.Dispose(disposing);
     }
 }
+// Map section view: pick a map id from data/data/map, decode its scene with DqixAreaScenes (NARC ->
+// LZ10 -> BMD0/BTX0), draw it with DqixModelRasterizer on a worker thread, and export the drawn
+// image through DqixPreviewExport. Placements are shown only when a decoded position exists: the
+// .bmbl bytes are a script (scene group and texture-bank opcodes), not a position table, so this
+// view reports zero markers instead of plotting bytes it has not decoded.
+public sealed class DqixMapViewPanel : Forms.UserControl
+{
+    readonly DqixModelOptions options;
+    readonly string mapRoot;
+    readonly Forms.ComboBox picker = new Forms.ComboBox();
+    readonly Forms.PictureBox canvas = new Forms.PictureBox();
+    readonly Forms.Label status = new Forms.Label();
+    readonly Forms.Button exportButton = new Forms.Button();
+    CancellationTokenSource cancel;
+    int generation;
+    Bitmap image;
+    string area;
+    public int PartCount, TriangleCount, MarkerCount;
+    public long LoadMilliseconds;
+    public Func<string, DqixPreviewExport.StillResult> ExportAction;
+
+    public DqixMapViewPanel(DqixModelOptions options, string mapRoot)
+    {
+        this.options = options; this.mapRoot = mapRoot;
+        Dock = Forms.DockStyle.Fill;
+        Forms.TableLayoutPanel layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        layout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
+        layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 100));
+        layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
+        Forms.FlowLayoutPanel toolbar = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = false };
+        toolbar.Controls.Add(new Forms.Label { Text = "Map", AutoSize = true, Margin = new Forms.Padding(4, 9, 2, 4) });
+        picker.Width = 150; picker.DropDownStyle = Forms.ComboBoxStyle.DropDownList; picker.Name = "MapId";
+        picker.AccessibleName = "Map id";
+        toolbar.Controls.Add(picker);
+        exportButton.Text = "Export map image..."; exportButton.AutoSize = true; exportButton.Enabled = false;
+        exportButton.Name = "ExportMapImage"; exportButton.AccessibleName = "Export the current map image as PNG";
+        toolbar.Controls.Add(exportButton);
+        canvas.Dock = Forms.DockStyle.Fill; canvas.SizeMode = Forms.PictureBoxSizeMode.Zoom;
+        canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); canvas.Name = "MapCanvas";
+        canvas.AccessibleName = "Map view";
+        status.AutoSize = true; status.Name = "MapViewStatus"; status.AutoEllipsis = true;
+        status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." : "Pick a map id to load it.";
+        layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(canvas, 0, 1); layout.Controls.Add(status, 0, 2);
+        Controls.Add(layout);
+        exportButton.Click += delegate { Guard(); };
+        picker.SelectedIndexChanged += delegate
+        {
+            string chosen = picker.SelectedItem as string;
+            if (!String.IsNullOrEmpty(chosen)) Start(chosen);
+        };
+        Populate();
+    }
+
+    void Populate()
+    {
+        if (options == null || String.IsNullOrEmpty(mapRoot) || !Directory.Exists(mapRoot)) return;
+        List<string> ids = new List<string>();
+        foreach (string path in Directory.GetFiles(mapRoot, "*.amdj")) ids.Add(Path.GetFileNameWithoutExtension(path));
+        ids.Sort(StringComparer.Ordinal);
+        picker.Items.Clear();
+        foreach (string id in ids) picker.Items.Add(id);
+    }
+
+    public int MapCount { get { return picker.Items.Count; } }
+
+    public void Start(string mapId)
+    {
+        if (options == null) throw new InvalidOperationException("No prepared workspace.");
+        area = mapId;
+        if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } }
+        cancel = new CancellationTokenSource();
+        CancellationToken token = cancel.Token;
+        int mine = ++generation;
+        image = null; canvas.Image = null; exportButton.Enabled = false;
+        status.Text = "Loading " + mapId + " ...";
+        Thread worker = new Thread(delegate()
+        {
+            try
+            {
+                System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null))
+                {
+                    watch.Stop();
+                    if (mine != generation) return;
+                    List<DqixModelPart> parts = scene.Evaluate(0, 0);
+                    Rect3D bounds = scene.Bounds;
+                    DqixModelCamera camera = new DqixModelCamera();
+                    camera.Center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+                    double radius = Math.Sqrt(bounds.SizeX * bounds.SizeX + bounds.SizeY * bounds.SizeY + bounds.SizeZ * bounds.SizeZ) / 2;
+                    if (!(radius > 0)) radius = 1;
+                    camera.Radius = radius; camera.Distance = radius * 2.4; camera.Yaw = 0.6; camera.Pitch = 0.9;
+                    DqixModelFrame frame = new DqixModelFrame(768, 768, 28, 32, 42);
+                    DqixModelRasterOptions raster = new DqixModelRasterOptions { Supersample = 2 };
+                    DqixAreaScenes.Scene captured = scene;
+                    int triangles = DqixModelRasterizer.Render(frame, camera, parts, delegate(DqixModelPart part) { return captured.Texture(part); }, raster, token);
+                    Bitmap drawn = ToBitmap(frame);
+                    int instances = scene.Instances, untextured = scene.UntexturedParts;
+                    long milliseconds = watch.ElapsedMilliseconds;
+                    if (mine != generation) { drawn.Dispose(); return; }
+                    BeginInvoke((Forms.MethodInvoker)delegate
+                    {
+                        if (mine != generation) { drawn.Dispose(); return; }
+                        image = drawn; canvas.Image = drawn; exportButton.Enabled = true;
+                        PartCount = parts.Count; TriangleCount = triangles; LoadMilliseconds = milliseconds; MarkerCount = 0;
+                        status.Text = mapId + ": " + parts.Count + " parts, " + triangles + " triangles, " + instances + " placed objects, "
+                            + untextured + " untextured, loaded in " + milliseconds + " ms. Markers: 0 (the .bmbl script carries no decoded positions for this map).";
+                    });
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (mine != generation) return;
+                BeginInvoke((Forms.MethodInvoker)delegate
+                {
+                    if (mine != generation) return;
+                    status.Text = mapId + ": " + error.Message;
+                });
+            }
+        });
+        worker.IsBackground = true;
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+    }
+
+    static Bitmap ToBitmap(DqixModelFrame frame)
+    {
+        Bitmap bitmap = new Bitmap(frame.Width, frame.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        Rectangle all = new Rectangle(0, 0, frame.Width, frame.Height);
+        System.Drawing.Imaging.BitmapData data = bitmap.LockBits(all, System.Drawing.Imaging.ImageLockMode.WriteOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        try { System.Runtime.InteropServices.Marshal.Copy(frame.Pixels, 0, data.Scan0, frame.Pixels.Length); }
+        finally { bitmap.UnlockBits(data); }
+        return bitmap;
+    }
+
+    public Bitmap SnapshotImage() { return image == null ? null : new Bitmap(image); }
+    public bool Ready { get { return image != null; } }
+    public string CurrentMap { get { return area; } }
+
+    public DqixPreviewExport.StillResult Export(string parent)
+    {
+        if (image == null) throw new InvalidOperationException("No map is drawn yet.");
+        if (ExportAction == null) throw new InvalidOperationException("Map export is not wired.");
+        DqixPreviewExport.StillResult result = ExportAction(parent);
+        FileInfo written = new FileInfo(result.PngPath);
+        status.Text = "Exported " + Path.GetFileName(result.PngPath) + " (" + written.Length.ToString("N0") + " bytes).";
+        return result;
+    }
+
+    void Guard()
+    {
+        using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
+        {
+            dialog.Description = "Choose where to write the map image.";
+            if (dialog.ShowDialog(this) != Forms.DialogResult.OK) return;
+            try { Export(dialog.SelectedPath); }
+            catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export map image", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
+        }
+    }
+}

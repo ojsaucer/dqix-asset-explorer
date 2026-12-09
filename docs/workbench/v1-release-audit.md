@@ -229,6 +229,44 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### The Map section and its export are in the viewer (2026-12-09)
+
+`DqixMapViewPanel` (in `DqixAreaScenes.cs`, already startup-bound and hashed) is the Map section's
+view: a picker of every real map id under `UNPACKED\data\data\map`, a picture box, a status line and
+an **Export map image...** button. `DqixTextureViewer.AttachMaps` now splits the Maps tab, keeping the
+map-tile browser above and this view below.
+
+- **Picker**: 669 ids, read from `*.amdj` names. Nothing is scanned or converted at startup.
+- **Load off the UI thread**: a dedicated STA worker runs `DqixAreaScenes.Load`, `Scene.Evaluate` and
+  `DqixModelRasterizer.Render`, then marshals the finished `Bitmap` back. A new pick cancels the
+  previous `CancellationTokenSource` and a generation counter drops any stale result, so the window
+  never waits on the 3-second load and never shows a superseded map.
+- **Status line**: parts, triangles, placed objects, untextured parts, load time and marker count.
+- **Export**: `DqixTextureViewer.ExportMapView` builds a `DqixPreviewExport.StillRecipe` with
+  `Section = "Maps"`, `Identity = "map3d:<id>"`, the drawn image's RGBA hash, and calls
+  `DqixPreviewExport.ExportStill` with `PreviewRoots(...)` — the same validated destination path as the
+  other exporters, so a protected or reparse-point destination and an existing output are refused. The
+  panel reports the written file size in the status line.
+- **Markers**: **0**, and the status line says why. The `.bmbl` bytes are a script, not a position
+  table; no position records are decoded for any map, so none are plotted. A map view with no markers
+  is still a map view.
+
+Verified with the panel hosted in a WinForms form, driven the same way the viewer drives it:
+
+| map | parts | triangles | load | headless figures earlier | match |
+| --- | --- | --- | --- | --- | --- |
+| `C01M03` | 31 | 416 | 3,212 ms | 31 / 416 | yes |
+| `B01M05` | 16 | 636 | 1,392 ms (cache warm) | 16 / 636 | yes |
+
+The drawn image from the panel is the same room as before: brick walls, plank floor, red carpet, table,
+wardrobe, window. `Test-DqixExportSafety.ps1` still passes its **22** assertions.
+
+**R8 is now 5** — previewable and exportable, with these limits kept: 420 of 664 `.bmbl` blocks carry
+placement records and none are plotted; 22 blocks disagree between tag count and header count word;
+placement coordinates were checked against model bounds on `C01M03` only; the map view is a still at
+one fixed camera, rest pose, no game camera or time-of-day; and the picker, worker thread and export
+were exercised through a hosted form, not through a launched viewer window.
+
 ### The map draws, with textures (2026-12-09)
 
 The tool already had the map scene pipeline: `DqixAreaScenes.Load` reads the `.ambl` (scene groups and

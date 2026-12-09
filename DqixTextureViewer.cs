@@ -1781,6 +1781,7 @@ public sealed class DqixTextureViewer : Form
     }
     public DqixViewerSelection Selection { get { return selection; } }
     public DqixMapBrowser MapBrowser { get; private set; }
+    public DqixMapViewPanel MapView { get; private set; }
     public DqixModelBrowser ModelBrowser { get; private set; }
     public DqixModelClipPanel ModelClipPanel { get; private set; }
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
@@ -2130,8 +2131,16 @@ public sealed class DqixTextureViewer : Form
         MapBrowser.PreviewCanvas.Appearance = previewAppearance;
         MapBrowser.UseSharedSearch();
         MapBrowser.QueryChanged += delegate(string value) { SyncQuery(2, value); };
+        // 3D map view under the map-tile browser: the panel decodes the chosen map's own BMD0 and
+        // BTX0 banks, draws it on a worker thread and exports the drawn image.
+        MapView = new DqixMapViewPanel(library.ModelOptions, library.ModelOptions == null ? null :
+            System.IO.Path.Combine(library.ModelOptions.Workspace, @"UNPACKED\data\data\map"));
+        MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
+        SplitContainer mapSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+        mapSplit.Panel1.Controls.Add(MapBrowser);
+        mapSplit.Panel2.Controls.Add(MapView);
         TabPage tab = new TabPage("Maps (derived preview)") { Name = "MapTab" };
-        tab.Controls.Add(MapBrowser); tabs.TabPages.Add(tab);
+        tab.Controls.Add(mapSplit); tabs.TabPages.Add(tab);
         using (DqixViewerTrace.Begin("startup.map-control-handles")) MapBrowser.PrepareControls();
         theme.Apply(tab);
     }
@@ -4525,6 +4534,29 @@ public sealed class DqixTextureViewer : Form
      public DqixAnimatedExport.AnimatedResult ExportAnimatedGif(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height, double fps)
      {
          return ExportAnimatedPreview(parent, protectedRoots, width, height, fps);
+     }
+
+     // Export the drawn 3D map view. Same validated destination path as the other preview exports:
+     // an existing or protected location is refused, and the written file size goes to the status.
+     public DqixPreviewExport.StillResult ExportMapView(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots)
+     {
+         if (MapView == null || !MapView.Ready) throw new InvalidOperationException("No map is drawn yet.");
+         System.Drawing.Bitmap shot = MapView.SnapshotImage();
+         string expected = DqixTextureExport.NativeRgbaHash(shot);
+         var recipe = new DqixPreviewExport.StillRecipe {
+             Section = "Maps", Identity = "map3d:" + MapView.CurrentMap, Label = MapView.CurrentMap,
+             CaptureMode = "content", Width = shot.Width, Height = shot.Height, SizeMode = "current-preview",
+             BackgroundArgb = unchecked((int)0xFF1C202A), PreserveAlpha = false,
+             TimingProfileVersion = DqixPreviewTiming.ProfileVersion, SamplingMode = "static" };
+         recipe.SourceHashes["preview-rgba-sha256"] = expected;
+         recipe.Limitations.Add("Derived 3D map view drawn from the map's own BMD0 with map banks bound; rest pose, one still, no game camera.");
+         try {
+             return DqixPreviewExport.ExportStill(recipe, delegate {
+                 if (!MapView.Ready) throw new IOException("Map view unavailable.");
+                 if (DqixTextureExport.NativeRgbaHash(MapView.SnapshotImage()) != expected) throw new IOException("Map view changed before export.");
+                 return new System.Drawing.Bitmap(shot);
+             }, parent, PreviewRoots(protectedRoots));
+         } finally { shot.Dispose(); }
      }
 
      public DqixPreviewExport.StillResult ExportMapPreview(string parent, System.Collections.Generic.IEnumerable<string> protectedRoots, int width, int height)
