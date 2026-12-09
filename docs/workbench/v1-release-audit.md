@@ -229,6 +229,47 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### The map draws, with textures (2026-12-09)
+
+The tool already had the map scene pipeline: `DqixAreaScenes.Load` reads the `.ambl` (scene groups and
+`.nsbtx` texture banks) plus the `.amdj` members, decompresses them, places the instances and binds
+each part to a bank texture; `DqixModelRasterizer` draws the result. I drove that pair headlessly for
+three real areas, because `DqixAreaScenes` is not reachable from any GUI surface yet.
+
+Load, bind and draw, measured:
+
+| area | load | states | parts | instances | missing | untextured | triangles | bounds |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `B01M05` | 3,327 ms | 21 | 16 | 9 | 0 | 0 | 636 | x,z ±140, y −4.85…60.62 |
+| `B01M06` | 2,868 ms | 18 | 13 | 9 | 0 | 0 | 689 | x,z ±140, y −0.27…60.62 |
+| `C01M03` | 2,737 ms | 33 | 31 | 5 | 0 | 0 | 416 | x −6.08…4.02, y 0…3.59, z −5.91…6.61 |
+
+`untextured = 0` on all three, so texture pairing works: the `.bmbl` string table names the bank
+(`B01M05T1`), `DqixAreaScenes` loads that `.nsbtx` from the `.ambl` and binds it per material. The
+`C01M03` conversion produced 24 materials, named `KI`, `Mat_c01m13gds22_`, `Mat_m03m01gds11_`,
+`Mat_m12m04gds03_`, `Material3/4/5/48/49/108`, `gds`, `gds13`, `gds14`, `gds17`, `gds26`, `gds37`,
+`gds39`, `gds41`, `lef`, `sdw11`, `stn4`, `stn7`, `tre`, `wal`.
+
+What the two pictures show (rendered at 768×768, 2× supersample, 28/32/42 background):
+
+- **`C01M03`**: a closed interior room seen from above at an angle. Brick walls on two sides, a wooden
+  floor with visible plank texture, a red carpet by a doorway, a pale table in the tiled centre, a
+  wardrobe against the far wall, a small blue window in that wall, and a stone frame around the room.
+  It reads as a room immediately.
+- **`B01M05`**: an island or arena. A green grass disc with a dirt path cutting across it, a round
+  pit or sunken ring in the middle, and a jagged dark rock shell around the outside with cliff walls
+  rising 60 units. It reads as a map: flat ground, a path, a central feature, and a perimeter.
+
+So R8 reaches **4 — previewable**: the map is discovered, decoded, structured, and now drawn with its
+own textures. It does not reach 5, because there is no map **export** basket and no GUI Map section or
+map-id picker — the render above came from a harness, not from a button.
+
+Limits that stay written down: 420 of 664 `.bmbl` blocks carry placement records; 22 blocks disagree
+between the tag count and the header count word; placement coordinates were checked against model
+bounds on `C01M03` only. The `.bmbl` bytes are a **script**, not a placement table: tag `0x65` (`'e'`)
+is the scene-group opcode and `0x6c` (`'l'`) the texture-bank opcode in `DqixAreaScenes.ReadScript`,
+which is why `B01M0500` names `B01M05T1` and `B01M0500`.
+
 ### Map geometry route: the container is a NARC of LZ10 members (2026-12-09)
 
 The earlier block was two mistakes, not a wrapped model.
