@@ -29,11 +29,19 @@ namespace Dqix
             // only the file named on the command line, so it needs no prepared workspace and no GUI.
             string sequenceSdat = Value(args, "-SequenceWav");
             if (!String.IsNullOrEmpty(sequenceSdat)) return SequenceWav(sequenceSdat, args);
+            // Headless parity mode: write the glTF export for one model and one clip, then print the SHA-256
+            // of every file it wrote, so another host can compare byte for byte.
+            string gltfModel = Value(args, "-Gltf");
+            if (!String.IsNullOrEmpty(gltfModel)) return Gltf(gltfModel, args);
+            // Headless parity mode: run the 2d stage body on one exported file list, so its output can be
+            // compared file by file with the script's output for the same inputs.
+            string twoDManifest = Value(args, "-Stage2d");
+            if (!String.IsNullOrEmpty(twoDManifest)) return Stage2d(twoDManifest, args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -212,6 +220,45 @@ namespace Dqix
             }
             Console.Out.WriteLine("SEQUENCE " + hash + " " + render.Wav.Length);
             Console.Out.WriteLine(render.Detail);
+            return 0;
+        }
+
+        // The same exporter the Models panel uses: glTF 2.0 JSON, one .bin buffer and one PNG per bound
+        // texture. Printed as "GLTF <file> <sha256> <bytes>" in name order, then the summary line.
+        static int Gltf(string modelPath, string[] args)
+        {
+            string clipPath = Value(args, "-Clip");
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
+            DqixGltfExport.Result result = DqixGltfExport.Export(modelPath, String.IsNullOrEmpty(clipPath) ? null : clipPath, output);
+            string[] files = Directory.GetFiles(output);
+            Array.Sort(files, StringComparer.Ordinal);
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            {
+                foreach (string file in files)
+                {
+                    byte[] bytes = File.ReadAllBytes(file);
+                    System.Text.StringBuilder text = new System.Text.StringBuilder();
+                    foreach (byte value in sha.ComputeHash(bytes)) text.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+                    Console.Out.WriteLine("GLTF " + Path.GetFileName(file) + " " + text + " " + bytes.Length);
+                }
+            }
+            Console.Out.WriteLine(DqixGltfExport.Summary(result));
+            return 0;
+        }
+
+        // The same stage body the pipeline runs: TEXTURE_EXPORT\files.csv in, TEXTURE_2D shape out. The
+        // printed line is the record count and the summary numbers, so a second host can compare them.
+        static int Stage2d(string manifestPath, string[] args)
+        {
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
+            Dqix.Preparation.TwoDStage.Summary summary = Dqix.Preparation.TwoDStage.RunManifest(manifestPath, output, 16, 512,
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGE2D " + summary.InputCount + " inputs, " + summary.InventoriedFiles + " files, " + summary.PngCount +
+                " PNGs, " + summary.StaticFrames + " sprite frames, " + summary.TileSheets + " tile sheets, " + summary.ScreenLayers +
+                " screen layers, " + summary.Failed + " failed, " + summary.Unresolved + " unresolved, " + summary.SkippedUpstream +
+                " skipped upstream, " + summary.SkippedMetadata + " skipped metadata");
             return 0;
         }
 

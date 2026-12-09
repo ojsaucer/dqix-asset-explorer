@@ -123,6 +123,7 @@ namespace Dqix.Preparation
             else if (stage.Name == "fonts") summary = ResourceStages.RunFonts(data, logger, token) + ".";
             else if (stage.Name == "symbols") summary = ResourceStages.RunSymbols(data, logger, token) + ".";
             else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
+            else if (stage.Name == "2d") summary = TwoDStage.Run(data, logger, token) + ".";
             else throw new NotSupportedException("No C# body for stage: " + stage.Name);
             // The script keeps a child-console log for these two stages; keep the same file names.
             if (stageLog.Count > 0) File.WriteAllText(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");

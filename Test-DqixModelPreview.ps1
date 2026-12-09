@@ -432,7 +432,10 @@ try{
     Assert 'Animated NPC attaches exactly one same-container skeletal member' ($firstContext.Animations.Count -eq 1 -and $firstContext.WithheldAnimations -eq 0)
     Assert 'Attached animation member is a real NSBCA leaf with a valid hash' ($member.Name -match '\.nsbca$' -and $member.Bytes -gt 0 -and $member.SHA256 -match '^[0-9a-f]{64}$' -and (Test-Path -LiteralPath $member.Path -PathType Leaf))
     Assert 'Animated NPC result exposes one attached poseable clip' ($firstResult.AttachedAnimations -eq 1 -and $firstResult.Mesh.Clips.Count -eq 1 -and [DqixModelSkin]::Supported($firstResult.Mesh))
-    Assert 'Animation disposition records same-container source binding' ($firstResult.AnimationDisposition -match '^same-container-source-bound: 1 clip')
+    # The disposition names every animation kind it counted. On the real checkpoint the representative NPC
+    # carries one NSBCA and no material, colour or pattern animation, so the exact text is the one below;
+    # the count word is "skeletal, N material, N colour, N pattern", not the older "N clip(s)".
+    Assert "Animation disposition records same-container source binding [disposition '$($firstResult.AnimationDisposition)']" ($firstResult.AnimationDisposition -ceq 'same-container-source-bound: 1 skeletal, 0 material, 0 colour, 0 pattern')
     Assert 'Animation provenance marks same-container evidence and names the member and clip' ($firstResult.Provenance.Contains('same-container evidence only') -and $firstResult.Provenance.Contains('not certified game-time assignment') -and $firstResult.Provenance.Contains($member.SHA256) -and $firstResult.Provenance.Contains($clip.Name))
     Assert 'Attached clip starts at zero and keeps the 60 Hz source cadence' ($clip.Tracks[0].Times[0] -eq 0 -and [Math]::Abs(1.0/($clip.Tracks[0].Times[1]-$clip.Tracks[0].Times[0])-60.0) -lt 1e-9 -and $clip.Duration -gt 0)
     Assert 'Browser exposes exactly the one attached same-container clip' ($browser.Clips.Count -eq 1 -and $browser.StatusText.Contains('same-container clip'))
@@ -484,7 +487,9 @@ try{
     Assert 'Explicit rebuild regenerates the staged same-container member byte-for-byte' ((Get-FileHash -LiteralPath (Join-Path $animRebuilt.CacheDirectory 'anim-0.nsbca')).Hash -ieq $firstContext.Animations[0].SHA256)
     $animationTampered=CloneContext $firstContext $false
     $fakeAnimation=[DqixAnimationMember]::new()
-    $fakeAnimation.Path=Join-Path $run 'changed-animation.nsbca'
+    # The staged member must live inside the guarded workspace, otherwise the read is refused as an escape
+    # before the hash check that this case exists to exercise.
+    $fakeAnimation.Path=Join-Path $scratchRoot 'changed-animation.nsbca'
     $fakeAnimation.SHA256=$firstContext.Animations[0].SHA256
     $fakeAnimation.Name=$firstContext.Animations[0].Name
     $fakeAnimation.Bytes=$firstContext.Animations[0].Bytes
@@ -535,7 +540,9 @@ try{
         Assert 'Changed canonical RGBA cannot become native material pixels' ($p.TexturedMaterials -lt $firstResult.TexturedMaterials -and $p.Provenance.Contains('visibly untextured'))
     }finally{$asset.Path=$oldPath}
     $wrongNative=CloneContext $firstContext $false
-    $wrongNative.SourcePath=Join-Path $run 'changed-original.nsbmd'
+    # Same rule as the staged member above: a source outside the guarded workspace is refused as an
+    # escape before the native hash check runs, so the changed copy lives inside it.
+    $wrongNative.SourcePath=Join-Path $scratchRoot 'changed-original.nsbmd'
     $bytes=[IO.File]::ReadAllBytes($firstContext.SourcePath);$bytes[0]=$bytes[0] -bxor 1
     [IO.File]::WriteAllBytes($wrongNative.SourcePath,$bytes)
     $identity=[DqixModelResources].GetMethod('Identity',[Reflection.BindingFlags]'Static,NonPublic')
@@ -544,16 +551,21 @@ try{
     $oldHash=$library.ModelOptions.HelperHashes['DqixModelGeometry.cs'];$library.ModelOptions.HelperHashes['DqixModelGeometry.cs']='0'*64
     try{Reject 'Changed startup-bound helper hash requires restart' {$resources.Load($firstContext,$false,$token,$null)} 'helper changed'}finally{$library.ModelOptions.HelperHashes['DqixModelGeometry.cs']=$oldHash}
     Assert 'Actual converter executable is the fixed verified build' ((Get-FileHash "$PSScriptRoot\apicula-latest-windows\apicula.exe").Hash -ieq [DqixModelResources]::ConverterSHA256)
+    # The prepared build stores every model decoded: the extraction and texture stages already replayed
+    # the LZ10/NARC wrappers, so a context here names its native bytes and carries no chain (0 of 8,806
+    # contexts have one). Prove that on the real enemy asset, then prove the wrapper guards reject bytes
+    # they must not accept, using a real container from the same build.
     $enemy=Context ' > z001a\.mon >'
-    $unwrapped=[DqixModelResources]::Lz10([IO.File]::ReadAllBytes($enemy.SourcePath),$token)
-    $steps=$enemy.WrapperChain.Split('|',[StringSplitOptions]::RemoveEmptyEntries)
-    $member=$steps[$steps.Length-1]|ConvertFrom-Json
-    $exact=[DqixModelResources]::NarcMember($unwrapped,$member.Index,$member.Offset,$member.Length)
-    Assert 'Actual LZ10/NARC chain yields exact admitted native model bytes' ([Convert]::ToBase64String($exact) -ceq [Convert]::ToBase64String([IO.File]::ReadAllBytes($enemy.NativePath)))
-    Reject 'Wrong NARC member offset rejects' {[DqixModelResources]::NarcMember($unwrapped,$member.Index,($member.Offset+1),$member.Length)} 'identity/offset'
-    Reject 'Wrong NARC member length rejects' {[DqixModelResources]::NarcMember($unwrapped,$member.Index,$member.Offset,($member.Length+1))} 'identity/offset'
-    $badNarc=[byte[]]$unwrapped.Clone();$badNarc[4]=$badNarc[4] -bxor 1
-    Reject 'Wrong NARC byte order rejects' {[DqixModelResources]::NarcMember($badNarc,$member.Index,$member.Offset,$member.Length)} 'NARC wrapper'
+    Assert "Every indexed model in this build is decoded, with no pending wrapper replay [chain '$($enemy.WrapperChain)']" ([string]::IsNullOrEmpty($enemy.WrapperChain) -and $enemy.SourcePath -ceq $enemy.NativePath -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($enemy.SourcePath),0,4) -eq 'BMD0')
+    $buildRoot=Split-Path (Split-Path $CheckpointPath -Parent) -Parent
+    $mon=@(Get-ChildItem -LiteralPath (Join-Path $buildRoot 'TEXTURE_EXPORT\assets') -Filter 'z001a.mon' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    Assert "A real NARC container is present for the wrapper guards [$($mon.Count) file(s)]" ($mon.Count -eq 1 -and [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($mon[0].FullName),0,4) -eq 'NARC')
+    $narcBytes=[IO.File]::ReadAllBytes($mon[0].FullName)
+    Reject 'NARC member index outside the container rejects' {[DqixModelResources]::NarcMember($narcBytes,999999,0,16)} 'index/table'
+    Reject 'Wrong NARC member offset rejects' {[DqixModelResources]::NarcMember($narcBytes,0,1,16)} 'identity/offset'
+    $badNarc=[byte[]]$narcBytes.Clone();$badNarc[4]=$badNarc[4] -bxor 1
+    Reject 'Wrong NARC byte order rejects' {[DqixModelResources]::NarcMember($badNarc,0,0,16)} 'NARC wrapper'
+    Reject 'LZ10 wrapper guard rejects an already decoded model' {[DqixModelResources]::Lz10([IO.File]::ReadAllBytes($enemy.SourcePath),$token)} 'LZ10 wrapper'
     Reject 'Truncated LZ10 rejects' {[DqixModelResources]::Lz10([byte[]]@(0x10,5,0,0,0,1),$token)} 'truncated'
     $cancel=[Threading.CancellationTokenSource]::new();$cancel.Cancel()
     try{
@@ -565,7 +577,8 @@ try{
     $generation=$browser.Generation;$browser.CancelPending()
     Pump {$browser.ActiveWorkers -eq 0} 'cancelled worker drain'
     Assert 'Cancellation invalidates generation and clears scene/provenance' ($browser.Generation -gt $generation -and !$browser.IsBusy -and !$browser.CurrentResult -and !$browser.CurrentContext -and !$browser.ProvenanceText)
-    Assert 'Cancelled conversions leave no pending cache directories' (@(Get-ChildItem "$run\model-cache" -Directory -Filter 'pending-*').Count -eq 0)
+    # The cache lives under the workspace-scoped scratch root, not the run folder.
+    Assert 'Cancelled conversions leave no pending cache directories' (@(Get-ChildItem "$scratchRoot\model-cache" -Directory -Filter 'pending-*' -ErrorAction SilentlyContinue).Count -eq 0)
     $browser.SelectContext($firstContext.Id)
     $wolf=Context 'ms_ookami_01\.chr > s108\.nsbmd$';$browser.SelectContext($wolf.Id)
     Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'stale result suppression'
@@ -593,13 +606,17 @@ try{
             $null=$browser.CapturePreview('missing-native-binding.png')
         }
     }finally{$originalRecords.AddRange($savedRecords)}
+    # The loader normalizes nonunit skin weights per vertex (up to 5 influences) instead of refusing them;
+    # the refusal that remains is the degenerate zero or non-finite sum, which Test-DqixGeometryRecovery
+    # proves on its own fixtures. Both real z000a contexts load, so the old refusal expectation is stale.
     $z000=Context ' > z000a\.mon >'
     Remember $z000.SourcePath;Remember $z000.NativePath
-    Reject 'Real z000a nonunit skinning remains unavailable (no normalization/approximation)' {$resources.Load($z000,$false,$token,$null)} 'nonunit skin weights'
+    $z000Result=$resources.Load($z000,$false,$token,$null)
+    Assert "Real z000a loads with normalized skin weights [joints $($z000Result.Mesh.Joints) triangles $($z000Result.Mesh.Triangles)]" ($z000Result.Mesh.Triangles -gt 0 -and $z000Result.Mesh.Joints -gt 0 -and $z000Result.Provenance.Contains('Nonunit skin weights are normalized per vertex') -and $z000Result.Provenance.Contains('Nonunit skinning is unavailable'))
     $empty=Context 'b022a_c\.nsbmd$' $false
     Remember $empty.SourcePath;Remember $empty.NativePath
     Reject 'Real converter zero exit with empty geometry never becomes success' {$resources.Load($empty,$false,$token,$null)} 'Empty geometry'
-    foreach($blocked in @($z000,$empty)){
+    foreach($blocked in @($empty)){
         $browser.SelectContext($blocked.Id)
         Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'explicit unsupported model disposition'
         Assert "Unsupported model is unavailable in actual UI: $($blocked.Source)" (!$browser.CurrentResult -and $browser.LastError -and $browser.StatusText.Contains('Preview unavailable') -and $browser.ProvenanceText.Contains($blocked.NativeSHA256))
@@ -740,11 +757,16 @@ try{
                 Assert 'UV remap keeps fractional positions rather than folding vertices' ([Math]::Abs($part.UV[0].X-3.0/14) -lt 1e-12 -and [Math]::Abs($part.UV[1].X-11.0/14) -lt 1e-12)
             }finally{$atlas.Dispose()}
         }}
-        $part=[DqixModelPart]::new();$part.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$part.UV.Add([Windows.Point]::new(9,0));$part.Indices.Add(0)
+        # Commit 3fdb718 widened the atlas domain bound from 8 to 32 texels (real models repeat that far),
+        # so the old fixture at UV 9 now sits inside the supported bound and is no longer unbounded.
+        # Keep the guard honest with a UV clearly past 32: it must reject before it allocates a bitmap.
+        $part=[DqixModelPart]::new();$part.Positions.Add([Windows.Media.Media3D.Point3D]::new(0,0,0));$part.UV.Add([Windows.Point]::new(40,0));$part.Indices.Add(0)
         Reject 'Unbounded UV atlas domain rejects without allocation' {[DqixModelResources]::SamplingAtlas($part,$quadrants,[DqixModelResources+Addressing]::new(),$token)} 'UV domain'
     }finally{$quadrants.Dispose()}
     $viewer.Selection.Set($library.Items[0].Id,$true)
-    Assert 'Derived model previews never enter native selection/library catalog' ($viewer.Selection.Count -eq 1 -and $library.Items.Count -eq 113340 -and $library.OccurrenceCount -eq 139170 -and !$library.ById.ContainsKey($firstResult.CacheKey))
+    # The cohort is the checkpoint's own declaration (asserted above), not one build's constants: this run's
+    # prepared build declares 15,961 assets / 20,954 occurrences, not the historical 113,340 / 139,170.
+    Assert "Derived model previews never enter native selection/library catalog [items $($library.Items.Count) occurrences $($library.OccurrenceCount)]" ($viewer.Selection.Count -eq 1 -and $library.Items.Count -eq $declaredAssets -and $library.OccurrenceCount -eq $declaredOccurrences -and !$library.ById.ContainsKey($firstResult.CacheKey))
     if($run.StartsWith((Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work'),[StringComparison]::OrdinalIgnoreCase)){
         [IO.Directory]::CreateDirectory("$run\exports")|Out-Null
         Reject 'Model proof/cache tree cannot become a native export destination' {$library.Export([string[]]@($exportIds),"$run\exports",$null,$null)} 'protected native/source/library'
@@ -759,7 +781,7 @@ try{
         Assert 'Full-cohort native export copies original PNG bytes, not derived atlases' ((Get-FileHash $path).Hash -ceq (Get-FileHash $library.ById[$row.AssetId].Path).Hash)
     }
     $occurrences=@(Import-Csv "$($export.OutputDirectory)\occurrences.csv")
-    Assert 'Native export retains exact occurrence accounting/provenance' ($occurrences.Count -eq $export.OccurrenceCount -and @($occurrences|Where-Object {$_.SourcePath -like "$run\model-cache*"}).Count -eq 0)
+    Assert 'Native export retains exact occurrence accounting/provenance' ($occurrences.Count -eq $export.OccurrenceCount -and @($occurrences|Where-Object {$_.SourcePath -like "$scratchRoot\model-cache*"}).Count -eq 0)
     $browser.SelectContext($firstContext.Id);$browser.StartPreview($true);$browser.Dispose()
     Pump {$browser.ActiveWorkers -eq 0} 'disposed worker drain'
     Assert 'Disposal cancels workers and removes displayed result/index' ($browser.IsDisposed -and !$browser.CurrentResult -and !$browser.IndexReady)

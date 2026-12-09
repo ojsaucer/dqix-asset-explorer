@@ -3313,6 +3313,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         FreezePlaybackTime();
 
+        SnapPausedTimeToShownFrame();
+
         StopAnimationTimer();
 
         UpdateAnimationControls();
@@ -3515,6 +3517,17 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         return DqixPreviewTiming.ModelSourceSeconds(anchorSourceSeconds, playbackClock.Elapsed.TotalSeconds, animationSpeedFactor);
 
+    }
+
+    // A pause holds the frame that is on the screen. Freezing the clock between two timer ticks can
+    // land past the last rendered frame, so the pose would move on pause and the stop time would
+    // depend on when the click arrived. Snap the source time back to the frame already drawn.
+    void SnapPausedTimeToShownFrame()
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null || clipIndex < 0 || clipIndex >= mesh.Clips.Count || lastQuantizedFrame < 0) return;
+        double rate = DqixModelSkin.SampleRate(mesh.Clips[clipIndex]);
+        if (rate > 0) clipTime = lastQuantizedFrame / rate;
     }
 
     void FreezePlaybackTime()
