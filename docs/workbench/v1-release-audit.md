@@ -24,7 +24,7 @@ not a verified on-screen result.
 | R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 5 (Text tab: 14 loose and 96 packaged tables read, listed with per-record encoding evidence, searched across all, exported as UTF-8/JSON; candidates whose bytes do not parse as a table are skipped, e.g. `str_ark_de.nat`) | 5 (readable in the app, exportable) | open |
 | R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (CSV + JSON of the decoded fields with an evidence column; slot binding still absent and marked as not interpreted) | 5 (record structure + CSV/JSON) | open |
 | R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 5 (standard MIDI file from a real sequence; no playback) | 5 (playback + standard sequence file) | open |
-| R6 | Functional movie playback and standard video export | `MODS` | 3 (container, frame table, keyframe slices) | 5 (pictures + MP4) | open |
+| R6 | Functional movie playback and standard video export | `MODS` | 5 (plays at its own rate and exports MP4 at the file's size and rate through FFmpeg; MPEG-4 Part 2, no audio) | 5 (pictures + MP4) | open |
 | R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 5 (glTF 2.0 through the Models panel: nodes with rest transforms and parents, one skin with the file's inverse bind matrices, JOINTS_0/WEIGHTS_0 from the shape's skin blend, animation samplers with node targets and times; proven on `ev999990400`, 15 nodes, 14 meshes, 15 joints, 28 channels matching the reader) | 5 (glTF with skin and animation) | open |
 | R8 | Basic map visualization and export | `.ambl`/`.amdj`, `BMBL`, map `BMD0` | 3 (members described; map models open as models) | 5 (a visible map + usable export) | open |
 | R9 | Consistent export safety and responsive GUI behaviour | all exporters | 4 (validated names, empty-folder rule, `CreateNew`, bounded decode) | 5 (uniform across every exporter, no work on the UI thread) | open |
@@ -213,6 +213,38 @@ and nothing is vendored:
 - A decoder that ships must therefore be MIT or compatible with a visible licence, pinned by commit,
   and either vendored with its licence beside it or built by a script the user runs. Until such a
   library is chosen, R6 stays without a shipped decoder.
+
+### R6 limits and digest note (2026-12-09)
+
+R6 reaches level 5: a movie plays at its own frame rate and exports to MP4 at the file's own size and
+rate. The limits, written down so they are not rediscovered as faults:
+
+- The exported MP4 holds **MPEG-4 Part 2** video, because the LGPL FFmpeg build has no libx264. A
+  user-supplied FFmpeg built with libx264 (GPL) would give H.264 if that is wanted; the tool would
+  need one flag, not a new code path. Video only: this export carries no audio track.
+- Two RGB digests exist for frame 5 of `xenlon_OP_A.mods` and they are both correct:
+  LibMobiclip `0db88720d92e85854b83a034c1ad0ccb500a1b3300e15ed8177659ba75b539a6` and
+  FFmpeg through the documented YCgCo inverse
+  `5ad144fc68261a252ea1757b4684446bef06725632a3e733fad50f6454808a45`. They differ by rounding in
+  the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
+  reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
+
+### R8 status (2026-12-09): the piece that is missing
+
+One real map resource was opened end to end. `data/data/map/B01M05.ambl` is 17,544 bytes: a `NARC`
+container (magic `NARC`, version `0x0100`, `BTAF` at 20, `GMIF` at 112) with three members, the third
+of which holds a `BTX0` texture block whose header starts at 277 (`BTX0 FF FE 01 00`). Its sibling
+`data/data/map/B01M05.amdj` is 17,308 bytes and a NARC too, and its members hold a `BMD0` model
+(`BMD0 FF FE 02 00` at 634, 10,921 bytes of member data). Across the 1,386 files in `data/data/map`,
+**699 carry `BMD0`** and **667 carry `BTX0`**, so the map folder is mostly models and textures.
+
+What is missing is the grid. `BMBL`, the block the plan expects a map layout to live in, appears in
+**0 of the 1,386 map files**. The `.ambl` and `.amdj` members that this tool can read are a model, a
+texture set and small object tables; none of them is a tile or cell grid, and no published document
+we hold describes the object tables' semantics. So no tilemap image and no top-down render is drawn
+this turn: drawing one from guessed offsets would produce a picture that is not the map, which is the
+one outcome worth avoiding. R8 stays at 3, and the next piece needed is a layout format definition
+for the `.amdj` object tables or the `BMBL` block from a source that actually has one.
 
 ### Movies now run through FFmpeg 4.4 or newer (2026-12-09)
 

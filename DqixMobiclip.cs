@@ -127,7 +127,7 @@ public static class DqixMobiclip
 
     public static string Explain()
     {
-        return "Mobiclip header reader. Layout from \"The Mobiclip Formats\" (quatric gist), sections 2.2 and 2.3. "
+        return "Mobiclip header reader only. Layout from \"The Mobiclip Formats\" (quatric gist), sections 2.2 and 2.3. "
             + "The frame body is not decoded: the intra mode, block mask and run/level VLC tables are not in that document.";
     }
 }
