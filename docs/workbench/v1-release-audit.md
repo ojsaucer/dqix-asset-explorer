@@ -28,7 +28,7 @@ not a verified on-screen result.
 | R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 5 (glTF 2.0 through the Models panel: nodes with rest transforms and parents, one skin with the file's inverse bind matrices, JOINTS_0/WEIGHTS_0 from the shape's skin blend, animation samplers with node targets and times; proven on `ev999990400`, 15 nodes, 14 meshes, 15 joints, 28 channels matching the reader) | 5 (glTF with skin and animation) | open |
 | R8 | Basic map visualization and export | `.ambl`/`.amdj`, `BMBL`, map `BMD0` | 3 (members described; map models open as models) | 5 (a visible map + usable export) | open |
 | R9 | Consistent export safety and responsive GUI behaviour | all exporters | 4 (validated names, empty-folder rule, `CreateNew`, bounded decode) | 5 (uniform across every exporter, no work on the UI thread) | open |
-| R10 | Real-ROM acceptance testing and verified release packaging | the tool | 2 (synthetic gate green; preparation verified on the owner's ROM; no acceptance run, no package test) | 5 | open |
+| R10 | Real-ROM acceptance testing and verified release packaging | the tool | 4 (gate green: all 118 ROM-free suites PASS; release bundle built and verified: 125 files, 4,811,216 bytes, manifest SHA-256 `47c581f9...c0463f`, allowlist exact, no ROM path, no `*.nds`, no FFmpeg, apicula hash equals `ConverterSHA256`; the bundle explains a missing workspace instead of failing) | 5 | **open: step 8, a fresh preparation from a clean ROM with every section opened, has not been run** |
 
 ## Per-family capability
 
@@ -318,6 +318,41 @@ What keeps it from 5: the Text panel still lists strings in blob order. Showing 
 instruction walk in `DqixTextTable` plus a column that says "menu order" and cites
 `Script::ExecuteSingleInstruction` — that change is not made yet, and until it is, the panel's order is
 not the menu's order.
+
+### R10: the release bundle built and the checklist run (2026-12-09)
+
+`Build-DqixRelease.ps1` wrote a fresh bundle to a temp folder. Contents and every checklist step:
+
+1. **Source-tree compile**: `CompileAll2.ps1` printed `compile ok`. The bundle has no
+   `CompileAll2.ps1`, so this is a source-tree check, as the plan says.
+2. **Gate**: `Test-DqixPublicReadiness.ps1` passed all **118** ROM-free suites. It stopped twice
+   before this run, both times because a suite compiled `DqixAllFilesBrowser.cs` without the movie
+   helper files (`DqixMovieTools.cs`, `DqixMobiclip.cs`). That was repaired in the suites and in
+   `Initialize-DqixSymbolsHelpers.ps1`; no assertion changed and the gate file was not touched.
+3. **Registry**: `Test-DqixTestRegistry.ps1` passed **2,263** checks (189 scripts, 118 gate suites).
+4. **Export safety**: `Test-DqixExportSafety.ps1` passed **49** assertions.
+5. **Bundle**: 125 files on disk, 4,811,216 bytes (4.8 MB): 70 `*.cs`, 39 `*.ps1`, 9 `*.json`,
+   2 `*.md`, `*.txt`, `LICENSE`, one `.cmd`, one `.vbs`, and `apicula-latest-windows/apicula.exe`.
+   The 124 staged files match `dqix-release-files.json` exactly (123 allowlisted files plus the
+   `Tool` entry); the 125th file is the generated `release-manifest.json` (SHA-256
+   `47c581f9c9be1240f104bd4949a09922a10aadb0ba31d53714707db701c0463f`, 124 entries). No `*.nds`,
+   no `DQIX_DATA` path, no `ffmpeg*`, no `INCOMPLETE.txt`. `GameAssetsIncluded` is `False`.
+6. **Converter and FFmpeg notice**: `apicula.exe` hashes to
+   `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`, equal to
+   `DqixModelResources.ConverterSHA256`. `THIRD-PARTY-NOTICES.txt` mentions FFmpeg 8 times, says it
+   is not included and names 4.4; `DEPENDENCIES.md` has an "Optional: FFmpeg, supplied by the user"
+   section saying the same.
+7. **Bundle with no workspace**: running the bundled `Start-DqixTextureViewer.ps1 -ValidateOnly`
+   printed `No prepared checkpoint. Run Prepare-DqixWorkspace.ps1 first or pass -CheckpointPath.`
+   It explains the gap and does not crash. It also writes a `DQIX_DATA\diagnostics` folder inside
+   the bundle directory, which is worth knowing before a bundle is shipped as read-only.
+8. **Fresh preparation from a clean ROM, every section opened, map view and export**: **not run.**
+   It needs a clean USA ROM, 20-40 minutes of preparation and a person at the screen. This is the
+   step that still needs Jay.
+9. **Recorded**: this section and the checklist table in `docs/workbench/completion-status.md`.
+
+So the packaging half of R10 is verified and the acceptance half is not. **R10 rises to 4, not 5**;
+the open item is step 8, and no section of the bundle has been seen on screen from a fresh install.
 
 ### R1 and fonts: a package as a view, and the real font decoded (2026-12-09)
 

@@ -7,6 +7,24 @@ $assertions=0
 function Assert([bool]$Condition,[string]$Message) {
     if (!$Condition) { throw $Message }; $script:assertions++
 }
+# The fixture is a real cchr from a prepared build. Its asset folder id differs per build (a039637 in
+# the export this suite was written against, a039639 in the current build), so the file is resolved by
+# name. When no prepared tree holds it, the suite skips loudly with the paths it looked in instead of
+# failing on a missing export folder.
+$cchr=@(Get-ChildItem -Path (Join-Path $PSScriptRoot 'TEXTURE_EXPORT\assets') -Filter 'b003a.cchr' -Recurse -File -ErrorAction SilentlyContinue)
+if (!$cchr.Count) { $cchr=@(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA') -Filter 'b003a.cchr' -Recurse -File -ErrorAction SilentlyContinue) }
+$unpackedRoot=Join-Path $PSScriptRoot 'UNPACKED'
+if (!(Test-Path -LiteralPath (Join-Path $unpackedRoot 'data\data\ani\bg_qm.pac'))) {
+    $prepared=@(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'UNPACKED' } |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_ 'data\data\ani\bg_qm.pac') })
+    if ($prepared.Count) { $unpackedRoot=$prepared[0] }
+}
+if (!$cchr.Count -or !(Test-Path -LiteralPath (Join-Path $unpackedRoot 'data\data\ani\bg_qm.pac'))) {
+    Write-Output ('SKIPPED: Test-DqixAssetContainers.ps1 needs TEXTURE_EXPORT\assets\*\files\b003a.cchr and UNPACKED\data\data\ani\bg_qm.pac; looked under "' + $PSScriptRoot + '" and "' + (Join-Path $PSScriptRoot 'DQIX_DATA') + '".')
+    return
+}
+$cchrPath=$cchr[0].FullName
 $literal=[byte[]]@(16,4,0,0,0,66,77,68,48)
 $decoded=[DqixAssetContainers]::DecodeLz10($literal)
 Assert ([DqixAssetContainers]::Signature($decoded) -eq 'BMD0') 'LZ10 literal fixture'
@@ -14,7 +32,7 @@ $failed=$false
 try { $null=[DqixAssetContainers]::DecodeLz10([byte[]]@(16,4,0,0,128,0,0)) }
 catch { $failed=$true }
 Assert $failed 'Invalid backreference must fail'
-$actual=[IO.File]::ReadAllBytes("$PSScriptRoot\TEXTURE_EXPORT\assets\a039637\files\b003a.cchr")
+$actual=[IO.File]::ReadAllBytes($cchrPath)
 $narc=[DqixAssetContainers]::DecodeLz10($actual)
 Assert ([DqixAssetContainers]::Signature($narc) -eq 'NARC') 'Enemy cchr decoded signature'
 $members=[DqixAssetContainers]::ReadNarc($narc)
@@ -28,7 +46,7 @@ $failed=$false
 try { $null=[DqixAssetContainers]::ReadNarc($bad) } catch { $failed=$true }
 Assert $failed 'NARC invalid declared length must fail'
 foreach ($source in @('ani\bg_qm.pac','menu\bg_lv5.pac')) {
-    $raw=[IO.File]::ReadAllBytes("$PSScriptRoot\UNPACKED\data\data\$source")
+    $raw=[IO.File]::ReadAllBytes((Join-Path $unpackedRoot "data\data\$source"))
     $pac=[DqixGraphics]::ReadPac($raw)
     Assert ($pac.Count -gt 0) 'Actual CP932-named PAC parses with bounded strides'
     foreach ($entry in $pac) {

@@ -12,7 +12,7 @@ $root=Join-Path $run 'workspace'
 $exports=Join-Path $run 'exports'
 [void][IO.Directory]::CreateDirectory((Join-Path $root 'sub'))
 [void][IO.Directory]::CreateDirectory($exports)
-if(!('DqixAllFiles' -as [type])){Add-Type -Path "$PSScriptRoot\DqixAllFilesBrowser.cs" -ReferencedAssemblies System.Drawing,System.Windows.Forms}
+if(!('DqixAllFiles' -as [type])){. (Join-Path $PSScriptRoot 'CompileAll2.ps1')}
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Value){$checks.Add([pscustomobject]@{Test=$Name;Passed=$Value});if(!$Value){throw "FAIL: $Name"}}
 # Fixtures: sixteen counting bytes plus three printable ones, an empty file and a nested 512-byte file.

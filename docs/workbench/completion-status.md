@@ -237,3 +237,32 @@ scene/area dark theme is fixed in source (2026-10-19) and awaits owner re-verify
 order. Prepared-workspace relocation/reconnect is synthetic plus one real-shaped probe,
 not a real drive-letter/exFAT run or a manual session. Do not describe the synthetic
 test pass as real-ROM, external-drive relocation, or manual UI acceptance.
+
+## 2026-12-09 release bundle and checklist
+
+`Build-DqixRelease.ps1` staged a fresh public bundle (source-only=False) to a temp folder: **125
+files, 4,811,216 bytes (4.8 MB)**, `release-manifest.json` SHA-256
+`47c581f9c9be1240f104bd4949a09922a10aadb0ba31d53714707db701c0463f` with 124 entries, and
+`GameAssetsIncluded: False`. The staged list matches `dqix-release-files.json` (123 files plus the
+`Tool` entry for `apicula.exe`); no `*.nds`, no `DQIX_DATA` path, no `ffmpeg*`, no `INCOMPLETE.txt`.
+
+Checklist results:
+
+| Step | Result |
+| --- | --- |
+| 1. `CompileAll2.ps1` compile ok | pass |
+| 2. `Test-DqixPublicReadiness.ps1` | pass, all 118 ROM-free suites |
+| 3. `Test-DqixTestRegistry.ps1` | pass, 2,263 checks (189 scripts, 118 gate suites) |
+| 4. `Test-DqixExportSafety.ps1` | pass, 49 assertions |
+| 5. Bundle built and diffed against the allowlist | pass, see the numbers above |
+| 6. `ConverterSHA256` and the FFmpeg notice | pass, `apicula.exe` `b546d359...98597d8`, notices say FFmpeg is not included and name 4.4 |
+| 7. Viewer from the bundle with no workspace | pass, it says `No prepared checkpoint. Run Prepare-DqixWorkspace.ps1 first or pass -CheckpointPath.` |
+| 8. Fresh preparation from a clean ROM, every section opened, map view and export | **not run**: needs a clean ROM, 20-40 minutes and a person at the screen |
+| 9. Record the results | this section |
+
+Before this run the gate stopped twice on suites that compiled `DqixAllFilesBrowser.cs` without
+`DqixMovieTools.cs` and `DqixMobiclip.cs`. Those helper lists and
+`Initialize-DqixSymbolsHelpers.ps1` now include them; no assertion changed and the gate file was not
+edited. `Test-DqixAssetContainers.ps1` now finds its `b003a.cchr` fixture by name under either
+`TEXTURE_EXPORT` or a prepared `DQIX_DATA` build (the asset folder id differs per build) and skips
+loudly with the paths it tried if no tree has it.
