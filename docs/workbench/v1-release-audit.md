@@ -143,3 +143,44 @@ The Audio-panel control is built: a sequence picker beside the WAV exports, and 
 enabled only when a sequence is selected, refusing an existing file and reporting
 `DqixMidiExport.Summary` (file name, byte size, track count, note count). The panel was driven
 headlessly, not clicked.
+
+### R6 status (2026-12-09)
+
+Structure, measured from the bytes. `mv0000.mods` is not in this ROM copy; the movie set is six
+files in `data/data/movie` plus `movielist.bin`. `DqixModsMovie` reads all six, and the totals match
+the plan's 7,996 frames across the set, not one file:
+
+| File | Bytes | Frames | Keyframes | fps | Largest frame |
+| --- | --- | --- | --- | --- | --- |
+| `TD_nouhin_DS_form.mods` | 1,898,140 | 1,196 | 57 | 12 | 14,256 |
+| `to_be_conteinued_A.mods` | 245,148 | 285 | 1 | 15 | 5,280 |
+| `to_be_conteinued_B.mods` | 154,760 | 285 | 1 | 15 | 3,580 |
+| `xenlon_DR_henshu_DS.mods` | 4,470,876 | 2,310 | 131 | 12 | 13,268 |
+| `xenlon_OP_A.mods` | 1,973,308 | 1,960 | 54 | 12 | 10,352 |
+| `xenlon_OP_B.mods` | 2,218,764 | 1,960 | 54 | 12 | 17,068 |
+
+Container header, as the reader takes it: magic `MODS`, version `N2`/`N3`, `u16` video codec at
+`0x06` (10 in every file), `u32` frame count at `0x08`, width at `0x0C` (256), height at `0x10`
+(192), frame rate as 16.16 fixed point at `0x14`, audio codec at `0x18`, channels at `0x1A`, sample
+rate at `0x1C`, largest frame at `0x20`, audio info offset at `0x24`, keyframe table offset at
+`0x28`, keyframe count at `0x2C`, `HE` marker at `0x30`. Frame chunks start at `0x34` and are not
+evenly sized: each starts with one `u32` where the high 18 bits are the payload size and the low 14
+bits are the audio block count, so the walk steps `4 + size` and must land exactly on the keyframe
+table. Every file does.
+
+Keyframe table: 8 bytes per entry, `(u32 frame index, u32 byte offset)` to the chunk start, ending
+the file. In `xenlon_OP_A.mods` the first entry is frame 0 at chunk offset 52, so its payload starts
+at 56; the second is frame 5 at 1560. The six files declare 57, 1, 1, 131, 54 and 54 keyframes.
+
+The picture data is a Mobiclip bitstream, and the bytes say so: codec field 10, no `SOI`, `RIFF`,
+`THP` or `IMPM` marker anywhere in a frame, and the first keyframe payload of
+`xenlon_OP_A.mods` begins `84 AF 3E 38 17 00 CF 3F F3 E7 FC F9 7F FE 9F 3F E7 CF F9 F3 FE FC 3F 7F C7
+8F F1 E3 FC F8 3F 7E`. That is a bit-packed header, not an image header: the trailing bytes repeat in
+a short cycle, which is the shape of length-coded block data, not of a stored picture.
+
+Picture decoding is not done. The planned decoder is `pleonex/PlayMobic` (.NET, MIT), and the first
+obstacle is supply, not code: there is no `PlayMobic` package on nuget.org (the flat container
+answers `BlobNotFound`), so it must be cloned and built, and it targets .NET 6 or later while this
+machine has SDK 5.0.301. No frame has been decoded, none has been written as PNG, and no pixel
+digest exists yet. The checksum to compare later will come from the first decoded keyframe of
+`xenlon_OP_A.mods`, frame 0, payload bytes 56..283 (228 bytes), expected 256x192.
