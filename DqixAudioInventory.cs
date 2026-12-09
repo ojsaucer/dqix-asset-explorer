@@ -838,3 +838,159 @@ public sealed class DqixSseq
         return text.Append('.').ToString();
     }
 }
+
+// Standard MIDI file, format 1, written from a parsed SSEQ. Track 0 holds the tempo and time
+// signature events; every SSEQ track becomes its own MIDI track with channel = track index, and
+// track 10 keeps the drum channel. One MIDI tick is two SSEQ ticks at 96 ticks per quarter, so a
+// quarter note (48 SSEQ ticks) is exactly 96 MIDI ticks and nothing is rounded. A track is written as
+// a single pass because the reader steps over jumps and calls; loops are therefore not followed.
+public static class DqixMidiExport
+{
+    public const int Division = 96;
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public sealed class Result
+    {
+        public string Path, Summary;
+        public int Tracks, Notes, TempoEvents, LeftTicks, RightTicks, DrumTracks;
+        public long Bytes;
+    }
+
+    public static string Summary(Result result)
+    {
+        if (result == null) return "no MIDI export";
+        return "MIDI: " + result.Tracks + " track(s), " + result.Notes + " note(s), " + result.TempoEvents + " tempo event(s), ticks "
+            + result.LeftTicks + ".." + result.RightTicks + ", " + result.Bytes + " byte(s) at " + Division + " ticks per quarter.";
+    }
+
+    // The whole file is bytes. A string in this path would turn every status byte above 0x7F into '?',
+    // which is what broke the first attempt: no string and no text encoding is used here.
+    public static Result Export(DqixSseq sequence, string destinationFile)
+    {
+        Need(sequence != null, "A parsed sequence is required.");
+        Need(!String.IsNullOrEmpty(destinationFile), "A destination file is required.");
+        string full = Path.GetFullPath(destinationFile);
+        Need(!File.Exists(full), "Destination already exists: " + full);
+        string directory = Path.GetDirectoryName(full);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+
+        List<byte[]> tracks = new List<byte[]>();
+        tracks.Add(ConductorTrack(sequence));
+        Result result = new Result();
+        int lastTick = 0;
+        foreach (DqixSseqTrack track in sequence.TrackList)
+        {
+            if (track.NoteList.Count == 0) continue;
+            tracks.Add(PartTrack(sequence, track));
+            result.Notes += track.NoteList.Count;
+            if (track.EndTick > lastTick) lastTick = (int)track.EndTick;
+            if (track.Index == 9) result.DrumTracks++;
+        }
+        Blob file = new Blob();
+        file.Chunk("MThd", Header(tracks.Count));
+        foreach (byte[] track in tracks) file.Chunk("MTrk", track);
+        File.WriteAllBytes(full, file.ToArray());
+        result.Path = full;
+        result.Bytes = new FileInfo(full).Length;
+        result.Tracks = tracks.Count;
+        result.TempoEvents = sequence.Tempos.Count;
+        result.LeftTicks = 0;
+        result.RightTicks = lastTick * 2;
+        result.Summary = Summary(result);
+        return result;
+    }
+
+    static byte[] Header(int tracks)
+    {
+        Blob bytes = new Blob();
+        bytes.U16(1); bytes.U16(tracks); bytes.U16(Division);
+        return bytes.ToArray();
+    }
+
+    // Tempo and time signature. The reader records tempo values, not positions, so each tempo event is
+    // written at tick 0 in file order; the last one is the tempo in force. No time signature in the
+    // file means 4/4, which the audit records.
+    static byte[] ConductorTrack(DqixSseq sequence)
+    {
+        Blob body = new Blob();
+        foreach (int tempo in sequence.Tempos)
+        {
+            body.Var(0); body.Byte(0xFF); body.Byte(0x51); body.Var(3);
+            int value = 60000000 / Math.Max(1, tempo);
+            body.Byte((byte)(value >> 16)); body.Byte((byte)(value >> 8)); body.Byte((byte)value);
+        }
+        string signature = sequence.TimeSignatures.Count > 0 ? sequence.TimeSignatures[0] : "4/4";
+        string[] parts = signature.Split('/');
+        int numerator = 4, denominator = 4, parsed;
+        if (Int32.TryParse(parts[0], out parsed)) numerator = parsed;
+        if (parts.Length > 1 && Int32.TryParse(parts[1], out parsed)) denominator = parsed;
+        int power = 0;
+        while ((1 << power) < denominator && power < 7) power++;
+        body.Var(0); body.Byte(0xFF); body.Byte(0x58); body.Var(4);
+        body.Byte((byte)numerator); body.Byte((byte)power); body.Byte(24); body.Byte(8);
+        body.Var(0); body.Byte(0xFF); body.Byte(0x2F); body.Byte(0x00);
+        return body.ToArray();
+    }
+
+    // One part: program changes and note pairs sorted by tick, then end of track. Channel is the part
+    // index, so part 9 keeps the drum channel.
+    static byte[] PartTrack(DqixSseq sequence, DqixSseqTrack track)
+    {
+        int channel = Math.Min(15, track.Index);
+        List<KeyValuePair<int, byte[]>> events = new List<KeyValuePair<int, byte[]>>();
+        foreach (DqixSseqInstrument instrument in sequence.Instruments)
+        {
+            if (instrument.Track != track.Index) continue;
+            events.Add(new KeyValuePair<int, byte[]>(checked((int)instrument.Tick * 2),
+                new byte[] { (byte)(0xC0 | channel), (byte)(instrument.Program & 0x7F) }));
+        }
+        foreach (DqixSseqNote note in track.NoteList)
+        {
+            int on = checked((int)note.Tick * 2);
+            int off = checked((int)((note.Tick + Math.Max(1, note.Duration)) * 2));
+            events.Add(new KeyValuePair<int, byte[]>(off, new byte[] { (byte)(0x80 | channel), (byte)(note.Key & 0x7F), 0 }));
+            events.Add(new KeyValuePair<int, byte[]>(on, new byte[] { (byte)(0x90 | channel), (byte)(note.Key & 0x7F), (byte)(note.Velocity & 0x7F) }));
+        }
+        events.Sort(delegate(KeyValuePair<int, byte[]> a, KeyValuePair<int, byte[]> b) { return a.Key.CompareTo(b.Key); });
+        Blob body = new Blob();
+        int last = 0;
+        foreach (KeyValuePair<int, byte[]> pair in events)
+        {
+            int delta = pair.Key - last;
+            if (delta < 0) delta = 0;
+            body.Var(delta);
+            body.Bytes(pair.Value);
+            last += delta;
+        }
+        body.Var(0); body.Byte(0xFF); body.Byte(0x2F); body.Byte(0x00);
+        return body.ToArray();
+    }
+
+    // Growable byte buffer for one MIDI file. Everything the file needs is written here as bytes.
+    sealed class Blob
+    {
+        private readonly List<byte> bytes = new List<byte>();
+        public void Byte(byte value) { bytes.Add(value); }
+        public void Bytes(byte[] values) { bytes.AddRange(values); }
+        public void U16(int value) { bytes.Add((byte)(value >> 8)); bytes.Add((byte)value); }
+        public void Var(int value)
+        {
+            if (value < 0) value = 0;
+            List<byte> stack = new List<byte>();
+            stack.Add((byte)(value & 0x7F));
+            value >>= 7;
+            while (value > 0) { stack.Add((byte)((value & 0x7F) | 0x80)); value >>= 7; }
+            for (int i = stack.Count - 1; i >= 0; i--) bytes.Add(stack[i]);
+        }
+        // Chunk id is four literal ASCII letters; the body length is a big-endian 32-bit value.
+        public void Chunk(string id, byte[] body)
+        {
+            Need(id != null && id.Length == 4, "A chunk id must be four characters: " + id);
+            for (int i = 0; i < 4; i++) bytes.Add((byte)id[i]);
+            bytes.Add((byte)(body.Length >> 24)); bytes.Add((byte)(body.Length >> 16));
+            bytes.Add((byte)(body.Length >> 8)); bytes.Add((byte)body.Length);
+            bytes.AddRange(body);
+        }
+        public byte[] ToArray() { return bytes.ToArray(); }
+    }
+}
