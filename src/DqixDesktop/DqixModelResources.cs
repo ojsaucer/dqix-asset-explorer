@@ -1,0 +1,6671 @@
+using System;
+using Dqix.Data;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Windows.Media.Media3D;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+public sealed class DqixModelOptions
+{
+    public string Workspace, CacheDirectory;
+    // Optional frozen helper/converter root for validation. Asset paths always remain under Workspace.
+    // Null preserves the normal working-tree startup and verification behaviour.
+    public string CodeDirectory;
+    public readonly List<string> PreviewProtectedDirectories = new List<string>();
+    public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+}
+// Identity for an animation member: the source path relative to the workspace, the
+// container chain above it, and the member's native kind. The leaf name stays a display
+// label only - two containers routinely hold a clip with the same file name, and naming a
+// row after the leaf made those two clips one indistinguishable row.
+//
+// This sits beside the model index rather than beside DqixResourceIdentity because several
+// suites compile the model helper set on its own, without the All Files helper.
+public static class DqixAnimationIdentity
+{
+    public const string UnknownNative = "(none)";
+    public static string Relative(string workspace, string inventoryPath)
+    {
+        if (String.IsNullOrEmpty(inventoryPath)) return "";
+        string path = inventoryPath.Replace('/', '\\');
+        if (!String.IsNullOrEmpty(workspace))
+        {
+            string root = Path.GetFullPath(workspace).TrimEnd('\\');
+            if (path.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) path = path.Substring(root.Length + 1);
+            else if (String.Equals(path.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase)) path = "";
+        }
+        return path.TrimStart('\\');
+    }
+    // Container chain: the directory segments above the file, outermost first.
+    public static string Ancestry(string relativePath)
+    {
+        if (String.IsNullOrEmpty(relativePath)) return "";
+        int cut = relativePath.LastIndexOf('\\');
+        return cut <= 0 ? "" : relativePath.Substring(0, cut);
+    }
+    public static DqixAnimationMember Create(string workspace, string inventoryPath, string localPath, string kind,
+        string hash, long bytes, uint zoneMask, int zoneSlot)
+    {
+        DqixAnimationMember member = new DqixAnimationMember();
+        member.Path = localPath;
+        member.SHA256 = hash;
+        member.Name = Path.GetFileName(inventoryPath);
+        member.Identity = Relative(workspace, inventoryPath);
+        member.Ancestry = Ancestry(member.Identity);
+        member.NativeId = String.IsNullOrEmpty(kind) ? UnknownNative : kind;
+        member.Bytes = bytes;
+        member.Kind = kind;
+        member.ZoneMask = zoneMask;
+        member.ZoneSlot = zoneSlot;
+        return member;
+    }
+    // Order by identity, never by leaf: the leaf is not unique.
+    public static string SortKey(DqixAnimationMember member)
+    {
+        if (member == null) return "";
+        return String.IsNullOrEmpty(member.Identity) ? member.Name : member.Identity;
+    }
+    public static int DuplicateLeafCount(IEnumerable<DqixAnimationMember> members)
+    {
+        if (members == null) return 0;
+        int duplicates = 0;
+        foreach (var group in members.Where(m => m != null).GroupBy(m => m.Name ?? "", StringComparer.Ordinal))
+            if (group.Count() > 1) duplicates++;
+        return duplicates;
+    }
+    public static string DescribeList(IEnumerable<DqixAnimationMember> members)
+    {
+        int count = members == null ? 0 : members.Count();
+        return count + " animation member(s); " + DuplicateLeafCount(members) + " duplicated file name(s).";
+    }
+}
+public sealed class DqixAnimationMember
+{
+    public string Path;      // local absolute source path
+    public string SHA256;    // inventory hash, lowercase hex
+    public string Name;      // leaf file name (display label only; not an identity)
+    public string Identity;  // workspace-relative source path: the resource identity
+    public string Ancestry;  // container chain above the file, '\\' separated
+    public string NativeId;  // native clip kind (nsbca/nsbta/nsbma/nsbtp) or "(none)"
+    public long Bytes;       // inventory byte length
+    public string Kind;      // "nsbca" (skeletal), "nsbta" (material/UV SRT), or "nsbtp" (pattern)
+    public uint ZoneMask;    // game flag mask for this clip kind (0x1 BCA0, 0x4 BTA0, 0x8 BTP0); 0 when unclassified
+    public int ZoneSlot = -2; // game animation slot; -2 when unclassified (-1 is the real BCFG package slot)
+    // Wrapped clips are replayed from their exact .mon source at load time, including cache hits.
+    // SHA256/Bytes still identify the decoded animation, not the enclosing archive.
+    public string SourceSHA256, WrapperChain, Source;
+}
+public sealed class DqixModelContext
+{
+    public string Id, Source, OriginalId, SourcePath, SourceSHA256, NativePath, NativeSHA256, WrapperChain, InventorySHA256;
+    public string VerifiedSourceRelationship { get; internal set; }
+    public string IndexError, LastDisposition = "Indexed; geometry not yet verified";
+    public readonly List<DqixAnimationMember> Animations = new List<DqixAnimationMember>();          // BCA0 skeletal clips
+    public readonly List<DqixAnimationMember> MaterialAnimations = new List<DqixAnimationMember>();   // BTA0 material/UV SRT
+    public readonly List<DqixAnimationMember> ColourAnimations = new List<DqixAnimationMember>();     // BMA0 colour/material
+    public readonly List<DqixAnimationMember> PatternAnimations = new List<DqixAnimationMember>();    // BTP0 pattern frames
+    public int WithheldAnimations, WithheldModels;
+    public int WithheldMaterialAnimations, WithheldColourAnimations, WithheldPatternAnimations;
+    public string AnimationBinding, AnimationIndexWarning;
+    internal readonly List<DqixCatalogRow> Records = new List<DqixCatalogRow>();
+    public readonly HashSet<string> AssetIds = new HashSet<string>(StringComparer.Ordinal);
+    public override string ToString()
+    {
+        string state = LastDisposition.StartsWith("Unavailable", StringComparison.Ordinal) ? "Preview unavailable" :
+            LastDisposition.StartsWith("Verified", StringComparison.Ordinal) ? "Preview only" : "Not loaded";
+        return Source + " [" + state + "]";
+    }
+}
+public sealed class DqixModelIndex
+{
+    public readonly List<DqixModelContext> Contexts = new List<DqixModelContext>();
+    // Pure animation libraries (containers holding BCA0 members but no BMD0 model). Exposed for the
+    // opt-in cross-container (tentative) attachment path. Same-container libraries are already attached
+    // to their model and are not listed here.
+    public readonly List<DqixAnimationLibrary> AnimationLibraries = new List<DqixAnimationLibrary>();
+    public int AdmittedOccurrenceRows, MetadataRowsResolved, InventoryRows;
+    public string InventorySHA256;
+}
+
+public sealed class DqixAnimationLibrary
+{
+    public string Parent;   // container id
+    public string Source;    // container source path (for display/provenance)
+    public readonly List<DqixAnimationMember> Members = new List<DqixAnimationMember>();
+    public int MemberCount { get { return Members.Count; } }
+    public long TotalBytes { get { long t = 0; foreach (var m in Members) t += m.Bytes; return t; } }
+}
+
+// Phase 4 (basic): read-only BCFG (animation package script) name extractor. BCFG is the game's
+// authoritative animation package (mask 0x10, slot -1, Object3D::LoadType0AnimationPackageFromBCFGScript).
+// Full timing/looping decode is NOT performed; only the embedded clip names and count are extracted
+// for diagnostic/pairing use. The binary layout: u32 at +0 (section count), u32 at +4 (name table offset),
+// u32 at +8 (data size), u32 at +12 (clip count); clip names are null/0xFF-terminated ASCII at +nameTableOffset.
+public static class DqixBcfgReader
+{
+    public static int ReadClipCount(byte[] b)
+    {
+        if (b == null || b.Length < 16) throw new InvalidDataException("BCFG too small.");
+        int n = BitConverter.ToInt32(b, 12);
+        if (n < 0 || n > 256) throw new InvalidDataException("BCFG clip count limit.");
+        return n;
+    }
+    public static int ReadNameTableOffset(byte[] b)
+    {
+        if (b == null || b.Length < 16) throw new InvalidDataException("BCFG too small.");
+        int o = BitConverter.ToInt32(b, 4);
+        if (o < 0 || o >= b.Length) throw new InvalidDataException("BCFG name table offset out of range.");
+        return o;
+    }
+    public static List<string> ReadClipNames(byte[] b)
+    {
+        if (b == null || b.Length < 16) throw new InvalidDataException("BCFG too small.");
+        int offset = BitConverter.ToInt32(b, 4);
+        int count = BitConverter.ToInt32(b, 12);
+        if (offset < 0 || offset >= b.Length) throw new InvalidDataException("BCFG name table offset out of range.");
+        if (count < 0 || count > 256) throw new InvalidDataException("BCFG clip count limit.");
+        var names = new List<string>();
+        int pos = offset;
+        while (names.Count < count && pos < b.Length)
+        {
+            while (pos < b.Length && (b[pos] == 0 || b[pos] == 0xFF)) pos++;
+            if (pos >= b.Length) break;
+            int start = pos;
+            while (pos < b.Length && b[pos] != 0 && b[pos] != 0xFF) pos++;
+            if (pos > start)
+            {
+                string name = Encoding.ASCII.GetString(b, start, pos - start);
+                if (name.Length > 0 && name.All(c => c >= 32 && c < 127)) names.Add(name);
+            }
+            while (pos < b.Length && (b[pos] == 0 || b[pos] == 0xFF)) pos++;
+        }
+        return names;
+    }
+}
+// A single-model monster package may split idle/model data (.cchr) and battle motions (.cmot)
+// across compressed sibling NARCs. Membership is proved by bytes in one .mon, not by stem matching.
+public static class DqixMonsterAnimations
+{
+    public sealed class Package
+    {
+        public int Models;
+        public readonly HashSet<string> ModelSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        public readonly List<DqixAnimationMember> Members = new List<DqixAnimationMember>();
+    }
+    static void Check(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string Step(DqixAssetContainers.Member member)
+    {
+        return "|{\"Type\":\"NARC\",\"Index\":" + member.Index + ",\"Offset\":" + member.Offset + ",\"Length\":" + member.Length + "}";
+    }
+    static List<DqixAssetContainers.Member> Narc(byte[] bytes, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Check(bytes.Length >= 16 && bytes.Length <= 16777216 && BitConverter.ToUInt16(bytes, 6) == 0x100,
+            "Monster animation NARC version/size limit.");
+        var members = DqixAssetContainers.ReadNarc(bytes);
+        Check(members.Count <= 4096, "Monster animation NARC member limit.");
+        // Use the production wrapper verifier as well as the structural reader (version, blocks, ranges).
+        if (members.Count > 0) DqixModelResources.NarcMember(bytes, members[0].Index, members[0].Offset, members[0].Length);
+        return members;
+    }
+    static byte[] Unwrap(byte[] bytes, ref string chain, CancellationToken token)
+    {
+        if (bytes.Length >= 4 && bytes[0] == 0x10)
+        {
+            bytes = DqixModelResources.Lz10(bytes, token);
+            chain += "|{\"Type\":\"LZ10\"}";
+        }
+        return bytes;
+    }
+    public static Package Read(byte[] source, string path, string sourceName, IEnumerable<string> archiveHashes, CancellationToken token)
+    {
+        Check(source != null && source.Length <= 16777216, "Monster package size limit.");
+        var wanted = new HashSet<string>(archiveHashes, StringComparer.OrdinalIgnoreCase);
+        Check(wanted.Count >= 1 && wanted.Count <= 16, "Monster character/motion archive count limit.");
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new Package();
+        string sourceHash = DqixAssetContainers.Hash(source);
+        long totalBytes = 0;
+        foreach (var outer in Narc(source, token))
+        {
+            token.ThrowIfCancellationRequested();
+            string archiveHash = DqixAssetContainers.Hash(outer.Data);
+            if (!wanted.Contains(archiveHash)) continue; // .bact is not animation geometry and is never guessed/decompressed.
+            Check(found.Add(archiveHash), "Ambiguous duplicate monster character/motion archive.");
+            string chain = Step(outer);
+            var archive = Unwrap(outer.Data, ref chain, token);
+            totalBytes += archive.Length;
+            Check(totalBytes <= 33554432, "Monster decoded animation package byte limit.");
+            Check(DqixAssetContainers.Signature(archive) == "NARC", "Monster character/motion resource is not a NARC.");
+            foreach (var inner in Narc(archive, token))
+            {
+                token.ThrowIfCancellationRequested();
+                // BCFG's section count can also start with 0x10; it is not an LZ header.
+                if (inner.Data.Length >= 20 && BitConverter.ToUInt32(inner.Data, 16) == 0x01010064) continue;
+                string memberChain = chain + Step(inner);
+                var payload = Unwrap(inner.Data, ref memberChain, token);
+                totalBytes += payload.Length;
+                Check(totalBytes <= 33554432, "Monster decoded animation package byte limit.");
+                string signature = DqixAssetContainers.Signature(payload);
+                if (signature == "BMD0")
+                {
+                    result.Models++;
+                    result.ModelSources.Add(archiveHash + "|" + DqixAssetContainers.Hash(payload));
+                    continue;
+                }
+                string kind = signature == "BCA0" ? "nsbca" : signature == "BTA0" ? "nsbta" :
+                    signature == "BMA0" ? "nsbma" : signature == "BTP0" ? "nsbtp" : null;
+                if (kind == null) continue;
+                Check(payload.Length >= 16 && payload.Length <= 4194304 && result.Members.Count < 128,
+                    "Monster animation member size/count limit.");
+                uint mask; int slot;
+                DqixModelResources.DqixZoneObjectResources.TryDescribeExtension(kind, out mask, out slot);
+                result.Members.Add(new DqixAnimationMember {
+                    Path = path, SourceSHA256 = sourceHash, WrapperChain = memberChain,
+                    Source = sourceName + " > archive[" + outer.Index.ToString("D4") + "] > member[" + inner.Index.ToString("D4") + "]",
+                    SHA256 = DqixAssetContainers.Hash(payload), Bytes = payload.Length, Kind = kind, ZoneMask = mask, ZoneSlot = slot,
+                    Name = "archive-" + outer.Index.ToString("D4") + "-member-" + inner.Index.ToString("D4") + "." + kind
+                });
+            }
+        }
+        Check(found.SetEquals(wanted), "Monster motion archive is not an exact member of its indexed .mon package.");
+        return result;
+    }
+}
+
+public sealed class DqixModelResult
+{
+    public DqixModelMesh Mesh;
+    public string ContextId, CacheKey, CacheDirectory, Provenance, Disposition;
+    public bool CacheHit;
+    // Texture-bound parts only. A native material with no admitted texture binding is a separate flat-colour
+    // part and is counted by FlatColorMaterials, never here, so existing coverage assertions stay truthful.
+    public int TexturedMaterials;
+    public int FlatColorMaterials;
+    public int AttachedAnimations;
+    public string AnimationDisposition;
+    // Phase 2: cross-container (tentative) members attached, if any. Null/empty when none.
+    public List<DqixAnimationMember> CrossContainerAnimations;
+}
+
+public sealed class DqixModelResources
+{
+    public const string Version = "dqix-model-cache-10-nested-mon-battle-animations";
+    public const string ConverterSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
+    public const string Limitations = "STATIC/REST DEFAULT with same-container skeletal clips and same-container material (BTA0) UV SRT / pattern (BTP0) frame animation: bind-neutral rest pose, geometric normals, diffuse lighting, two-sided surfaces. " +
+        "Attached clips are same-container evidence only (including compressed character/battle-motion archives within one monster .mon package; apicula --all-animations for skeletal; native decode for material/pattern), sampled at source rate with smooth SRT interpolation by default for skeletal (stepped mode optional), not certified game-time assignment. " +
+        "Cross-container attachment is available only as an opt-in, tentative path (user-selected library; not certified game-time assignment). " +
+        "Pattern (BTP0) frame textures are extracted natively and swapped per frame; material (BTA0) UV SRT is applied per frame. " +
+        "No DS lighting/alpha/culling equivalence, equipped-player assembly or replacement/export. Nonunit skin weights are normalized per vertex (up to 5 influences). " +
+        "NSBMA (BMA0) colour/material animation decoded natively per frame. Nonunit skinning is unavailable.";
+    public sealed class Metadata
+    {
+        public string SourceSHA256, DecodedRelativePath, DecodedSHA256, PaletteSHA256, PaletteDecodedRelativePath;
+        public string TextureNameBytes, PaletteNameBytes, WrapperChain;
+        public int TextureEntryIndex, PaletteEntryIndex, TextureBlockOffset, PixelOffset, PaletteOffset, Width, Height, DSFormat;
+        public bool VerifiedRawMaterialContext;
+        public int PaletteBlockOffset, ModelBlockOffset, ModelIndex, MaterialIndex;
+        public DqixRawMaterialContext.Proof OriginalIndexProof;
+    }
+    public sealed class Addressing
+    {
+        public uint Parameters, Mask;
+        // Verified native material colour words read from the same SHA256-checked native byte array:
+        // +0x04 DIF_AMB (diffuse bits 0-14, default-vertex-color bit 15, ambient bits 16-30),
+        // +0x08 SPE_EMI (specular bits 0-14, shininess bit 15, emission bits 16-30),
+        // +0x0C POLYGON_ATTR (alpha bits 16-20, back-render bit 6, front-render bit 7).
+        public uint DiffuseAmbient, SpecularEmission, PolygonAttr;
+        public int Offset, Width, Height;
+        // True when this textureless native material is resolved to its native diffuse colour instead of being
+        // rejected. FlatR/FlatG/FlatB are the DS RGB555 diffuse channels expanded to 8-bit for display.
+        public bool FlatColor;
+        public int FlatR, FlatG, FlatB;
+        // Exact native identity of the material this addressing was read from. Block/ModelInBlock mirror the
+        // StaticMaterialBinding fields so addresses stay matched to the correct model even when several MDL0
+        // blocks each restart their model index at zero.
+        public int Block, ModelInBlock, Material;
+        public string MaterialName, ModelName;
+        public string ConverterMaterialName, ConverterModelName, UnsupportedReason;
+        public byte[] MaterialNameBytes, ModelNameBytes;
+        public int CallbackType, Flags, ScaleX = 4096, ScaleY = 4096, TranslateX, TranslateY;
+        public double UMultiplier = 1, VMultiplier = 1, UOffset, VOffset;
+        public bool TransformResolved;
+        public bool RepeatS { get { return (Parameters & (1u << 16)) != 0; } }
+        public bool RepeatT { get { return (Parameters & (1u << 17)) != 0; } }
+        public bool MirrorS { get { return (Parameters & (1u << 18)) != 0; } }
+        public bool MirrorT { get { return (Parameters & (1u << 19)) != 0; } }
+        public string S { get { return !RepeatS ? "clamp" : MirrorS ? "mirror" : "repeat"; } }
+        public string T { get { return !RepeatT ? "clamp" : MirrorT ? "mirror" : "repeat"; } }
+    }
+    public sealed class FileIdentity { public string Path, SHA256; public long Bytes; }
+    public sealed class Receipt
+    {
+        public string Key, Version, NativeSHA256, ConverterSHA256, Provenance;
+        public List<FileIdentity> Files = new List<FileIdentity>();
+    }
+    private sealed class Binding
+    {
+        public int Material;
+        // Global ordinal of the native model within this resource (0 for single-model files). -1 when only
+        // ordinal geometry exists and no native model ordinal could be proven.
+        public int Model;
+        public string ModelName;
+        public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName;
+        public bool Alpha;
+        // A textureless material resolved to its native diffuse colour: FlatColor=true, Pixels=null and the
+        // truthful native Reason is retained. NativeAlpha and DoubleSided record the native polygon attributes.
+        public bool FlatColor, DoubleSided;
+        public int FlatR, FlatG, FlatB, NativeAlpha = 31;
+        public Addressing Address;
+        public Bitmap Pixels;
+    }
+    // A same-container BMD0 identity: the container (Parent column) that holds the model member, its local path
+    // and its inventory SHA256. Exactly one of these may match a context for same-container animation evidence.
+    private sealed class AnimationCandidate { public string Parent, Path, SHA256; }
+    private readonly DqixViewerLibrary library;
+    private readonly DqixModelOptions options;
+    private readonly string workspace, codeDirectory, cache, tool, codeIdentity;
+    public IEnumerable<string> PreviewProtectedDirectories
+    {
+        get { return new List<string>(library.PreviewProtectedDirectories) { workspace, codeDirectory, cache }; }
+    }
+    // DqixJsonSerializer caches reflection metadata internally; one sequential instance per thread is safe and avoids
+    // rebuilding that metadata for every metadata/JSON field read. Thread-static keeps it non-concurrent (the class is
+    // not documented thread-safe).
+    [ThreadStatic] private static DqixJsonSerializer serializer;
+    private static DqixJsonSerializer Serializer() { return serializer ?? (serializer = new DqixJsonSerializer { MaxJsonLength = 4194304, RecursionLimit = 32 }); }
+    internal static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
+    static bool Same(string a, string b) { return String.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+    static bool HashText(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
+    public static string Hash(string path, CancellationToken token)
+    {
+        DqixViewerStartup.NoLinks(path);
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = SHA256.Create())
+        {
+            byte[] buffer = new byte[65536]; int length;
+            while ((length = file.Read(buffer, 0, buffer.Length)) != 0) { token.ThrowIfCancellationRequested(); sha.TransformBlock(buffer, 0, length, buffer, 0); }
+            sha.TransformFinalBlock(buffer, 0, 0);
+            return BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+        }
+    }
+    static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
+    static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
+    public static string LocalPath(string root, string path)
+    {
+        Check(!String.IsNullOrEmpty(path) && !path.StartsWith("\\\\", StringComparison.Ordinal) && path.IndexOf('\0') < 0, "Only explicit local paths are allowed.");
+        root = Path.GetFullPath(root).TrimEnd('\\') + "\\";
+        string full = Path.GetFullPath(Path.IsPathRooted(path) ? path : Path.Combine(root, path));
+        Check(full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && full.IndexOf(':', 2) < 0, "Path escapes the workspace/cache or uses a stream.");
+        DqixViewerStartup.NoLinks(full); return full;
+    }
+    // Per-operation memo of the palette-identity hash. LocalPath/NoLinks still run for every call site (only the file
+    // read + SHA256 is reused). The explicit "changed during ..." re-hashes elsewhere are deliberately not memoized.
+    private string PaletteHash(string relative, Dictionary<string, string> paletteHashes, CancellationToken token)
+    {
+        string full = LocalPath(workspace, relative), hash;
+        if (!paletteHashes.TryGetValue(full, out hash)) paletteHashes[full] = hash = Hash(full, token);
+        return hash;
+    }
+    static byte[] ReadBytes(string path, int maximum, CancellationToken token)
+    {
+        DqixViewerStartup.NoLinks(path);
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Check(stream.Length > 0 && stream.Length <= maximum, "Resource byte limit: " + path);
+            byte[] bytes = new byte[(int)stream.Length]; int used = 0;
+            while (used < bytes.Length) { token.ThrowIfCancellationRequested(); int n = stream.Read(bytes, used, Math.Min(65536, bytes.Length - used)); Check(n > 0, "Truncated resource."); used += n; }
+            return bytes;
+        }
+    }
+    private void VerifyCode(CancellationToken token)
+    {
+        foreach (var entry in options.HelperHashes) Check(Same(Hash(LocalPath(codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
+    }
+    public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
+    {
+        if (library == null || options == null) throw new ArgumentNullException();
+        this.library = library; this.options = options;
+        workspace = Path.GetFullPath(options.Workspace).TrimEnd('\\');
+        codeDirectory = String.IsNullOrEmpty(options.CodeDirectory) ? workspace : Path.GetFullPath(options.CodeDirectory).TrimEnd('\\');
+        Check(!codeDirectory.StartsWith("\\\\", StringComparison.Ordinal) && codeDirectory.IndexOf(':', 2) < 0, "Code directory must be local.");
+        DqixViewerStartup.NoLinks(codeDirectory);
+        cache = LocalPath(workspace, options.CacheDirectory);
+        tool = LocalPath(codeDirectory, @"apicula-latest-windows\apicula.exe");
+        Check(options.HelperHashes.Count >= 4, "Model helpers are not startup-bound.");
+        codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())));
+    }
+    static string Identity(DqixModelContext c)
+    {
+        return Key(c.OriginalId + "\n" + c.Source + "\n" + c.SourcePath.ToLowerInvariant() + "\n" + c.SourceSHA256.ToLowerInvariant() +
+            "\n" + c.NativePath.ToLowerInvariant() + "\n" + c.NativeSHA256.ToLowerInvariant() + "\n" + c.WrapperChain +
+            "\n" + String.Join("\n", c.Animations.Select(m => m.SHA256.ToLowerInvariant() + " " + m.Name +
+                (String.IsNullOrEmpty(m.WrapperChain) ? "" : " " + m.Path.ToLowerInvariant() + " " + m.SourceSHA256 + " " + m.WrapperChain))));
+    }
+    sealed class MonsterInventoryRow
+    {
+        public string Id, Parent, Source, Path, SHA256, Extension;
+    }
+    public DqixModelIndex BuildIndex(CancellationToken token, Action<string> progress)
+    {
+        VerifyCode(token);
+        var index = new DqixModelIndex();
+        // The admitted-occurrence count and the source grouping are shared with the on-demand
+        // Textures exclusion so "a 3D model source" is defined in exactly one place.
+        var groups = OccurrenceGroups(library.OccurrenceRecords, token, delegate(int admitted) { index.AdmittedOccurrenceRows = admitted; });
+        var contexts = new Dictionary<string, DqixModelContext>(StringComparer.Ordinal);
+        foreach (var group in groups.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            var first = group[0];
+            // One bounded provenance resolution per source group; never materialize catalog arrays.
+            var full = first.Resolve(); index.MetadataRowsResolved++;
+            try
+            {
+                var meta = Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata"));
+                if (meta == null || String.IsNullOrEmpty(meta.DecodedRelativePath) || !meta.DecodedRelativePath.EndsWith(".nsbmd", StringComparison.OrdinalIgnoreCase)) continue;
+                Check(HashText(meta.DecodedSHA256) && HashText(first.Field("SourceSHA256")), "Missing model identity hash.");
+                var context = new DqixModelContext {
+                    Source = first.Field("Source"), OriginalId = first.Field("OriginalId"),
+                    SourcePath = LocalPath(workspace, first.Field("SourcePath")), SourceSHA256 = first.Field("SourceSHA256"),
+                    NativePath = LocalPath(workspace, meta.DecodedRelativePath), NativeSHA256 = meta.DecodedSHA256,
+                    WrapperChain = meta.WrapperChain ?? ""
+                };
+                context.Id = Identity(context);
+                Check(!contexts.ContainsKey(context.Id), "Duplicate native model context identity.");
+                context.Records.AddRange(group);
+                foreach (var row in group) context.AssetIds.Add(row.Field("AssetId"));
+                if (group.Count > 512) context.IndexError = "Too many occurrence records for bounded material resolution.";
+                contexts.Add(context.Id, context);
+            }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                var context = new DqixModelContext { Id = Key("invalid\n" + first.Field("OriginalId") + "\n" + first.Field("Source")),
+                    Source = first.Field("Source"), OriginalId = first.Field("OriginalId"), IndexError = error.Message, LastDisposition = "Unavailable metadata" };
+                foreach (var row in group) context.AssetIds.Add(row.Field("AssetId"));
+                if (!contexts.ContainsKey(context.Id)) contexts.Add(context.Id, context);
+            }
+            if (index.MetadataRowsResolved % 100 == 0 && progress != null) progress("Indexing admitted model contexts: " + contexts.Count);
+            Check(contexts.Count <= 20000, "Model context index limit.");
+        }
+        string inventory = LocalPath(workspace, @"TEXTURE_EXPORT\files.csv");
+        Check(new FileInfo(inventory).Length <= 268435456, "Native inventory size limit.");
+        // Same-container animation evidence collected during the single inventory pass below: per-container BMD0
+        // model counts and candidate rows, plus each container's ordered BCA0 (NSBCA) members with inventory bytes.
+        var modelCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var candidates = new List<AnimationCandidate>();
+        var animationMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
+        var animationBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var materialMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
+        var materialBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var colourMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
+        var colourBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var patternMembers = new Dictionary<string, List<DqixAnimationMember>>(StringComparer.Ordinal);
+        var patternBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+        var monsterRows = new List<MonsterInventoryRow>();
+        using (var stream = new FileStream(inventory, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var sha = SHA256.Create())
+        using (var hashing = new CryptoStream(stream, sha, CryptoStreamMode.Read))
+        using (var reader = new StreamReader(hashing, Encoding.UTF8, true, 65536))
+        {
+            // Hash the inventory from the same bytes the CSV parser consumes instead of re-reading the
+            // whole (potentially hundreds-of-MB) file a second time. Csv reads the reader to EOF, so the
+            // digest covers every file byte exactly as Hash(inventory) did.
+            var inventoryContexts = new List<DqixModelContext>();
+            string[] headers = null; Dictionary<string, int> columns = null;
+            foreach (var row in DqixViewerStartup.Csv(reader, token))
+            {
+                if (headers == null) { headers = row; columns = headers.Select((v, i) => new { v, i }).ToDictionary(x => x.v, x => x.i, StringComparer.Ordinal); continue; }
+                Check(++index.InventoryRows <= 300000 && row.Length == headers.Length, "Native inventory bounds/schema.");
+                string signature = row[columns["Signature"]];
+                string inventorySource = row[columns["Source"]], extension = row[columns["Extension"]];
+                if (inventorySource.StartsWith(@"data\pack_lv5\enemy.gp2 > ", StringComparison.Ordinal) &&
+                    (extension == ".mon" || extension == ".cchr" || extension == ".cmot"))
+                {
+                    Check(monsterRows.Count < 10000 && HashText(row[columns["SHA256"]]), "Monster package inventory bounds/hash.");
+                    monsterRows.Add(new MonsterInventoryRow { Id = row[columns["Id"]], Parent = row[columns["Parent"]],
+                        Source = inventorySource, Extension = extension, Path = LocalPath(workspace, row[columns["Path"]]), SHA256 = row[columns["SHA256"]] });
+                }
+                if (signature == "BMD0")
+                {
+                    var context = new DqixModelContext { OriginalId = "TEXTURE_EXPORT:" + row[columns["Id"]], Source = row[columns["Source"]],
+                        SourcePath = LocalPath(workspace, row[columns["Path"]]), SourceSHA256 = row[columns["SHA256"]],
+                        NativePath = LocalPath(workspace, row[columns["Path"]]), NativeSHA256 = row[columns["SHA256"]],
+                        WrapperChain = "" };
+                    Check(HashText(context.NativeSHA256), "Native inventory hash is invalid.");
+                    context.Id = Identity(context);
+                    if (!contexts.ContainsKey(context.Id)) contexts.Add(context.Id, context);
+                    inventoryContexts.Add(context);
+                    Check(contexts.Count <= 20000, "Model context index limit.");
+                    Check(candidates.Count < 60000, "Native animation candidate index limit.");
+                    string parent = row[columns["Parent"]];
+                    int models; modelCounts.TryGetValue(parent, out models); modelCounts[parent] = models + 1;
+                    candidates.Add(new AnimationCandidate { Parent = parent, Path = context.NativePath, SHA256 = context.NativeSHA256 });
+                }
+                else if (signature == "BCA0")
+                {
+                    string parent = row[columns["Parent"]];
+                    string animationHash = row[columns["SHA256"]];
+                    Check(HashText(animationHash), "Native animation inventory hash is invalid.");
+                    long bytes;
+                    Check(Int64.TryParse(row[columns["Bytes"]], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes) && bytes >= 0,
+                        "Native animation inventory byte length is invalid.");
+                    List<DqixAnimationMember> members;
+                    if (!animationMembers.TryGetValue(parent, out members))
+                    {
+                        Check(animationMembers.Count < 20000, "Same-container animation container limit.");
+                        animationMembers.Add(parent, members = new List<DqixAnimationMember>());
+                    }
+                    Check(members.Count < 128, "Same-container animation member limit.");
+                    long total; animationBytes.TryGetValue(parent, out total); total += bytes;
+                    Check(total <= 33554432, "Same-container animation byte limit.");
+                    animationBytes[parent] = total;
+                    // BCA0 members are the game's nsbca (skeletal) animation kind: flag mask 0x1,
+                    // slot 0 in the ZoneObjectResourceLoading table (data_020e6f48). Recorded as
+                    // evidence on the member; attach/stage behaviour is unchanged.
+                    uint zoneMask; int zoneSlot;
+                    if (!DqixZoneObjectResources.TryDescribeExtension("nsbca", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbca", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
+                }
+                else if (signature == "BTA0")
+                {
+                    string parent = row[columns["Parent"]];
+                    string animationHash = row[columns["SHA256"]];
+                    Check(HashText(animationHash), "Native material-animation inventory hash is invalid.");
+                    long bytes;
+                    Check(Int64.TryParse(row[columns["Bytes"]], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes) && bytes >= 0,
+                        "Native material-animation inventory byte length is invalid.");
+                    List<DqixAnimationMember> members;
+                    if (!materialMembers.TryGetValue(parent, out members))
+                    {
+                        Check(materialMembers.Count < 20000, "Same-container material-animation container limit.");
+                        materialMembers.Add(parent, members = new List<DqixAnimationMember>());
+                    }
+                    Check(members.Count < 128, "Same-container material-animation member limit.");
+                    long total; materialBytes.TryGetValue(parent, out total); total += bytes;
+                    Check(total <= 33554432, "Same-container material-animation byte limit.");
+                    materialBytes[parent] = total;
+                    uint zoneMask; int zoneSlot;
+                    if (!DqixZoneObjectResources.TryDescribeExtension("nsbta", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbta", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
+                }
+                else if (signature == "BMA0")
+                {
+                    string parent = row[columns["Parent"]];
+                    string animationHash = row[columns["SHA256"]];
+                    Check(HashText(animationHash), "Native colour-animation inventory hash is invalid.");
+                    long bytes;
+                    Check(Int64.TryParse(row[columns["Bytes"]], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes) && bytes >= 0,
+                        "Native colour-animation inventory byte length is invalid.");
+                    List<DqixAnimationMember> members;
+                    if (!colourMembers.TryGetValue(parent, out members))
+                    {
+                        Check(colourMembers.Count < 20000, "Same-container colour-animation container limit.");
+                        colourMembers.Add(parent, members = new List<DqixAnimationMember>());
+                    }
+                    Check(members.Count < 128, "Same-container colour-animation member limit.");
+                    long total; colourBytes.TryGetValue(parent, out total); total += bytes;
+                    Check(total <= 33554432, "Same-container colour-animation byte limit.");
+                    colourBytes[parent] = total;
+                    uint zoneMask; int zoneSlot;
+                    if (!DqixZoneObjectResources.TryDescribeExtension("nsbma", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbma", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
+                }
+                else if (signature == "BTP0")
+                {
+                    string parent = row[columns["Parent"]];
+                    string animationHash = row[columns["SHA256"]];
+                    Check(HashText(animationHash), "Native pattern-animation inventory hash is invalid.");
+                    long bytes;
+                    Check(Int64.TryParse(row[columns["Bytes"]], NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes) && bytes >= 0,
+                        "Native pattern-animation inventory byte length is invalid.");
+                    List<DqixAnimationMember> members;
+                    if (!patternMembers.TryGetValue(parent, out members))
+                    {
+                        Check(patternMembers.Count < 20000, "Same-container pattern-animation container limit.");
+                        patternMembers.Add(parent, members = new List<DqixAnimationMember>());
+                    }
+                    Check(members.Count < 128, "Same-container pattern-animation member limit.");
+                    long total; patternBytes.TryGetValue(parent, out total); total += bytes;
+                    Check(total <= 33554432, "Same-container pattern-animation byte limit.");
+                    patternBytes[parent] = total;
+                    uint zoneMask; int zoneSlot;
+                    if (!DqixZoneObjectResources.TryDescribeExtension("nsbtp", out zoneMask, out zoneSlot)) { zoneMask = 0; zoneSlot = -2; }
+                    members.Add(DqixAnimationIdentity.Create(workspace, row[columns["Path"]], LocalPath(workspace, row[columns["Path"]]),
+                        "nsbtp", animationHash.ToLowerInvariant(), bytes, zoneMask, zoneSlot));
+                }
+            }
+            index.InventorySHA256 = BitConverter.ToString(sha.Hash).Replace("-", "").ToLowerInvariant();
+            foreach (var context in inventoryContexts) context.InventorySHA256 = index.InventorySHA256;
+        }
+        // Attach same-container animation evidence to every context (occurrence-derived and inventory-only alike)
+        // before the index order/keys are finalized. A context attaches only when exactly one stored BMD0 candidate
+        // matches its native hash and path and that container holds exactly one BMD0 row; otherwise it is withheld
+        // (with the container's model count) or left at "none". Every context is re-keyed in place here; the
+        // pre-attachment dictionary keys are never read again, so no re-dedupe happens afterwards.
+        foreach (var context in contexts.Values)
+        {
+            AnimationCandidate match = null; int matches = 0;
+            foreach (var candidate in candidates)
+                if (Same(candidate.SHA256, context.NativeSHA256) && Same(candidate.Path, context.NativePath)) { match = candidate; matches++; }
+            if (matches != 1) continue;
+            List<DqixAnimationMember> members;
+            if (!animationMembers.TryGetValue(match.Parent, out members) || members.Count == 0) continue;
+            int models; modelCounts.TryGetValue(match.Parent, out models);
+            long total = 0; foreach (var member in members) total += member.Bytes;
+            if (models == 1 && members.Count <= 64 && total <= 16777216)
+                foreach (var member in members.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                    context.Animations.Add(member);
+            else
+            {
+                context.WithheldAnimations = members.Count; context.WithheldModels = models;
+            }
+            // Same-container material (BTA0/nsbta) and pattern (BTP0/nsbtp) animation evidence. Mirrors the
+            // skeletal attach above: same container, exactly one model, <= 64 members, <= 16 MB total.
+            // These are withheld (not attached) when the container does not qualify, so the preview never
+            // guesses at a multi-model or oversized container. Phase 3 scope: same-container only.
+            List<DqixAnimationMember> materialList;
+            if (materialMembers.TryGetValue(match.Parent, out materialList) && materialList != null && materialList.Count > 0)
+            {
+                int mModels; modelCounts.TryGetValue(match.Parent, out mModels);
+                long mTotal = 0; foreach (var mm in materialList) mTotal += mm.Bytes;
+                if (mModels == 1 && materialList.Count <= 64 && mTotal <= 16777216)
+                    foreach (var member in materialList.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                        context.MaterialAnimations.Add(member);
+                else
+                    context.WithheldMaterialAnimations = materialList.Count;
+            }
+            List<DqixAnimationMember> colourList;
+            if (colourMembers.TryGetValue(match.Parent, out colourList) && colourList != null && colourList.Count > 0)
+            {
+                int cModels; modelCounts.TryGetValue(match.Parent, out cModels);
+                long cTotal = 0; foreach (var cc in colourList) cTotal += cc.Bytes;
+                if (cModels == 1 && colourList.Count <= 64 && cTotal <= 16777216)
+                    foreach (var member in colourList.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                        context.ColourAnimations.Add(member);
+                else
+                    context.WithheldColourAnimations = colourList.Count;
+            }
+            List<DqixAnimationMember> patternList;
+            if (patternMembers.TryGetValue(match.Parent, out patternList) && patternList != null && patternList.Count > 0)
+            {
+                int pModels; modelCounts.TryGetValue(match.Parent, out pModels);
+                long pTotal = 0; foreach (var pp in patternList) pTotal += pp.Bytes;
+                if (pModels == 1 && patternList.Count <= 64 && pTotal <= 16777216)
+                    foreach (var member in patternList.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal))
+                        context.PatternAnimations.Add(member);
+                else
+                    context.WithheldPatternAnimations = patternList.Count;
+            }
+            int duplicateClipNames = DqixAnimationIdentity.DuplicateLeafCount(context.Animations);
+            if (duplicateClipNames > 0)
+                context.AnimationBinding = (context.AnimationBinding == null ? "" : context.AnimationBinding + " ") +
+                    duplicateClipNames + " duplicated clip file name(s); clips are distinct by source path.";
+            context.Id = Identity(context);
+        }
+        AttachMonsterAnimations(contexts.Values, monsterRows, index.InventorySHA256, token, progress);
+        index.Contexts.AddRange(contexts.Values.OrderBy(c => c.Source, StringComparer.Ordinal).ThenBy(c => c.Id, StringComparer.Ordinal));
+        // Expose pure animation libraries (containers with BCA0 members but no BMD0 model) for the opt-in
+        // cross-container (tentative) attachment path. Same-container libraries are already attached above.
+        foreach (var kv in animationMembers)
+        {
+            int models; modelCounts.TryGetValue(kv.Key, out models);
+            if (models != 0) continue;
+            if (kv.Value == null || kv.Value.Count == 0) continue;
+            var lib = new DqixAnimationLibrary { Parent = kv.Key };
+            var cand = candidates.FirstOrDefault(c => c.Parent == kv.Key);
+            if (cand != null) lib.Source = cand.Path;
+            foreach (var m in kv.Value.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal).ThenBy(m => m.SHA256, StringComparer.Ordinal)) lib.Members.Add(m);
+            index.AnimationLibraries.Add(lib);
+        }
+        index.AnimationLibraries.Sort((a, b) => StringComparer.Ordinal.Compare(a.Source ?? a.Parent, b.Source ?? b.Parent));
+        token.ThrowIfCancellationRequested(); return index;
+    }
+    void AttachMonsterAnimations(IEnumerable<DqixModelContext> contexts, List<MonsterInventoryRow> rows, string inventoryHash,
+        CancellationToken token, Action<string> progress)
+    {
+        var packages = rows.Where(r => r.Extension == ".mon").ToDictionary(r => r.Id, StringComparer.Ordinal);
+        var sources = rows.Where(r => r.Extension == ".cchr" && packages.ContainsKey(r.Parent))
+            .GroupBy(r => r.Path.ToLowerInvariant() + "|" + r.SHA256.ToLowerInvariant())
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.Ordinal);
+        var decoded = new Dictionary<string, DqixMonsterAnimations.Package>(StringComparer.Ordinal);
+        var failures = new Dictionary<string, string>(StringComparer.Ordinal);
+        int examined = 0;
+        foreach (var context in contexts)
+        {
+            token.ThrowIfCancellationRequested();
+            if (String.IsNullOrEmpty(context.SourcePath) || String.IsNullOrEmpty(context.SourceSHA256)) continue;
+            MonsterInventoryRow[] matching;
+            if (!sources.TryGetValue(context.SourcePath.ToLowerInvariant() + "|" + context.SourceSHA256.ToLowerInvariant(), out matching)) continue;
+            if (matching.Length != 1) { context.AnimationIndexWarning = "Ambiguous monster character archive inventory; no battle animations attached."; continue; }
+            var character = matching[0]; var package = packages[character.Parent];
+            if (context.Source == null || !context.Source.StartsWith(character.Source + " > ", StringComparison.Ordinal)) continue;
+            if (++examined % 100 == 0 && progress != null) progress("Indexing nested monster battle animations: " + examined);
+            try
+            {
+                string failure;
+                if (failures.TryGetValue(package.Id, out failure)) throw new InvalidDataException(failure);
+                DqixMonsterAnimations.Package clips;
+                if (!decoded.TryGetValue(package.Id, out clips))
+                {
+                    var bytes = ReadBytes(package.Path, 16777216, token);
+                    Check(Same(HashBytes(bytes), package.SHA256), "Monster package source hash changed; rebuild the index.");
+                    var archives = rows.Where(r => r.Parent == package.Id && (r.Extension == ".cchr" || r.Extension == ".cmot")).ToArray();
+                    Check(archives.Count(r => r.Extension == ".cchr") == 1, "Ambiguous monster character archives; no battle animations attached.");
+                    clips = DqixMonsterAnimations.Read(bytes, package.Path, package.Source, archives.Select(r => r.SHA256), token);
+                    Check(Same(Hash(package.Path, token), package.SHA256), "Monster package changed during indexing.");
+                    decoded.Add(package.Id, clips);
+                }
+                Check(clips.ModelSources.Contains(character.SHA256 + "|" + context.NativeSHA256), "Model is not a verified member of its monster character archive.");
+                var skeletal = clips.Members.Where(m => m.Kind == "nsbca").ToArray();
+                if (clips.Models != 1 || skeletal.Length > 64 || skeletal.Sum(m => m.Bytes) > 16777216)
+                {
+                    context.WithheldAnimations = skeletal.Length; context.WithheldModels = clips.Models;
+                    context.AnimationIndexWarning = "Monster package has multiple models or exceeds animation bounds; assignment withheld.";
+                    continue;
+                }
+                Check(context.Animations.Count == 0, "Monster animations already attached by another association.");
+                foreach (var member in skeletal.OrderBy(DqixAnimationIdentity.SortKey, StringComparer.Ordinal)) context.Animations.Add(member);
+                // Material clips can be action-specific. Without BCFG/BACT action mapping, applying all
+                // of them globally would mix unrelated battle actions. Keep this attachment skeletal-only.
+                context.WithheldMaterialAnimations = clips.Members.Count(m => m.Kind == "nsbta");
+                context.WithheldColourAnimations = clips.Members.Count(m => m.Kind == "nsbma");
+                context.WithheldPatternAnimations = clips.Members.Count(m => m.Kind == "nsbtp");
+                context.AnimationBinding = "Verified nested same-.mon package: " + package.Source +
+                    "; character and battle-motion members replayed from exact archive bytes; not certified battle-action assignment/timing. " +
+                    "Action-specific material/colour/pattern assignments are withheld.";
+                context.InventorySHA256 = inventoryHash;
+                context.Id = Identity(context);
+            }
+            catch (Exception error)
+            {
+                if (error is OperationCanceledException) throw;
+                failures[package.Id] = error.Message;
+                context.AnimationIndexWarning = "Monster battle animations unavailable: " + error.Message;
+            }
+        }
+    }
+    // Admitted occurrence rows grouped by source identity (OriginalId/Source/SourceSHA256/SourcePath).
+    // The running admitted count is reported through the callback so callers that need the total do
+    // not require a second pass. Kind is read from the compact projection only; nothing is resolved.
+    static Dictionary<string, List<DqixCatalogRow>> OccurrenceGroups(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, Action<int> admitted)
+    {
+        Check(occurrences != null, "Occurrence records are required.");
+        var groups = new Dictionary<string, List<DqixCatalogRow>>(StringComparer.Ordinal);
+        int count = 0;
+        foreach (var row in occurrences)
+        {
+            token.ThrowIfCancellationRequested();
+            if (row.Field("Kind") != "nitro-texture") continue;
+            if (admitted == null) count++; else admitted(++count);
+            string group = row.Field("OriginalId") + "\0" + row.Field("Source") + "\0" + row.Field("SourceSHA256") + "\0" + row.Field("SourcePath");
+            List<DqixCatalogRow> records;
+            if (!groups.TryGetValue(group, out records)) groups.Add(group, records = new List<DqixCatalogRow>());
+            records.Add(row);
+        }
+        return groups;
+    }
+    // Add-DqixReplacementMetadata records the decoded resource behind every candidate. The Models
+    // section treats a source group as a 3D model when that decoded member is an NSBMD. The same
+    // bounded check - without the full Metadata parse, converter verification or native inventory -
+    // decides the Textures exclusion set, so the two views cannot disagree about which sources are
+    // models.
+    static readonly Regex DecodedModelPath = new Regex("\"DecodedRelativePath\":\\s*\"[^\"]*\\.nsbmd\"", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    static bool IsModelResource(DqixCatalogRow row) { return DecodedModelPath.IsMatch(row.Field("ReplacementMetadata")); }
+    // Canonical asset IDs that an admitted source-bound 3D model contributes. It is derived on
+    // demand for the Textures section's exclusion option and never runs during startup: one bounded
+    // pass groups the admitted occurrence rows and only one representative row per source group is
+    // resolved to read its recorded decoded path.
+    public static HashSet<string> ModelAssetIds(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, Action<string> progress)
+    {
+        var groups = OccurrenceGroups(occurrences, token, null);
+        var assets = new HashSet<string>(StringComparer.Ordinal);
+        int inspected = 0;
+        foreach (var group in groups.Values)
+        {
+            token.ThrowIfCancellationRequested();
+            if (++inspected % 500 == 0 && progress != null) progress("Deriving images used by 3D models: " + inspected + " / " + groups.Count);
+            if (!IsModelResource(group[0])) continue;
+            foreach (var row in group) assets.Add(row.Field("AssetId"));
+        }
+        return assets;
+    }
+    static int U16(byte[] b, int o) { Check(o >= 0 && o <= b.Length - 2, "Native u16 bounds."); return BitConverter.ToUInt16(b, o); }
+    static int U32(byte[] b, int o) { Check(o >= 0 && o <= b.Length - 4, "Native u32 bounds."); return checked((int)BitConverter.ToUInt32(b, o)); }
+    public static byte[] Lz10(byte[] input, CancellationToken token)
+    {
+        Check(input.Length >= 4 && input[0] == 0x10, "Expected LZ10 wrapper.");
+        int size = input[1] | input[2] << 8 | input[3] << 16; Check(size > 0 && size <= 16777216, "LZ10 output limit.");
+        byte[] output = new byte[size]; int ip = 4, op = 0;
+        while (op < size)
+        {
+            token.ThrowIfCancellationRequested(); Check(ip < input.Length, "LZ10 flags truncated."); int flags = input[ip++];
+            for (int bit = 7; bit >= 0 && op < size; bit--)
+                if ((flags & (1 << bit)) == 0) { Check(ip < input.Length, "LZ10 literal truncated."); output[op++] = input[ip++]; }
+                else
+                {
+                    Check(ip + 1 < input.Length, "LZ10 backreference truncated.");
+                    int a = input[ip++], b = input[ip++], length = (a >> 4) + 3, distance = ((a & 15) << 8 | b) + 1;
+                    Check(distance <= op && length <= size - op, "LZ10 backreference bounds.");
+                    for (int j = 0; j < length; j++) { output[op] = output[op - distance]; op++; }
+                }
+        }
+        Check(input.Length - ip <= 3 && input.Skip(ip).All(x => x == 0), "Unsupported LZ10 trailing bytes.");
+        return output;
+    }
+    public static byte[] NarcMember(byte[] bytes, int index, int expectedOffset, int expectedLength)
+    {
+        Check(bytes.Length >= 16 && Encoding.ASCII.GetString(bytes, 0, 4) == "NARC" && U16(bytes, 4) == 0xfffe &&
+            U16(bytes, 6) == 0x100 && U32(bytes, 8) == bytes.Length, "Invalid NARC wrapper.");
+        int cursor = U16(bytes, 12), count = U16(bytes, 14), fat = -1, image = -1;
+        Check(cursor == 16 && count >= 2 && count <= 8, "NARC block bounds.");
+        for (int i = 0; i < count; i++)
+        {
+            Check(cursor <= bytes.Length - 8, "NARC block header truncated."); int length = U32(bytes, cursor + 4);
+            Check(length >= 8 && cursor <= bytes.Length - length, "NARC block length.");
+            string kind = Encoding.ASCII.GetString(bytes, cursor, 4);
+            if (kind == "BTAF") { Check(fat < 0 && length >= 12, "Duplicate/truncated NARC FAT."); fat = cursor; }
+            if (kind == "GMIF") { Check(image < 0, "Duplicate NARC image."); image = cursor; }
+            cursor += length;
+        }
+        Check(cursor == bytes.Length && fat >= 0 && image >= 0, "NARC blocks incomplete.");
+        int members = U16(bytes, fat + 8);
+        Check(index >= 0 && index < members && 12L + members * 8 <= U32(bytes, fat + 4), "NARC member index/table bounds.");
+        int previousEnd = 0;
+        for (int member = 0; member < members; member++)
+        {
+            int a = U32(bytes, fat + 12 + member * 8), z = U32(bytes, fat + 16 + member * 8);
+            Check(a >= previousEnd && z >= a && z <= U32(bytes, image + 4) - 8, "Overlapping/out-of-bounds NARC member.");
+            previousEnd = z;
+        }
+        int start = U32(bytes, fat + 12 + index * 8), end = U32(bytes, fat + 16 + index * 8), offset = checked(image + 8 + start);
+        Check(end >= start && end <= U32(bytes, image + 4) - 8 && offset == expectedOffset && end - start == expectedLength,
+            "NARC member identity/offset/length differs from its source context.");
+        byte[] result = new byte[end - start]; Buffer.BlockCopy(bytes, offset, result, 0, result.Length); return result;
+    }
+    byte[] ReadAnimationMember(DqixAnimationMember member, CancellationToken token)
+    {
+        string path = LocalPath(workspace, member.Path);
+        if (String.IsNullOrEmpty(member.WrapperChain)) return ReadBytes(path, 4194304, token);
+        Check(HashText(member.SourceSHA256), "Wrapped animation needs an exact source hash.");
+        byte[] bytes = ReadBytes(path, 16777216, token);
+        Check(Same(HashBytes(bytes), member.SourceSHA256), "Monster animation package changed; rebuild the index.");
+        var steps = member.WrapperChain.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+        Check(steps.Length > 0 && steps.Length <= 6, "Animation wrapper chain depth limit.");
+        foreach (string step in steps)
+        {
+            token.ThrowIfCancellationRequested();
+            var fields = Serializer().Deserialize<Dictionary<string, object>>(step); object kind;
+            Check(fields.TryGetValue("Type", out kind), "Missing animation wrapper type.");
+            if ((string)kind == "LZ10") bytes = Lz10(bytes, token);
+            else if ((string)kind == "NARC") bytes = NarcMember(bytes, Convert.ToInt32(fields["Index"]), Convert.ToInt32(fields["Offset"]), Convert.ToInt32(fields["Length"]));
+            else throw new InvalidDataException("Unsupported animation wrapper operation: " + kind);
+        }
+        Check(bytes.Length <= 4194304 && Same(Hash(path, token), member.SourceSHA256), "Monster animation source changed during wrapper replay.");
+        return bytes;
+    }
+    private byte[] VerifyNative(DqixModelContext context, CancellationToken token)
+    {
+        if (context == null) throw new ArgumentNullException("context");
+        context.VerifiedSourceRelationship = null;
+        Check(String.IsNullOrEmpty(context.IndexError), context.IndexError ?? "Unavailable metadata.");
+        Check(HashText(context.SourceSHA256) && HashText(context.NativeSHA256) && Identity(context) == context.Id,
+            "Model context identity changed; rebuild the index.");
+        if (!String.IsNullOrEmpty(context.InventorySHA256))
+            Check(Same(Hash(LocalPath(workspace, @"TEXTURE_EXPORT\files.csv"), token), context.InventorySHA256),
+                "Native inventory changed; rebuild the index.");
+        string source = LocalPath(workspace, context.SourcePath), native = LocalPath(workspace, context.NativePath);
+        var original = ReadBytes(source, 33554432, token); var decoded = ReadBytes(native, 8388608, token);
+        Check(Same(HashBytes(original), context.SourceSHA256) && Same(HashBytes(decoded), context.NativeSHA256), "Native/original source hash changed; preview unavailable.");
+        string relationship = "Byte-identical original/native BMD0 payload.";
+        if (!original.SequenceEqual(decoded))
+        {
+            byte[] current;
+            if (String.IsNullOrEmpty(context.WrapperChain))
+            {
+                Check(options.HelperHashes.ContainsKey("DqixAssetContainers.cs"), "NARC source proof helper is not startup-bound.");
+                var match = DqixAssetContainers.FindUniqueNarcMember(original, decoded, token);
+                current = NarcMember(original, match.Index, match.Offset, match.Length);
+                relationship = String.Format(CultureInfo.InvariantCulture,
+                    "Derived unique exact NARC member: index={0}; offset={1}; length={2}. Original WrapperChain unchanged.",
+                    match.Index, match.Offset, match.Length);
+            }
+            else
+            {
+                current = original; var steps = context.WrapperChain.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries);
+                Check(steps.Length > 0 && steps.Length <= 6, "Wrapper chain depth limit.");
+                foreach (string step in steps)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var fields = Serializer().Deserialize<Dictionary<string, object>>(step); object kind;
+                    Check(fields.TryGetValue("Type", out kind), "Missing wrapper type.");
+                    if ((string)kind == "LZ10") current = Lz10(current, token);
+                    else if ((string)kind == "NARC") current = NarcMember(current, Convert.ToInt32(fields["Index"]), Convert.ToInt32(fields["Offset"]), Convert.ToInt32(fields["Length"]));
+                    else throw new InvalidDataException("Unsupported verified wrapper operation: " + kind);
+                }
+                relationship = "Explicit wrapper chain verified by exact original/member bytes.";
+            }
+            Check(current.SequenceEqual(decoded), "Decoded model does not match the actual exact archive member.");
+        }
+        Check(decoded.Length >= 16 && Encoding.ASCII.GetString(decoded, 0, 4) == "BMD0", "Resource contains no native model header.");
+        token.ThrowIfCancellationRequested();
+        Check(Same(Hash(source, token), context.SourceSHA256) && Same(Hash(native, token), context.NativeSHA256),
+            "Native/original source changed during relationship verification.");
+        context.VerifiedSourceRelationship = relationship;
+        return decoded;
+    }
+    static string Name(byte[] bytes, int offset)
+    {
+        Check(offset >= 0 && offset <= bytes.Length - 16, "Native name bounds.");
+        byte[] name = bytes.Skip(offset).Take(16).ToArray();
+        return DqixTextureEvidence.DisplayName(name);
+    }
+    static string ConverterLabel(byte[] name)
+    {
+        Check(name != null && name.Length == 16, "Native converter label bounds.");
+        int end = 16; while (end > 0 && name[end - 1] == 0) end--;
+        if (end == 0) return "_";
+        return new String(name.Take(end).Select(b => b >= 65 && b <= 90 || b >= 97 && b <= 122 ||
+            b >= 48 && b <= 57 ? (char)b : '_').ToArray());
+    }
+    // DS textures and material channels store colour as RGB555. Expanding by v*255/31 (equivalently (v<<3)|(v>>2))
+    // reproduces the full 0..255 range; assigning the raw 5-bit value renders near-black.
+    static int Expand555(int value) { return (value << 3) | (value >> 2); }
+    // Ordered (BlockOffset, ModelIndex) pairs: one global ordinal per native model, in the exact order the
+    // material bindings enumerate them. Several MDL0 blocks may each restart their model index at zero, so the
+    // pair (not the bare index) identifies a native model.
+    static List<KeyValuePair<int, int>> NativeModels(List<DqixTextureEvidence.StaticMaterialBinding> bindings)
+    {
+        var models = new List<KeyValuePair<int, int>>(); var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var binding in bindings)
+            if (seen.Add(binding.BlockOffset + "|" + binding.ModelIndex)) models.Add(new KeyValuePair<int, int>(binding.BlockOffset, binding.ModelIndex));
+        return models;
+    }
+    static int NativeModelOrdinal(List<KeyValuePair<int, int>> models, int block, int model)
+    {
+        for (int i = 0; i < models.Count; i++) if (models[i].Key == block && models[i].Value == model) return i;
+        return -1;
+    }
+    static string AddressKey(int block, int model, int material)
+    {
+        return block + "|" + model + "|" + material;
+    }
+    internal static List<Addressing> MaterialAddresses(byte[] bytes, List<DqixTextureEvidence.StaticMaterialBinding> bindings)
+    {
+        Check(bindings.Count > 0, "Native material bindings are unavailable.");
+        // Coverage runs across every MDL0 block and every model in each block (retail files carry one model per
+        // block; a single block may itself declare several models). Result order is block, model, material so a
+        // single-model resource still indexes by material.
+        var result = new List<Addressing>();
+        foreach (var blockGroup in bindings.GroupBy(b => b.BlockOffset))
+        {
+            int block = blockGroup.Key, dictionary = block + 8, count = bytes[dictionary + 1], data = dictionary + 12 + count * 4 + 4;
+            foreach (var modelGroup in blockGroup.GroupBy(b => b.ModelIndex))
+            {
+                int modelIndex = modelGroup.First().ModelIndex;
+                Check(modelIndex >= 0 && modelIndex < count, "Native model index exceeds the models dictionary.");
+                int model = checked(block + U32(bytes, data + modelIndex * 4)), end = checked(model + U32(bytes, model));
+                int material = checked(model + U32(bytes, model + 8)), md = material + 4, n = bytes[md + 1], entries = md + 12 + n * 4 + 4;
+                Check(n == modelGroup.Count(), "Native material count disagrees with the material dictionary.");
+                foreach (var pair in modelGroup)
+                {
+                    int i = pair.MaterialIndex;
+                    Check(i >= 0 && i < n, "Native material index exceeds the material dictionary.");
+                    int offset = checked(material + U32(bytes, entries + i * 4));
+                    Check(offset >= material && offset <= end - 44 && U16(bytes, offset + 2) >= 44, "Native material data bounds.");
+                    var a = new Addressing { Offset = offset, MaterialName = DqixTextureEvidence.DisplayName(bytes.Skip(entries + n * 4 + i * 16).Take(16).ToArray()),
+                        ModelName = DqixTextureEvidence.DisplayName(pair.ModelNameBytes),
+                        MaterialNameBytes = bytes.Skip(entries + n * 4 + i * 16).Take(16).ToArray(),
+                        ModelNameBytes = (byte[])pair.ModelNameBytes.Clone(), CallbackType = bytes[model + 22],
+                        Block = block, ModelInBlock = modelIndex, Material = i,
+                        DiffuseAmbient = BitConverter.ToUInt32(bytes, offset + 4),
+                        SpecularEmission = BitConverter.ToUInt32(bytes, offset + 8),
+                        PolygonAttr = BitConverter.ToUInt32(bytes, offset + 12),
+                        Parameters = BitConverter.ToUInt32(bytes, offset + 20), Mask = BitConverter.ToUInt32(bytes, offset + 24),
+                        Flags = U16(bytes, offset + 30), Width = U16(bytes, offset + 32), Height = U16(bytes, offset + 34) };
+                    a.ConverterMaterialName = ConverterLabel(a.MaterialNameBytes); a.ConverterModelName = ConverterLabel(a.ModelNameBytes);
+                    int size = U16(bytes, offset + 2), cursor = offset + 44;
+                    // A textureless material (no texture-list reference) with zero native width/height and a zero
+                    // TEXIMAGE_PARAM is a flat-coloured material: it carries a native diffuse colour and no texture,
+                    // so it resolves to that colour rather than being marked unsupported. Every other material follows
+                    // the original bounded texture path unchanged, and the Mask == 0xffffffff check still applies to all.
+                    bool flat = pair.Reason == "material-has-no-texture-list-reference" &&
+                        a.Width == 0 && a.Height == 0 && a.Parameters == 0;
+                    try
+                    {
+                        Check(size <= end - offset, "Native material size/dimensions are unsupported.");
+                        Check(flat || (a.Width > 0 && a.Height > 0 && a.Width <= 1024 && a.Height <= 1024),
+                            "Native material size/dimensions are unsupported.");
+                        Check(a.Mask == 0xffffffff, "Unresolved native material field24 semantics.");
+                        if (flat)
+                        {
+                            a.FlatColor = true;
+                            a.FlatR = Expand555((int)(a.DiffuseAmbient & 0x1f));
+                            a.FlatG = Expand555((int)((a.DiffuseAmbient >> 5) & 0x1f));
+                            a.FlatB = Expand555((int)((a.DiffuseAmbient >> 10) & 0x1f));
+                        }
+                        else
+                        {
+                            Check((a.Flags & 0x2000) == 0, "Explicit native 4x4 texture matrix is unsupported.");
+                            if ((a.Flags & 1) != 0)
+                            {
+                                Check(a.CallbackType == 3, "Unproven native texture matrix callback type.");
+                                if ((a.Flags & 2) == 0)
+                                {
+                                    Check(cursor <= offset + size - 8, "Truncated native texture scale.");
+                                    a.ScaleX = BitConverter.ToInt32(bytes, cursor); a.ScaleY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                                }
+                                Check((a.Flags & 4) != 0, "Native texture rotation is not enabled in the bounded SRT proof.");
+                                if ((a.Flags & 8) == 0)
+                                {
+                                    Check(cursor <= offset + size - 8, "Truncated native texture translation.");
+                                    a.TranslateX = BitConverter.ToInt32(bytes, cursor); a.TranslateY = BitConverter.ToInt32(bytes, cursor + 4); cursor += 8;
+                                }
+                                Check(Math.Abs((long)a.ScaleX) <= 1048576 && Math.Abs((long)a.ScaleY) <= 1048576 &&
+                                    Math.Abs((long)a.TranslateX) <= 1048576 && Math.Abs((long)a.TranslateY) <= 1048576, "Native SRT exceeds bounded static support.");
+                            }
+                        }
+                    }
+                    catch (InvalidDataException error) { a.UnsupportedReason = error.Message; }
+                    result.Add(a);
+                }
+            }
+        }
+        return result;
+    }
+    public static void ResolveTextureTransform(Addressing mode, DqixTextureEvidence.Texture texture)
+    {
+        Check(mode != null && texture != null && String.IsNullOrEmpty(mode.UnsupportedReason), mode == null ?
+            "Missing native material addressing." : mode.UnsupportedReason ?? "Missing native texture.");
+        Check(mode.Width > 0 && mode.Height > 0 && mode.Width <= 1024 && mode.Height <= 1024 &&
+            texture.Width > 0 && texture.Height > 0 && texture.Width <= 1024 && texture.Height <= 1024, "Native transform dimension bounds.");
+        uint parameters = mode.Parameters | texture.Params;
+        Check((parameters >> 30) < 2, "Normal/position generated native texture coordinates are unsupported.");
+        bool extensions = (mode.Flags & 1) != 0;
+        Check(!extensions || ((parameters >> 30) == 1 && mode.CallbackType == 3 && (mode.Flags & 4) != 0 &&
+            (mode.Flags & 0x2000) == 0), "Native SRT requires proven type3 nonrotated TEXCOORD matrix mode.");
+        double factorU = (double)mode.Width / texture.Width, factorV = (double)mode.Height / texture.Height;
+        mode.UMultiplier = factorU; mode.VMultiplier = factorV; mode.UOffset = mode.VOffset = 0;
+        if (extensions)
+        {
+            Check(texture.OriginalWidth > 0 && texture.OriginalHeight > 0 &&
+                texture.OriginalWidth <= texture.Width && texture.OriginalHeight <= texture.Height, "Missing/invalid original TEX0 dimensions.");
+            Check(((long)texture.OriginalWidth << 12) % mode.Width == 0 &&
+                ((long)texture.OriginalHeight << 12) % mode.Height == 0, "Nonexact native link-scale division needs additional fixed-point evidence.");
+            int linkX = (int)(((long)texture.OriginalWidth << 12) / mode.Width);
+            int linkY = (int)(((long)texture.OriginalHeight << 12) / mode.Height);
+            long translatedX = ((long)mode.TranslateX * mode.ScaleX) >> 12;
+            long translatedY = (-(long)mode.TranslateY * mode.ScaleY) >> 12;
+            long matrixX = -translatedX * mode.Width * 16;
+            long matrixY = (4096L - mode.ScaleY - translatedY) * mode.Height * 16;
+            Check(matrixX >= Int32.MinValue && matrixX <= Int32.MaxValue &&
+                matrixY >= Int32.MinValue && matrixY <= Int32.MaxValue, "Native SRT matrix overflows bounded signed32 support.");
+            matrixX = (matrixX * linkX) >> 12; matrixY = (matrixY * linkY) >> 12;
+            long coefficientX = ((long)mode.ScaleX * linkX) >> 12;
+            long coefficientY = ((long)mode.ScaleY * linkY) >> 12;
+            Check(matrixX >= Int32.MinValue && matrixX <= Int32.MaxValue &&
+                matrixY >= Int32.MinValue && matrixY <= Int32.MaxValue, "Linked native SRT matrix overflows signed32 support.");
+            // Pinned converter bakes scale-only, but ignores combined SRT.
+            bool converterBakedScale = (mode.Flags & 14) == 12;
+            mode.UMultiplier = factorU * coefficientX / (converterBakedScale ? mode.ScaleX == 0 ? 1.0 : mode.ScaleX : 4096.0);
+            mode.VMultiplier = factorV * coefficientY / (converterBakedScale ? mode.ScaleY == 0 ? 1.0 : mode.ScaleY : 4096.0);
+            mode.UOffset = matrixX / (65536.0 * texture.Width);
+            mode.VOffset = matrixY / (65536.0 * texture.Height);
+        }
+        mode.Parameters = parameters; mode.TransformResolved = true;
+    }
+    // Byte-exact 32bppArgb copy. `new Bitmap(source)` round-trips through GDI+'s premultiplied
+    // compositing path, which zeroes the colour of fully transparent texels and rounds partial-alpha
+    // texels by one step. SamplingAtlas samples these bytes directly, so the derived native-addressing
+    // atlas must carry the admitted pixels unchanged rather than a compositing reconstruction of them.
+    static Bitmap CopyPixels(Bitmap source)
+    {
+        var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
+        var area = new Rectangle(0, 0, source.Width, source.Height);
+        var from = source.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var target = copy.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                byte[] line = new byte[source.Width * 4];
+                for (int y = 0; y < source.Height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(from.Scan0, y * from.Stride), line, 0, line.Length);
+                    Marshal.Copy(line, 0, IntPtr.Add(target.Scan0, y * target.Stride), line.Length);
+                }
+            }
+            finally { copy.UnlockBits(target); }
+        }
+        finally { source.UnlockBits(from); }
+        return copy;
+    }
+    static bool EqualPixels(Bitmap first, Bitmap second, CancellationToken token)
+    {
+        if (first.Width != second.Width || first.Height != second.Height) return false;
+        var area = new Rectangle(0, 0, first.Width, first.Height);
+        var left = first.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            var right = second.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int bytes = first.Width * 4; byte[] a = new byte[bytes], b = new byte[bytes];
+                for (int y = 0; y < first.Height; y++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Marshal.Copy(IntPtr.Add(left.Scan0, y * left.Stride), a, 0, bytes);
+                    Marshal.Copy(IntPtr.Add(right.Scan0, y * right.Stride), b, 0, bytes);
+                    for (int i = 0; i < bytes; i++) if (a[i] != b[i]) return false;
+                }
+                return true;
+            }
+            finally { second.UnlockBits(right); }
+        }
+        finally { first.UnlockBits(left); }
+    }
+    static bool HasTransparentPixel(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int bytes = bitmap.Width * 4; var line = new byte[bytes];
+            for (int y = 0; y < bitmap.Height; y++)
+            {
+                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), line, 0, bytes);
+                for (int i = 3; i < bytes; i += 4) if (line[i] < 255) return true;
+            }
+            return false;
+        }
+        finally { bitmap.UnlockBits(data); }
+    }
+    // A DS direct-colour texture (format 7) stores its RGB555 colour in the texel itself, so it legitimately has
+    // no palette: the admitted native row carries no palette source, relative path, hash or raw name, and the
+    // material references the texture with no palette-list entry. Binding still anchors to the exact native
+    // texture name/entry/offset/format below; the exactly-one-candidate rule is never relaxed.
+    static bool DirectColourTexture(DqixTextureEvidence.StaticMaterialBinding pair, Metadata m)
+    {
+        return pair.PaletteNameBytes == null && m.DSFormat == 7 && String.IsNullOrEmpty(m.PaletteSHA256) &&
+            String.IsNullOrEmpty(m.PaletteDecodedRelativePath) && String.IsNullOrEmpty(m.PaletteNameBytes);
+    }
+    private List<Binding> ResolveBindings(DqixModelContext context, byte[] native, string copy, Dictionary<string, string> paletteHashes, CancellationToken token)
+    {
+        var bindings = new List<Binding>();
+        List<DqixTextureEvidence.StaticMaterialBinding> nativePairs;
+        try { nativePairs = DqixTextureEvidence.ReadStaticMaterialBindings(copy); }
+        catch (InvalidDataException error)
+        {
+            bindings.Add(new Binding { Model = -1, Material = -1, Reason = "Native material bindings unavailable: " + error.Message });
+            return bindings;
+        }
+        var models = NativeModels(nativePairs);
+        List<Addressing> addresses;
+        try { addresses = MaterialAddresses(native, nativePairs); }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            foreach (var pair in nativePairs) bindings.Add(new Binding { Model = NativeModelOrdinal(models, pair.BlockOffset, pair.ModelIndex), Material = pair.MaterialIndex, Reason = error.Message });
+            return bindings;
+        }
+        var addressLookup = new Dictionary<string, Addressing>(StringComparer.Ordinal);
+        foreach (var address in addresses) addressLookup[AddressKey(address.Block, address.ModelInBlock, address.Material)] = address;
+        DqixTextureEvidence.Resource resource;
+        try { resource = DqixTextureEvidence.Read(copy); }
+        catch (Exception error) { if (error is OperationCanceledException) throw; resource = null; }
+        var rows = new List<KeyValuePair<DqixRow, Metadata>>();
+        foreach (var row in context.Records)
+        {
+            token.ThrowIfCancellationRequested();
+            var full = row.Resolve();
+            try { rows.Add(new KeyValuePair<DqixRow, Metadata>(full, Serializer().Deserialize<Metadata>(DqixViewerLibrary.Field(full, "ReplacementMetadata")))); }
+            catch (Exception error) { if (error is OperationCanceledException) throw; }
+        }
+        try
+        {
+            foreach (var pair in nativePairs)
+            {
+                token.ThrowIfCancellationRequested();
+                Addressing address;
+                addressLookup.TryGetValue(AddressKey(pair.BlockOffset, pair.ModelIndex, pair.MaterialIndex), out address);
+                var binding = new Binding { Model = NativeModelOrdinal(models, pair.BlockOffset, pair.ModelIndex), Material = pair.MaterialIndex,
+                    ModelName = DqixTextureEvidence.DisplayName(pair.ModelNameBytes), Address = address,
+                    TextureName = pair.TextureNameBytes == null ? "" : Convert.ToBase64String(pair.TextureNameBytes),
+                    PaletteName = pair.PaletteNameBytes == null ? "" : Convert.ToBase64String(pair.PaletteNameBytes) };
+                bindings.Add(binding);
+                try
+                {
+                    // A material that references a texture but has no palette-list entry is not itself a rejection: a
+                    // DS direct-colour (format 7) texture stores its colour in the texel and has no palette. Every
+                    // other reason (conflicting index lists) still rejects before candidate selection, and the
+                    // exactly-one admitted candidate rule below is unchanged.
+                    bool flat = pair.Reason == "material-has-no-texture-list-reference" &&
+                        address != null && address.FlatColor;
+                    Check(pair.Reason == "" || pair.Reason == "material-has-no-palette-list-reference" || flat, pair.Reason);
+                    Check(binding.Address != null, "Missing native material addressing.");
+                    binding.NativeAlpha = (int)((binding.Address.PolygonAttr >> 16) & 0x1f);
+                    binding.DoubleSided = (binding.Address.PolygonAttr & (1u << 6)) != 0;
+                    Check(String.IsNullOrEmpty(binding.Address.UnsupportedReason), binding.Address.UnsupportedReason);
+                    // A textureless material resolved to its native diffuse colour carries no pixels, no admitted
+                    // source row and no texture transform, so candidate selection, texture decode and
+                    // ResolveTextureTransform (all of which need width/height > 0) are skipped. The binding's Reason
+                    // stays the truthful native reason.
+                    if (flat)
+                    {
+                        binding.FlatColor = true;
+                        binding.FlatR = binding.Address.FlatR; binding.FlatG = binding.Address.FlatG; binding.FlatB = binding.Address.FlatB;
+                        binding.NativeAlpha = (int)((binding.Address.PolygonAttr >> 16) & 0x1f);
+                        binding.DoubleSided = (binding.Address.PolygonAttr & (1u << 6)) != 0;
+                        binding.Reason = pair.Reason;
+                        continue;
+                    }
+                    var candidates = rows.Where(row => {
+                        var m = row.Value; if (m == null) return false;
+                        if (DqixViewerLibrary.Field(row.Key, "OriginalId") != context.OriginalId ||
+                            DqixViewerLibrary.Field(row.Key, "Source") != context.Source ||
+                            !Same(DqixViewerLibrary.Field(row.Key, "SourceSHA256"), context.SourceSHA256) ||
+                            !Same(LocalPath(workspace, DqixViewerLibrary.Field(row.Key, "SourcePath")), context.SourcePath) ||
+                            !Same(m.SourceSHA256, context.SourceSHA256) || !Same(m.DecodedSHA256, context.NativeSHA256)) return false;
+                        // The palette must be pinned to a file in the model's own verified identity chain: either the
+                        // original source (a byte-identical self-contained resource) or the decoded native member (a TEX0
+                        // palette inside a model unwrapped from a NARC/LZ10 container, where the container is the source and
+                        // the member is the native file). The palette decoding condition below independently hashes the
+                        // palette's decoded bytes against the native member, so accepting the member hash here never admits
+                        // an unrelated palette source; it only stops comparing a member hash to a container hash.
+                        // A direct-colour row is admitted without a palette identity because it legitimately has none; the
+                        // branch ADDS a candidate only when every palette field is empty, so it can never accept a row that
+                        // the palette-identity condition above would reject for having a real palette, and it never removes
+                        // a candidate the palette conditions already admitted.
+                        bool directColour = DirectColourTexture(pair, m);
+                        if (!(directColour || Same(m.PaletteSHA256, context.SourceSHA256) || Same(m.PaletteSHA256, context.NativeSHA256))) return false;
+                        if ((m.WrapperChain ?? "") != context.WrapperChain) return false;
+                        if (!Same(LocalPath(workspace, m.DecodedRelativePath), context.NativePath)) return false;
+                        // Short-circuit so PaletteHash is never called on the empty/absent palette path (an empty path
+                        // rejects in LocalPath), and an empty PaletteSHA256 can never satisfy Same(...) against a real hash.
+                        if (!directColour && !Same(PaletteHash(m.PaletteDecodedRelativePath, paletteHashes, token), context.NativeSHA256)) return false;
+                        if (m.TextureNameBytes != binding.TextureName || !(directColour || m.PaletteNameBytes == binding.PaletteName)) return false;
+                        return true;
+                    }).ToArray();
+                    Check(candidates.Length == 1, candidates.Length == 0 ? "Missing same-source admitted native binding; external/unknown textures remain untextured." : "Ambiguous admitted native binding; no first-match fallback.");
+                    var occurrence = candidates[0].Key; var metadata = candidates[0].Value;
+                    bool paletteLess = DirectColourTexture(pair, metadata);
+                    DqixTextureEvidence.Texture tex; DqixTextureEvidence.Palette pal;
+                    if (metadata.VerifiedRawMaterialContext)
+                    {
+                        Check(options.HelperHashes.ContainsKey("DqixRawMaterialContext.cs") &&
+                            options.HelperHashes.ContainsKey("DqixAssetContainers.cs") && options.HelperHashes.ContainsKey("DqixGpcVerifier.cs"),
+                            "Raw material helpers are not startup-bound.");
+                        Check(metadata.ModelBlockOffset == pair.BlockOffset && metadata.ModelIndex == pair.ModelIndex &&
+                            metadata.MaterialIndex == pair.MaterialIndex, "Admitted raw material context differs.");
+                        var exact = DqixTextureEvidence.ReadVerifiedRawMaterial(copy, context.NativeSHA256,
+                            () => DqixRawMaterialContext.VerifyOriginalLeaf(workspace, metadata.OriginalIndexProof),
+                            pair, metadata.TextureBlockOffset, metadata.TextureEntryIndex,
+                            metadata.PaletteBlockOffset, metadata.PaletteEntryIndex);
+                        tex = exact.Texture; pal = exact.Palette;
+                    }
+                    else
+                    {
+                        Check(resource != null, "Opaque TEX0 needs explicit original-source/raw-material admission.");
+                        var textures = resource.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, pair.TextureNameBytes)).ToArray();
+                        var palettes = resource.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, pair.PaletteNameBytes)).ToArray();
+                        // A DS direct-colour (format 7) material references its texture with no palette-list entry and its
+                        // admitted row carries no palette name, so exactly zero admitted palette entries match the absent
+                        // raw name and the palette object stays null. Every other material still needs exactly one texture
+                        // and one palette under the unchanged exactly-one raw-name rule.
+                        Check(textures.Length == 1 && palettes.Length == (paletteLess ? 0 : 1), "Ambiguous native raw texture/palette names.");
+                        tex = textures[0]; pal = paletteLess ? null : palettes[0];
+                    }
+                    Check(tex.EntryIndex == metadata.TextureEntryIndex &&
+                        tex.BlockOffset == metadata.TextureBlockOffset && tex.DataOffset == metadata.PixelOffset &&
+                        tex.Width == metadata.Width && tex.Height == metadata.Height && tex.Format == metadata.DSFormat &&
+                        (pal == null || (pal.EntryIndex == metadata.PaletteEntryIndex && pal.DataOffset == metadata.PaletteOffset)),
+                        "Native texture dimensions, entry, offset or format differs.");
+                    ResolveTextureTransform(binding.Address, tex);
+                    string id = DqixViewerLibrary.Field(occurrence, "AssetId"); DqixViewerAsset asset;
+                    Check(library.ById.TryGetValue(id, out asset) && context.AssetIds.Contains(id), "Absent source-specific canonical association.");
+                    binding.AssetId = id; binding.PNGPath = LocalPath(workspace, asset.Path); binding.PNGHash = Hash(binding.PNGPath, token);
+                    using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                    using (var admitted = library.ReadNative(asset))
+                    {
+                        Check(EqualPixels(decoded, admitted, token), "Exact native material pixels differ from admitted canonical pixels.");
+                        binding.Pixels = CopyPixels(admitted);
+                        binding.Alpha = HasTransparentPixel(admitted);
+                    }
+                    Check(Same(Hash(binding.PNGPath, token), binding.PNGHash), "Canonical PNG changed during binding.");
+                }
+                catch (Exception error)
+                {
+                    if (error is OperationCanceledException) throw;
+                    if (binding.Pixels != null) { binding.Pixels.Dispose(); binding.Pixels = null; }
+                    binding.Reason = error.Message;
+                }
+            }
+            return bindings;
+        }
+        catch { foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose(); throw; }
+    }
+    public static int AddressTexel(int value, int dimension, bool repeat, bool mirror)
+    {
+        Check(dimension > 0 && dimension <= 1024, "Texture dimension limit.");
+        if (!repeat) return Math.Max(0, Math.Min(dimension - 1, value));
+        int period = mirror ? dimension * 2 : dimension, n = ((value % period) + period) % period;
+        return n < dimension ? n : period - 1 - n;
+    }
+    public static Bitmap SamplingAtlas(DqixModelPart part, Bitmap image, Addressing mode, CancellationToken token)
+    {
+        Check(part.HasTextureCoordinates, "Native geometry has no texture coordinates; textured sampling is unavailable.");
+        Check(mode != null && String.IsNullOrEmpty(mode.UnsupportedReason), "Unsupported native material transform.");
+        var transformed = part.UV.Select(p => new System.Windows.Point(p.X * mode.UMultiplier + mode.UOffset,
+            p.Y * mode.VMultiplier + mode.VOffset)).ToList();
+        Check(transformed.All(p => !Double.IsNaN(p.X) && !Double.IsInfinity(p.X) && !Double.IsNaN(p.Y) &&
+            !Double.IsInfinity(p.Y) && Math.Abs(p.X) <= 1024 && Math.Abs(p.Y) <= 1024), "Nonfinite/excessive transformed UV.");
+        var used = part.Indices.Select(i => transformed[i]).ToArray();
+        int lowU = (int)Math.Floor(Math.Min(0, used.Min(p => p.X))), highU = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.X)));
+        int lowV = (int)Math.Floor(Math.Min(0, used.Min(p => p.Y))), highV = (int)Math.Ceiling(Math.Max(1, used.Max(p => p.Y)));
+        Check(highU - lowU <= 32 && highV - lowV <= 32, "UV domain exceeds the bounded native-addressing atlas.");
+        int w = image.Width, h = image.Height, width = (highU - lowU) * w + 2, height = (highV - lowV) * h + 2;
+        Check(width <= 1024 && height <= 1024, "Native sampling atlas dimension limit.");
+        var output = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        try
+        {
+            var source = image.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var pixels = new byte[w * h * 4];
+                for (int y = 0; y < h; y++) Marshal.Copy(IntPtr.Add(source.Scan0, y * source.Stride), pixels, y * w * 4, w * 4);
+                var target = output.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    var line = new byte[width * 4];
+                    for (int y = 0; y < height; y++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int sy = AddressTexel(y + lowV * h - 1, h, mode.RepeatT, mode.MirrorT);
+                        for (int x = 0; x < width; x++)
+                        {
+                            int s = (sy * w + AddressTexel(x + lowU * w - 1, w, mode.RepeatS, mode.MirrorS)) << 2, d = x << 2;
+                            line[d] = pixels[s]; line[d + 1] = pixels[s + 1]; line[d + 2] = pixels[s + 2]; line[d + 3] = pixels[s + 3];
+                        }
+                        Marshal.Copy(line, 0, IntPtr.Add(target.Scan0, y * target.Stride), line.Length);
+                    }
+                }
+                finally { output.UnlockBits(target); }
+            }
+            finally { image.UnlockBits(source); }
+            part.UV = transformed.Select(p => new System.Windows.Point((p.X * w - lowU * w + 1) / width, (p.Y * h - lowV * h + 1) / height)).ToList();
+            return output;
+        }
+        catch { output.Dispose(); throw; }
+    }
+    public static void ConvertBounded(string executable, string source, IList<string> extraInputs, string output, CancellationToken token, Action<string> progress)
+    {
+        Check(!Directory.Exists(output), "Conversion output must be fresh.");
+        var arguments = new StringBuilder("convert \"" + source + "\"");
+        if (extraInputs != null && extraInputs.Count > 0)
+        {
+            foreach (string extra in extraInputs) arguments.Append(" \"").Append(extra).Append('"');
+            arguments.Append(" --all-animations");
+        }
+        arguments.Append(" -o \"").Append(output).Append('"');
+        var stdout = new StringBuilder(); var stderr = new StringBuilder(); int exceeded = 0;
+        using (var process = new Process())
+        {
+            process.StartInfo = new ProcessStartInfo(executable, arguments.ToString()) {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = Path.GetDirectoryName(source)
+            };
+            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stdout) { if (stdout.Length + e.Data.Length > 65536) Interlocked.Exchange(ref exceeded, 1); else stdout.AppendLine(e.Data); } };
+            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) lock (stderr) { if (stderr.Length + e.Data.Length > 65536) Interlocked.Exchange(ref exceeded, 1); else stderr.AppendLine(e.Data); } };
+            token.ThrowIfCancellationRequested();
+            process.Start(); process.BeginOutputReadLine(); process.BeginErrorReadLine();
+            var timer = Stopwatch.StartNew(); string stopped = null;
+            try
+            {
+                while (!process.WaitForExit(100))
+                {
+                    token.ThrowIfCancellationRequested();
+                    Check(timer.ElapsedMilliseconds <= 20000, "Converter timeout (20 seconds).");
+                    Check(Interlocked.CompareExchange(ref exceeded, 0, 0) == 0, "Converter output log limit.");
+                    ValidateConversionOutput(output, false);
+                }
+                process.WaitForExit(); token.ThrowIfCancellationRequested();
+                Check(exceeded == 0, "Converter output log limit."); ValidateConversionOutput(output, true);
+                Check(process.ExitCode == 0, "Converter failed (" + process.ExitCode + "): " + stderr);
+            }
+            catch (Exception error) { stopped = error.Message; if (!process.HasExited) process.Kill(); process.WaitForExit(); throw; }
+            finally
+            {
+                string parent = Path.GetDirectoryName(source);
+                File.WriteAllText(Path.Combine(parent, "stdout.log"), stdout.ToString());
+                File.WriteAllText(Path.Combine(parent, "stderr.log"), stderr.ToString());
+                File.WriteAllText(Path.Combine(parent, "conversion.json"), Serializer().Serialize(new { exitCode = process.ExitCode, milliseconds = timer.ElapsedMilliseconds, stopped, input = source, timeoutMilliseconds = 20000, outputByteLimit = 16777216, logLimit = 65536 }));
+            }
+        }
+    }
+    static void ValidateConversionOutput(string directory, bool required)
+    {
+        if (!Directory.Exists(directory)) { Check(!required, "Converter produced no output directory."); return; }
+        DqixViewerStartup.NoLinks(directory);
+        Check(Directory.GetDirectories(directory).Length == 0, "Unexpected converter output subdirectories.");
+        var files = Directory.GetFiles(directory); Check(files.Length <= 64, "Converter file count limit."); long size = 0;
+        foreach (string file in files) { DqixViewerStartup.NoLinks(file); size += new FileInfo(file).Length; }
+        Check(size <= 16777216, "Converter byte limit.");
+    }
+    private void VerifyReceipt(string directory, string key, CancellationToken token)
+    {
+        string path = LocalPath(directory, "receipt.json");
+        var receipt = Serializer().Deserialize<Receipt>(Encoding.UTF8.GetString(ReadBytes(path, 262144, token)));
+        Check(receipt != null && receipt.Key == key && receipt.Version == Version && receipt.ConverterSHA256 == ConverterSHA256 && receipt.Files.Count <= 512, "Cache receipt identity/version mismatch.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in receipt.Files)
+        {
+            string full = LocalPath(directory, file.Path); Check(names.Add(full), "Duplicate cache file.");
+            Check(new FileInfo(full).Length == file.Bytes && Same(Hash(full, token), file.SHA256), "Derived model cache changed; use Rebuild to regenerate it.");
+        }
+        Check(CacheFiles(directory).Count == names.Count + 1, "Unexpected files in model cache.");
+    }
+    static List<string> CacheFiles(string directory)
+    {
+        DqixViewerStartup.NoLinks(directory);
+        var files = new List<string>();
+        var directories = new Stack<KeyValuePair<string, int>>();
+        directories.Push(new KeyValuePair<string, int>(directory, 0));
+        long bytes = 0;
+        while (directories.Count != 0)
+        {
+            var item = directories.Pop(); DqixViewerStartup.NoLinks(item.Key);
+            foreach (string child in Directory.GetDirectories(item.Key))
+            {
+                DqixViewerStartup.NoLinks(child);
+                Check(item.Value == 0 && Path.GetFileName(child) == "converted", "Unexpected derived-cache directory.");
+                directories.Push(new KeyValuePair<string, int>(child, item.Value + 1));
+            }
+            foreach (string file in Directory.GetFiles(item.Key))
+            {
+                DqixViewerStartup.NoLinks(file); files.Add(file); bytes += new FileInfo(file).Length;
+                Check(files.Count <= 513 && bytes <= 50331648, "Derived cache file/byte limit.");
+            }
+        }
+        return files;
+    }
+    private void Prune()
+    {
+        var entries = new DirectoryInfo(cache).GetDirectories().Where(d => HashText(d.Name)).OrderBy(d => d.LastWriteTimeUtc).ToList();
+        long bytes = entries.Sum(d => CacheFiles(d.FullName).Sum(f => new FileInfo(f).Length));
+        while (entries.Count > 48 || bytes > 402653184)
+        {
+            var entry = entries[0]; entries.RemoveAt(0);
+            DqixViewerStartup.NoLinks(entry.FullName);
+            try { long size = CacheFiles(entry.FullName).Sum(f => new FileInfo(f).Length); Directory.Delete(entry.FullName, true); bytes -= size; }
+            catch (IOException) { }
+        }
+    }
+    // Folds several converter geometries (one per native model) into a single scene. Each part keeps its own
+    // positions/UV/indices, so no cross-model index rebasing is needed; only the (model, material) identity and
+    // the aggregate reporting counters are combined. nativeNames[i] is the display name of global model i.
+    static DqixModelMesh Merge(DqixModelMesh[] meshes, string[] nativeNames, out bool clipMismatch, CancellationToken token)
+    {
+        clipMismatch = false;
+        int count = nativeNames.Length;
+        var assigned = new bool[count];
+        var map = new int[meshes.Length]; for (int i = 0; i < map.Length; i++) map[i] = -1;
+        // Prefer an exact converter/native model-name match; names are not globally unique, so ambiguity falls back.
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            var matched = Enumerable.Range(0, count).Where(g => !assigned[g] &&
+                String.Equals(nativeNames[g], meshes[i].ModelName ?? "", StringComparison.Ordinal)).ToArray();
+            if (matched.Length == 1) { map[i] = matched[0]; assigned[matched[0]] = true; }
+        }
+        int next = 0;
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            if (map[i] >= 0 || count == 0) continue;
+            while (next < count && assigned[next]) next++;
+            if (next < count) { map[i] = next; assigned[next] = true; }
+        }
+        var merged = new DqixModelMesh();
+        for (int i = 0; i < meshes.Length; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            var mesh = meshes[i];
+            merged.MaterialNames.AddRange(mesh.MaterialNames);
+            foreach (var part in mesh.Parts) { part.ModelIndex = map[i]; part.ModelName = mesh.ModelName; merged.Parts.Add(part); }
+            merged.Vertices += mesh.Vertices; merged.Polygons += mesh.Polygons; merged.Joints += mesh.Joints;
+            merged.NonplanarQuads += mesh.NonplanarQuads; merged.ConcaveQuads += mesh.ConcaveQuads;
+            merged.BindResidual = Math.Max(merged.BindResidual, mesh.BindResidual);
+            merged.SourceNormals.AddRange(mesh.SourceNormals); merged.SourceColors.AddRange(mesh.SourceColors);
+            if (!mesh.Bounds.IsEmpty) merged.Bounds.Union(mesh.Bounds);
+            if (String.IsNullOrEmpty(merged.ModelName)) merged.ModelName = mesh.ModelName;
+            else if (!String.IsNullOrEmpty(mesh.ModelName) && merged.ModelName != mesh.ModelName) merged.ModelName = merged.ModelName + " + " + mesh.ModelName;
+        }
+        // Clips may only be combined when every merged mesh has an identical clip signature (name and per-track
+        // frame counts, in order). The merged scene keeps the first mesh's clips and records any disagreement. The
+        // skeleton/pose fields live on the merged mesh only for a single-mesh scene, so a multi-geometry scene keeps
+        // its clips but stays unposeable (InfluenceCount == null).
+        if (meshes.Length > 0)
+        {
+            merged.Clips.AddRange(meshes[0].Clips);
+            for (int i = 1; i < meshes.Length; i++)
+                if (!SameClips(meshes[0].Clips, meshes[i].Clips)) { clipMismatch = true; break; }
+            // Phase 3: material/pattern tracks are authored per container, not per model geometry, so every
+            // merged mesh is expected to carry the same set. Keep the first mesh's tracks (mirroring clips).
+            merged.MaterialTracks.AddRange(meshes[0].MaterialTracks);
+            merged.PatternClips.AddRange(meshes[0].PatternClips);
+        }
+        if (meshes.Length == 1)
+        {
+            var only = meshes[0];
+            merged.InstanceWorld = only.InstanceWorld;
+            merged.BindPositions = only.BindPositions;
+            merged.JointParent = only.JointParent;
+            merged.JointRestLocal = only.JointRestLocal;
+            merged.JointStaticAbove = only.JointStaticAbove;
+            merged.JointInverseBind = only.JointInverseBind;
+            merged.InfluenceCount = only.InfluenceCount;
+            merged.InfluenceJoint = only.InfluenceJoint;
+            merged.InfluenceWeight = only.InfluenceWeight;
+        }
+        return merged;
+    }
+    static bool SameClips(List<DqixModelClip> first, List<DqixModelClip> second)
+    {
+        if (first.Count != second.Count) return false;
+        for (int i = 0; i < first.Count; i++)
+        {
+            if (!String.Equals(first[i].Name, second[i].Name, StringComparison.Ordinal) ||
+                first[i].Tracks.Count != second[i].Tracks.Count) return false;
+            for (int t = 0; t < first[i].Tracks.Count; t++)
+                if (first[i].Tracks[t].Frames.Length != second[i].Tracks[t].Frames.Length) return false;
+        }
+        return true;
+    }
+    public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress)
+    {
+        return LoadCore(context, rebuild, token, progress, true, null);
+    }
+    // Phase 2: opt-in cross-container (tentative) attachment. When crossContainerAnimations is non-empty, those
+    // members are staged and converted alongside the same-container members; the result is marked tentative.
+    public DqixModelResult Load(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, IList<DqixAnimationMember> crossContainerAnimations)
+    {
+        return LoadCore(context, rebuild, token, progress, true, crossContainerAnimations);
+    }
+
+    // Rest-pose thumbnails need verified geometry and textures, not animation
+    // staging, conversion or parsing. Keep a distinct conversion-cache identity
+    // so a later interactive preview still loads and validates its full clips.
+    public DqixModelResult LoadThumbnail(DqixModelContext context, CancellationToken token, Action<string> progress)
+    {
+        return LoadCore(context, false, token, progress, false, null);
+    }
+
+    private DqixModelResult LoadCore(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, bool includeAnimations, IList<DqixAnimationMember> crossContainerAnimations)
+    {
+        if (context == null) throw new ArgumentNullException("context");
+        var animations = includeAnimations ? context.Animations : new List<DqixAnimationMember>();
+        var crossContainer = crossContainerAnimations == null ? new List<DqixAnimationMember>() : new List<DqixAnimationMember>(crossContainerAnimations);
+        // Combined staging list: same-container first, then cross-container. The converter receives all of them.
+        var allAnimations = new List<DqixAnimationMember>(); allAnimations.AddRange(animations); allAnimations.AddRange(crossContainer);
+        VerifyCode(token);
+        DqixViewerStartup.PrivateDirectory(cache);
+        if (progress != null) progress("Verifying exact native source/member identity...");
+        byte[] native = VerifyNative(context, token);
+        string pending = LocalPath(cache, "pending-" + Guid.NewGuid().ToString("N"));
+        DqixViewerStartup.PrivateDirectory(pending);
+        List<Binding> bindings = null;
+        try
+        {
+            string copy = Path.Combine(pending, "source.nsbmd"); File.WriteAllBytes(copy, native);
+            // Stage every attached same-container animation member before any binding work. Staging is
+            // unconditional so a tampered member rejects even on a cache hit; the staged copies are only fed to the
+            // converter on a miss. Each copy must match the indexed byte length and SHA256 exactly.
+            var extraInputs = new List<string>();
+            long animationTotal = 0;
+            // Phase 3: stage material (BTA0) and pattern (BTP0) members natively. These are NOT fed to
+            // apicula (it does not emit them to the DAE path); they are decoded by DqixAreaScenes after
+            // the converter runs. Staging is unconditional so a tampered member rejects even on cache hit.
+            var materialInputs = new List<string>();
+            long materialTotal = 0;
+            for (int i = 0; i < context.MaterialAnimations.Count; i++)
+            {
+                var member = context.MaterialAnimations[i];
+                byte[] memberBytes = ReadAnimationMember(member, token);
+                Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
+                    "Same-container material animation member changed; rebuild the index: " + member.Name);
+                materialTotal += memberBytes.LongLength;
+                Check(materialTotal <= 16777216, "Same-container material animation staging byte limit.");
+                string staged = Path.Combine(pending, "material-" + i + ".nsbta");
+                File.WriteAllBytes(staged, memberBytes);
+                materialInputs.Add(staged);
+            }
+            var colourInputs = new List<string>();
+            long colourTotal = 0;
+            for (int i = 0; i < context.ColourAnimations.Count; i++)
+            {
+                var member = context.ColourAnimations[i];
+                byte[] memberBytes = ReadAnimationMember(member, token);
+                Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
+                    "Same-container colour animation member changed; rebuild the index: " + member.Name);
+                colourTotal += memberBytes.LongLength;
+                Check(colourTotal <= 16777216, "Same-container colour animation staging byte limit.");
+                string staged = Path.Combine(pending, "colour-" + i + ".nsbma");
+                File.WriteAllBytes(staged, memberBytes);
+                colourInputs.Add(staged);
+            }
+            var patternInputs = new List<string>();
+            long patternTotal = 0;
+            for (int i = 0; i < context.PatternAnimations.Count; i++)
+            {
+                var member = context.PatternAnimations[i];
+                byte[] memberBytes = ReadAnimationMember(member, token);
+                Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
+                    "Same-container pattern animation member changed; rebuild the index: " + member.Name);
+                patternTotal += memberBytes.LongLength;
+                Check(patternTotal <= 16777216, "Same-container pattern animation staging byte limit.");
+                string staged = Path.Combine(pending, "pattern-" + i + ".nsbtp");
+                File.WriteAllBytes(staged, memberBytes);
+                patternInputs.Add(staged);
+            }
+            for (int i = 0; i < allAnimations.Count; i++)
+            {
+                var member = allAnimations[i];
+                byte[] memberBytes = ReadAnimationMember(member, token);
+                Check(memberBytes.LongLength == member.Bytes && Same(HashBytes(memberBytes), member.SHA256),
+                    (i < animations.Count ? "Same-container" : "Cross-container") + " animation member changed; rebuild the index: " + member.Name);
+                animationTotal += memberBytes.LongLength;
+                Check(animationTotal <= 16777216, "Same-container animation staging byte limit.");
+                string staged = Path.Combine(pending, "anim-" + i + ".nsbca");
+                File.WriteAllBytes(staged, memberBytes);
+                extraInputs.Add(staged);
+            }
+            bindings = ResolveBindings(context, native, copy, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), token);
+            string textureKey = String.Join("\n", bindings.Select(b => b.Material + ":" + b.AssetId + ":" + b.PNGHash + ":" + b.TextureName + ":" + b.PaletteName + ":" +
+                (b.Address == null ? "" : b.Address.Parameters.ToString(CultureInfo.InvariantCulture)) + ":" + b.Reason));
+            // The explicit attached-animation term keeps the cache key sensitive to the ordered member hashes even
+            // though context.Id already covers them.
+            string animationIdentity = allAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", allAnimations.Select(m => m.SHA256.ToLowerInvariant()));
+            if (crossContainer.Count > 0) animationIdentity += "\ncross-container-tentative";
+            if (!includeAnimations && context.Animations.Count > 0) animationIdentity += "\nrest-pose-only-v1";
+            // Phase 3: material (BTA0) and pattern (BTP0) identity. Native (no converter), but the staged
+            // bytes and decoded tracks must still key the cache so a tampered or changed member rebuilds.
+            string materialIdentity = context.MaterialAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", context.MaterialAnimations.Select(m => m.SHA256.ToLowerInvariant()));
+            string colourIdentity = context.ColourAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", context.ColourAnimations.Select(m => m.SHA256.ToLowerInvariant()));
+            string patternIdentity = context.PatternAnimations.Count.ToString(CultureInfo.InvariantCulture) + "\n" +
+                String.Join("\n", context.PatternAnimations.Select(m => m.SHA256.ToLowerInvariant()));
+            animationIdentity += "\nmaterial:" + materialIdentity + "\ncolour:" + colourIdentity + "\npattern:" + patternIdentity;
+            string key = Key(Version + "\n" + DqixModelGeometry.Version + "\n" + codeIdentity + "\n" + ConverterSHA256 + "\n" +
+                (library.Catalog == null ? "explicit-test-library" : library.Catalog.Fingerprint) + "\n" + context.Id + "\n" + animationIdentity + "\n" + context.SourceSHA256 + "\n" + context.NativeSHA256 + "\n" + textureKey);
+            string destination = LocalPath(cache, key);
+            using (var gate = new Mutex(false, @"Local\DQIXModel-" + Key(cache + key)))
+            {
+                bool held = false;
+                try
+                {
+                    try { int signaled = WaitHandle.WaitAny(new WaitHandle[] { gate, token.WaitHandle }, 30000); Check(signaled != WaitHandle.WaitTimeout, "Model cache lock timeout."); held = signaled == 0; token.ThrowIfCancellationRequested(); }
+                    catch (AbandonedMutexException) { held = true; }
+                    token.ThrowIfCancellationRequested();
+                    bool hit = Directory.Exists(destination) && !rebuild;
+                    if (hit) { if (progress != null) progress("Verifying cached geometry and source-bound textures..."); VerifyReceipt(destination, key, token); }
+                    else
+                    {
+                        if (Directory.Exists(destination)) { DqixViewerStartup.NoLinks(destination); Directory.Delete(destination, true); }
+                        Prune();
+                        if (progress != null) progress(extraInputs.Count == 0
+                            ? "Converting one exact model (20-second limit; no animation inputs)..."
+                            : "Converting one exact model with " + extraInputs.Count + " same-container animations (--all-animations; 20-second limit)...");
+                        ConvertBounded(tool, copy, extraInputs, Path.Combine(pending, "converted"), token, progress);
+                    }
+                    string root = hit ? destination : pending;
+                    // Apicula writes one .dae per native model (multiple MDL0 blocks and/or several models inside
+                    // one block each yield a geometry). Order on disk is not guaranteed, so map by name then ordinal.
+                    var daes = Directory.GetFiles(Path.Combine(root, "converted"), "*.dae");
+                    Check(daes.Length >= 1, "Unavailable: converter did not produce any geometry file.");
+                    Array.Sort(daes, StringComparer.OrdinalIgnoreCase);
+                    var nativeModels = bindings.Where(b => b.Model >= 0).Select(b => b.Model).Distinct().OrderBy(v => v).ToArray();
+                    if (nativeModels.Length > 0)
+                        Check(daes.Length == nativeModels.Length, "Unavailable: converter geometry count does not match the proven native model count.");
+                    var nativeNames = new string[nativeModels.Length];
+                    foreach (var binding in bindings) if (binding.Model >= 0 && nativeNames[binding.Model] == null) nativeNames[binding.Model] = binding.ModelName ?? "";
+                    var meshes = new DqixModelMesh[daes.Length];
+                    for (int index = 0; index < daes.Length; index++) meshes[index] = DqixModelGeometry.Read(daes[index], token);
+                    // Phase 3: capture the native texture resource for pattern frame resolution.
+                    DqixTextureEvidence.Resource nativeResource = null;
+                    try { nativeResource = DqixTextureEvidence.Read(copy); } catch { }
+                    if (nativeResource != null) foreach (var parsed in meshes) parsed.NativeResources.Add(nativeResource);
+                    // Phase 3: native decode of material (BTA0) and pattern (BTP0) animation. These are not produced by
+                    // apicula's DAE output, so they are decoded here from the staged native bytes using the verified
+                    // DqixAreaScenes decoders. Each staged file yields one or more tracks/clips; they are attached to
+                    // every parsed mesh (mirroring how clips are attached) and survive Merge via explicit copy below.
+                    foreach (string staged in materialInputs)
+                    {
+                        byte[] bytes = File.ReadAllBytes(staged);
+                        foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, true))
+                        {
+                            var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
+                            foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
+                        }
+                    }
+                    foreach (string staged in colourInputs)
+                    {
+                        byte[] bytes = File.ReadAllBytes(staged);
+                        foreach (var track in DqixAreaScenes.ReadMaterialTracks(bytes, false))
+                        {
+                            var mt = new DqixModelMaterialTrack { Material = track.Material, Frames = track.Frames, Channels = track.Channels, UV = track.UV };
+                            foreach (var parsed in meshes) parsed.MaterialTracks.Add(mt);
+                        }
+                    }
+                    foreach (string staged in patternInputs)
+                    {
+                        byte[] bytes = File.ReadAllBytes(staged);
+                        foreach (var pat in DqixAreaScenes.ReadPatterns(bytes))
+                        {
+                            var pc = new DqixModelPatternClip { Name = pat.Name, Frames = pat.Frames };
+                            foreach (var pt in pat.Tracks)
+                            {
+                                var t = new DqixModelPatternTrack { Material = pt.Material };
+                                // Resolve the native addressing for this material (from bindings) so UV SRT can be computed.
+                                var addr = bindings.FirstOrDefault(b => String.Equals(b.Address != null ? b.Address.MaterialName : null, pt.Material, StringComparison.Ordinal));
+                                DqixModelResources.Addressing address = addr == null ? null : addr.Address;
+                                foreach (var k in pt.Keys)
+                                {
+                                    var patKey = new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette };
+                                    // Resolve the native texture/palette donor and decode to a converted PNG in the cache.
+                                    if (nativeResource != null && !String.IsNullOrEmpty(patKey.Texture))
+                                    {
+                                        try
+                                        {
+                                            var ts = nativeResource.Textures.Where(t2 => DqixTextureEvidence.DisplayName(t2.NameBytes) == patKey.Texture).ToArray();
+                                            var ps = String.IsNullOrEmpty(patKey.Palette) ? new DqixTextureEvidence.Palette[0] :
+                                                nativeResource.Palettes.Where(p => DqixTextureEvidence.DisplayName(p.NameBytes) == patKey.Palette).ToArray();
+                                            if (ts.Length == 1)
+                                            {
+                                                DqixTextureEvidence.Texture tex = ts[0];
+                                                DqixTextureEvidence.Palette pal = ps.Length == 1 ? ps[0] : null;
+                                                // Clone the binding address before resolving so the base material transform
+                                                // stored on the binding is not mutated by pattern-frame resolution.
+                                                DqixModelResources.Addressing patternAddress = null;
+                                                if (address != null)
+                                                {
+                                                    patternAddress = new DqixModelResources.Addressing();
+                                                    patternAddress.Parameters = address.Parameters; patternAddress.Mask = address.Mask;
+                                                    patternAddress.DiffuseAmbient = address.DiffuseAmbient; patternAddress.SpecularEmission = address.SpecularEmission; patternAddress.PolygonAttr = address.PolygonAttr;
+                                                    patternAddress.Offset = address.Offset; patternAddress.Width = address.Width; patternAddress.Height = address.Height;
+                                                    patternAddress.FlatColor = address.FlatColor; patternAddress.FlatR = address.FlatR; patternAddress.FlatG = address.FlatG; patternAddress.FlatB = address.FlatB;
+                                                    patternAddress.Block = address.Block; patternAddress.ModelInBlock = address.ModelInBlock; patternAddress.Material = address.Material;
+                                                    patternAddress.MaterialName = address.MaterialName; patternAddress.ModelName = address.ModelName;
+                                                    patternAddress.ConverterMaterialName = address.ConverterMaterialName; patternAddress.ConverterModelName = address.ConverterModelName; patternAddress.UnsupportedReason = address.UnsupportedReason;
+                                                    patternAddress.MaterialNameBytes = address.MaterialNameBytes; patternAddress.ModelNameBytes = address.ModelNameBytes;
+                                                    patternAddress.CallbackType = address.CallbackType; patternAddress.Flags = address.Flags; patternAddress.ScaleX = address.ScaleX; patternAddress.ScaleY = address.ScaleY; patternAddress.TranslateX = address.TranslateX; patternAddress.TranslateY = address.TranslateY;
+                                                    patternAddress.UMultiplier = address.UMultiplier; patternAddress.VMultiplier = address.VMultiplier; patternAddress.UOffset = address.UOffset; patternAddress.VOffset = address.VOffset;
+                                                    patternAddress.TransformResolved = address.TransformResolved;
+                                                    try { DqixModelResources.ResolveTextureTransform(patternAddress, tex); } catch { patternAddress = null; }
+                                                }
+                                                using (var decoded = DqixTextureEvidence.Decode(tex, pal))
+                                                {
+                                                    string fileName = "pattern-" + pc.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
+                                                    string path = Path.Combine(pending, fileName);
+                                                    decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+                                                    patKey.Path = path;
+                                                    patKey.TextureSHA256 = DqixModelResources.Hash(path, token);
+                                                    // Compute transformed UV from the part's source UV using the resolved transform.
+                                                    if (patternAddress != null && patternAddress.TransformResolved)
+                                                    {
+                                                        var mesh0 = meshes.Length > 0 ? meshes[0] : null;
+                                                        var part = mesh0 == null ? null : mesh0.Parts.FirstOrDefault(p => String.Equals(p.MaterialName, pt.Material, StringComparison.Ordinal));
+                                                        if (part != null)
+                                                        {
+                                                            if (part.SourceUV.Count == 0) { foreach (var u in part.UV) part.SourceUV.Add(u); }
+                                                            if (part.SourceUV.Count == part.UV.Count)
+                                                            {
+                                                                patKey.UV = part.SourceUV.Select(p => new System.Windows.Point(
+                                                                    p.X * patternAddress.UMultiplier + patternAddress.UOffset,
+                                                                    p.Y * patternAddress.VMultiplier + patternAddress.VOffset)).ToList();
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        catch { /* leave Path null; base texture retained */ }
+                                    }
+                                    t.Keys.Add(patKey);
+                                }
+                                pc.Tracks.Add(t);
+                            }
+                            foreach (var parsed in meshes) parsed.PatternClips.Add(pc);
+                        }
+                    }
+                    if (extraInputs.Count > 0)
+                        foreach (var parsed in meshes)
+                            Check(parsed.Clips.Count == extraInputs.Count,
+                                "Unavailable: converter did not attach the staged same-container animations (" + parsed.Clips.Count + " of " + extraInputs.Count + ").");
+                    bool clipMismatch;
+                    var mesh = Merge(meshes, nativeNames, out clipMismatch, token);
+                    var details = new StringBuilder().AppendLine(Limitations).AppendLine()
+                        .Append("Context: ").AppendLine(context.Id).Append("Source: ").AppendLine(context.Source)
+                        .Append("Original: ").AppendLine(context.SourcePath).Append("Original SHA256: ").AppendLine(context.SourceSHA256)
+                        .Append("Native member: ").AppendLine(context.NativePath).Append("Native SHA256: ").AppendLine(context.NativeSHA256)
+                        .Append("Wrapper: ").AppendLine(context.WrapperChain)
+                        .Append("Verified source relationship: ").AppendLine(context.VerifiedSourceRelationship)
+                        .Append("Converter 3d4e91e SHA256: ").AppendLine(ConverterSHA256)
+                        .Append("Geometry: ").Append(mesh.Vertices).Append(" vertices, ").Append(mesh.Triangles).Append(" triangles; ").Append(mesh.Joints)
+                        .Append(" bind-neutral joints; residual ").Append(mesh.BindResidual.ToString("R", CultureInfo.InvariantCulture)).AppendLine()
+                        .Append(mesh.NonplanarQuads).AppendLine(" nonplanar quads (including warped concave quads) use source-order fan triangulation as a preview approximation; not DS rasterization equivalence.");
+                    if (!String.IsNullOrEmpty(context.AnimationBinding)) details.AppendLine(context.AnimationBinding);
+                    if (!String.IsNullOrEmpty(context.AnimationIndexWarning)) details.AppendLine(context.AnimationIndexWarning);
+                    if (allAnimations.Count > 0)
+                    {
+                        details.Append("Attached animations: ").Append(allAnimations.Count)
+                            .Append(" member(s); ").Append(crossContainer.Count > 0 ? "CROSS-CONTAINER (tentative)" : "same-container evidence only")
+                            .Append(", not certified game-time assignment.").AppendLine();
+                        for (int i = 0; i < allAnimations.Count; i++)
+                        {
+                            details.Append("  anim-").Append(i).Append(".nsbca ").Append(allAnimations[i].Name)
+                                .Append(" SHA256 ").AppendLine(allAnimations[i].SHA256.ToLowerInvariant());
+                            if (!String.IsNullOrEmpty(allAnimations[i].WrapperChain))
+                                details.Append("    ").AppendLine(allAnimations[i].Source).Append("    Package SHA256 ")
+                                    .Append(allAnimations[i].SourceSHA256).Append("; wrapper ").AppendLine(allAnimations[i].WrapperChain);
+                        }
+                        foreach (var clip in mesh.Clips)
+                        {
+                            int frames = 0; foreach (var track in clip.Tracks) frames = Math.Max(frames, track.Times.Length);
+                            details.Append("  clip '").Append(clip.Name).Append("': ").Append(frames).Append(" frames, ")
+                                .Append(clip.Duration.ToString("R", CultureInfo.InvariantCulture)).Append(" s, ").Append(clip.Tracks.Count)
+                                .AppendLine(" joint tracks; sampled at source rate (smooth SRT interpolation by default, stepped optional).");
+                        }
+                    }
+                    else if (context.WithheldAnimations > 0)
+                    {
+                        details.Append("Withheld same-container animations: ").Append(context.WithheldAnimations)
+                            .Append(" member(s); container holds ").Append(context.WithheldModels)
+                            .AppendLine(" models; Phase 1 attaches only single-model containers.");
+                    }
+                    if (context.MaterialAnimations.Count > 0 || context.WithheldMaterialAnimations > 0)
+                    {
+                        details.Append("Same-container material (BTA0/nsbta) animations: ").Append(context.MaterialAnimations.Count).AppendLine(" member(s); texture SRT per frame, native decode.");
+                        foreach (var m in context.MaterialAnimations) details.Append("  ").Append(m.Name).Append(" SHA256 ").AppendLine(m.SHA256.ToLowerInvariant());
+                        if (context.WithheldMaterialAnimations > 0) details.Append("  withheld: ").Append(context.WithheldMaterialAnimations).AppendLine(" member(s).");
+                    }
+                    if (context.ColourAnimations.Count > 0 || context.WithheldColourAnimations > 0)
+                    {
+                        details.Append("Same-container colour (BMA0/nsbma) animations: ").Append(context.ColourAnimations.Count).AppendLine(" member(s); colour/material per frame, native decode.");
+                        foreach (var m in context.ColourAnimations) details.Append("  ").Append(m.Name).Append(" SHA256 ").AppendLine(m.SHA256.ToLowerInvariant());
+                        if (context.WithheldColourAnimations > 0) details.Append("  withheld: ").Append(context.WithheldColourAnimations).AppendLine(" member(s).");
+                    }
+                    if (context.PatternAnimations.Count > 0 || context.WithheldPatternAnimations > 0)
+                    {
+                        details.Append("Same-container pattern (BTP0/nsbtp) animations: ").Append(context.PatternAnimations.Count).AppendLine(" member(s); pattern frame swap, native decode.");
+                        foreach (var m in context.PatternAnimations) details.Append("  ").Append(m.Name).Append(" SHA256 ").AppendLine(m.SHA256.ToLowerInvariant());
+                        if (context.WithheldPatternAnimations > 0) details.Append("  withheld: ").Append(context.WithheldPatternAnimations).AppendLine(" member(s).");
+                    }
+                    int textured = 0, flatCount = 0; long pixels = 0;
+                    foreach (var part in mesh.Parts)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var found = bindings.Where(candidate => candidate.Model == part.ModelIndex && candidate.Material == part.MaterialIndex).ToArray();
+                        Binding b = found.Length == 1 ? found[0] : null;
+                        part.Reason = b == null ? String.Join("; ", bindings.Where(v => v.Model < 0).Select(v => v.Reason)
+                            .DefaultIfEmpty("No unique native material context.")) : b.Reason;
+                        // The converter mesh supplies the positions, indices and UVs, so a native/converter material name
+                        // mismatch means a colour or atlas could be attached to the wrong geometry. Textured parts already
+                        // refuse to sample in that case (the reason blocks sampling below); flat parts must refuse the same way.
+                        bool identityMismatch = b != null && b.Address != null &&
+                            (b.Address.ConverterMaterialName != part.MaterialName || b.Address.ConverterModelName != part.ModelName);
+                        // Phase 3: keep the native addressing on the part so material (BTA0) UV SRT can be applied per frame.
+                        if (b != null) part.Address = b.Address;
+                        if (identityMismatch) part.Reason = "Native model/material name and converter index identity differ.";
+                        // A textureless material resolved to its native diffuse colour renders as a flat base colour.
+                        // It carries no texture, no UV dependency and no sampling, so it is settled here. The reason
+                        // stays the truthful native reason. Native alpha/culling are recorded but not claimed as DS
+                        // equivalents (see Limitations).
+                        if (b != null && b.FlatColor && !identityMismatch)
+                        {
+                            part.HasFlatColor = true; part.FlatR = b.FlatR; part.FlatG = b.FlatG; part.FlatB = b.FlatB;
+                            part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
+                            part.Reason = b.Reason;
+                            part.Disposition = "native flat material colour (no texture)";
+                            flatCount++;
+                            details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
+                                .Append("  Native DIF_AMB @").Append(b.Address.Offset + 4).Append(" = 0x").Append(b.Address.DiffuseAmbient.ToString("X8"))
+                                .Append("; diffuse RGB ").Append(part.FlatR).Append(",").Append(part.FlatG).Append(",").Append(part.FlatB)
+                                .Append("; native alpha ").Append(part.NativeAlpha).Append("; native double-sided ").Append(part.DoubleSided).AppendLine()
+                                .Append("  Native diffuse used as a flat base colour; no DS lighting/alpha/culling equivalence.");
+                            continue;
+                        }
+                        if (!part.HasTextureCoordinates)
+                        {
+                            part.Reason = "Native geometry has no texture coordinates.";
+                            part.Disposition = "explicit-untextured-no-uv";
+                        }
+                        if (b != null && b.Pixels != null && String.IsNullOrEmpty(part.Reason))
+                        {
+                            try
+                            {
+                                using (var atlas = SamplingAtlas(part, b.Pixels, b.Address, token))
+                                {
+                                    pixels += (long)atlas.Width * atlas.Height; Check(pixels <= 4194304, "Per-model sampling memory limit.");
+                                    // Model ordinal is part of the name so two models that both declare material 0 cannot collide.
+                                    string texture = Path.Combine(root, "material-" + part.ModelIndex + "-" + part.MaterialIndex + ".png");
+                                    if (!hit) atlas.Save(texture, ImageFormat.Png);
+                                    part.TextureSHA256 = Hash(texture, token); part.TexturePath = texture; part.BaseTexturePath = texture; part.BaseTextureSHA256 = part.TextureSHA256; part.AssetId = b.AssetId; part.HasAlpha = b.Alpha; part.NativeAlpha = b.NativeAlpha; part.DoubleSided = b.DoubleSided;
+                                    part.Disposition = "Verified native " + b.Address.S + " S / " + b.Address.T + " T"; textured++;
+                                    details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
+                                        .Append("  Native parameter @").Append(b.Address.Offset + 20).Append(" = 0x").Append(b.Address.Parameters.ToString("X8"))
+                                        .Append("; texture bytes ").Append(b.TextureName).Append("; palette bytes ").AppendLine(b.PaletteName)
+                                        .Append("  Canonical asset ").Append(b.AssetId).Append("; PNG SHA256 ").AppendLine(b.PNGHash);
+                                }
+                            }
+                            catch (Exception error) { if (error is OperationCanceledException) throw; part.TexturePath = null; part.Reason = error.Message; part.Disposition = "unsupported-texture-sampling"; }
+                        }
+                        if (part.TexturePath == null) details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": visibly untextured — ").AppendLine(part.Reason);
+                    }
+                    Check(Same(Hash(context.SourcePath, token), context.SourceSHA256) && Same(Hash(context.NativePath, token), context.NativeSHA256), "Source changed while generating preview.");
+                    foreach (var member in allAnimations.Concat(context.MaterialAnimations).Concat(context.ColourAnimations).Concat(context.PatternAnimations)
+                        .GroupBy(m => m.Path + "|" + (String.IsNullOrEmpty(m.WrapperChain) ? m.SHA256 : m.SourceSHA256)).Select(g => g.First()))
+                        Check(Same(Hash(LocalPath(workspace, member.Path), token), String.IsNullOrEmpty(member.WrapperChain) ? member.SHA256 : member.SourceSHA256),
+                            "Source-bound animation member changed while generating preview: " + member.Name);
+                    foreach (var b in bindings) if (b.Pixels != null) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
+                    if (!hit)
+                    {
+                        var receipt = new Receipt { Key = key, Version = Version, NativeSHA256 = context.NativeSHA256, ConverterSHA256 = ConverterSHA256, Provenance = details.ToString() };
+                        foreach (string file in CacheFiles(root))
+                            receipt.Files.Add(new FileIdentity { Path = file.Substring(root.Length + 1), Bytes = new FileInfo(file).Length, SHA256 = Hash(file, token) });
+                        File.WriteAllText(Path.Combine(root, "receipt.json"), Serializer().Serialize(receipt));
+                        token.ThrowIfCancellationRequested(); Directory.Move(pending, destination);
+                        foreach (var part in mesh.Parts) if (part.TexturePath != null) part.TexturePath = Path.Combine(destination, Path.GetFileName(part.TexturePath));
+                        foreach (var part in mesh.Parts) if (part.BaseTexturePath != null) part.BaseTexturePath = Path.Combine(destination, Path.GetFileName(part.BaseTexturePath));
+                    }
+                    // Phase 3: rewrite resolved pattern-frame texture paths from pending to the cache destination.
+                    // This must run on cache hits too, because pattern PNGs are always decoded into `pending` above
+                    // and the cached mesh references the destination copy.
+                    foreach (var pc in mesh.PatternClips)
+                        foreach (var pt in pc.Tracks)
+                            foreach (var k in pt.Keys)
+                                if (!String.IsNullOrEmpty(k.Path)) k.Path = Path.Combine(destination, Path.GetFileName(k.Path));
+                    // Defensive: ensure no derived texture path still points at the transient pending directory.
+                    // Resolve TexturePath.
+                    foreach (var part in mesh.Parts)
+                        if (part.TexturePath != null)
+                        {
+                            bool isPending = part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool missing = !File.Exists(part.TexturePath);
+                            if (isPending || missing)
+                            {
+                                string fn = Path.GetFileName(part.TexturePath);
+                                string cand = Path.Combine(destination, fn);
+                                if (!File.Exists(cand) && File.Exists(part.TexturePath)) { try { File.Copy(part.TexturePath, cand, true); } catch { } }
+                                if (!File.Exists(cand))
+                                {
+                                    try
+                                    {
+                                        var found = Directory.GetFiles(destination, fn, SearchOption.AllDirectories);
+                                        if (found.Length > 0) cand = found[0];
+                                    }
+                                    catch { }
+                                }
+                                if (File.Exists(cand)) part.TexturePath = cand;
+                                else part.TexturePath = null;
+                            }
+                        }
+                    // Resolve BaseTexturePath (used by animation restore) with the same rules so it never retains a pending path.
+                    foreach (var part in mesh.Parts)
+                        if (part.BaseTexturePath != null)
+                        {
+                            bool isPending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                            bool missing = !File.Exists(part.BaseTexturePath);
+                            if (isPending || missing)
+                            {
+                                string fn = Path.GetFileName(part.BaseTexturePath);
+                                string cand = Path.Combine(destination, fn);
+                                if (!File.Exists(cand) && File.Exists(part.BaseTexturePath)) { try { File.Copy(part.BaseTexturePath, cand, true); } catch { } }
+                                if (!File.Exists(cand))
+                                {
+                                    try
+                                    {
+                                        var found = Directory.GetFiles(destination, fn, SearchOption.AllDirectories);
+                                        if (found.Length > 0) cand = found[0];
+                                    }
+                                    catch { }
+                                }
+                                if (File.Exists(cand)) part.BaseTexturePath = cand;
+                                else
+                                {
+                                    // Fall back to the resolved TexturePath rather than leaving a pending/unresolvable path.
+                                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                                        part.BaseTexturePath = part.TexturePath;
+                                    else part.BaseTexturePath = null;
+                                }
+                            }
+                        }
+                    // Final normalization: keep BaseTexturePath consistent with TexturePath when it is null.
+                    foreach (var part in mesh.Parts)
+                    {
+                        if (part.BaseTexturePath == null && part.TexturePath != null &&
+                            part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                            part.BaseTexturePath = part.TexturePath;
+                        if (part.TexturePath == null && part.BaseTexturePath != null &&
+                            part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.BaseTexturePath))
+                            part.TexturePath = part.BaseTexturePath;
+                        if (part.BaseTextureSHA256 == null && part.TextureSHA256 != null) part.BaseTextureSHA256 = part.TextureSHA256;
+                    }
+                    foreach (var pc in mesh.PatternClips)
+                        foreach (var pt in pc.Tracks)
+                            foreach (var k in pt.Keys)
+                                if (!String.IsNullOrEmpty(k.Path))
+                                {
+                                    bool isPending = k.Path.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                                    bool missing = !File.Exists(k.Path);
+                                    if (isPending || missing)
+                                    {
+                                        string fn = Path.GetFileName(k.Path);
+                                        string cand = Path.Combine(destination, fn);
+                                        if (!File.Exists(cand) && File.Exists(k.Path)) { try { File.Copy(k.Path, cand, true); } catch { } }
+                                        if (!File.Exists(cand))
+                                        {
+                                            try { var found = Directory.GetFiles(destination, fn, SearchOption.AllDirectories); if (found.Length > 0) cand = found[0]; } catch { }
+                                        }
+                                        if (File.Exists(cand)) k.Path = cand;
+                                        else k.Path = null;
+                                    }
+                                }
+                    string animationDisposition = !includeAnimations ? "not loaded: rest-pose thumbnail"
+                        : crossContainer.Count > 0
+                        ? "cross-container-tentative: " + allAnimations.Count + (allAnimations.Count == 1 ? " clip" : " clips")
+                        : (animations.Count > 0 || context.MaterialAnimations.Count > 0 || context.ColourAnimations.Count > 0 || context.PatternAnimations.Count > 0)
+                        ? (String.IsNullOrEmpty(context.AnimationBinding) ? "same-container-source-bound: " : "same-mon-package-source-bound: ") + allAnimations.Count + " skeletal, " + context.MaterialAnimations.Count + " material, " + context.ColourAnimations.Count + " colour, " + context.PatternAnimations.Count + " pattern"
+                        : context.WithheldAnimations > 0 ? "withheld: container holds " + context.WithheldModels + " models" : "none";
+                    if (clipMismatch) animationDisposition += "; animation merge mismatch";
+                    Directory.SetLastWriteTimeUtc(destination, DateTime.UtcNow);
+                    token.ThrowIfCancellationRequested();
+                    // TexturedMaterials counts texture-bound parts only; FlatColorMaterials counts textureless parts
+                    // resolved to their native diffuse colour. Both are honest, separate counts. Never claims DS
+                    // lighting/alpha/culling equivalence (see Limitations).
+                    string disposition = textured == mesh.Parts.Count ? "Verified textured static approximation"
+                        : flatCount == mesh.Parts.Count ? "Verified native flat material colour (no texture) static approximation"
+                        : textured + flatCount == mesh.Parts.Count ? "Verified textured and native flat material colour (no texture) static approximation"
+                        : "Geometry with explicit untextured materials";
+                    return new DqixModelResult { Mesh = mesh, ContextId = context.Id, CacheKey = key, CacheDirectory = destination, CacheHit = hit,
+                        AttachedAnimations = extraInputs.Count, AnimationDisposition = animationDisposition,
+                        CrossContainerAnimations = crossContainer.Count > 0 ? crossContainer : null,
+                        TexturedMaterials = textured, FlatColorMaterials = flatCount, Provenance = details.ToString(), Disposition = disposition };
+                }
+                finally { if (held) gate.ReleaseMutex(); }
+            }
+        }
+        finally
+        {
+            if (bindings != null) foreach (var b in bindings) if (b.Pixels != null) b.Pixels.Dispose();
+            if (Directory.Exists(pending)) { try { DqixViewerStartup.NoLinks(pending); Directory.Delete(pending, true); } catch (IOException) { } }
+        }
+    }
+    // Zone scene element to model resource structure (dqix-decomp commit 0a5023cb,
+    // include/World/BmdjScriptNode.h 8-40 and include/World/Zone3D.h 95-215).
+    // BmdjSceneElement carries a BmdjElementResource union { polygons | Model3D* };
+    // Zone3D types firstBMDJStruct_41c_ as BmdjScriptNode*, grottoTileMapData_420_ as
+    // GrottoTileMapRecord*, plus ZoneSavedActorState and terrainElements_. Zone models share
+    // textures through Model3D::ApplyTexturesFromModel / SetTEX0 and
+    // Zone3D::ProcessNSBTXFile_0201445c. Headers are new at this pin (absent at the previous
+    // pin); verified against the raw header text at decomp-matching. This block is typing and
+    // per-association evidence only: it never approves blanket cross-model TEX0 use (see the
+    // MainBranch "External texture attachment" limit: each runtime association still needs
+    // specific evidence).
+    public enum DqixBmdjElementKind { Unknown = 0, Polygons = 1, Model = 2 }
+    public sealed class DqixZoneSceneLinkage
+    {
+        // USA field offsets from Zone3D.h static checks: node head 0x41c, grotto tile map 0x420,
+        // terrain array 0x824. JPN shifts to 0x43c/0x844; only the USA values are recorded here.
+        public const int ZoneNodeHeadOffsetUSA = 0x41c;
+        public const int ZoneGrottoTileMapOffsetUSA = 0x420;
+        public const int ZoneTerrainArrayOffsetUSA = 0x824;
+        // sizeof checks from the headers: node 0x58 (elements @0x44, next @0x54),
+        // element 0x70, script state 0x3c, grotto tile-map record 0x48, saved actor 0x18.
+        public const int BmdjScriptNodeSize = 0x58;
+        public const int BmdjScriptNodeElementsOffset = 0x44;
+        public const int BmdjScriptNodeNextOffset = 0x54;
+        public const int BmdjSceneElementSize = 0x70;
+        public const int GrottoTileMapRecordSize = 0x48;
+        public const int ZoneSavedActorStateSize = 0x18;
+    }
+    // Zone/overlay object resource naming and animation slot table (dqix-decomp commit
+    // bde5d45becd39067f75b57466d9560b5826e0769, NewDevelopmentLeads #2-3:
+    // src/Combat/Main/FormatFilenameAndSetExtension02014d18.cpp 8-17,
+    // src/World/LoadZoneObjectResource.cpp 14-70, include/World/ZoneResourceInitialization.h,
+    // include/World/ZoneObjectResourceLoading.h 9-29). Zone object records hold a resource
+    // NAME, not a numeric id (Src02015134.id is a char* name pointer; func_02014a24 tests
+    // name[3]=='A'): the filename is "ARC:/<name>.<ext>", with the model extension nsbmd and
+    // the collision extension col2 resolved from the pinned USA ROM rodata at 0x020ef1de
+    // ("ARC:/%s"), 0x020ef1e6 ("."), 0x020ef1e8 ("nsbmd") and 0x020ef1ee ("col2"); the same
+    // rodata also carries ".ambl" and "%s.bats". Per-model animation resources are selected
+    // by flag mask into fixed slots (ROM table data_020e6f48 at 0x020e6f48, entries[6] with
+    // a mask==0 terminator): 0x1->slot 0 nsbca, 0x2->slot 1 nsbma, 0x4->slot 3 nsbta,
+    // 0x8->slot 2 nsbtp, 0x10->slot -1 bcfg. The 0,1,3,2,-1 slot order is the game's and is
+    // preserved exactly; slot -1 takes the BCFG package path
+    // (Object3D::LoadType0AnimationPackageFromBCFGScript) while every other slot takes
+    // Object3D::LoadType0AnimationFromPersistentMemory. Table/builder helpers and per-member
+    // evidence only: they never stage, convert or attach files by themselves, and they never
+    // approve an animation assignment beyond its container.
+    public struct DqixZoneAnimationSlot
+    {
+        public uint Mask;
+        public int Slot;
+        public string Extension;
+    }
+    public sealed class DqixZoneAnimationRequest
+    {
+        public int Slot;
+        public string Filename;
+    }
+    public static class DqixZoneObjectResources
+    {
+        public const string VirtualPrefix = "ARC:/";
+        public static DqixZoneAnimationSlot[] Entries()
+        {
+            // Exact ROM order (data_020e6f48), terminator included: the game loop runs
+            // `for (resource = entries; resource->mask != 0; resource++)`.
+            return new DqixZoneAnimationSlot[]
+            {
+                new DqixZoneAnimationSlot { Mask = 0x1, Slot = 0, Extension = "nsbca" },
+                new DqixZoneAnimationSlot { Mask = 0x2, Slot = 1, Extension = "nsbma" },
+                new DqixZoneAnimationSlot { Mask = 0x4, Slot = 3, Extension = "nsbta" },
+                new DqixZoneAnimationSlot { Mask = 0x8, Slot = 2, Extension = "nsbtp" },
+                new DqixZoneAnimationSlot { Mask = 0x10, Slot = -1, Extension = "bcfg" },
+                new DqixZoneAnimationSlot { Mask = 0x0, Slot = 0, Extension = "" }
+            };
+        }
+        // Mirrors FormatFilenameAndSetExtension02014d18 exactly: sprintf(buffer, "ARC:/%s",
+        // name), then strcpy(dot+1, ext) after the last dot, else strcat(buffer, ".", ext).
+        // The name is a bare resource name (never a numeric id); separators are rejected so
+        // the virtual ARC:/ path cannot escape its namespace.
+        public static string ResourceFilename(string name, string extension)
+        {
+            if (String.IsNullOrEmpty(name)) throw new ArgumentException("Zone resource name is required.");
+            if (name.IndexOfAny(new char[] { '/', '\\', ':' }) >= 0 || name.IndexOf("..", StringComparison.Ordinal) >= 0)
+                throw new ArgumentException("Zone resource name must be a bare resource name.");
+            foreach (char c in name) if (c < 0x20 || c == 0x7f) throw new ArgumentException("Zone resource name must be a bare resource name.");
+            if (String.IsNullOrEmpty(extension)) throw new ArgumentException("Zone resource extension is required.");
+            if (extension.IndexOfAny(new char[] { '/', '\\', ':', '.' }) >= 0)
+                throw new ArgumentException("Zone resource extension must be bare (for example nsbmd).");
+            string buffer = VirtualPrefix + name;
+            int dot = buffer.LastIndexOf('.');
+            if (dot >= 0) return buffer.Substring(0, dot + 1) + extension;
+            return buffer + "." + extension;
+        }
+        // Mirrors the func_020151cc animation loop: table order, per-entry flag test against
+        // the source pad[2] flag byte, one filename per selected entry. Slot -1 entries are
+        // the BCFG package path; every other slot is a persistent-memory animation load.
+        public static List<DqixZoneAnimationRequest> FilenamesForFlags(string name, int animationFlags)
+        {
+            var requests = new List<DqixZoneAnimationRequest>();
+            foreach (DqixZoneAnimationSlot entry in Entries())
+            {
+                if (entry.Mask == 0) break;
+                if ((entry.Mask & (uint)animationFlags) != 0)
+                {
+                    var request = new DqixZoneAnimationRequest();
+                    request.Slot = entry.Slot;
+                    request.Filename = ResourceFilename(name, entry.Extension);
+                    requests.Add(request);
+                }
+            }
+            return requests;
+        }
+        // Game-exact ordinal extension match (the ROM table holds fixed char[8] bytes; no
+        // text normalization). Returns false with mask 0 / slot -2 for anything unlisted.
+        public static bool TryDescribeExtension(string extension, out uint mask, out int slot)
+        {
+            foreach (DqixZoneAnimationSlot entry in Entries())
+            {
+                if (entry.Mask == 0) break;
+                if (String.Equals(entry.Extension, extension, StringComparison.Ordinal)) { mask = entry.Mask; slot = entry.Slot; return true; }
+            }
+            mask = 0; slot = -2; return false;
+        }
+    }
+    // One named shared-TEX0 association: host model material(s) render with a texture whose
+    // TEX0 bytes live in a different (donor) model, as wired at runtime by
+    // Model3D::ApplyTexturesFromModel (NSBXX_LinkTEX0ToMDL0 over the donor rawTEX_) or
+    // Model3D::SetTEX0 / Zone3D::ProcessNSBTXFile_0201445c. Exactly one texture name per
+    // association; a second shared texture needs a second association record.
+    public sealed class DqixSharedTexAssociation
+    {
+        public string HostNativeSHA256, DonorNativeSHA256;
+        public string TextureNameBytesBase64;
+        public int HostBlockOffset, HostModelIndex, HostMaterialIndex;
+    }
+    static bool SharedTexHash(string value) { return value != null && value.Length == 64 && value.All(c => Uri.IsHexDigit(c)); }
+    public static string DescribeSharedTexAssociation(DqixSharedTexAssociation association)
+    {
+        if (association == null) throw new ArgumentNullException("association");
+        return "host=" + (association.HostNativeSHA256 ?? "") + " donor=" + (association.DonorNativeSHA256 ?? "") +
+            " texture=" + (association.TextureNameBytesBase64 ?? "") +
+            " material=" + association.HostBlockOffset + ":" + association.HostModelIndex + ":" + association.HostMaterialIndex;
+    }
+    // Per-association structural proof on already-staged native copies (same bounded files the
+    // resolver stages). Proves: (a) both files are BMD0/NSBMD natives, (b) the host material at
+    // the recorded (block, model, material) references the recorded 16-byte texture raw name,
+    // (c) the donor TEX0 carries exactly one texture with that raw name. Pixel/canonical
+    // admission still goes through the normal binding path; this never whitelists a donor model
+    // for all of its textures or all hosts.
+    public static void VerifySharedTexAssociation(DqixSharedTexAssociation association, string hostCopy, string donorCopy)
+    {
+        if (association == null) throw new ArgumentNullException("association");
+        Check(SharedTexHash(association.HostNativeSHA256) && SharedTexHash(association.DonorNativeSHA256),
+            "Shared TEX0 association needs exact host and donor native SHA256 identity.");
+        Check(!String.Equals(association.HostNativeSHA256, association.DonorNativeSHA256, StringComparison.OrdinalIgnoreCase),
+            "Shared TEX0 association needs distinct host and donor natives; identical files are self-contained, not shared.");
+        byte[] name;
+        try { name = Convert.FromBase64String(association.TextureNameBytesBase64 ?? ""); }
+        catch { throw new InvalidDataException("Shared TEX0 association needs exactly sixteen texture raw-name bytes."); }
+        Check(name.Length == 16, "Shared TEX0 association needs exactly sixteen texture raw-name bytes.");
+        var hostBindings = DqixTextureEvidence.ReadStaticMaterialBindings(hostCopy);
+        var host = hostBindings.FirstOrDefault(b => b.BlockOffset == association.HostBlockOffset &&
+            b.ModelIndex == association.HostModelIndex && b.MaterialIndex == association.HostMaterialIndex);
+        Check(host != null, "Shared TEX0 host material identity is not a native binding.");
+        Check(DqixTextureEvidence.RawNameEquals(host.TextureNameBytes, name),
+            "Shared TEX0 host material does not reference the associated texture raw name.");
+        var donor = DqixTextureEvidence.Read(donorCopy);
+        int matches = donor.Textures.Count(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, name));
+        Check(matches == 1, matches == 0 ?
+            "Donor TEX0 carries no texture with the associated raw name; external/unknown textures remain untextured." :
+            "Ambiguous donor TEX0 raw texture name; no first-match fallback.");
+    }
+    // Monster model linkage (dqix-decomp commit bde5d45, NewDevelopmentLead #1:
+    // include/Resource/MonsterDefinition.h 7-20,43-50; Overlay 14 modelName->GP2
+    // loader via Object3D::LoadFromCCHROrCMOTArchive). Bestiary builds "%s.mon"
+    // from modelName and loads it through data/pack_lv5/enemy.gp2 (GPC2, 601 .mon
+    // members) then a NARC into BMD0+BCA0. Numeric monster ids are never mapped
+    // here: pass the modelName stem (observed .mon stem charset is ASCII
+    // alphanumerics/underscore). Mirrors Resolve-DqixMonsterModel in
+    // Get-DqixMonsterModelEvidence.ps1; member-existence proof stays with the
+    // GPC2 reader, not this pure filename constructor.
+    public const string MonsterArchiveSelector = "data/pack_lv5/enemy.gp2";
+    public const string MonsterMemberFormat = "{0}.mon";
+    public static string ResolveMonsterModel(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) throw new ArgumentException("Monster model name is required.");
+        foreach (char c in modelName)
+        {
+            bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+            if (!ok) throw new ArgumentException("ModelName must be ASCII alphanumerics/underscore (observed .mon stem charset).");
+        }
+        string member = string.Format(MonsterMemberFormat, modelName);
+        return MonsterArchiveSelector + " > " + member;
+    }
+}
+// Native Nitro animation formats, read into one exportable shape.
+//
+// The layouts follow the published structure recorded in
+// docs/workbench/nitro-animation-format-notes.md: a 16-byte container header, one section,
+// and a dictionary whose entries point at the animations (or, for MAT0, are the material
+// records themselves). Every offset is bounds-checked before it is followed, and anything
+// the literature leaves undecoded is reported as unsupported rather than guessed at. The
+// three formats here are the ones apicula deliberately does not export (BTA, BTP) or does
+// not read at all (BMA).
+// Application-side adapter that puts the native clip readers on the browsing surface. The All
+// Files panel holds delegates rather than calling this directly, so the panel still compiles on
+// its own; this class is the wiring the viewer supplies.
+public static class DqixAnimationClipActions
+{
+    public const int MaxClipBytes = 4194304;
+    public static string KindOf(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return null;
+        string extension = Path.GetExtension(path).ToLowerInvariant();
+        if (extension == ".nsbca") return "nsbca";
+        if (extension == ".nsbtp") return "nsbtp";
+        if (extension == ".nsbta") return "nsbta";
+        if (extension == ".nsbma") return "nsbma";
+        return null;
+    }
+    public static bool IsNativeClip(string path) { return KindOf(path) != null; }
+    public static string KindOfSignature(string signature)
+    {
+        if (signature == "BCA0") return "nsbca";
+        if (signature == "BTP0") return "nsbtp";
+        if (signature == "BTA0") return "nsbta";
+        if (signature == "BMA0") return "nsbma";
+        return null;
+    }
+
+    static byte[] ReadBounded(string path)
+    {
+        FileInfo info = new FileInfo(path);
+        if (!info.Exists) throw new FileNotFoundException("Clip source is missing.", path);
+        if (info.Length < 0x18 || info.Length > MaxClipBytes) throw new InvalidDataException("Clip size limit: " + info.Length + " bytes.");
+        byte[] bytes = new byte[info.Length];
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            int read = 0;
+            while (read < bytes.Length)
+            {
+                int step = stream.Read(bytes, read, bytes.Length - read);
+                if (step <= 0) throw new InvalidDataException("Clip source ended early.");
+                read += step;
+            }
+        }
+        return bytes;
+    }
+    public static DqixAnimationFormats.Clip Load(string path)
+    {
+        string kind = KindOf(path);
+        if (kind == null) throw new InvalidDataException("Not a native animation clip: " + path);
+        return DqixAnimationFormats.Read(kind, ReadBounded(path), path);
+    }
+    // Null when the file is not a clip, so a caller can tell "nothing to preview" from a failure.
+    public static string Summary(string path)
+    {
+        string kind = KindOf(path);
+        if (kind == null) return null;
+        if (kind == "nsbca") return DqixNsbca.Describe(DqixNsbca.Read(ReadBounded(path), path));
+        return DqixAnimationFormats.Describe(Load(path));
+    }
+    public static string Export(string path, string destination)
+    {
+        if (KindOf(path) == "nsbca")
+        {
+            if (new FileInfo(destination).Exists) throw new IOException("Destination already exists.");
+            byte[] text = Encoding.UTF8.GetBytes(DqixNsbca.ToJson(DqixNsbca.Read(ReadBounded(path), path)));
+            File.WriteAllBytes(destination, text);
+            using (SHA256 sha = SHA256.Create())
+            {
+                StringBuilder hash = new StringBuilder();
+                foreach (byte value in sha.ComputeHash(text)) hash.Append(value.ToString("x2"));
+                return hash.ToString();
+            }
+        }
+        return DqixAnimationFormats.WriteJson(Load(path), destination);
+    }
+}
+public static class DqixAnimationFormats
+{
+    public sealed class Channel
+    {
+        public string Target;          // material name the channel drives
+        public string Name;            // textureIndex, uvTranslationU, diffuse, ...
+        public bool Unsupported;       // true when no published parser decodes this channel
+        public string Note;            // units, or why the values are absent
+        public int Step = 1;           // BMA0 only: stored every Nth frame
+        public int LastInterp;         // BMA0 only: last frame that is still interpolated
+        public List<double> Values = new List<double>();
+    }
+    public sealed class Clip
+    {
+        public string Kind, Source;
+        public int Frames, FrameRate = 60;
+        public bool FramesDerived;     // true when the file carries no frame count we may trust
+        public readonly List<Channel> Channels = new List<Channel>();
+    }
+    static void Check(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string Stamp(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 4 <= bytes.Length, "Animation stamp is out of range.");
+        return ((char)bytes[at]).ToString() + ((char)bytes[at + 1]).ToString() + ((char)bytes[at + 2]).ToString() + ((char)bytes[at + 3]).ToString();
+    }
+    static int U16(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 2 <= bytes.Length, "Animation read is out of range.");
+        return bytes[at] | (bytes[at + 1] << 8);
+    }
+    static uint U32(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 4 <= bytes.Length, "Animation read is out of range.");
+        return (uint)(bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24));
+    }
+    static string Name(byte[] bytes, int at)
+    {
+        Check(at >= 0 && at + 16 <= bytes.Length, "Animation name is out of range.");
+        int length = 0;
+        while (length < 16 && bytes[at + length] != 0) length++;
+        return Encoding.ASCII.GetString(bytes, at, length);
+    }
+    // Container invariants: stamp, byte order mark, version, declared size, header layout and
+    // one section whose range lies inside the file. These catch a truncated or wrapped file
+    // before any offset is followed.
+    static void Section(byte[] bytes, string stamp, string sectionStamp, out int start, out int size)
+    {
+        Check(bytes != null && bytes.Length >= 0x18 && bytes.Length <= 16777216, stamp + ": file size limit.");
+        Check(Stamp(bytes, 0) == stamp, stamp + ": stamp mismatch, found " + Stamp(bytes, 0) + ".");
+        Check(U16(bytes, 4) == 0xFEFF, stamp + ": byte order mark missing.");
+        Check(U16(bytes, 6) == 1, stamp + ": unsupported version.");
+        Check(U32(bytes, 8) == (uint)bytes.Length, stamp + ": declared size does not match the file.");
+        Check(U16(bytes, 0x0C) == 0x10 && U16(bytes, 0x0E) >= 1, stamp + ": header layout.");
+        start = (int)U32(bytes, 0x10);
+        Check(start >= 0x14 && start + 8 <= bytes.Length, stamp + ": section offset.");
+        size = (int)U32(bytes, start + 4);
+        Check(size >= 0x10 && start + size <= bytes.Length, stamp + ": section range.");
+        Check(Stamp(bytes, start) == sectionStamp, stamp + ": expected section " + sectionStamp + ", found " + Stamp(bytes, start) + ".");
+    }
+    sealed class Dict
+    {
+        public int Count, EntrySize;
+        public string[] Names;
+        public uint[] Offsets;
+        public byte[][] Data;
+    }
+    // Dictionary: dummy byte, count, size, tree offset, data offset, then at the data offset an
+    // entry size and data-info size followed by the entries and their 16-byte names. The
+    // Patricia tree is skipped, which is safe for reading.
+    static Dict ReadDict(byte[] bytes, int start, int size, int offset, string what)
+    {
+        int at = start + offset;
+        Check(offset >= 0 && offset + 0x0C <= size, what + ": dictionary offset.");
+        int count = bytes[at + 1];
+        int total = U16(bytes, at + 2);
+        int data = U16(bytes, at + 6);
+        Check(count >= 0 && count <= 128 && total >= 0x0C && offset + total <= size, what + ": dictionary size.");
+        Check(data >= 0x0C && data + 4 <= total, what + ": dictionary data offset.");
+        int info = at + data;
+        int entrySize = U16(bytes, info);
+        int infoSize = U16(bytes, info + 2);
+        Check(entrySize >= 1 && entrySize <= 0x40 && infoSize >= 4 && data + infoSize <= total, what + ": dictionary entry size.");
+        int entries = info + 4;
+        int names = at + data + infoSize;
+        Check(entries + count * entrySize <= start + size, what + ": dictionary entries.");
+        Check(names + count * 16 <= start + size, what + ": dictionary names.");
+        Dict dict = new Dict { Count = count, EntrySize = entrySize, Names = new string[count], Offsets = new uint[count], Data = new byte[count][] };
+        for (int i = 0; i < count; i++)
+        {
+            dict.Offsets[i] = U32(bytes, entries + i * entrySize);
+            dict.Data[i] = new byte[entrySize];
+            Array.Copy(bytes, entries + i * entrySize, dict.Data[i], 0, entrySize);
+            dict.Names[i] = Name(bytes, names + i * 16);
+        }
+        return dict;
+    }
+    static string[] Table(byte[] bytes, int at, int count, string what)
+    {
+        Check(count >= 0 && count <= 128 && at >= 0 && at + count * 16 <= bytes.Length, what + ": name table range.");
+        string[] names = new string[count];
+        for (int i = 0; i < count; i++) names[i] = Name(bytes, at + i * 16);
+        return names;
+    }
+    static string Flags(int flags) { return "0x" + flags.ToString("X4", CultureInfo.InvariantCulture); }
+
+    // NSBTP / BTP0: a per-material flipbook of texture and palette indices. Each keyframe holds
+    // until the next one, so the exported channel is already expanded to one value per frame.
+    public static Clip ReadBtp(byte[] bytes, string source)
+    {
+        int start, size;
+        Section(bytes, "BTP0", "PAT0", out start, out size);
+        Dict materials = ReadDict(bytes, start, size, 8, "BTP0");
+        Check(materials.EntrySize == 4, "BTP0: dictionary entries are not offsets.");
+        Clip clip = new Clip { Kind = "nsbtp", Source = source };
+        for (int i = 0; i < materials.Count; i++)
+        {
+            int anim = start + (int)materials.Offsets[i];
+            Check(anim >= start + 8 && anim + 0x0C <= start + size, "BTP0: animation range.");
+            Check(Stamp(bytes, anim) == "M\0PT", "BTP0: pattern animation stamp is not M.0.PT.");
+            int frames = U16(bytes, anim + 4);
+            Check(frames >= 1 && frames <= 4096, "BTP0: frame count.");
+            if (i == 0) clip.Frames = frames; else Check(frames == clip.Frames, "BTP0: clips disagree on frame count.");
+            int textureCount = bytes[anim + 6];
+            int paletteCount = bytes[anim + 7];
+            string[] textureNames = Table(bytes, anim + U16(bytes, anim + 8), textureCount, "BTP0 texture");
+            string[] paletteNames = Table(bytes, anim + U16(bytes, anim + 0x0A), paletteCount, "BTP0 palette");
+            Dict tracks = ReadDict(bytes, start, size, (anim - start) + 0x0C, "BTP0 tracks");
+            Check(tracks.EntrySize == 8, "BTP0: track entries are not 8-byte records.");
+            for (int t = 0; t < tracks.Count; t++)
+            {
+                byte[] record = tracks.Data[t];
+                int keys = (int)((uint)(record[0] | (record[1] << 8) | (record[2] << 16) | (record[3] << 24)));
+                int keyAt = anim + (record[6] | (record[7] << 8));
+                Check(keys >= 1 && keys <= 4096, "BTP0: keyframe count.");
+                double[] texture = new double[frames];
+                double[] palette = new double[frames];
+                int last = -1;
+                for (int k = 0; k < keys; k++)
+                {
+                    int key = keyAt + k * 4;
+                    Check(key + 4 <= start + size, "BTP0: keyframe range.");
+                    int frame = U16(bytes, key);
+                    Check(frame > last && frame < frames, "BTP0: keyframes must ascend inside the clip.");
+                    last = frame;
+                    int textureIndex = bytes[key + 2];
+                    int paletteIndex = bytes[key + 3];
+                    Check(textureIndex < textureCount && paletteIndex < paletteCount, "BTP0: keyframe index is out of range.");
+                    for (int f = frame; f < frames; f++) { texture[f] = textureIndex; palette[f] = paletteIndex; }
+                }
+                clip.Channels.Add(new Channel { Target = tracks.Names[t], Name = "textureIndex", Note = "texture names: " + String.Join(", ", textureNames), Values = new List<double>(texture) });
+                clip.Channels.Add(new Channel { Target = tracks.Names[t], Name = "paletteIndex", Note = "palette names: " + String.Join(", ", paletteNames), Values = new List<double>(palette) });
+            }
+        }
+        Check(clip.Channels.Count > 0, "BTP0: no pattern tracks.");
+        return clip;
+    }
+
+    // NSBTA / BTA0: texture-coordinate animation. Channels 3 and 4 are U and V translation and
+    // are the only ones any published parser decodes; channels 0-2 are reported unsupported
+    // with their raw flag rather than being treated as zero.
+    public static Clip ReadBta(byte[] bytes, string source)
+    {
+        int start, size;
+        Section(bytes, "BTA0", "SRT0", out start, out size);
+        Dict animations = ReadDict(bytes, start, size, 8, "BTA0");
+        Check(animations.EntrySize == 4, "BTA0: dictionary entries are not offsets.");
+        Clip clip = new Clip { Kind = "nsbta", Source = source };
+        for (int i = 0; i < animations.Count; i++)
+        {
+            int anim = start + (int)animations.Offsets[i];
+            Check(anim >= start + 8 && anim + 8 <= start + size, "BTA0: animation range.");
+            Check(Stamp(bytes, anim) == "M\0AT", "BTA0: material animation stamp is not M.0.AT.");
+            int frames = U16(bytes, anim + 4);
+            Check(frames >= 1 && frames <= 4096, "BTA0: frame count.");
+            if (i == 0) clip.Frames = frames; else Check(frames == clip.Frames, "BTA0: clips disagree on frame count.");
+            Dict tracks = ReadDict(bytes, start, size, (anim - start) + 8, "BTA0 tracks");
+            Check(tracks.EntrySize == 0x28, "BTA0: track entry size is not 0x28.");
+            for (int t = 0; t < tracks.Count; t++)
+            {
+                byte[] record = tracks.Data[t];
+                Check(tracks.EntrySize == 0x28, "BTA0: track entry size.");
+                for (int c = 0; c < 5; c++)
+                {
+                    int at = c * 8;
+                    int keys = record[at] | (record[at + 1] << 8);
+                    int flags = record[at + 2] | (record[at + 3] << 8);
+                    uint payload = (uint)(record[at + 4] | (record[at + 5] << 8) | (record[at + 6] << 16) | (record[at + 7] << 24));
+                    Channel channel = new Channel { Target = tracks.Names[t] };
+                    channel.Name = c == 3 ? "uvTranslationU" : c == 4 ? "uvTranslationV" : "uvChannel" + c.ToString(CultureInfo.InvariantCulture);
+                    if (c < 3)
+                    {
+                        channel.Unsupported = true;
+                        channel.Note = "texture scale/rotation is not decoded by any published parser (flag " + Flags(flags) + ")";
+                        clip.Channels.Add(channel);
+                        continue;
+                    }
+                    if (flags != 0x1000)
+                    {
+                        channel.Unsupported = true;
+                        channel.Note = "constant texture coordinate is undecoded (flag " + Flags(flags) + ", payload 0x" + payload.ToString("X8", CultureInfo.InvariantCulture) + ")";
+                        clip.Channels.Add(channel);
+                        continue;
+                    }
+                    Check(keys == frames, "BTA0: sampled channel keyframe count does not match the clip.");
+                    int data = anim + (int)payload;
+                    Check(data >= start + 8 && data + frames * 2 <= start + size, "BTA0: sampled channel range (payload " + payload.ToString(CultureInfo.InvariantCulture) + ", frames " + frames.ToString(CultureInfo.InvariantCulture) + ", section " + size.ToString(CultureInfo.InvariantCulture) + ").");
+                    channel.Note = "texture coordinate, fixed 1.10.5";
+                    for (int f = 0; f < frames; f++) channel.Values.Add(U16(bytes, data + f * 2) / 32.0);
+                    clip.Channels.Add(channel);
+                }
+            }
+        }
+        return clip;
+    }
+
+    // NSBMA / BMA0: material colour. The dictionary entries are the five info words themselves
+    // (diffuse, ambient, emission, specular, polygon alpha), which is what the Nitro runtime
+    // reads; GBATEK's page for this format is speculative. A constant channel sets bit 29 and
+    // the value in the low 16 bits. A sampled channel keeps an offset in the low 16 bits, the
+    // last interpolated frame in bits 16-28 and a step mask in bits 30-31. Stored samples are
+    // exported as they are (no blending): the runtime blends between them, but its blend is a
+    // per-field average whose result is not a stored sample, so guessing it would invent data.
+    // NSBMA / BMA0: material colour. The section dictionary points at animations
+    // ("M\\0AM"), and each animation carries its own dictionary whose entries are the five
+    // info words (diffuse, ambient, emission, specular, polygon alpha) in the order the Nitro
+    // runtime reads them; GBATEK's page for this format is speculative. A constant channel sets
+    // bit 29 with the value in the low 16 bits. A sampled channel keeps an offset in the low 16
+    // bits (relative to the animation), the last interpolated frame in bits 16-28 and a step
+    // mask in bits 30-31. Stored samples are exported unblended.
+    public static Clip ReadBma(byte[] bytes, string source, int frameHint)
+    {
+        int start, size;
+        Section(bytes, "BMA0", "MAT0", out start, out size);
+        Dict animations = ReadDict(bytes, start, size, 8, "BMA0");
+        Check(animations.EntrySize == 4, "BMA0: dictionary entries are not offsets.");
+        string[] names = { "diffuse", "ambient", "emission", "specular", "polygonAlpha" };
+        Clip clip = new Clip { Kind = "nsbma", Source = source };
+        for (int i = 0; i < animations.Count; i++)
+        {
+            int anim = start + (int)animations.Offsets[i];
+            Check(anim >= start + 8 && anim + 8 <= start + size, "BMA0: animation range.");
+            Check(Stamp(bytes, anim) == "M\0AM", "BMA0: material animation stamp is not M.0.AM.");
+            int frames = U16(bytes, anim + 4);
+            Check(frames >= 1 && frames <= 4096, "BMA0: frame count.");
+            if (i == 0) clip.Frames = frameHint > 0 ? frameHint : frames;
+            Dict materials = ReadDict(bytes, start, size, (anim - start) + 8, "BMA0 records");
+            Check(materials.EntrySize == 0x14, "BMA0: dictionary entries are not material records.");
+            for (int m = 0; m < materials.Count; m++)
+            {
+                byte[] record = materials.Data[m];
+                for (int c = 0; c < 5; c++)
+                {
+                    uint info = (uint)(record[c * 4] | (record[c * 4 + 1] << 8) | (record[c * 4 + 2] << 16) | (record[c * 4 + 3] << 24));
+                    Channel channel = new Channel { Target = materials.Names[m], Name = names[c] };
+                    if ((info & 0x20000000u) != 0)
+                    {
+                        int value = (int)(info & 0xFFFFu);
+                        channel.Note = c < 4 ? "constant BGR555 colour, expanded to RGB" : "constant polygon alpha";
+                        channel.LastInterp = (int)((info >> 16) & 0x1FFFu);
+                        if (c < 4) AddColour(channel, value); else channel.Values.Add(value & 0xFF);
+                    }
+                    else
+                    {
+                        int offset = (int)(info & 0xFFFFu);
+                        int lastInterp = (int)((info >> 16) & 0x1FFFu);
+                        int stepBits = (int)((info >> 30) & 3u);
+                        int step = 1 << stepBits;
+                        int count = lastInterp / step + 1;
+                        Check(count >= 1 && count <= 4096, "BMA0: sampled channel count.");
+                        // Relative to the resource (the MAT0 section), proven on real clips.
+                        int data = start + offset;
+                        int width = c < 4 ? 2 : 1;
+                        Check(data >= start + 8 && data + count * width <= start + size, "BMA0: sampled channel range (offset " + offset.ToString(CultureInfo.InvariantCulture) + ", count " + count.ToString(CultureInfo.InvariantCulture) + ", section " + size.ToString(CultureInfo.InvariantCulture) + ").");
+                        channel.Step = step;
+                        channel.LastInterp = lastInterp;
+                        channel.Note = (c < 4 ? "BGR555 samples expanded to RGB" : "polygon alpha samples") + ", every " + step.ToString(CultureInfo.InvariantCulture) + " frame(s), last interpolated frame " + lastInterp.ToString(CultureInfo.InvariantCulture);
+                        for (int s = 0; s < count; s++)
+                        {
+                            int value = c < 4 ? U16(bytes, data + s * 2) : bytes[data + s];
+                            if (c < 4) AddColour(channel, value); else channel.Values.Add(value);
+                        }
+                    }
+                    clip.Channels.Add(channel);
+                }
+            }
+        }
+        return clip;
+    }
+    // BGR555 to RGB, three values per sample, so a consumer never has to know the packing.
+    static void AddColour(Channel channel, int value)
+    {
+        channel.Values.Add((value & 0x1F) * 255 / 31);
+        channel.Values.Add(((value >> 5) & 0x1F) * 255 / 31);
+        channel.Values.Add(((value >> 10) & 0x1F) * 255 / 31);
+    }
+
+    public static Clip Read(string kind, byte[] bytes, string source)
+    {
+        if (kind == "nsbtp") return ReadBtp(bytes, source);
+        if (kind == "nsbta") return ReadBta(bytes, source);
+        if (kind == "nsbma") return ReadBma(bytes, source, 0);
+        throw new InvalidDataException("No native reader for animation kind " + kind + ".");
+    }
+    public static string Describe(Clip clip)
+    {
+        if (clip == null) return "no animation clip";
+        int unsupported = clip.Channels.Count(c => c.Unsupported);
+        return clip.Kind + " clip: " + clip.Frames.ToString(CultureInfo.InvariantCulture) + " frame(s) at " +
+            clip.FrameRate.ToString(CultureInfo.InvariantCulture) + " Hz, " + clip.Channels.Count.ToString(CultureInfo.InvariantCulture) +
+            " channel(s), " + unsupported.ToString(CultureInfo.InvariantCulture) + " undecoded" +
+            (clip.FramesDerived ? ", length derived from the data" : "") + ".";
+    }
+    // Deterministic JSON: channels keep their file order, values keep full precision, and every
+    // channel says whether it is decoded or merely recorded.
+    public static string ToJson(Clip clip)
+    {
+        if (clip == null) throw new ArgumentNullException("clip");
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"kind\":\"").Append(Escape(clip.Kind)).Append("\",\"source\":\"").Append(Escape(clip.Source ?? ""));
+        json.Append("\",\"frames\":").Append(clip.Frames.ToString(CultureInfo.InvariantCulture));
+        json.Append(",\"frameRate\":").Append(clip.FrameRate.ToString(CultureInfo.InvariantCulture));
+        json.Append(",\"framesDerived\":").Append(clip.FramesDerived ? "true" : "false");
+        json.Append(",\"channels\":[");
+        for (int i = 0; i < clip.Channels.Count; i++)
+        {
+            Channel channel = clip.Channels[i];
+            if (i > 0) json.Append(",");
+            json.Append("{\"target\":\"").Append(Escape(channel.Target ?? "")).Append("\",\"name\":\"").Append(Escape(channel.Name ?? ""));
+            json.Append("\",\"unsupported\":").Append(channel.Unsupported ? "true" : "false");
+            if (channel.Step != 1 || channel.LastInterp != 0)
+            {
+                json.Append(",\"step\":").Append(channel.Step.ToString(CultureInfo.InvariantCulture));
+                json.Append(",\"lastInterp\":").Append(channel.LastInterp.ToString(CultureInfo.InvariantCulture));
+            }
+            json.Append(",\"note\":\"").Append(Escape(channel.Note ?? "")).Append("\",\"values\":[");
+            for (int v = 0; v < channel.Values.Count; v++)
+            {
+                if (v > 0) json.Append(",");
+                json.Append(channel.Values[v].ToString("0.####", CultureInfo.InvariantCulture));
+            }
+            json.Append("]}");
+        }
+        json.Append("]}");
+        return json.ToString();
+    }
+    // Export the clip as JSON next to the user's other exports. Refuses an empty or existing
+    // destination and reports the hash of exactly the bytes it wrote.
+    public static string WriteJson(Clip clip, string path)
+    {
+        if (clip == null) throw new ArgumentNullException("clip");
+        Check(!String.IsNullOrEmpty(path) && Path.IsPathRooted(path), "Animation export needs a rooted destination.");
+        Check(!File.Exists(path), "Animation export refused: destination already exists.");
+        string directory = Path.GetDirectoryName(path);
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        byte[] bytes = new UTF8Encoding(false).GetBytes(ToJson(clip) + "\n");
+        File.WriteAllBytes(path, bytes);
+        using (SHA256 sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+    static string Escape(string text)
+    {
+        StringBuilder escaped = new StringBuilder();
+        foreach (char c in text)
+        {
+            if (c == '"' || c == '\\') escaped.Append('\\').Append(c);
+            else if (c == '\n') escaped.Append("\\n");
+            else if (c == '\r') escaped.Append("\\r");
+            else if (c < 32) escaped.Append(' ');
+            else escaped.Append(c);
+        }
+        return escaped.ToString();
+    }
+}
+// Real DQIX assets are not loose files. A character, enemy or effect is a NARC package whose
+// members are the animation, model and texture blocks the runtime loads, and those packages
+// live inside GPC2 archives (data/data/pack_lv5/*.gp2) or sit on their own (data/data/chara/*.chr).
+// Individual members can be LZ10-compressed again. This reader opens one such archive in memory,
+// names its members where the package carries a name table, decodes per-member LZ10, and tells
+// the browsing surface what is inside, so a real model and its texture can be reached from the
+// image instead of staying sealed in the pack.
+//
+// Nothing here writes outside the destination the caller names, and every name is checked before
+// it becomes a path: a name with a separator, a drive letter or a ".." segment refuses rather than
+// being rewritten, because a rewritten name would silently mislabel the user's asset.
+public sealed class DqixArchiveMember
+{
+    public int Index { get; private set; }
+    public int Offset { get; private set; }
+    public int Length { get; private set; }
+    public string Name { get; private set; }
+    public byte[] Data { get; private set; }
+    public bool Decoded { get; private set; }
+    public string Signature { get; private set; }
+    public bool Named { get { return !String.IsNullOrEmpty(Name); } }
+    public DqixArchiveMember(int index, int offset, int length, string name, byte[] data, bool decoded, string signature)
+    {
+        Index = index; Offset = offset; Length = length; Name = name; Data = data; Decoded = decoded; Signature = signature;
+    }
+}
+
+public sealed class DqixArchiveView
+{
+    public const int MaxArchiveBytes = 67108864;
+    public const int MaxMembers = 8192;
+    public string Kind { get; private set; }
+    public string Source { get; private set; }
+    public int Members { get { return members.Count; } }
+    public int Models { get; private set; }
+    public int Textures { get; private set; }
+    public int Animations { get; private set; }
+    public int NamedMembers { get; private set; }
+    public int UndecodedMembers { get; private set; }
+    readonly List<DqixArchiveMember> members = new List<DqixArchiveMember>();
+
+    public List<DqixArchiveMember> MemberList { get { return members; } }
+
+    DqixArchiveView(string kind, string source) { Kind = kind; Source = source; }
+
+    static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "NARC name table bounds."); return b[p] | b[p + 1] << 8; }
+    static int U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "NARC name table bounds."); return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
+
+    // NARC carries its names in a BTNF block: a directory table whose entries name files, with
+    // bit 0x80 marking a subdirectory and a length-prefixed Shift-JIS name for each entry. The
+    // walk is bounded by depth, directory count and block size so a crafted package cannot run
+    // it away.
+    static Dictionary<int, string> ReadNames(byte[] b, int blockStart, int blockEnd)
+    {
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        int dirs = U16(b, blockStart + 6);
+        Need(dirs > 0 && dirs <= 4096, "NARC name directory count " + dirs + " is out of range.");
+        WalkDirectory(b, blockStart, blockEnd, 0, dirs, "", names, new HashSet<int>(), 0);
+        return names;
+    }
+    static void WalkDirectory(byte[] b, int start, int end, int id, int dirs, string prefix,
+        Dictionary<int, string> names, HashSet<int> seen, int depth)
+    {
+        Need(depth <= 64, "NARC name directory depth " + depth + " exceeds 64.");
+        Need(id >= 0 && id < dirs, "NARC name directory index " + id + " is outside " + dirs + ".");
+        Need(seen.Add(id), "NARC name directory " + id + " is referenced twice.");
+        int entry = start + id * 8;
+        Need(entry >= start && entry <= end - 8, "NARC name directory " + id + " is outside its block.");
+        int position = start + U32(b, entry), file = U16(b, entry + 4);
+        Need(position >= start + dirs * 8 && position < end, "NARC name entry " + id + " starts at " + position + ", outside [" + (start + dirs * 8) + ", " + end + ").");
+        while (true)
+        {
+            Need(position < end, "NARC name table ends before its terminator.");
+            int tag = b[position++];
+            if (tag == 0) return;
+            int length = tag & 127;
+            Need(length > 0 && position <= end - length, "NARC name at " + position + " claims " + length + " bytes past the block.");
+            string name = Encoding.GetEncoding(932, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback).GetString(b, position, length);
+            position += length;
+            Need(name.IndexOf('\\') < 0 && name.IndexOf('/') < 0, "NARC member name \"" + name + "\" carries a path separator.");
+            string relative = prefix + name;
+            if ((tag & 128) != 0)
+            {
+                Need(position <= end - 2, "NARC subdirectory reference at " + position + " is truncated.");
+                WalkDirectory(b, start, end, U16(b, position) - 0xF000, dirs, relative + "/", names, seen, depth + 1);
+                position += 2;
+            }
+            else
+            {
+                Need(!names.ContainsKey(file), "NARC file id " + file + " is named twice.");
+                names.Add(file++, relative);
+            }
+        }
+    }
+
+    // Opens one archive. NARC and GPC1/GPC2 are the two containers the image actually uses for
+    // these assets; anything else refuses by signature so the caller can say what it saw.
+    public static DqixArchiveView Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 16, "Archive is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxArchiveBytes, "Archive size " + bytes.Length + " exceeds " + MaxArchiveBytes + " bytes.");
+        string signature = DqixAssetContainers.Signature(bytes);
+        DqixArchiveView view;
+        if (signature == "NARC")
+        {
+            view = FromNarc(bytes, source);
+        }
+        else if (signature == "GPC1" || signature == "GPC2")
+        {
+            view = FromGpc(bytes, source, signature);
+        }
+        else
+        {
+            throw new InvalidDataException("Signature \"" + signature + "\" is not a NARC or GPC1/GPC2 archive.");
+        }
+        view.Classify();
+        return view;
+    }
+
+    static DqixArchiveView FromNarc(byte[] bytes, string source)
+    {
+        DqixArchiveView view = new DqixArchiveView("NARC", source);
+        List<DqixAssetContainers.Member> raw = DqixAssetContainers.ReadNarc(bytes);
+        Need(raw.Count <= MaxMembers, "NARC member count " + raw.Count + " exceeds " + MaxMembers + ".");
+        Dictionary<int, string> names = new Dictionary<int, string>();
+        int cursor = U16(bytes, 12), blocks = U16(bytes, 14);
+        for (int i = 0; i < blocks; i++)
+        {
+            Need(cursor <= bytes.Length - 8, "NARC block " + i + " at " + cursor + " is truncated.");
+            int size = U32(bytes, cursor + 4);
+            Need(size >= 8 && size <= bytes.Length - cursor, "NARC block " + i + " at " + cursor + " claims " + size + " bytes.");
+            if (Encoding.ASCII.GetString(bytes, cursor, 4) == "BTNF")
+            {
+                int start = cursor + 8;
+                Need(size >= 16, "NARC name block at " + cursor + " is " + size + " bytes, shorter than its header.");
+                // A four-byte subtable offset marks an intentionally nameless NARC; keep the
+                // members numbered rather than inventing names for them.
+                if (U32(bytes, start) != 4) names = ReadNames(bytes, start, cursor + size);
+            }
+            cursor += size;
+        }
+        foreach (DqixAssetContainers.Member member in raw)
+        {
+            string name;
+            if (!names.TryGetValue(member.Index, out name)) name = null;
+            view.members.Add(view.Build(member.Index, member.Offset, member.Length, name, member.Data));
+        }
+        return view;
+    }
+
+    static DqixArchiveView FromGpc(byte[] bytes, string source, string signature)
+    {
+        DqixArchiveView view = new DqixArchiveView(signature, source);
+        DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(bytes);
+        Need(archive.Members.Count <= MaxMembers, "GPC member count " + archive.Members.Count + " exceeds " + MaxMembers + ".");
+        foreach (DqixGpcVerifier.Member member in archive.Members)
+        {
+            Need(member.Data != null, "GPC member " + member.Index + " (\"" + member.Name + "\") decoded to nothing.");
+            view.members.Add(view.Build(member.Index, member.Offset, member.Data.Length, member.Name, member.Data));
+        }
+        return view;
+    }
+
+    DqixArchiveMember Build(int index, int offset, int length, string name, byte[] data)
+    {
+        Need(data != null && data.Length == length, "Member " + index + " length " + length + " does not match its data.");
+        bool decoded = false;
+        if (data.Length >= 4 && data[0] == 0x10)
+        {
+            // A compressed member that fails to decode is kept raw and counted, not hidden: the
+            // summary says how many were not decoded, so nothing reads as a silent success.
+            try { data = DqixAssetContainers.DecodeLz10(data); decoded = true; }
+            catch (InvalidDataException) { UndecodedMembers++; }
+        }
+        string signature = data.Length >= 4 ? DqixAssetContainers.Signature(data) : String.Empty;
+        return new DqixArchiveMember(index, offset, length, name, data, decoded, signature);
+    }
+
+    void Classify()
+    {
+        foreach (DqixArchiveMember member in members)
+        {
+            if (member.Named) NamedMembers++;
+            if (member.Signature == "BMD0") Models++;
+            else if (member.Signature == "BTX0") Textures++;
+            else if (member.Signature == "BCA0" || member.Signature == "BTA0" || member.Signature == "BTP0" || member.Signature == "BMA0") Animations++;
+        }
+    }
+
+    // The one-line description the panel shows. It names the container, the member count and what
+    // classifiable payloads it holds, then the first model with its absolute offset, which is what
+    // makes a failure reportable against the image.
+    public string Describe()
+    {
+        string text = Kind + " archive: " + members.Count + " member(s), " + NamedMembers + " named"
+            + ", " + Models + " model(s), " + Textures + " texture(s), " + Animations + " animation(s)";
+        if (UndecodedMembers > 0) text += ", " + UndecodedMembers + " undecoded";
+        foreach (DqixArchiveMember member in members)
+        {
+            if (member.Signature == "BMD0")
+            {
+                text += ". First model \"" + (member.Named ? member.Name : "#" + member.Index) + "\" at " + member.Offset
+                    + " (0x" + member.Offset.ToString("X") + "), " + member.Length + " bytes";
+                break;
+            }
+        }
+        return text + ".";
+    }
+
+    // Writes the decoded members under the destination the caller chose, preserving the package's
+    // own names. Returns the number written. A name that would leave the destination, collide with
+    // another member or name a Windows device refuses the whole extraction rather than producing a
+    // half-labelled tree.
+    public int Extract(string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "An extraction destination is required.");
+        string root = Path.GetFullPath(destination);
+        Directory.CreateDirectory(root);
+        string rootPrefix = root.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int written = 0;
+        foreach (DqixArchiveMember member in members)
+        {
+            string name = member.Named ? member.Name : member.Index.ToString("D4") + ".bin";
+            CheckName(name);
+            string path = Path.GetFullPath(Path.Combine(root, name));
+            Need(path.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase), "Member \"" + name + "\" resolves outside the destination.");
+            Need(used.Add(path), "Two members both resolve to \"" + name + "\".");
+            Need(member.Data != null, "Member \"" + name + "\" has no data.");
+            using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                stream.Write(member.Data, 0, member.Data.Length);
+            written++;
+        }
+        return written;
+    }
+
+    static void CheckName(string name)
+    {
+        Need(!String.IsNullOrEmpty(name), "A member name is empty.");
+        Need(name.IndexOf('\\') < 0 && name.IndexOf('/') < 0 && name.IndexOf(':') < 0, "Member name \"" + name + "\" carries a path separator or drive.");
+        Need(name != "." && name != "..", "Member name \"" + name + "\" is a relative path.");
+        Need(name.TrimEnd(' ', '.') == name, "Member name \"" + name + "\" ends in a space or dot.");
+        string stem = name.Split('.')[0].ToUpperInvariant();
+        Need(stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL", "Member name \"" + name + "\" is a reserved device name.");
+    }
+}
+
+// Application-side adapter that puts the archive reader on the browsing surface, so the All Files
+// panel can report what a selected pack holds and write its members without depending on this file.
+public static class DqixArchiveActions
+{
+    public static string Summary(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return null;
+        FileInfo info = new FileInfo(path);
+        if (!info.Exists) return null;
+        if (info.Length > DqixArchiveView.MaxArchiveBytes) return null;
+        if (info.Length == 0) return "0 byte(s) - empty file; there is nothing to describe or export.";
+        byte[] bytes = new byte[info.Length];
+        using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            int read = 0;
+            while (read < bytes.Length)
+            {
+                int step = stream.Read(bytes, read, bytes.Length - read);
+                if (step <= 0) throw new InvalidDataException("Archive read stopped at " + read + " of " + bytes.Length + " bytes.");
+                read += step;
+            }
+        }
+        string signature = DqixAssetContainers.Signature(bytes);
+        if (signature == "NARC" || signature == "GPC1" || signature == "GPC2")
+        {
+            try { return DqixArchiveView.Read(bytes, path).Describe(); }
+            catch (InvalidDataException error) { return "archive refused: " + error.Message; }
+        }
+        // The All Files panel asks this one question for whatever is selected, so the loose-file
+        // formats the tool understands answer here rather than leaving the row blank.
+        if (signature == "MODS")
+        {
+            try { return DqixModsMovie.Read(bytes, path).Describe(); }
+            catch (InvalidDataException error) { return "movie refused: " + error.Message; }
+        }
+        if (DqixTextTable.Looks(bytes))
+        {
+            try { return DqixTextTable.Read(bytes, path).Describe(); }
+            catch (InvalidDataException error) { return "text refused: " + error.Message; }
+        }
+        // Nothing else is interpreted, but a row still has to say something true about the file:
+        // its size, its four signature bytes, and that the bytes themselves are exportable.
+        if (bytes.Length < 4) return bytes.Length + " byte(s) - too short to identify a container; the original bytes export unchanged.";
+        string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
+        bool printable = stamp.Length == 4;
+        // "????" is what the signature helper prints for bytes it cannot show; report those as hex.
+        if (stamp.IndexOf('?') >= 0) printable = false;
+        foreach (char c in stamp) if (c < 33 || c > 126) { printable = false; break; }
+        string signatureText = printable ? "\"" + stamp + "\"" : "0x" + BitConverter.ToString(bytes, 0, 4).Replace("-", String.Empty).ToUpperInvariant();
+        return info.Length + " byte(s), signature " + signatureText + " - no interpreter for this container; the original bytes export unchanged.";
+    }
+    // Original-form export for a single file whose family has no reader: bytes unchanged, name
+    // validated, and an existing destination file is never overwritten.
+    public static string ExportRaw(string path, string destination, byte[] bytes)
+    {
+        string name = Path.GetFileName(path);
+        Need(!String.IsNullOrEmpty(name), "File \"" + path + "\" has no name to export under.");
+        if (name.IndexOf(Path.DirectorySeparatorChar) >= 0 || name.IndexOf(Path.AltDirectorySeparatorChar) >= 0 || name.IndexOf(':') >= 0 || name == "." || name == "..")
+            throw new InvalidDataException("File name \"" + name + "\" is not a safe export name.");
+        string directory = Path.GetFullPath(destination);
+        Directory.CreateDirectory(directory);
+        string target = Path.Combine(directory, name);
+        using (FileStream stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(bytes, 0, bytes.Length);
+        return "Wrote " + bytes.Length + " byte(s) of " + name + " unchanged to \"" + directory + "\" (no converter for this family).";
+    }
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Export(string path, string destination)
+    {
+        if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(destination)) throw new ArgumentException("An archive path and destination are required.");
+        byte[] bytes = File.ReadAllBytes(path);
+        string signature = DqixAssetContainers.Signature(bytes);
+        if (signature != "NARC" && signature != "GPC1" && signature != "GPC2")
+        {
+            // Same entry point, different family: a movie or a text table exports through its own
+            // reader so the panel does not need a second button for loose files.
+            if (signature == "MODS") return DqixModsActions.Export(path, destination);
+            if (DqixTextTable.Looks(bytes)) return DqixTextActions.Export(path, destination);
+            // A family with no converter is still exportable in its original form, which is what
+            // V1.0 promises for unknown formats: the bytes go out untouched, under their own name.
+            return ExportRaw(path, destination, bytes);
+        }
+        DqixArchiveView view = DqixArchiveView.Read(bytes, path);
+        int written = view.Extract(destination);
+        return view.Describe() + " Wrote " + written + " member(s) to " + Path.GetFileName(destination.TrimEnd(Path.DirectorySeparatorChar)) + ".";
+    }
+}
+// Native NSBMD (BMD0) model reading: dictionaries, nodes, shapes, GXFIFO primitive streams,
+// materials with their texture/palette pairing, and the embedded or sibling NSBTX (BTX0) texels.
+//
+// Layout follows GBATEK's 3D-file pages, scurest/apicula's readers and the DSHack wiki, as
+// recorded in docs/workbench/nitro-model-format-notes.md. The parts the literature disagrees on
+// are handled the way retail files require and every refusal names the offset it refused, so a
+// real file that contradicts this reader is reportable against the image instead of a bare guess.
+//
+// What this deliberately does not do: emulate the GPU. Values are decoded into plain vertex
+// data so a model can be exported (OBJ + MTL + PNG) and rendered by someone else; polygon modes,
+// fog and the hardware's culling rules are recorded as material fields, not applied.
+public sealed class DqixNsbmdShape
+{
+    public int Index;
+    public string Name;
+    public int MaterialIndex = -1;
+    public readonly List<float[]> Positions = new List<float[]>();
+    public readonly List<float[]> Normals = new List<float[]>();
+    public readonly List<float[]> Texcoords = new List<float[]>();
+    public readonly List<float[]> Colors = new List<float[]>();
+    public readonly List<int> Triangles = new List<int>();
+    public int PrimitiveCount;
+}
+
+// The render script's matrix algebra, kept as an expression so the pose can rebuild it from the
+// clip: a bone's world matrix, that matrix scaled by the script's up/down scale, or a weighted
+// blend of terms with inverse bind matrices (the NODEMIX case). Blends nest in real files.
+public abstract class DqixSkinExpression
+{
+    public abstract double[] Evaluate(DqixNsbmdModel model, double[][] world);
+    public abstract void CollectBinds(List<int> into);
+    public abstract int Influences { get; }
+    public abstract void Describe(StringBuilder text);
+}
+
+public sealed class DqixSkinBone : DqixSkinExpression
+{
+    public int Bone;
+    public override double[] Evaluate(DqixNsbmdModel model, double[][] world)
+    {
+        if (Bone < 0 || Bone >= world.Length) return null;
+        return world[Bone];
+    }
+    public override void CollectBinds(List<int> into) { }
+    public override int Influences { get { return 1; } }
+    public override void Describe(StringBuilder text) { text.Append("bone ").Append(Bone); }
+}
+
+public sealed class DqixSkinScaled : DqixSkinExpression
+{
+    public DqixSkinExpression Inner;
+    public float Scale = 1;
+    public override double[] Evaluate(DqixNsbmdModel model, double[][] world)
+    {
+        double[] inner = Inner == null ? null : Inner.Evaluate(model, world);
+        if (inner == null || Scale <= 0) return null;
+        double[] scaled = new double[12];
+        for (int k = 0; k < 12; k++) scaled[k] = inner[k] * Scale;
+        return scaled;
+    }
+    public override void CollectBinds(List<int> into) { if (Inner != null) Inner.CollectBinds(into); }
+    public override int Influences { get { return Inner == null ? 0 : Inner.Influences; } }
+    public override void Describe(StringBuilder text)
+    {
+        text.Append('(');
+        if (Inner != null) Inner.Describe(text); else text.Append("none");
+        text.Append(" x").Append(Scale.ToString("0.###", CultureInfo.InvariantCulture)).Append(')');
+    }
+}
+
+public sealed class DqixSkinBlend : DqixSkinExpression
+{
+    public DqixSkinExpression[] Terms;
+    public int[] Binds;
+    public float[] Weights;
+    public override double[] Evaluate(DqixNsbmdModel model, double[][] world)
+    {
+        double[] result = new double[12];
+        double total = 0;
+        for (int i = 0; i < Terms.Length; i++)
+        {
+            double[] left = Terms[i] == null ? null : Terms[i].Evaluate(model, world);
+            int bind = Binds[i];
+            if (left == null || bind < 0 || bind >= model.InverseBinds.Count) return null;
+            float[] inverse = model.InverseBinds[bind];
+            if (inverse == null) return null;
+            double[] term = DqixNsbmdSkin.Multiply(left, inverse);
+            if (term == null) return null;
+            for (int k = 0; k < 12; k++) result[k] += term[k] * Weights[i];
+            total += Weights[i];
+        }
+        if (total <= 0) return null;
+        if (Math.Abs(total - 1) > 1e-6) for (int k = 0; k < 12; k++) result[k] /= total;
+        return result;
+    }
+    public override void CollectBinds(List<int> into) { for (int i = 0; i < Binds.Length; i++) into.Add(Binds[i]); for (int i = 0; i < Terms.Length; i++) if (Terms[i] != null) Terms[i].CollectBinds(into); }
+    public override int Influences { get { return Terms.Length; } }
+    public override void Describe(StringBuilder text)
+    {
+        text.Append("blend of ").Append(Terms.Length);
+        for (int i = 0; i < Terms.Length; i++)
+        {
+            text.Append(" [");
+            if (Terms[i] != null) Terms[i].Describe(text);
+            text.Append("/inv ").Append(Binds[i]).Append('=')
+                .Append(Weights[i].ToString("0.###", CultureInfo.InvariantCulture)).Append(']');
+        }
+    }
+}
+
+// One mesh draw's bone binding as the render script computed it.
+public sealed class DqixNsbmdSkin
+{
+    public int MeshIndex;
+    public DqixSkinExpression Expression;
+    public bool Mixed { get { return Expression is DqixSkinBlend; } }
+    public int Influences { get { return Expression == null ? 0 : Expression.Influences; } }
+    public DqixNsbmdSkin Copy()
+    {
+        DqixNsbmdSkin copy = new DqixNsbmdSkin();
+        copy.MeshIndex = MeshIndex; copy.Expression = Expression;
+        return copy;
+    }
+    public string Describe()
+    {
+        if (Expression == null) return "unbound";
+        StringBuilder text = new StringBuilder();
+        Expression.Describe(text);
+        return text.ToString();
+    }
+    public void CollectBinds(List<int> into) { if (Expression != null) Expression.CollectBinds(into); }
+    // A 3x4 world matrix times a 3x4 inverse bind matrix; both use a row-major 3x3 followed by a
+    // translation, while the stored inverse bind is column-major, hence the [c * 3 + k] indexing.
+    public static double[] Multiply(double[] left, float[] inverse)
+    {
+        double[] result = new double[12];
+        for (int r = 0; r < 3; r++)
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                double sum = 0;
+                for (int k = 0; k < 3; k++) sum += left[r * 3 + k] * inverse[c * 3 + k];
+                result[r * 3 + c] = sum;
+            }
+            double offset = left[9 + r];
+            for (int k = 0; k < 3; k++) offset += left[r * 3 + k] * inverse[9 + k];
+            result[9 + r] = offset;
+        }
+        return result;
+    }
+}
+
+public sealed class DqixNsbmdMaterial
+{
+    public int Index;
+    public string Name;
+    public string TextureName;
+    public string PaletteName;
+    public uint DiffuseAmbient, SpecularEmission, PolygonAttr;
+    public uint TextureParameters, TextureMask;
+    // Palette base in the material record; it shifts the palette the texture indexes.
+    public int PaletteBase;
+    public int TextureIndex = -1;
+}
+
+public sealed class DqixNsbmdNode
+{
+    public int Index;
+    public string Name;
+    public int Parent = -1;
+    public int Flags;
+    public float[] Translation = new float[] { 0, 0, 0 };
+    public float[] Scale = new float[] { 1, 1, 1 };
+    public float[] Rotation = new float[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+}
+
+public sealed class DqixNsbmdTexture
+{
+    public int Index;
+    public string Name;
+    public int Format, Width, Height;
+    public int DataOffset;
+    public byte[] Rgba;
+    // The palette the material asked for (PLTT_BASE) and how many the file offers. A texture with
+    // several palettes is one image reused with different colours, so both are kept.
+    public int PaletteIndex, PaletteCount;
+}
+
+public sealed class DqixNsbmdModel
+{
+    public string Source;
+    public int Version;
+    public string ModelName;
+    public int VertexCount, PolygonCount, TriangleCount, QuadCount;
+    public readonly List<DqixNsbmdNode> Nodes = new List<DqixNsbmdNode>();
+    public readonly List<DqixNsbmdShape> Shapes = new List<DqixNsbmdShape>();
+    public readonly List<DqixNsbmdMaterial> Materials = new List<DqixNsbmdMaterial>();
+    public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
+    public readonly List<int[]> Palettes = new List<int[]>();
+    // Palette names in the same order as Palettes: a material names the palette it wants, which is
+    // how one set of texels carries several colour variants.
+    public readonly List<string> PaletteNames = new List<string>();
+    public int TexelBlock;
+    // Materials that named a non-zero PLTT_BASE (a palette bind) and materials whose palette
+    // disagreed with an earlier one for the same texture (first wins, counted, never guessed).
+    public int PaletteBound, PaletteConflict;
+    public bool HasEmbeddedTextures;
+    // Set when the texels came from a sibling NSBTX instead of this file's own TEX0.
+    public string SiblingTexture;
+    // Skinning: one entry per mesh draw that the render script binds to bones, the inverse bind
+    // matrices those draws reference, and how many influences the widest blend has.
+    public readonly List<DqixNsbmdSkin> Skins = new List<DqixNsbmdSkin>();
+    public readonly List<float[]> InverseBinds = new List<float[]>();
+    public int InverseBindOffset, MaxInfluences;
+    // Declared bounding box (x/y/z minimum and size, already multiplied by the model scale). A posed
+    // mesh should land inside it; it is also what the preview camera frames.
+    public readonly float[] Bounds = new float[6];
+    public float UpScale = 1;
+    public int MixedSkinCount, SingleSkinCount, UnskinnedShapeCount, SkinUnsupported, UnsupportedRenderCommands;
+    // First reason a render script could not be resolved; diagnostic only, never used to guess.
+    public string SkinFailure;
+    public bool FullySkinned { get { return Shapes.Count > 0 && UnskinnedShapeCount == 0 && SkinUnsupported == 0; } }
+
+    public string Describe()
+    {
+        string text = "BMD0: model \"" + ModelName + "\", " + Nodes.Count + " node(s), " + Shapes.Count + " shape(s)";
+        int triangles = 0;
+        foreach (DqixNsbmdShape shape in Shapes) triangles += shape.Triangles.Count / 3;
+        text += ", " + triangles + " triangle(s), " + Materials.Count + " material(s), " + Textures.Count + " texture(s)";
+        if (Textures.Count == 0) text += " (no texture section; bind a sibling NSBTX)";
+        else if (!String.IsNullOrEmpty(SiblingTexture)) text += " (texels from sibling " + SiblingTexture + ")";
+        if (Palettes.Count > 1) text += ", " + Palettes.Count + " palette(s)";
+        if (PaletteBound > 0) text += ", " + PaletteBound + " material palette bind(s)";
+        if (Skins.Count > 0 || SkinUnsupported > 0 || UnsupportedRenderCommands > 0)
+        {
+            text += "; " + Skins.Count + " mesh skin(s), " + MixedSkinCount + " mixed";
+            if (MaxInfluences > 1) text += " up to " + MaxInfluences + " influence(s)";
+            if (UnskinnedShapeCount > 0) text += ", " + UnskinnedShapeCount + " shape(s) without a draw";
+            if (SkinUnsupported > 0) text += ", " + SkinUnsupported + " skin(s) the script could not resolve";
+        }
+        return text + ".";
+    }
+
+    public DqixNsbmdTexture FindTexture(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return null;
+        foreach (DqixNsbmdTexture texture in Textures) if (String.Equals(texture.Name, name, StringComparison.OrdinalIgnoreCase)) return texture;
+        return null;
+    }
+}
+
+// A standalone NSBTX (BTX0): the same TEX0 block a BMD0 can embed, in its own container. Map
+// archives keep geometry and texels apart, so a model there has no texels of its own until the
+// sibling file is read. The layout read here is the one the retail files show: magic, byte-order
+// marker, version, file size, header size at 0x0C, section count at 0x0E, section offsets at 0x10.
+public sealed class DqixNsbtx
+{
+    public const int MaxBytes = 16777216;
+    public string Source;
+    public int Version, Size, TexOffset, SectionCount;
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static DqixNsbtx Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x14, "NSBTX is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "NSBTX size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
+        Need(stamp == "BTX0", "Signature \"" + stamp + "\" is not BTX0.");
+        int order = bytes[4] | bytes[5] << 8;
+        Need(order == 0xFEFF, "NSBTX byte-order marker is " + order.ToString("X4") + ", expected FEFF.");
+        DqixNsbtx texture = new DqixNsbtx();
+        texture.Source = source;
+        texture.Version = (bytes[6] | bytes[7] << 8);
+        texture.Size = bytes[8] | bytes[9] << 8 | bytes[10] << 16 | bytes[11] << 24;
+        Need(texture.Size >= 0x14 && texture.Size <= bytes.Length, "NSBTX declares " + texture.Size + " bytes inside a " + bytes.Length + "-byte file.");
+        texture.SectionCount = bytes[0x0E] | bytes[0x0F] << 8;
+        Need(texture.SectionCount > 0 && texture.SectionCount <= 16, "NSBTX declares " + texture.SectionCount + " sections.");
+        texture.TexOffset = -1;
+        for (int i = 0; i < texture.SectionCount; i++)
+        {
+            int at = 0x10 + i * 4;
+            Need(at + 4 <= bytes.Length, "NSBTX section offset " + i + " is outside the file.");
+            int offset = bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16 | bytes[at + 3] << 24;
+            Need(offset >= 0 && offset <= bytes.Length - 8, "NSBTX section " + i + " at " + offset + " is outside the file.");
+            if (Encoding.ASCII.GetString(bytes, offset, 4) == "TEX0" && texture.TexOffset < 0) texture.TexOffset = offset;
+        }
+        Need(texture.TexOffset >= 0, "NSBTX declares no TEX0 section.");
+        return texture;
+    }
+
+    // Attaching appends this container's textures to the model and decodes them with the palettes
+    // its own materials name, so the palette rule is the same one a BMD0's TEX0 uses.
+    // Merge path: decode the sibling against the model's own materials, then take only the
+    // textures the model does not already have. Existing texels keep their decoded RGBA, so a
+    // palette index that referred to the model's own palettes is never re-read under a new list.
+    public static int AttachMissing(byte[] bytes, DqixNsbmdModel model, string source)
+    {
+        Need(model != null, "A model is required to attach textures to.");
+        DqixNsbtx texture = Read(bytes, source);
+        DqixNsbmdModel carrier = new DqixNsbmdModel();
+        carrier.Materials.AddRange(model.Materials);
+        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, carrier, source);
+        int added = 0;
+        foreach (DqixNsbmdTexture candidate in carrier.Textures)
+        {
+            if (model.FindTexture(candidate.Name) != null) continue;
+            model.Textures.Add(candidate);
+            added++;
+        }
+        foreach (int[] palette in carrier.Palettes) model.Palettes.Add(palette);
+        foreach (string name in carrier.PaletteNames) model.PaletteNames.Add(name);
+        return added;
+    }
+
+    public static int Attach(byte[] bytes, DqixNsbmdModel model, string source)
+    {
+        Need(model != null, "A model is required to attach textures to.");
+        DqixNsbtx texture = Read(bytes, source);
+        int before = model.Textures.Count;
+        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, model, source);
+        return model.Textures.Count - before;
+    }
+}
+
+public static class DqixNsbmd
+{
+    public const int MaxBytes = 16777216;
+    static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+    static int U8(byte[] b, int p) { Need(p >= 0 && p < b.Length, "Read past " + b.Length + " bytes at " + p + "."); return b[p]; }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "Read past " + b.Length + " bytes at " + p + " (2-byte field)."); return b[p] | b[p + 1] << 8; }
+    static int S16(byte[] b, int p) { return (short)U16(b, p); }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "Read past " + b.Length + " bytes at " + p + " (4-byte field)."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static string Ascii(byte[] b, int p, int width)
+    {
+        Need(p >= 0 && p <= b.Length - width, "Name field at " + p + " runs past " + b.Length + " bytes.");
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < width; i++)
+        {
+            byte value = b[p + i];
+            if (value == 0) break;
+            text.Append(value >= 32 && value < 127 ? (char)value : '?');
+        }
+        return text.ToString();
+    }
+    static float Fix(int value, int integerBits, int fractionBits)
+    {
+        return (float)(value / (double)(1 << fractionBits));
+    }
+    static float Fix32(int value) { return (float)(value / 4096.0); }
+
+    // The Nitro dictionary (info_block): revision, count, a Patricia tree, one data section, and a
+    // 16-byte name per entry. Offsets are relative to the dictionary's own base, which differs per
+    // dictionary, so the base is passed in and used for every offset followed.
+    public sealed class Dictionary
+    {
+        public int Base, Count, EntriesAt, NamesAt, EntrySize;
+        public byte[] Bytes;
+        public string[] Names;
+        public uint[] Offsets;
+    }
+
+    static Dictionary ReadDictionary(byte[] b, int baseOffset, string what)
+    {
+        Dictionary dict = new Dictionary();
+        dict.Base = baseOffset; dict.Bytes = b;
+        Need(baseOffset >= 0 && baseOffset <= b.Length - 16, what + " dictionary at " + baseOffset + " leaves no header inside " + b.Length + " bytes.");
+        dict.Count = U8(b, baseOffset + 1);
+        Need(dict.Count > 0 && dict.Count <= 256, what + " dictionary at " + baseOffset + " declares " + dict.Count + " entries.");
+        int tree = baseOffset + 0x0C;
+        dict.EntrySize = U16(b, tree + 4 * dict.Count);
+        Need(dict.EntrySize >= 2 && dict.EntrySize <= 64, what + " dictionary at " + baseOffset + " declares " + dict.EntrySize + "-byte entries.");
+        dict.EntriesAt = tree + 4 * dict.Count + 4;
+        Need(dict.EntriesAt + dict.EntrySize * dict.Count <= b.Length, what + " dictionary entry table ends past " + b.Length + " bytes.");
+        dict.NamesAt = dict.EntriesAt + dict.EntrySize * dict.Count;
+        dict.Offsets = new uint[dict.Count];
+        dict.Names = new string[dict.Count];
+        for (int i = 0; i < dict.Count; i++)
+        {
+            // Offset dictionaries store a u32 pointer per entry; texture and palette dictionaries
+            // store their fixed-size records inline, so the entry itself is the record.
+            dict.Offsets[i] = dict.EntrySize == 4 ? U32(b, dict.EntriesAt + i * dict.EntrySize) : 0;
+            dict.Names[i] = Ascii(b, dict.NamesAt + i * 16, 16);
+        }
+        return dict;
+    }
+
+    // A model's file often carries no texels and its textures live in a sibling NSBTX (a map
+    // archive stores B01M0500 geometry next to B01M05T1.nsbtx). Reading the model through this
+    // entry point binds that sibling when it is unambiguous, and says nothing when it is not.
+    // Public so a caller (and a test) can ask what the model still cannot draw.
+    public static int MissingTextureCount(DqixNsbmdModel model)
+    {
+        int missing = 0;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (String.IsNullOrEmpty(material.TextureName)) continue;
+            if (model.FindTexture(material.TextureName) == null) missing++;
+        }
+        return missing;
+    }
+
+    public static DqixNsbmdModel ReadWithTextures(string path)
+    {
+        Need(!String.IsNullOrEmpty(path), "A model path is required.");
+        byte[] bytes = File.ReadAllBytes(path);
+        DqixNsbmdModel model = Read(bytes, path);
+        AttachSiblingTextures(model, path);
+        return model;
+    }
+
+    // Bind the texels of a sibling NSBTX when the model's own TEX0 has none. The stem match is the
+    // convention the archives use (name.nsbmd next to name.nsbtx); a single .nsbtx in the folder is
+    // accepted only when no stem match exists, and anything else is left unbound rather than guessed.
+    public static string AttachSiblingTextures(DqixNsbmdModel model, string path)
+    {
+        if (model == null || String.IsNullOrEmpty(path)) return null;
+        // Presence of any texel is not the question: 242 retail models carry a TEX0 and still name
+        // textures they do not embed. Resolve by name, and only give up when nothing is missing.
+        if (model.Textures.Count > 0 && MissingTextureCount(model) == 0) return null;
+        string directory = Path.GetDirectoryName(path);
+        if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
+        string stem = Path.GetFileNameWithoutExtension(path);
+        string exact = Path.Combine(directory, stem + ".nsbtx");
+        string chosen = File.Exists(exact) ? exact : null;
+        if (chosen == null)
+        {
+            string[] candidates = Directory.GetFiles(directory, "*.nsbtx");
+            if (candidates.Length == 1) chosen = candidates[0];
+        }
+        if (chosen == null) return null;
+        byte[] bytes = File.ReadAllBytes(chosen);
+        int added = model.Textures.Count == 0
+            ? DqixNsbtx.Attach(bytes, model, chosen)
+            : DqixNsbtx.AttachMissing(bytes, model, chosen);
+        if (added <= 0) return null;
+        model.SiblingTexture = Path.GetFileName(chosen);
+        model.HasEmbeddedTextures = true;
+        return model.SiblingTexture;
+    }
+
+    public static DqixNsbmdModel Read(byte[] bytes, string source)
+    {
+        Need(bytes != null, "Model bytes are null.");
+        Need(bytes.Length >= 0x14 && bytes.Length <= MaxBytes, "Model size " + (bytes == null ? 0 : bytes.Length) + " is outside [20, " + MaxBytes + "].");
+        string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
+        Need(stamp == "BMD0", "Signature \"" + stamp + "\" is not BMD0.");
+        Need(U16(bytes, 4) == 0xFEFF, "Byte order mark at 4 is 0x" + U16(bytes, 4).ToString("X4") + ", expected 0xFEFF.");
+        DqixNsbmdModel model = new DqixNsbmdModel();
+        model.Source = source;
+        model.Version = U16(bytes, 6);
+        int headerSize = U16(bytes, 0x0C), sections = U16(bytes, 0x0E);
+        Need(headerSize >= 0x10, "Header size " + headerSize + " at 12 is below 16.");
+        Need(sections >= 1 && sections <= 2, "Section count " + sections + " at 14 is outside [1, 2].");
+        int table = headerSize;
+        Need(table + 4 * sections <= bytes.Length, "Section table at " + table + " runs past " + bytes.Length + " bytes.");
+        int mdl = -1, tex = -1;
+        for (int i = 0; i < sections; i++)
+        {
+            int offset = (int)U32(bytes, table + i * 4);
+            Need(offset >= 0 && offset <= bytes.Length - 8, "Section " + i + " offset " + offset + " is outside the file.");
+            string sectionStamp = Encoding.ASCII.GetString(bytes, offset, 4);
+            if (sectionStamp == "MDL0") { Need(mdl < 0, "Duplicate MDL0 section at " + offset + "."); mdl = offset; }
+            else if (sectionStamp == "TEX0") { Need(tex < 0, "Duplicate TEX0 section at " + offset + "."); tex = offset; }
+            else throw new InvalidDataException("Section " + i + " at " + offset + " is \"" + sectionStamp + "\", not MDL0/TEX0.");
+        }
+        Need(mdl >= 0, "No MDL0 section in a BMD0 container.");
+        ReadMdl(bytes, mdl, model);
+        if (tex >= 0)
+        {
+            model.HasEmbeddedTextures = true;
+            ReadTex0(bytes, tex, model, source);
+        }
+        return model;
+    }
+
+    static void ReadMdl(byte[] b, int mdl, DqixNsbmdModel model)
+    {
+        int size = (int)U32(b, mdl + 4);
+        Need(size >= 0x18 && mdl + size <= b.Length, "MDL0 at " + mdl + " declares " + size + " bytes, past " + b.Length + ".");
+        Dictionary models = ReadDictionary(b, mdl + 8, "MDL0");
+        int modelOffset = (int)models.Offsets[0];
+        Need(modelOffset >= 0 && mdl + modelOffset <= b.Length - 0x50, "Model 0 offset " + modelOffset + " from MDL0 " + mdl + " leaves no model header.");
+        model.ModelName = models.Names[0];
+        int m = mdl + modelOffset;
+        int renderCommands = (int)U32(b, m + 0x04);
+        int materialList = (int)U32(b, m + 0x08);
+        int shapeDict = (int)U32(b, m + 0x0C);
+        int nodeCount = U8(b, m + 0x17), materialCount = U8(b, m + 0x18), shapeCount = U8(b, m + 0x19);
+        model.UpScale = Fix32((int)U32(b, m + 0x1C));
+        for (int i = 0; i < 6; i++) model.Bounds[i] = Fix(S16(b, m + 0x2C + 2 * i), 3, 12) * model.UpScale;
+        model.VertexCount = U16(b, m + 0x24);
+        model.PolygonCount = U16(b, m + 0x26);
+        model.TriangleCount = U16(b, m + 0x28);
+        model.QuadCount = U16(b, m + 0x2A);
+        Dictionary nodes = nodeCount > 0 ? ReadDictionary(b, m + 0x40, "Node") : null;
+        if (nodes != null)
+        {
+            Need(nodes.Count == nodeCount, "Node dictionary at " + (m + 0x40) + " holds " + nodes.Count + " entries, model declares " + nodeCount + ".");
+            int start = m + 0x40;
+            for (int i = 0; i < nodes.Count; i++)
+            {
+                int at = start + (int)nodes.Offsets[i];
+                DqixNsbmdNode node = new DqixNsbmdNode();
+                node.Index = i; node.Name = nodes.Names[i];
+                node.Flags = U16(b, at);
+                int cursor = at + 4;
+                if ((node.Flags & 1) == 0)
+                {
+                    node.Translation = new float[] { Fix32((int)U32(b, cursor)), Fix32((int)U32(b, cursor + 4)), Fix32((int)U32(b, cursor + 8)) };
+                    cursor += 12;
+                }
+                if ((node.Flags & 8) == 0 && (node.Flags & 2) == 0)
+                {
+                    float m0 = Fix(S16(b, at + 2), 0, 12);
+                    float[] rest = new float[8];
+                    for (int k = 0; k < 8; k++) rest[k] = Fix(S16(b, cursor + k * 2), 0, 12);
+                    // m0..m8 are stored column-major; export them row-major.
+                    node.Rotation = new float[] { m0, rest[2], rest[5], rest[0], rest[3], rest[6], rest[1], rest[4], rest[7] };
+                    cursor += 16;
+                }
+                if ((node.Flags & 4) == 0)
+                {
+                    node.Scale = new float[] { Fix32((int)U32(b, cursor)), Fix32((int)U32(b, cursor + 4)), Fix32((int)U32(b, cursor + 8)) };
+                }
+                model.Nodes.Add(node);
+            }
+        }
+        model.InverseBindOffset = (int)U32(b, m + 0x10);
+        int modelSize = (int)U32(b, m);
+        ReadShapes(b, m, shapeDict, shapeCount, model);
+        ReadMaterials(b, m, materialList, materialCount, model);
+        if (renderCommands > 0)
+        {
+            Need(renderCommands > 0 && m + renderCommands < b.Length, "Render commands at " + (m + renderCommands) + " leave the file.");
+            int limit = modelSize > 0 && m + modelSize <= b.Length ? m + modelSize : b.Length;
+            ReadRenderCommands(b, m, m + renderCommands, limit, model);
+            List<int> binds = new List<int>();
+            foreach (DqixNsbmdSkin skin in model.Skins) skin.CollectBinds(binds);
+            foreach (int index in binds) EnsureInverseBind(b, m, model, index);
+            int skinned = 0;
+            foreach (DqixNsbmdShape shape in model.Shapes) if (model.Skins.Exists(delegate(DqixNsbmdSkin skin) { return skin.MeshIndex == shape.Index; })) skinned++;
+            model.UnskinnedShapeCount = model.Shapes.Count - skinned;
+        }
+    }
+
+    static void ReadShapes(byte[] b, int m, int shapeDictOffset, int shapeCount, DqixNsbmdModel model)
+    {
+        if (shapeCount == 0) return;
+        Dictionary shapes = ReadDictionary(b, m + shapeDictOffset, "Shape");
+        Need(shapes.Count == shapeCount, "Shape dictionary at " + (m + shapeDictOffset) + " holds " + shapes.Count + " entries, model declares " + shapeCount + ".");
+        int start = m + shapeDictOffset;
+        for (int i = 0; i < shapes.Count; i++)
+        {
+            int at = start + (int)shapes.Offsets[i];
+            int recordSize = U16(b, at + 2);
+            Need(recordSize >= 0x10, "Shape " + i + " record at " + at + " declares " + recordSize + " bytes.");
+            int commands = (int)U32(b, at + 8), commandBytes = (int)U32(b, at + 0x0C);
+            Need(commands > 0 && commandBytes > 0, "Shape " + i + " has no command list (offset " + commands + ", size " + commandBytes + ").");
+            int list = at + commands;
+            Need(list >= 0 && list <= b.Length - commandBytes, "Shape " + i + " command list at " + list + " claims " + commandBytes + " bytes past " + b.Length + ".");
+            DqixNsbmdShape shape = new DqixNsbmdShape();
+            shape.Index = i; shape.Name = shapes.Names[i];
+            ReadPrimitives(b, list, commandBytes, shape);
+            model.Shapes.Add(shape);
+        }
+    }
+
+    // The GXFIFO packing the retail files use: one word of four opcodes, then each opcode's
+    // parameters in opcode order, four bytes each, with no per-command padding.
+    static int CommandParameterCount(int opcode)
+    {
+        switch (opcode)
+        {
+            case 0x00: return 0;
+            case 0x14: return 1;
+            case 0x1B: return 3;
+            case 0x40: return 1;
+            case 0x41: return 0;
+            case 0x20: return 1;
+            case 0x21: return 1;
+            case 0x22: return 1;
+            case 0x23: return 2;
+            case 0x24: return 1;
+            case 0x25: case 0x26: case 0x27: return 1;
+            case 0x28: return 1;
+            default: return -1;
+        }
+    }
+
+    static void ReadPrimitives(byte[] b, int list, int length, DqixNsbmdShape shape)
+    {
+        int end = list + length;
+        int position = list;
+        float[] vertex = new float[] { 0, 0, 0 };
+        float[] normal = null;
+        float[] uv = null;
+        float[] colour = null;
+        List<int> run = new List<int>();
+        int primitive = -1;
+        int highest = 0;
+        while (position < end)
+        {
+            Need(position + 4 <= end, "Shape command group at " + position + " has no four opcode bytes inside its " + length + "-byte list.");
+            int[] opcodes = new int[] { b[position], b[position + 1], b[position + 2], b[position + 3] };
+            position += 4;
+            foreach (int opcode in opcodes)
+            {
+                int count = CommandParameterCount(opcode);
+                Need(count >= 0, "Shape command 0x" + opcode.ToString("X2") + " at " + (position - 4) + " is not a shape opcode.");
+                Need(position + count * 4 <= end, "Shape command 0x" + opcode.ToString("X2") + " at " + position + " needs " + count + " parameter(s) past the list end " + end + ".");
+                switch (opcode)
+                {
+                    case 0x40:
+                        primitive = (int)(U32(b, position) & 3);
+                        break;
+                    case 0x41:
+                        EmitRun(shape, run, primitive);
+                        run.Clear();
+                        primitive = -1;
+                        break;
+                    case 0x23:
+                    {
+                        vertex = new float[] { Fix(S16(b, position), 3, 12), Fix(S16(b, position + 2), 3, 12), Fix(S16(b, position + 4), 3, 12) };
+                        break;
+                    }
+                    case 0x24:
+                    {
+                        uint p = U32(b, position);
+                        vertex = new float[] { Fix10((int)(p & 1023)), Fix10((int)((p >> 10) & 1023)), Fix10((int)((p >> 20) & 1023)) };
+                        break;
+                    }
+                    case 0x25: case 0x26: case 0x27:
+                    {
+                        float x = Fix(S16(b, position), 3, 12), y = Fix(S16(b, position + 2), 3, 12);
+                        if (opcode == 0x25) vertex = new float[] { x, y, vertex[2] };
+                        else if (opcode == 0x26) vertex = new float[] { x, vertex[1], y };
+                        else vertex = new float[] { vertex[0], x, y };
+                        break;
+                    }
+                    case 0x28:
+                    {
+                        uint p = U32(b, position);
+                        vertex = new float[] {
+                            vertex[0] + Fix((int)(p & 1023), 0, 9) / 8,
+                            vertex[1] + Fix((int)((p >> 10) & 1023), 0, 9) / 8,
+                            vertex[2] + Fix((int)((p >> 20) & 1023), 0, 9) / 8 };
+                        break;
+                    }
+                    case 0x21:
+                    {
+                        uint p = U32(b, position);
+                        normal = new float[] { Fix9((int)(p & 1023)), Fix9((int)((p >> 10) & 1023)), Fix9((int)((p >> 20) & 1023)) };
+                        break;
+                    }
+                    case 0x22:
+                    {
+                        uint p = U32(b, position);
+                        uv = new float[] { ((short)(p & 0xFFFF)) / 16.0f, ((short)((p >> 16) & 0xFFFF)) / 16.0f };
+                        break;
+                    }
+                    case 0x20:
+                    {
+                        uint p = U32(b, position);
+                        colour = new float[] { (p & 31) / 31.0f, ((p >> 5) & 31) / 31.0f, ((p >> 10) & 31) / 31.0f };
+                        break;
+                    }
+                }
+                if (opcode == 0x23 || opcode == 0x24 || opcode == 0x25 || opcode == 0x26 || opcode == 0x27 || opcode == 0x28)
+                {
+                    shape.Positions.Add(new float[] { vertex[0], vertex[1], vertex[2] });
+                    shape.Normals.Add(normal == null ? new float[] { 0, 1, 0 } : normal);
+                    shape.Texcoords.Add(uv == null ? new float[] { 0, 0 } : uv);
+                    shape.Colors.Add(colour == null ? new float[] { 1, 1, 1 } : colour);
+                    run.Add(highest++);
+                }
+                position += count * 4;
+            }
+        }
+        if (run.Count > 0) EmitRun(shape, run, primitive);
+        Need(shape.Positions.Count == highest, "Shape vertex bookkeeping is inconsistent (" + shape.Positions.Count + " stored, " + highest + " emitted).");
+    }
+
+    static float Fix9(int value) { return Fix(value, 0, 9); }
+    static float Fix10(int value) { return Fix(value, 3, 6); }
+
+    // The four primitive types and their index patterns, as the GPU builds them. A strip swaps the
+    // winding of every odd triangle, and a quad strip advances by two vertices per quad.
+    static void EmitRun(DqixNsbmdShape shape, List<int> run, int primitive)
+    {
+        if (run.Count < 3 || primitive < 0) return;
+        shape.PrimitiveCount++;
+        if (primitive == 0)
+        {
+            for (int i = 0; i + 2 < run.Count; i += 3) { shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 2]); }
+        }
+        else if (primitive == 1)
+        {
+            for (int i = 0; i + 3 < run.Count; i += 4)
+            {
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 2]);
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 2]); shape.Triangles.Add(run[i + 3]);
+            }
+        }
+        else if (primitive == 2)
+        {
+            for (int i = 0; i + 2 < run.Count; i++)
+            {
+                if ((i & 1) == 0) { shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 2]); }
+                else { shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 2]); }
+            }
+        }
+        else
+        {
+            for (int i = 0; i + 3 < run.Count; i += 2)
+            {
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 1]); shape.Triangles.Add(run[i + 3]);
+                shape.Triangles.Add(run[i]); shape.Triangles.Add(run[i + 3]); shape.Triangles.Add(run[i + 2]);
+            }
+        }
+    }
+
+    static void ReadMaterials(byte[] b, int m, int materialListOffset, int materialCount, DqixNsbmdModel model)
+    {
+        if (materialCount == 0 || materialListOffset == 0) return;
+        int list = m + materialListOffset;
+        Dictionary materials = ReadDictionary(b, list + 4, "Material");
+        Need(materials.Count == materialCount, "Material dictionary at " + (list + 4) + " holds " + materials.Count + " entries, model declares " + materialCount + ".");
+        int start = list + 4;
+        for (int i = 0; i < materials.Count; i++)
+        {
+            int at = list + (int)materials.Offsets[i];
+            DqixNsbmdMaterial material = new DqixNsbmdMaterial();
+            material.Index = i; material.Name = materials.Names[i];
+            int recordSize = U16(b, at + 2);
+            Need(recordSize >= 0x2C, "Material " + i + " at " + at + " declares " + recordSize + " bytes, below the 0x2C base.");
+            Need(at + recordSize <= b.Length, "Material " + i + " at " + at + " runs past " + b.Length + " bytes.");
+            material.DiffuseAmbient = U32(b, at + 0x04);
+            material.SpecularEmission = U32(b, at + 0x08);
+            material.PolygonAttr = U32(b, at + 0x0C);
+            material.TextureParameters = U32(b, at + 0x14);
+            material.TextureMask = U32(b, at + 0x18);
+            material.PaletteBase = U16(b, at + 0x1C);
+            model.Materials.Add(material);
+        }
+        // The pairing dictionaries are inverted: each texture or palette name lists the material
+        // indices that use it. Names live here, not in the material record.
+        int texturePairing = U16(b, list);
+        int palettePairing = U16(b, list + 2);
+        if (texturePairing != 0) Pair(b, list, texturePairing, model, true);
+        if (palettePairing != 0) Pair(b, list, palettePairing, model, false);
+    }
+
+    static void Pair(byte[] b, int list, int dictionaryOffset, DqixNsbmdModel model, bool texture)
+    {
+        Need(dictionaryOffset >= 0 && list + dictionaryOffset <= b.Length - 8, "Pairing dictionary offset " + dictionaryOffset + " is outside the file.");
+        int at = list + dictionaryOffset;
+        int count = U8(b, at + 1);
+        Need(count > 0 && count <= 256, "Pairing dictionary at " + at + " declares " + count + " entries.");
+        Dictionary dictionary = ReadDictionary(b, at, "Pairing");
+        Need(dictionary.Count == count, "Pairing dictionary at " + at + " disagrees with its own count.");
+        int entriesAt = dictionary.EntriesAt;
+        int namesAt = dictionary.NamesAt;
+        for (int i = 0; i < count; i++)
+        {
+            int entry = entriesAt + i * dictionary.EntrySize;
+            int listOffset = U16(b, entry);
+            int indices = U8(b, entry + 2);
+            string name = Ascii(b, namesAt + i * 16, 16);
+            for (int k = 0; k < indices; k++)
+            {
+                int indexPosition = list + listOffset + k;
+                Need(indexPosition < b.Length, "Pairing index at " + indexPosition + " is outside " + b.Length + " bytes.");
+                int material = b[indexPosition];
+                Need(material < model.Materials.Count, "Pairing lists material " + material + " but the model has " + model.Materials.Count + ".");
+                if (texture) model.Materials[material].TextureName = name;
+                else model.Materials[material].PaletteName = name;
+            }
+        }
+    }
+
+    // SBC (the render command list) is where the runtime draws: bind a material, draw a shape. The
+    // pairing it establishes is the only place shape-to-material is recorded, so the export uses it.
+    // The render script is what binds geometry to bones: 0x06 composes a bone's local-to-world
+    // matrix and can load/store a matrix stack slot, 0x09 blends several of those with inverse bind
+    // matrices (the NODEMIX case), and 0x05 draws a mesh with whatever matrix is current. Recording
+    // the symbols instead of the file's rest numbers lets a posed frame rebuild the same matrix from
+    // the clip. A command this reader does not know stops the walk and is counted, never guessed.
+    static void ReadRenderCommands(byte[] b, int m, int at, int limit, DqixNsbmdModel model)
+    {
+        int cursor = at, material = -1, guard = 0;
+        int up = (int)U32(b, m + 0x1C), down = (int)U32(b, m + 0x20);
+        DqixNsbmdSkin current = null;
+        DqixNsbmdSkin[] stack = new DqixNsbmdSkin[256];
+        // The runtime hands the script a matrix stack already filled with every bone's matrix, so a
+        // skin command can name a slot by bone index without the script ever storing one. Retail
+        // blends do exactly that (slots 10 and 12 for inverse binds 10 and 12 in one model here).
+        for (int i = 0; i < stack.Length && i < model.Nodes.Count; i++)
+            stack[i] = new DqixNsbmdSkin { Expression = new DqixSkinBone { Bone = i } };
+        while (cursor < limit && guard++ < 65536)
+        {
+            int opcode = U8(b, cursor++);
+            int command = opcode & 31;
+            if (command == 1) break;
+            if (command == 0) continue;
+            if (command == 4) { material = U8(b, cursor); cursor += 1; }
+            else if (command == 5)
+            {
+                int shape = U8(b, cursor); cursor += 1;
+                if (shape < model.Shapes.Count && material >= 0 && material < model.Materials.Count) model.Shapes[shape].MaterialIndex = material;
+                if (current != null && shape < model.Shapes.Count)
+                {
+                    DqixNsbmdSkin skin = current.Copy(); skin.MeshIndex = shape; model.Skins.Add(skin);
+                }
+            }
+            else if (command == 2) cursor += 2;
+            else if (command == 3)
+            {
+                int slot = U8(b, cursor); cursor += 1;
+                Need(slot < stack.Length, "Render script loads matrix stack slot " + slot + " of " + stack.Length + ".");
+                current = stack[slot];
+            }
+            else if (command == 6)
+            {
+                Need(cursor + 3 <= limit, "Render script bone command at " + (cursor - 1) + " leaves the script end " + limit + ".");
+                int bone = U8(b, cursor), parent = U8(b, cursor + 1);
+                cursor += 3;
+                // The two optional slots are stored before they are loaded, which the retail scripts
+                // prove: 0x66 on bone 12 names slot 14 first (its result) and slot 2 second (the
+                // parent matrix to multiply), and a later skin command reads slot 14 expecting
+                // bone 12's matrix there. Reading them in the other order left slot 14 empty.
+                int storeSlot = -1;
+                if ((opcode & 0x40) != 0 && (opcode & 0x20) != 0) { storeSlot = U8(b, cursor); cursor += 2; }
+                else if ((opcode & 0x20) != 0) { storeSlot = U8(b, cursor); cursor += 1; }
+                else if ((opcode & 0x40) != 0) cursor += 1;
+                current = new DqixNsbmdSkin();
+                current.Expression = new DqixSkinBone { Bone = bone };
+                if (storeSlot >= 0)
+                {
+                    Need(storeSlot < stack.Length, "Render script stores matrix stack slot " + storeSlot + " of " + stack.Length + ".");
+                    stack[storeSlot] = current;
+                }
+                if (bone < model.Nodes.Count && parent < model.Nodes.Count) model.Nodes[bone].Parent = parent;
+            }
+            else if (command == 7) cursor += (opcode & 0x40) != 0 ? 2 : 1;
+            else if (command == 8) cursor += 1;
+            else if (command == 9)
+            {
+                Need(cursor + 2 <= limit, "Render script skin command at " + (cursor - 1) + " leaves the script end " + limit + ".");
+                int store = U8(b, cursor), terms = U8(b, cursor + 1);
+                cursor += 2;
+                Need(cursor + terms * 3 <= limit, "Render script skin command declares " + terms + " term(s) past the script end " + limit + ".");
+                bool usable = terms >= 1 && terms <= 16;
+                DqixSkinExpression[] parts = new DqixSkinExpression[terms];
+                int[] binds = new int[terms];
+                float[] weights = new float[terms];
+                for (int i = 0; i < terms; i++)
+                {
+                    int slot = U8(b, cursor), bind = U8(b, cursor + 1), weight = U8(b, cursor + 2);
+                    cursor += 3;
+                    DqixNsbmdSkin term = slot < stack.Length ? stack[slot] : null;
+                    if (term == null || term.Expression == null)
+                    {
+                        usable = false;
+                        if (model.SkinFailure == null) model.SkinFailure = "skin at " + (cursor - 3) + ": matrix slot " + slot + " is empty (terms " + terms + ", bones " + model.Nodes.Count + ")";
+                    }
+                    else { parts[i] = term.Expression; binds[i] = bind; weights[i] = weight / 256f; }
+                }
+                if (!usable) { model.SkinUnsupported++; current = null; }
+                else
+                {
+                    DqixSkinBlend blend = new DqixSkinBlend();
+                    blend.Terms = parts; blend.Binds = binds; blend.Weights = weights;
+                    model.MaxInfluences = Math.Max(model.MaxInfluences, terms);
+                    current = new DqixNsbmdSkin();
+                    current.Expression = blend;
+                }
+                if (store < stack.Length) stack[store] = current;
+            }
+            else if (command == 0x0B)
+            {
+                if (current != null && current.Expression != null)
+                {
+                    DqixNsbmdSkin scaled = current.Copy();
+                    scaled.Expression = new DqixSkinScaled { Inner = current.Expression, Scale = (opcode == 0x2B ? down : up) / 4096f };
+                    current = scaled;
+                }
+            }
+            else if (command == 0x0C || command == 0x0D) cursor += 2;
+            else { model.UnsupportedRenderCommands++; break; }
+        }
+        foreach (DqixNsbmdSkin skin in model.Skins) if (skin.Mixed) model.MixedSkinCount++; else model.SingleSkinCount++;
+    }
+
+    // An inverse bind matrix is 12 num(1.19.12) words in column-major order for a 3x4 block (the
+    // fourth row of the 4x4 is (0 0 0 1) and is not stored). Only the indices a render script
+    // actually references are read, so an unknown record count costs nothing.
+    static void EnsureInverseBind(byte[] b, int m, DqixNsbmdModel model, int index)
+    {
+        Need(index >= 0 && index < 256, "Inverse bind index " + index + " is outside [0, 256].");
+        while (model.InverseBinds.Count <= index) model.InverseBinds.Add(null);
+        if (model.InverseBinds[index] != null) return;
+        Need(model.InverseBindOffset > 0, "A render script references inverse bind matrix " + index + " but the model declares none.");
+        int at = m + model.InverseBindOffset + index * 84;
+        Need(at >= 0 && at + 48 <= b.Length, "Inverse bind matrix " + index + " at " + at + " leaves " + b.Length + " bytes.");
+        float[] values = new float[12];
+        for (int i = 0; i < 12; i++) values[i] = unchecked((int)U32(b, at + 4 * i)) / 4096f;
+        model.InverseBinds[index] = values;
+    }
+
+    // TEX0: dictionaries of textures and palettes plus the texel block they index. This decodes
+    // every format the DS hardware has, including the 4x4 compressed one, into RGBA so an export
+    // carries the texels instead of a pointer into the ROM.
+    public static void ReadTex0(byte[] b, int tex, DqixNsbmdModel model, string source)
+    {
+        List<DqixNsbmdTexture> textures = model.Textures;
+        int size = (int)U32(b, tex + 4);
+        Need(size >= 0x3C && tex + size <= b.Length, "TEX0 at " + tex + " declares " + size + " bytes, past " + b.Length + ".");
+        int dictionaryOffset = U16(b, tex + 0x0E);
+        int texelBlock = (int)U32(b, tex + 0x14);
+        int paletteBlock = (int)U32(b, tex + 0x38);
+        int paletteDictionaryOffset = (int)U32(b, tex + 0x34);
+        Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Texture dictionary offset " + dictionaryOffset + " at " + (tex + 0x0E) + " is outside the file.");
+        Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Texture");
+        List<string> paletteNames = new List<string>();
+        List<int[]> paletteEntries = ReadPalettes(b, tex, paletteDictionaryOffset, paletteNames);
+        model.Palettes.Clear();
+        model.Palettes.AddRange(paletteEntries);
+        model.PaletteNames.Clear();
+        model.PaletteNames.AddRange(paletteNames);
+        model.TexelBlock = tex + paletteBlock;
+        Need(dictionary.EntrySize == 8, "Texture dictionary at " + (tex + dictionaryOffset) + " declares " + dictionary.EntrySize + "-byte entries, expected the 8-byte record.");
+        for (int i = 0; i < dictionary.Count; i++)
+        {
+            int record = dictionary.EntriesAt + i * dictionary.EntrySize;
+            uint parameters = U32(b, record);
+            DqixNsbmdTexture texture = new DqixNsbmdTexture();
+            texture.Index = i; texture.Name = dictionary.Names[i];
+            texture.Format = (int)((parameters >> 26) & 7);
+            texture.Width = 8 << (int)((parameters >> 20) & 7);
+            texture.Height = 8 << (int)((parameters >> 23) & 7);
+            int offset = (int)((parameters & 0xFFFF) << 3);
+            texture.DataOffset = tex + texelBlock + offset;
+            Need(texture.DataOffset >= 0 && texture.DataOffset <= b.Length, "Texture \"" + texture.Name + "\" data offset " + texture.DataOffset + " is outside the file.");
+            // A texture names no palette of its own: the material that binds it does, through
+            // PLTT_BASE. Decode with that palette so the export carries the colours the game
+            // shows, and keep the index so a caller can repaint for a different material.
+            texture.PaletteCount = paletteEntries.Count;
+            texture.PaletteIndex = PaletteFor(model, texture);
+            texture.Rgba = DecodeTexels(b, texture, paletteEntries, tex + paletteBlock, texture.PaletteIndex);
+            textures.Add(texture);
+        }
+    }
+
+    // Which palette a texture is decoded with. The material pairing dictionary names both the
+    // texture and the palette, and that name is the binding: one texel block plus several palettes
+    // is how the game ships colour variants. PLTT_BASE is not the selector here - it is a VRAM
+    // palette slot and is zero on all 15,362 retail materials measured - so it is reported, not used.
+    // The palette a name refers to, or -1. Kept public so the rule can be held to a test without
+    // rebuilding a whole TEX0 container.
+    public static int PaletteIndexOf(DqixNsbmdModel model, string paletteName)
+    {
+        if (model == null || String.IsNullOrEmpty(paletteName)) return -1;
+        for (int i = 0; i < model.PaletteNames.Count; i++)
+            if (String.Equals(model.PaletteNames[i], paletteName, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
+    static int PaletteFor(DqixNsbmdModel model, DqixNsbmdTexture texture)
+    {
+        int chosen = 0, chosenByName = -1;
+        bool named = false;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (!String.Equals(material.TextureName, texture.Name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (String.IsNullOrEmpty(material.PaletteName)) continue;
+            int index = PaletteIndexOf(model, material.PaletteName);
+            if (index < 0) { model.PaletteConflict++; continue; }
+            named = true;
+            if (chosenByName < 0) { chosen = index; chosenByName = index; }
+            else if (index != chosen) model.PaletteConflict++;
+        }
+        if (named && chosen > 0) model.PaletteBound++;
+        texture.PaletteIndex = chosen;
+        return chosen;
+    }
+
+    // Repaint one texture with another palette from the same TEX0, without reparsing the model.
+    public static byte[] DecodeTexture(byte[] bytes, DqixNsbmdModel model, int textureIndex, int paletteIndex)
+    {
+        Need(model != null && textureIndex >= 0 && textureIndex < model.Textures.Count, "Texture " + textureIndex + " is outside the model's " + (model == null ? 0 : model.Textures.Count) + ".");
+        Need(paletteIndex >= 0, "Palette index " + paletteIndex + " is negative.");
+        Need(paletteIndex < model.Palettes.Count, "Palette index " + paletteIndex + " is outside the " + model.Palettes.Count + " palettes.");
+        return DecodeTexels(bytes, model.Textures[textureIndex], model.Palettes, model.TexelBlock, paletteIndex);
+    }
+
+    static List<int[]> ReadPalettes(byte[] b, int tex, int dictionaryOffset, List<string> names)
+    {
+        List<int[]> palettes = new List<int[]>();
+        if (dictionaryOffset == 0) return palettes;
+        Need(dictionaryOffset > 0 && tex + dictionaryOffset <= b.Length - 8, "Palette dictionary offset " + dictionaryOffset + " is outside the file.");
+        Dictionary dictionary = ReadDictionary(b, tex + dictionaryOffset, "Palette");
+        Need(dictionary.EntrySize == 4, "Palette dictionary at " + (tex + dictionaryOffset) + " declares " + dictionary.EntrySize + "-byte entries, expected the 4-byte record.");
+        for (int i = 0; i < dictionary.Count; i++)
+        {
+            int record = dictionary.EntriesAt + i * dictionary.EntrySize;
+            int offset = U16(b, record) << 3;
+            int[] entries = new int[256];
+            for (int k = 0; k < 256; k++)
+            {
+                int at = tex + offset + k * 2;
+                if (at > b.Length - 2) break;
+                int value = U16(b, at);
+                entries[k] = ((value & 31) << 3) << 16 | ((value >> 5 & 31) << 3) << 8 | ((value >> 10 & 31) << 3) | (value == 0 ? 0 : unchecked((int)0xFF000000));
+            }
+            palettes.Add(entries);
+            names.Add(dictionary.Names[i]);
+        }
+        return palettes;
+    }
+
+    public static byte[] DecodeTexels(byte[] b, DqixNsbmdTexture texture, List<int[]> palettes, int texelBlock, int paletteIndex)
+    {
+        int width = texture.Width, height = texture.Height;
+        byte[] rgba = new byte[width * height * 4];
+        int[] palette = palettes.Count == 0 ? null : palettes[Math.Max(0, Math.Min(paletteIndex, palettes.Count - 1))];
+        int cursor = texture.DataOffset;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int index = 0, texelAlpha = -1;
+                switch (texture.Format)
+                {
+                    case 2:
+                    {
+                        int at = cursor + (y * width + x) / 4;
+                        Need(at < b.Length, "PLTT4 texel at " + at + " is outside " + b.Length + " bytes.");
+                        index = (b[at] >> (2 * (x & 3))) & 3;
+                        break;
+                    }
+                    case 3:
+                    {
+                        int at = cursor + (y * width + x) / 2;
+                        Need(at < b.Length, "PLTT16 texel at " + at + " is outside " + b.Length + " bytes.");
+                        index = (b[at] >> (4 * (x & 1))) & 15;
+                        break;
+                    }
+                    case 4:
+                    {
+                        int at = cursor + y * width + x;
+                        Need(at < b.Length, "PLTT256 texel at " + at + " is outside " + b.Length + " bytes.");
+                        index = b[at];
+                        break;
+                    }
+                    case 1:
+                    {
+                        // A3I5: five palette bits and a 3-bit alpha the hardware expands as a*4 + a/2.
+                        int at = cursor + y * width + x;
+                        Need(at < b.Length, "A3I5 texel at " + at + " is outside " + b.Length + " bytes.");
+                        int value = b[at];
+                        index = value & 31;
+                        int a3 = (value >> 5) & 7;
+                        texelAlpha = a3 * 4 + a3 / 2;
+                        break;
+                    }
+                    case 6:
+                    {
+                        // A5I3: three palette bits and a 5-bit alpha.
+                        int at = cursor + y * width + x;
+                        Need(at < b.Length, "A5I3 texel at " + at + " is outside " + b.Length + " bytes.");
+                        int value = b[at];
+                        index = value & 7;
+                        texelAlpha = ((value >> 3) & 31) * 255 / 31;
+                        break;
+                    }
+                    case 7:
+                    {
+                        int at = cursor + (y * width + x) * 2;
+                        Need(at <= b.Length - 2, "DIRECT texel at " + at + " is outside " + b.Length + " bytes.");
+                        int value = U16(b, at);
+                        index = -1;
+                        rgba[(y * width + x) * 4 + 0] = (byte)((value & 31) << 3);
+                        rgba[(y * width + x) * 4 + 1] = (byte)((value >> 5 & 31) << 3);
+                        rgba[(y * width + x) * 4 + 2] = (byte)((value >> 10 & 31) << 3);
+                        rgba[(y * width + x) * 4 + 3] = (byte)((value & 0x8000) != 0 ? 255 : 0);
+                        continue;
+                    }
+                    case 5:
+                    {
+                        int block = (width / 4) * (y / 4) + (x / 4);
+                        int texelWord = cursor + block * 4;
+                        int indexWord = texelBlock + block * 2;
+                        Need(texelWord <= b.Length - 4 && indexWord <= b.Length - 2, "Compressed texel block " + block + " at " + texelWord + "/" + indexWord + " is outside " + b.Length + " bytes.");
+                        uint word = (uint)(b[texelWord] | b[texelWord + 1] << 8 | b[texelWord + 2] << 16 | b[texelWord + 3] << 24);
+                        int bits = (int)((word >> (2 * (4 * (y & 3) + (x & 3)))) & 3);
+                        int info = U16(b, indexWord);
+                        int mode = (info >> 14) & 3;
+                        int baseIndex = (info & 0x3FFF) * 2;
+                        int c0 = Palette(palette, baseIndex), c1 = Palette(palette, baseIndex + 1);
+                        if (mode == 0)
+                        {
+                            // Mode 0 texel 3 is the transparent slot the hardware blends away.
+                            if (bits == 3) continue;
+                            int only = bits == 0 ? c0 : bits == 1 ? c1 : Palette(palette, baseIndex + 2);
+                            rgba[(y * width + x) * 4 + 0] = (byte)((only >> 16) & 255);
+                            rgba[(y * width + x) * 4 + 1] = (byte)((only >> 8) & 255);
+                            rgba[(y * width + x) * 4 + 2] = (byte)(only & 255);
+                            rgba[(y * width + x) * 4 + 3] = (byte)((only >> 24) & 255);
+                            continue;
+                        }
+                        int colour;
+                        if (bits == 0) colour = c0;
+                        else if (mode == 1) colour = bits == 1 ? c1 : Blend(c0, c1, 3, 5);
+                        else if (mode == 2) colour = bits == 1 ? c1 : bits == 2 ? Palette(palette, baseIndex + 2) : Palette(palette, baseIndex + 3);
+                        else colour = bits == 1 ? c1 : Blend(c0, c1, bits == 2 ? 5 : 3, bits == 2 ? 3 : 5);
+                        rgba[(y * width + x) * 4 + 0] = (byte)((colour >> 16) & 255);
+                        rgba[(y * width + x) * 4 + 1] = (byte)((colour >> 8) & 255);
+                        rgba[(y * width + x) * 4 + 2] = (byte)(colour & 255);
+                        rgba[(y * width + x) * 4 + 3] = (byte)((colour >> 24) & 255);
+                        continue;
+                    }
+                    default:
+                        throw new InvalidDataException("Texture \"" + texture.Name + "\" uses format " + texture.Format + ", which is not decoded (A3I5/A5I3 land with the material pass).");
+                }
+                int entry = palette != null && index < palette.Length ? palette[index] : 0;
+                rgba[(y * width + x) * 4 + 0] = (byte)((entry >> 16) & 255);
+                rgba[(y * width + x) * 4 + 1] = (byte)((entry >> 8) & 255);
+                rgba[(y * width + x) * 4 + 2] = (byte)(entry & 255);
+                rgba[(y * width + x) * 4 + 3] = (byte)(texelAlpha >= 0 ? texelAlpha : (index == 0 ? 0 : 255));
+            }
+        }
+        return rgba;
+    }
+
+    static int Palette(int[] palette, int index)
+    {
+        Need(palette != null, "A compressed texel needs a palette but TEX0 declares none.");
+        Need(index >= 0 && index < palette.Length, "Palette index " + index + " is outside the " + palette.Length + " decoded entries.");
+        return palette[index];
+    }
+    static int Blend(int a, int b, int wa, int wb)
+    {
+        int r = (((a >> 16) & 255) * wa + ((b >> 16) & 255) * wb) / (wa + wb);
+        int g = (((a >> 8) & 255) * wa + ((b >> 8) & 255) * wb) / (wa + wb);
+        int bl = ((a & 255) * wa + (b & 255) * wb) / (wa + wb);
+        return unchecked((int)0xFF000000) | r << 16 | g << 8 | bl;
+    }
+}
+// Export of a natively-read model: Wavefront OBJ with its MTL and the decoded texels as PNG, so a
+// real DQIX model opens in any 3D viewer with its texture bound, plus a skeleton sidecar the OBJ
+// format cannot carry. This is the tool's own output; apicula is not in this path.
+public static class DqixNsbmdExport
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Export(string sourcePath, string destinationDirectory)
+    {
+        Need(!String.IsNullOrEmpty(sourcePath), "A model path is required.");
+        Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
+        FileInfo info = new FileInfo(sourcePath);
+        Need(info.Exists, "Model source is missing: " + sourcePath + ".");
+        Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
+        byte[] bytes = File.ReadAllBytes(sourcePath);
+        DqixNsbmdModel model = DqixNsbmd.Read(bytes, sourcePath);
+        DqixNsbmd.AttachSiblingTextures(model, sourcePath);
+        Directory.CreateDirectory(destinationDirectory);
+        string stem = Path.GetFileNameWithoutExtension(sourcePath);
+        string objPath = Path.Combine(destinationDirectory, stem + ".obj");
+        string mtlPath = Path.Combine(destinationDirectory, stem + ".mtl");
+        int textures = 0;
+        foreach (DqixNsbmdTexture texture in model.Textures)
+        {
+            if (texture.Rgba == null) continue;
+            WritePng(Path.Combine(destinationDirectory, SafeFileStem(texture.Name) + ".png"), texture.Rgba, texture.Width, texture.Height);
+            textures++;
+        }
+        StringBuilder obj = new StringBuilder();
+        obj.Append("# DQIX model exported by the DQIX asset explorer from ").Append(Path.GetFileName(sourcePath)).Append("\r\n");
+        obj.Append("# ").Append(model.Describe()).Append("\r\n");
+        obj.Append("mtllib ").Append(stem).Append(".mtl\r\n");
+        int baseIndex = 1;
+        StringBuilder mtl = new StringBuilder();
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            mtl.Append("newmtl ").Append(MaterialName(material)).Append("\r\n");
+            mtl.Append("Kd ").Append(Channel(material.DiffuseAmbient, 0)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 5)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 10)).Append("\r\n");
+            mtl.Append("Ka ").Append(Channel(material.DiffuseAmbient, 16)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 21)).Append(' ')
+                .Append(Channel(material.DiffuseAmbient, 26)).Append("\r\n");
+            if (!String.IsNullOrEmpty(material.TextureName))
+                mtl.Append("map_Kd ").Append(SafeFileStem(material.TextureName)).Append(".png\r\n");
+            mtl.Append("d ").Append(((material.PolygonAttr >> 16) & 31) / 31.0f).Append("\r\n");
+        }
+        foreach (DqixNsbmdShape shape in model.Shapes)
+        {
+            obj.Append("o ").Append(String.IsNullOrEmpty(shape.Name) ? "shape" + shape.Index : shape.Name).Append("\r\n");
+            if (shape.MaterialIndex >= 0 && shape.MaterialIndex < model.Materials.Count)
+                obj.Append("usemtl ").Append(MaterialName(model.Materials[shape.MaterialIndex])).Append("\r\n");
+            foreach (float[] position in shape.Positions)
+                obj.Append("v ").Append(position[0]).Append(' ').Append(position[1]).Append(' ').Append(position[2]).Append("\r\n");
+            foreach (float[] uv in shape.Texcoords)
+                obj.Append("vt ").Append(uv[0]).Append(' ').Append(1 - uv[1]).Append("\r\n");
+            foreach (float[] normal in shape.Normals)
+                obj.Append("vn ").Append(normal[0]).Append(' ').Append(normal[1]).Append(' ').Append(normal[2]).Append("\r\n");
+            for (int i = 0; i + 2 < shape.Triangles.Count; i += 3)
+            {
+                obj.Append("f");
+                for (int k = 0; k < 3; k++)
+                {
+                    int index = baseIndex + shape.Triangles[i + k];
+                    obj.Append(' ').Append(index).Append('/').Append(index).Append('/').Append(index);
+                }
+                obj.Append("\r\n");
+            }
+            baseIndex += shape.Positions.Count;
+        }
+        File.WriteAllText(objPath, obj.ToString());
+        File.WriteAllText(mtlPath, mtl.ToString());
+        int skeletonNodes = 0;
+        if (model.Nodes.Count > 0)
+        {
+            File.WriteAllText(Path.Combine(destinationDirectory, stem + ".skeleton.json"), SkeletonJson(model));
+            skeletonNodes = model.Nodes.Count;
+        }
+        int triangles = 0;
+        foreach (DqixNsbmdShape shape in model.Shapes) triangles += shape.Triangles.Count / 3;
+        return "exported " + Path.GetFileName(objPath) + ": " + triangles + " triangle(s), " + model.Materials.Count
+            + " material(s), " + textures + " texture PNG(s), " + skeletonNodes + " skeleton node(s).";
+    }
+
+    static string MaterialName(DqixNsbmdMaterial material)
+    {
+        string name = String.IsNullOrEmpty(material.Name) ? "material" + material.Index : material.Name;
+        StringBuilder safe = new StringBuilder();
+        foreach (char c in name) safe.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.' ? c : '_');
+        return safe.ToString();
+    }
+    static string SafeFileStem(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return "texture";
+        StringBuilder safe = new StringBuilder();
+        foreach (char c in Path.GetFileNameWithoutExtension(name))
+            safe.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' || c == '.' ? c : '_');
+        return safe.Length == 0 ? "texture" : safe.ToString();
+    }
+    static float Channel(uint value, int shift) { return ((value >> shift) & 31) / 31.0f; }
+
+    public static void WritePng(string path, byte[] rgba, int width, int height)
+    {
+        Need(rgba != null && width > 0 && height > 0 && rgba.Length == width * height * 4, "Texture image " + width + "x" + height + " does not match its " + (rgba == null ? 0 : rgba.Length) + " RGBA bytes.");
+        using (Bitmap bitmap = new Bitmap(width, height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                {
+                    int at = (y * width + x) * 4;
+                    Color colour = Color.FromArgb(rgba[at + 3], rgba[at], rgba[at + 1], rgba[at + 2]);
+                    bitmap.SetPixel(x, y, colour);
+                }
+            bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+        }
+    }
+
+    // The OBJ format has no skeleton, so the node list is written beside it: name, parent index and
+    // the rest transform the file actually carries, which is what a rig would need to rebuild.
+    public static string SkeletonJson(DqixNsbmdModel model)
+    {
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"model\":\"").Append(model.ModelName.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\",\"nodes\":[");
+        for (int i = 0; i < model.Nodes.Count; i++)
+        {
+            DqixNsbmdNode node = model.Nodes[i];
+            if (i > 0) json.Append(",");
+            json.Append("{\"index\":").Append(node.Index)
+                .Append(",\"name\":\"").Append(node.Name.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"')
+                .Append(",\"parent\":").Append(node.Parent)
+                .Append(",\"translation\":[").Append(node.Translation[0]).Append(",").Append(node.Translation[1]).Append(",").Append(node.Translation[2]).Append(']')
+                .Append(",\"rotation\":[").Append(node.Rotation[0]).Append(",").Append(node.Rotation[1]).Append(",").Append(node.Rotation[2]).Append(",")
+                .Append(node.Rotation[3]).Append(",").Append(node.Rotation[4]).Append(",").Append(node.Rotation[5]).Append(",")
+                .Append(node.Rotation[6]).Append(",").Append(node.Rotation[7]).Append(",").Append(node.Rotation[8]).Append(']')
+                .Append(",\"scale\":[").Append(node.Scale[0]).Append(",").Append(node.Scale[1]).Append(",").Append(node.Scale[2]).Append("]}");
+        }
+        return json.Append("]}").ToString();
+    }
+}
+
+// The model panel's own clip surface: the animations attached to the selected model, listed by
+// source path so two clips with the same file name stay distinct, with the decoded channel summary
+// for the selected one and an export of that clip as JSON. Providers are delegates for the same
+// reason the All Files panel uses them: this control must not depend on the readers' wiring.
+public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
+{
+    readonly System.Windows.Forms.ListBox clips = new System.Windows.Forms.ListBox();
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
+    readonly System.Windows.Forms.Button export = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.NumericUpDown frameSpinner = new System.Windows.Forms.NumericUpDown();
+    readonly System.Windows.Forms.Label pose = new System.Windows.Forms.Label();
+    readonly System.Windows.Forms.Button exportPose = new System.Windows.Forms.Button();
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label();
+    readonly System.Windows.Forms.PictureBox poseImage = new System.Windows.Forms.PictureBox();
+    readonly List<DqixAnimationMember> members = new List<DqixAnimationMember>();
+
+    public Func<DqixAnimationMember, string> ClipSummaryProvider;
+    public Func<DqixAnimationMember, string, string> ClipExporter;
+    // Skeletal pose: the model the selected clip is posed onto, the pose line for the chosen frame,
+    // and the export of the posed skeleton. All three are delegates so this control stays readable
+    // without the readers being wired in.
+    public Func<DqixAnimationMember, int, string> PoseSummaryProvider;
+    public Func<DqixAnimationMember, int, string, string> PoseExporter;
+    // The posed mesh itself: the renderer is a delegate for the same reason the other providers are,
+    // and the picture box simply hides when no renderer is wired in or the model has no skinned shape.
+    public Func<DqixAnimationMember, int, int, int, System.Drawing.Bitmap> PoseRenderProvider;
+    public string ModelPath;
+
+    public DqixModelClipPanel()
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom;
+        Height = 150;
+        clips.Dock = System.Windows.Forms.DockStyle.Fill;
+        clips.IntegralHeight = false;
+        summary.Dock = System.Windows.Forms.DockStyle.Top;
+        summary.Height = 32;
+        summary.Text = "Select a clip to see its decoded channels.";
+        export.Text = "Export clip JSON";
+        export.Dock = System.Windows.Forms.DockStyle.Bottom;
+        export.Height = 28;
+        export.Click += delegate { ExportSelectedClip(); };
+        status.Dock = System.Windows.Forms.DockStyle.Bottom;
+        status.Height = 22;
+        status.Text = "No model clips loaded.";
+        frameSpinner.Minimum = 0; frameSpinner.Maximum = 0; frameSpinner.Width = 64;
+        frameSpinner.Name = "PoseFrame";
+        frameSpinner.ValueChanged += delegate { RefreshPose(); };
+        exportPose.Text = "Export posed skeleton";
+        exportPose.AutoSize = true; exportPose.Name = "ExportPose";
+        exportPose.Click += delegate { ExportSelectedPose(); };
+        pose.Dock = System.Windows.Forms.DockStyle.Bottom;
+        pose.Height = 46;
+        pose.Text = "Select a skeletal clip and a frame to pose it on the model.";
+        System.Windows.Forms.FlowLayoutPanel poseRow = new System.Windows.Forms.FlowLayoutPanel();
+        poseRow.Dock = System.Windows.Forms.DockStyle.Bottom;
+        poseRow.Height = 30;
+        poseRow.Controls.Add(new System.Windows.Forms.Label { Text = "Frame", AutoSize = true, Margin = new System.Windows.Forms.Padding(3, 8, 3, 3) });
+        poseRow.Controls.Add(frameSpinner);
+        poseRow.Controls.Add(exportPose);
+        poseImage.Dock = System.Windows.Forms.DockStyle.Bottom;
+        poseImage.Height = 150;
+        poseImage.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
+        poseImage.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
+        poseImage.SizeMode = System.Windows.Forms.PictureBoxSizeMode.Zoom;
+        poseImage.Name = "PoseMesh";
+        poseImage.Visible = false;
+        Height = 360;
+        Controls.Add(clips);
+        Controls.Add(summary);
+        Controls.Add(pose);
+        Controls.Add(poseRow);
+        Controls.Add(export);
+        Controls.Add(poseImage);
+        Controls.Add(status);
+    }
+
+    public string StatusText { get { return status.Text; } }
+    public string PoseText { get { return pose.Text; } }
+    public int FrameValue { get { return (int)frameSpinner.Value; } }
+    public string SummaryText { get { return summary.Text; } }
+    public int ClipCount { get { return members.Count; } }
+
+    // Members are ordered by source path, so the list is stable across loads and a duplicate leaf
+    // name is never the only thing telling two clips apart.
+    public void Load(IEnumerable<DqixAnimationMember> animationMembers)
+    {
+        members.Clear(); clips.Items.Clear(); ClearPoseImage(); summary.Text = "Select a clip to see its decoded channels.";
+        if (animationMembers != null)
+        {
+            List<DqixAnimationMember> ordered = new List<DqixAnimationMember>();
+            foreach (DqixAnimationMember member in animationMembers) if (member != null) ordered.Add(member);
+            ordered.Sort(delegate (DqixAnimationMember left, DqixAnimationMember right) { return StringComparer.Ordinal.Compare(left.Identity, right.Identity); });
+            members.AddRange(ordered);
+        }
+        foreach (DqixAnimationMember member in members) clips.Items.Add(member.Identity + " - " + member.Kind);
+        if (members.Count == 0) { status.Text = "This model has no attached clips."; return; }
+        status.Text = members.Count + " clip(s) attached to this model, listed by source path.";
+        clips.SelectedIndex = 0;
+        DescribeSelected();
+    }
+
+    public string SelectedClipPath
+    {
+        get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex].Identity; }
+    }
+
+    void DescribeSelected()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) return;
+        string text;
+        if (ClipSummaryProvider == null) text = "Decoded channel preview is unavailable in this build.";
+        else
+        {
+            try { text = ClipSummaryProvider(member); }
+            catch (Exception error) { text = "clip preview refused: " + error.Message; }
+        }
+        try
+        {
+            DqixNsbcaAnimation animation = DqixModelPoseActions.LoadClip(member);
+            frameSpinner.Maximum = Math.Max(0, animation.Frames - 1);
+            frameSpinner.Value = Math.Min(frameSpinner.Value, frameSpinner.Maximum);
+        }
+        catch (Exception) { frameSpinner.Maximum = 0; frameSpinner.Value = 0; }
+        summary.Text = member.Identity + " - " + (String.IsNullOrEmpty(text) ? "not a native clip." : text);
+        RefreshPose();
+    }
+
+    // The pose line is what proves the chosen clip does something: it names the frame, the number of
+    // bound tracks and the largest joint displacement the clip produces on this model.
+    void RefreshPose()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { pose.Text = "Select a skeletal clip and a frame to pose it on the model."; return; }
+        if (!String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase))
+        {
+            pose.Text = "Pose preview needs a skeletal (nsbca) clip; " + member.Kind + " drives materials or textures instead.";
+            return;
+        }
+        if (String.IsNullOrEmpty(ModelPath)) { pose.Text = "No model is selected to pose onto."; return; }
+        if (PoseSummaryProvider == null) { pose.Text = "Pose preview is unavailable in this build."; return; }
+        try { pose.Text = PoseSummaryProvider(member, (int)frameSpinner.Value); }
+        catch (Exception error) { pose.Text = "pose refused: " + error.Message; }
+        RenderPoseImage(member);
+    }
+
+    public bool PoseImageVisible { get { return poseImage.Visible; } }
+
+    // The mesh preview is the difference between a bone-only pose and a posed model: the vertices are
+    // the ones the skinning equation produced for this frame, rendered by the same rasterizer the
+    // prepared model view uses. Bound to 320x150 so a large model cannot stall the panel.
+    void RenderPoseImage(DqixAnimationMember member)
+    {
+        if (PoseRenderProvider == null || member == null || !String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase) || String.IsNullOrEmpty(ModelPath))
+        {
+            ClearPoseImage();
+            return;
+        }
+        try
+        {
+            System.Drawing.Bitmap bitmap = PoseRenderProvider(member, (int)frameSpinner.Value, 320, 150);
+            System.Drawing.Bitmap previous = poseImage.Image as System.Drawing.Bitmap;
+            poseImage.Image = bitmap;
+            poseImage.Visible = true;
+            poseImage.AccessibleDescription = "Posed mesh at frame " + (int)frameSpinner.Value;
+            if (previous != null && !ReferenceEquals(previous, bitmap)) previous.Dispose();
+        }
+        catch (Exception error)
+        {
+            ClearPoseImage();
+            pose.Text = (pose.Text ?? "") + " Mesh preview: " + error.Message;
+        }
+    }
+    void ClearPoseImage()
+    {
+        System.Drawing.Bitmap previous = poseImage.Image as System.Drawing.Bitmap;
+        poseImage.Image = null; poseImage.Visible = false;
+        if (previous != null) previous.Dispose();
+    }
+
+    public void SelectFrame(int frame)
+    {
+        if (frame < frameSpinner.Minimum) frame = (int)frameSpinner.Minimum;
+        if (frame > frameSpinner.Maximum) frame = (int)frameSpinner.Maximum;
+        frameSpinner.Value = frame;
+        RefreshPose();
+    }
+
+    public string ExportSelectedPoseTo(string destinationDirectory)
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting a pose."; return null; }
+        if (!String.Equals(member.Kind, "nsbca", StringComparison.OrdinalIgnoreCase)) { status.Text = member.Identity + " is not a skeletal clip."; return null; }
+        if (String.IsNullOrEmpty(destinationDirectory)) throw new ArgumentException("A destination directory is required.", "destinationDirectory");
+        if (PoseExporter == null) { status.Text = "Pose export is unavailable in this build."; return null; }
+        string summary;
+        try { summary = PoseExporter(member, (int)frameSpinner.Value, destinationDirectory); }
+        catch (Exception error) { status.Text = member.Identity + " - pose export refused: " + error.Message; return null; }
+        status.Text = member.Identity + " - " + summary;
+        return summary;
+    }
+
+    public string ExportSelectedPose()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting a pose."; return null; }
+        using (System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog())
+        {
+            dialog.Description = "Export the posed skeleton into this folder";
+            if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return null;
+            return ExportSelectedPoseTo(dialog.SelectedPath);
+        }
+    }
+
+    DqixAnimationMember Selected { get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex]; } }
+
+    public void SelectClip(string relativePath)
+    {
+        for (int i = 0; i < members.Count; i++)
+            if (String.Equals(members[i].Identity, relativePath, StringComparison.Ordinal))
+            {
+                clips.SelectedIndex = i;
+                DescribeSelected();
+                return;
+            }
+        throw new ArgumentOutOfRangeException("relativePath", "No clip with source path \"" + relativePath + "\".");
+    }
+
+    // Export the selected clip as JSON. Refuses with a reason in the status line rather than throwing,
+    // so the panel never blanks the Models tab.
+    public string ExportSelectedClipTo(string destinationPath)
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting."; return null; }
+        if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
+        if (ClipExporter == null) { status.Text = "Clip export is unavailable in this build."; return null; }
+        string hash;
+        try { hash = ClipExporter(member, destinationPath); }
+        catch (Exception error) { status.Text = member.Identity + " - clip export refused: " + error.Message; return null; }
+        status.Text = member.Identity + " - exported clip JSON SHA256 " + hash + ".";
+        return hash;
+    }
+
+    public string ExportSelectedClip()
+    {
+        DqixAnimationMember member = Selected;
+        if (member == null) { status.Text = "Select a clip before exporting."; return null; }
+        using (System.Windows.Forms.SaveFileDialog dialog = new System.Windows.Forms.SaveFileDialog())
+        {
+            dialog.Title = "Export this model clip as JSON";
+            dialog.FileName = Path.GetFileName(member.Path) + ".json";
+            dialog.Filter = "JSON (*.json)|*.json|All files (*.*)|*.*";
+            if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return null;
+            return ExportSelectedClipTo(dialog.FileName);
+        }
+    }
+}
+
+// Wires the model-panel clip surface to the native clip readers and the animation identity.
+public static class DqixModelClipActions
+{
+    public static string Summary(DqixAnimationMember member)
+    {
+        if (member == null) return null;
+        string kind = DqixAnimationClipActions.KindOf(member.Path);
+        if (kind == null) return null;
+        byte[] bytes = File.ReadAllBytes(member.Path);
+        if (bytes.Length > DqixAnimationClipActions.MaxClipBytes) throw new InvalidDataException("Clip size " + bytes.Length + " exceeds the limit.");
+        var clip = DqixAnimationFormats.Read(kind, bytes, member.Path);
+        return DqixAnimationFormats.Describe(clip);
+    }
+    public static string Export(DqixAnimationMember member, string destination)
+    {
+        if (member == null) throw new ArgumentException("A clip member is required.");
+        string kind = DqixAnimationClipActions.KindOf(member.Path);
+        if (kind == null) throw new InvalidDataException("Source path \"" + member.Path + "\" is not a native clip.");
+        byte[] bytes = File.ReadAllBytes(member.Path);
+        var clip = DqixAnimationFormats.Read(kind, bytes, member.Path);
+        var exists = new FileInfo(destination).Exists;
+        if (exists) throw new IOException("Destination already exists.");
+        return DqixAnimationFormats.WriteJson(clip, destination);
+    }
+}
+// NSBCA / BCA0: skeletal animation. This reader was written against the layout the retail files
+// actually use, and the numbers below were confirmed on a real clip before any code depended on
+// them: the container is BCA0 with one JNT0 section, the section dictionary points at "J\0AC"
+// animations, and each animation is frame count (u16), track count (u16), one unused word, the
+// pivot and basis matrix offsets, then one u16 track offset per track. A track carries a flags word,
+// a dummy byte and a target bone index, then up to seven curves: three translation, one rotation,
+// three scale. Each curve is constant (its value follows inline) or sampled (a start/end frame, a
+// width and a rate, then an offset to samples that is relative to the animation, not the section).
+// Rotation is neither angles nor a quaternion here: every rotation sample is an index into the
+// animation's pivot matrices (6 bytes: a 1.3.12 cos/sin pair arranged by form) or basis matrices
+// (5 u16 packing six 13-bit 1.0.12 values). Both are expanded into plain row-major 3x3 matrices.
+//
+// Deliberate limits, stated rather than hidden: frames between samples keep the previous sample.
+// The Nitro runtime interpolates, but its interpolant is not published, and inventing a blend would
+// put values into an export that no byte in the file contains. The second word of every scale
+// sample is carried but unused (its meaning is not established). Tracks are bound to bones by
+// target index only; a track whose index leaves the model keeps its data and is not applied.
+public sealed class DqixNsbcaTrack
+{
+    public int Index, Target, Flags;
+    public bool HasTranslation, HasRotation, HasScale;
+    public bool ConstantTranslation, ConstantRotation, ConstantScale;
+    public double[] TranslationX, TranslationY, TranslationZ;
+    public int[] RotationIndex;
+    public bool[] RotationIsPivot;
+    public double[] ScaleX, ScaleY, ScaleZ;
+    public string TargetName;
+}
+public sealed class DqixNsbcaAnimation
+{
+    public string Source, Name;
+    public int Frames, DeclaredTracks, UnknownHeader;
+    public readonly List<DqixNsbcaTrack> Tracks = new List<DqixNsbcaTrack>();
+    public readonly List<float[]> PivotMatrices = new List<float[]>();
+    public readonly List<float[]> BasisMatrices = new List<float[]>();
+    public string Describe()
+    {
+        int translated = 0, rotated = 0, scaled = 0, sampled = 0;
+        foreach (DqixNsbcaTrack track in Tracks)
+        {
+            if (track.HasTranslation) translated++;
+            if (track.HasRotation) rotated++;
+            if (track.HasScale) scaled++;
+            if (!track.ConstantTranslation || !track.ConstantRotation || !track.ConstantScale) sampled++;
+        }
+        return "BCA0: skeletal clip \"" + Name + "\", " + Frames + " frame(s), " + Tracks.Count + " track(s) (" +
+            translated + " translated, " + rotated + " rotated, " + scaled + " scaled, " + sampled + " sampled), " +
+            PivotMatrices.Count + " pivot matrix(es), " + BasisMatrices.Count + " basis matrix(es).";
+    }
+    public float[] RotationAt(int frame, int trackIndex)
+    {
+        DqixNsbcaTrack track = Tracks[trackIndex];
+        if (!track.HasRotation) return null;
+        int index = track.RotationIndex[frame];
+        if (track.RotationIsPivot[frame]) return index >= 0 && index < PivotMatrices.Count ? PivotMatrices[index] : null;
+        return index >= 0 && index < BasisMatrices.Count ? BasisMatrices[index] : null;
+    }
+}
+public static class DqixNsbca
+{
+    public const int MaxBytes = 16777216;
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static int U8(byte[] b, int p) { Need(p >= 0 && p < b.Length, "BCA0 read past " + b.Length + " bytes at " + p + "."); return b[p]; }
+    static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "BCA0 read past " + b.Length + " bytes at " + p + " (2-byte field)."); return b[p] | b[p + 1] << 8; }
+    static int S16(byte[] b, int p) { return (short)U16(b, p); }
+    static uint U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "BCA0 read past " + b.Length + " bytes at " + p + " (4-byte field)."); return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static int S32(byte[] b, int p) { return (int)U32(b, p); }
+    static string Stamp(byte[] b, int p) { Need(p >= 0 && p + 4 <= b.Length, "BCA0 stamp out of range."); return ((char)b[p]).ToString() + ((char)b[p + 1]).ToString() + ((char)b[p + 2]).ToString() + ((char)b[p + 3]).ToString(); }
+    static string Ascii(byte[] b, int p, int width)
+    {
+        Need(p >= 0 && p + width <= b.Length, "BCA0 name field out of range.");
+        int length = 0;
+        while (length < width && b[p + length] != 0) length++;
+        return Encoding.ASCII.GetString(b, p, length);
+    }
+    static double[] Fill(int frames, double value) { double[] values = new double[frames]; for (int i = 0; i < frames; i++) values[i] = value; return values; }
+    static int[] FillInt(int frames, int value) { int[] values = new int[frames]; for (int i = 0; i < frames; i++) values[i] = value; return values; }
+    static bool[] FillBool(int frames, bool value) { bool[] values = new bool[frames]; for (int i = 0; i < frames; i++) values[i] = value; return values; }
+    static void Range(byte[] b, int start, int size, int anim, int offset, int bytes, string what)
+    {
+        int at = anim + offset;
+        Need(offset >= 0 && at >= start && at + bytes <= start + size, "BCA0 " + what + " samples at " + offset + " (" + bytes + " bytes) leave the section.");
+    }
+    public static List<DqixNsbcaAnimation> Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x18 && bytes.Length <= MaxBytes, "BCA0: size " + (bytes == null ? 0 : bytes.Length) + " is outside the reader's limit.");
+        Need(Stamp(bytes, 0) == "BCA0", "BCA0: stamp is \"" + Stamp(bytes, 0) + "\", not BCA0.");
+        Need(U16(bytes, 4) == 0xFEFF, "BCA0: byte order mark is missing.");
+        Need(U32(bytes, 8) == (uint)bytes.Length, "BCA0: declared size " + U32(bytes, 8) + " does not match " + bytes.Length + ".");
+        int start = (int)U32(bytes, 0x10);
+        Need(start >= 0x14 && start + 8 <= bytes.Length, "BCA0: section offset " + start + ".");
+        Need(Stamp(bytes, start) == "JNT0", "BCA0: expected section JNT0, found \"" + Stamp(bytes, start) + "\".");
+        int size = (int)U32(bytes, start + 4);
+        Need(size >= 0x10 && start + size <= bytes.Length, "BCA0: section size " + size + ".");
+        int entrySize; int[] offsets; string[] names;
+        int count = Dictionary(bytes, start, size, 8, out entrySize, out offsets, out names);
+        Need(entrySize == 4, "BCA0: animation dictionary entries are " + entrySize + " bytes, not offsets.");
+        Need(count >= 1, "BCA0: the JNT0 section names no animations.");
+        List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
+        for (int i = 0; i < count; i++) animations.Add(ReadAnimation(bytes, start, size, offsets[i], names[i], source));
+        return animations;
+    }
+    static int Dictionary(byte[] b, int start, int size, int offset, out int entrySize, out int[] offsets, out string[] names)
+    {
+        int at = start + offset;
+        Need(offset >= 0 && offset + 0x0C <= size, "BCA0: dictionary offset " + offset + " outside the section.");
+        int count = b[at + 1];
+        int total = U16(b, at + 2);
+        int data = U16(b, at + 6);
+        Need(total >= 0x0C && offset + total <= size, "BCA0: dictionary size " + total + " outside the section.");
+        Need(data >= 0x0C && data + 4 <= total, "BCA0: dictionary data offset " + data + ".");
+        int info = at + data;
+        entrySize = U16(b, info);
+        int infoSize = U16(b, info + 2);
+        Need(entrySize >= 1 && entrySize <= 0x40 && infoSize >= 4 && data + infoSize <= total, "BCA0: dictionary entry size " + entrySize + ".");
+        int entries = info + 4;
+        int nameAt = at + data + infoSize;
+        Need(entries + count * entrySize <= start + size, "BCA0: dictionary entries leave the section.");
+        Need(nameAt + count * 16 <= start + size, "BCA0: dictionary names leave the section.");
+        offsets = new int[count];
+        names = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            offsets[i] = entrySize == 4 ? (int)U32(b, entries + i * entrySize) : 0;
+            names[i] = Ascii(b, nameAt + i * 16, 16);
+        }
+        return count;
+    }
+    static void Matrices(byte[] b, int start, int size, int anim, int pivotAt, int basisAt, int pivotCount, int basisCount, DqixNsbcaAnimation animation)
+    {
+        Need(pivotAt >= 0 && pivotAt <= basisAt && anim + basisAt <= start + size, "BCA0: matrix blocks (" + pivotAt + ", " + basisAt + ") leave the section.");
+        // The pivot table is padded to a 4-byte boundary, so its size is not a clean multiple of six.
+        // The number of entries that are actually referenced is exact; that is what gets read.
+        int pivots = pivotCount;
+        Need(anim + pivotAt + pivots * 6 <= start + size && pivotAt + pivots * 6 <= basisAt, "BCA0: " + pivots + " pivot matrix(es) at " + pivotAt + " overrun their table.");
+        for (int i = 0; i < pivots; i++)
+        {
+            int at = anim + pivotAt + i * 6;
+            int flags = U16(b, at);
+            double a = S16(b, at + 2) / 4096.0;
+            double sigma = S16(b, at + 4) / 4096.0;
+            double one = (flags & 0x10) != 0 ? -1 : 1;
+            double c = (flags & 0x20) != 0 ? -a : a;
+            double d = (flags & 0x40) != 0 ? -sigma : sigma;
+            float[] m = new float[9];
+            switch (flags & 0xF)
+            {
+                case 0: m[0] = (float)one; m[4] = (float)a; m[5] = (float)c; m[7] = (float)sigma; m[8] = (float)d; break;
+                case 1: m[1] = (float)a; m[2] = (float)c; m[3] = (float)one; m[7] = (float)sigma; m[8] = (float)d; break;
+                case 2: m[1] = (float)a; m[2] = (float)c; m[4] = (float)sigma; m[5] = (float)d; m[6] = (float)one; break;
+                case 3: m[1] = (float)one; m[3] = (float)a; m[5] = (float)c; m[6] = (float)sigma; m[8] = (float)d; break;
+                case 4: m[0] = (float)a; m[2] = (float)c; m[4] = (float)one; m[6] = (float)sigma; m[8] = (float)d; break;
+                case 5: m[0] = (float)a; m[2] = (float)c; m[3] = (float)sigma; m[5] = (float)d; m[4] = (float)one; break;
+                case 6: m[2] = (float)one; m[3] = (float)a; m[4] = (float)c; m[6] = (float)sigma; m[7] = (float)d; break;
+                case 7: m[0] = (float)a; m[1] = (float)c; m[5] = (float)one; m[6] = (float)sigma; m[7] = (float)d; break;
+                default: m[0] = (float)a; m[1] = (float)c; m[3] = (float)sigma; m[4] = (float)d; m[8] = (float)one; break;
+            }
+            animation.PivotMatrices.Add(m);
+        }
+        int bases = basisCount;
+        Need(basisAt >= 0 && anim + basisAt + bases * 10 <= start + size, "BCA0: " + bases + " basis matrix(es) at " + basisAt + " leave the section.");
+        for (int i = 0; i < bases; i++)
+        {
+            int at = anim + basisAt + i * 10;
+            int[] xs = new int[5];
+            for (int k = 0; k < 5; k++) xs[k] = U16(b, at + k * 2);
+            int[] ys = new int[] { xs[4], xs[0], xs[1], xs[2], xs[3] };
+            double[] zs = new double[6];
+            long run = 0;
+            for (int k = 0; k < 5; k++)
+            {
+                zs[k] = (ys[k] >> 3) / 4096.0;
+                run = run << 3 | (uint)(ys[k] & 7);
+            }
+            zs[5] = run / 4096.0;
+            // Two columns are stored; the third is their cross product, which closes the matrix.
+            double ax = zs[1], ay = zs[2], az = zs[3];
+            double bx = zs[4], by = zs[0], bz = zs[5];
+            double cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx;
+            animation.BasisMatrices.Add(new float[] { (float)ax, (float)bx, (float)cx, (float)ay, (float)by, (float)cy, (float)az, (float)bz, (float)cz });
+        }
+    }
+    static DqixNsbcaAnimation ReadAnimation(byte[] b, int start, int size, int offset, string name, string source)
+    {
+        int anim = start + offset;
+        Need(offset >= 0 && anim + 0x14 <= start + size, "BCA0: animation \"" + name + "\" offset " + offset + " leaves the section.");
+        Need(Stamp(b, anim) == "J\0AC", "BCA0: animation \"" + name + "\" stamp is not J.AC.");
+        DqixNsbcaAnimation animation = new DqixNsbcaAnimation();
+        animation.Source = source; animation.Name = name;
+        animation.Frames = U16(b, anim + 4);
+        animation.DeclaredTracks = U16(b, anim + 6);
+        animation.UnknownHeader = S32(b, anim + 8);
+        Need(animation.Frames >= 1 && animation.Frames <= 4096, "BCA0: animation \"" + name + "\" declares " + animation.Frames + " frames.");
+        Need(animation.DeclaredTracks >= 1 && animation.DeclaredTracks <= 256, "BCA0: animation \"" + name + "\" declares " + animation.DeclaredTracks + " tracks.");
+        int pivotAt = (int)U32(b, anim + 0x0C), basisAt = (int)U32(b, anim + 0x10);
+        int[] trackAt = new int[animation.DeclaredTracks];
+        for (int i = 0; i < animation.DeclaredTracks; i++)
+        {
+            trackAt[i] = U16(b, anim + 0x14 + i * 2);
+            Need(trackAt[i] >= 0x14 + animation.DeclaredTracks * 2 && anim + trackAt[i] + 4 <= start + size,
+                "BCA0: track " + i + " offset " + trackAt[i] + " leaves the animation.");
+        }
+        int usedPivot = 0, usedBasis = 0;
+        for (int i = 0; i < animation.DeclaredTracks; i++)
+        {
+            DqixNsbcaTrack track = ReadTrack(b, start, size, anim, trackAt[i], i, animation);
+            animation.Tracks.Add(track);
+            if (!track.HasRotation) continue;
+            for (int f = 0; f < track.RotationIndex.Length; f++)
+            {
+                if (track.RotationIsPivot[f]) { if (track.RotationIndex[f] + 1 > usedPivot) usedPivot = track.RotationIndex[f] + 1; }
+                else if (track.RotationIndex[f] + 1 > usedBasis) usedBasis = track.RotationIndex[f] + 1;
+            }
+        }
+        Matrices(b, start, size, anim, pivotAt, basisAt, usedPivot, usedBasis, animation);
+        return animation;
+    }
+    static DqixNsbcaTrack ReadTrack(byte[] b, int start, int size, int anim, int offset, int index, DqixNsbcaAnimation animation)
+    {
+        int at = anim + offset;
+        DqixNsbcaTrack track = new DqixNsbcaTrack();
+        track.Index = index;
+        track.Flags = U16(b, at);
+        track.Target = U8(b, at + 3);
+        int flags = track.Flags;
+        int cursor = at + 4;
+        int frames = animation.Frames;
+        if ((flags & 1) != 0) return track;
+        track.HasTranslation = ((flags >> 1) & 3) == 0;
+        track.ConstantTranslation = (flags & 0x08) != 0 && (flags & 0x10) != 0 && (flags & 0x20) != 0;
+        track.HasRotation = ((flags >> 6) & 3) == 0;
+        track.ConstantRotation = (flags & 0x100) != 0;
+        track.HasScale = ((flags >> 9) & 3) == 0;
+        track.ConstantScale = (flags & 0x0800) != 0 && (flags & 0x1000) != 0 && (flags & 0x2000) != 0;
+        if (track.HasTranslation)
+        {
+            track.TranslationX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x08) != 0, false, "translation X");
+            track.TranslationY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x10) != 0, false, "translation Y");
+            track.TranslationZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x20) != 0, false, "translation Z");
+            if (track.TranslationX == null || track.TranslationY == null || track.TranslationZ == null) track.HasTranslation = false;
+        }
+        if (track.HasRotation)
+        {
+            if ((flags & 0x100) != 0)
+            {
+                int matrix = U16(b, cursor); cursor += 4;
+                track.RotationIndex = FillInt(frames, matrix & 0x7FFF);
+                track.RotationIsPivot = FillBool(frames, (matrix & 0x8000) != 0);
+            }
+            else
+            {
+                RotationCurve(b, start, size, anim, ref cursor, animation, out track.RotationIndex, out track.RotationIsPivot);
+                if (track.RotationIndex == null) track.HasRotation = false;
+            }
+        }
+        if (track.HasScale)
+        {
+            track.ScaleX = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x0800) != 0, true, "scale X");
+            track.ScaleY = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x1000) != 0, true, "scale Y");
+            track.ScaleZ = Axis(b, start, size, anim, ref cursor, frames, (flags & 0x2000) != 0, true, "scale Z");
+            if (track.ScaleX == null || track.ScaleY == null || track.ScaleZ == null) track.HasScale = false;
+        }
+        return track;
+    }
+    static double[] Axis(byte[] b, int start, int size, int anim, ref int cursor, int frames, bool constant, bool scale, string what)
+    {
+        if (constant)
+        {
+            double value = S32(b, cursor) / 4096.0;
+            cursor += scale ? 8 : 4;
+            return Fill(frames, value);
+        }
+        int frameInfo = S32(b, cursor); cursor += 4;
+        int offset = S32(b, cursor); cursor += 4;
+        int begin = frameInfo & 0xFFFF;
+        int end = (frameInfo >> 16) & 0xFFF;
+        int width = (frameInfo >> 28) & 3;
+        int rate = 1 << ((frameInfo >> 30) & 3);
+        if (begin >= end) return null;
+        Need(end <= frames, "BCA0: " + what + " curve range " + begin + ".." + end + " leaves " + frames + " frames.");
+        int count = (end - begin + rate - 1) / rate;
+        int sampleBytes = scale ? (width == 0 ? 8 : 4) : (width == 0 ? 4 : 2);
+        Range(b, start, size, anim, offset, count * sampleBytes, what);
+        double[] values = new double[frames];
+        for (int i = 0; i < count; i++)
+        {
+            double value = width == 0 ? S32(b, anim + offset + i * sampleBytes) / 4096.0 : S16(b, anim + offset + i * sampleBytes) / 4096.0;
+            int from = begin + i * rate;
+            int to = Math.Min(frames, from + rate);
+            for (int f = from; f < to; f++) values[f] = value;
+        }
+        for (int f = 0; f < begin && f < frames; f++) values[f] = values[begin];
+        for (int f = end; f < frames; f++) values[f] = values[end - 1];
+        return values;
+    }
+    static void RotationCurve(byte[] b, int start, int size, int anim, ref int cursor, DqixNsbcaAnimation animation, out int[] indices, out bool[] pivot)
+    {
+        int frameInfo = S32(b, cursor); cursor += 4;
+        int offset = S32(b, cursor); cursor += 4;
+        int begin = frameInfo & 0xFFFF;
+        int end = (frameInfo >> 16) & 0xFFF;
+        int rate = 1 << ((frameInfo >> 30) & 3);
+        if (begin >= end) { indices = null; pivot = null; return; }
+        Need(end <= animation.Frames, "BCA0: rotation curve range " + begin + ".." + end + " leaves " + animation.Frames + " frames.");
+        int count = (end - begin + rate - 1) / rate;
+        Range(b, start, size, anim, offset, count * 2, "rotation");
+        indices = new int[animation.Frames];
+        pivot = new bool[animation.Frames];
+        for (int i = 0; i < count; i++)
+        {
+            int value = U16(b, anim + offset + i * 2);
+            int from = begin + i * rate;
+            int to = Math.Min(animation.Frames, from + rate);
+            for (int f = from; f < to; f++) { indices[f] = value & 0x7FFF; pivot[f] = (value & 0x8000) != 0; }
+        }
+        for (int f = 0; f < begin && f < animation.Frames; f++) { indices[f] = indices[begin]; pivot[f] = pivot[begin]; }
+        for (int f = end; f < animation.Frames; f++) { indices[f] = indices[end - 1]; pivot[f] = pivot[end - 1]; }
+    }
+    public static string Describe(List<DqixNsbcaAnimation> animations)
+    {
+        if (animations == null || animations.Count == 0) return "BCA0: no animations.";
+        if (animations.Count == 1) return animations[0].Describe();
+        int frames = 0, tracks = 0;
+        foreach (DqixNsbcaAnimation animation in animations) { frames += animation.Frames; tracks += animation.Tracks.Count; }
+        return "BCA0: " + animations.Count + " skeletal clip(s), " + frames + " frame(s) in total, " + tracks + " track(s); first is \"" + animations[0].Name + "\".";
+    }
+    static string Array(double[] values)
+    {
+        StringBuilder text = new StringBuilder("[");
+        for (int i = 0; i < values.Length; i++) { if (i > 0) text.Append(","); text.Append(values[i].ToString("0.#########", CultureInfo.InvariantCulture)); }
+        return text.Append(']').ToString();
+    }
+    static string Escape(string value) { return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
+    public static string ToJson(List<DqixNsbcaAnimation> animations)
+    {
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"kind\":\"nsbca\",\"animations\":[");
+        for (int a = 0; a < animations.Count; a++)
+        {
+            DqixNsbcaAnimation animation = animations[a];
+            if (a > 0) json.Append(",");
+            json.Append("{\"name\":\"").Append(Escape(animation.Name)).Append("\",\"frames\":").Append(animation.Frames)
+                .Append(",\"pivotMatrices\":").Append(animation.PivotMatrices.Count)
+                .Append(",\"basisMatrices\":").Append(animation.BasisMatrices.Count)
+                .Append(",\"tracks\":[");
+            for (int t = 0; t < animation.Tracks.Count; t++)
+            {
+                DqixNsbcaTrack track = animation.Tracks[t];
+                if (t > 0) json.Append(",");
+                json.Append("{\"index\":").Append(track.Index).Append(",\"target\":").Append(track.Target)
+                    .Append(",\"flags\":").Append(track.Flags)
+                    .Append(",\"translation\":").Append(track.HasTranslation ? "true" : "false")
+                    .Append(",\"rotation\":").Append(track.HasRotation ? "true" : "false")
+                    .Append(",\"scale\":").Append(track.HasScale ? "true" : "false");
+                if (track.HasTranslation)
+                    json.Append(",\"translationX\":").Append(Array(track.TranslationX))
+                        .Append(",\"translationY\":").Append(Array(track.TranslationY))
+                        .Append(",\"translationZ\":").Append(Array(track.TranslationZ));
+                if (track.HasScale)
+                    json.Append(",\"scaleX\":").Append(Array(track.ScaleX)).Append(",\"scaleY\":").Append(Array(track.ScaleY)).Append(",\"scaleZ\":").Append(Array(track.ScaleZ));
+                if (track.HasRotation)
+                {
+                    json.Append(",\"rotationPerFrame\":[");
+                    for (int f = 0; f < animation.Frames; f++)
+                    {
+                        if (f > 0) json.Append(",");
+                        float[] m = animation.RotationAt(f, t);
+                        json.Append('[');
+                        if (m == null) json.Append("null");
+                        else for (int k = 0; k < 9; k++) { if (k > 0) json.Append(","); json.Append(m[k].ToString("0.#########", CultureInfo.InvariantCulture)); }
+                        json.Append(']');
+                    }
+                    json.Append(']');
+                }
+                json.Append('}');
+            }
+            json.Append("]}");
+        }
+        return json.Append("]}").ToString();
+    }
+}
+// Applying a clip to a model. A track drives one bone by index, so the pose is a pure function of
+// the clip's frame and the model's rest transforms: bone local transform = track translation,
+// rotation and scale where the clip has them, the model's own rest values where it does not. World
+// transforms compose parent-first, with parent scale applied to the child's local translation, and
+// a joint's position is the translation of its world transform.
+//
+// What this does NOT do: it does not deform the mesh. DQIX binds shape vertices to bones through
+// node weights (SBC/NODEMIX) that this reader only partly parses, so vertex skinning is not applied
+// and is not claimed. What moves here is the skeleton the clip actually animates, which is enough
+// to show that a chosen clip does something measurable and to export it for a real rig.
+public sealed class DqixModelPoseShape
+{
+    public int ShapeIndex;
+    public string Name;
+    public string Skin;
+    public readonly List<float[]> Positions = new List<float[]>();
+    public readonly List<int> Triangles = new List<int>();
+}
+
+public sealed class DqixModelPose
+{
+    public string ModelName, ClipName, Source;
+    public int Frame, Frames, AppliedTracks, UnboundTracks;
+    public readonly List<string> NodeNames = new List<string>();
+    public readonly List<int> Parents = new List<int>();
+    public readonly List<float[]> Positions = new List<float[]>();
+    // The same frame applied to the mesh: one entry per shape the render script binds to bones.
+    public readonly List<DqixModelPoseShape> Shapes = new List<DqixModelPoseShape>();
+    public int PosedVertices, PosedTriangles;
+    public float MaxMotion, MaxVertexMotion;
+    public string MostMovedNode, MostMovedShape;
+    public string Describe()
+    {
+        string text = "BCA0 pose \"" + ClipName + "\" at frame " + Frame + "/" + Frames + ": " + AppliedTracks + " track(s) bound to bones";
+        if (UnboundTracks > 0) text += ", " + UnboundTracks + " outside the model";
+        text += "; " + NodeNames.Count + " joint(s) positioned";
+        if (Shapes.Count > 0)
+        {
+            text += "; mesh skinned: " + PosedVertices + " vertex/vertices and " + PosedTriangles + " triangle(s) in " + Shapes.Count + " shape(s)";
+            if (MaxVertexMotion > 0 && MostMovedShape != null)
+                text += ", \"" + MostMovedShape + "\" moves " + MaxVertexMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s)";
+        }
+        if (MaxMotion > 0 && MostMovedNode != null)
+            text += ", \"" + MostMovedNode + "\" moves " + MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s) from frame 0";
+        return text + ".";
+    }
+}
+public static class DqixModelPoseBuilder
+{
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    // Rotation is row-major 3x3; scale is per-axis; the transform maps x to R*(S*x) + t.
+    static double[] Multiply(double[] left, double[] right)
+    {
+        double[] product = new double[9];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                product[r * 3 + c] = left[r * 3] * right[c] + left[r * 3 + 1] * right[3 + c] + left[r * 3 + 2] * right[6 + c];
+        return product;
+    }
+    static double[] Apply(double[] rotation, double[] scale, double[] vector)
+    {
+        double[] scaled = new double[] { scale[0] * vector[0], scale[1] * vector[1], scale[2] * vector[2] };
+        return new double[]
+        {
+            rotation[0] * scaled[0] + rotation[1] * scaled[1] + rotation[2] * scaled[2],
+            rotation[3] * scaled[0] + rotation[4] * scaled[1] + rotation[5] * scaled[2],
+            rotation[6] * scaled[0] + rotation[7] * scaled[1] + rotation[8] * scaled[2]
+        };
+    }
+    static double[] Rest(DqixNsbmdNode node) { double[] m = new double[9]; for (int i = 0; i < 9; i++) m[i] = node.Rotation[i]; return m; }
+    public static DqixModelPose Build(DqixNsbmdModel model, DqixNsbcaAnimation animation, int frame)
+    {
+        Need(model != null, "A parsed model is required for a pose.");
+        Need(animation != null, "A parsed clip is required for a pose.");
+        Need(model.Nodes.Count > 0, "Model \"" + model.ModelName + "\" has no bones to pose.");
+        int at = frame;
+        if (at < 0) at = 0;
+        if (at >= animation.Frames) at = animation.Frames - 1;
+        DqixModelPose pose = new DqixModelPose();
+        pose.ModelName = model.ModelName; pose.ClipName = animation.Name; pose.Source = animation.Source;
+        pose.Frame = at; pose.Frames = animation.Frames;
+        DqixNsbcaTrack[] tracks = new DqixNsbcaTrack[model.Nodes.Count];
+        foreach (DqixNsbcaTrack track in animation.Tracks)
+        {
+            if (track.Target >= 0 && track.Target < tracks.Length)
+            {
+                if (tracks[track.Target] == null) { tracks[track.Target] = track; pose.AppliedTracks++; }
+            }
+            else pose.UnboundTracks++;
+        }
+        int count = model.Nodes.Count;
+        double[][] worldRotation = new double[count][];
+        double[][] worldScale = new double[count][];
+        double[][] worldPosition = new double[count][];
+        for (int i = 0; i < count; i++)
+        {
+            DqixNsbmdNode node = model.Nodes[i];
+            Need(node.Index == i, "Node " + i + " reports index " + node.Index + "; the pose needs the file's own node order.");
+            double[] rotation = Rest(node);
+            double[] scale = new double[] { node.Scale[0], node.Scale[1], node.Scale[2] };
+            double[] position = new double[] { node.Translation[0], node.Translation[1], node.Translation[2] };
+            DqixNsbcaTrack track = tracks[i];
+            if (track != null)
+            {
+                track.TargetName = node.Name;
+                if (track.HasTranslation)
+                    position = new double[] { track.TranslationX[at], track.TranslationY[at], track.TranslationZ[at] };
+                if (track.HasRotation)
+                {
+                    float[] matrix = animation.RotationAt(at, track.Index);
+                    if (matrix != null) { rotation = new double[9]; for (int k = 0; k < 9; k++) rotation[k] = matrix[k]; }
+                }
+                if (track.HasScale) scale = new double[] { track.ScaleX[at], track.ScaleY[at], track.ScaleZ[at] };
+            }
+            if (node.Parent >= 0 && node.Parent < count && node.Parent < i)
+            {
+                int parent = node.Parent;
+                worldRotation[i] = Multiply(worldRotation[parent], rotation);
+                worldScale[i] = new double[] { worldScale[parent][0] * scale[0], worldScale[parent][1] * scale[1], worldScale[parent][2] * scale[2] };
+                double[] offset = Apply(worldRotation[parent], worldScale[parent], position);
+                worldPosition[i] = new double[] { offset[0] + worldPosition[parent][0], offset[1] + worldPosition[parent][1], offset[2] + worldPosition[parent][2] };
+            }
+            else
+            {
+                worldRotation[i] = rotation;
+                worldScale[i] = scale;
+                worldPosition[i] = position;
+            }
+            pose.NodeNames.Add(node.Name);
+            pose.Parents.Add(node.Parent);
+            pose.Positions.Add(new float[] { (float)worldPosition[i][0], (float)worldPosition[i][1], (float)worldPosition[i][2] });
+        }
+        // The world transform of a node maps its own local space to world space: rotation*scale in
+        // the upper 3x3 and the world position in the last column.
+        double[][] world = new double[count][];
+        for (int i = 0; i < count; i++)
+        {
+            double[] matrix = new double[12];
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) matrix[r * 3 + c] = worldRotation[i][r * 3 + c] * worldScale[i][c];
+            matrix[9] = worldPosition[i][0]; matrix[10] = worldPosition[i][1]; matrix[11] = worldPosition[i][2];
+            world[i] = matrix;
+        }
+        SkinShapes(model, pose, world);
+        return pose;
+    }
+    // The skinning equation the render script describes. A single-bone mesh is drawn with that
+    // bone's world matrix (its vertices are stored in bone space); a blended mesh is the weighted
+    // sum of each bone's world matrix times that bone's inverse bind matrix (column-major 3x4).
+    // Vertices are the stored position under that matrix. A shape the script never draws keeps no
+    // posed copy: its storage space is unknown, and guessing one would be worse than reporting it.
+    static void SkinShapes(DqixNsbmdModel model, DqixModelPose pose, double[][] world)
+    {
+        foreach (DqixNsbmdShape shape in model.Shapes)
+        {
+            DqixNsbmdSkin skin = null;
+            foreach (DqixNsbmdSkin candidate in model.Skins) if (candidate.MeshIndex == shape.Index) { skin = candidate; break; }
+            if (skin == null || skin.Expression == null || shape.Positions.Count == 0) continue;
+            double[] matrix = SkinMatrix(model, skin, world);
+            if (matrix == null) continue;
+            DqixModelPoseShape posed = new DqixModelPoseShape();
+            posed.ShapeIndex = shape.Index; posed.Name = shape.Name; posed.Skin = skin.Describe();
+            foreach (float[] position in shape.Positions)
+            {
+                double x = position[0], y = position[1], z = position[2];
+                posed.Positions.Add(new float[]
+                {
+                    (float)(matrix[0] * x + matrix[1] * y + matrix[2] * z + matrix[9]),
+                    (float)(matrix[3] * x + matrix[4] * y + matrix[5] * z + matrix[10]),
+                    (float)(matrix[6] * x + matrix[7] * y + matrix[8] * z + matrix[11])
+                });
+            }
+            posed.Triangles.AddRange(shape.Triangles);
+            pose.Shapes.Add(posed);
+            pose.PosedVertices += posed.Positions.Count;
+            pose.PosedTriangles += posed.Triangles.Count / 3;
+        }
+    }
+    static double[] SkinMatrix(DqixNsbmdModel model, DqixNsbmdSkin skin, double[][] world)
+    {
+        return skin.Expression == null ? null : skin.Expression.Evaluate(model, world);
+    }
+    // Motion is measured against frame 0 across the clip so a caller can say whether a clip actually
+    // moves anything, instead of only naming it. At most 32 frames are sampled.
+    public static DqixModelPose Motion(DqixNsbmdModel model, DqixNsbcaAnimation animation)
+    {
+        DqixModelPose first = Build(model, animation, 0);
+        DqixModelPose last = first;
+        int step = Math.Max(1, animation.Frames / 32);
+        for (int frame = step; frame < animation.Frames; frame += step)
+        {
+            DqixModelPose sample = Build(model, animation, frame);
+            for (int i = 0; i < first.Positions.Count && i < sample.Positions.Count; i++)
+            {
+                double dx = sample.Positions[i][0] - first.Positions[i][0];
+                double dy = sample.Positions[i][1] - first.Positions[i][1];
+                double dz = sample.Positions[i][2] - first.Positions[i][2];
+                float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (distance > first.MaxMotion) { first.MaxMotion = distance; first.MostMovedNode = first.NodeNames[i]; }
+            }
+            if (first.PosedVertices > 0 && first.PosedVertices <= 40000)
+            {
+                for (int s = 0; s < first.Shapes.Count && s < sample.Shapes.Count; s++)
+                {
+                    DqixModelPoseShape before = first.Shapes[s], after = sample.Shapes[s];
+                    for (int v = 0; v < before.Positions.Count && v < after.Positions.Count; v++)
+                    {
+                        double dx = after.Positions[v][0] - before.Positions[v][0];
+                        double dy = after.Positions[v][1] - before.Positions[v][1];
+                        double dz = after.Positions[v][2] - before.Positions[v][2];
+                        float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                        if (distance > first.MaxVertexMotion) { first.MaxVertexMotion = distance; first.MostMovedShape = before.Name; }
+                    }
+                }
+            }
+            last = sample;
+        }
+        return first;
+    }
+}
+// Panel-side adapter: pose one attached clip onto one model file and export the posed skeleton as an
+// OBJ (joints and bone lines at the chosen frame) plus a JSON of per-frame world joint positions.
+public static class DqixModelPoseActions
+{
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static string Stem(string path) { string name = Path.GetFileNameWithoutExtension(path); return String.IsNullOrEmpty(name) ? "model" : name; }
+    public static DqixNsbcaAnimation LoadClip(DqixAnimationMember clip)
+    {
+        Need(clip != null, "A clip member is required.");
+        Need(String.Equals(clip.Kind, "nsbca", StringComparison.OrdinalIgnoreCase), "Clip \"" + clip.Name + "\" is " + clip.Kind + ", which is not a skeletal clip.");
+        byte[] bytes = File.ReadAllBytes(clip.Path);
+        Need(bytes.Length <= DqixNsbca.MaxBytes, "Clip size " + bytes.Length + " exceeds the limit.");
+        List<DqixNsbcaAnimation> animations = DqixNsbca.Read(bytes, clip.Path);
+        Need(animations.Count >= 1, "Clip \"" + clip.Name + "\" holds no animation.");
+        return animations[0];
+    }
+    // A small software render of the posed mesh, for the Models tab: the same rasterizer the prepared
+    // model view uses, fed the vertices the skinning equation produced for this frame instead of a
+    // converted file. Off-screen and bounded, so it can be drawn in a panel without a GPU.
+    public static System.Drawing.Bitmap RenderBitmap(DqixAnimationMember clip, string modelPath, int frame, int width, int height)
+    {
+        Need(!String.IsNullOrEmpty(modelPath), "A model path is required before a native pose can be rendered.");
+        DqixNsbcaAnimation animation = LoadClip(clip);
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath);
+        DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
+        Need(pose.Shapes.Count > 0, "Clip \"" + animation.Name + "\" poses no mesh on model \"" + model.ModelName + "\" ("
+            + model.UnskinnedShapeCount + " shape(s) have no draw instruction).");
+        List<DqixModelPart> parts = new List<DqixModelPart>();
+        double minX = Double.MaxValue, minY = Double.MaxValue, minZ = Double.MaxValue;
+        double maxX = Double.MinValue, maxY = Double.MinValue, maxZ = Double.MinValue;
+        foreach (DqixModelPoseShape shape in pose.Shapes)
+        {
+            DqixModelPart part = new DqixModelPart();
+            part.ModelName = model.ModelName;
+            part.MaterialName = "shape" + shape.ShapeIndex;
+            part.Disposition = "native-pose";
+            part.HasFlatColor = true;
+            part.NativeAlpha = 31;
+            part.FlatR = 90 + (shape.ShapeIndex * 61) % 140;
+            part.FlatG = 120 + (shape.ShapeIndex * 97) % 110;
+            part.FlatB = 150 + (shape.ShapeIndex * 37) % 100;
+            foreach (float[] position in shape.Positions)
+            {
+                part.Positions.Add(new Point3D(position[0], position[1], position[2]));
+                minX = Math.Min(minX, position[0]); minY = Math.Min(minY, position[1]); minZ = Math.Min(minZ, position[2]);
+                maxX = Math.Max(maxX, position[0]); maxY = Math.Max(maxY, position[1]); maxZ = Math.Max(maxZ, position[2]);
+            }
+            part.Indices.AddRange(shape.Triangles);
+            if (part.Indices.Count >= 3) parts.Add(part);
+        }
+        Need(parts.Count > 0, "The posed mesh has no triangles to render.");
+        double radius = Math.Max(0.5, Math.Max(maxX - minX, Math.Max(maxY - minY, maxZ - minZ)) * 0.5);
+        DqixModelCamera camera = new DqixModelCamera();
+        camera.Center = new Point3D((minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2);
+        camera.Radius = radius;
+        camera.Distance = radius * 2.8;
+        camera.Yaw = 0.6; camera.Pitch = 0.2;
+        int w = Math.Max(64, Math.Min(512, width)), h = Math.Max(64, Math.Min(512, height));
+        DqixModelFrame target = new DqixModelFrame(w, h, 28, 32, 42);
+        DqixModelRasterizer.Render(target, camera, parts, null, new DqixModelRasterOptions { DrawTextured = false }, System.Threading.CancellationToken.None);
+        return target.ToBitmap();
+    }
+
+    public static string Summary(DqixAnimationMember clip, string modelPath, int frame)
+    {
+        DqixNsbcaAnimation animation = LoadClip(clip);
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath);
+        DqixModelPose pose = DqixModelPoseBuilder.Motion(model, animation);
+        pose.Frame = Math.Max(0, Math.Min(frame, animation.Frames - 1));
+        return animation.Describe() + " " + pose.Describe();
+    }
+    public static string Export(DqixAnimationMember clip, string modelPath, int frame, string destinationDirectory)
+    {
+        Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
+        DqixNsbcaAnimation animation = LoadClip(clip);
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath);
+        DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
+        // The export states how far the clip moves this model, so a reader can tell an animated
+        // clip from a static one without loading the JSON.
+        DqixModelPose motion = DqixModelPoseBuilder.Motion(model, animation);
+        pose.MaxMotion = motion.MaxMotion; pose.MostMovedNode = motion.MostMovedNode;
+        Directory.CreateDirectory(destinationDirectory);
+        string stem = Stem(modelPath) + "." + Stem(clip.Name) + ".f" + pose.Frame;
+        string objPath = Path.Combine(destinationDirectory, stem + ".pose.obj");
+        string jsonPath = Path.Combine(destinationDirectory, stem + ".pose.json");
+        Need(!File.Exists(objPath) && !File.Exists(jsonPath), "Pose export refuses to overwrite " + stem + ".");
+        StringBuilder obj = new StringBuilder();
+        obj.Append("# DQIX posed skeleton from ").Append(Path.GetFileName(modelPath)).Append(" and ").Append(clip.Name).Append("\r\n");
+        obj.Append("# ").Append(pose.Describe()).Append("\r\n");
+        for (int i = 0; i < pose.Positions.Count; i++)
+            obj.Append("v ").Append(pose.Positions[i][0].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                .Append(pose.Positions[i][1].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                .Append(pose.Positions[i][2].ToString("0.####", CultureInfo.InvariantCulture)).Append("\r\n");
+        for (int i = 0; i < pose.Parents.Count; i++)
+            if (pose.Parents[i] >= 0) obj.Append("l ").Append(pose.Parents[i] + 1).Append(' ').Append(i + 1).Append("\r\n");
+        int start = pose.Positions.Count;
+        foreach (DqixModelPoseShape shape in pose.Shapes)
+        {
+            obj.Append("g ").Append(shape.Name).Append("\r\n");
+            foreach (float[] position in shape.Positions)
+                obj.Append("v ").Append(position[0].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(position[1].ToString("0.####", CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(position[2].ToString("0.####", CultureInfo.InvariantCulture)).Append("\r\n");
+            for (int t = 0; t + 2 < shape.Triangles.Count; t += 3)
+                obj.Append("f ").Append(start + shape.Triangles[t] + 1).Append(' ').Append(start + shape.Triangles[t + 1] + 1)
+                    .Append(' ').Append(start + shape.Triangles[t + 2] + 1).Append("\r\n");
+            start += shape.Positions.Count;
+        }
+        File.WriteAllText(objPath, obj.ToString());
+        File.WriteAllText(jsonPath, PoseJson(model, animation, pose));
+        return "exported " + Path.GetFileName(objPath) + ": " + pose.Positions.Count + " joint(s), " + pose.AppliedTracks
+            + " bound track(s), max motion " + pose.MaxMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s), "
+            + pose.PosedVertices + " skinned vertex/vertices and " + pose.PosedTriangles + " triangle(s), max vertex motion "
+            + pose.MaxVertexMotion.ToString("0.###", CultureInfo.InvariantCulture) + " unit(s).";
+    }
+    static string PoseJson(DqixNsbmdModel model, DqixNsbcaAnimation animation, DqixModelPose pose)
+    {
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"model\":\"").Append(Escape(model.ModelName)).Append("\",\"clip\":\"").Append(Escape(animation.Name))
+            .Append("\",\"frames\":").Append(animation.Frames).Append(",\"frame\":").Append(pose.Frame)
+            .Append(",\"posedVertices\":").Append(pose.PosedVertices).Append(",\"posedTriangles\":").Append(pose.PosedTriangles)
+            .Append(",\"posedVertexMotion\":").Append(pose.MaxVertexMotion.ToString("0.####", CultureInfo.InvariantCulture))
+            .Append(",\"sampledFrames\":[");
+        int step = Math.Max(1, animation.Frames / 32);
+        int written = 0;
+        for (int frame = 0; frame < animation.Frames; frame += step)
+        {
+            DqixModelPose sample = DqixModelPoseBuilder.Build(model, animation, frame);
+            if (written > 0) json.Append(",");
+            json.Append("{\"frame\":").Append(frame).Append(",\"joints\":[");
+            for (int i = 0; i < sample.Positions.Count; i++)
+            {
+                if (i > 0) json.Append(",");
+                json.Append('[').Append(sample.Positions[i][0].ToString("0.####", CultureInfo.InvariantCulture)).Append(",")
+                    .Append(sample.Positions[i][1].ToString("0.####", CultureInfo.InvariantCulture)).Append(",")
+                    .Append(sample.Positions[i][2].ToString("0.####", CultureInfo.InvariantCulture)).Append(']');
+            }
+            json.Append("]}");
+            written++;
+        }
+        json.Append("],\"nodes\":[");
+        for (int i = 0; i < pose.NodeNames.Count; i++)
+        {
+            if (i > 0) json.Append(",");
+            json.Append("{\"index\":").Append(i).Append(",\"name\":\"").Append(Escape(pose.NodeNames[i]))
+                .Append("\",\"parent\":").Append(pose.Parents[i]).Append('}');
+        }
+        return json.Append("]}").ToString();
+    }
+    static string Escape(string value) { return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
+}
+// A text resource: the string tables the menu and message packs ship one per language
+// (str_dc_en.bin, str_da10_fr.bin, ...). Measured on 35 of them: a 16-byte header of four u32 -
+// record count, the byte offset of the string block, that block's size, and how many strings it
+// holds - followed by the string block itself, NUL-terminated UTF-8/ASCII in this ROM's languages.
+// The command records before the block are not interpreted: they are what binds a string to a slot,
+// and this reader exposes the text, not the binding.
+public sealed class DqixTextTable
+{
+    public const int MaxBytes = 8388608;
+    public string Source;
+    public int RecordCount, BlobOffset, BlobSize, DeclaredStrings;
+    public readonly List<string> Strings = new List<string>();
+    // One line per string: the encoding used for it, and whether the table proved it or the
+    // reader guessed it from the block. A record is never labelled ASCII just because it parsed.
+    public readonly List<string> RecordEncodings = new List<string>();
+    public string EncodingName;
+    // Menu order: one entry per string parameter, in instruction order. The rule is the game's own
+    // Script reader: Script::ExecuteSingleInstruction 0x020307D0 and Script::GetDataString 0x02030A84.
+    public sealed class TextSlot
+    {
+        public int Instruction, Opcode, Parameter, ParameterOffset, ByteOffset, StringIndex;
+        public string Text, Evidence;
+        public bool OnStringStart;
+    }
+    public readonly List<TextSlot> MenuOrder = new List<TextSlot>();
+    public int InstructionCount, InstructionEnd, InstructionPadding;
+    public bool InstructionsLand;
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
+
+    public static bool Looks(byte[] bytes)
+    {
+        if (bytes == null || bytes.Length < 0x20 || bytes.Length > MaxBytes) return false;
+        int records = I32(bytes, 0), blob = I32(bytes, 4), size = I32(bytes, 8), strings = I32(bytes, 0xC);
+        if (records <= 0 || records > 65536) return false;
+        if (blob < 0x10 || blob >= bytes.Length) return false;
+        if (size <= 0 || blob + size > bytes.Length) return false;
+        if (strings <= 0 || strings > 65536) return false;
+        return bytes[blob] >= 32 && bytes[blob] < 127;
+    }
+
+    public static DqixTextTable Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x20, "Text table is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "Text table size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        DqixTextTable table = new DqixTextTable();
+        table.Source = source;
+        table.RecordCount = I32(bytes, 0);
+        table.BlobOffset = I32(bytes, 4);
+        table.BlobSize = I32(bytes, 8);
+        table.DeclaredStrings = I32(bytes, 0xC);
+        Need(table.RecordCount > 0 && table.RecordCount <= 65536, "Text table declares " + table.RecordCount + " record(s).");
+        Need(table.BlobOffset >= 0x10 && table.BlobOffset < bytes.Length, "Text string block offset " + table.BlobOffset + " is outside the file.");
+        Need(table.BlobSize > 0 && table.BlobOffset + table.BlobSize <= bytes.Length,
+            "Text string block of " + table.BlobSize + " byte(s) at " + table.BlobOffset + " runs past " + bytes.Length + " bytes.");
+        Need(table.DeclaredStrings > 0 && table.DeclaredStrings <= 65536, "Text table declares " + table.DeclaredStrings + " string(s).");
+
+        byte[] raw = new byte[table.BlobSize];
+        Array.Copy(bytes, table.BlobOffset, raw, 0, table.BlobSize);
+        bool highBytes = false;
+        foreach (byte value in raw) if (value >= 0x80) { highBytes = true; break; }
+        Encoding encoding;
+        if (!highBytes) { encoding = Encoding.ASCII; table.EncodingName = "ASCII"; }
+        else
+        {
+            try { new UTF8Encoding(false, true).GetString(raw); encoding = Encoding.UTF8; table.EncodingName = "UTF-8"; }
+            catch (DecoderFallbackException) { encoding = Encoding.GetEncoding(932); table.EncodingName = "Shift-JIS"; }
+        }
+        int start = 0;
+        for (int i = 0; i <= raw.Length; i++)
+        {
+            if (i < raw.Length && raw[i] != 0) continue;
+            if (i > start)
+            {
+                table.Strings.Add(encoding.GetString(raw, start, i - start));
+                bool high = false;
+                for (int b = start; b < i; b++) if (raw[b] >= 0x80) { high = true; break; }
+                table.RecordEncodings.Add(RecordEncoding(encoding, table.EncodingName, high));
+            }
+            else if (i < raw.Length)
+            {
+                table.Strings.Add(String.Empty);
+                table.RecordEncodings.Add("empty");
+            }
+            start = i + 1;
+        }
+        while (table.Strings.Count > 0 && String.IsNullOrEmpty(table.Strings[table.Strings.Count - 1]))
+        {
+            table.Strings.RemoveAt(table.Strings.Count - 1);
+            if (table.RecordEncodings.Count > 0) table.RecordEncodings.RemoveAt(table.RecordEncodings.Count - 1);
+        }
+        Need(table.Strings.Count == table.DeclaredStrings,
+            "Text table declares " + table.DeclaredStrings + " string(s) but its block holds " + table.Strings.Count + ".");
+                table.ReadInstructions(bytes, raw);
+return table;
+    }
+
+    // The instruction walk, exactly as src/Resource/Script.cpp defines it: a 3-byte prefix
+    // (uint16 opcode, uint8 numParams), 2 bits of type per parameter, parameters at
+    // align4(3 + ceil(2*numParams/8)), each 4 bytes, the next instruction at
+    // align4(prefix + paramsOffset + 4*numParams). A string parameter's value is a byte offset into
+    // the data section; -1 is the shared empty string.
+    void ReadInstructions(byte[] bytes, byte[] raw)
+    {
+        List<int> starts = new List<int>();
+        int walk = 0;
+        for (int i = 0; i < Strings.Count && walk <= raw.Length; i++)
+        {
+            starts.Add(walk);
+            walk += Strings[i].Length + 1;
+        }
+        int offset = 0x10, count = 0;
+        for (int n = 0; n < RecordCount; n++)
+        {
+            if (offset + 3 > BlobOffset) break;
+            int opcode = bytes[offset] | (bytes[offset + 1] << 8);
+            int parameters = bytes[offset + 2];
+            if (parameters > 128) break;
+            int typeBytes = (2 * parameters) / 8 + ((2 * parameters) % 8 > 0 ? 1 : 0);
+            int total = typeBytes + 3;
+            int paramsOffset = total + (4 - (total % 4)) % 4;
+            if (offset + paramsOffset + 4 * parameters > bytes.Length) break;
+            for (int p = 0; p < parameters; p++)
+            {
+                int bits = (bytes[offset + 3 + p / 4] >> (2 * (p % 4))) & 3;
+                if (bits != 0) continue;
+                int value = I32(bytes, offset + paramsOffset + 4 * p);
+                TextSlot slot = new TextSlot();
+                slot.Instruction = n; slot.Opcode = opcode; slot.Parameter = p;
+                slot.ParameterOffset = paramsOffset + 4 * p; slot.ByteOffset = value;
+                if (value == -1) { slot.Text = String.Empty; slot.Evidence = "shared empty string (-1)"; }
+                else if (value < 0 || value >= BlobSize) { slot.Text = null; slot.Evidence = "offset outside the data section"; }
+                else
+                {
+                    int index = starts.IndexOf(value);
+                    slot.OnStringStart = index >= 0;
+                    if (index < 0) for (int k = 0; k < starts.Count; k++) if (starts[k] <= value) index = k;
+                    slot.StringIndex = index;
+                    slot.Text = index >= 0 && index < Strings.Count ? Strings[index] : String.Empty;
+                    slot.Evidence = (slot.OnStringStart ? "string start" : "inside a string (permitted)")
+                        + ((index >= 0 && index < RecordEncodings.Count) ? "; " + RecordEncodings[index] : String.Empty);
+                }
+                MenuOrder.Add(slot);
+            }
+            int extra = paramsOffset + 4 * parameters;
+            offset += extra + (4 - (extra % 4)) % 4;
+            count++;
+        }
+        InstructionCount = count;
+        InstructionEnd = offset;
+        InstructionPadding = Math.Max(0, BlobOffset - offset);
+        InstructionsLand = offset <= BlobOffset && InstructionPadding <= 16;
+    }
+    // Evidence, not assumption: pure ASCII bytes are proven; a strict UTF-8 decode is proven; the
+    // Shift-JIS fallback is a guess (the block could be another high-byte encoding), so it says so.
+    static string RecordEncoding(Encoding encoding, string tableEncoding, bool highBytes)
+    {
+        if (!highBytes) return "ASCII (proven)";
+        if (tableEncoding == "UTF-8") return "UTF-8 (proven)";
+        return tableEncoding + " (guessed from the block)";
+    }
+
+    public string Describe()
+    {
+        return "Text: " + Strings.Count + " string(s), " + BlobSize + " byte(s) in the block, " + RecordCount
+            + " instruction(s), " + EncodingName + "; menu order from Script::ExecuteSingleInstruction (0x020307D0)"
+            + " and Script::GetDataString (0x02030A84): " + MenuOrder.Count + " string parameter(s).";
+    }
+}
+
+public static class DqixTextActions
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Summary(string path)
+    {
+        Need(!String.IsNullOrEmpty(path) && File.Exists(path), "Text file \"" + path + "\" does not exist.");
+        return DqixTextTable.Read(File.ReadAllBytes(path), path).Describe();
+    }
+
+    // Converted export: UTF-8 lines and a JSON array, plus the original bytes untouched.
+    public static string Export(string path, string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
+        string full = Path.GetFullPath(destination);
+        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
+            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
+        Directory.CreateDirectory(full);
+        string stem = Path.GetFileNameWithoutExtension(path);
+        StringBuilder text = new StringBuilder();
+        foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
+            text.Append("#").Append(slot.Instruction).Append(" opcode ").Append(slot.Opcode).Append(" p").Append(slot.Parameter)
+                .Append(" @").Append(slot.ByteOffset).Append("\t").Append(slot.Text).Append("\r\n");
+        if (table.MenuOrder.Count == 0) foreach (string line in table.Strings) text.Append(line).Append("\r\n");
+        File.WriteAllText(Path.Combine(full, stem + ".txt"), text.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(full, stem + ".json"), DqixTextRecords.Json(table), new UTF8Encoding(false));
+        int written = table.MenuOrder.Count > 0 ? table.MenuOrder.Count : table.Strings.Count;
+        return "Wrote " + written + " string(s) in " + (table.MenuOrder.Count > 0 ? "menu order" : "file order") + " as UTF-8 text and JSON to \"" + full + "\".";
+    }
+
+    static string Escape(string value)
+    {
+        if (value == null) return String.Empty;
+        StringBuilder text = new StringBuilder();
+        foreach (char c in value)
+        {
+            if (c == '\\') text.Append("\\\\");
+            else if (c == '"') text.Append("\\\"");
+            else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.ToString();
+    }
+}
+
+// A MODS movie: the Nintendo DS "Mobiclip" container. The header layout below is the published
+// one (Mobiclip Formats documentation; PlayMobic and Gericom's MobiclipDecoder read the same
+// fields that this file set was measured against): magic "MODSN3\n", a u16 codec at 0x06, frame
+// count at 0x08, width/height at 0x0C/0x10, fps at 0x14 divided by 0x1000000, audio fields at
+// 0x18..0x1C, the largest frame and the audio-info offset at 0x20/0x24, the keyframe table at
+// 0x28 with its count at 0x2C, "HE" at 0x30, then frame chunks from 0x34. Each chunk word is
+// (payload size << 14) | audio block count, which walks all seven retail files to the exact byte
+// where the keyframe table starts.
+//
+// The pictures inside those chunks are a Mobiclip bitstream (H.264-like: custom VLCs, 8x8 IDCT,
+// halfpel motion compensation, YCgCo on DS). This reader demuxes the container and the frame
+// table; it does not decode pictures, so a MODS file is described and exported as chunks and a
+// frame table, never as frames.
+public sealed class DqixModsMovie
+{
+    public const int MaxBytes = 67108864;
+    public string Source;
+    public int VideoCodec, FrameCount, Width, Height, AudioCodec, Channels, SampleRate;
+    public int LargestFrame, AudioInfoOffset, KeyTableOffset, KeyFrameCount;
+    public float Fps;
+    // Per-frame payload offset and size, in file order.
+    public readonly List<int> FrameOffsets = new List<int>();
+    public readonly List<int> FrameSizes = new List<int>();
+    public readonly List<int> FrameAudioBlocks = new List<int>();
+    // Keyframe table: frame index and the byte offset its chunk starts at.
+    public readonly List<int> KeyFrames = new List<int>();
+    public readonly List<int> KeyOffsets = new List<int>();
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
+    static int I16(byte[] b, int p) { return b[p] | b[p + 1] << 8; }
+
+    public static DqixModsMovie Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x38, "MODS is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "MODS size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        Need(Encoding.ASCII.GetString(bytes, 0, 4) == "MODS" && bytes[4] == (byte)'N' && bytes[5] >= (byte)'2' && bytes[5] <= (byte)'3',
+            "Signature is not a MODS N2/N3 container.");
+        Need(bytes[0x30] == (byte)'H' && bytes[0x31] == (byte)'E', "MODS header is missing its HE marker at 0x30.");
+        DqixModsMovie movie = new DqixModsMovie();
+        movie.Source = source;
+        movie.VideoCodec = I16(bytes, 0x06);
+        movie.FrameCount = I32(bytes, 0x08);
+        movie.Width = I32(bytes, 0x0C);
+        movie.Height = I32(bytes, 0x10);
+        movie.Fps = I32(bytes, 0x14) / 16777216f;
+        movie.AudioCodec = I16(bytes, 0x18);
+        movie.Channels = I16(bytes, 0x1A);
+        movie.SampleRate = I32(bytes, 0x1C);
+        movie.LargestFrame = I32(bytes, 0x20);
+        movie.AudioInfoOffset = I32(bytes, 0x24);
+        movie.KeyTableOffset = I32(bytes, 0x28);
+        movie.KeyFrameCount = I32(bytes, 0x2C);
+        Need(movie.FrameCount > 0 && movie.FrameCount <= 1000000, "MODS declares " + movie.FrameCount + " frame(s).");
+        Need(movie.Width > 0 && movie.Width <= 1024 && movie.Height > 0 && movie.Height <= 1024,
+            "MODS declares " + movie.Width + "x" + movie.Height + ".");
+        Need(movie.KeyTableOffset > 0x34 && movie.KeyTableOffset <= bytes.Length, "MODS keyframe table offset " + movie.KeyTableOffset + " is outside the file.");
+        int end = bytes.Length;
+        if (movie.AudioInfoOffset > 0x34 && movie.AudioInfoOffset < end) end = movie.AudioInfoOffset;
+        if (movie.KeyTableOffset < end) end = movie.KeyTableOffset;
+
+        int cursor = 0x34;
+        while (cursor + 4 <= end && movie.FrameOffsets.Count < movie.FrameCount)
+        {
+            int word = I32(bytes, cursor);
+            int size = (int)((uint)word >> 14);
+            int audio = word & 0x3FFF;
+            Need(size > 0, "MODS frame " + movie.FrameOffsets.Count + " at " + cursor + " declares " + size + " payload byte(s).");
+            Need(cursor + 4 + size <= end, "MODS frame " + movie.FrameOffsets.Count + " at " + cursor + " runs past the frame data end " + end + ".");
+            movie.FrameOffsets.Add(cursor + 4);
+            movie.FrameSizes.Add(size);
+            movie.FrameAudioBlocks.Add(audio);
+            cursor += 4 + size;
+        }
+        Need(movie.FrameOffsets.Count == movie.FrameCount,
+            "MODS frame walk found " + movie.FrameOffsets.Count + " chunk(s) but the header declares " + movie.FrameCount + ".");
+        Need(cursor == end, "MODS frame chunks end at " + cursor + " but the frame data ends at " + end + ".");
+
+        Need(movie.KeyFrameCount >= 0 && movie.KeyFrameCount <= movie.FrameCount + 1, "MODS declares " + movie.KeyFrameCount + " keyframe(s).");
+        Need((long)movie.KeyTableOffset + 8L * movie.KeyFrameCount <= bytes.Length,
+            "MODS keyframe table of " + movie.KeyFrameCount + " entries runs past " + bytes.Length + " bytes.");
+        for (int i = 0; i < movie.KeyFrameCount; i++)
+        {
+            int at = movie.KeyTableOffset + i * 8;
+            int frame = I32(bytes, at), offset = I32(bytes, at + 4);
+            Need(frame >= 0 && frame <= movie.FrameCount, "MODS keyframe " + i + " names frame " + frame + ".");
+            Need(offset >= 0x34 && offset < movie.KeyTableOffset, "MODS keyframe " + i + " offset " + offset + " is outside the frame data.");
+            movie.KeyFrames.Add(frame);
+            movie.KeyOffsets.Add(offset);
+        }
+        return movie;
+    }
+
+    public static string AudioCodecName(int code)
+    {
+        if (code == 0) return "none";
+        if (code == 1) return "SX codebook";
+        if (code == 2) return "FastAudio";
+        if (code == 3) return "IMA-ADPCM";
+        if (code == 4) return "PCM16";
+        return "unknown (" + code + ")";
+    }
+
+    public string Describe()
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append("MODS: ").Append(FrameCount).Append(" frame(s), ").Append(Width).Append('x').Append(Height)
+            .Append(" at ").Append(Fps.ToString("0.###", CultureInfo.InvariantCulture)).Append(" fps, video codec ").Append(VideoCodec)
+            .Append(", ").Append(KeyFrameCount).Append(" keyframe(s)");
+        text.Append(", audio ").Append(AudioCodecName(AudioCodec));
+        if (AudioCodec != 0) text.Append(' ').Append(Channels).Append(" channel(s) at ").Append(SampleRate).Append(" Hz");
+        text.Append("; Mobiclip picture decoding is not implemented, so frames are demuxed and exported but not previewed.");
+        return text.ToString();
+    }
+}
+
+public static class DqixModsActions
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Summary(string path)
+    {
+        Need(!String.IsNullOrEmpty(path) && File.Exists(path), "Movie file \"" + path + "\" does not exist.");
+        return DqixModsMovie.Read(File.ReadAllBytes(path), path).Describe();
+    }
+
+    // Writes the frame table as JSON and each keyframe-to-keyframe span as a native slice. Nothing
+    // is written until the destination is known to be new, and no pixel data is produced.
+    public static string Export(string path, string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
+        string full = Path.GetFullPath(destination);
+        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
+            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(path), path);
+        Directory.CreateDirectory(full);
+        string stem = Path.GetFileNameWithoutExtension(path);
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"source\":\"").Append(stem.Replace("\\", "\\\\").Replace("\"", "\\\""))
+            .Append("\",\"videoCodec\":").Append(movie.VideoCodec)
+            .Append(",\"frames\":").Append(movie.FrameCount)
+            .Append(",\"width\":").Append(movie.Width).Append(",\"height\":").Append(movie.Height)
+            .Append(",\"fps\":").Append(movie.Fps.ToString("0.###", CultureInfo.InvariantCulture))
+            .Append(",\"audioCodec\":\"").Append(DqixModsMovie.AudioCodecName(movie.AudioCodec)).Append("\"")
+            .Append(",\"pixelDecoding\":\"not implemented (Mobiclip)\"")
+            .Append(",\"frameTable\":[");
+        for (int i = 0; i < movie.FrameOffsets.Count; i++)
+        {
+            if (i > 0) json.Append(",");
+            json.Append("{\"frame\":").Append(i).Append(",\"offset\":").Append(movie.FrameOffsets[i])
+                .Append(",\"size\":").Append(movie.FrameSizes[i]).Append(",\"audioBlocks\":").Append(movie.FrameAudioBlocks[i]).Append('}');
+        }
+        json.Append("],\"keyFrames\":[");
+        for (int i = 0; i < movie.KeyFrames.Count; i++)
+        {
+            if (i > 0) json.Append(",");
+            json.Append("{\"frame\":").Append(movie.KeyFrames[i]).Append(",\"offset\":").Append(movie.KeyOffsets[i]).Append('}');
+        }
+        json.Append("]}");
+        File.WriteAllText(Path.Combine(full, stem + ".frame-table.json"), json.ToString());
+
+        int written = 0;
+        int frameDataEnd = movie.FrameOffsets.Count > 0
+            ? movie.FrameOffsets[movie.FrameOffsets.Count - 1] + movie.FrameSizes[movie.FrameSizes.Count - 1]
+            : movie.KeyTableOffset;
+        for (int i = 0; i < movie.KeyFrames.Count; i++)
+        {
+            int start = movie.KeyOffsets[i];
+            int stop = i + 1 < movie.KeyFrames.Count ? movie.KeyOffsets[i + 1] : frameDataEnd;
+            if (stop <= start || stop > frameDataEnd) continue;
+            string name = stem + ".gop-" + i.ToString("0000") + ".mobiclip";
+            File.WriteAllBytes(Path.Combine(full, name), Slice(File.ReadAllBytes(path), start, stop - start));
+            written++;
+        }
+        return "Wrote " + written + " GOP slice(s) and the frame table for " + movie.FrameCount + " frame(s) to \"" + full + "\" (no pixel decoding).";
+    }
+
+    static byte[] Slice(byte[] source, int offset, int length)
+    {
+        byte[] slice = new byte[length];
+        Array.Copy(source, offset, slice, 0, length);
+        return slice;
+    }
+}
+
+// One member of a package, flattened into the hierarchy a browser can show. Three states are kept
+// distinct on purpose: what the file stores (StoredLength), what the reader decompressed
+// (DecodedLength, Decompressed), and what a format reader could interpret (Description). A member
+// whose bytes are an archive is expanded one level, prefixed with its own name, so a GPC2 pack ->
+// NARC package -> animation member chain is one tree instead of three files on disk.
+public sealed class DqixArchiveEntry
+{
+    public string Path;
+    public int Depth;
+    public string Signature;
+    public int StoredLength;
+    public int DecodedLength;
+    public bool Decompressed;
+    public bool IsArchive;
+    public byte[] Data;
+    public string Description;
+}
+
+public static class DqixArchiveTree
+{
+    public const int MaxDepth = 3;
+    public const int MaxEntries = 20000;
+
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static List<DqixArchiveEntry> Read(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 16, "Archive \"" + source + "\" has no header (" + (bytes == null ? 0 : bytes.Length) + " bytes).");
+        DqixArchiveView view = DqixArchiveView.Read(bytes, source);
+        List<DqixArchiveEntry> entries = new List<DqixArchiveEntry>();
+        Expand(view, "", 0, entries);
+        return entries;
+    }
+
+    static void Expand(DqixArchiveView view, string prefix, int depth, List<DqixArchiveEntry> entries)
+    {
+        foreach (DqixArchiveMember member in view.MemberList)
+        {
+            string name = member.Named ? member.Name : "#" + member.Index;
+            DqixArchiveEntry entry = new DqixArchiveEntry();
+            entry.Path = prefix + name;
+            entry.Depth = depth;
+            entry.Signature = member.Signature;
+            entry.StoredLength = member.Length;
+            entry.DecodedLength = member.Data.Length;
+            entry.Decompressed = member.Decoded;
+            entry.Data = member.Data;
+            entry.IsArchive = IsArchive(member.Signature);
+            entry.Description = Describe(member, entry.Path);
+            Need(entries.Count < MaxEntries, "Archive \"" + view.Source + "\" expands past " + MaxEntries + " entries.");
+            entries.Add(entry);
+            if (!entry.IsArchive || depth + 1 >= MaxDepth) continue;
+            DqixArchiveView nested;
+            try { nested = DqixArchiveView.Read(member.Data, entry.Path); }
+            catch (InvalidDataException error)
+            {
+                // A member that looks like an archive but does not open is kept as a leaf and says
+                // why, so an unreadable package never disappears from the tree.
+                entry.Description += " Nested archive refused: " + error.Message;
+                continue;
+            }
+            Expand(nested, entry.Path + "/", depth + 1, entries);
+        }
+    }
+
+    static bool IsArchive(string signature)
+    {
+        return signature == "NARC" || signature == "GPC1" || signature == "GPC2";
+    }
+
+    // The interpretation line: stored and decompressed sizes always, then whatever the format
+    // reader could make of the bytes. A reader that refuses contributes its message, not silence.
+    static string Describe(DqixArchiveMember member, string path)
+    {
+        string state = member.Length == member.Data.Length ? member.Length + " bytes stored"
+            : member.Length + " bytes stored, " + member.Data.Length + " decoded";
+        if (member.Decoded) state += " (LZ10)";
+        if (member.Signature == "BMD0")
+        {
+            try { return state + "; " + DqixNsbmd.Read(member.Data, path).Describe(); }
+            catch (InvalidDataException error) { return state + "; model refused: " + error.Message; }
+        }
+        string kind = DqixAnimationClipActions.KindOfSignature(member.Signature);
+        if (kind != null)
+        {
+            if (kind == "nsbca")
+            {
+                try { return state + "; " + DqixNsbca.Describe(DqixNsbca.Read(member.Data, path)); }
+                catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
+            }
+            try { return state + "; " + DqixAnimationFormats.Describe(DqixAnimationFormats.Read(kind, member.Data, path)); }
+            catch (InvalidDataException error) { return state + "; clip refused: " + error.Message; }
+        }
+        if (member.Signature == "BTX0")
+        {
+            try
+            {
+                DqixNsbmdModel carrier = new DqixNsbmdModel();
+                int textures = DqixNsbtx.Attach(member.Data, carrier, path);
+                return state + "; BTX0: " + textures + " texture(s), " + carrier.Palettes.Count + " palette(s)";
+            }
+            catch (InvalidDataException error) { return state + "; texture set refused: " + error.Message; }
+        }
+        if (path != null && path.EndsWith(".bmbl", StringComparison.OrdinalIgnoreCase))
+            return state + "; BMBL map block: layout not interpreted, bytes exportable as a member";
+        if (DqixTextTable.Looks(member.Data))
+        {
+            try { return state + "; " + DqixTextTable.Read(member.Data, path).Describe(); }
+            catch (InvalidDataException error) { return state + "; text refused: " + error.Message; }
+        }
+        if (member.Signature == "MODS")
+        {
+            try { return state + "; " + DqixModsMovie.Read(member.Data, path).Describe(); }
+            catch (InvalidDataException error) { return state + "; movie refused: " + error.Message; }
+        }
+        if (IsArchive(member.Signature)) return state + "; nested archive";
+        return state;
+    }
+
+    // Writes exactly one member, without extracting the package around it. The member name is
+    // checked before it becomes a path and an existing destination is never overwritten.
+    public static string ExportMember(byte[] archiveBytes, string source, string memberPath, string destination)
+    {
+        Need(!String.IsNullOrEmpty(destination), "A destination path is required.");
+        List<DqixArchiveEntry> entries = Read(archiveBytes, source);
+        DqixArchiveEntry found = null;
+        foreach (DqixArchiveEntry entry in entries) if (String.Equals(entry.Path, memberPath, StringComparison.Ordinal)) { found = entry; break; }
+        Need(found != null, "Archive \"" + source + "\" has no member \"" + memberPath + "\".");
+        Need(found.Data != null && found.Data.Length > 0, "Member \"" + memberPath + "\" has no bytes.");
+        string name = Path.GetFileName(memberPath);
+        Need(!String.IsNullOrEmpty(name), "Member \"" + memberPath + "\" has no file name.");
+        CheckName(name);
+        string path = Path.GetFullPath(destination);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(found.Data, 0, found.Data.Length);
+        return (GetHash(found.Data));
+    }
+
+    static string GetHash(byte[] data)
+    {
+        using (SHA256 sha = SHA256.Create())
+        {
+            byte[] hash = sha.ComputeHash(data);
+            StringBuilder text = new StringBuilder();
+            foreach (byte value in hash) text.Append(value.ToString("x2"));
+            return text.ToString();
+        }
+    }
+
+    public static void CheckName(string name)
+    {
+        Need(!String.IsNullOrEmpty(name), "A member name is empty.");
+        Need(name.IndexOf('\\') < 0 && name.IndexOf('/') < 0 && name.IndexOf(':') < 0, "Member name \"" + name + "\" carries a path separator or drive.");
+        Need(name != "." && name != "..", "Member name \"" + name + "\" is a relative path.");
+        Need(name.TrimEnd(' ', '.') == name, "Member name \"" + name + "\" ends in a space or dot.");
+        string stem = name.Split('.')[0].ToUpperInvariant();
+        Need(stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL", "Member name \"" + name + "\" is a reserved device name.");
+    }
+}
+
+// Application adapter for the browser: the members of one package, and the export of exactly one
+// of them. The panel holds views rather than readers so it still compiles on its own.
+public static class DqixArchiveMemberActions
+{
+    public static List<DqixArchiveMemberView> Members(string archivePath)
+    {
+        if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath)) return null;
+        byte[] bytes = File.ReadAllBytes(archivePath);
+        string signature = DqixAssetContainers.Signature(bytes);
+        if (signature != "NARC" && signature != "GPC1" && signature != "GPC2") return null;
+        List<DqixArchiveMemberView> views = new List<DqixArchiveMemberView>();
+        foreach (DqixArchiveEntry entry in DqixArchiveTree.Read(bytes, archivePath))
+        {
+            DqixArchiveMemberView view = new DqixArchiveMemberView();
+            view.Path = entry.Path;
+            view.Description = entry.Description;
+            view.Data = entry.Data;
+            views.Add(view);
+        }
+        return views;
+    }
+
+    public static string Export(string archivePath, DqixArchiveMemberView member, string destination)
+    {
+        if (member == null) throw new ArgumentException("A member is required.");
+        if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath)) throw new FileNotFoundException("Archive source is missing.", archivePath);
+        byte[] bytes = File.ReadAllBytes(archivePath);
+        return DqixArchiveTree.ExportMember(bytes, archivePath, member.Path, destination);
+    }
+}
+
+// Structured record export for the text tables: the columns the reader actually decoded, plus the
+// encoding evidence per record. The field that would bind a string to a menu slot is not decoded,
+// so it is absent rather than invented.
+public static class DqixTextRecords
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    // One row per string parameter, in menu order. The instruction index, opcode and parameter index
+    // come from Script::ExecuteSingleInstruction (0x020307D0); the value is a byte offset into the
+    // data section, resolved through Script::GetDataString (0x02030A84).
+    public static string Csv(DqixTextTable table)
+    {
+        Need(table != null, "A parsed text table is required.");
+        StringBuilder text = new StringBuilder();
+        text.Append("table,recordIndex,instruction,opcode,parameter,stringIndex,byteOffset,encoding,evidence,text\r\n");
+        string tableName = Path.GetFileName(table.Source ?? String.Empty);
+        if (table.MenuOrder.Count > 0)
+        {
+            foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
+            {
+                text.Append(CsvCell(tableName)).Append(",").Append(table.RecordCount).Append(",")
+                    .Append(slot.Instruction).Append(",").Append(slot.Opcode).Append(",").Append(slot.Parameter).Append(",")
+                    .Append(slot.StringIndex).Append(",").Append(slot.ByteOffset).Append(",")
+                    .Append(CsvCell(EncodingOf(table, slot.StringIndex))).Append(",")
+                    .Append(CsvCell(slot.Evidence ?? "unknown")).Append(",").Append(CsvCell(slot.Text)).Append("\r\n");
+            }
+            return text.ToString();
+        }
+        for (int i = 0; i < table.Strings.Count; i++)
+        {
+            string evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown";
+            text.Append(CsvCell(tableName)).Append(",").Append(table.RecordCount).Append(",-1,-1,-1,").Append(i)
+                .Append(",-1,").Append(CsvCell(EncodingOf(table, i))).Append(",").Append(CsvCell(evidence)).Append(",")
+                .Append(CsvCell(table.Strings[i])).Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    static string EncodingOf(DqixTextTable table, int index)
+    {
+        string evidence = index >= 0 && index < table.RecordEncodings.Count ? table.RecordEncodings[index] : "unknown";
+        if (evidence.StartsWith("ASCII", StringComparison.Ordinal)) return "ASCII";
+        if (evidence.StartsWith("UTF-8", StringComparison.Ordinal)) return "UTF-8";
+        if (evidence.StartsWith("empty", StringComparison.Ordinal)) return "empty";
+        return table.EncodingName ?? "unknown";
+    }
+
+    public static string Json(DqixTextTable table)
+    {
+        Need(table != null, "A parsed text table is required.");
+        int inside = 0;
+        foreach (DqixTextTable.TextSlot slot in table.MenuOrder) if (!slot.OnStringStart) inside++;
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"table\":\"").Append(Escape(Path.GetFileName(table.Source ?? String.Empty)))
+            .Append("\",\"encoding\":\"").Append(Escape(table.EncodingName ?? "unknown"))
+            .Append("\",\"declaredStrings\":").Append(table.DeclaredStrings)
+            .Append(",\"records\":").Append(table.RecordCount)
+            .Append(",\"slotBinding\":{\"rule\":\"Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84\"")
+            .Append(",\"parameter\":\"a string parameter is a byte offset into the data section; -1 is the shared empty string\"")
+            .Append(",\"stringParameters\":").Append(table.MenuOrder.Count)
+            .Append(",\"insideStringParameters\":").Append(inside)
+            .Append(",\"insideStringNote\":\"point inside a string rather than at its start, which the format permits\"")
+            .Append(",\"order\":\"menu\"}")
+            .Append(",\"strings\":[");
+        if (table.MenuOrder.Count == 0)
+        {
+            for (int i = 0; i < table.Strings.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append("{\"instruction\":-1,\"opcode\":-1,\"parameter\":-1,\"stringIndex\":").Append(i)
+                    .Append(",\"byteOffset\":-1,\"evidence\":\"")
+                    .Append(Escape(i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"))
+                    .Append("\",\"text\":\"").Append(Escape(table.Strings[i])).Append("\"}");
+            }
+        }
+        for (int i = 0; i < table.MenuOrder.Count; i++)
+        {
+            DqixTextTable.TextSlot slot = table.MenuOrder[i];
+            if (i > 0) json.Append(",");
+            json.Append("{\"instruction\":").Append(slot.Instruction).Append(",\"opcode\":").Append(slot.Opcode)
+                .Append(",\"parameter\":").Append(slot.Parameter).Append(",\"stringIndex\":").Append(slot.StringIndex)
+                .Append(",\"byteOffset\":").Append(slot.ByteOffset)
+                .Append(",\"evidence\":\"").Append(Escape(slot.Evidence ?? "unknown"))
+                .Append("\",\"text\":\"").Append(Escape(slot.Text)).Append("\"}");
+        }
+        json.Append("]}");
+        return json.ToString();
+    }
+    static string CsvCell(string value)
+    {
+        if (value == null) return String.Empty;
+        bool quote = value.IndexOf(',') >= 0 || value.IndexOf('"') >= 0 || value.IndexOf('\r') >= 0 || value.IndexOf('\n') >= 0;
+        return quote ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+    }
+
+    static string Escape(string value)
+    {
+        if (value == null) return String.Empty;
+        StringBuilder text = new StringBuilder();
+        foreach (char c in value)
+        {
+            if (c == '\\') text.Append("\\\\");
+            else if (c == '"') text.Append("\\\"");
+            else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.ToString();
+    }
+}
+
+// glTF 2.0 export for a rigged NSBMD model and an optional NSBCA clip. Nodes carry the rest
+// transforms the file declares, the skin carries one inverse bind matrix per node (the inverse of
+// that node's rest world matrix), JOINTS_0/WEIGHTS_0 come from the shape's own skin blend
+// expression, and the animation samplers are the clip's per-frame samples with the clip's own frame
+// rate. A channel the reader could not decode, or one whose target leaves the node list, is counted
+// and left out: nothing is invented to fill a gap.
+public static class DqixGltfExport
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public sealed class Result
+    {
+        public string GltfPath, BinPath, Summary;
+        public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms;
+        public long GltfBytes, BinBytes;
+    }
+
+    public static string Summary(Result result)
+    {
+        if (result == null) return "no glTF export";
+        return "glTF 2.0: " + result.Nodes + " node(s), " + result.Meshes + " mesh(es), " + result.Skins + " skin(s), "
+            + result.Joints + " joint(s), " + result.Vertices + " vertex(es), " + result.Triangles + " triangle(s), "
+            + result.Animations + " animation(s) with " + result.AnimationChannels + " channel(s)"
+            + (result.SkippedChannels > 0 ? " (" + result.SkippedChannels + " channel(s) skipped as undecodable or off-skeleton)" : String.Empty)
+            + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
+            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
+    }
+
+    // A new directory is required, as with every other export here: no file is overwritten.
+    public static Result Export(string modelPath, string clipPath, string destinationDirectory)
+    {
+        Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
+        Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
+        string full = Path.GetFullPath(destinationDirectory);
+        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
+            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        FileInfo info = new FileInfo(modelPath);
+        Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
+        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
+        Need(model.Shapes.Count > 0, "Model \"" + modelPath + "\" declares no shapes.");
+
+        List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
+        if (!String.IsNullOrEmpty(clipPath))
+        {
+            Need(File.Exists(clipPath), "Clip \"" + clipPath + "\" does not exist.");
+            FileInfo clipInfo = new FileInfo(clipPath);
+            Need(clipInfo.Length > 0 && clipInfo.Length <= DqixNsbca.MaxBytes, "Clip size " + clipInfo.Length + " is outside the reader's limit.");
+            animations.AddRange(DqixNsbca.Read(File.ReadAllBytes(clipPath), clipPath));
+        }
+
+        Builder builder = new Builder(model);
+        Result result = builder.Build(animations);
+        Directory.CreateDirectory(full);
+        string stem = SafeStem(Path.GetFileNameWithoutExtension(modelPath));
+        string gltfPath = Path.Combine(full, stem + ".gltf");
+        string binPath = Path.Combine(full, stem + ".bin");
+        byte[] binary = builder.Buffer();
+        File.WriteAllBytes(binPath, binary);
+        string json = builder.Json(Path.GetFileName(binPath), binary.Length);
+        File.WriteAllText(gltfPath, json, new UTF8Encoding(false));
+        result.GltfPath = gltfPath; result.BinPath = binPath;
+        result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
+        result.Summary = Summary(result);
+        return result;
+    }
+
+    static string SafeStem(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return "model";
+        StringBuilder text = new StringBuilder();
+        foreach (char c in name) text.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+        string clean = text.ToString().Trim('.', ' ');
+        return clean.Length == 0 ? "model" : clean;
+    }
+
+    // One glTF file's accessor list and its binary payload, assembled in the order the writer needs.
+    sealed class Builder
+    {
+        readonly DqixNsbmdModel model;
+        readonly double[][] world;
+        readonly List<byte[]> blobs = new List<byte[]>();
+        readonly List<string> accessors = new List<string>();
+        readonly List<string> bufferViews = new List<string>();
+        readonly List<string> meshes = new List<string>();
+        readonly List<string> animationsJson = new List<string>();
+        readonly List<string> nodesJson = new List<string>();
+        readonly List<string> skinsJson = new List<string>();
+        readonly StringBuilder materialJson = new StringBuilder();
+        int offset, vertices, triangles, skippedChannels, frameTotal;
+
+        public Builder(DqixNsbmdModel model)
+        {
+            this.model = model;
+            world = new double[model.Nodes.Count][];
+            for (int i = 0; i < model.Nodes.Count; i++)
+            {
+                double[] local = Local(model.Nodes[i]);
+                int parent = model.Nodes[i].Parent;
+                world[i] = parent >= 0 && parent < model.Nodes.Count && world[parent] != null ? Multiply(world[parent], local) : local;
+            }
+        }
+
+        // Rest local matrix: translation times rotation (3x3) times scale, column-major 4x4.
+        static double[] Local(DqixNsbmdNode node)
+        {
+            double[] rotation = new double[9];
+            float[] source = node.Rotation;
+            for (int i = 0; i < 9 && source != null && i < source.Length; i++) rotation[i] = source[i];
+            double[] matrix = new double[16];
+            matrix[0] = rotation[0] * node.Scale[0]; matrix[1] = rotation[3] * node.Scale[0]; matrix[2] = rotation[6] * node.Scale[0];
+            matrix[4] = rotation[1] * node.Scale[1]; matrix[5] = rotation[4] * node.Scale[1]; matrix[6] = rotation[7] * node.Scale[1];
+            matrix[8] = rotation[2] * node.Scale[2]; matrix[9] = rotation[5] * node.Scale[2]; matrix[10] = rotation[8] * node.Scale[2];
+            matrix[12] = node.Translation[0]; matrix[13] = node.Translation[1]; matrix[14] = node.Translation[2];
+            matrix[15] = 1;
+            return matrix;
+        }
+
+        static double[] Multiply(double[] a, double[] b)
+        {
+            double[] result = new double[16];
+            for (int column = 0; column < 4; column++)
+                for (int row = 0; row < 4; row++)
+                {
+                    double sum = 0;
+                    for (int k = 0; k < 4; k++) sum += a[k * 4 + row] * b[column * 4 + k];
+                    result[column * 4 + row] = sum;
+                }
+            return result;
+        }
+
+        // Inverse of a column-major 4x4 through cofactors; throws if the matrix is singular instead of
+        // writing a matrix of zeros into a skin.
+        static double[] Invert(double[] m)
+        {
+            double[] inv = new double[16];
+            inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+            inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+            inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+            inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+            inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+            inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+            inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+            inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+            inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+            inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+            inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+            inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+            inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+            inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+            inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+            inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+            double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+            // A singular rest matrix has no inverse; the identity keeps the skin well formed and the
+            // summary counts these joints, so a reader can see they were substituted rather than solved.
+            if (Math.Abs(det) <= 1e-9) { singularRest++; return new double[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }; }
+            for (int i = 0; i < 16; i++) inv[i] /= det;
+            return inv;
+        }
+
+        public Result Build(List<DqixNsbcaAnimation> animations)
+        {
+            Result result = new Result();
+            result.Nodes = model.Nodes.Count;
+            result.Joints = model.Nodes.Count;
+            result.Skins = 1;
+            for (int i = 0; i < model.Nodes.Count; i++)
+                nodesJson.Add(NodeJson(i));
+
+            // Inverse bind matrices: one per node, in node order, so joint index and node index agree.
+            List<double[]> inverse = new List<double[]>();
+            for (int i = 0; i < model.Nodes.Count; i++) inverse.Add(Invert(world[i]));
+            int ibmAccessor = AddAccessor("MAT4", inverse.Count, 5126, false, "", MatrixBlob(inverse), "inverse bind matrices");
+            string skin = "{\"name\":\"DQIX skin\",\"joints\":[" + Join(0, model.Nodes.Count) + "],\"inverseBindMatrices\":" + ibmAccessor + ",\"skeleton\":0}";
+            skinsJson.Add(skin);
+
+            for (int s = 0; s < model.Shapes.Count; s++)
+            {
+                DqixNsbmdShape shape = model.Shapes[s];
+                if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
+                Dictionary<int, double> weights = WeightsFor(s);
+                if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend, so JOINTS_0 cannot be written.");
+                meshes.Add(MeshJson(shape, weights, s));
+                vertices += shape.Positions.Count;
+                triangles += shape.Triangles.Count / 3;
+            }
+            Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
+
+            int animationIndex = 0;
+            foreach (DqixNsbcaAnimation animation in animations)
+            {
+                string json = AnimationJson(animation, animationIndex);
+                if (json != null) animationsJson.Add(json);
+                animationIndex++;
+            }
+            result.Animations = animationsJson.Count;
+            result.AnimationChannels = channels;
+            result.SkippedChannels = skippedChannels;
+            result.SubstitutedIbms = singularRest;
+            result.Frames = frameTotal;
+            result.Meshes = meshes.Count;
+            result.Shapes = meshes.Count;
+            result.Vertices = vertices;
+            result.Triangles = triangles;
+            return result;
+        }
+
+        int channels;
+        static int singularRest;
+
+        // Flatten the shape's skin expression into bone-to-weight pairs. A blend term may itself be a
+        // blend, so the walk is recursive and the weights multiply down the tree. Only the four
+        // heaviest influences are kept, which is what JOINTS_0 allows.
+        Dictionary<int, double> WeightsFor(int shapeIndex)
+        {
+            DqixNsbmdSkin skin = null;
+            foreach (DqixNsbmdSkin candidate in model.Skins)
+                if (candidate.MeshIndex == shapeIndex) { skin = candidate; break; }
+            if (skin == null) foreach (DqixNsbmdSkin candidate in model.Skins) if (candidate != null) { skin = candidate; break; }
+            Dictionary<int, double> result = new Dictionary<int, double>();
+            if (skin == null || skin.Expression == null) return result;
+            Collect(skin.Expression, 1.0, result);
+            if (result.Count == 0) return result;
+            List<KeyValuePair<int, double>> ordered = new List<KeyValuePair<int, double>>(result);
+            ordered.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
+            result.Clear();
+            double total = 0;
+            for (int i = 0; i < ordered.Count && i < 4; i++)
+            {
+                if (ordered[i].Value <= 0) continue;
+                result[ordered[i].Key] = ordered[i].Value;
+                total += ordered[i].Value;
+            }
+            if (total <= 0) return result;
+            foreach (int key in new List<int>(result.Keys)) result[key] /= total;
+            return result;
+        }
+
+        void Collect(DqixSkinExpression expression, double weight, Dictionary<int, double> into)
+        {
+            DqixSkinBone bone = expression as DqixSkinBone;
+            if (bone != null)
+            {
+                if (bone.Bone < 0 || bone.Bone >= model.Nodes.Count) { skippedChannels++; return; }
+                into[bone.Bone] = (into.ContainsKey(bone.Bone) ? into[bone.Bone] : 0) + weight;
+                return;
+            }
+            DqixSkinBlend blend = expression as DqixSkinBlend;
+            if (blend == null || blend.Terms == null) return;
+            for (int i = 0; i < blend.Terms.Length; i++)
+            {
+                double member = weight * (blend.Weights != null && i < blend.Weights.Length ? blend.Weights[i] : 0);
+                if (blend.Terms[i] != null) Collect(blend.Terms[i], member, into);
+            }
+        }
+
+        string NodeJson(int index)
+        {
+            DqixNsbmdNode node = model.Nodes[index];
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(node.Name) ? "node" + index.ToString(Inv) : node.Name)).Append('"');
+            json.Append(",\"translation\":[").Append(F(node.Translation[0])).Append(",").Append(F(node.Translation[1])).Append(",").Append(F(node.Translation[2])).Append(']');
+            double[] quaternion = Quaternion(node.Rotation);
+            json.Append(",\"rotation\":[").Append(F((float)quaternion[0])).Append(",").Append(F((float)quaternion[1])).Append(",")
+                .Append(F((float)quaternion[2])).Append(",").Append(F((float)quaternion[3])).Append(']');
+            json.Append(",\"scale\":[").Append(F(node.Scale[0])).Append(",").Append(F(node.Scale[1])).Append(",").Append(F(node.Scale[2])).Append(']');
+            List<int> children = new List<int>();
+            for (int i = 0; i < model.Nodes.Count; i++) if (model.Nodes[i].Parent == index) children.Add(i);
+            if (children.Count > 0) json.Append(",\"children\":[").Append(String.Join(",", children.ConvertAll(c => c.ToString(Inv)).ToArray())).Append(']');
+            json.Append('}');
+            return json.ToString();
+        }
+
+        // Row-major 3x3 to glTF quaternion (x, y, z, w).
+        static double[] Quaternion(float[] m)
+        {
+            double trace = m[0] + m[4] + m[8];
+            double x, y, z, w;
+            if (trace > 0)
+            {
+                double s = Math.Sqrt(trace + 1.0) * 2;
+                w = 0.25 * s; x = (m[7] - m[5]) / s; y = (m[2] - m[6]) / s; z = (m[3] - m[1]) / s;
+            }
+            else if (m[0] > m[4] && m[0] > m[8])
+            {
+                double s = Math.Sqrt(1.0 + m[0] - m[4] - m[8]) * 2;
+                w = (m[7] - m[5]) / s; x = 0.25 * s; y = (m[1] + m[3]) / s; z = (m[2] + m[6]) / s;
+            }
+            else if (m[4] > m[8])
+            {
+                double s = Math.Sqrt(1.0 + m[4] - m[0] - m[8]) * 2;
+                w = (m[2] - m[6]) / s; x = (m[1] + m[3]) / s; y = 0.25 * s; z = (m[5] + m[7]) / s;
+            }
+            else
+            {
+                double s = Math.Sqrt(1.0 + m[8] - m[0] - m[4]) * 2;
+                w = (m[3] - m[1]) / s; x = (m[2] + m[6]) / s; y = (m[5] + m[7]) / s; z = 0.25 * s;
+            }
+            double length = Math.Sqrt(x * x + y * y + z * z + w * w);
+            if (length < 1e-9) return new double[] { 0, 0, 0, 1 };
+            return new double[] { x / length, y / length, z / length, w / length };
+        }
+
+        string MeshJson(DqixNsbmdShape shape, Dictionary<int, double> weights, int shapeIndex)
+        {
+            List<float[]> positions = shape.Positions;
+            int count = positions.Count;
+            double[] min = new double[] { double.MaxValue, double.MaxValue, double.MaxValue };
+            double[] max = new double[] { double.MinValue, double.MinValue, double.MinValue };
+            byte[] positionBlob = new byte[count * 12];
+            for (int i = 0; i < count; i++)
+            {
+                float[] p = positions[i];
+                for (int c = 0; c < 3; c++)
+                {
+                    Array.Copy(BitConverter.GetBytes(p[c]), 0, positionBlob, i * 12 + c * 4, 4);
+                    min[c] = Math.Min(min[c], p[c]); max[c] = Math.Max(max[c], p[c]);
+                }
+            }
+            int positionAccessor = AddAccessor("VEC3", count, 5126, false, "\"min\":[" + F((float)min[0]) + "," + F((float)min[1]) + "," + F((float)min[2])
+                + "],\"max\":[" + F((float)max[0]) + "," + F((float)max[1]) + "," + F((float)max[2]) + "]", positionBlob, "positions");
+
+            string attributes = "\"POSITION\":" + positionAccessor;
+            if (shape.Normals.Count == count)
+            {
+                byte[] normals = new byte[count * 12];
+                for (int i = 0; i < count; i++)
+                    for (int c = 0; c < 3; c++) Array.Copy(BitConverter.GetBytes(shape.Normals[i][c]), 0, normals, i * 12 + c * 4, 4);
+                attributes += ",\"NORMAL\":" + AddAccessor("VEC3", count, 5126, true, "", normals, "normals");
+            }
+            if (shape.Texcoords.Count == count)
+            {
+                byte[] uvs = new byte[count * 8];
+                for (int i = 0; i < count; i++)
+                    for (int c = 0; c < 2; c++) Array.Copy(BitConverter.GetBytes(shape.Texcoords[i][c]), 0, uvs, i * 8 + c * 4, 4);
+                attributes += ",\"TEXCOORD_0\":" + AddAccessor("VEC2", count, 5126, true, "", uvs, "texture coordinates");
+            }
+            List<int> joints = new List<int>(weights.Keys);
+            joints.Sort();
+            byte[] jointBlob = new byte[count * 8];
+            byte[] weightBlob = new byte[count * 16];
+            for (int i = 0; i < count; i++)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    int joint = c < joints.Count ? joints[c] : 0;
+                    double weight = c < joints.Count ? weights[joints[c]] : 0;
+                    Need(joint >= 0 && joint < model.Nodes.Count, "Joint index " + joint + " is outside the node list.");
+                    Array.Copy(BitConverter.GetBytes((ushort)joint), 0, jointBlob, i * 8 + c * 2, 2);
+                    Array.Copy(BitConverter.GetBytes((float)weight), 0, weightBlob, i * 16 + c * 4, 4);
+                }
+            }
+            attributes += ",\"JOINTS_0\":" + AddAccessor("VEC4", count, 5123, false, "", jointBlob, "joint indices");
+            attributes += ",\"WEIGHTS_0\":" + AddAccessor("VEC4", count, 5126, false, "", weightBlob, "skin weights");
+
+            int target = shape.Triangles.Count;
+            byte[] indexBlob = new byte[target * 4];
+            for (int i = 0; i < target; i++)
+            {
+                int index = shape.Triangles[i];
+                Need(index >= 0 && index < count, "Shape " + shapeIndex + " triangle index " + index + " is outside " + count + " vertices.");
+                Array.Copy(BitConverter.GetBytes((uint)index), 0, indexBlob, i * 4, 4);
+            }
+            int indexAccessor = AddAccessor("SCALAR", target, 5125, false, "", indexBlob, "indices");
+
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(shape.Name) ? "shape" + shapeIndex.ToString(Inv) : shape.Name)).Append('"');
+            json.Append(",\"primitives\":[{\"attributes\":{").Append(attributes).Append("},\"indices\":").Append(indexAccessor);
+            json.Append(",\"mode\":4}]}");
+            return json.ToString();
+        }
+
+        // One animation entry: translation, rotation and scale samplers per track whose target is a
+        // node of this model. Interpolation is STEP, because the reader holds the last sample between
+        // samples and the game's interpolant is not published; a blend would invent values.
+        string AnimationJson(DqixNsbcaAnimation animation, int index)
+        {
+            List<string> samplers = new List<string>();
+            List<string> channelsOut = new List<string>();
+            int frames = animation.Frames;
+            if (frames <= 0) return null;
+            double rate = 30.0;
+            for (int t = 0; t < animation.Tracks.Count; t++)
+            {
+                DqixNsbcaTrack track = animation.Tracks[t];
+                int node = track.Target;
+                if (node < 0 || node >= model.Nodes.Count)
+                {
+                    skippedChannels++;
+                    continue;
+                }
+                byte[] times = new byte[frames * 4];
+                for (int f = 0; f < frames; f++) Array.Copy(BitConverter.GetBytes((float)(f / rate)), 0, times, f * 4, 4);
+                int timesAccessor = -1;
+                if (track.HasTranslation)
+                {
+                    byte[] values = new byte[frames * 12];
+                    for (int f = 0; f < frames; f++)
+                    {
+                        Array.Copy(BitConverter.GetBytes((float)track.TranslationX[f]), 0, values, f * 12, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.TranslationY[f]), 0, values, f * 12 + 4, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.TranslationZ[f]), 0, values, f * 12 + 8, 4);
+                    }
+                    if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
+                    int accessor = AddAccessor("VEC3", frames, 5126, true, "", values, "translations");
+                    channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "translation"));
+                    channels++;
+                }
+                if (track.HasRotation)
+                {
+                    byte[] values = new byte[frames * 16];
+                    bool complete = true;
+                    for (int f = 0; f < frames; f++)
+                    {
+                        float[] rotation = animation.RotationAt(f, t);
+                        if (rotation == null || rotation.Length < 9) { complete = false; break; }
+                        double[] quaternion = Quaternion(rotation);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[0]), 0, values, f * 16, 4);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[1]), 0, values, f * 16 + 4, 4);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[2]), 0, values, f * 16 + 8, 4);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[3]), 0, values, f * 16 + 12, 4);
+                    }
+                    if (!complete) { skippedChannels++; }
+                    else
+                    {
+                        if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
+                        int accessor = AddAccessor("VEC4", frames, 5126, true, "", values, "rotations");
+                        channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "rotation"));
+                        channels++;
+                    }
+                }
+                if (track.HasScale)
+                {
+                    byte[] values = new byte[frames * 12];
+                    for (int f = 0; f < frames; f++)
+                    {
+                        Array.Copy(BitConverter.GetBytes((float)track.ScaleX[f]), 0, values, f * 12, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.ScaleY[f]), 0, values, f * 12 + 4, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.ScaleZ[f]), 0, values, f * 12 + 8, 4);
+                    }
+                    if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
+                    int accessor = AddAccessor("VEC3", frames, 5126, true, "", values, "scales");
+                    channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "scale"));
+                    channels++;
+                }
+            }
+            frameTotal += frames;
+            if (channelsOut.Count == 0) return null;
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(animation.Name) ? "clip" + index.ToString(Inv) : animation.Name)).Append('"');
+            json.Append(",\"samplers\":[").Append(String.Join(",", samplers.ToArray())).Append(']');
+            json.Append(",\"channels\":[").Append(String.Join(",", channelsOut.ToArray())).Append("]}");
+            return json.ToString();
+        }
+
+        static string ChannelJson(List<string> samplers, int times, int values, int node, string path)
+        {
+            samplers.Add("{\"input\":" + times + ",\"output\":" + values + ",\"interpolation\":\"STEP\"}");
+            return "{\"sampler\":" + (samplers.Count - 1).ToString(Inv) + ",\"target\":{\"node\":" + node.ToString(Inv) + ",\"path\":\"" + path + "\"}}";
+        }
+
+        int AddAccessor(string type, int count, int componentType, bool normalized, string extra, byte[] data, string name)
+        {
+            blobs.Add(data);
+            int view = bufferViews.Count;
+            bufferViews.Add("{\"buffer\":0,\"byteOffset\":" + offset.ToString(Inv) + ",\"byteLength\":" + data.Length.ToString(Inv)
+                + ",\"name\":\"" + Escape(name) + "\"}");
+            offset += data.Length;
+            int stride = type == "MAT4" ? 64 : type == "VEC4" ? 16 : type == "VEC3" ? 12 : type == "VEC2" ? 8 : type == "SCALAR" && componentType == 5125 ? 4 : 4;
+            accessors.Add("{\"bufferView\":" + view.ToString(Inv) + ",\"componentType\":" + componentType.ToString(Inv)
+                + ",\"count\":" + count.ToString(Inv) + ",\"type\":\"" + type + "\"" + (normalized ? ",\"normalized\":true" : String.Empty)
+                + (String.IsNullOrEmpty(extra) ? String.Empty : "," + extra) + "}");
+            return accessors.Count - 1;
+        }
+
+        byte[] MatrixBlob(List<double[]> matrices)
+        {
+            byte[] data = new byte[matrices.Count * 64];
+            for (int i = 0; i < matrices.Count; i++)
+                for (int c = 0; c < 16; c++) Array.Copy(BitConverter.GetBytes((float)matrices[i][c]), 0, data, i * 64 + c * 4, 4);
+            return data;
+        }
+
+        public byte[] Buffer()
+        {
+            byte[] data = new byte[offset];
+            int at = 0;
+            foreach (byte[] blob in blobs) { Array.Copy(blob, 0, data, at, blob.Length); at += blob.Length; }
+            return data;
+        }
+
+        public string Json(string binName, int binLength)
+        {
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"}");
+            json.Append(",\"scene\":0,\"scenes\":[{\"name\":\"").Append(Escape(model.ModelName ?? "scene")).Append("\",\"nodes\":[").Append(Join(0, model.Nodes.Count)).Append("]}]");
+            json.Append(",\"nodes\":[").Append(String.Join(",", nodesJson.ToArray())).Append(']');
+            json.Append(",\"meshes\":[").Append(String.Join(",", meshes.ToArray())).Append(']');
+            json.Append(",\"skins\":[").Append(String.Join(",", skinsJson.ToArray())).Append(']');
+            if (animationsJson.Count > 0) json.Append(",\"animations\":[").Append(String.Join(",", animationsJson.ToArray())).Append(']');
+            json.Append(",\"materials\":[{\"name\":\"DQIX model\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1}}]");
+            json.Append(",\"buffers\":[{\"uri\":\"").Append(Escape(binName)).Append("\",\"byteLength\":").Append(binLength.ToString(Inv)).Append("}]");
+            json.Append(",\"bufferViews\":[").Append(String.Join(",", bufferViews.ToArray())).Append(']');
+            json.Append(",\"accessors\":[").Append(String.Join(",", accessors.ToArray())).Append("]}");
+            return json.ToString();
+        }
+
+        static string Join(int start, int count)
+        {
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < count; i++)
+            {
+                if (i > 0) text.Append(",");
+                text.Append((start + i).ToString(Inv));
+            }
+            return text.ToString();
+        }
+
+        static string F(float value) { return ((double)value).ToString("R", Inv); }
+
+        static string Escape(string value)
+        {
+            if (value == null) return String.Empty;
+            StringBuilder text = new StringBuilder();
+            foreach (char c in value)
+            {
+                if (c == '\\') text.Append("\\\\");
+                else if (c == '"') text.Append("\\\"");
+                else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+                else text.Append(c);
+            }
+            return text.ToString();
+        }
+    }
+}

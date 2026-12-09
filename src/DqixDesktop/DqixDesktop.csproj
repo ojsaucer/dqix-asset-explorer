@@ -1,0 +1,23 @@
+<!--
+  Port of the DQIX Asset Explorer sources to a normal Windows Forms application.
+  This project exists only on the csharp-migration branch; the PowerShell app is untouched.
+  Declared target is .NET 10 LTS. On a machine with only SDK 5.0.301 the build is run with
+  -p:TargetFramework=net5.0-windows as a stand-in; nothing here needs .NET 10 specifically.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DQIXAssetExplorer</AssemblyName>
+    <RootNamespace>Dqix</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>CS0169;CS0414;CS0649;CS8981</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>

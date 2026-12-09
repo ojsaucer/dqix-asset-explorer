@@ -31,6 +31,13 @@
 /porting/**/obj/
 /porting/**/*.log
 
+# Ported application sources: code only, never build output.
+!/src/
+!/src/**
+/src/**/bin/
+/src/**/obj/
+/src/**/*.log
+
 # Authored documentation and contract tests (Wave 0/1).
 !/docs/
 !/docs/**

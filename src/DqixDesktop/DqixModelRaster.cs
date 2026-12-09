@@ -1,0 +1,930 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Media.Media3D;
+using DrawingRectangle = System.Drawing.Rectangle;
+using WpfPoint = System.Windows.Point;
+
+// Renderer-neutral software rasterizer for the embedded static model preview.
+// It renders the already-verified DqixModelPart data (positions, triangle indices, UVs) and the
+// already-verified native-addressing atlas PNGs. Its only sampler is point (nearest) sampling by
+// default, which matches the DS 3D hardware (TEXIMAGE_PARAM has no filtering mode; textures are
+// point-sampled). An explicit bilinear mode is available for display comparison only.
+//
+// This type intentionally depends on nothing but the BCL, System.Drawing and WPF geometry value
+// types (Point3D/Vector3D/Point). It never samples, invents, upscales or rewrites native pixels;
+// the caller supplies the exact atlas image it has already hash-verified.
+public enum DqixModelSampling
+{
+    Nearest,
+    Bilinear
+}
+
+public sealed class DqixModelRasterOptions
+{
+    public DqixModelSampling Sampling = DqixModelSampling.Nearest;
+    public bool TwoSided = true;
+    // Matches the retained WPF scene: AmbientLight(150,150,150) + white DirectionalLight(-1,-2,-3).
+    public double Ambient = 150.0 / 255.0;
+    public Vector3D LightDirection = new Vector3D(-1, -2, -3);
+    public int BackgroundR = 28, BackgroundG = 32, BackgroundB = 42;
+    public bool DrawTextured = true;
+    // Edge anti-aliasing by supersampling: the scene is rasterised at Supersample x in each axis and
+    // box-downsampled. 1 disables it. The DS anti-aliases opaque polygon edges only (never texture
+    // interiors), so this is a display refinement, not texture filtering. Clamped to 1..4 at render.
+    public int Supersample = 1;
+}
+
+// Orbit camera with the exact parameterisation used by the retained WPF presenter, so camera
+// position, orbit, zoom, fit and reset stay deterministic and comparable.
+public sealed class DqixModelCamera
+{
+    public Point3D Center;
+    public double Radius = 1, Distance = 2, Yaw = 0.5, Pitch = 0.15;
+    public double FieldOfView = 45;
+    public double NearFactor = 0.01, FarFactor = 100;
+    const double PitchLimit = 1.4;
+
+    Vector3D Offset()
+    {
+        return new Vector3D(Math.Sin(Yaw) * Math.Cos(Pitch), Math.Sin(Pitch), Math.Cos(Yaw) * Math.Cos(Pitch)) * Distance;
+    }
+    public Point3D Position
+    {
+        get { var offset = Offset(); return new Point3D(Center.X + offset.X, Center.Y + offset.Y, Center.Z + offset.Z); }
+    }
+    public void Orbit(double horizontal, double vertical)
+    {
+        Yaw += horizontal; Pitch = Math.Max(-PitchLimit, Math.Min(PitchLimit, Pitch + vertical));
+    }
+    public void Zoom(double factor)
+    {
+        if (Radius <= 0) return;
+        Distance = Math.Max(Radius * 1.1, Math.Min(Radius * 20, Distance * factor));
+    }
+    public void Fit(double aspect)
+    {
+        if (Radius <= 0) return;
+        double a = Math.Max(0.1, aspect);
+        Distance = Radius / Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) * Math.Min(1, a))) * 1.1;
+    }
+    public void Reset(double aspect)
+    {
+        Yaw = 0.5; Pitch = 0.15; Fit(aspect);
+    }
+    public double Near { get { return Math.Max(1e-6, Radius * NearFactor); } }
+    public double Far { get { return Math.Max(Near * 2, Radius * FarFactor); } }
+}
+
+// An exact BGRA copy of one verified atlas PNG. Loading never resamples: it is a byte-for-byte
+// format normalisation only.
+public sealed class DqixModelTexture
+{
+    public int Width { get; private set; }
+    public int Height { get; private set; }
+    public byte[] Pixels { get; private set; }
+    // Area materials retain native addressing instead of expanding potentially huge
+    // repeated terrain atlases. Existing model atlases keep the clamp defaults.
+    public bool RepeatS, RepeatT, MirrorS, MirrorT;
+    DqixModelTexture() { }
+    public static DqixModelTexture FromFile(string path)
+    {
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var source = new Bitmap(stream))
+        using (var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb))
+        {
+            using (var graphics = Graphics.FromImage(copy)) graphics.DrawImageUnscaled(source, 0, 0);
+            var area = new DrawingRectangle(0, 0, copy.Width, copy.Height);
+            var data = copy.LockBits(area, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                var pixels = new byte[copy.Width * copy.Height * 4];
+                for (int y = 0; y < copy.Height; y++)
+                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * copy.Width * 4, copy.Width * 4);
+                return new DqixModelTexture { Width = copy.Width, Height = copy.Height, Pixels = pixels };
+            }
+            finally { copy.UnlockBits(data); }
+        }
+    }
+}
+
+// A BGRA colour buffer plus an inverse-depth (1/z) buffer. Larger inverse depth is closer.
+public sealed class DqixModelFrame
+{
+    public readonly int Width, Height;
+    public readonly byte[] Pixels;
+    public bool TransparentOutput;
+    readonly float[] depth;
+    public DqixModelFrame(int width, int height, int r, int g, int b)
+    {
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) throw new ArgumentOutOfRangeException("width", "Frame dimensions outside bounded support.");
+        Width = width; Height = height;
+        Pixels = new byte[width * height * 4];
+        depth = new float[width * height];
+        for (int i = 0; i < Pixels.Length; i += 4)
+        {
+            Pixels[i] = (byte)b; Pixels[i + 1] = (byte)g; Pixels[i + 2] = (byte)r; Pixels[i + 3] = 255;
+        }
+    }
+    // Transparent background (alpha 0) for preview-content export.
+    public DqixModelFrame(int width, int height)
+    {
+        if (width <= 0 || height <= 0 || width > 4096 || height > 4096) throw new ArgumentOutOfRangeException("width", "Frame dimensions outside bounded support.");
+        Width = width; Height = height;
+        Pixels = new byte[width * height * 4];
+        depth = new float[width * height];
+        TransparentOutput = true;
+        // all zeros => transparent black background
+    }
+    public float[] Depth { get { return depth; } }
+    public Bitmap ToBitmap()
+    {
+        var bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
+        var area = new DrawingRectangle(0, 0, Width, Height);
+        var data = bitmap.LockBits(area, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            for (int y = 0; y < Height; y++) Marshal.Copy(Pixels, y * Width * 4, IntPtr.Add(data.Scan0, y * data.Stride), Width * 4);
+        }
+        finally { bitmap.UnlockBits(data); }
+        return bitmap;
+    }
+}
+
+public static class DqixModelRasterizer
+{
+    struct ViewVertex { public double X, Y, Z, U, V; }
+    struct ScreenVertex { public double X, Y, InvZ, U, V; }
+
+    // Returns the number of source triangles submitted (equal to mesh.Triangles), so callers can
+    // assert the renderer received the whole parsed mesh exactly like the WPF scene check did.
+    public static int Render(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
+        Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, CancellationToken token)
+    {
+        if (frame == null || camera == null || parts == null) throw new ArgumentNullException("frame");
+        if (options == null) options = new DqixModelRasterOptions();
+        int supersample = options.Supersample < 1 ? 1 : (options.Supersample > 4 ? 4 : options.Supersample);
+        if (supersample == 1) return RenderCore(frame, camera, parts, textures, options, token);
+        // Supersample: rasterise into a larger frame with identical aspect, then box-downsample.
+        var high = new DqixModelFrame(frame.Width * supersample, frame.Height * supersample,
+            options.BackgroundR, options.BackgroundG, options.BackgroundB);
+        int submitted = RenderCore(high, camera, parts, textures, options, token);
+        Downsample(high, frame, supersample);
+        return submitted;
+    }
+
+    static int RenderCore(DqixModelFrame frame, DqixModelCamera camera, IList<DqixModelPart> parts,
+        Func<DqixModelPart, DqixModelTexture> textures, DqixModelRasterOptions options, CancellationToken token)
+    {
+        if (textures == null) textures = delegate { return null; };
+
+        Point3D eye = camera.Position;
+        Vector3D forward = camera.Center - eye;
+        if (forward.LengthSquared < 1e-18) forward = new Vector3D(0, 0, 1); else forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+
+        double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
+        double aspect = frame.Width / (double)frame.Height;
+        double near = camera.Near;
+
+        int submitted = 0;
+        foreach (var part in parts.OrderBy(delegate(DqixModelPart p) { return p.HasAlpha; }))
+        {
+            if (part == null || part.Indices == null || part.Positions == null) continue;
+            DqixModelTexture texture = null;
+            bool textured = options.DrawTextured && part.HasTextureCoordinates && part.TexturePath != null;
+            if (textured) texture = textures(part);
+            bool opaque = !part.HasAlpha;
+            for (int t = 0; t + 2 < part.Indices.Count; t += 3)
+            {
+                token.ThrowIfCancellationRequested();
+                int i0 = part.Indices[t], i1 = part.Indices[t + 1], i2 = part.Indices[t + 2];
+                submitted++;
+                if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= part.Positions.Count || i1 >= part.Positions.Count || i2 >= part.Positions.Count) continue;
+
+                var a = View(part.Positions[i0], textured ? part.UV[i0] : default(WpfPoint), eye, right, up, forward);
+                var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
+                var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
+
+                // Models are rendered unlit to match the in-game appearance more closely.
+                double shade = 1.0;
+
+                var clipped = ClipNear(new[] { a, b, c }, near);
+                for (int k = 2; k < clipped.Count; k++)
+                    Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
+                        Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
+                        Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
+                        texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
+                         part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part);
+            }
+        }
+        return submitted;
+    }
+
+    // Box-downsamples a supersampled BGRA frame into the target BGRA frame. Both are opaque.
+    static void Downsample(DqixModelFrame source, DqixModelFrame target, int factor)
+    {
+        var s = source.Pixels; var t = target.Pixels;
+        int sourceStride = source.Width * 4, targetStride = target.Width * 4;
+        int samples = factor * factor;
+        for (int y = 0; y < target.Height; y++)
+        {
+            int sourceRow = y * factor * sourceStride;
+            int targetRow = y * targetStride;
+            for (int x = 0; x < target.Width; x++)
+            {
+                int b = 0, g = 0, r = 0;
+                for (int dy = 0; dy < factor; dy++)
+                {
+                    int row = sourceRow + dy * sourceStride + x * factor * 4;
+                    for (int dx = 0; dx < factor; dx++)
+                    {
+                        int i = row + dx * 4;
+                        b += s[i]; g += s[i + 1]; r += s[i + 2];
+                    }
+                }
+                int o = targetRow + x * 4;
+                t[o] = (byte)(b / samples); t[o + 1] = (byte)(g / samples); t[o + 2] = (byte)(r / samples); t[o + 3] = 255;
+            }
+        }
+    }
+
+    static ViewVertex View(Point3D p, WpfPoint uv, Point3D eye, Vector3D right, Vector3D up, Vector3D forward)
+    {
+        Vector3D d = p - eye;
+        return new ViewVertex { X = Vector3D.DotProduct(d, right), Y = Vector3D.DotProduct(d, up), Z = Vector3D.DotProduct(d, forward), U = uv.X, V = uv.Y };
+    }
+
+    static ScreenVertex Project(ViewVertex v, double tanHalf, double aspect, int width, int height)
+    {
+        double denom = v.Z * tanHalf;
+        double ndcX = denom == 0 ? 0 : (v.X / aspect) / denom;
+        double ndcY = denom == 0 ? 0 : v.Y / denom;
+        return new ScreenVertex { X = (ndcX * 0.5 + 0.5) * width, Y = (0.5 - ndcY * 0.5) * height, InvZ = 1.0 / v.Z, U = v.U, V = v.V };
+    }
+
+    static double Shade(DqixModelPart part, int i0, int i1, int i2, Vector3D light, DqixModelRasterOptions options)
+    {
+        Vector3D n = new Vector3D();
+        bool haveNormals = part != null && part.Normals != null && part.Normals.Count == part.Positions.Count
+            && i0 < part.Normals.Count && i1 < part.Normals.Count && i2 < part.Normals.Count;
+        if (haveNormals)
+        {
+            n = part.Normals[i0] + part.Normals[i1] + part.Normals[i2];
+        }
+        if (n.LengthSquared < 1e-18 && part != null && part.Positions != null
+            && i0 < part.Positions.Count && i1 < part.Positions.Count && i2 < part.Positions.Count)
+        {
+            n = Vector3D.CrossProduct(part.Positions[i1] - part.Positions[i0], part.Positions[i2] - part.Positions[i0]);
+        }
+        if (n.LengthSquared < 1e-18) return options.Ambient;
+        n.Normalize();
+        double nd = Vector3D.DotProduct(n, light);
+        if (options.TwoSided && nd < 0) nd = -nd;
+        if (nd < 0) nd = 0;
+        return Math.Min(1.0, options.Ambient + nd);
+    }
+
+    static List<ViewVertex> ClipNear(ViewVertex[] polygon, double near)
+    {
+        var output = new List<ViewVertex>(4);
+        for (int i = 0; i < polygon.Length; i++)
+        {
+            ViewVertex current = polygon[i], next = polygon[(i + 1) % polygon.Length];
+            bool currentIn = current.Z >= near, nextIn = next.Z >= near;
+            if (currentIn) output.Add(current);
+            if (currentIn != nextIn)
+            {
+                double t = (near - current.Z) / (next.Z - current.Z);
+                output.Add(new ViewVertex { X = current.X + (next.X - current.X) * t, Y = current.Y + (next.Y - current.Y) * t, Z = near,
+                    U = current.U + (next.U - current.U) * t, V = current.V + (next.V - current.V) * t });
+            }
+        }
+        return output;
+    }
+
+    static void Raster(DqixModelFrame frame, ScreenVertex v0, ScreenVertex v1, ScreenVertex v2,
+        DqixModelTexture texture, double shade, bool writeDepth, bool bilinear, CancellationToken token,
+        bool flatColor, int flatR, int flatG, int flatB, DqixModelPart material)
+    {
+        double area = (v1.X - v0.X) * (v2.Y - v0.Y) - (v1.Y - v0.Y) * (v2.X - v0.X);
+        if (Math.Abs(area) < 1e-12) return;
+        int minX = (int)Math.Floor(Math.Min(v0.X, Math.Min(v1.X, v2.X)));
+        int maxX = (int)Math.Ceiling(Math.Max(v0.X, Math.Max(v1.X, v2.X)));
+        int minY = (int)Math.Floor(Math.Min(v0.Y, Math.Min(v1.Y, v2.Y)));
+        int maxY = (int)Math.Ceiling(Math.Max(v0.Y, Math.Max(v1.Y, v2.Y)));
+        if (minX < 0) minX = 0; if (minY < 0) minY = 0;
+        if (maxX >= frame.Width) maxX = frame.Width - 1; if (maxY >= frame.Height) maxY = frame.Height - 1;
+        if (minX > maxX || minY > maxY) return;
+        double invArea = 1.0 / area;
+        var pixels = frame.Pixels; var depth = frame.Depth;
+        int stride = frame.Width * 4;
+        for (int y = minY; y <= maxY; y++)
+        {
+            if ((y & 15) == 0) token.ThrowIfCancellationRequested();
+            double py = y + 0.5;
+            for (int x = minX; x <= maxX; x++)
+            {
+                double px = x + 0.5;
+                double w0 = ((v1.X - px) * (v2.Y - py) - (v1.Y - py) * (v2.X - px)) * invArea;
+                if (w0 < 0) continue;
+                double w1 = ((v2.X - px) * (v0.Y - py) - (v2.Y - py) * (v0.X - px)) * invArea;
+                if (w1 < 0) continue;
+                double w2 = 1.0 - w0 - w1;
+                if (w2 < 0) continue;
+                double invZ = w0 * v0.InvZ + w1 * v1.InvZ + w2 * v2.InvZ;
+                if (invZ <= 0) continue;
+                int index = y * frame.Width + x;
+                if (invZ <= depth[index]) continue;
+
+                int r, g, b, a;
+                if (texture != null)
+                {
+                    // Always perspective-correct: interpolate UV in homogeneous space.
+                    double u = (w0 * v0.U * v0.InvZ + w1 * v1.U * v1.InvZ + w2 * v2.U * v2.InvZ) / invZ;
+                    double v = (w0 * v0.V * v0.InvZ + w1 * v1.V * v1.InvZ + w2 * v2.V * v2.InvZ) / invZ;
+                    Sample(texture, u, v, bilinear, out r, out g, out b, out a);
+                }
+                else if (flatColor) { r = flatR; g = flatG; b = flatB; a = 255; }
+                else { r = 230; g = 65; b = 175; a = 255; }
+
+                if (material.ApplyMaterial)
+                {
+                    a = a * Math.Max(0, Math.Min(31, material.NativeAlpha)) / 31;
+                    r = r * material.MaterialR / 255; g = g * material.MaterialG / 255; b = b * material.MaterialB / 255;
+                    // Ambient tints the diffuse; specular is added like emission (view-independent approximation).
+                    if (material.ApplyAmbient)
+                    {
+                        r = r * material.AmbientR / 255; g = g * material.AmbientG / 255; b = b * material.AmbientB / 255;
+                    }
+                }
+
+                if (a <= 0) continue;
+                r = (int)(r * shade); g = (int)(g * shade); b = (int)(b * shade);
+                if (material.ApplyMaterial) {
+                    int specR = material.ApplyAmbient ? material.SpecularR : 0;
+                    int specG = material.ApplyAmbient ? material.SpecularG : 0;
+                    int specB = material.ApplyAmbient ? material.SpecularB : 0;
+                    r = Math.Min(255, r + material.EmissionR + specR); g = Math.Min(255, g + material.EmissionG + specG); b = Math.Min(255, b + material.EmissionB + specB);
+                }
+                int offset = index * 4;
+                if (a >= 255)
+                {
+                    pixels[offset] = (byte)b; pixels[offset + 1] = (byte)g; pixels[offset + 2] = (byte)r; pixels[offset + 3] = 255;
+                    // Every fully opaque texel occludes geometry behind it, even on materials that also carry
+                    // transparent (hole) texels. Depth must not be skipped for the whole material.
+                    depth[index] = (float)invZ;
+                }
+                else if (writeDepth)
+                {
+                    // Opaque part with a colour-keyed translucent texel: blend, but do not let a partial
+                    // texel block nearer geometry behind it. Holes (a==0) already discard above.
+                    Blend(pixels, offset, r, g, b, a, frame.TransparentOutput);
+                }
+                else Blend(pixels, offset, r, g, b, a, frame.TransparentOutput);
+            }
+        }
+    }
+
+    static void Blend(byte[] pixels, int offset, int r, int g, int b, int a, bool transparent)
+    {
+        int inverse = 255 - a;
+        pixels[offset] = (byte)((b * a + pixels[offset] * inverse + 127) / 255);
+        pixels[offset + 1] = (byte)((g * a + pixels[offset + 1] * inverse + 127) / 255);
+        pixels[offset + 2] = (byte)((r * a + pixels[offset + 2] * inverse + 127) / 255);
+        if (transparent) pixels[offset + 3] = (byte)Math.Max(pixels[offset + 3], a);
+        else pixels[offset + 3] = 255;
+    }
+
+    static void Sample(DqixModelTexture texture, double u, double v, bool bilinear, out int r, out int g, out int b, out int a)
+    {
+        int w = texture.Width, h = texture.Height;
+        if (!bilinear)
+        {
+            int tx = (int)Math.Floor(u * w), ty = (int)Math.Floor(v * h);
+            tx = Address(tx, w, texture.RepeatS, texture.MirrorS);
+            ty = Address(ty, h, texture.RepeatT, texture.MirrorT);
+            int i = (ty * w + tx) * 4;
+            b = texture.Pixels[i]; g = texture.Pixels[i + 1]; r = texture.Pixels[i + 2]; a = texture.Pixels[i + 3];
+            return;
+        }
+        double fx = u * w - 0.5, fy = v * h - 0.5;
+        int x0 = (int)Math.Floor(fx), y0 = (int)Math.Floor(fy);
+        double ax = fx - x0, ay = fy - y0;
+        int x1 = x0 + 1, y1 = y0 + 1;
+        x0 = Address(x0, w, texture.RepeatS, texture.MirrorS); x1 = Address(x1, w, texture.RepeatS, texture.MirrorS);
+        y0 = Address(y0, h, texture.RepeatT, texture.MirrorT); y1 = Address(y1, h, texture.RepeatT, texture.MirrorT);
+        int i00 = (y0 * w + x0) * 4, i10 = (y0 * w + x1) * 4, i01 = (y1 * w + x0) * 4, i11 = (y1 * w + x1) * 4;
+        b = Mix(texture.Pixels[i00], texture.Pixels[i10], texture.Pixels[i01], texture.Pixels[i11], ax, ay, 0);
+        g = Mix(texture.Pixels[i00 + 1], texture.Pixels[i10 + 1], texture.Pixels[i01 + 1], texture.Pixels[i11 + 1], ax, ay, 1);
+        r = Mix(texture.Pixels[i00 + 2], texture.Pixels[i10 + 2], texture.Pixels[i01 + 2], texture.Pixels[i11 + 2], ax, ay, 2);
+        a = Mix(texture.Pixels[i00 + 3], texture.Pixels[i10 + 3], texture.Pixels[i01 + 3], texture.Pixels[i11 + 3], ax, ay, 3);
+    }
+
+    static int Mix(int p00, int p10, int p01, int p11, double ax, double ay, int channel)
+    {
+        double top = p00 + (p10 - p00) * ax, bottom = p01 + (p11 - p01) * ax;
+        return (int)Math.Round(top + (bottom - top) * ay);
+    }
+
+    public static int Address(int value, int dimension, bool repeat, bool mirror)
+    {
+        if (dimension <= 0) throw new ArgumentOutOfRangeException("dimension");
+        if (repeat)
+        {
+            int period = mirror ? checked(dimension * 2) : dimension;
+            int n = value % period; if (n < 0) n += period;
+            return n < dimension ? n : period - 1 - n;
+        }
+        if (value < 0) return 0;
+        return value >= dimension ? dimension - 1 : value;
+    }
+}
+
+// Applies one verified joint clip (or the rest pose) to a skinned DqixModelMesh and writes the posed
+// points back into every part, in place. Matrix3D is row-vector (p' = p . M) and Append(n) mutates
+// to m . n, so a joint chain is composed local-first exactly like the parser's World() helper.
+// Sampling is smooth (per-joint SRT slerp) by default; the step path holds the last sample at or
+// before the query time and never interpolates. Authored samples are used verbatim in both modes,
+// so smooth and step agree bit-for-bit on every key.
+public static class DqixModelSkin
+{
+    // The only "is this mesh poseable" gate callers need. The influence table's null-ness is the
+    // single signal the parser guarantees (section 2.4); the remaining skin arrays are non-null
+    // whenever it is.
+    public static bool Supported(DqixModelMesh mesh)
+    {
+        return mesh != null && mesh.InfluenceCount != null && mesh.BindPositions != null
+            && mesh.JointParent != null;
+    }
+
+    static int Expand5To8(int n) { return (n << 3) | (n >> 2); }
+
+    // Phase 3: apply material (BTA0/nsbta) UV SRT and colour animation to every part that has a matching
+    // native material track, using the given frame index. Pattern (BTP0) frame keys are sampled and recorded on
+    // each part (PatternTexture/PatternPalette); the frame texture is swapped in from the natively extracted
+    // per-frame PNG (patKey.Path) when it exists on disk, otherwise the part keeps its base texture path.
+    // Rest UV is snapshotted into SourceUV on first use so the transform is recomputed from the rest each frame.
+    public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame)
+    {
+        ApplyMaterialAnimation(mesh, frame, null);
+    }
+
+    // Optional pattern texture resolver: maps a native pattern-frame texture name (from BTP0) to a converted
+    // PNG path. Used only as a fallback when native extraction did not produce a per-frame PNG (patKey.Path is
+    // null or missing on disk); the natively extracted PNG (patKey.Path) takes precedence when present.
+    public static void ApplyMaterialAnimation(DqixModelMesh mesh, int frame, Dictionary<string, string> patternTextures)
+    {
+        if (mesh == null || (mesh.MaterialTracks.Count == 0 && mesh.PatternClips.Count == 0)) return;
+        foreach (var part in mesh.Parts)
+        {
+            if (part.SourceUV.Count != part.UV.Count) { part.SourceUV.Clear(); foreach (var p in part.UV) part.SourceUV.Add(p); }
+            // Restore base (rest) texture/UV identity before applying this frame, so a frame without a
+            // resolved pattern key (or with material animation disabled between calls) does not stay
+            // stuck on a previous frame's swapped texture.
+            // Restore base texture only when it is resolvable; never propagate a pending/deleted path.
+            if (part.BaseTexturePath != null)
+            {
+                bool pending = part.BaseTexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (pending || !File.Exists(part.BaseTexturePath))
+                {
+                    if (part.TexturePath != null && part.TexturePath.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(part.TexturePath))
+                        part.BaseTexturePath = part.TexturePath;
+                    else part.BaseTexturePath = null;
+                }
+                if (part.BaseTexturePath != null)
+                {
+                    part.TexturePath = part.BaseTexturePath;
+                    part.TextureSHA256 = part.BaseTextureSHA256;
+                }
+            }
+            if (part.SourceUV.Count == part.UV.Count && part.SourceUV.Count > 0) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+            part.PatternTexture = null;
+            part.PatternPalette = null;
+            var track = mesh.MaterialTracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
+            if (track != null)
+            {
+            int f = track.Frames > 0 ? (int)(frame % track.Frames) : 0;
+            if (track.UV)
+            {
+                var addr = part.Address as DqixModelResources.Addressing;
+                if (addr != null && addr.TransformResolved == false)
+                {
+                    // Resolve lazily using the part's native dimensions as the texture dimensions (approximation).
+                    var tex = new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 };
+                    try { DqixModelResources.ResolveTextureTransform(addr, tex); } catch { /* leave unresolved; skip transform */ }
+                }
+                int rot = track.Channels[2][f];
+                if (addr != null && addr.TransformResolved)
+                {
+                    addr.ScaleX = track.Channels[0][f]; addr.ScaleY = track.Channels[1][f];
+                    addr.TranslateX = track.Channels[3][f]; addr.TranslateY = track.Channels[4][f];
+                    bool baked = (addr.Flags & 1) != 0 && (addr.Flags & 14) == 12;
+                    bool resolved = addr.TransformResolved;
+                    try { DqixModelResources.ResolveTextureTransform(addr, new DqixTextureEvidence.Texture { Width = addr.Width, Height = addr.Height, OriginalWidth = addr.Width, OriginalHeight = addr.Height, Params = 0 }); resolved = addr.TransformResolved; }
+                    catch { resolved = false; }
+                    if (resolved)
+                    {
+                        // Base transform (scale/translate), ignoring rotation.
+                        var baseUv = new System.Collections.Generic.List<System.Windows.Point>();
+                        foreach (var p in part.SourceUV)
+                            baseUv.Add(new System.Windows.Point(
+                                p.X / (baked && addr.ScaleX != 0 ? addr.ScaleX / 4096.0 : 1.0) * addr.UMultiplier + addr.UOffset,
+                                p.Y / (baked && addr.ScaleY != 0 ? addr.ScaleY / 4096.0 : 1.0) * addr.VMultiplier + addr.VOffset));
+                        if (rot != 0x10000000)
+                        {
+                            // Apply approximate 2D rotation around the texture centre.
+                            int sinRaw = rot & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+                            int cosRaw = (rot >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+                            double sinV = sinRaw / 4096.0; double cosV = cosRaw / 4096.0;
+                            if ((!double.IsNaN(sinV) && !double.IsInfinity(sinV)) && (!double.IsNaN(cosV) && !double.IsInfinity(cosV)))
+                            {
+                                var rotUv = new System.Collections.Generic.List<System.Windows.Point>();
+                                bool bad = false;
+                                foreach (var pt in baseUv)
+                                {
+                                    double x = pt.X - 0.5; double y = pt.Y - 0.5;
+                                    double rx = x * cosV - y * sinV;
+                                    double ry = x * sinV + y * cosV;
+                                    double ru = rx + 0.5; double rv = ry + 0.5;
+                                    if (!(!double.IsNaN(ru) && !double.IsInfinity(ru)) || !(!double.IsNaN(rv) && !double.IsInfinity(rv))) { bad = true; break; }
+                                    rotUv.Add(new System.Windows.Point(ru, rv));
+                                }
+                                if (!bad && rotUv.Count == baseUv.Count) { part.UV.Clear(); foreach (var pt in rotUv) part.UV.Add(pt); }
+                                else { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+                            }
+                            else { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+                        }
+                        else
+                        {
+                            part.UV.Clear(); foreach (var pt in baseUv) part.UV.Add(pt);
+                        }
+                    }
+                    else
+                    {
+                        // unresolved: restore rest UV
+                        part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p);
+                    }
+                }
+                else
+                {
+                    // non-constant rotation not supported by this path; restore rest UV
+                    part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p);
+                }
+            }
+            else
+            {
+                // colour track: channels 0 (diffuse RGB555-ish), 3 (emission), 4 (alpha)
+                int diffuse = track.Channels[0][f];
+                int ambient = track.Channels[1][f];
+                int specular = track.Channels[2][f];
+                int emission = track.Channels[3][f];
+                int alpha = track.Channels[4][f];
+                part.MaterialR = Expand5To8(diffuse & 31); part.MaterialG = Expand5To8((diffuse >> 5) & 31); part.MaterialB = Expand5To8((diffuse >> 10) & 31);
+                part.AmbientR = Expand5To8(ambient & 31); part.AmbientG = Expand5To8((ambient >> 5) & 31); part.AmbientB = Expand5To8((ambient >> 10) & 31);
+                part.SpecularR = Expand5To8(specular & 31); part.SpecularG = Expand5To8((specular >> 5) & 31); part.SpecularB = Expand5To8((specular >> 10) & 31);
+                part.EmissionR = Expand5To8(emission & 31); part.EmissionG = Expand5To8((emission >> 5) & 31); part.EmissionB = Expand5To8((emission >> 10) & 31);
+                part.NativeAlpha = Math.Min(31, alpha);
+                part.ApplyMaterial = true;
+            }
+            }
+            else
+            {
+                if (part.SourceUV.Count == part.UV.Count) { part.UV.Clear(); foreach (var p in part.SourceUV) part.UV.Add(p); }
+            }
+
+            // Pattern (BTP0) frame swap: sample the frame index, record the resolved key, and swap the part's
+            // texture path when a resolver supplies a converted PNG for that native texture name.
+            var pclip = mesh.PatternClips.FirstOrDefault();
+            var ptrack = pclip == null ? null : pclip.Tracks.FirstOrDefault(t => String.Equals(t.Material, part.MaterialName, StringComparison.Ordinal));
+            if (ptrack != null && pclip.Frames > 0)
+            {
+                int pf = frame % pclip.Frames; if (pf < 0) pf += pclip.Frames;
+                var key = ptrack.Sample(pf);
+                if (key != null)
+                {
+                    part.PatternTexture = key.Texture;
+                    part.PatternPalette = key.Palette;
+                    // Phase 3: swap to the resolved frame texture + UV when native extraction produced a PNG.
+                    // Fall back to the optional resolver mapping when no natively extracted PNG is available.
+                    string resolvedPath = null;
+                    if (!String.IsNullOrEmpty(key.Path) && key.Path.IndexOf("\\pending-", StringComparison.OrdinalIgnoreCase) < 0 && File.Exists(key.Path)) resolvedPath = key.Path;
+                    else if (patternTextures != null && !String.IsNullOrEmpty(key.Texture) && patternTextures.TryGetValue(key.Texture, out resolvedPath)
+                        && !String.IsNullOrEmpty(resolvedPath) && File.Exists(resolvedPath)) { }
+                    else resolvedPath = null;
+                    if (resolvedPath != null)
+                    {
+                        part.TexturePath = resolvedPath;
+                        try { part.TextureSHA256 = DqixModelResources.Hash(resolvedPath, CancellationToken.None); }
+                        catch { part.TextureSHA256 = null; }
+                        if (key.UV != null && key.UV.Count == part.UV.Count) { part.UV.Clear(); foreach (var u in key.UV) part.UV.Add(u); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Maximum sample count over the clip's tracks, or 0 when the clip has none.
+    public static int Frames(DqixModelClip clip)
+    {
+        if (clip == null || clip.Tracks == null) return 0;
+        int frames = 0;
+        foreach (var track in clip.Tracks)
+            if (track.Times.Length > frames) frames = track.Times.Length;
+        return frames;
+    }
+
+    // The dialect writes one uniform source rate shared by every track, so the first track with a
+    // real interval defines it. 0 means there is no measurable rate (a still pose).
+    public static double SampleRate(DqixModelClip clip)
+    {
+        if (clip == null || clip.Tracks == null) return 0;
+        foreach (var track in clip.Tracks)
+            if (track.Times.Length >= 2) return 1.0 / (track.Times[1] - track.Times[0]);
+        return 0;
+    }
+
+    // Smooth (interpolated) sampling is the default: the three-argument form is exactly the
+    // four-argument form with smooth: true.
+    public static void Pose(DqixModelMesh mesh, int clipIndex, double seconds)
+    {
+        Pose(mesh, clipIndex, seconds, true);
+    }
+
+    public static void Pose(DqixModelMesh mesh, int clipIndex, double seconds, bool smooth)
+    {
+        Check(Supported(mesh), "Skeletal pose is unavailable for this scene.");
+        Check(!double.IsNaN(seconds) && !double.IsInfinity(seconds) && seconds >= 0, "Animation time bound.");
+
+        int joints = mesh.JointParent.Length;
+        var local = new Matrix3D[joints];
+        // Rest is the base pose; a sampled track overrides its joint. Bodies without a track
+        // stay at rest, which is the only verified value available for them.
+        for (int j = 0; j < joints; j++) local[j] = mesh.JointRestLocal[j];
+        if (clipIndex != -1)
+        {
+            Check(clipIndex >= 0 && clipIndex < mesh.Clips.Count, "Animation clip ordinal bound.");
+            foreach (var track in mesh.Clips[clipIndex].Tracks)
+                local[track.Joint] = smooth ? SampleSmooth(track, seconds) : SampleStep(track, seconds);
+        }
+
+        // World matrices, parent before child, iteratively (no recursion): each joint's parent is a
+        // strict tree ancestor, so ordinal order is not safe.
+        var world = new Matrix3D[joints];
+        var done = new bool[joints];
+        for (int j = 0; j < joints; j++)
+        {
+            if (done[j]) continue;
+            var chain = new List<int>();
+            int n = j;
+            while (!done[n])
+            {
+                chain.Add(n);
+                int parent = mesh.JointParent[n];
+                if (parent < 0) break;
+                n = parent;
+            }
+            for (int c = chain.Count - 1; c >= 0; c--)
+            {
+                int index = chain[c];
+                var w = local[index];
+                w.Append(mesh.JointParent[index] >= 0 ? world[mesh.JointParent[index]] : mesh.JointStaticAbove[index]);
+                world[index] = w;
+                done[index] = true;
+            }
+        }
+
+        // Skin matrices S[j] = inverse bind . world.
+        var skin = new Matrix3D[joints];
+        for (int j = 0; j < joints; j++)
+        {
+            skin[j] = mesh.JointInverseBind[j];
+            skin[j].Append(world[j]);
+        }
+
+        int count = mesh.BindPositions.Length;
+        var posed = new Point3D[count];
+        bool hasBindNormals = mesh.SourceNormals != null && mesh.SourceNormals.Count == count;
+        var posedNormals = hasBindNormals ? new Vector3D[count] : null;
+        for (int v = 0; v < count; v++)
+        {
+            Point3D bind = mesh.BindPositions[v];
+            int influences = mesh.InfluenceCount[v];
+            int offset = v * 5;
+            double x = 0, y = 0, z = 0;
+            Vector3D normalAccum = new Vector3D();
+            for (int i = 0; i < influences; i++)
+            {
+                double weight = mesh.InfluenceWeight[offset + i];
+                int joint = mesh.InfluenceJoint[offset + i];
+                Point3D p = skin[joint].Transform(bind);
+                x += weight * p.X;
+                y += weight * p.Y;
+                z += weight * p.Z;
+                if (hasBindNormals)
+                {
+                    Vector3D n = skin[joint].Transform(mesh.SourceNormals[v]);
+                    normalAccum.X += weight * n.X; normalAccum.Y += weight * n.Y; normalAccum.Z += weight * n.Z;
+                }
+            }
+            var point = new Point3D(x, y, z);
+            if (!mesh.InstanceWorld.IsIdentity) point = mesh.InstanceWorld.Transform(point);
+            Check(IsFinite(point.X) && IsFinite(point.Y) && IsFinite(point.Z), "Posed geometry exceeds finite coordinate bounds.");
+            posed[v] = point;
+            if (hasBindNormals)
+            {
+                var normal = new Vector3D(normalAccum.X, normalAccum.Y, normalAccum.Z);
+                if (!mesh.InstanceWorld.IsIdentity) normal = mesh.InstanceWorld.Transform(normal);
+                posedNormals[v] = normal;
+            }
+        }
+
+        // Every part shares vertex count and ordering; write the posed points into all of them.
+        foreach (var part in mesh.Parts)
+        {
+            if (part == null) continue;
+            Check(part.Positions != null && part.Positions.Count == count, "Posed mesh vertex count mismatch.");
+            for (int v = 0; v < count; v++) part.Positions[v] = posed[v];
+            if (posedNormals != null && part.Normals != null && part.Normals.Count == count)
+                for (int v = 0; v < count; v++) part.Normals[v] = posedNormals[v];
+        }
+    }
+
+    // True when every frame of this track can be decomposed, i.e. the track is safe to interpolate.
+    public static bool Smooth(DqixModelJointTrack track)
+    {
+        if (track == null || track.Frames == null) return false;
+        foreach (var frame in track.Frames)
+        {
+            double sx, sy, sz; Vector3D translation; Matrix3D rotation;
+            if (!Decompose(frame, out sx, out sy, out sz, out translation, out rotation)) return false;
+        }
+        return true;
+    }
+
+    // Step sampling: the last index with Times[k] <= seconds, clamped to the final sample.
+    static Matrix3D SampleStep(DqixModelJointTrack track, double seconds)
+    {
+        int k = 0;
+        var times = track.Times;
+        for (int i = 0; i < times.Length; i++)
+        {
+            if (times[i] > seconds) break;
+            k = i;
+        }
+        return track.Frames[k];
+    }
+
+    // Smooth sampling: interpolate the two neighbouring frames per joint. At an authored sample the
+    // stored frame is returned verbatim (no reconstruct round-trip), and a joint whose neighbours
+    // cannot be decomposed falls back to step for that joint only.
+    static Matrix3D SampleSmooth(DqixModelJointTrack track, double seconds)
+    {
+        var times = track.Times;
+        int k = 0;
+        for (int i = 0; i < times.Length; i++)
+        {
+            if (times[i] > seconds) break;
+            k = i;
+        }
+        if (k >= times.Length - 1 || seconds == times[k]) return track.Frames[k];
+        double sx0, sy0, sz0, sx1, sy1, sz1;
+        Vector3D t0, t1;
+        Matrix3D r0, r1;
+        if (!Decompose(track.Frames[k], out sx0, out sy0, out sz0, out t0, out r0) ||
+            !Decompose(track.Frames[k + 1], out sx1, out sy1, out sz1, out t1, out r1))
+            return track.Frames[k];
+        double u = (seconds - times[k]) / (times[k + 1] - times[k]);
+        double sx = sx0 + (sx1 - sx0) * u, sy = sy0 + (sy1 - sy0) * u, sz = sz0 + (sz1 - sz0) * u;
+        double tx = t0.X + (t1.X - t0.X) * u, ty = t0.Y + (t1.Y - t0.Y) * u, tz = t0.Z + (t1.Z - t0.Z) * u;
+        Matrix3D rotation = Slerp(r0, r1, u);
+        // Rebuild the row-scaled local A' = diag(s') . R' and restore the interpolated offsets.
+        var lower = track.Frames[k];
+        return new Matrix3D(
+            sx * rotation.M11, sx * rotation.M12, sx * rotation.M13, lower.M14,
+            sy * rotation.M21, sy * rotation.M22, sy * rotation.M23, lower.M24,
+            sz * rotation.M31, sz * rotation.M32, sz * rotation.M33, lower.M34,
+            tx, ty, tz, lower.M44);
+    }
+
+    // The reference dialect's local is row-scaled: the upper-left 3x3 is diag(s) . R, so each row is
+    // one per-axis scale times a rotation row. Measured over all 1926 joint frames of the reference
+    // DAE: row-scaled orthogonality residual 2.6e-4 (det in [0.99999997, 1.0]) versus 1.3e-1 for the
+    // column reading. Non-decomposable means a row norm <= 1e-12, a non-positive determinant (mirror),
+    // or a non-finite component.
+    static bool Decompose(Matrix3D frame, out double sx, out double sy, out double sz,
+        out Vector3D translation, out Matrix3D rotation)
+    {
+        sx = 0; sy = 0; sz = 0;
+        translation = new Vector3D();
+        rotation = Matrix3D.Identity;
+        double[] components = { frame.M11, frame.M12, frame.M13, frame.M21, frame.M22, frame.M23,
+            frame.M31, frame.M32, frame.M33, frame.OffsetX, frame.OffsetY, frame.OffsetZ };
+        for (int i = 0; i < components.Length; i++) if (!IsFinite(components[i])) return false;
+        sx = Math.Sqrt(frame.M11 * frame.M11 + frame.M12 * frame.M12 + frame.M13 * frame.M13);
+        sy = Math.Sqrt(frame.M21 * frame.M21 + frame.M22 * frame.M22 + frame.M23 * frame.M23);
+        sz = Math.Sqrt(frame.M31 * frame.M31 + frame.M32 * frame.M32 + frame.M33 * frame.M33);
+        if (!(sx > 1e-12) || !(sy > 1e-12) || !(sz > 1e-12)) return false;
+        double determinant = frame.M11 * (frame.M22 * frame.M33 - frame.M23 * frame.M32)
+            - frame.M12 * (frame.M21 * frame.M33 - frame.M23 * frame.M31)
+            + frame.M13 * (frame.M21 * frame.M32 - frame.M22 * frame.M31);
+        if (!IsFinite(determinant) || determinant < 0) return false;
+        translation = new Vector3D(frame.OffsetX, frame.OffsetY, frame.OffsetZ);
+        rotation = new Matrix3D(
+            frame.M11 / sx, frame.M12 / sx, frame.M13 / sx, 0,
+            frame.M21 / sy, frame.M22 / sy, frame.M23 / sy, 0,
+            frame.M31 / sz, frame.M32 / sz, frame.M33 / sz, 0,
+            0, 0, 0, 1);
+        return true;
+    }
+
+    // Shortest-arc slerp of two rotations, via the standard matrix <-> quaternion trace branch.
+    static Matrix3D Slerp(Matrix3D a, Matrix3D b, double u)
+    {
+        double ax, ay, az, aw, bx, by, bz, bw;
+        ToQuaternion(a, out ax, out ay, out az, out aw);
+        ToQuaternion(b, out bx, out by, out bz, out bw);
+        double dot = ax * bx + ay * by + az * bz + aw * bw;
+        if (dot < 0) { bx = -bx; by = -by; bz = -bz; bw = -bw; dot = -dot; }
+        if (dot > 1) dot = 1;
+        double cx, cy, cz, cw;
+        if (dot > 0.9995)
+        {
+            // Nearly identical: a normalized lerp is numerically safer than dividing by sin(theta0).
+            cx = ax + (bx - ax) * u; cy = ay + (by - ay) * u;
+            cz = az + (bz - az) * u; cw = aw + (bw - aw) * u;
+            double length = Math.Sqrt(cx * cx + cy * cy + cz * cz + cw * cw);
+            if (!(length > 0)) return a;
+            cx /= length; cy /= length; cz /= length; cw /= length;
+        }
+        else
+        {
+            double theta0 = Math.Acos(dot);
+            double theta = theta0 * u;
+            double sinTheta = Math.Sin(theta), sinTheta0 = Math.Sin(theta0);
+            double scale0 = Math.Cos(theta) - dot * sinTheta / sinTheta0;
+            double scale1 = sinTheta / sinTheta0;
+            cx = ax * scale0 + bx * scale1; cy = ay * scale0 + by * scale1;
+            cz = az * scale0 + bz * scale1; cw = aw * scale0 + bw * scale1;
+        }
+        return FromQuaternion(cx, cy, cz, cw);
+    }
+
+    // Exact inverse of FromQuaternion for this file's matrix layout. The parser transposes the DAE
+    // matrix (DqixModelGeometry), so a joint's stored 3x3 is the transpose of the textbook
+    // column-vector rotation form. The vector part must therefore be read with the opposite sign to
+    // the column-vector formula: reading it with those signs returns the conjugate, which makes
+    // FromQuaternion(ToQuaternion(R)) == R^T and Slerp transpose its own inputs (measured endpoint
+    // error 0.5176 before this sign correction; 0 after).
+    static void ToQuaternion(Matrix3D m, out double x, out double y, out double z, out double w)
+    {
+        double trace = m.M11 + m.M22 + m.M33;
+        if (trace > 0)
+        {
+            double s = Math.Sqrt(trace + 1.0) * 2.0;
+            w = 0.25 * s; x = (m.M32 - m.M23) / s; y = (m.M13 - m.M31) / s; z = (m.M21 - m.M12) / s;
+        }
+        else if (m.M11 > m.M22 && m.M11 > m.M33)
+        {
+            double s = Math.Sqrt(1.0 + m.M11 - m.M22 - m.M33) * 2.0;
+            w = (m.M32 - m.M23) / s; x = 0.25 * s; y = (m.M12 + m.M21) / s; z = (m.M13 + m.M31) / s;
+        }
+        else if (m.M22 > m.M33)
+        {
+            double s = Math.Sqrt(1.0 + m.M22 - m.M11 - m.M33) * 2.0;
+            w = (m.M13 - m.M31) / s; x = (m.M12 + m.M21) / s; y = 0.25 * s; z = (m.M23 + m.M32) / s;
+        }
+        else
+        {
+            double s = Math.Sqrt(1.0 + m.M33 - m.M11 - m.M22) * 2.0;
+            w = (m.M21 - m.M12) / s; x = (m.M13 + m.M31) / s; y = (m.M23 + m.M32) / s; z = 0.25 * s;
+        }
+    }
+
+    static Matrix3D FromQuaternion(double x, double y, double z, double w)
+    {
+        double xx = x * x, yy = y * y, zz = z * z;
+        double xy = x * y, xz = x * z, yz = y * z;
+        double wx = w * x, wy = w * y, wz = w * z;
+        return new Matrix3D(
+            1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy), 0,
+            2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx), 0,
+            2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy), 0,
+            0, 0, 0, 1);
+    }
+
+    static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    private static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
+}

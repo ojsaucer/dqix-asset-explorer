@@ -8,6 +8,59 @@ Today none of that is true. `Open-DqixTextureViewer.cmd` → `.vbs` → `powersh
 `Start-DqixTextureViewer.ps1` compiles 58 `.cs` files with `Add-Type` at every start and then owns
 the message loop. The C# sources contain no `Main` and no `Application.Run`.
 
+## 0. Status after this branch: the first phase builds
+
+Measured, not planned:
+
+```
+cd src\DqixDesktop
+dotnet build -c Release -p:TargetFramework=net5.0-windows
+    0 Error(s), 0 Warning(s)
+    bin\Release\net5.0-windows\DQIXAssetExplorer.exe   (128,000 bytes)
+```
+
+The exe runs without a script. Two checks were made by starting it:
+
+- `-ValidateOnly -Workspace <empty folder>` prints `No prepared workspace was found.` and states
+  that preparation is not part of this build yet. It does not guess and it does not write.
+- `-ValidateOnly` on a folder holding an invalid checkpoint prints
+  `The prepared checkpoint does not name a readable manifest directory.`
+
+What is **not** proven: that the window opens on a real prepared workspace. That needs a 20–40 minute
+preparation, which this turn was not allowed to run, so the load path through
+`DqixViewerStartup.Load` has not been executed on real data.
+
+What still needs .NET 10, and what does not:
+
+- The **code** needs nothing from .NET 10. It compiles on .NET 5 with C# 9 already; the APIs used are
+  `System.Text.Json`, `System.IO`, `System.Drawing`, Windows Forms and WPF 3D types.
+- The **declared target** `net10.0-windows` needs the .NET 10 SDK on the build machine. This machine
+  has 5.0.301, so the declared target was not built. Every result above is the stand-in build.
+- The **shipped app** needs the .NET 10 desktop runtime on the user's machine unless the build is
+  self-contained. Self-contained is the plan for V1 (item 7 of the table below).
+- The **installer and signing** are not started and need no source change.
+
+The three blockers found by the probe are gone in the port:
+
+| Blocker | What replaced it | Files touched |
+| --- | --- | --- |
+| `PSObject` (82 errors) | `DqixRow` in `src/DqixDesktop/DqixRow.cs`: a named value bag with `Add`, `Has`, `Value`, `Get`, `Names`, `Copy`. The catalog's `Resolve` now builds a `DqixRow` in header order, so a decoded row never contains a PowerShell type | 5 app files, plus the two new support files |
+| `System.Web.Script.Serialization` (62 errors) | `DqixJsonSerializer` in `src/DqixDesktop/DqixJsonSerializer.cs`, built on `System.Text.Json`: same `Serialize`, `Deserialize<T>`, `Deserialize(string, Type)`, `DeserializeObject`, `MaxJsonLength`, `RecursionLimit`; public fields included; `DateTime` still written as `/Date(<ms>)/` | 18 files |
+| `System.Management` (10 errors) | Nothing was queried. The errors were `using System.Management.Automation;`, the PowerShell namespace, which the `PSObject` work removed. There is no WMI call anywhere in the app set, so no reference and no package is needed | — |
+
+Correction to section 1.3: the third row of that table is misleading. It is the same PowerShell
+dependency as the first row, not a system-query dependency.
+
+Behaviour that changed on purpose, and could still differ in output:
+
+1. `LanguagePrimitives.ConvertTo<string>` became `Convert.ToString(value, InvariantCulture)` in
+   three places. Catalog cells are text, so text is the same. A number in a comma-decimal culture
+   would now format the same as elsewhere instead of following the culture.
+2. `RecursionLimit` is honoured per serializer instance now (it was inert in the first port cut), but
+   the depth counter is `System.Text.Json`'s, which counts one level differently in places.
+3. JSON dates keep the `/Date(ms)/` spelling in the port. A file written by the old tooling should
+   read the same; this was not compared against a real receipt yet.
+
 ## 1. What the compatibility probe found
 
 Branch `csharp-migration`, folder `porting/winforms-probe/`. Two probe projects include the real
@@ -148,24 +201,72 @@ it: load the checkpoint, construct the window, do not show it, exit.
 
 Each phase must leave the app usable, and must not change what the existing PowerShell does.
 
-1. **Project shell and entry point.** Add the `.sln` and projects, move all 58 product `.cs` files
-   into `Dqix.Core`/`Dqix.App` (same file names, same code), write `Program.Main`, make the window
-   open from the new `.exe`. Replace the 18 `JavaScriptSerializer` files with `System.Text.Json`
-   behind an identical on-disk format, and replace `PSObject` with typed records. Add the
-   `System.Management` package. This is the phase the probe shows is left.
-2. **Workspace, cache and startup.** `DqixWorkspace.ps1` → `WorkspaceLocator`; checkpoint discovery
-   and `prepared-workspace.json` reading move in. The startup cache stays a file under the data root,
-   keyed by the assembly version rather than by `.cs` hashes, because there are no loose `.cs` files.
-3. **ROM preparation.** `Invoke-DqixRomPreparation.ps1` + `DqixPreparationStages.ps1` → `PrepareService`
-   with the same 12 stages, the same stage receipts (`stage-<name>.json`), the same `b-<hash>` folder
-   names and the same donor reuse. A workspace prepared by V1.0 must open in the new app, and the
-   reverse must also hold until the old path is removed.
-4. **Export and validation inside the app.** Point the form's export buttons at `Dqix.Core` calls
-   (already C#). Add a "Check installation" dialog that runs the bundle manifest and package checks
-   that `Verify-DqixDependencies.ps1` does today.
-5. **PowerShell as fallback.** `Start-DqixTextureViewer.ps1` stays in the folder, unshipped from the
-   installer, for one release. The research scripts stay as developer tools. The gate becomes the
-   xUnit project plus one PowerShell-free runner.
+### Phase 1 — build the sources as one normal application (done, see section 0)
+
+Steps, in the order they were done and can be checked again:
+
+1. Copy the 66 helper sources that `CompileAll2.ps1` lists into `src/DqixDesktop/`. Root files stay
+   unchanged, so the PowerShell app keeps working.
+2. Add `DqixRow.cs` (replaces `PSObject`) and `DqixJsonSerializer.cs` (replaces
+   `JavaScriptSerializer`). These are the only new types the port needs.
+3. Convert the files that use PowerShell types: `DqixViewerStartup.cs`, `DqixTextureCatalog.cs`,
+   `DqixTextureViewer.cs`, `DqixTextureExport.cs`, `DqixModelResources.cs`.
+4. Convert the serialization users: the 18 files listed in section 1.3, plus `DqixAreaScenes.cs` and
+   `DqixBrowserAdapter.cs`, which used the fully-qualified type name.
+5. Move the cache directory ACL calls to the .NET API (`DirectoryInfo.GetAccessControl` /
+   `SetAccessControl`) in `DqixViewerStartup.cs`. Same rule, same refusal, same SID check.
+6. Add `Program.cs` (entry point) and `app.manifest` (DPI, long paths). The entry point keeps the
+   launcher's argument names: `-Workspace`, `-CheckpointPath`, `-ValidateOnly`.
+7. Build with the stand-in target and start the exe with `-ValidateOnly` on an empty and on a broken
+   workspace. Both must print a clear refusal and write nothing.
+
+Verification order for a repeat run: `dotnet build` (0 errors) → exe on an empty workspace → exe on a
+broken checkpoint → exe with a prepared workspace (needs a 20–40 minute preparation, not part of
+this phase).
+
+### Phase 2 — startup, workspace and cache, in C#
+
+Files: new `src/DqixDesktop/Workspace/WorkspaceLocator.cs`, `CheckpointLocator.cs`, `StartupService.cs`;
+replaces `DqixWorkspace.ps1`, `Initialize-DqixViewerStartup.ps1`, `DqixDiagnostics.ps1`'s writer path.
+`Program.cs` then calls `StartupService.Open(workspace)` instead of its own inline code.
+
+1. Port `Get-DqixUserDataRoot`, `Resolve-DqixWorkspace`, `Assert-DqixPreparationWorkspace`,
+   `Get-DqixRomScope`, `Find-DqixCheckpoint` with the same order and the same refusals.
+2. Replace the `.cs` hash identity list in `DqixViewerStartup.Load` with the assembly identity: cache
+   key = assembly version + hashes of the catalog manifests + checkpoint. The guarantee "the cache is
+   bound to its inputs" stays; the guarantee "the cache is bound to 64 loose files" cannot, because
+   there are none.
+3. Move the sprite-layout approval reader (now in `Program.cs`) into `Dqix.Core`.
+
+Verify: open a workspace prepared by the V1.0 scripts; the window must show the same row counts, and
+`startup-cache` must rebuild once and then hit.
+
+### Phase 3 — ROM preparation inside the app
+
+Files: new `src/DqixDesktop/Preparation/PrepareService.cs`, `StageTable.cs`, `StageReceipt.cs`;
+replaces `Prepare-DqixWorkspace.ps1`, `Invoke-DqixRomPreparation.ps1`, `DqixPreparationStages.ps1`.
+
+1. Port the stage table verbatim: 12 stages, same names, same declared dependencies, same
+   application-only list.
+2. Keep the folder names `b-<first 12 hex>` under `<workspace>\<rom-sha-16>`, keep `stage-<name>.json`
+   with the same four fields, keep donor reuse and the rule that incomplete output is never deleted.
+3. Replace the progress window with a WinForms dialog that reports the same phase text and keeps Cancel.
+4. Hash and import the ROM through the existing `DqixRomImport` type; no new decoder.
+
+Verify, in this order: `-Plan` equivalent prints hit/reuse/run for a workspace prepared by the
+scripts; a fresh preparation produces the same `checkpoint\viewer-checkpoint.json` counts; a second
+run reuses every stage; the script-prepared workspace still opens.
+
+### Phase 4 — export and validation inside the app
+
+Point the form's export buttons at `Dqix.Core` calls (already C#). Add a "Check installation" dialog
+that runs the bundle manifest and package checks that `Verify-DqixDependencies.ps1` does today.
+
+### Phase 5 — PowerShell as fallback
+
+`Start-DqixTextureViewer.ps1` stays in the folder, unshipped from the installer, for one release. The
+research scripts stay as developer tools. The gate becomes the xUnit project plus one PowerShell-free
+runner.
 
 ## 5. Where data lives on a clean Windows machine
 
@@ -199,13 +300,13 @@ root.
 
 | Criterion | How it is met | Status now |
 | --- | --- | --- |
-| Double-click launch | `DQIX Asset Explorer.exe`, one folder, Start-menu shortcut | not started; entry point phase first |
-| No PowerShell, no SDK, no compilation | Sources compiled once at build time; `Add-Type` gone | probe shows 22 files need work first |
-| ROM through the GUI | File picker → `PrepareService` with the existing progress window and Cancel | PowerShell only today |
-| Manages preparation and cache itself | Same stage table, same receipts, same folder names, in C# | PowerShell only today |
-| Every family exposed | Same tabs: Textures, Sprites, Maps, Models, Fonts, Symbols, Audio, Player Preview, All Files, Text, Packages, Game fonts | already true in the form |
-| Clean Windows install | Self-contained .NET 10 desktop runtime inside the installer; no admin; no registry need | not started |
-| Data-protection guarantees | Same path guards, same `%LOCALAPPDATA%` rule, same manifest checks, same refusal to write into the app folder | already true, must be re-tested after the port |
+| Double-click launch | `DQIXAssetExplorer.exe`, one folder, Start-menu shortcut | exe exists and starts; it opens the window only when a prepared workspace is present, and that path has not been run on real data |
+| No PowerShell, no SDK, no compilation | Sources compiled once at build time; no `Add-Type` in the port | builds as a normal project with 0 errors; the user needs the .NET desktop runtime, nothing else |
+| ROM through the GUI | File picker then `PrepareService` | not built (phase 3) |
+| Manages preparation and cache itself | Same stage table, same receipts, same folder names, in C# | not built (phase 3); the cache directory ACL check is ported |
+| Every family exposed | Same tabs: Textures, Sprites, Maps, Models, Fonts, Symbols, Audio, Player Preview, All Files, Text, Packages, Game fonts | the form is unchanged, but nobody has opened the tabs from the exe |
+| Clean Windows install | Self-contained .NET desktop runtime in the installer; no admin | not started |
+| Data-protection guarantees | Same path guards, same `%LOCALAPPDATA%` rule, same manifest checks, same refusal to write into the app folder | guards ported; not re-tested on a prepared workspace |
 
 ## 8. What is paused, and what remains
 
@@ -214,17 +315,17 @@ Paused by the owner on 2026-12-09, because the script-based check cycle is too l
 - Checklist step 8 of `packaging-plan-v1.md` (the real-ROM bundle check) is not closed. The gate is
   at 118/118 and the bundle is 124 staged files with a clean allowlist, but nobody has run a bundle
   through a full preparation and clicked it.
-- `Test-DqixReleaseBundle.ps1` and `docs/workbench/v1-verification-steps.md` exist in the working
-  tree and are not committed, because the suite never ran past its preparation step. It did pass the
-  ROM header, the bundle manifest and the read-only bundle checks before the run was stopped.
+- `Test-DqixReleaseBundle.ps1` and `docs/workbench/v1-verification-steps.md` were removed from the
+  working tree in this turn, because the suite never ran past its preparation step. Nothing
+  half-proven is left behind. The three checks it did pass (ROM header, bundle manifest, bundle folder
+  unchanged) are recorded in the commit message of `715a28a` and in section 0 of this file.
 - `docs/workbench/completion-status.md` still records R10 at 4 of 5, step 9 unrun.
 
 Remaining before V1.0 can be called done, in order:
 
-1. Commit the release-bundle suite after one full run on a machine that can spend 40 minutes.
+1. Rebuild the release-bundle check as a shorter tool, or run the manual screen checklist directly.
 2. Jay runs the manual screen checklist and records the bundle hash.
-3. Phase 1 of this plan: install the .NET 10 SDK, add the solution, write `Program.Main`, and replace
-   the three blocked API families. No further V1.0 packaging work is blocked by this.
+3. Phase 2 of this plan (startup, workspace, cache in C#). Phase 1 is built; phases 2 to 5 are not.
 
 ## 9. Open decisions
 
