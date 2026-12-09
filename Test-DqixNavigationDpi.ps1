@@ -17,7 +17,7 @@ if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run this t
 if(!$TestRoot){$TestRoot=Join-Path $env:LOCALAPPDATA ('Temp\opencode\kd-'+[Guid]::NewGuid().ToString('N').Substring(0,6))}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$paths=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs',
+$paths=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs',
     'DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs','DqixTextureEvidence.cs',
     'DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs',
     'DqixModelResources.cs','DqixAreaScenes.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs',
@@ -155,14 +155,14 @@ try{
     Assert 'The Text panel reads every table in a directory' ($textPanel.TableCount -eq 2 -and $textPanel.StringCount -eq 2)
     Assert 'The Text panel shows each string with its encoding evidence' ($textPanel.StatusText -match '2 table\(s\)' -and $textPanel.SearchText -eq '')
     $textPanel.SelectTable('str_de.bin')
-    Assert 'Choosing a table names its block encoding and disclaims slot order' ($textPanel.DescribeSelectedTable() -match 'ASCII' -and $textPanel.DescribeSelectedTable() -match 'not interpreted')
+    Assert 'Choosing a table names its block encoding and the slot-binding rule' ($textPanel.DescribeSelectedTable() -match 'ASCII' -and $textPanel.DescribeSelectedTable() -match 'Script::ExecuteSingleInstruction')
     $textPanel.SearchText='willkommen'
     Assert 'Search across the loaded tables returns a hit' ($textPanel.ShownCount -eq 1)
     $textPanel.SearchText=''
     $csvPath=Join-Path $run 'text-fixture.csv'
     [void]$textPanel.ExportCsvTo($csvPath)
     $csvLines=[IO.File]::ReadAllLines($csvPath)
-    Assert 'The record CSV writes the known fields and the evidence column' ($csvLines[0] -ceq 'table,recordIndex,stringIndex,encoding,evidence,text' -and $csvLines.Count -eq 2 -and $csvLines[1] -match 'ASCII \(proven\),Willkommen')
+    Assert 'The record CSV writes the known fields and the evidence column' ($csvLines[0] -ceq 'table,recordIndex,instruction,opcode,parameter,stringIndex,byteOffset,encoding,evidence,text' -and $csvLines.Count -eq 2 -and $csvLines[1] -match 'ASCII \(proven\),Willkommen')
     $emptyMembers=New-Object 'Collections.Generic.List[DqixCatalogMember]'
     $nullReader=[Delegate]::CreateDelegate([Func[string,Collections.Generic.List[DqixArchiveMemberView]]],[DqixArchiveMemberActions].GetMethod('Members',[type[]]@([string])))
     $textPanel.LoadTextMembers($emptyMembers,$nullReader)

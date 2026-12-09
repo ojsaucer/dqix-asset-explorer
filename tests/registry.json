@@ -50,6 +50,23 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixTextMenuOrder.ps1",
+                      "Area":  "text",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace str_fms_en.bin text table"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Reads str_fms_en.bin as a Script file: the header is Script::FileHeader, the instruction walk lands on the data offset, every string parameter is listed in menu order with its opcode and parameter index, and the CSV, JSON and panel carry those fields.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixMobiclipHeader.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",

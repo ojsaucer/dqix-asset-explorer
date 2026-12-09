@@ -22,7 +22,7 @@ not a verified on-screen result.
 | R1 | Universal resource catalog with search and filtering | every prepared file | 4 (file + member search: 7,522 files and 74,511 members indexed, cache load 116 ms, member search 48 ms) | 5 (one identity per resource, both levels searchable) | **R1 closed to level 4; member rows open their package** |
 | R2 | GUI integration for native decoders and converted exporters | all families | mixed: 4 for models/audio/archives, 3 for clips, 2 for movie/text export | 5 (every decoder and exporter reachable by clicking) | **audited this turn; gaps wired** |
 | R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 5 (Text tab: 14 loose and 96 packaged tables read, listed with per-record encoding evidence, searched across all, exported as UTF-8/JSON; candidates whose bytes do not parse as a table are skipped, e.g. `str_ark_de.nat`) | 5 (readable in the app, exportable) | open |
-| R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (CSV + JSON of the decoded fields with an evidence column; slot binding still absent and marked as not interpreted) | 5 (record structure + CSV/JSON) | open |
+| R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 5 (menu order as the Text panel default: one row per string parameter with instruction, opcode, parameter and byte offset, 96 of 96 tables walk to the data offset, 4,839 string parameters; CSV and JSON carry the same fields and cite `Script::ExecuteSingleInstruction`/`Script::GetDataString`; blob order kept as a second sort) | 5 (record structure + CSV/JSON) | **closed to level 5** |
 | R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 5 (standard MIDI file from a real sequence; no playback) | 5 (playback + standard sequence file) | open |
 | R6 | Functional movie playback and standard video export | `MODS` | 5 (plays at its own rate and exports MP4 at the file's size and rate through FFmpeg; MPEG-4 Part 2, no audio) | 5 (pictures + MP4) | open |
 | R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 5 (glTF 2.0 through the Models panel: nodes with rest transforms and parents, one skin with the file's inverse bind matrices, JOINTS_0/WEIGHTS_0 from the shape's skin blend, animation samplers with node targets and times; proven on `ev999990400`, 15 nodes, 14 meshes, 15 joints, 28 channels matching the reader) | 5 (glTF with skin and animation) | open |
@@ -40,7 +40,7 @@ not a verified on-screen result.
 | Animation clips (`BCA0`, `BTP0`, `BMA0`) | yes | yes | yes | yes (pose on the model) | no (JSON is not a standard animation format) | **4** | Needs glTF animation to reach 5. |
 | Audio samples and streams (`SWAR`, `STRM`) | yes | yes | yes | yes (Play in the audio tab) | yes (WAV) | **5** | Playback and WAV are verified headlessly only. |
 | Audio sequences (`SSEQ`) | yes | yes | partial (counts) | no | no | **3** | Needs a sequence event walk. |
-| Text tables (`str_*.bin`, `.mes`, map `.dat`) | yes | yes | yes (strings, per-record encoding evidence, record count) | yes (Text tab: 110 tables, records, cross-table search) | yes (UTF-8 + JSON + record CSV) | **3** | R3 at 5; R4 at 3 until the slot binding is decoded. |
+| Text tables (`str_*.bin`, `.mes`, map `.dat`) | yes | yes | yes (strings, per-record encoding evidence, instruction walk, record count) | yes (Text tab: 110 tables, menu order by default, blob order as a second sort, cross-table search) | yes (UTF-8 + JSON + record CSV, menu-order fields in both) | **5** | R3 and R4 at 5. The 121 sub-string offsets are reported, not hidden. |
 | Movies (`MODS`) | yes | yes | yes (frames, size, rate, codec, keyframes) | no | no | **3** | R6. |
 | Map archives | yes | yes | yes (members described, models open) | partial (models only) | partial | **3** | R8: no map view, no tile export. |
 | Fonts | yes | yes | no (the pack holds one 536-byte `.mes`) | no | no | **2** | The game data tree has no glyph table; the only `RTFN` container is `data/dwc/utility.bin`. |
@@ -48,13 +48,13 @@ not a verified on-screen result.
 
 ## What this means
 
-- R1, R3, R4, R5, R6, R7, R8 and R10 are **open**. V1.0 is not close to complete under this
+- R1, R3, R5, R6, R7, R8 and R10 are **open**. V1.0 is not close to complete under this
   definition; the earlier "release awaits a GUI pass" conclusion was wrong and is withdrawn.
 - The cheapest path to level 5 is to reuse working external implementations, not to write decoders:
   PlayMobic (MIT, .NET) for Mobiclip video and MODS demux, FFmpeg (external executable) for MP4
   muxing, glTF 2.0 for rigged animation (hand-written JSON + buffer, no dependency), MIDI (SMF) for
   sequences, and CSV/JSON over the parsed record tables for gameplay data.
-- The gaps that block more than one requirement are: the text-record binding (R3, R4), the sequence
+- The gaps that block more than one requirement are: the sequence
   walk (R5), and the rigged export (R7, and the last level of models).
 - Character customization, equipment assembly, script interpretation, game logic, runtime fidelity,
   ROM editing and environment reconstruction stay out of V1.0. Nothing here depends on them.
@@ -318,6 +318,40 @@ What keeps it from 5: the Text panel still lists strings in blob order. Showing 
 instruction walk in `DqixTextTable` plus a column that says "menu order" and cites
 `Script::ExecuteSingleInstruction` — that change is not made yet, and until it is, the panel's order is
 not the menu's order.
+
+### R4: menu order in the panel and in both exports (2026-12-09)
+
+The rule from `Script.cpp` is now in the tool. `DqixTextTable` reads the four-word `Script::FileHeader`
+and walks the instructions: a 3-byte prefix (`uint16 opcode`, `uint8 numParams`), 2 type bits per
+parameter, parameters at `align4(3 + ceil(2*numParams/8))` with 4 bytes each, the next instruction at
+`align4(prefix + paramsOffset + 4*numParams)`. Every string parameter becomes one `TextSlot` that keeps
+the instruction index, the opcode, the parameter index, the byte offset and the extracted text.
+
+- The Text panel opens in **menu order**: one row per string parameter, columns for instruction, opcode,
+  parameter, byte offset and the encoding evidence that was already there. The order combo keeps
+  **blob order** as a second sort, so the two orders can be compared side by side.
+- The record CSV gains `instruction`, `opcode`, `parameter` and `byteOffset`; the JSON replaces
+  `"slotBinding": "not interpreted"` with an object whose rule reads
+  `Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84`, plus the count of
+  string parameters and the count that point inside a string. The converted export (`DqixTextActions`)
+  writes text lines as `#<instruction> opcode <opcode> p<param> @<offset>` and reuses the same JSON.
+- The honest limit stays: **121 of 4,839** string parameters point inside a string rather than at its
+  start. The format permits it (`GetDataString` returns `dataSection + offset`), so those rows show a
+  sub-string and the JSON counts them in `insideStringParameters`.
+
+New test `Test-DqixTextMenuOrder.ps1`, run on `str_fms_en.bin` (header 30 / 368 / 376 / 29):
+**PASS: 31 assertions**. It checks that the header matches, that the walk reads every declared
+instruction and stops inside `dataOffset`, that one string parameter exists per declared string, that
+menu order runs forward with opcode and parameter recorded, that every offset sits inside the blob and
+resolves to text, that the CSV header and row count carry the new fields, that the JSON cites both
+functions and addresses and counts the inside-a-string offsets, that the converted export writes
+menu-order text and JSON and still refuses a folder that holds files, and that the panel defaults to
+menu order with file order still reachable.
+
+What is still not claimed: no opcode has been mapped to a named menu (`Script::LookupOpcode` at
+`0x02030A24` is not decoded), so the panel shows the opcode number, not a menu name; tables whose bytes
+do not carry this header keep blob order; and the panel and the new exports were exercised through the
+test harness and the compiled classes, **not on screen**. **R4 rises to 5.**
 
 ### R4: binary search for the string-table loader (2026-12-09)
 

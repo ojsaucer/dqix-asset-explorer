@@ -2717,7 +2717,7 @@ public static class DqixAnimationFormats
         for (int i = 0; i < clip.Channels.Count; i++)
         {
             Channel channel = clip.Channels[i];
-            if (i > 0) json.Append(',');
+            if (i > 0) json.Append(",");
             json.Append("{\"target\":\"").Append(Escape(channel.Target ?? "")).Append("\",\"name\":\"").Append(Escape(channel.Name ?? ""));
             json.Append("\",\"unsupported\":").Append(channel.Unsupported ? "true" : "false");
             if (channel.Step != 1 || channel.LastInterp != 0)
@@ -2728,7 +2728,7 @@ public static class DqixAnimationFormats
             json.Append(",\"note\":\"").Append(Escape(channel.Note ?? "")).Append("\",\"values\":[");
             for (int v = 0; v < channel.Values.Count; v++)
             {
-                if (v > 0) json.Append(',');
+                if (v > 0) json.Append(",");
                 json.Append(channel.Values[v].ToString("0.####", CultureInfo.InvariantCulture));
             }
             json.Append("]}");
@@ -4381,15 +4381,15 @@ public static class DqixNsbmdExport
         for (int i = 0; i < model.Nodes.Count; i++)
         {
             DqixNsbmdNode node = model.Nodes[i];
-            if (i > 0) json.Append(',');
+            if (i > 0) json.Append(",");
             json.Append("{\"index\":").Append(node.Index)
                 .Append(",\"name\":\"").Append(node.Name.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append('"')
                 .Append(",\"parent\":").Append(node.Parent)
-                .Append(",\"translation\":[").Append(node.Translation[0]).Append(',').Append(node.Translation[1]).Append(',').Append(node.Translation[2]).Append(']')
-                .Append(",\"rotation\":[").Append(node.Rotation[0]).Append(',').Append(node.Rotation[1]).Append(',').Append(node.Rotation[2]).Append(',')
-                .Append(node.Rotation[3]).Append(',').Append(node.Rotation[4]).Append(',').Append(node.Rotation[5]).Append(',')
-                .Append(node.Rotation[6]).Append(',').Append(node.Rotation[7]).Append(',').Append(node.Rotation[8]).Append(']')
-                .Append(",\"scale\":[").Append(node.Scale[0]).Append(',').Append(node.Scale[1]).Append(',').Append(node.Scale[2]).Append("]}");
+                .Append(",\"translation\":[").Append(node.Translation[0]).Append(",").Append(node.Translation[1]).Append(",").Append(node.Translation[2]).Append(']')
+                .Append(",\"rotation\":[").Append(node.Rotation[0]).Append(",").Append(node.Rotation[1]).Append(",").Append(node.Rotation[2]).Append(",")
+                .Append(node.Rotation[3]).Append(",").Append(node.Rotation[4]).Append(",").Append(node.Rotation[5]).Append(",")
+                .Append(node.Rotation[6]).Append(",").Append(node.Rotation[7]).Append(",").Append(node.Rotation[8]).Append(']')
+                .Append(",\"scale\":[").Append(node.Scale[0]).Append(",").Append(node.Scale[1]).Append(",").Append(node.Scale[2]).Append("]}");
         }
         return json.Append("]}").ToString();
     }
@@ -5007,7 +5007,7 @@ public static class DqixNsbca
     static string Array(double[] values)
     {
         StringBuilder text = new StringBuilder("[");
-        for (int i = 0; i < values.Length; i++) { if (i > 0) text.Append(','); text.Append(values[i].ToString("0.#########", CultureInfo.InvariantCulture)); }
+        for (int i = 0; i < values.Length; i++) { if (i > 0) text.Append(","); text.Append(values[i].ToString("0.#########", CultureInfo.InvariantCulture)); }
         return text.Append(']').ToString();
     }
     static string Escape(string value) { return (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""); }
@@ -5018,7 +5018,7 @@ public static class DqixNsbca
         for (int a = 0; a < animations.Count; a++)
         {
             DqixNsbcaAnimation animation = animations[a];
-            if (a > 0) json.Append(',');
+            if (a > 0) json.Append(",");
             json.Append("{\"name\":\"").Append(Escape(animation.Name)).Append("\",\"frames\":").Append(animation.Frames)
                 .Append(",\"pivotMatrices\":").Append(animation.PivotMatrices.Count)
                 .Append(",\"basisMatrices\":").Append(animation.BasisMatrices.Count)
@@ -5026,7 +5026,7 @@ public static class DqixNsbca
             for (int t = 0; t < animation.Tracks.Count; t++)
             {
                 DqixNsbcaTrack track = animation.Tracks[t];
-                if (t > 0) json.Append(',');
+                if (t > 0) json.Append(",");
                 json.Append("{\"index\":").Append(track.Index).Append(",\"target\":").Append(track.Target)
                     .Append(",\"flags\":").Append(track.Flags)
                     .Append(",\"translation\":").Append(track.HasTranslation ? "true" : "false")
@@ -5043,11 +5043,11 @@ public static class DqixNsbca
                     json.Append(",\"rotationPerFrame\":[");
                     for (int f = 0; f < animation.Frames; f++)
                     {
-                        if (f > 0) json.Append(',');
+                        if (f > 0) json.Append(",");
                         float[] m = animation.RotationAt(f, t);
                         json.Append('[');
                         if (m == null) json.Append("null");
-                        else for (int k = 0; k < 9; k++) { if (k > 0) json.Append(','); json.Append(m[k].ToString("0.#########", CultureInfo.InvariantCulture)); }
+                        else for (int k = 0; k < 9; k++) { if (k > 0) json.Append(","); json.Append(m[k].ToString("0.#########", CultureInfo.InvariantCulture)); }
                         json.Append(']');
                     }
                     json.Append(']');
@@ -5407,13 +5407,13 @@ public static class DqixModelPoseActions
         for (int frame = 0; frame < animation.Frames; frame += step)
         {
             DqixModelPose sample = DqixModelPoseBuilder.Build(model, animation, frame);
-            if (written > 0) json.Append(',');
+            if (written > 0) json.Append(",");
             json.Append("{\"frame\":").Append(frame).Append(",\"joints\":[");
             for (int i = 0; i < sample.Positions.Count; i++)
             {
-                if (i > 0) json.Append(',');
-                json.Append('[').Append(sample.Positions[i][0].ToString("0.####", CultureInfo.InvariantCulture)).Append(',')
-                    .Append(sample.Positions[i][1].ToString("0.####", CultureInfo.InvariantCulture)).Append(',')
+                if (i > 0) json.Append(",");
+                json.Append('[').Append(sample.Positions[i][0].ToString("0.####", CultureInfo.InvariantCulture)).Append(",")
+                    .Append(sample.Positions[i][1].ToString("0.####", CultureInfo.InvariantCulture)).Append(",")
                     .Append(sample.Positions[i][2].ToString("0.####", CultureInfo.InvariantCulture)).Append(']');
             }
             json.Append("]}");
@@ -5422,7 +5422,7 @@ public static class DqixModelPoseActions
         json.Append("],\"nodes\":[");
         for (int i = 0; i < pose.NodeNames.Count; i++)
         {
-            if (i > 0) json.Append(',');
+            if (i > 0) json.Append(",");
             json.Append("{\"index\":").Append(i).Append(",\"name\":\"").Append(Escape(pose.NodeNames[i]))
                 .Append("\",\"parent\":").Append(pose.Parents[i]).Append('}');
         }
@@ -5446,6 +5446,17 @@ public sealed class DqixTextTable
     // reader guessed it from the block. A record is never labelled ASCII just because it parsed.
     public readonly List<string> RecordEncodings = new List<string>();
     public string EncodingName;
+    // Menu order: one entry per string parameter, in instruction order. The rule is the game's own
+    // Script reader: Script::ExecuteSingleInstruction 0x020307D0 and Script::GetDataString 0x02030A84.
+    public sealed class TextSlot
+    {
+        public int Instruction, Opcode, Parameter, ParameterOffset, ByteOffset, StringIndex;
+        public string Text, Evidence;
+        public bool OnStringStart;
+    }
+    public readonly List<TextSlot> MenuOrder = new List<TextSlot>();
+    public int InstructionCount, InstructionEnd, InstructionPadding;
+    public bool InstructionsLand;
 
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
@@ -5513,9 +5524,66 @@ public sealed class DqixTextTable
         }
         Need(table.Strings.Count == table.DeclaredStrings,
             "Text table declares " + table.DeclaredStrings + " string(s) but its block holds " + table.Strings.Count + ".");
-        return table;
+                table.ReadInstructions(bytes, raw);
+return table;
     }
 
+    // The instruction walk, exactly as src/Resource/Script.cpp defines it: a 3-byte prefix
+    // (uint16 opcode, uint8 numParams), 2 bits of type per parameter, parameters at
+    // align4(3 + ceil(2*numParams/8)), each 4 bytes, the next instruction at
+    // align4(prefix + paramsOffset + 4*numParams). A string parameter's value is a byte offset into
+    // the data section; -1 is the shared empty string.
+    void ReadInstructions(byte[] bytes, byte[] raw)
+    {
+        List<int> starts = new List<int>();
+        int walk = 0;
+        for (int i = 0; i < Strings.Count && walk <= raw.Length; i++)
+        {
+            starts.Add(walk);
+            walk += Strings[i].Length + 1;
+        }
+        int offset = 0x10, count = 0;
+        for (int n = 0; n < RecordCount; n++)
+        {
+            if (offset + 3 > BlobOffset) break;
+            int opcode = bytes[offset] | (bytes[offset + 1] << 8);
+            int parameters = bytes[offset + 2];
+            if (parameters > 128) break;
+            int typeBytes = (2 * parameters) / 8 + ((2 * parameters) % 8 > 0 ? 1 : 0);
+            int total = typeBytes + 3;
+            int paramsOffset = total + (4 - (total % 4)) % 4;
+            if (offset + paramsOffset + 4 * parameters > bytes.Length) break;
+            for (int p = 0; p < parameters; p++)
+            {
+                int bits = (bytes[offset + 3 + p / 4] >> (2 * (p % 4))) & 3;
+                if (bits != 0) continue;
+                int value = I32(bytes, offset + paramsOffset + 4 * p);
+                TextSlot slot = new TextSlot();
+                slot.Instruction = n; slot.Opcode = opcode; slot.Parameter = p;
+                slot.ParameterOffset = paramsOffset + 4 * p; slot.ByteOffset = value;
+                if (value == -1) { slot.Text = String.Empty; slot.Evidence = "shared empty string (-1)"; }
+                else if (value < 0 || value >= BlobSize) { slot.Text = null; slot.Evidence = "offset outside the data section"; }
+                else
+                {
+                    int index = starts.IndexOf(value);
+                    slot.OnStringStart = index >= 0;
+                    if (index < 0) for (int k = 0; k < starts.Count; k++) if (starts[k] <= value) index = k;
+                    slot.StringIndex = index;
+                    slot.Text = index >= 0 && index < Strings.Count ? Strings[index] : String.Empty;
+                    slot.Evidence = (slot.OnStringStart ? "string start" : "inside a string (permitted)")
+                        + ((index >= 0 && index < RecordEncodings.Count) ? "; " + RecordEncodings[index] : String.Empty);
+                }
+                MenuOrder.Add(slot);
+            }
+            int extra = paramsOffset + 4 * parameters;
+            offset += extra + (4 - (extra % 4)) % 4;
+            count++;
+        }
+        InstructionCount = count;
+        InstructionEnd = offset;
+        InstructionPadding = Math.Max(0, BlobOffset - offset);
+        InstructionsLand = offset <= BlobOffset && InstructionPadding <= 16;
+    }
     // Evidence, not assumption: pure ASCII bytes are proven; a strict UTF-8 decode is proven; the
     // Shift-JIS fallback is a guess (the block could be another high-byte encoding), so it says so.
     static string RecordEncoding(Encoding encoding, string tableEncoding, bool highBytes)
@@ -5528,7 +5596,8 @@ public sealed class DqixTextTable
     public string Describe()
     {
         return "Text: " + Strings.Count + " string(s), " + BlobSize + " byte(s) in the block, " + RecordCount
-            + " record(s), " + EncodingName + "; the records that bind strings to slots are not interpreted.";
+            + " instruction(s), " + EncodingName + "; menu order from Script::ExecuteSingleInstruction (0x020307D0)"
+            + " and Script::GetDataString (0x02030A84): " + MenuOrder.Count + " string parameter(s).";
     }
 }
 
@@ -5553,19 +5622,14 @@ public static class DqixTextActions
         Directory.CreateDirectory(full);
         string stem = Path.GetFileNameWithoutExtension(path);
         StringBuilder text = new StringBuilder();
-        foreach (string line in table.Strings) text.Append(line).Append("\r\n");
+        foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
+            text.Append("#").Append(slot.Instruction).Append(" opcode ").Append(slot.Opcode).Append(" p").Append(slot.Parameter)
+                .Append(" @").Append(slot.ByteOffset).Append("\t").Append(slot.Text).Append("\r\n");
+        if (table.MenuOrder.Count == 0) foreach (string line in table.Strings) text.Append(line).Append("\r\n");
         File.WriteAllText(Path.Combine(full, stem + ".txt"), text.ToString(), new UTF8Encoding(false));
-        StringBuilder json = new StringBuilder();
-        json.Append("{\"source\":\"").Append(stem).Append("\",\"encoding\":\"").Append(table.EncodingName)
-            .Append("\",\"records\":").Append(table.RecordCount).Append(",\"strings\":[");
-        for (int i = 0; i < table.Strings.Count; i++)
-        {
-            if (i > 0) json.Append(',');
-            json.Append("{\"index\":").Append(i).Append(",\"text\":\"").Append(Escape(table.Strings[i])).Append("\"}");
-        }
-        json.Append("]}");
-        File.WriteAllText(Path.Combine(full, stem + ".json"), json.ToString(), new UTF8Encoding(false));
-        return "Wrote " + table.Strings.Count + " string(s) as UTF-8 text and JSON to \"" + full + "\".";
+        File.WriteAllText(Path.Combine(full, stem + ".json"), DqixTextRecords.Json(table), new UTF8Encoding(false));
+        int written = table.MenuOrder.Count > 0 ? table.MenuOrder.Count : table.Strings.Count;
+        return "Wrote " + written + " string(s) in " + (table.MenuOrder.Count > 0 ? "menu order" : "file order") + " as UTF-8 text and JSON to \"" + full + "\".";
     }
 
     static string Escape(string value)
@@ -5731,14 +5795,14 @@ public static class DqixModsActions
             .Append(",\"frameTable\":[");
         for (int i = 0; i < movie.FrameOffsets.Count; i++)
         {
-            if (i > 0) json.Append(',');
+            if (i > 0) json.Append(",");
             json.Append("{\"frame\":").Append(i).Append(",\"offset\":").Append(movie.FrameOffsets[i])
                 .Append(",\"size\":").Append(movie.FrameSizes[i]).Append(",\"audioBlocks\":").Append(movie.FrameAudioBlocks[i]).Append('}');
         }
         json.Append("],\"keyFrames\":[");
         for (int i = 0; i < movie.KeyFrames.Count; i++)
         {
-            if (i > 0) json.Append(',');
+            if (i > 0) json.Append(",");
             json.Append("{\"frame\":").Append(movie.KeyFrames[i]).Append(",\"offset\":").Append(movie.KeyOffsets[i]).Append('}');
         }
         json.Append("]}");
@@ -5967,45 +6031,87 @@ public static class DqixTextRecords
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
 
+    // One row per string parameter, in menu order. The instruction index, opcode and parameter index
+    // come from Script::ExecuteSingleInstruction (0x020307D0); the value is a byte offset into the
+    // data section, resolved through Script::GetDataString (0x02030A84).
     public static string Csv(DqixTextTable table)
     {
         Need(table != null, "A parsed text table is required.");
         StringBuilder text = new StringBuilder();
-        text.Append("table,recordIndex,stringIndex,encoding,evidence,text\r\n");
+        text.Append("table,recordIndex,instruction,opcode,parameter,stringIndex,byteOffset,encoding,evidence,text\r\n");
         string tableName = Path.GetFileName(table.Source ?? String.Empty);
+        if (table.MenuOrder.Count > 0)
+        {
+            foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
+            {
+                text.Append(CsvCell(tableName)).Append(",").Append(table.RecordCount).Append(",")
+                    .Append(slot.Instruction).Append(",").Append(slot.Opcode).Append(",").Append(slot.Parameter).Append(",")
+                    .Append(slot.StringIndex).Append(",").Append(slot.ByteOffset).Append(",")
+                    .Append(CsvCell(EncodingOf(table, slot.StringIndex))).Append(",")
+                    .Append(CsvCell(slot.Evidence ?? "unknown")).Append(",").Append(CsvCell(slot.Text)).Append("\r\n");
+            }
+            return text.ToString();
+        }
         for (int i = 0; i < table.Strings.Count; i++)
         {
             string evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown";
-            string encoding = evidence.StartsWith("ASCII", StringComparison.Ordinal) ? "ASCII"
-                : evidence.StartsWith("UTF-8", StringComparison.Ordinal) ? "UTF-8"
-                : evidence.StartsWith("empty", StringComparison.Ordinal) ? "empty" : (table.EncodingName ?? "unknown");
-            text.Append(CsvCell(tableName)).Append(',').Append(table.RecordCount).Append(',').Append(i).Append(',')
-                .Append(CsvCell(encoding)).Append(',').Append(CsvCell(evidence)).Append(',').Append(CsvCell(table.Strings[i])).Append("\r\n");
+            text.Append(CsvCell(tableName)).Append(",").Append(table.RecordCount).Append(",-1,-1,-1,").Append(i)
+                .Append(",-1,").Append(CsvCell(EncodingOf(table, i))).Append(",").Append(CsvCell(evidence)).Append(",")
+                .Append(CsvCell(table.Strings[i])).Append("\r\n");
         }
         return text.ToString();
+    }
+
+    static string EncodingOf(DqixTextTable table, int index)
+    {
+        string evidence = index >= 0 && index < table.RecordEncodings.Count ? table.RecordEncodings[index] : "unknown";
+        if (evidence.StartsWith("ASCII", StringComparison.Ordinal)) return "ASCII";
+        if (evidence.StartsWith("UTF-8", StringComparison.Ordinal)) return "UTF-8";
+        if (evidence.StartsWith("empty", StringComparison.Ordinal)) return "empty";
+        return table.EncodingName ?? "unknown";
     }
 
     public static string Json(DqixTextTable table)
     {
         Need(table != null, "A parsed text table is required.");
+        int inside = 0;
+        foreach (DqixTextTable.TextSlot slot in table.MenuOrder) if (!slot.OnStringStart) inside++;
         StringBuilder json = new StringBuilder();
         json.Append("{\"table\":\"").Append(Escape(Path.GetFileName(table.Source ?? String.Empty)))
             .Append("\",\"encoding\":\"").Append(Escape(table.EncodingName ?? "unknown"))
             .Append("\",\"declaredStrings\":").Append(table.DeclaredStrings)
             .Append(",\"records\":").Append(table.RecordCount)
-            .Append(",\"slotBinding\":\"not interpreted; order is string extraction order\"")
+            .Append(",\"slotBinding\":{\"rule\":\"Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84\"")
+            .Append(",\"parameter\":\"a string parameter is a byte offset into the data section; -1 is the shared empty string\"")
+            .Append(",\"stringParameters\":").Append(table.MenuOrder.Count)
+            .Append(",\"insideStringParameters\":").Append(inside)
+            .Append(",\"insideStringNote\":\"point inside a string rather than at its start, which the format permits\"")
+            .Append(",\"order\":\"menu\"}")
             .Append(",\"strings\":[");
-        for (int i = 0; i < table.Strings.Count; i++)
+        if (table.MenuOrder.Count == 0)
         {
-            if (i > 0) json.Append(',');
-            string evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown";
-            json.Append("{\"stringIndex\":").Append(i).Append(",\"evidence\":\"").Append(Escape(evidence))
-                .Append("\",\"text\":\"").Append(Escape(table.Strings[i])).Append("\"}");
+            for (int i = 0; i < table.Strings.Count; i++)
+            {
+                if (i > 0) json.Append(',');
+                json.Append("{\"instruction\":-1,\"opcode\":-1,\"parameter\":-1,\"stringIndex\":").Append(i)
+                    .Append(",\"byteOffset\":-1,\"evidence\":\"")
+                    .Append(Escape(i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"))
+                    .Append("\",\"text\":\"").Append(Escape(table.Strings[i])).Append("\"}");
+            }
+        }
+        for (int i = 0; i < table.MenuOrder.Count; i++)
+        {
+            DqixTextTable.TextSlot slot = table.MenuOrder[i];
+            if (i > 0) json.Append(",");
+            json.Append("{\"instruction\":").Append(slot.Instruction).Append(",\"opcode\":").Append(slot.Opcode)
+                .Append(",\"parameter\":").Append(slot.Parameter).Append(",\"stringIndex\":").Append(slot.StringIndex)
+                .Append(",\"byteOffset\":").Append(slot.ByteOffset)
+                .Append(",\"evidence\":\"").Append(Escape(slot.Evidence ?? "unknown"))
+                .Append("\",\"text\":\"").Append(Escape(slot.Text)).Append("\"}");
         }
         json.Append("]}");
         return json.ToString();
     }
-
     static string CsvCell(string value)
     {
         if (value == null) return String.Empty;
@@ -6290,11 +6396,11 @@ public static class DqixGltfExport
             DqixNsbmdNode node = model.Nodes[index];
             StringBuilder json = new StringBuilder();
             json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(node.Name) ? "node" + index.ToString(Inv) : node.Name)).Append('"');
-            json.Append(",\"translation\":[").Append(F(node.Translation[0])).Append(',').Append(F(node.Translation[1])).Append(',').Append(F(node.Translation[2])).Append(']');
+            json.Append(",\"translation\":[").Append(F(node.Translation[0])).Append(",").Append(F(node.Translation[1])).Append(",").Append(F(node.Translation[2])).Append(']');
             double[] quaternion = Quaternion(node.Rotation);
-            json.Append(",\"rotation\":[").Append(F((float)quaternion[0])).Append(',').Append(F((float)quaternion[1])).Append(',')
-                .Append(F((float)quaternion[2])).Append(',').Append(F((float)quaternion[3])).Append(']');
-            json.Append(",\"scale\":[").Append(F(node.Scale[0])).Append(',').Append(F(node.Scale[1])).Append(',').Append(F(node.Scale[2])).Append(']');
+            json.Append(",\"rotation\":[").Append(F((float)quaternion[0])).Append(",").Append(F((float)quaternion[1])).Append(",")
+                .Append(F((float)quaternion[2])).Append(",").Append(F((float)quaternion[3])).Append(']');
+            json.Append(",\"scale\":[").Append(F(node.Scale[0])).Append(",").Append(F(node.Scale[1])).Append(",").Append(F(node.Scale[2])).Append(']');
             List<int> children = new List<int>();
             for (int i = 0; i < model.Nodes.Count; i++) if (model.Nodes[i].Parent == index) children.Add(i);
             if (children.Count > 0) json.Append(",\"children\":[").Append(String.Join(",", children.ConvertAll(c => c.ToString(Inv)).ToArray())).Append(']');
@@ -6541,7 +6647,7 @@ public static class DqixGltfExport
             StringBuilder text = new StringBuilder();
             for (int i = 0; i < count; i++)
             {
-                if (i > 0) text.Append(',');
+                if (i > 0) text.Append(",");
                 text.Append((start + i).ToString(Inv));
             }
             return text.ToString();

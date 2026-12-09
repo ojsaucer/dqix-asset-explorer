@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh powershell.exe -STA process.'}
 $run=Join-Path $PSScriptRoot ('TEXTURE_LIBRARY_V2.work\model-auto-load\run_'+[guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run)|Out-Null
-$helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
+$helpers=@('DqixMovieTools.cs','DqixMobiclip.cs','DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaScenes.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs')
 $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 $helpers += @('DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixDecompReference.cs','DqixMonsterRelationshipProvider.cs','DqixPreparationCache.cs','DqixPreparationFiles.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs','DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs','DqixResearchWindow.cs')
@@ -688,7 +688,7 @@ try{
     Assert 'A text resource is recognised only when its header and block agree' ([DqixTextTable]::Looks($textTable) -and -not [DqixTextTable]::Looks($bmd))
     $text = [DqixTextTable]::Read($textTable, 'fixture/str_en.bin')
     Assert 'A text resource reads its record count, block and strings' ($text.RecordCount -eq 3 -and $text.BlobOffset -eq 0x20 -and $text.Strings.Count -eq 2 -and $text.Strings[0] -ceq 'Hello' -and $text.Strings[1] -ceq 'World' -and $text.EncodingName -ceq 'ASCII')
-    Assert 'A text resource describes itself and its uninterpreted records' ($text.Describe() -match '2 string' -and $text.Describe() -match 'records that bind strings to slots are not interpreted')
+    Assert 'A text resource describes itself and names the script rule' ($text.Describe() -match '2 string' -and $text.Describe() -match 'Script::ExecuteSingleInstruction')
     $textWrongCount = [byte[]]$textTable.Clone(); Set-U32 $textWrongCount 0xC 3
     Assert 'A string count that disagrees with the block refuses instead of padding' $(try { [void][DqixTextTable]::Read($textWrongCount, 'x'); $false } catch { $true })
     $textBadBlob = [byte[]]$textTable.Clone(); Set-U32 $textBadBlob 4 0x40
@@ -705,9 +705,9 @@ try{
     $textCsv = Join-Path $run 'text\records.csv'
     [IO.File]::WriteAllText($textCsv, [DqixTextRecords]::Csv($text), (New-Object Text.UTF8Encoding($false)))
     $csvLines = [IO.File]::ReadAllLines($textCsv)
-    Assert 'The record CSV carries the known fields and the evidence column' ($csvLines[0] -ceq 'table,recordIndex,stringIndex,encoding,evidence,text' -and $csvLines.Count -eq 3 -and $csvLines[1] -match 'ASCII \(proven\),Hello')
+    Assert 'The record CSV carries the known fields and the evidence column' ($csvLines[0] -ceq 'table,recordIndex,instruction,opcode,parameter,stringIndex,byteOffset,encoding,evidence,text' -and $csvLines.Count -eq 3 -and $csvLines[1] -match 'ASCII \(proven\),Hello')
     $textJson = [DqixTextRecords]::Json($text)
-    Assert 'The record JSON marks slot binding as not interpreted' ($textJson -match '"slotBinding":"not interpreted' -and $textJson -match '"evidence":"ASCII \(proven\)"' -and $textJson -match '"text":"World"')
+    Assert 'The record JSON cites the script rule for the slot binding' ($textJson -match '"rule":"Script::ExecuteSingleInstruction 0x020307D0' -and $textJson -match '"evidence":"ASCII \(proven\)"' -and $textJson -match '"text":"World"')
 
 
 

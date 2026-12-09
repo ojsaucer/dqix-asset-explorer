@@ -4872,18 +4872,25 @@ public sealed class DqixTextBrowser : UserControl
     {
         public string TablePath, TableName, Text, Evidence;
         public int StringIndex, RecordCount;
+        public int Instruction = -1, Opcode = -1, Parameter = -1, ByteOffset = -1;
+        public bool MenuOrder;
         public DqixCatalogMember Member;
         public override string ToString()
         {
-            return TableName + " [" + StringIndex + "] [" + Evidence + "] " + Text;
+            if (!MenuOrder) return TableName + " [" + StringIndex + "] [" + Evidence + "] " + Text;
+            return TableName + " #" + Instruction + " opcode " + Opcode + " p" + Parameter + " @" + ByteOffset
+                + " [" + Evidence + "] " + Text;
         }
     }
 
     private readonly ListBox tables = new ListBox();
     private readonly ListBox records = new ListBox();
     private readonly TextBox search = new TextBox();
+    private readonly ComboBox order = new ComboBox();
     private readonly Label status = new Label();
     private readonly List<Row> allRows = new List<Row>();
+    private readonly List<Row> MenuOrderRows = new List<Row>();
+    private readonly List<Row> blobRows = new List<Row>();
     private readonly List<Row> shown = new List<Row>();
     private readonly Dictionary<string, DqixTextTable> parsed = new Dictionary<string, DqixTextTable>(StringComparer.OrdinalIgnoreCase);
     private int refused;
@@ -4906,6 +4913,10 @@ public sealed class DqixTextBrowser : UserControl
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         Label searchLabel = new Label { Text = "Search", AutoSize = true, ForeColor = Color.White, Margin = new Padding(0, 6, 4, 0) };
         search.Name = "TextSearch"; search.Width = 260; search.TextChanged += delegate { ApplySearch(); };
+        order.Name = "TextOrder"; order.Width = 190; order.DropDownStyle = ComboBoxStyle.DropDownList;
+        order.Items.Add("Menu order (instructions)"); order.Items.Add("File order (string block)");
+        order.SelectedIndex = 0; order.SelectedIndexChanged += delegate { ShowTable(); };
+        actions.Controls.Add(order);
         Button exportText = new Button { Text = "Export UTF-8 + JSON...", AutoSize = true, Name = "ExportTextTable" };
         exportText.Click += delegate { ExportSelectedTable(); };
         Button exportCsv = new Button { Text = "Export records CSV...", AutoSize = true, Name = "ExportTextCsv" };
@@ -4917,6 +4928,10 @@ public sealed class DqixTextBrowser : UserControl
         Controls.Add(layout);
     }
 
+    public bool OrderIsMenuOrder { get { return order.SelectedIndex <= 0; } }
+    public int MenuOrderCount { get { return MenuOrderRows.Count; } }
+    public int SelectedMenuOrderCount { get { string p = SelectedTablePath; int n = 0; foreach (Row r in MenuOrderRows) if (p != null && String.Equals(r.TablePath, p, StringComparison.OrdinalIgnoreCase)) n++; return n; } }
+    public void SetOrder(bool menuOrder) { order.SelectedIndex = menuOrder ? 0 : 1; }
     public int TableCount { get { return tables.Items.Count; } }
     public int StringCount { get { return allRows.Count; } }
     public int ShownCount { get { return shown.Count; } }
@@ -4927,7 +4942,7 @@ public sealed class DqixTextBrowser : UserControl
     // is counted as refused, never shown as an empty one.
     public void LoadFromDirectory(string root)
     {
-        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
+        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); MenuOrderRows.Clear(); blobRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
         loadedRoot = root;
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root))
         {
@@ -4946,22 +4961,42 @@ public sealed class DqixTextBrowser : UserControl
                 parsed[path] = table;
                 tables.Items.Add(new TableItem(Path.GetFileName(path), path));
                 for (int i = 0; i < table.Strings.Count; i++)
-                    allRows.Add(new Row
+                    blobRows.Add(new Row
                     {
-                        TablePath = path,
-                        TableName = Path.GetFileName(path),
-                        StringIndex = i,
-                        RecordCount = table.RecordCount,
-                        Text = table.Strings[i],
+                        TablePath = path, TableName = Path.GetFileName(path), StringIndex = i,
+                        RecordCount = table.RecordCount, Text = table.Strings[i],
                         Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
                     });
+                int firstMenuRow = MenuOrderRows.Count;
+                for (int i = 0; i < table.MenuOrder.Count; i++)
+                {
+                    DqixTextTable.TextSlot slot = table.MenuOrder[i];
+                    MenuOrderRows.Add(new Row
+                    {
+                        TablePath = path, TableName = Path.GetFileName(path), StringIndex = slot.StringIndex,
+                        RecordCount = table.RecordCount, Text = slot.Text ?? String.Empty,
+                        Evidence = slot.Evidence, Instruction = slot.Instruction, Opcode = slot.Opcode,
+                        Parameter = slot.Parameter, ByteOffset = slot.ByteOffset, MenuOrder = true
+                    });
+                }
+                if (table.MenuOrder.Count == 0)
+                    for (int i = 0; i < table.Strings.Count; i++)
+                        MenuOrderRows.Add(new Row
+                        {
+                            TablePath = path, TableName = Path.GetFileName(path), StringIndex = i,
+                            RecordCount = table.RecordCount, Text = table.Strings[i],
+                            Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown",
+                            Instruction = -1, Opcode = -1, Parameter = -1, ByteOffset = -1, MenuOrder = false
+                        });
+                for (int k = firstMenuRow; k < MenuOrderRows.Count; k++) allRows.Add(MenuOrderRows[k]);
             }
             catch (Exception) { refused++; }
         }
         if (tables.Items.Count > 0) tables.SelectedIndex = 0;
-        status.Text = "Text: " + tables.Items.Count + " table(s), " + allRows.Count + " string(s) read"
+        status.Text = "Text: " + tables.Items.Count + " table(s), " + allRows.Count + " menu-order string(s),"
+            + " " + blobRows.Count + " in file order"
             + (refused > 0 ? ", " + refused + " refused" : String.Empty)
-            + ". Order is the file's string order; slot binding is not interpreted.";
+            + ". Menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
     }
 
     // Show one table's records in the lower list.
@@ -4991,7 +5026,7 @@ public sealed class DqixTextBrowser : UserControl
                 DqixTextTable parsedMember = memberParsed.ContainsKey(key) ? memberParsed[key] : null;
                 status.Text = key + ": " + records.Items.Count + " string(s), " + (parsedMember == null ? 0 : parsedMember.RecordCount)
                     + " record(s), " + (parsedMember == null ? "unknown" : parsedMember.EncodingName)
-                    + " block, slot binding not interpreted.";
+                    + " block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
             }
             else status.Text = key + ": not parsed.";
             records.EndUpdate();
@@ -4999,15 +5034,16 @@ public sealed class DqixTextBrowser : UserControl
         }
         if (item != null)
         {
-            for (int i = 0; i < allRows.Count; i++)
+            List<Row> chosen = OrderIsMenuOrder ? MenuOrderRows : blobRows;
+            for (int i = 0; i < chosen.Count; i++)
             {
-                Row row = allRows[i];
+                Row row = chosen[i];
                 if (!String.Equals(row.TablePath, item.Path, StringComparison.OrdinalIgnoreCase)) continue;
                 records.Items.Add(row);
             }
             DqixTextTable table = parsed.ContainsKey(item.Path) ? parsed[item.Path] : null;
             status.Text = item.Label + ": " + records.Items.Count + " string(s), " + (table == null ? 0 : table.RecordCount) + " record(s), "
-                + (table == null ? "unknown" : table.EncodingName) + " block, slot binding not interpreted.";
+                + (table == null ? "unknown" : table.EncodingName) + " block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
         }
         records.EndUpdate();
     }
