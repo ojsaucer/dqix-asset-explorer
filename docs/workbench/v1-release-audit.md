@@ -178,9 +178,36 @@ The picture data is a Mobiclip bitstream, and the bytes say so: codec field 10, 
 8F F1 E3 FC F8 3F 7E`. That is a bit-packed header, not an image header: the trailing bytes repeat in
 a short cycle, which is the shape of length-coded block data, not of a stored picture.
 
-Picture decoding is not done. The planned decoder is `pleonex/PlayMobic` (.NET, MIT), and the first
-obstacle is supply, not code: there is no `PlayMobic` package on nuget.org (the flat container
-answers `BlobNotFound`), so it must be cloned and built, and it targets .NET 6 or later while this
-machine has SDK 5.0.301. No frame has been decoded, none has been written as PNG, and no pixel
-digest exists yet. The checksum to compare later will come from the first decoded keyframe of
-`xenlon_OP_A.mods`, frame 0, payload bytes 56..283 (228 bytes), expected 256x192.
+Picture decoding works, with a third-party decoder built from source and kept out of the tree.
+LibMobiclip (`Gericom/MobiclipDecoder`, C#, .NET Framework 4.0) was cloned to a temporary folder and
+compiled with the framework compiler at
+`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /unsafe /target:exe
+/r:System.Drawing.dll /r:System.Windows.Forms.dll`, together with a small harness that demuxes the
+file, decodes the wanted frame and writes a PNG. No library source is in this repository.
+
+Measured result on `xenlon_OP_A.mods`:
+
+- Frame 0 decodes to a picture, but it is a blank white frame (708-byte PNG), so it is not useful
+  evidence of the codec.
+- **Frame 5** is the first real picture. It is the second keyframe entry (frame 5, chunk 1560,
+  payload 1564..2835, 1,272 bytes). Output is 256x192, the decoder consumed 1,268 of 1,272 bytes,
+  the PNG is 40,161 bytes, and the pixel digest in row order over RGB is
+  `0db88720d92e85854b83a034c1ad0ccb500a1b3300e15ed8177659ba75b539a6`. The picture shows a bright
+  sky with cloud shapes and light rays, which is the opening shot of the film.
+- P-frames after a keyframe return no picture from this library's top-level call: frames 1, 30, 60,
+  120 and 600 all returned null, because that entry point expects the frame analysis path used by
+  the GUI player. So only keyframes decode today: 54 of 1,960 frames in this file.
+- The picture was looked at on screen; it was not compared frame by frame against the game.
+
+How a third-party decoder would ship, recorded for the R6 export decision. This is not settled code
+and nothing is vendored:
+
+- Build-from-source is the only route today. The planned library, `pleonex/PlayMobic` (MIT), is no
+  longer reachable: `github.com/pleonex/PlayMobic` answers 404 and the Forgejo mirror at
+  `code.pleonex.dev` requires a login, so it cannot be cloned or pinned to a commit.
+- `Gericom/MobiclipDecoder` builds and decodes MODS, but its repository carries **no licence file**,
+  so its source cannot be redistributed in this project. It is used only as a local verification
+  tool and is never committed, bundled or listed in the release allowlist.
+- A decoder that ships must therefore be MIT or compatible with a visible licence, pinned by commit,
+  and either vendored with its licence beside it or built by a script the user runs. Until such a
+  library is chosen, R6 stays without a shipped decoder.
