@@ -578,7 +578,14 @@ public sealed class AudioPreviewResult : DqixAudioPreviewResult
 public sealed class DqixSseqNote
 {
     public int Track, Key, Velocity;
+    public bool VelocityFlag;
     public long Tick, Duration;
+}
+
+public sealed class DqixSseqInstrument
+{
+    public int Track, Bank, Program;
+    public long Tick;
 }
 
 public sealed class DqixSseqTrack
@@ -593,11 +600,12 @@ public sealed class DqixSseq
 {
     public const int MaxBytes = 4194304;
     public string Source;
-    public int Tracks, CommandsDecoded, NotesDecoded, SkippedCommands;
+    public int Tracks, CommandsDecoded, NotesDecoded, SkippedCommands, Jumps, Calls;
     public long TickRange;
     public readonly List<DqixSseqTrack> TrackList = new List<DqixSseqTrack>();
     public readonly List<int> Tempos = new List<int>();
     public readonly List<string> TimeSignatures = new List<string>();
+    public readonly List<DqixSseqInstrument> Instruments = new List<DqixSseqInstrument>();
     public readonly SortedDictionary<int, int> SkippedByOpcode = new SortedDictionary<int, int>();
 
     static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
@@ -632,9 +640,9 @@ public sealed class DqixSseq
 
     static bool LegalOpcode(int opcode)
     {
-        if (opcode >= 0x00 && opcode <= 0x80) return true;
+        if (opcode >= 0x00 && opcode <= 0x81) return true;
         if (opcode == 0x93 || opcode == 0x94 || opcode == 0x95 || opcode == 0xE0 || opcode == 0xE1 || opcode == 0xE7) return true;
-        if (opcode >= 0xC0 && opcode <= 0xCF) return true;
+        if (opcode >= 0xC0 && opcode <= 0xDF) return true;
         if (opcode == 0xFE || opcode == 0xFF) return true;
         return false;
     }
@@ -721,7 +729,8 @@ public sealed class DqixSseq
                 opened.Enqueue(new int[] { index, target });
                 at += 5; track.Events++; sseq.CommandsDecoded++; continue;
             }
-            if (opcode == 0xE0) { track.Events++; sseq.CommandsDecoded++; at++; break; }
+            // 0xE0 ends a track; 0xFD ends the event stream after a call returns. Both stop the walk.
+            if (opcode == 0xE0 || opcode == 0xFD) { track.Events++; sseq.CommandsDecoded++; at++; break; }
             if (opcode == 0x80)
             {
                 int cursor = at + 1;
@@ -733,12 +742,15 @@ public sealed class DqixSseq
             if (opcode >= 0x00 && opcode <= 0x7F)
             {
                 if (at + 2 > bytes.Length) { Skip(sseq, track, opcode); break; }
-                int velocity = bytes[at + 1];
+                // The velocity byte's high bit is a flag, not part of the value.
+                int velocityByte = bytes[at + 1];
+                bool velocityFlag = (velocityByte & 0x80) != 0;
+                int velocity = velocityByte & 0x7F;
                 int cursor = at + 2;
                 int duration;
                 try { duration = Variable(bytes, ref cursor, bytes.Length); }
                 catch (InvalidDataException) { Skip(sseq, track, opcode); break; }
-                DqixSseqNote note = new DqixSseqNote { Track = track.Index, Key = opcode, Velocity = velocity, Tick = ticks, Duration = duration };
+                DqixSseqNote note = new DqixSseqNote { Track = track.Index, Key = opcode, Velocity = velocity, VelocityFlag = velocityFlag, Tick = ticks, Duration = duration };
                 track.NoteList.Add(note);
                 track.Notes++;
                 lastNote = opcode;
@@ -748,19 +760,47 @@ public sealed class DqixSseq
             if (opcode == 0xFF)
             {
                 if (lastNote < 0 || at + 1 >= bytes.Length) { Skip(sseq, track, opcode); break; }
-                int velocity = bytes[at + 1];
+                // The velocity byte's high bit is a flag, not part of the value.
+                int velocityByte = bytes[at + 1];
+                bool velocityFlag = (velocityByte & 0x80) != 0;
+                int velocity = velocityByte & 0x7F;
                 int cursor = at + 2;
                 int duration;
                 try { duration = Variable(bytes, ref cursor, bytes.Length); }
                 catch (InvalidDataException) { Skip(sseq, track, opcode); break; }
-                track.NoteList.Add(new DqixSseqNote { Track = track.Index, Key = lastNote, Velocity = velocity, Tick = ticks, Duration = duration });
+                track.NoteList.Add(new DqixSseqNote { Track = track.Index, Key = lastNote, Velocity = velocity, VelocityFlag = velocityFlag, Tick = ticks, Duration = duration });
                 track.Notes++;
                 ticks += duration;
                 at = cursor; track.Events++; sseq.CommandsDecoded++; continue;
             }
 
+            if (opcode == 0x94 || opcode == 0x95)
+            {
+                // Jump and call carry a 24-bit target. They are stepped over, not followed: the target
+                // is a position in this same event stream, so following it would double count notes.
+                if (at + 4 > bytes.Length) { Skip(sseq, track, opcode); break; }
+                at += 4; track.Events++; sseq.CommandsDecoded++;
+                sseq.Jumps++; if (opcode == 0x95) sseq.Calls++;
+                continue;
+            }
+
+            if (opcode == 0x81)
+            {
+                // Instrument switch: one variable-length operand, program in the low byte and bank in
+                // bits 8-14. Bank 0 with a program change is the normal case in this ROM.
+                int cursor = at + 1;
+                int value;
+                try { value = Variable(bytes, ref cursor, bytes.Length); }
+                catch (InvalidDataException) { Skip(sseq, track, opcode); break; }
+                int program = value & 0xFF;
+                int bank = (value >> 8) & 0x7F;
+                if (program > 127) { Skip(sseq, track, opcode); break; }
+                sseq.Instruments.Add(new DqixSseqInstrument { Track = track.Index, Tick = ticks, Bank = bank, Program = program });
+                at = cursor; track.Events++; sseq.CommandsDecoded++; continue;
+            }
+
             // Spec-derived widths. The next byte decides whether the width was right for this file.
-            int width = opcode == 0xE1 ? 3 : opcode == 0xE7 ? 3 : (opcode >= 0xC0 && opcode <= 0xCF) ? 2 : 0;
+            int width = opcode == 0xE1 ? 3 : opcode == 0xE7 ? 3 : (opcode >= 0xC0 && opcode <= 0xDF) ? 2 : 0;
             if (width == 0 || at + width > bytes.Length) { Skip(sseq, track, opcode); break; }
             int after = at + width;
             if (after < bytes.Length && !LegalOpcode(bytes[after])) { Skip(sseq, track, opcode); break; }

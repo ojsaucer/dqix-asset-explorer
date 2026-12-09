@@ -33,6 +33,23 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixSseq.ps1",
+                      "Area":  "audio",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace bgm.sdat"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Reads bgm.sdat sequence 0 and asserts 16 tracks, 25,834 commands, 7,993 notes, 80,689 ticks, first tempo 126, first instrument program 1 bank 0, and 1 skipped opcode 0x00. Measured 2026-12-09: 10 assertions pass.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixGltfExport.ps1",
                       "Area":  "model",
                       "Classification":  "real-checkpoint",

@@ -105,3 +105,19 @@ Nothing in this table has been observed on screen; it is read from the wiring in
 - A full `TEXTURE_EXPORT` rebuild from `UNPACKED\data` was therefore not started: this build already
   holds the file, and the pass covers every data family, so it would cost hours and tens of
   gigabytes to prove one fixture.
+
+### R5 status (2026-12-09)
+
+`DqixSseq` reads a sequence through the SDAT INFO/FAT rule and walks the event stream. Decoded and
+proven on this ROM's `bgm.sdat` sequence 0: 16 tracks, 25,834 commands, 7,993 notes, 80,689 ticks,
+56 tempo changes, 145 instrument switches, 1 skipped command (opcode `0x00`), 33 ms parse.
+
+Opcodes decoded: `0x00-0x7F` note on (velocity high bit kept as a flag), `0x80` wait, `0x81` bank
+and program with one variable-length operand, `0x93` open track, `0x94`/`0x95` jump and call
+(stepped over, not followed), `0xC0-0xDF` one-byte family, `0xE0`/`0xFD` end of stream, `0xE1`
+tempo, `0xE7` time signature, `0xFE` define tracks, `0xFF` running status. Paths still hold 48
+SSEQ ticks per quarter.
+
+Not yet interpreted: the loop point itself is not marked, note ties and velocity envelopes are
+carried as data only, and jumps/calls are stepped over rather than followed. The MIDI writer and
+the Audio-panel control are not built, so R5 stays below its level-4 target.
