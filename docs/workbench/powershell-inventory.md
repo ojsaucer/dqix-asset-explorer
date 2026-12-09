@@ -25,12 +25,16 @@ The chain today is `Open-DqixTextureViewer.cmd` → `Open-DqixTextureViewer.vbs`
 
 ## 2. ROM preparation
 
+Since phase 3 step 1, the stage table, the identity (fingerprints, stage keys, build name), the stage
+receipts, the ROM scope and the extraction stage run in C# in `src\DqixDesktop\Preparation\`. The
+script remains the canonical definition until the last stage moves, and every value was checked equal.
+
 | Script | What it does | User? | `.cs` compiled | External tools | Writes | Needed in C# |
 | --- | --- | --- | --- | --- | --- | --- |
 | `Prepare-DqixWorkspace.ps1` (52 lines) | Resolves and asserts the workspace, then runs the pipeline behind a small progress window with a Cancel button | yes | loads `System.Windows.Forms` only | none | nothing itself; the pipeline writes the build folder | progress window, cancel token, worker, resolve call |
-| `Invoke-DqixRomPreparation.ps1` (308 lines) | The stage loop: ROM import, stage order, donor reuse, receipts, activation | yes, indirect | `DqixRomImport.cs` | none | build directory, copied stage output, `stage-*.json` | the first real migration target: orchestrator with stage table |
-| `Extract-DqixRom.ps1` (30 lines) | Extracts the ROM into a hash-scoped workspace with `DqixRomImport` | yes, indirect | `DqixRomImport.cs` | none | `UNPACKED` and friends | ROM import call |
-| `DqixPreparationStages.ps1` (267 lines) | Cache identity: stage table, declared dependencies, application-only list, SHA-256 and canonical hashing, stage key | development (drives the product path) | none | reads `dqix-release-files.json` | nothing (returns objects) | stage registry type, hashing, classification check |
+| `Invoke-DqixRomPreparation.ps1` (308 lines) | The stage loop: ROM import, stage order, donor reuse, receipts, activation | yes, indirect | `DqixRomImport.cs` | none | build directory, copied stage output, `stage-*.json` | **partly C#**: `Preparation\PrepareService.cs` runs the loop, the receipts, `INCOMPLETE.txt` and records ten stages as script-only; donor reuse, resume and activation are still script-only |
+| `Extract-DqixRom.ps1` (30 lines) | Extracts the ROM into a hash-scoped workspace with `DqixRomImport` | yes, indirect | `DqixRomImport.cs` | none | `UNPACKED` and friends | **done in C#**: `PrepareService` calls `DqixRomImport.ExtractRom` and writes the extraction receipt; the script stays as the reference |
+| `DqixPreparationStages.ps1` (267 lines) | Cache identity: stage table, declared dependencies, application-only list, SHA-256 and canonical hashing, stage key | development (drives the product path) | none | reads `dqix-release-files.json` | nothing (returns objects) | **done in C#**: `Preparation\StageTable.cs` and `Preparation\PreparationIdentity.cs`; all 11 stage keys and both fingerprints are byte-equal. The script stays canonical until the last stage moves |
 | `DqixPreparationCache.ps1` | Thin wrapper that loads `DqixPreparationCache.cs` once and exposes constructors | development | `DqixPreparationCache.cs` | none | cache root | nothing; the type is already C# |
 | `DqixResourcePackages.ps1` | Binds the font and symbol packages to a ROM scope from the checkpoint, never from a directory scan | yes, indirect | none | none | nothing (returns binding) | package binding service |
 | `DqixCatalogIntegrity.ps1` | Validates `assets.csv`/`occurrences.csv`, canonical paths, pixel hashes and source hashes | yes, indirect | none | none | nothing | catalog validator |

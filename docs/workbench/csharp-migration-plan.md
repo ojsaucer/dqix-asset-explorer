@@ -156,10 +156,64 @@ cd src\DqixDesktop
 dotnet publish -c Release -r win-x64 --self-contained true -p:TargetFramework=net5.0-windows -o out\selfcontained
 ```
 
-Result on this machine: exit 0, **141,854,549 bytes (135.3 MiB) in 280 files**. The published exe
-passes `-ValidateOnly` on the same prepared workspace, so it needs no installed runtime. The
-`net5.0-windows` switch is only because this machine has SDK 5.0.301; the same command with the
+Result after phase 3 step 1, on this machine: exit 0, **141,892,341 bytes (135.3 MiB) in 280 files**
+(`DQIXAssetExplorer.exe` 128,000 bytes, `createdump.exe`, `*.deps.json`, `*.runtimeconfig.json`, and
+276 `.dll` files: `coreclr.dll`, `System.Private.CoreLib.dll`, `System.Windows.Forms.dll`,
+`PresentationFramework.dll`, `PresentationCore.dll`, `System.Private.Xml.dll`, `D3DCompiler_47_cor3.dll`
+and the rest of the runtime). The published exe passes `-ValidateOnly` on the prepared workspace and
+prints the same data and application fingerprint as the built exe, so it needs no installed runtime.
+The `net5.0-windows` switch is only because this machine has SDK 5.0.301; the same command with the
 declared `net10.0-windows` target needs SDK 10 and produces a comparable folder.
+
+## 0.4 Phase 3 step 1: ROM picker, stage table and stage receipt, measured
+
+What is C# now, under `src\DqixDesktop\Preparation\`:
+
+| File | What it does |
+| --- | --- |
+| `StageTable.cs` | the 11 stages in registry order, each with its output folder, upstream stages and declared dependency files. The plan below said 12; the registry has 11 (`extraction` ... `checkpoint`) |
+| `PreparationIdentity.cs` | ROM SHA-256, dependency hashing, data fingerprint, application fingerprint, all 11 stage keys, and the `b-<12 hex>` build name |
+| `StageReceipt.cs` | reads and writes `stage-<name>.json` with the same 15 fields the script writes |
+| `PrepareService.cs` | ROM scope, `rom-identity.json`, `INCOMPLETE.txt`, `preparation-identity.json`, `preparation-run.json`, and the extraction stage body |
+| `RomPicker.cs` | the window: pick a ROM, see the title, game code and size, prepare with progress and Cancel |
+| `Program.cs` | new switches `-Prepare <rom>`, `-Identity`, `-DumpLines <prefix>`; the no-checkpoint path opens the picker |
+
+Measured on the real ROM, read only, scratch workspace `%TEMP%\dqix-prep-scratch2`:
+
+```
+DQIXAssetExplorer.exe -Prepare <rom> -SourceRoot <repo> -Workspace %TEMP%\dqix-prep-scratch2
+  extraction: executed (39.2 s) - 7516 files written
+  build folder: a5bbe96f69256d97\b-c513522773b6
+  Complete: False; the other ten stages are recorded as "script-only"
+```
+
+The receipt `stage-extraction.json` holds `Stage=extraction`, `Directory=UNPACKED`,
+`RomSHA256=a5bbe96f...9b32`, `Fingerprint=c513522773b6...`, `ApplicationFingerprint=f72be543764c...`,
+`StageKey=a47a4c5643e0...`, `UpstreamKeys={}`, the three declared dependencies with their hashes,
+`Mode=executed`, `ActionMilliseconds` and `TotalMilliseconds`, and 7,521 file entries totalling
+256,085,005 bytes. `INCOMPLETE.txt` is present, and `preparation-run.json` records `Complete=false`
+with one executed stage and ten script-only stages, so the folder cannot be mistaken for a finished
+workspace.
+
+Identity parity was measured against the script on the same tree, not argued:
+`Get-DqixPreparationIdentity` returns data `c513522773b6e82b...` and application `f72be543764c...`, and
+all 11 stage keys are byte-equal to the C# values. The build name is therefore `b-c513522773b6`.
+
+That value is not `b-50987fd22d0f-35e64eab`, and the reason is data, not the port: `DqixWorkspace.ps1`
+is a declared dependency of the `maps`, `candidates` and `checkpoint` stages, and it changed with the
+launcher cache fix on master. The naming rule is unchanged; a workspace prepared before that fix keeps
+its own folder name, and this build writes a new one next to it.
+
+One porting trap was found by the measurement and fixed: the script's `Sort-Object` uses the NLS
+tables, which give the hyphen no weight, so `dqix-asset-links.json` sorts after
+`DqixArchiveExtraction.cs`. .NET 5 sorts the other way (ICU), and the first C# run produced a different
+build name (`b-4521f860c40f`). `ScriptSortOrder` in `PreparationIdentity.cs` removes hyphens for the
+primary compare and uses the original name as the tie-break, which reproduces the script's order.
+
+Not proven here: the picker window was not viewed (every run was headless), Cancel was not exercised,
+and a full preparation cannot run from the app until the ten remaining stages have C# bodies. The app
+byte-hashes the whole allowlist before it starts, so `-SourceRoot` must point at the source tree until
+the shipped bundle carries its own dependency manifest (phase 4 work).
 
 ## 1. What the compatibility probe found
 
@@ -341,37 +395,28 @@ replaces `DqixWorkspace.ps1`, `Initialize-DqixViewerStartup.ps1`, `DqixDiagnosti
 Verify: open a workspace prepared by the V1.0 scripts; the window must show the same row counts, and
 `startup-cache` must rebuild once and then hit.
 
-### Phase 3 — ROM preparation inside the app (planned, not built)
+### Phase 3: ROM preparation inside the app (step 1 built, see section 0.4)
 
 Goal: a user picks a ROM in the window and watches it prepare, with no script anywhere.
 
-New files under `src/DqixDesktop/Preparation/`:
+Step 1 is built and measured: the stage table, the identity (fingerprints, stage keys, build name), the
+receipts, the ROM scope and the extraction stage run in C#, and the picker window opens the flow.
 
-| File | Replaces | Contents |
+Still script-only in this phase, in the order they must be ported:
+
+| Stage | Script body | Why it is not ported yet |
 | --- | --- | --- |
-| `StageTable.cs` | the stage registry part of `DqixPreparationStages.ps1` | the 12 stages in order with their output folder, upstream stages and declared dependency files; the application-only list |
-| `StageKey.cs` | the hashing part of `DqixPreparationStages.ps1` | ROM SHA-256, canonical file hash, stage key, data fingerprint, build folder name |
-| `StageReceipt.cs` | `stage-<name>.json` writers and readers | the same four fields (`Stage`, `RomSHA256`, `Fingerprint`, `StageKey`) |
-| `PrepareService.cs` | `Invoke-DqixRomPreparation.ps1` | run, resume, donor reuse, activation; calls the existing C# stage bodies |
-| `ProgressDialog.cs` | the progress window in `Prepare-DqixWorkspace.ps1` | phase text, per-stage line, elapsed time, Cancel token |
-| `RomPicker.cs` | the launcher's first-run flow | file picker, size and header check (`YDQE`), then `PrepareService` |
+| `fonts` | `Export-DqixFontMasks.ps1` | 85 lines of mask packaging; needs `DqixFontMaskExtractor` wiring and a package seal check |
+| `symbols` | `Export-DqixRomSymbols.ps1` | one call into `DqixRomSymbolExtractor`, but its helper set is compiled by `Initialize-DqixSymbolsHelpers.ps1` |
+| `textures` | `Export-DqixTextures.ps1` | the longest stage; walks containers and verifies GPC/GP2 |
+| `2d`, `maps` | `Export-Dqix2D.ps1`, `Export-DqixMapSources.ps1` | depend on the texture export output |
+| `candidates`, `context` | `Get-DqixTextureCandidates.ps1`, `Set-DqixCandidateContext.ps1` | evidence-driven labelling; `context` is development-only for V1 |
+| `metadata`, `library`, `checkpoint` | `Add-DqixReplacementMetadata.ps1`, `Add-DqixVerifiedRawMetadata.ps1`, `Build-DqixTextureLibrary.ps1`, `New-DqixRomCheckpoint.ps1` | catalog and library builders; `checkpoint` also needs the activation rule |
 
-Steps, in the order they can be verified:
-
-1. Port the stage table and stage keys, and print a plan (`-Plan`) for the existing prepared
-   workspace. Success: every stage reports a hit and the build folder name matches
-   `b-50987fd22d0f-35e64eab`.
-2. Port the receipts and the reuse rules, then run against a workspace that already has a verified
-   build. Success: no byte is rewritten, and the plan and the existing receipts agree.
-3. Wire the ROM picker and `PrepareService` to a fresh workspace in a temporary folder, with the
-   progress dialog and Cancel. Success: the checkpoint counts match the counts this workspace has
-   (asset and occurrence counts recorded in the checkpoint), and Cancel leaves the incomplete stage
-   in place instead of deleting it.
-4. Activation: the prepared workspace is opened only after every stage and the launcher validation
-   pass. Success: the window opens on the new workspace with all ten sections.
-
-Not in phase 3: the script-side research stages that need a person (evidence approval, second-person
-review). Those stay scripts. Phase 3 covers the 12 stages that produce a viewer workspace.
+Remaining steps to finish phase 3: port those stage bodies behind `PrepareService` (each one gets its
+own measured run and receipt), then activation (open the workspace only after every stage and the
+launcher validation pass), then a dependency manifest in the shipped bundle so preparation works
+without the source tree.
 
 What stays PowerShell-only after phase 3: `Build-DqixRelease.ps1` and `Verify-DqixDependencies.ps1`
 (release packaging), the 190 `Test-Dqix*.ps1` suites and the gate, and the research collectors listed

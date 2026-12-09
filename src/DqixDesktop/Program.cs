@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 using Dqix.Data;
+using Dqix.Preparation;
 using Dqix.Working;
 
 namespace Dqix
@@ -39,6 +40,11 @@ namespace Dqix
         static int Run(string[] args, bool validateOnly, bool selfCheck)
         {
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            string prepareRom = Value(args, "-Prepare");
+            if (!String.IsNullOrEmpty(prepareRom))
+                return Prepare(args, prepareRom, resolved.Workspace);
+            if (HasSwitch(args, "-Identity"))
+                return Identity(args, prepareRom);
             CheckpointLocator.Located located = null;
             string checkpoint = Value(args, "-CheckpointPath");
             if (String.IsNullOrEmpty(checkpoint))
@@ -51,9 +57,15 @@ namespace Dqix
                 string message = "No prepared workspace was found." + Environment.NewLine + Environment.NewLine +
                                  "Data workspace: " + resolved.Workspace + " (" + resolved.Source + ")" + Environment.NewLine + Environment.NewLine +
                                  "Preparation is not part of this build yet. Run Prepare-DqixWorkspace.ps1 with the ROM once, then start this program again.";
-                if (validateOnly || selfCheck) Console.Error.WriteLine(message);
-                else MessageBox.Show(message, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return 2;
+                if (validateOnly || selfCheck) { Console.Error.WriteLine(message); return 2; }
+                using (RomPicker picker = new RomPicker(SourceRoot(args), resolved.Workspace))
+                {
+                    picker.ShowDialog();
+                    if (String.IsNullOrEmpty(picker.PreparedBuildDirectory)) return 2;
+                    // A workspace is only usable when every stage and the launcher validation pass.
+                    MessageBox.Show("The scratch build is not complete yet: this build prepares only the extraction stage. The remaining stages still come from the scripts.", "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 3;
+                }
             }
 
             WorkspaceLocator.AssertPreparationWorkspace(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"));
@@ -101,6 +113,60 @@ namespace Dqix
             {
                 startup.Dispose();
             }
+        }
+
+        // Where the dependency files live. A shipped bundle carries its own manifest; the source tree is
+        // the default during the migration.
+        static string SourceRoot(string[] args)
+        {
+            string given = Value(args, "-SourceRoot");
+            if (!String.IsNullOrEmpty(given)) return Path.GetFullPath(given);
+            return AppDomain.CurrentDomain.BaseDirectory;
+        }
+
+        static int Identity(string[] args, string romPath)
+        {
+            string sha = Value(args, "-RomSHA256");
+            if (String.IsNullOrEmpty(sha))
+            {
+                if (String.IsNullOrEmpty(romPath)) { Console.Error.WriteLine("-Identity needs -Prepare <rom> or -RomSHA256 <hash>."); return 2; }
+                sha = DqixRomImport.Read(romPath).SHA256;
+            }
+            PreparationIdentity identity = PreparationIdentityCalculator.Compute(SourceRoot(args), sha);
+            Console.Out.WriteLine("DataFingerprint = " + identity.DataFingerprint);
+            Console.Out.WriteLine("ApplicationFingerprint = " + identity.ApplicationFingerprint);
+            Console.Out.WriteLine("Build = " + identity.Build);
+            foreach (StageDefinition stage in StageTable.All())
+                Console.Out.WriteLine("  " + stage.Name + " = " + identity.StageKeys[stage.Name]);
+            string dump = Value(args, "-DumpLines");
+            if (!String.IsNullOrEmpty(dump))
+            {
+                File.WriteAllText(dump + "-data.txt", String.Join("\n", identity.DataLines));
+                File.WriteAllText(dump + "-app.txt", String.Join("\n", identity.ApplicationLines));
+                Console.Out.WriteLine("Lines written: " + dump + "-data.txt, " + dump + "-app.txt");
+            }
+            return 0;
+        }
+
+        static int Prepare(string[] args, string romPath, string workspace)
+        {
+            string source = SourceRoot(args);
+            Console.Out.WriteLine("ROM: " + Path.GetFullPath(romPath));
+            Console.Out.WriteLine("Source root: " + source);
+            Console.Out.WriteLine("Workspace: " + workspace);
+            PreparationRun run = PrepareService.Run(source, romPath, workspace, CancellationToken.None,
+                delegate(string message) { Console.Out.WriteLine(message); });
+            Console.Out.WriteLine("Build: " + run.BuildDirectory);
+            Console.Out.WriteLine("Data fingerprint: " + run.DataFingerprint);
+            Console.Out.WriteLine("Complete: " + run.Complete.ToString(CultureInfo.InvariantCulture));
+            foreach (StageOutcome outcome in run.Stages)
+            {
+                Console.Out.WriteLine("  " + outcome.Name + ": " + outcome.Status +
+                    (outcome.Milliseconds > 0 ? " (" + (outcome.Milliseconds / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " s)" : "") +
+                    (String.IsNullOrEmpty(outcome.Detail) ? "" : " - " + outcome.Detail));
+            }
+            Console.Out.WriteLine("Run record: " + run.RunPath);
+            return 0;
         }
 
         static bool HasSwitch(string[] args, string name)

@@ -1,0 +1,222 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using Dqix.Data;
+
+namespace Dqix.Preparation
+{
+    /// <summary>What one preparation attempt did.</summary>
+    public sealed class PreparationRun
+    {
+        public string RomPath;
+        public string RomSHA256;
+        public string ScopeDirectory;
+        public string BuildDirectory;
+        public string DataFingerprint;
+        public string ApplicationFingerprint;
+        public string IdentityPath;
+        public string RunPath;
+        public bool Complete;
+        public List<StageOutcome> Stages = new List<StageOutcome>();
+    }
+
+    public sealed class StageOutcome
+    {
+        public string Name;
+        public string Status;
+        public double Milliseconds;
+        public string Detail;
+    }
+
+    /// <summary>
+    /// Prepares a workspace from a ROM in C#. Stages that have a C# body run here; every other stage is
+    /// recorded as script-only and is not run, so the build keeps its INCOMPLETE marker and cannot be
+    /// mistaken for a finished workspace.
+    /// </summary>
+    public static class PrepareService
+    {
+        public const string IncompleteMarker = "INCOMPLETE.txt";
+        public const string IncompleteText = "Preparation is incomplete until all stages and launcher validation succeed.";
+
+        public static PreparationRun Run(string sourceRoot, string romPath, string workspaceRoot, CancellationToken token, Action<string> progress)
+        {
+            if (progress == null) progress = delegate(string message) { };
+            DqixRomIdentity rom = DqixRomImport.Read(romPath);
+            if (!rom.Supported) throw new InvalidDataException(rom.Reason);
+
+            progress("Reading preparation identity");
+            PreparationIdentity identity = PreparationIdentityCalculator.Compute(sourceRoot, rom.SHA256);
+
+            string scope = DqixRomImport.ResolveWorkspace(rom, workspaceRoot);
+            Directory.CreateDirectory(scope);
+            WriteScopeIdentity(scope, rom.SHA256);
+
+            string data = Path.Combine(scope, identity.Build);
+            Directory.CreateDirectory(data);
+            string marker = Path.Combine(data, IncompleteMarker);
+            if (!File.Exists(marker)) File.WriteAllText(marker, IncompleteText);
+
+            PreparationRun run = new PreparationRun
+            {
+                RomPath = Path.GetFullPath(romPath),
+                RomSHA256 = rom.SHA256,
+                ScopeDirectory = scope,
+                BuildDirectory = data,
+                DataFingerprint = identity.DataFingerprint,
+                ApplicationFingerprint = identity.ApplicationFingerprint,
+                Complete = false
+            };
+            run.IdentityPath = WriteIdentityRecord(data, identity);
+            progress("Build folder: " + Path.GetFileName(data));
+
+            foreach (StageDefinition stage in StageTable.All())
+            {
+                token.ThrowIfCancellationRequested();
+                StageOutcome outcome = new StageOutcome { Name = stage.Name };
+                run.Stages.Add(outcome);
+                if (!StageTable.IsImplemented(stage.Name))
+                {
+                    outcome.Status = "script-only";
+                    outcome.Detail = "Not run by this build; the script produces this stage.";
+                    continue;
+                }
+                outcome.Status = RunStage(data, identity, stage, rom, token, progress, outcome);
+            }
+
+            run.Complete = AllStagesDone(run);
+            run.RunPath = WriteRunRecord(data, run);
+            return run;
+        }
+
+        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, CancellationToken token, Action<string> progress, StageOutcome outcome)
+        {
+            string receiptPath = StageReceipt.PathFor(data, stage.Name);
+            string target = Path.Combine(data, stage.Directory);
+            if (File.Exists(receiptPath))
+            {
+                StageReceipt.Receipt existing = StageReceipt.Read(receiptPath);
+                if (existing.RomSHA256 != identity.RomSHA256 || existing.Fingerprint != identity.DataFingerprint || existing.Stage != stage.Name)
+                    throw new InvalidDataException("Stale stage receipt: " + stage.Name);
+                if (existing.StageKey != identity.StageKeys[stage.Name])
+                    throw new InvalidDataException("Stage dependency identity changed inside one build directory: " + stage.Name + ". Use a fresh build; existing data is retained.");
+                if (existing.Files.Count == 0) throw new InvalidDataException("Empty stage receipt: " + stage.Name);
+                outcome.Detail = "Already verified (" + existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " files).";
+                progress("Verified completed stage: " + stage.Name);
+                return "verified";
+            }
+            if (Directory.Exists(target)) throw new InvalidDataException("Incomplete stage " + stage.Name + " retained at " + target + ". Use a fresh build; no data is deleted.");
+
+            progress("Preparing: " + stage.Name);
+            Stopwatch clock = Stopwatch.StartNew();
+            int files;
+            if (stage.Name == "extraction")
+                files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
+            else
+                throw new NotSupportedException("No C# body for stage: " + stage.Name);
+            long action = clock.ElapsedMilliseconds;
+            token.ThrowIfCancellationRequested();
+
+            progress("Hashing completed stage: " + stage.Name);
+            StageReceipt.Write(data, identity, stage, "executed", action, clock.Elapsed.TotalMilliseconds, "", token);
+            outcome.Milliseconds = clock.Elapsed.TotalMilliseconds;
+            outcome.Detail = files.ToString(CultureInfo.InvariantCulture) + " files written.";
+            progress("Completed stage: " + stage.Name + " (" + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s)");
+            return "executed";
+        }
+
+        static bool AllStagesDone(PreparationRun run)
+        {
+            foreach (StageOutcome outcome in run.Stages)
+                if (outcome.Status != "executed" && outcome.Status != "verified" && outcome.Status != "reused") return false;
+            return true;
+        }
+
+        static void WriteScopeIdentity(string scope, string romSha256)
+        {
+            string path = Path.Combine(scope, "rom-identity.json");
+            if (File.Exists(path))
+            {
+                Dictionary<string, object> existing = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+                object kind, sha, schema;
+                if (existing == null || !existing.TryGetValue("Kind", out kind) || !existing.TryGetValue("RomSHA256", out sha) ||
+                    Convert.ToString(kind, CultureInfo.InvariantCulture) != "dqix-rom-scope" ||
+                    Convert.ToString(sha, CultureInfo.InvariantCulture) != romSha256)
+                    throw new InvalidDataException("ROM scope identity collision or changed identity record; select a separate workspace.");
+                if (existing.TryGetValue("SchemaVersion", out schema) && Convert.ToInt32(schema, CultureInfo.InvariantCulture) != 1)
+                    throw new InvalidDataException("Unsupported ROM scope identity record.");
+                return;
+            }
+            Dictionary<string, object> record = new Dictionary<string, object>(StringComparer.Ordinal);
+            record["SchemaVersion"] = 1;
+            record["Kind"] = "dqix-rom-scope";
+            record["RomSHA256"] = romSha256;
+            File.WriteAllText(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true }));
+        }
+
+        static string WriteIdentityRecord(string data, PreparationIdentity identity)
+        {
+            List<object> stages = new List<object>();
+            foreach (StageDefinition stage in StageTable.All())
+            {
+                Dictionary<string, object> entry = new Dictionary<string, object>(StringComparer.Ordinal);
+                entry["Stage"] = stage.Name;
+                entry["Directory"] = stage.Directory;
+                entry["Upstream"] = stage.Upstream;
+                entry["StageKey"] = identity.StageKeys[stage.Name];
+                List<object> dependencies = new List<object>();
+                foreach (string name in stage.Files)
+                {
+                    Dictionary<string, object> dependency = new Dictionary<string, object>(StringComparer.Ordinal);
+                    dependency["Path"] = name;
+                    string hash;
+                    identity.DependencyHashes.TryGetValue(name, out hash);
+                    dependency["SHA256"] = hash;
+                    dependencies.Add(dependency);
+                }
+                entry["Dependencies"] = dependencies;
+                stages.Add(entry);
+            }
+            Dictionary<string, object> record = new Dictionary<string, object>(StringComparer.Ordinal);
+            record["SchemaVersion"] = 1;
+            record["Kind"] = "dqix-preparation-identity";
+            record["RomSHA256"] = identity.RomSHA256;
+            record["DataFingerprint"] = identity.DataFingerprint;
+            record["ApplicationFingerprint"] = identity.ApplicationFingerprint;
+            record["Build"] = identity.Build;
+            record["Stages"] = stages;
+            string path = Path.Combine(data, "preparation-identity.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 }));
+            return path;
+        }
+
+        static string WriteRunRecord(string data, PreparationRun run)
+        {
+            List<object> stages = new List<object>();
+            foreach (StageOutcome outcome in run.Stages)
+            {
+                Dictionary<string, object> entry = new Dictionary<string, object>(StringComparer.Ordinal);
+                entry["Stage"] = outcome.Name;
+                entry["Status"] = outcome.Status;
+                entry["Milliseconds"] = Math.Round(outcome.Milliseconds, 0);
+                entry["Detail"] = outcome.Detail;
+                stages.Add(entry);
+            }
+            Dictionary<string, object> record = new Dictionary<string, object>(StringComparer.Ordinal);
+            record["SchemaVersion"] = 1;
+            record["Kind"] = "dqix-preparation-run";
+            record["RomSHA256"] = run.RomSHA256;
+            record["Build"] = Path.GetFileName(run.BuildDirectory);
+            record["DataFingerprint"] = run.DataFingerprint;
+            record["Complete"] = run.Complete;
+            record["IncompleteMarker"] = Path.Combine(run.BuildDirectory, IncompleteMarker);
+            record["Stages"] = stages;
+            string path = Path.Combine(data, "preparation-run.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 }));
+            return path;
+        }
+    }
+}
