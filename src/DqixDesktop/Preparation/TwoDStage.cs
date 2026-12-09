@@ -49,12 +49,23 @@ namespace Dqix.Preparation
         /// <summary>The pipeline entry: reads the exported file list and writes TEXTURE_2D beside it.</summary>
         public static string Run(string dataDirectory, Action<string> log, CancellationToken token)
         {
+            return Run(dataDirectory, null, null, log, token);
+        }
+
+        /// <summary>
+        /// The same stage with a separate output directory, so a caller can build into a temporary
+        /// folder and move it into place only when the whole stage succeeded. declaredOutput is the
+        /// path written into summary.json: the folder the stage will occupy once it is moved, so the
+        /// record names the build, not the temporary folder.
+        /// </summary>
+        public static string Run(string dataDirectory, string outputDirectory, string declaredOutput, Action<string> log, CancellationToken token)
+        {
             string data = Path.GetFullPath(dataDirectory);
             string manifest = Path.Combine(data, ManifestRelative);
             if (!File.Exists(manifest)) throw new InvalidDataException("The 2d stage needs " + ManifestRelative + " from the textures stage.");
-            string output = Path.Combine(data, OutputDirectoryName);
+            string output = String.IsNullOrEmpty(outputDirectory) ? Path.Combine(data, OutputDirectoryName) : Path.GetFullPath(outputDirectory);
             if (Directory.Exists(output) || File.Exists(output)) throw new InvalidDataException("2d output must be a fresh directory: " + output);
-            Summary summary = RunManifest(manifest, output, 16, 512, log, token);
+            Summary summary = RunManifest(manifest, output, String.IsNullOrEmpty(declaredOutput) ? output : Path.GetFullPath(declaredOutput), 16, 512, log, token);
             return summary.InventoriedFiles.ToString(CultureInfo.InvariantCulture) + " files, " +
                 summary.PngCount.ToString(CultureInfo.InvariantCulture) + " PNGs, " +
                 summary.Failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
@@ -94,6 +105,11 @@ namespace Dqix.Preparation
         }
 
         public static Summary RunManifest(string manifestPath, string outputDirectory, int maxPacDepth, int maxInputMiB, Action<string> log, CancellationToken token)
+        {
+            return RunManifest(manifestPath, outputDirectory, outputDirectory, maxPacDepth, maxInputMiB, log, token);
+        }
+
+        public static Summary RunManifest(string manifestPath, string outputDirectory, string declaredOutput, int maxPacDepth, int maxInputMiB, Action<string> log, CancellationToken token)
         {
             if (log == null) log = delegate(string message) { };
             string manifest = Path.GetFullPath(manifestPath);
@@ -197,7 +213,7 @@ namespace Dqix.Preparation
                 Unresolved = unresolved.Count,
                 SkippedUpstream = CountStatus(context, "skipped-upstream"),
                 SkippedMetadata = CountStatus(context, "skipped-metadata"),
-                OutputDirectory = output
+                OutputDirectory = String.IsNullOrEmpty(declaredOutput) ? output : Path.GetFullPath(declaredOutput)
             };
             WriteSummary(context, summary);
             log("DQIX 2D: finished " + context.Files.Count.ToString(CultureInfo.InvariantCulture) + " files, " +

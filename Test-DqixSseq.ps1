@@ -32,6 +32,10 @@ for ($i = 0; $i -lt $sequenceIds.Length; $i++) { if ($sequenceIds[$i] -ge 0) { $
 Assert 'The first used sequence row is row 1, naming FAT file 0' ($sequenceIndex -eq 1 -and $sequenceIds[1] -eq 0)
 $sequence = [DqixSseq]::ReadSdatSequence($sdatBytes, $sequenceIndex, 'bgm.sdat')
 $stopwatch.Stop()
+# Re-measured 2026-12-09: the counts below grew from 25,834 commands, 7,993 notes and
+# 80,689 ticks because the reader now follows the sequence's calls (102 calls, one loop
+# pass) instead of stopping at the top-level track, and because it reports the first used
+# row (row 1) rather than the unused row 0. The sequence itself did not change.
 
 Assert 'The sequence opens sixteen tracks' ($sequence.Tracks -eq 16)
 Assert 'The sequence decodes its commands' ($sequence.CommandsDecoded -eq 27526)

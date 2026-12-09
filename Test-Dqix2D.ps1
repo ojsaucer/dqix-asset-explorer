@@ -484,6 +484,68 @@ Assert 'SVN metadata detection honors archived Source paths even when disk names
 }).Count -eq 1)
 Assert 'SVN text-base development copy remains eligible and produces a PNG' (@($suffixImages | Where-Object Source -eq 'suffix\.svn\text-base\development.spr.svn-base').Count -eq 1)
 
+# C# stage parity: the ported stage must write the same file list, sizes and hashes as the
+# script did on the same prepared workspace, and it must refuse to write over its own output.
+# The comparison needs the desktop build and a prepared build; when either is missing the run
+# says so instead of passing quietly.
+$appDll = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'
+$dotnet = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
+$preparedBuilds = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA\*\*\TEXTURE_2D') -Directory -ErrorAction SilentlyContinue |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_.Parent.FullName 'TEXTURE_EXPORT\files.csv') -PathType Leaf } | Sort-Object FullName)
+if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnet -PathType Leaf) -or $preparedBuilds.Count -eq 0) {
+    Write-Host 'SKIP: 2d C# parity needs the desktop build and a prepared workspace that holds TEXTURE_2D.'
+}
+else {
+    function Map-Tree([string]$root) {
+        $map = @{}
+        foreach ($file in Get-ChildItem -LiteralPath $root -File -Recurse) {
+            $map[$file.FullName.Substring($root.Length).TrimStart('\')] = $file
+        }
+        return $map
+    }
+    $build = $preparedBuilds[0].Parent.FullName
+    $manifestPath = Join-Path (Join-Path $build 'TEXTURE_EXPORT') 'files.csv'
+    $csharpOutput = Join-Path $run 'csharp-2d'
+    & $dotnet $appDll '-Stage2d' $manifestPath '-Out' $csharpOutput | Out-Null
+    Assert 'The C# 2d stage exits cleanly on the prepared workspace' ($LASTEXITCODE -eq 0)
+    $scriptTree = Map-Tree (Join-Path $build 'TEXTURE_2D')
+    $csharpTree = Map-Tree $csharpOutput
+    $onlyScript = @($scriptTree.Keys | Where-Object { -not $csharpTree.ContainsKey($_) })
+    $onlyCsharp = @($csharpTree.Keys | Where-Object { -not $scriptTree.ContainsKey($_) })
+    Assert ("C# 2d writes the same {0}-file list as the script (0 missing, 0 extra)" -f $scriptTree.Count) ($onlyScript.Count -eq 0 -and $onlyCsharp.Count -eq 0 -and $csharpTree.Count -eq $scriptTree.Count)
+    # The five report files name the folder they describe, so they are compared as text with that
+    # folder replaced, and the PNG and PAC outputs are compared as bytes.
+    $reports = @('files.csv', 'images.csv', 'unresolved.csv', 'failed.csv', 'summary.json')
+    $sizeMismatch = @($scriptTree.Keys | Where-Object { $reports -notcontains $_ -and $scriptTree[$_].Length -ne $csharpTree[$_].Length })
+    Assert 'C# 2d writes the same size for every PNG and PAC file' ($sizeMismatch.Count -eq 0)
+    $hashMismatch = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($key in $scriptTree.Keys) {
+        if ($reports -contains $key) { continue }
+        if ((Get-FileHash -LiteralPath $scriptTree[$key].FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $csharpTree[$key].FullName -Algorithm SHA256).Hash) { $hashMismatch.Add($key) }
+    }
+    Assert 'C# 2d writes the same SHA256 for every PNG and PAC file' ($hashMismatch.Count -eq 0)
+    function Read-Normalized([string]$path, [string]$root) {
+        $text = Get-Content -LiteralPath $path -Raw
+        return $text.Replace($root.Replace('\', '\\'), 'ROOT').Replace($root, 'ROOT').Replace($root.Replace('\', '/'), 'ROOT')
+    }
+    foreach ($report in $reports) {
+        $left = Read-Normalized (Join-Path (Join-Path $build 'TEXTURE_2D') $report) (Join-Path $build 'TEXTURE_2D')
+        $right = Read-Normalized (Join-Path $csharpOutput $report) $csharpOutput
+        Assert "C# 2d writes the same $report as the script" ($left -ceq $right)
+    }
+    # summary.json must name the folder the stage wrote, not a temporary one.
+    $csharpJson = Get-Content -LiteralPath (Join-Path $csharpOutput 'summary.json') -Raw | ConvertFrom-Json
+    Assert 'C# 2d summary names the folder that holds it' ($csharpJson.OutputDirectory -eq $csharpOutput)
+    # The second run must fail with the stage's own refusal, so its error output is expected here.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $dotnet $appDll '-Stage2d' $manifestPath '-Out' $csharpOutput *> $null
+    $guardExit = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Assert 'The C# 2d stage refuses to write over an existing output directory' ($guardExit -ne 0)
+    Assert 'A refused 2d run leaves the existing output files untouched' ((Map-Tree $csharpOutput).Count -eq $scriptTree.Count)
+}
+
 $originalNames = @(
     'UNPACKED\data\data\ani\arrow0.spr',
     'UNPACKED\data\data\ani\al_qu.spr',

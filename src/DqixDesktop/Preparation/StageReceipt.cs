@@ -122,6 +122,31 @@ namespace Dqix.Preparation
             return receipt;
         }
 
+        /// <summary>
+        /// Re-hashes every file the receipt records and compares it with the recorded hash and size.
+        /// Returns null when the record and the files on disk agree, otherwise a short reason. A record
+        /// that no longer matches its own output is never trusted: the caller redoes the stage.
+        /// </summary>
+        public static string Verify(string buildDirectory, Receipt receipt, CancellationToken token)
+        {
+            if (receipt == null) return "no record";
+            if (receipt.Files.Count == 0) return "record lists no files";
+            string root = Path.GetFullPath(buildDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            foreach (DqixPreparationFiles.ReceiptFile file in receipt.Files)
+            {
+                token.ThrowIfCancellationRequested();
+                if (String.IsNullOrEmpty(file.Path) || String.IsNullOrEmpty(file.SHA256)) return "record entry has no path or hash";
+                // A recorded path starts at the build folder, as the script writes it.
+                string full = Path.GetFullPath(root + file.Path.TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase)) return "record entry leaves the build: " + file.Path;
+                if (!File.Exists(full)) return "missing " + file.Path;
+                if (file.Bytes > 0 && new FileInfo(full).Length != file.Bytes) return "size changed " + file.Path;
+                string hash = DqixPreparationFiles.Hash(full, token);
+                if (!String.Equals(hash, file.SHA256, StringComparison.OrdinalIgnoreCase)) return "hash changed " + file.Path;
+            }
+            return null;
+        }
+
         public static void Save(string buildDirectory, Receipt receipt)
         {
             Dictionary<string, object> root = new Dictionary<string, object>(StringComparer.Ordinal);

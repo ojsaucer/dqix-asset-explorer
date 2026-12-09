@@ -199,8 +199,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: exit 1. Reads prepared-workspace export output (export\\bgds_en.pac) that the repository does not contain."
+                      "Note":  "No ROM or checkpoint parameters. Added 2026-12-09: a C# 2d block runs the compiled stage on the first prepared build in DQIX_DATA and compares it with that build's TEXTURE_2D (file list, sizes, SHA256 of every PNG and PAC file, and the five reports after the folder path is normalised), then checks that a second run refuses the existing output folder and leaves it unchanged. It prints SKIP when the desktop build or a prepared build is absent.",
+                      "Blocker":  "Measured 2026-12-09: exit 1. The C# 2d comparisons pass (13,337 files both sides, 0 missing, 0 extra, 0 size or SHA256 differences); the suite then stops on a sample the repository does not contain: EXPORT_TEST\\gp2\\export\\bgds_en.pac."
                   },
                   {
                       "Name":  "Test-DqixAnimatedExport.ps1",

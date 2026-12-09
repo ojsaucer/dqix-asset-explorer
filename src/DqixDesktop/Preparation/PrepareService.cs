@@ -92,6 +92,13 @@ namespace Dqix.Preparation
             return run;
         }
 
+        // Stages whose body can write into a temporary folder. The others still write in place until
+        // their port gives them the same option.
+        static bool Staged(string stage)
+        {
+            return stage == "2d";
+        }
+
         static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, CancellationToken token, Action<string> progress, StageOutcome outcome)
         {
             string receiptPath = StageReceipt.PathFor(data, stage.Name);
@@ -104,27 +111,68 @@ namespace Dqix.Preparation
                 if (existing.StageKey != identity.StageKeys[stage.Name])
                     throw new InvalidDataException("Stage dependency identity changed inside one build directory: " + stage.Name + ". Use a fresh build; existing data is retained.");
                 if (existing.Files.Count == 0) throw new InvalidDataException("Empty stage receipt: " + stage.Name);
-                outcome.Detail = "Already verified (" + existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " files).";
-                progress("Verified completed stage: " + stage.Name);
-                return "verified";
+                // The record is only a record: every file it names is hashed again. A record that does
+                // not match its own output is redone, never trusted.
+                string problem = StageReceipt.Verify(data, existing, token);
+                if (problem == null)
+                {
+                    outcome.Detail = "Already verified (" + existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " files).";
+                    progress("Verified completed stage: " + stage.Name);
+                    return "verified";
+                }
+                if (!Staged(stage.Name))
+                    throw new InvalidDataException("Stage record does not match its output (" + problem + "): " + stage.Name + ". Use a fresh build; no data is deleted.");
+                progress("Stage record does not match its output (" + problem + "); redoing " + stage.Name);
             }
-            if (Directory.Exists(target)) throw new InvalidDataException("Incomplete stage " + stage.Name + " retained at " + target + ". Use a fresh build; no data is deleted.");
+            else if (Directory.Exists(target)) throw new InvalidDataException("Incomplete stage " + stage.Name + " retained at " + target + ". Use a fresh build; no data is deleted.");
 
             progress("Preparing: " + stage.Name);
             Stopwatch clock = Stopwatch.StartNew();
             List<string> stageLog = new List<string>();
             Action<string> logger = delegate(string message) { stageLog.Add(message); progress(message); };
+            // A staged body builds into a temporary folder beside the build. Only a complete stage is
+            // moved into place, so a failure leaves the current build exactly as it was.
+            string staging = Staged(stage.Name) ? Path.Combine(data, "." + stage.Name + ".staging-" + Guid.NewGuid().ToString("N")) : null;
             string summary;
-            if (stage.Name == "extraction")
+            try
             {
-                int files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
-                summary = files.ToString(CultureInfo.InvariantCulture) + " files written.";
+                if (stage.Name == "extraction")
+                {
+                    int files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
+                    summary = files.ToString(CultureInfo.InvariantCulture) + " files written.";
+                }
+                else if (stage.Name == "fonts") summary = ResourceStages.RunFonts(data, logger, token) + ".";
+                else if (stage.Name == "symbols") summary = ResourceStages.RunSymbols(data, logger, token) + ".";
+                else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
+                else if (stage.Name == "2d") summary = TwoDStage.Run(data, staging, target, logger, token) + ".";
+                else throw new NotSupportedException("No C# body for stage: " + stage.Name);
+                if (staging != null)
+                {
+                    if (!Directory.Exists(staging)) throw new InvalidDataException("Stage wrote no output: " + stage.Name);
+                    // Keep a redo's previous output until the new one is in place, then drop it.
+                    string stale = null;
+                    if (Directory.Exists(target))
+                    {
+                        stale = target + ".stale-" + Guid.NewGuid().ToString("N");
+                        Directory.Move(target, stale);
+                    }
+                    try
+                    {
+                        Directory.Move(staging, target);
+                        if (stale != null) Directory.Delete(stale, true);
+                    }
+                    catch
+                    {
+                        if (!Directory.Exists(target) && stale != null) Directory.Move(stale, target);
+                        throw;
+                    }
+                }
             }
-            else if (stage.Name == "fonts") summary = ResourceStages.RunFonts(data, logger, token) + ".";
-            else if (stage.Name == "symbols") summary = ResourceStages.RunSymbols(data, logger, token) + ".";
-            else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
-            else if (stage.Name == "2d") summary = TwoDStage.Run(data, logger, token) + ".";
-            else throw new NotSupportedException("No C# body for stage: " + stage.Name);
+            catch
+            {
+                if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true);
+                throw;
+            }
             // The script keeps a child-console log for these two stages; keep the same file names.
             if (stageLog.Count > 0) File.WriteAllText(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");
             long action = clock.ElapsedMilliseconds;

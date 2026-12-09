@@ -44,6 +44,9 @@ $tracks = [int]$bytes[10] * 256 + $bytes[11]
 $division = [int]$bytes[12] * 256 + $bytes[13]
 Assert 'The header declares format 1 and division 96' ($format -eq 1 -and $division -eq 96)
 Assert 'The header declares 17 tracks' ($tracks -eq 17)
+# Re-measured 2026-12-09: the file was 66,829 bytes with a last tick of 161,282 and 7,993
+# note-ons; it is 73,399 bytes with a last tick of 171,782 and 8,809 note-ons because the
+# reader now follows the sequence's calls to their end (102 followed, 1 skipped).
 Assert 'The file is 73,399 bytes' ($bytes.Length -eq 73399)
 
 $at = 14; $chunks = 0; $notes = 0; $tempos = 0; $lastTick = 0; $badStatus = 0
