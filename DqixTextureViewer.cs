@@ -1319,7 +1319,7 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
@@ -1373,7 +1373,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview" }, section);
+        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files" }, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1459,7 +1459,7 @@ public sealed class DqixTextureViewer : Form
              if (sharedActions != null) sharedActions.Visible = index < 6;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1505,6 +1505,12 @@ public sealed class DqixTextureViewer : Form
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["PlayerPreviewTab"];
                 status.Text = "Player Preview: select a controlled 3D-compatible sample.";
                 PlayerPreviewBrowser.Focus();
+            }
+            else if (index == 8)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["AllFilesTab"];
+                status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
+                AllFilesBrowser.Focus();
             }
             else
             {
@@ -2907,6 +2913,13 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
         headingTools.Controls.Add(sectionHeading);
+        // The All Files panel (catalog, archive members, movie and text rows, raw export) had no
+        // control that opened it, so it was unreachable by clicking. A heading button keeps it one
+        // click away on every section without disturbing the measured section navigation.
+        Button openAllFiles = new Button { Text = "All Files", AutoSize = true, Name = "OpenAllFiles", AccessibleName = "All Files" };
+        openAllFiles.Margin = new Padding(12, 2, 3, 2);
+        openAllFiles.Click += delegate { Guard(delegate { NavigateTo("All Files"); }); };
+        headingTools.Controls.Add(openAllFiles);
         headingTools.Controls.Add(new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) });
         ComboBox background = new ComboBox { Name = "PreviewBackground", DropDownStyle = ComboBoxStyle.DropDownList, Width = 115,
             AccessibleName = "Preview background", AccessibleDescription = "Display only for 2D previews and thumbnails; PNG transparency and exports do not change." };
@@ -3122,8 +3135,18 @@ public sealed class DqixTextureViewer : Form
             navWidth = Math.Max(navWidth, playerPreviewSize.Width + 18);
             contentHeight += playerPreviewSize.Height + playerPreviewSectionButton.Margin.Vertical;
         }
-        if (navigationHint != null)
-            contentHeight += navigationHint.GetPreferredSize(new Size(buttonWidth, 0)).Height + navigationHint.Margin.Vertical;
+        // The hint text is helpful, not required. With nine section buttons it is the first thing
+        // to go when the window is short, so the sections themselves stay reachable without a
+        // scrollbar and the measured labels keep their width.
+        int hintHeight = navigationHint == null ? 0 : navigationHint.GetPreferredSize(new Size(buttonWidth, 0)).Height + navigationHint.Margin.Vertical;
+        if (navigationHint != null && navigation.ClientSize.Height > 0
+            && contentHeight + hintHeight > navigation.ClientSize.Height && contentHeight <= navigation.ClientSize.Height)
+        {
+            navigationHint.Visible = false;
+            hintHeight = 0;
+        }
+        else if (navigationHint != null) navigationHint.Visible = true;
+        contentHeight += hintHeight;
         bool verticalScroll = navigation.ClientSize.Height > 0 && contentHeight > navigation.ClientSize.Height;
         if (verticalScroll) { navWidth += SystemInformation.VerticalScrollBarWidth; buttonWidth -= 4; }
         navigationLayout.ColumnStyles[0].Width = navWidth;
@@ -3359,6 +3382,7 @@ public sealed class DqixTextureViewer : Form
             audioSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
             audioSectionButton.AccessibleDescription = audioActive ? "Active section" : "Switch section; selection is retained";
         }
+
     }
     private bool PageBack()
     {

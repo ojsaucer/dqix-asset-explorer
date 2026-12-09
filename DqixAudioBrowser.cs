@@ -126,7 +126,7 @@ public sealed class DqixAudioBrowser : UserControl
         string[] extensions = { "*.sdat", "*.strm", "*.swav", "*.swar", "*.sseq", "*.ssar", "*.ssbr", "*.sbnk", "*.wav" };
         foreach (string extension in extensions)
             foreach (string path in Directory.GetFiles(directory, extension, SearchOption.AllDirectories)) AddFile(path);
-        status.Text = entries.Count == 0 ? "Audio inventory empty." : "Audio metadata loaded: " + entries.Count + " rows. Native formats are unavailable without an approved decoder.";
+        status.Text = entries.Count == 0 ? "Audio inventory empty." : "Audio: " + entries.Count + " archive file(s). Select one, then pick a stream or sample in the lower list to play or export it as WAV.";
     }
 
     private void AddFile(string path)
@@ -172,7 +172,8 @@ public sealed class DqixAudioBrowser : UserControl
                 if (partRows.Count >= MaxRows) break;
                 AddPart(new Part { Label = sample.Describe(), Sample = sample, Sdat = bytes, Path = entry.Path });
             }
-            status.Text = archive.Describe() + (partRows.Count >= MaxRows ? " Showing the first " + MaxRows + " rows." : "");
+            status.Text = archive.Describe() + (partRows.Count >= MaxRows ? " Showing the first " + MaxRows + " rows." : "")
+                + (partRows.Count > 0 ? " Select a row below, then press Play WAV." : " This archive holds no playable stream or sample.");
         }
         catch (Exception error)
         {
@@ -198,6 +199,14 @@ public sealed class DqixAudioBrowser : UserControl
         LoadParts(entry);
         if (entry == null) { play.Enabled = false; return; }
         bool wav = entry.Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable;
+        // An archive row is not playable by itself, but its first stream or sample is: select it so
+        // that Play WAV and Export WAV work on the first click instead of looking disabled.
+        if (!wav && partRows.Count > 0)
+        {
+            try { parts.SelectedIndex = 0; parts.ClearSelected(); parts.SelectedIndex = 0; UpdatePartSelection(); }
+            catch (InvalidOperationException) { }
+            return;
+        }
         play.Enabled = wav;
         status.Text = wav ? "PCM WAV ready: " + Path.GetFileName(entry.Path) : Path.GetFileName(entry.Path) + ": " + entry.Inventory.Detail;
     }
@@ -217,6 +226,24 @@ public sealed class DqixAudioBrowser : UserControl
                 {
                     DqixAudioPreviewResult decoded = session.PlayWav(CachedWav(part));
                     message = decoded.Success ? "Playing decoded " + (part.Stream != null ? "stream" : "sample") + ": " + part.Label : "Decoded playback failed: " + decoded.Detail;
+                }
+                catch (Exception error) { message = "Decode refused: " + error.Message; }
+                try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
+            });
+            return;
+        }
+        if (part == null && partRows.Count > 0) { part = partRows[0]; }
+        if (part != null)
+        {
+            Part first = part;
+            status.Text = "Decoding " + (first.Stream != null ? "stream" : "sample") + "...";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                string message;
+                try
+                {
+                    DqixAudioPreviewResult decoded = session.PlayWav(CachedWav(first));
+                    message = decoded.Success ? "Playing decoded " + (first.Stream != null ? "stream" : "sample") + ": " + first.Label : "Decoded playback failed: " + decoded.Detail;
                 }
                 catch (Exception error) { message = "Decode refused: " + error.Message; }
                 try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }

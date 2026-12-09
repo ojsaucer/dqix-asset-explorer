@@ -161,9 +161,14 @@ try {
     Write-Output 'PASS: Audio export refuses an existing destination'
     $browser.Dispose()
 
+    $auto = [DqixAudioBrowser]::new()
+    $auto.LoadFromDirectory($dir)
+    $auto.SelectEntry('fixture.sdat')
+    if ($auto.PartCount -ne 4 -or $auto.SelectedPartLabel -notmatch '^STRM #0') { throw "auto selection: $($auto.PartCount) / $($auto.SelectedPartLabel)" }
+    Write-Output 'PASS: Selecting an archive selects its first sound, so Play WAV works at once'
+    $auto.Dispose()
+
     $bare = [DqixAudioBrowser]::new()
-    $bare.LoadFromDirectory($dir)
-    $bare.SelectEntry('fixture.sdat')
     $bareError = $null
     try { [void]$bare.SelectedWav() } catch { $bareError = $_.Exception.Message }
     if ($null -eq $bareError) { throw 'expected a refusal without a selected sound' }
