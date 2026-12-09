@@ -36,6 +36,7 @@
 !/src/**
 /src/**/bin/
 /src/**/obj/
+/src/**/out/
 /src/**/*.log
 
 # Authored documentation and contract tests (Wave 0/1).

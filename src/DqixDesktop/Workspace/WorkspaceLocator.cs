@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
+using Dqix.Data;
+
+namespace Dqix.Working
+{
+    /// <summary>Where the data lives and what may not happen to it. Ported from DqixWorkspace.ps1.</summary>
+    public sealed class WorkspaceResolution
+    {
+        public string PortableRoot;
+        public string CodeDirectory;
+        public string Workspace;
+        public string Source;
+
+        public override string ToString()
+        {
+            return Workspace + " (" + Source + ")";
+        }
+    }
+
+    public static class WorkspaceLocator
+    {
+        public const string ReservedDataFolder = "DQIX_DATA";
+
+        // No workspace named and no prepared DQIX_DATA beside the code: use the user's local folder.
+        // Resolving a path still creates nothing.
+        public static string UserDataRoot()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string root = !String.IsNullOrEmpty(local) ? Path.Combine(local, "DQIXAssetExplorer") : Path.Combine(Path.GetTempPath(), "DQIXAssetExplorer");
+            return Path.GetFullPath(root);
+        }
+
+        public static WorkspaceResolution Resolve(string workspace, string codeDirectory)
+        {
+            string code = Path.GetFullPath(codeDirectory ?? AppDomain.CurrentDomain.BaseDirectory);
+            string portable = code;
+            string fallback = Path.Combine(code, ReservedDataFolder);
+            string parent = Path.GetDirectoryName(code.TrimEnd('\\', '/'));
+            if (parent != null && String.Equals(Path.GetFileName(code.TrimEnd('\\', '/')), "app", StringComparison.OrdinalIgnoreCase))
+            {
+                string marker = Path.Combine(parent, "dqix-portable.json");
+                if (File.Exists(marker))
+                {
+                    Dictionary<string, object> config = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(marker)) as Dictionary<string, object>;
+                    object version, application;
+                    if (config == null || !config.TryGetValue("schemaVersion", out version) || !config.TryGetValue("applicationDirectory", out application) ||
+                        Convert.ToInt32(version, CultureInfo.InvariantCulture) != 1 || Convert.ToString(application, CultureInfo.InvariantCulture) != "app")
+                        throw new InvalidDataException("Unsupported portable layout marker; expected schemaVersion 1 and applicationDirectory app.");
+                    portable = parent;
+                    fallback = Path.Combine(portable, "data");
+                }
+            }
+
+            string source = "default";
+            if (!String.IsNullOrEmpty(workspace)) source = "parameter";
+            else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_WORKSPACE"))) { workspace = Environment.GetEnvironmentVariable("DQIX_WORKSPACE"); source = "DQIX_WORKSPACE"; }
+            else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"))) { workspace = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"); source = "DQIX_VIEWER_WORKSPACE"; }
+            else
+            {
+                workspace = fallback;
+                if (String.Equals(fallback, Path.Combine(code, ReservedDataFolder), StringComparison.OrdinalIgnoreCase) && !Directory.Exists(fallback))
+                {
+                    workspace = UserDataRoot();
+                    source = "user-local";
+                }
+            }
+
+            return new WorkspaceResolution
+            {
+                PortableRoot = portable,
+                CodeDirectory = code,
+                Workspace = Path.GetFullPath(workspace),
+                Source = source
+            };
+        }
+
+        public static bool IsInside(string path, string root)
+        {
+            if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(root)) return false;
+            string inner = Path.GetFullPath(path).TrimEnd('\\', '/') + "\\";
+            string outer = Path.GetFullPath(root).TrimEnd('\\', '/') + "\\";
+            return inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Refuses a data root that holds code, the ROM, or any shipped application input.</summary>
+        public static void AssertPreparationWorkspace(string workspace, string codeDirectory, string romPath)
+        {
+            string data = Path.GetFullPath(workspace);
+            string code = Path.GetFullPath(codeDirectory);
+            string reserved = Path.Combine(code, ReservedDataFolder);
+            if (IsInside(code, data) || (IsInside(data, code) && !String.Equals(data.TrimEnd('\\', '/'), reserved.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.");
+            if (!String.IsNullOrEmpty(romPath) && IsInside(Path.GetFullPath(romPath), data))
+                throw new InvalidOperationException("The ROM input must be outside the managed data workspace.");
+
+            string specPath = Path.Combine(code, "dqix-release-files.json");
+            if (File.Exists(specPath))
+            {
+                Dictionary<string, object> spec = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(specPath)) as Dictionary<string, object>;
+                object filesValue, toolValue;
+                if (spec != null && spec.TryGetValue("Files", out filesValue))
+                {
+                    foreach (object item in AsList(filesValue))
+                    {
+                        string relative = Convert.ToString(item, CultureInfo.InvariantCulture);
+                        if (String.IsNullOrEmpty(relative)) continue;
+                        if (IsInside(Path.Combine(code, relative), data)) throw new InvalidOperationException("Data workspace contains an application input: " + relative);
+                    }
+                }
+                if (spec != null && spec.TryGetValue("Tool", out toolValue))
+                {
+                    Dictionary<string, object> tool = toolValue as Dictionary<string, object>;
+                    object toolPath;
+                    if (tool != null && tool.TryGetValue("Path", out toolPath))
+                    {
+                        string relative = Convert.ToString(toolPath, CultureInfo.InvariantCulture);
+                        if (!String.IsNullOrEmpty(relative) && IsInside(Path.Combine(code, relative), data))
+                            throw new InvalidOperationException("Data workspace contains an application input: " + relative);
+                    }
+                }
+            }
+        }
+
+        public static string RomScope(string workspace, string romSha256)
+        {
+            if (romSha256 == null || !Regex.IsMatch(romSha256, "^[a-f0-9]{64}$")) throw new InvalidOperationException("A full ROM SHA256 is required.");
+            return Path.Combine(Path.GetFullPath(workspace), romSha256.Substring(0, 16));
+        }
+
+        static IEnumerable<object> AsList(object value)
+        {
+            System.Collections.IEnumerable items = value as System.Collections.IEnumerable;
+            if (items == null || value is string) return new object[0];
+            List<object> list = new List<object>();
+            foreach (object item in items) list.Add(item);
+            return list;
+        }
+    }
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>JsonCompare</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The two ported support types, compiled here as they are. -->
+    <Compile Include="..\..\..\src\DqixDesktop\DqixJsonSerializer.cs" Link="DqixJsonSerializer.cs" />
+    <Compile Include="..\..\..\src\DqixDesktop\DqixRow.cs" Link="DqixRow.cs" />
+  </ItemGroup>
+</Project>

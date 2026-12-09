@@ -82,7 +82,7 @@ namespace Dqix.Data
         public object DeserializeObject(string json)
         {
             Check(json);
-            using (JsonDocument document = JsonDocument.Parse(json))
+            using (JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = RecursionLimit >= 1 ? RecursionLimit : 100 }))
                 return DqixObjectConverter.Materialize(document.RootElement);
         }
 

@@ -61,6 +61,106 @@ Behaviour that changed on purpose, and could still differ in output:
 3. JSON dates keep the `/Date(ms)/` spelling in the port. A file written by the old tooling should
    read the same; this was not compared against a real receipt yet.
 
+## 0.1 Phase 2, measured on a real prepared workspace
+
+No preparation was run. The existing workspace `DQIX_DATA\a5bbe96f69256d97` (build
+`b-50987fd22d0f-35e64eab`, checkpoint dated 8 Dec) was opened by the compiled exe.
+
+```
+DQIXAssetExplorer.exe -ValidateOnly -Workspace "<repo>\DQIX_DATA" -CacheDirectory "%TEMP%\dqix-startup-cache"
+Data workspace: C:\Users\johnn\Desktop\dqix modding\DQIX_DATA (parameter)
+Checkpoint:     ...\b-50987fd22d0f-35e64eab\checkpoint\viewer-checkpoint.json
+Manifests:      ...\b-50987fd22d0f-35e64eab\TEXTURE_LIBRARY
+Cache:          %TEMP%\dqix-startup-cache state=warm
+Resolved rows:  268, map rows: 268
+startup ok (Ready)
+```
+
+That run exercises: workspace resolution (`parameter` source), the prepared pointer, the catalog
+input hashes, `DqixViewerStartup.Load`, the library, the checkpoint row counts, the model options,
+the map table and the window construction.
+
+`-SelfCheck` then opens every section in the constructed window:
+
+```
+PASS: section opens: Textures / Sprites / Maps / Models / Fonts / Symbols / Audio /
+      Player Preview / All Files / Text
+SELF-CHECK: all sections opened
+```
+
+Started without a switch, the same exe stayed alive for 20 seconds with the message loop running and
+was then stopped. **I did not see the screen**, so "the window is drawn correctly" is still Jay's to
+confirm. What is proven is that startup, load and section navigation run from the compiled exe.
+
+What moved into C# in this phase: `Workspace/WorkspaceLocator.cs` (user data root, `-Workspace`,
+`DQIX_WORKSPACE`, `DQIX_VIEWER_WORKSPACE`, prepared `DQIX_DATA`, portable marker, containment and ROM
+scope), `Workspace/CheckpointLocator.cs` (direct names, prepared pointer, one ROM scope, hash-shaped
+two-level scan, multiple-checkpoint refusal), `Workspace/StartupService.cs` (checkpoint read, manifest
+path guard, hash-bound load, row-count check, model options, map rows) and
+`Workspace/SectionCheck.cs` (the headless evidence above).
+
+Two findings while doing this, both fixed on the branch and both unrelated to decoding:
+
+1. `ActiveSection` mapped only the first eight section names, so the "All Files" and "Text" buttons
+   threw `IndexOutOfRangeException` when anything read the property. The list now has all ten names.
+2. The launcher bound the model code by hashing 7 loose `.cs` files. A compiled app has none, so the
+   binding is now the four shipped files: `DQIXAssetExplorer.exe`, `.dll`, `.deps.json`,
+   `.runtimeconfig.json`. A changed build still invalidates the model cache, and the check still
+   refuses fewer than four. Old model caches keyed by `.cs` hashes will rebuild once.
+
+## 0.2 Output compatibility, measured
+
+**The three `Convert.ToString(InvariantCulture)` sites.** Old side:
+`[LanguagePrimitives]::ConvertTo($value, [string])` in Windows PowerShell 5.1. Under both `en-US`
+and `de-DE`, for a string, `int`, `double`, `bool` and `DateTime`:
+
+| Value | old `en-US` | old `de-DE` | invariant C# | matches |
+| --- | --- | --- | --- | --- |
+| `"0034"` | `0034` | `0034` | `0034` | yes |
+| `12` | `12` | `12` | `12` | yes |
+| `1.5` | `1.5` | **`1.5`** | `1.5` | yes |
+| `true` | `True` | `True` | `True` | yes |
+| `[datetime]` | `12/08/2026 18:02:03` | **`12/08/2026 18:02:03`** | same | yes |
+
+PowerShell's conversion is culture-invariant for these types, so the C# site already matched. On real
+data: 50 rows of the real `assets.csv` (52 MB file) under `de-DE`, every cell compared,
+**0 differences**. No change was needed for this risk.
+
+**JSON dates and depth.** Old `JavaScriptSerializer` against the ported serializer, on real receipt
+files and one payload that carries a date:
+
+| File | bytes | round-trip identical |
+| --- | --- | --- |
+| `checkpoint/viewer-checkpoint.json` | 2,530 | yes |
+| `prepared-workspace.json` | 647 | yes |
+| `stage-extraction.json` | 1,067,466 | yes |
+| `FONT_MASK_LIBRARY/manifest.json` | 426,902 | yes |
+| date payload `{"When":"/Date(1700000000000)/",...}` | 113 | yes |
+
+No real receipt in the workspace contains a `/Date(...)` value; the two files that carry timestamps
+store them as `"o"` strings. The writer path was checked with the payload above and produced the same
+`/Date(<ms>)/` text as the old serializer.
+
+Depth was the one real difference, and it is fixed: `DeserializeObject` used `JsonDocument.Parse`
+without a depth limit, so `RecursionLimit = 12` accepted a 14-deep payload where the old serializer
+refused it. It now passes `MaxDepth` to `JsonDocumentOptions`; both refuse at 12, and the old refusal
+was `ArgumentException` where the new one is `JsonReaderException`. No caller catches by type.
+
+Reproduce all of this with `porting/winforms-probe/compare-json.ps1` and
+`porting/winforms-probe/JsonCompare`.
+
+## 0.3 Self-contained publish
+
+```
+cd src\DqixDesktop
+dotnet publish -c Release -r win-x64 --self-contained true -p:TargetFramework=net5.0-windows -o out\selfcontained
+```
+
+Result on this machine: exit 0, **141,854,549 bytes (135.3 MiB) in 280 files**. The published exe
+passes `-ValidateOnly` on the same prepared workspace, so it needs no installed runtime. The
+`net5.0-windows` switch is only because this machine has SDK 5.0.301; the same command with the
+declared `net10.0-windows` target needs SDK 10 and produces a comparable folder.
+
 ## 1. What the compatibility probe found
 
 Branch `csharp-migration`, folder `porting/winforms-probe/`. Two probe projects include the real
@@ -224,7 +324,7 @@ Verification order for a repeat run: `dotnet build` (0 errors) → exe on an emp
 broken checkpoint → exe with a prepared workspace (needs a 20–40 minute preparation, not part of
 this phase).
 
-### Phase 2 — startup, workspace and cache, in C#
+### Phase 2 — startup, workspace and cache, in C# (done, see section 0.1)
 
 Files: new `src/DqixDesktop/Workspace/WorkspaceLocator.cs`, `CheckpointLocator.cs`, `StartupService.cs`;
 replaces `DqixWorkspace.ps1`, `Initialize-DqixViewerStartup.ps1`, `DqixDiagnostics.ps1`'s writer path.
@@ -241,21 +341,41 @@ replaces `DqixWorkspace.ps1`, `Initialize-DqixViewerStartup.ps1`, `DqixDiagnosti
 Verify: open a workspace prepared by the V1.0 scripts; the window must show the same row counts, and
 `startup-cache` must rebuild once and then hit.
 
-### Phase 3 — ROM preparation inside the app
+### Phase 3 — ROM preparation inside the app (planned, not built)
 
-Files: new `src/DqixDesktop/Preparation/PrepareService.cs`, `StageTable.cs`, `StageReceipt.cs`;
-replaces `Prepare-DqixWorkspace.ps1`, `Invoke-DqixRomPreparation.ps1`, `DqixPreparationStages.ps1`.
+Goal: a user picks a ROM in the window and watches it prepare, with no script anywhere.
 
-1. Port the stage table verbatim: 12 stages, same names, same declared dependencies, same
-   application-only list.
-2. Keep the folder names `b-<first 12 hex>` under `<workspace>\<rom-sha-16>`, keep `stage-<name>.json`
-   with the same four fields, keep donor reuse and the rule that incomplete output is never deleted.
-3. Replace the progress window with a WinForms dialog that reports the same phase text and keeps Cancel.
-4. Hash and import the ROM through the existing `DqixRomImport` type; no new decoder.
+New files under `src/DqixDesktop/Preparation/`:
 
-Verify, in this order: `-Plan` equivalent prints hit/reuse/run for a workspace prepared by the
-scripts; a fresh preparation produces the same `checkpoint\viewer-checkpoint.json` counts; a second
-run reuses every stage; the script-prepared workspace still opens.
+| File | Replaces | Contents |
+| --- | --- | --- |
+| `StageTable.cs` | the stage registry part of `DqixPreparationStages.ps1` | the 12 stages in order with their output folder, upstream stages and declared dependency files; the application-only list |
+| `StageKey.cs` | the hashing part of `DqixPreparationStages.ps1` | ROM SHA-256, canonical file hash, stage key, data fingerprint, build folder name |
+| `StageReceipt.cs` | `stage-<name>.json` writers and readers | the same four fields (`Stage`, `RomSHA256`, `Fingerprint`, `StageKey`) |
+| `PrepareService.cs` | `Invoke-DqixRomPreparation.ps1` | run, resume, donor reuse, activation; calls the existing C# stage bodies |
+| `ProgressDialog.cs` | the progress window in `Prepare-DqixWorkspace.ps1` | phase text, per-stage line, elapsed time, Cancel token |
+| `RomPicker.cs` | the launcher's first-run flow | file picker, size and header check (`YDQE`), then `PrepareService` |
+
+Steps, in the order they can be verified:
+
+1. Port the stage table and stage keys, and print a plan (`-Plan`) for the existing prepared
+   workspace. Success: every stage reports a hit and the build folder name matches
+   `b-50987fd22d0f-35e64eab`.
+2. Port the receipts and the reuse rules, then run against a workspace that already has a verified
+   build. Success: no byte is rewritten, and the plan and the existing receipts agree.
+3. Wire the ROM picker and `PrepareService` to a fresh workspace in a temporary folder, with the
+   progress dialog and Cancel. Success: the checkpoint counts match the counts this workspace has
+   (asset and occurrence counts recorded in the checkpoint), and Cancel leaves the incomplete stage
+   in place instead of deleting it.
+4. Activation: the prepared workspace is opened only after every stage and the launcher validation
+   pass. Success: the window opens on the new workspace with all ten sections.
+
+Not in phase 3: the script-side research stages that need a person (evidence approval, second-person
+review). Those stay scripts. Phase 3 covers the 12 stages that produce a viewer workspace.
+
+What stays PowerShell-only after phase 3: `Build-DqixRelease.ps1` and `Verify-DqixDependencies.ps1`
+(release packaging), the 190 `Test-Dqix*.ps1` suites and the gate, and the research collectors listed
+in `powershell-inventory.md` section 8.
 
 ### Phase 4 — export and validation inside the app
 
@@ -300,13 +420,13 @@ root.
 
 | Criterion | How it is met | Status now |
 | --- | --- | --- |
-| Double-click launch | `DQIXAssetExplorer.exe`, one folder, Start-menu shortcut | exe exists and starts; it opens the window only when a prepared workspace is present, and that path has not been run on real data |
+| Double-click launch | `DQIXAssetExplorer.exe`, one folder, Start-menu shortcut | exe opens a real prepared workspace; all ten sections open headlessly. The drawn window itself was not viewed |
 | No PowerShell, no SDK, no compilation | Sources compiled once at build time; no `Add-Type` in the port | builds as a normal project with 0 errors; the user needs the .NET desktop runtime, nothing else |
 | ROM through the GUI | File picker then `PrepareService` | not built (phase 3) |
-| Manages preparation and cache itself | Same stage table, same receipts, same folder names, in C# | not built (phase 3); the cache directory ACL check is ported |
+| Manages preparation and cache itself | Same stage table, same receipts, same folder names, in C# | startup and cache are in C#; preparation is still a script (phase 3) |
 | Every family exposed | Same tabs: Textures, Sprites, Maps, Models, Fonts, Symbols, Audio, Player Preview, All Files, Text, Packages, Game fonts | the form is unchanged, but nobody has opened the tabs from the exe |
-| Clean Windows install | Self-contained .NET desktop runtime in the installer; no admin | not started |
-| Data-protection guarantees | Same path guards, same `%LOCALAPPDATA%` rule, same manifest checks, same refusal to write into the app folder | guards ported; not re-tested on a prepared workspace |
+| Clean Windows install | Self-contained publish; installer and signing | self-contained publish measured at 135.3 MiB; installer not started |
+| Data-protection guarantees | Same path guards, same `%LOCALAPPDATA%` rule, same hash checks, same refusal to write into the app folder | guards ported and exercised: the manifest path guard, the ROM-scope guard and the four-file code identity all ran on the real workspace |
 
 ## 8. What is paused, and what remains
 
@@ -325,7 +445,8 @@ Remaining before V1.0 can be called done, in order:
 
 1. Rebuild the release-bundle check as a shorter tool, or run the manual screen checklist directly.
 2. Jay runs the manual screen checklist and records the bundle hash.
-3. Phase 2 of this plan (startup, workspace, cache in C#). Phase 1 is built; phases 2 to 5 are not.
+3. Phase 3 of this plan (preparation inside the app). Phases 1 and 2 are built and measured;
+   phases 3 to 5 are not.
 
 ## 9. Open decisions
 
