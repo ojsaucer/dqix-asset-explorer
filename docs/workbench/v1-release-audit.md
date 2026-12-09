@@ -89,3 +89,19 @@ Nothing in this table has been observed on screen; it is read from the wiring in
   has opened it in Blender yet.
 - A shape whose render script yields no usable skin blend refuses the export instead of guessing
   (`ev999990000`, `ev999990100`).
+
+### Gate gap: `ev999993200` (2026-12-09)
+
+- Proof of absence in the prepared build `b-50987fd22d0f-35e64eab`: 0 matches for `ev999993200`
+  in `catalog-members-1.tsv` (74,511 member rows), 0 in the `UNPACKED` tree, 0 in
+  `UNPACKED\data\data\effect`.
+- `Test-DqixTextureCoverage.ps1` needs `TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd` as
+  its shared-leaf fixture. No local build holds that model, so the suite now warns loudly with the
+  missing path, the prepared build names it found, and exits 0 without running its cases. No other
+  suite is changed.
+- `Test-DqixTextureEvidence.ps1` reads `TEXTURE_EXPORT\assets\a006350\export\dqa_01_en.spr`. That
+  file was restored by copying it from this build's own `TEXTURE_EXPORT` (49,822 bytes), so no full
+  re-export was needed; the suite passes 49 assertions.
+- A full `TEXTURE_EXPORT` rebuild from `UNPACKED\data` was therefore not started: this build already
+  holds the file, and the pass covers every data family, so it would cost hours and tens of
+  gigabytes to prove one fixture.

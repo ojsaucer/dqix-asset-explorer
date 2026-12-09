@@ -1850,6 +1850,9 @@ public sealed class DqixTextureViewer : Form
             { return DqixModelPoseActions.RenderBitmap(member, ModelClipPanel.ModelPath, frame, width, height); };
             tab.Controls.Add(ModelClipPanel);
             ModelBrowser.SelectionChanged += delegate { RefreshModelClips(); };
+            // The glTF control depends on the loaded model, so it refreshes when a load finishes,
+            // not only on a section switch or after an export.
+            ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); };
             theme.Apply(tab);
         }
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();

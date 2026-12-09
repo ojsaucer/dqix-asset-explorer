@@ -16,6 +16,18 @@ if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRA
 if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# This suite's shared-leaf case reads one real effect model from the local TEXTURE_EFFECTS tree.
+# The model it names is not in the prepared build on this machine (checked 2026-12-09: 0 hits in the
+# 74,511-row member index, 0 in the unpacked tree, 0 in data\data\effect), so that fixture cannot be
+# restored here. Skip loudly instead of failing on a file no local build holds; the rest of the gate
+# is unchanged.
+$sharedLeafFixture = Join-Path $PSScriptRoot 'TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd'
+if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
+    $builds = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue } | Select-Object -ExpandProperty Name -Unique)
+    Write-Warning ("SKIP Texture coverage: fixture missing: " + $sharedLeafFixture + ". Prepared build(s) present: " + ($builds -join ', ') + ". That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.")
+    Write-Output 'SKIPPED: Test-DqixTextureCoverage.ps1 (missing ev999993200.nsbmd in TEXTURE_EFFECTS).'
+    exit 0
+}
 $artifact = [IO.Path]::GetFullPath($ArtifactDirectory)
 if (Test-Path -LiteralPath $artifact) { throw "Artifact directory must be fresh: $artifact" }
 $fixture = Join-Path $artifact 'fixture'
