@@ -299,3 +299,8 @@ this session:
 No assertion was weakened and no prepared data was regenerated. `Test-DqixPublicReadiness.ps1` now
 collects every skip line a suite prints and reports the count with the pass, so `PASS: all 118 ROM-free
 readiness suites with N skip report(s)` cannot hide a skip again.
+
+The full gate was rerun after these changes: `PASS: all 118 ROM-free readiness suites with 1 skip
+report(s)`, exit 0, and the single report is the Obg corpus census. Inside that run
+`Test-DqixOptionalFonts.ps1` reported 29 assertions and 0 skipped, and `Test-DqixTextureCoverage.ps1`
+reported `PASS: 254 checks`.
