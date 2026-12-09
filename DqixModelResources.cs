@@ -6243,6 +6243,9 @@ public static class DqixGltfExport
         readonly List<byte[]> blobs = new List<byte[]>();
         readonly List<string> accessors = new List<string>();
         readonly List<string> bufferViews = new List<string>();
+        readonly List<int> parent = new List<int>();
+        readonly List<string> meshNodesJson = new List<string>();
+        readonly List<int> meshNodeParent = new List<int>();
         readonly List<string> materialsJson = new List<string>();
         readonly List<string> texturesJson = new List<string>();
         readonly Dictionary<int, int> materialCache = new Dictionary<int, int>();
@@ -6329,11 +6332,24 @@ public static class DqixGltfExport
         public Result Build(List<DqixNsbcaAnimation> animations)
         {
             Result result = new Result();
-            result.Nodes = model.Nodes.Count;
             result.Joints = model.Nodes.Count;
             result.Skins = 1;
+
+            // The render script names each drawing bone's parent, and a root names itself. A parent
+            // that points at its own node, leaves the list, or closes a longer loop would make the
+            // node tree a cycle, which a glTF reader cannot walk (Blender recursed until it failed).
+            // Such a parent becomes "no parent" and the node becomes a scene root.
             for (int i = 0; i < model.Nodes.Count; i++)
-                nodesJson.Add(NodeJson(i));
+            {
+                int p = model.Nodes[i].Parent;
+                parent.Add(p >= 0 && p < model.Nodes.Count && p != i ? p : -1);
+            }
+            for (int i = 0; i < model.Nodes.Count; i++)
+            {
+                int cursor = i, steps = 0;
+                while (cursor >= 0 && parent[cursor] >= 0 && steps <= model.Nodes.Count) { cursor = parent[cursor]; steps++; }
+                if (steps > model.Nodes.Count) parent[i] = -1;
+            }
 
             // Inverse bind matrices: one per node, in node order, so joint index and node index agree.
             List<double[]> inverse = new List<double[]>();
@@ -6342,6 +6358,7 @@ public static class DqixGltfExport
             string skin = "{\"name\":\"DQIX skin\",\"joints\":[" + Join(0, model.Nodes.Count) + "],\"inverseBindMatrices\":" + ibmAccessor + ",\"skeleton\":0}";
             skinsJson.Add(skin);
 
+            Dictionary<int, int> meshByShape = new Dictionary<int, int>();
             for (int s = 0; s < model.Shapes.Count; s++)
             {
                 DqixNsbmdShape shape = model.Shapes[s];
@@ -6349,10 +6366,25 @@ public static class DqixGltfExport
                 Dictionary<int, double> weights = WeightsFor(s);
                 if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend, so JOINTS_0 cannot be written.");
                 meshes.Add(MeshJson(shape, weights, s));
+                meshByShape[s] = meshes.Count - 1;
                 vertices += shape.Positions.Count;
                 triangles += shape.Triangles.Count / 3;
             }
             Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
+
+            // One extra node per written mesh, parented to the bone its skin draws with and carrying
+            // mesh and skin, so a reader instantiates the geometry under the skeleton. These nodes are
+            // not joints: the skin's joint list stays the model's own node list.
+            foreach (KeyValuePair<int, int> written in meshByShape)
+            {
+                int bone = BoneForShape(written.Key);
+                if (bone < 0 || bone >= model.Nodes.Count) bone = model.Nodes.Count > 0 ? 0 : -1;
+                meshNodeParent.Add(bone);
+                meshNodesJson.Add("{\"name\":\"mesh_" + written.Key.ToString(Inv) + "\",\"mesh\":" + written.Value.ToString(Inv) + ",\"skin\":0}");
+            }
+            for (int i = 0; i < model.Nodes.Count; i++)
+                nodesJson.Add(NodeJson(i));
+            result.Nodes = model.Nodes.Count + meshNodesJson.Count;
 
             int animationIndex = 0;
             foreach (DqixNsbcaAnimation animation in animations)
@@ -6433,7 +6465,8 @@ public static class DqixGltfExport
                 .Append(F((float)quaternion[2])).Append(",").Append(F((float)quaternion[3])).Append(']');
             json.Append(",\"scale\":[").Append(F(node.Scale[0])).Append(",").Append(F(node.Scale[1])).Append(",").Append(F(node.Scale[2])).Append(']');
             List<int> children = new List<int>();
-            for (int i = 0; i < model.Nodes.Count; i++) if (model.Nodes[i].Parent == index) children.Add(i);
+            for (int i = 0; i < model.Nodes.Count; i++) if (parent[i] == index) children.Add(i);
+            for (int k = 0; k < meshNodeParent.Count; k++) if (meshNodeParent[k] == index) children.Add(model.Nodes.Count + k);
             if (children.Count > 0) json.Append(",\"children\":[").Append(String.Join(",", children.ConvertAll(c => c.ToString(Inv)).ToArray())).Append(']');
             json.Append('}');
             return json.ToString();
@@ -6548,6 +6581,23 @@ public static class DqixGltfExport
             if (material >= 0) json.Append(",\"material\":").Append(material.ToString(Inv));
             json.Append(",\"mode\":4}]}");
             return json.ToString();
+        }
+
+        // The bone a shape is drawn with, from the render script's own skin record. A blended draw has
+        // no single bone; the first bone its terms name is used, so the mesh still hangs under the
+        // skeleton it belongs to.
+        int BoneForShape(int shapeIndex)
+        {
+            foreach (DqixNsbmdSkin skin in model.Skins)
+            {
+                if (skin.MeshIndex != shapeIndex) continue;
+                DqixSkinBone direct = skin.Expression as DqixSkinBone;
+                if (direct != null) return direct.Bone;
+                List<int> binds = new List<int>();
+                skin.CollectBinds(binds);
+                if (binds.Count > 0) return binds[0];
+            }
+            return -1;
         }
 
         // glTF material for one shape: the material record the shape names, the texture that record
@@ -6732,8 +6782,24 @@ public static class DqixGltfExport
         {
             StringBuilder json = new StringBuilder();
             json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"}");
-            json.Append(",\"scene\":0,\"scenes\":[{\"name\":\"").Append(Escape(model.ModelName ?? "scene")).Append("\",\"nodes\":[").Append(Join(0, model.Nodes.Count)).Append("]}]");
-            json.Append(",\"nodes\":[").Append(String.Join(",", nodesJson.ToArray())).Append(']');
+            StringBuilder roots = new StringBuilder();
+            for (int i = 0; i < model.Nodes.Count; i++)
+            {
+                if (parent[i] >= 0) continue;
+                if (roots.Length > 0) roots.Append(',');
+                roots.Append(i.ToString(Inv));
+            }
+            for (int k = 0; k < meshNodeParent.Count; k++)
+            {
+                if (meshNodeParent[k] >= 0) continue;
+                if (roots.Length > 0) roots.Append(',');
+                roots.Append((model.Nodes.Count + k).ToString(Inv));
+            }
+            if (roots.Length == 0) roots.Append('0');
+            json.Append(",\"scene\":0,\"scenes\":[{\"name\":\"").Append(Escape(model.ModelName ?? "scene")).Append("\",\"nodes\":[").Append(roots.ToString()).Append("]}]");
+            List<string> allNodes = new List<string>(nodesJson);
+            allNodes.AddRange(meshNodesJson);
+            json.Append(",\"nodes\":[").Append(String.Join(",", allNodes.ToArray())).Append(']');
             json.Append(",\"meshes\":[").Append(String.Join(",", meshes.ToArray())).Append(']');
             json.Append(",\"skins\":[").Append(String.Join(",", skinsJson.ToArray())).Append(']');
             if (animationsJson.Count > 0) json.Append(",\"animations\":[").Append(String.Join(",", animationsJson.ToArray())).Append(']');

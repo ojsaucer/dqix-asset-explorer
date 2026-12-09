@@ -417,6 +417,8 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly List<DqixCatalogMember> memberMatches = new List<DqixCatalogMember>();
     private volatile bool memberIndexBuilding;
     private string memberIndexStatus = String.Empty;
+    private bool memberLimitHit;
+    private bool memberRowsShownHits;
     private readonly List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
     private readonly int hexByteLimit;
     private readonly TextBox offsetBox = new TextBox();
@@ -460,6 +462,15 @@ public sealed class DqixAllFilesBrowser : UserControl
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         memberRows.Dock = DockStyle.Fill; memberRows.Name = "ArchiveMemberRows";
         memberRows.SelectedIndexChanged += delegate { UpdateMemberSelection(); };
+        // A double click on a member hit opens it: the hit's package is selected and the member row
+        // is highlighted, which is the panel that understands an archive member. Until this handler
+        // existed the hits could be searched but not chosen at all.
+        memberRows.DoubleClick += delegate
+        {
+            if (!memberRowsShownHits) return;
+            int index = memberRows.SelectedIndex;
+            if (index >= 0 && index < memberMatches.Count) SelectMemberMatch(index);
+        };
         content.Controls.Add(memberRows, 0, 0);
         content.Controls.Add(hex, 1, 0);
         layout.Controls.Add(content, 0, 2);
@@ -748,6 +759,7 @@ public sealed class DqixAllFilesBrowser : UserControl
 public Func<string, List<DqixArchiveMemberView>> MemberIndexReader;
 public int MemberIndexCount { get { return memberIndex.Count; } }
 public string MemberIndexStatus { get { return memberIndexStatus; } }
+public bool MemberSearchLimited { get { return memberLimitHit; } }
 public List<DqixCatalogMember> MemberIndexSnapshot() { return new List<DqixCatalogMember>(memberIndex); }
 
 // Raised on the UI thread when the member index is ready, from cache or from a fresh build, so
@@ -819,9 +831,11 @@ public string SelectMemberMatch(int index)
 {
     if (index < 0 || index >= memberMatches.Count) throw new ArgumentOutOfRangeException("index");
     DqixCatalogMember hit = memberMatches[index];
-        // The package may be hidden by the search that found the member: widen the view first.
-        if (searchBox.Text.Length > 0) searchBox.Text = String.Empty;
-        if (FamilyFilter != null && FamilyFilter != DqixResourceCatalog.AllFamilies) SetFamily(DqixResourceCatalog.AllFamilies);
+        // The package may be hidden by the search that found the member: widen the view first, and
+        // say so, because the user's search text is gone after this call.
+        string widened = String.Empty;
+        if (searchBox.Text.Length > 0) { searchBox.Text = String.Empty; widened = " (search cleared to show the package)"; }
+        if (FamilyFilter != null && FamilyFilter != DqixResourceCatalog.AllFamilies) { SetFamily(DqixResourceCatalog.AllFamilies); widened = " (family filter cleared to show the package)"; }
     for (int i = 0; i < entries.Count; i++)
     {
         if (!String.Equals(entries[i].RelativePath, hit.PackageRelative, StringComparison.OrdinalIgnoreCase)) continue;
@@ -833,6 +847,7 @@ public string SelectMemberMatch(int index)
             try { memberRows.SelectedIndex = m; UpdateMemberSelection(); } catch (InvalidOperationException) { }
             break;
         }
+        status.Text += " - " + hit.PackageRelative + "!" + hit.MemberPath + " selected in its package" + widened;
         return hit.PackageRelative + "!" + hit.MemberPath;
     }
     status.Text = hit.PackageRelative + "! " + hit.MemberPath + " - the package is not in the current filter.";
@@ -869,12 +884,13 @@ public string SelectMemberMatch(int index)
         if (allEntries.Count == 0) { status.Text = "All Files is empty."; return; }
 bool filtered = query.Length > 0 || (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies);
 memberMatches.Clear();
-if (query.Length > 1 && memberIndex.Count > 0)
+memberLimitHit = false;
+if (query.Length > 0 && memberIndex.Count > 0)
 {
     const int Limit = 400;
     foreach (DqixCatalogMember member in memberIndex)
     {
-        if (memberMatches.Count >= Limit) break;
+        if (memberMatches.Count >= Limit) { memberLimitHit = true; break; }
         if (member.MemberPath == null) continue;
         if (member.MemberPath.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
             && member.PackageRelative.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -883,15 +899,29 @@ if (query.Length > 1 && memberIndex.Count > 0)
         memberMatches.Add(member);
     }
 }
+// The member list is rebuilt on every filter change. Rows from an earlier query must not survive
+// a search that found nothing, and when no search is active the list goes back to the selected
+// package's own members instead of holding an empty list.
 if (memberMatches.Count > 0)
 {
-    memberRows.BeginUpdate(); memberRows.Items.Clear();
+    memberRows.BeginUpdate();
+    memberRows.Items.Clear();
     foreach (DqixCatalogMember member in memberMatches) memberRows.Items.Add(member.PackageRelative + "!" + member.MemberPath);
     memberRows.EndUpdate();
+    memberRowsShownHits = true;
+}
+else if (memberRowsShownHits)
+{
+    memberRowsShownHits = false;
+    memberRows.BeginUpdate();
+    memberRows.Items.Clear();
+    memberRows.EndUpdate();
+    LoadArchiveMembers();
 }
 status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s)"
     + (filtered ? " matching" : String.Empty) + " - " + DqixResourceCatalog.Summarize(entries)
-    + (memberMatches.Count > 0 ? "; " + memberMatches.Count + " member(s) inside packages" : String.Empty)
+    + (memberMatches.Count > 0 ? "; " + memberMatches.Count + " member(s) inside packages"
+        + (memberLimitHit ? " (first 400, more exist)" : String.Empty) : String.Empty)
     + duplicateLeafNote;
     }
 

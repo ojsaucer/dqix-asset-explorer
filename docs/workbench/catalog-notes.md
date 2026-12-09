@@ -71,3 +71,22 @@ Real-ROM measurement (same build):
 
 Still open for R4: the command records that bind a string to a menu slot are not decoded, so the
 order is the string order in the file. The JSON says that in a `slotBinding` field.
+
+## Member hits are selectable (2026-12-09)
+
+Four defects in the member half of the catalog are fixed:
+
+- A member hit could be found but not chosen: `SelectMemberMatch` existed and nothing called it, so
+  a row in the member list did nothing on a double click. A double click now selects the hit's
+  package, highlights the member row, and the status line names the identity and says if the search
+  or family filter was cleared to show the package.
+- Rows from an earlier query survived a filter change that found nothing. The member list is now
+  rebuilt on every filter change and goes back to the selected package's own members when no search
+  is active.
+- The member search needed two characters with no explanation. It now runs for any non-empty query.
+- The 400-row cap was silent. The status line now says `(first 400, more exist)` when it applies,
+  and `MemberSearchLimited` reports it.
+
+Still open: a member hit selects its package, but no family panel accepts a package member path yet,
+so a model member still does not open the Models tab on that model. That is the next catalog step.
+

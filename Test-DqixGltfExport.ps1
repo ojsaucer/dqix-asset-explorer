@@ -36,9 +36,32 @@ $result = [DqixGltfExport]::Export($modelPath, $clipPath, $destination)
 Assert 'The export writes a glTF file and a binary buffer' ((Test-Path -LiteralPath $result.GltfPath) -and (Test-Path -LiteralPath $result.BinPath) -and $result.GltfBytes -gt 0 -and $result.BinBytes -gt 0)
 $json = Get-Content -LiteralPath $result.GltfPath -Raw | ConvertFrom-Json
 Assert 'The glTF JSON parses' ($json.asset.version -eq '2.0')
-Assert 'Node count matches the reader' (@($json.nodes).Count -eq 15 -and $result.Nodes -eq 15)
+Assert 'Node count is the reader nodes plus one node per mesh' (@($json.nodes).Count -eq 29 -and $result.Nodes -eq 29 -and $result.Joints -eq 15)
 Assert 'Mesh count matches the written meshes' (@($json.meshes).Count -eq 14 -and $result.Meshes -eq 14)
-Assert 'There is one skin whose joint list covers every node' (@($json.skins).Count -eq 1 -and @($json.skins[0].joints).Count -eq 15)
+Assert 'There is one skin whose joint list is the reader node list' (@($json.skins).Count -eq 1 -and @($json.skins[0].joints).Count -eq 15)
+
+# Node tree: no cycle, every node reachable once from the scene roots, and every mesh instantiated
+# by a node that also carries the skin. A reader walks children recursively, so a cycle is fatal.
+$seen = @{}
+$duplicate = 0
+function Visit([int]$index) {
+    if ($seen.ContainsKey($index)) { $script:duplicate++; return }
+    $seen[$index] = $true
+    if (!$json.nodes[$index].PSObject.Properties['children']) { return }
+    foreach ($child in @($json.nodes[$index].children)) { if ($null -ne $child) { Visit ([int]$child) } }
+}
+foreach ($root in @($json.scenes[0].nodes)) { Visit ([int]$root) }
+Assert 'The scene roots reach every node exactly once' ($duplicate -eq 0 -and $seen.Count -eq @($json.nodes).Count)
+$meshNodes = @($json.nodes | Where-Object { $_.PSObject.Properties['mesh'] })
+Assert "Every mesh is instantiated by a node that carries the skin ($($meshNodes.Count))" ($meshNodes.Count -eq 14 -and @($meshNodes | Where-Object { $_.skin -ne 0 }).Count -eq 0)
+$badChildren = 0
+for ($n = 0; $n -lt @($json.nodes).Count; $n++) {
+    if (!$json.nodes[$n].PSObject.Properties['children']) { continue }
+    foreach ($child in @($json.nodes[$n].children)) {
+        if ($child -lt 0 -or $child -ge @($json.nodes).Count -or $child -eq $n) { $badChildren++ }
+    }
+}
+Assert 'Every child index is inside the node list and never the node itself' ($badChildren -eq 0)
 $readerChannels = 0
 foreach ($animation in [DqixNsbca]::Read([IO.File]::ReadAllBytes($clipPath), $clipPath)) {
     foreach ($track in $animation.Tracks) {

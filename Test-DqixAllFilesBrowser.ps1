@@ -127,6 +127,11 @@ $memberPanel.LoadMemberIndex($catRoot)
 Assert 'The panel loads the cached member index without a reader call' ($memberPanel.MemberIndexCount -eq 2)
 $memberPanel.SearchText='p_x'
 Assert 'A member search reports member hits beside file hits' ($memberPanel.StatusText -match '2 member\(s\) inside packages')
+$memberPanel.SearchText='p'
+Assert 'A one-character search also reaches member hits' ($memberPanel.StatusText -match '2 member\(s\) inside packages')
+Assert 'A search below the cap does not report a limit' (!$memberPanel.MemberSearchLimited)
+$memberPanel.SearchText=''
+Assert 'Clearing the search removes the member hits and their status' ($memberPanel.StatusText -notmatch 'member\(s\) inside packages' -and !$memberPanel.MemberSearchLimited)
 # Byte-range navigation
 $range=[DqixAllFiles]::RenderHexRange($nested,[long]16,32)
 $rangeLines=$range -split "`r`n"
