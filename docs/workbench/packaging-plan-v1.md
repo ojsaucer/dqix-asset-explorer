@@ -50,7 +50,10 @@ exactly these and nothing else:
 
 ## Release checklist
 
-1. `CompileAll2.ps1` prints `compile ok` on the exact tree to be shipped.
+1. In the **source tree**, `CompileAll2.ps1` prints `compile ok`. The bundle itself has no
+   `CompileAll2.ps1`: helpers compile at run time through `Initialize-DqixViewerStartup.ps1` from a
+   prepared checkpoint, so the bundle check is `Verify-DqixDependencies.ps1` plus a launch against a
+   workspace, not a compile.
 2. `Test-DqixPublicReadiness.ps1` passes — the gate is run, not edited.
 3. `Test-DqixTestRegistry.ps1` agrees with `tests/registry.json` for every root `Test-Dqix*.ps1`.
 4. `Test-DqixExportSafety.ps1` reports its full assertion count (49 at the time of writing).

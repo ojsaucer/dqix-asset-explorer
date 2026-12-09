@@ -34,3 +34,18 @@ THIS SOFTWARE.
 Narchive, DQIXDecompress, DQIXCompress, NitroPaint, Python installations, and other
 local research utilities are NOT included in public bundles. The ROM preparation
 pipeline uses managed NARC/GPC readers and managed Nitro decompression instead.
+
+FFmpeg (optional, NOT bundled, supplied by the user)
+This project does not contain FFmpeg and does not download it. The movie features
+look for a user-supplied FFmpeg 4.4 or newer in tools/ffmpeg, then on PATH, and say
+so in the panel when it is missing. FFmpeg is used only for its MODS demuxer and
+its MobiClip decoder: reading .mods containers and turning them into frames for
+the movie preview and the MP4 export. Everything else works without it.
+
+Licence: FFmpeg is LGPL 2.1 or later, or GPL 2 or later depending on how the build
+was configured. The duties fall on whoever installs the build, not on this project:
+keep the licence text that ships with that build, make the corresponding source for
+the binaries used available as that licence requires, and do not redistribute a
+build under terms it does not carry (for example, shipping a GPL build inside an
+LGPL-only product). Installing FFmpeg for personal use creates no duty here,
+because no FFmpeg binary is redistributed with this project.

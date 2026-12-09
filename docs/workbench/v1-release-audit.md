@@ -246,6 +246,50 @@ workspace-root and protected-destination cases, so the two promises that need a 
 inside its root, destination outside the prepared workspace) are still tested there; the member, model,
 glTF and text exporters refuse empty and occupied destinations and report the reason.
 
+### Packaging gaps closed (2026-12-09)
+
+`DEPENDENCIES.md` and `THIRD-PARTY-NOTICES.txt` now both carry an FFmpeg entry: the tool looks for a
+**user-supplied FFmpeg 4.4 or newer** in `tools/ffmpeg`, then on `PATH`; it is used only for the MODS
+demuxer and the MobiClip decoder; it is **not bundled and not downloaded**; and the licence duties fall
+on whoever installs the build (keep that build's licence text, offer its corresponding source, do not
+redistribute it under terms it does not carry). The notice also states that a personal installation
+creates no duty, because no FFmpeg binary is redistributed.
+
+Checklist step 1 in `packaging-plan-v1.md` now names the real check: `CompileAll2.ps1` in the source
+tree, and for the bundle `Verify-DqixDependencies.ps1` plus a launch against a workspace, because the
+bundle has no `CompileAll2.ps1` at all.
+
+Rebuilt bundle: 124 files, 5.1 MB, `GameAssetsIncluded: False`, no `INCOMPLETE.txt`, and the two
+documents now mention FFmpeg 6 and 7 times respectively. Nothing else changed.
+
+### R4: binary search for the string-table loader (2026-12-09)
+
+The unpacked `arm9.bin` is plain ARM9 code (`FF DE FF E7` at offset 0, 638,208 bytes), not BLZ-packed,
+and the field overlays sit beside it in `UNPACKED/overlay/`.
+
+A scan of the ARM9 and every overlay for `str_`, `.mes`, `%s.bin`, `%s%s.bin`, `%s/%s.bin` and `mes/`
+gives **seven distinct hits**, and none of them is the loader:
+
+| file | offset | text |
+| --- | --- | --- |
+| `arm9.bin` | `0x991D2` | `f8.mes` (inside a data run, surrounded by non-text bytes) |
+| `overlay_0000.bin` | `0x1E279` | `str_ex` |
+| `overlay_0003.bin` | `0x1CB85` | `str_ev_<` |
+| `overlay_0005.bin` | `0x6322` | `0# str_eq` |
+| `overlay_0016.bin` | `0x830B` | `str_j` |
+| `overlay_0017.bin` | `0x30DB0` | `u/str_tm` |
+| `overlay_0019.bin` | `0x8DD` | `str_err` |
+
+The ARM9 has no 32-bit pointer to the `f8.mes` string (`0x020991D2`, `…D0`, `…D4`, `…200`: zero
+references anywhere in the image), so whatever reads it reaches it through a PC-relative immediate —
+`movw`/`movt` or `adr` — not through a literal pool. This workspace has no ARM/Thumb decoder applied to
+the image, so the call site cannot be read out of those bytes yet, and I will not guess an address.
+
+Result: **R4 stays.** No address, no field offsets and no slot rule can be reported from evidence. The
+next step is concrete: decode `arm9.bin` as Thumb/ARM from `0x02000000` and find the `movw`/`movt` pair
+that forms `0x020991D2`, then read the four header words and the fetch that follows it. Every table
+question after that is a test against `str_fms_*.bin`, which the tool already reads.
+
 ### R4: the decomp and symbol repositories do not hold the routine (2026-12-09)
 
 I cloned all three repositories and searched them, rather than leaving it at "what would settle it".

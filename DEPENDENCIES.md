@@ -18,6 +18,23 @@ this pinned executable, not the entire local tool directory. Source-only bundles
 omit it; install that exact binary at `apicula-latest-windows/apicula.exe` before
 preparing a ROM. Arbitrary downloaded executables are not accepted.
 
+## Optional: FFmpeg, supplied by the user
+
+The movie features need **FFmpeg 4.4 or newer**, which this project does not bundle
+and does not download. `DqixMovieTools.Locate()` looks for `ffmpeg.exe` in
+`tools/ffmpeg`, then on `PATH`, and reports what to install when it is absent.
+
+FFmpeg is used for two jobs only: its MODS demuxer reads the `.mods` container, and
+its MobiClip decoder turns that stream into frames the viewer can show and the MP4
+export can write. Every other section of the tool works without it; without FFmpeg
+the movie buttons state the requirement instead of failing.
+
+FFmpeg is licensed under the LGPL 2.1 or later, or GPL 2 or later depending on the
+build. Whoever installs it takes on the licence duties for that build: keeping the
+licence text, offering the corresponding source for the binaries used, and using a
+build that matches the licence they redistribute. Installing FFmpeg for personal
+use needs none of that, because nothing is redistributed with this project.
+
 NARC/GPC extraction and Nitro LZ10/LZ11 decompression use managed readers in this
 repository. Narchive, DQIXDecompress, DQIXCompress, and NitroPaint are not public
 runtime dependencies. Older research scripts may still refer to local tools;
