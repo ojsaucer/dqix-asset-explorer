@@ -21,8 +21,8 @@ not a verified on-screen result.
 | --- | --- | --- | --- | --- | --- |
 | R1 | Universal resource catalog with search and filtering | every prepared file | 4 (file + member search: 7,522 files and 74,511 members indexed, cache load 116 ms, member search 48 ms) | 5 (one identity per resource, both levels searchable) | **R1 closed to level 4; member rows open their package** |
 | R2 | GUI integration for native decoders and converted exporters | all families | mixed: 4 for models/audio/archives, 3 for clips, 2 for movie/text export | 5 (every decoder and exporter reachable by clicking) | **audited this turn; gaps wired** |
-| R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 3 (strings read, no slot binding, no reader UI) | 5 (readable in the app, exportable) | open |
-| R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (strings and record counts only) | 5 (record structure + CSV/JSON) | open |
+| R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 4 (Text tab: loose tables read and shown with per-record encoding evidence, search, UTF-8/JSON export; 910 package-member tables are listed but opening one still fails) | 5 (readable in the app, exportable) | open |
+| R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (CSV + JSON of the decoded fields with an evidence column; slot binding still absent and marked as not interpreted) | 5 (record structure + CSV/JSON) | open |
 | R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 3 (listed with counts, not played) | 5 (playback + standard sequence file) | open |
 | R6 | Functional movie playback and standard video export | `MODS` | 3 (container, frame table, keyframe slices) | 5 (pictures + MP4) | open |
 | R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 4 (posed OBJ/PNG/JSON; skin weights computed, not exported as a rig) | 5 (glTF with skin and animation) | open |
@@ -40,7 +40,7 @@ not a verified on-screen result.
 | Animation clips (`BCA0`, `BTP0`, `BMA0`) | yes | yes | yes | yes (pose on the model) | no (JSON is not a standard animation format) | **4** | Needs glTF animation to reach 5. |
 | Audio samples and streams (`SWAR`, `STRM`) | yes | yes | yes | yes (Play in the audio tab) | yes (WAV) | **5** | Playback and WAV are verified headlessly only. |
 | Audio sequences (`SSEQ`) | yes | yes | partial (counts) | no | no | **3** | Needs a sequence event walk. |
-| Text tables (`str_*.bin`, `.mes`, map `.dat`) | yes | yes | yes (strings, encoding, record count) | no (no reader UI) | no (UTF-8/JSON exist but the records are unbound) | **3** | R3 and R4 both wait on this. |
+| Text tables (`str_*.bin`, `.mes`, map `.dat`) | yes | yes | yes (strings, per-record encoding evidence, record count) | yes (Text tab: table list, records, search) | yes (UTF-8 + JSON + record CSV) | **3** | R3 is blocked at 4: package-member tables list but do not open yet. |
 | Movies (`MODS`) | yes | yes | yes (frames, size, rate, codec, keyframes) | no | no | **3** | R6. |
 | Map archives | yes | yes | yes (members described, models open) | partial (models only) | partial | **3** | R8: no map view, no tile export. |
 | Fonts | yes | yes | no (the pack holds one 536-byte `.mes`) | no | no | **2** | The game data tree has no glyph table; the only `RTFN` container is `data/dwc/utility.bin`. |

@@ -701,6 +701,13 @@ try{
     Assert 'The text export writes UTF-8 lines and a JSON array' ((Get-Content -LiteralPath (Join-Path $textExport 'str_en.txt') -Raw) -match 'Hello' -and (Get-Content -LiteralPath (Join-Path $textExport 'str_en.json') -Raw) -match '"text":"World"' -and $textResult -match '2 string')
     Assert 'The text export refuses an existing destination' $(try { [void][DqixTextActions]::Export($textPath, $textExport); $false } catch { $true })
     Assert 'The text summary names the file as a text resource' ([DqixTextActions]::Summary($textPath) -match 'Text: 2 string')
+    Assert 'Every record carries encoding evidence, proven for ASCII' ($text.RecordEncodings.Count -eq 2 -and $text.RecordEncodings[0] -eq 'ASCII (proven)') | Out-Null
+    $textCsv = Join-Path $run 'text\records.csv'
+    [IO.File]::WriteAllText($textCsv, [DqixTextRecords]::Csv($text), (New-Object Text.UTF8Encoding($false)))
+    $csvLines = [IO.File]::ReadAllLines($textCsv)
+    Assert 'The record CSV carries the known fields and the evidence column' ($csvLines[0] -ceq 'table,recordIndex,stringIndex,encoding,evidence,text' -and $csvLines.Count -eq 3 -and $csvLines[1] -match 'ASCII \(proven\),Hello')
+    $textJson = [DqixTextRecords]::Json($text)
+    Assert 'The record JSON marks slot binding as not interpreted' ($textJson -match '"slotBinding":"not interpreted' -and $textJson -match '"evidence":"ASCII \(proven\)"' -and $textJson -match '"text":"World"')
 
 
 

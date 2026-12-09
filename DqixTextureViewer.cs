@@ -1319,10 +1319,11 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
+    private DqixTextBrowser TextBrowser;
     private FlowLayoutPanel sharedFilters, sharedActions;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
@@ -1373,7 +1374,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files" }, section);
+        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1459,7 +1460,7 @@ public sealed class DqixTextureViewer : Form
              if (sharedActions != null) sharedActions.Visible = index < 6;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1511,6 +1512,12 @@ public sealed class DqixTextureViewer : Form
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["AllFilesTab"];
                 status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
                 AllFilesBrowser.Focus();
+            }
+            else if (index == 9)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
+                status.Text = TextBrowser.StatusText;
+                TextBrowser.Focus();
             }
             else
             {
@@ -2767,6 +2774,14 @@ public sealed class DqixTextureViewer : Form
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
             AllFilesBrowser.LoadFromRoot(library.ModelOptions.Workspace);
         tabs.TabPages.Add(allFilesTab);
+        // Readable text: the tables, their strings with per-record encoding evidence, search and export.
+        TabPage textTab = new TabPage("Text") { Name = "TextTab" };
+        TextBrowser = new DqixTextBrowser();
+        textTab.Controls.Add(TextBrowser);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            TextBrowser.LoadFromDirectory(library.ModelOptions.Workspace);
+            TextBrowser.LoadTextMembers(AllFilesBrowser.MemberIndexSnapshot(), DqixArchiveMemberActions.Members);
+        tabs.TabPages.Add(textTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
@@ -2920,6 +2935,10 @@ public sealed class DqixTextureViewer : Form
         openAllFiles.Margin = new Padding(12, 2, 3, 2);
         openAllFiles.Click += delegate { Guard(delegate { NavigateTo("All Files"); }); };
         headingTools.Controls.Add(openAllFiles);
+        Button openText = new Button { Text = "Text", AutoSize = true, Name = "OpenText", AccessibleName = "Text and dialogue" };
+        openText.Margin = new Padding(6, 2, 3, 2);
+        openText.Click += delegate { Guard(delegate { NavigateTo("Text"); }); };
+        headingTools.Controls.Add(openText);
         headingTools.Controls.Add(new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) });
         ComboBox background = new ComboBox { Name = "PreviewBackground", DropDownStyle = ComboBoxStyle.DropDownList, Width = 115,
             AccessibleName = "Preview background", AccessibleDescription = "Display only for 2D previews and thumbnails; PNG transparency and exports do not change." };
@@ -4756,5 +4775,335 @@ public sealed class DqixViewerPreferences
         }
         if (File.Exists(path)) File.Delete(path);
         File.Move(pending, path);
+    }
+}
+
+// Readable text surface: choose a table, read its strings with their encoding evidence, search
+// across every loaded table, and export UTF-8 + JSON or the structured CSV. The tables carry no
+// slot binding, so the order shown is the file's order, and the panel says so on screen.
+public sealed class DqixTextBrowser : UserControl
+{
+    private sealed class Row
+    {
+        public string TablePath, TableName, Text, Evidence;
+        public int StringIndex, RecordCount;
+        public override string ToString()
+        {
+            return TableName + " [" + StringIndex + "] [" + Evidence + "] " + Text;
+        }
+    }
+
+    private readonly ListBox tables = new ListBox();
+    private readonly ListBox records = new ListBox();
+    private readonly TextBox search = new TextBox();
+    private readonly Label status = new Label();
+    private readonly List<Row> allRows = new List<Row>();
+    private readonly List<Row> shown = new List<Row>();
+    private readonly Dictionary<string, DqixTextTable> parsed = new Dictionary<string, DqixTextTable>(StringComparer.OrdinalIgnoreCase);
+    private int refused;
+    private string loadedRoot;
+
+    public DqixTextBrowser()
+    {
+        Name = "TextBrowser"; Dock = DockStyle.Fill; BackColor = Color.FromArgb(31, 33, 40);
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 30));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 70));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(new Label { Text = "Text", AutoSize = true, Font = new Font(Font, FontStyle.Bold), ForeColor = Color.White }, 0, 0);
+        tables.Dock = DockStyle.Fill; tables.Name = "TextTables"; tables.SelectedIndexChanged += delegate { ShowTable(); };
+        layout.Controls.Add(tables, 0, 1);
+        records.Dock = DockStyle.Fill; records.Name = "TextRecords";
+        layout.Controls.Add(records, 0, 2);
+        FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        Label searchLabel = new Label { Text = "Search", AutoSize = true, ForeColor = Color.White, Margin = new Padding(0, 6, 4, 0) };
+        search.Name = "TextSearch"; search.Width = 260; search.TextChanged += delegate { ApplySearch(); };
+        Button exportText = new Button { Text = "Export UTF-8 + JSON...", AutoSize = true, Name = "ExportTextTable" };
+        exportText.Click += delegate { ExportSelectedTable(); };
+        Button exportCsv = new Button { Text = "Export records CSV...", AutoSize = true, Name = "ExportTextCsv" };
+        exportCsv.Click += delegate { ExportSelectedCsv(); };
+        actions.Controls.Add(searchLabel); actions.Controls.Add(search); actions.Controls.Add(exportText); actions.Controls.Add(exportCsv);
+        layout.Controls.Add(actions, 0, 3);
+        status.Text = "Text: no prepared workspace attached."; status.AutoSize = true; status.Name = "TextStatus"; status.ForeColor = Color.White;
+        layout.Controls.Add(status, 0, 4);
+        Controls.Add(layout);
+    }
+
+    public int TableCount { get { return tables.Items.Count; } }
+    public int StringCount { get { return allRows.Count; } }
+    public int ShownCount { get { return shown.Count; } }
+    public string StatusText { get { return status.Text; } }
+    public string SearchText { get { return search.Text; } set { search.Text = value ?? String.Empty; ApplySearch(); } }
+
+    // Every str_*.bin / .mes table under the workspace is a row here. A table that does not parse
+    // is counted as refused, never shown as an empty one.
+    public void LoadFromDirectory(string root)
+    {
+        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
+        loadedRoot = root;
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root))
+        {
+            status.Text = "Text unavailable: no prepared workspace directory."; return;
+        }
+        List<string> found = new List<string>();
+        foreach (string path in Directory.GetFiles(root, "*.bin", SearchOption.AllDirectories))
+            if (Path.GetFileName(path).StartsWith("str_", StringComparison.OrdinalIgnoreCase)) found.Add(path);
+        foreach (string path in Directory.GetFiles(root, "*.mes", SearchOption.AllDirectories)) found.Add(path);
+        found.Sort(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in found)
+        {
+            try
+            {
+                DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
+                parsed[path] = table;
+                tables.Items.Add(new TableItem(Path.GetFileName(path), path));
+                for (int i = 0; i < table.Strings.Count; i++)
+                    allRows.Add(new Row
+                    {
+                        TablePath = path,
+                        TableName = Path.GetFileName(path),
+                        StringIndex = i,
+                        RecordCount = table.RecordCount,
+                        Text = table.Strings[i],
+                        Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
+                    });
+            }
+            catch (Exception) { refused++; }
+        }
+        if (tables.Items.Count > 0) tables.SelectedIndex = 0;
+        status.Text = "Text: " + tables.Items.Count + " table(s), " + allRows.Count + " string(s) read"
+            + (refused > 0 ? ", " + refused + " refused" : String.Empty)
+            + ". Order is the file's string order; slot binding is not interpreted.";
+    }
+
+    // Show one table's records in the lower list.
+    public void SelectTable(string fileName)
+    {
+        for (int i = 0; i < tables.Items.Count; i++)
+        {
+            TableItem item = tables.Items[i] as TableItem;
+            if (item == null) continue;
+            if (!String.Equals(item.Label, fileName, StringComparison.OrdinalIgnoreCase)) continue;
+            tables.SelectedIndex = i; ShowTable(); return;
+        }
+        throw new ArgumentOutOfRangeException("fileName", "No text table named \"" + fileName + "\".");
+    }
+
+    void ShowTable()
+    {
+        TableItem item = tables.SelectedItem as TableItem;
+        records.BeginUpdate(); records.Items.Clear();
+        if (item != null && item.Member != null)
+        {
+            string key = item.Label;
+            int index = -1;
+            for (int i = 0; i < memberTables.Count; i++) if (memberTables[i].PackageRelative + "!" + memberTables[i].MemberPath == key) { index = i; break; }
+            bool ok = index >= 0 && ReadMemberTable(index);
+            if (ok && memberRows.ContainsKey(key))
+            {
+                foreach (Row row in memberRows[key]) records.Items.Add(row);
+                DqixTextTable parsedMember = memberParsed.ContainsKey(key) ? memberParsed[key] : null;
+                status.Text = key + ": " + records.Items.Count + " string(s), " + (parsedMember == null ? 0 : parsedMember.RecordCount)
+                    + " record(s), " + (parsedMember == null ? "unknown" : parsedMember.EncodingName)
+                    + " block, slot binding not interpreted.";
+            }
+            else status.Text = key + ": refused - the package member could not be read.";
+            records.EndUpdate();
+            return;
+        }
+        if (item != null)
+        {
+            for (int i = 0; i < allRows.Count; i++)
+            {
+                Row row = allRows[i];
+                if (!String.Equals(row.TablePath, item.Path, StringComparison.OrdinalIgnoreCase)) continue;
+                records.Items.Add(row);
+            }
+            DqixTextTable table = parsed.ContainsKey(item.Path) ? parsed[item.Path] : null;
+            status.Text = item.Label + ": " + records.Items.Count + " string(s), " + (table == null ? 0 : table.RecordCount) + " record(s), "
+                + (table == null ? "unknown" : table.EncodingName) + " block, slot binding not interpreted.";
+        }
+        records.EndUpdate();
+    }
+
+    // Search across every loaded table, not only the visible one; an empty query restores the table.
+    public void ApplySearch()
+    {
+        string query = search.Text == null ? String.Empty : search.Text.Trim();
+        if (query.Length == 0) { ShowTable(); return; }
+        shown.Clear();
+        records.BeginUpdate(); records.Items.Clear();
+        foreach (Row row in allRows)
+        {
+            if (row.Text.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
+                && row.TableName.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            shown.Add(row); records.Items.Add(row);
+            if (shown.Count >= 2000) break;
+        }
+        records.EndUpdate();
+        status.Text = "Text search: " + shown.Count + " string(s) across " + tables.Items.Count + " table(s)"
+            + (shown.Count >= 2000 ? " (first 2000 shown)" : String.Empty) + ".";
+    }
+
+    public string SelectedTableName
+    {
+        get { TableItem item = tables.SelectedItem as TableItem; return item == null ? null : item.Label; }
+    }
+
+    string SelectedTablePath
+    {
+        get { TableItem item = tables.SelectedItem as TableItem; return item == null ? null : item.Path; }
+    }
+
+    // Converted export: UTF-8 lines and JSON, through the action the All Files panel uses.
+    public string ExportSelectedTable()
+    {
+        string path = SelectedTablePath;
+        if (path == null) { status.Text = "Select a text table first."; return null; }
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose an empty directory for the UTF-8 text and JSON";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            return ExportTableTo(dialog.SelectedPath);
+        }
+    }
+
+    public string ExportTableTo(string destination)
+    {
+        string path = SelectedTablePath;
+        if (path == null) throw new InvalidOperationException("Select a text table first.");
+        string result = DqixTextActions.Export(path, destination);
+        status.Text = result;
+        return result;
+    }
+
+    public string ExportSelectedCsv()
+    {
+        string path = SelectedTablePath;
+        if (path == null) { status.Text = "Select a text table first."; return null; }
+        using (SaveFileDialog dialog = new SaveFileDialog())
+        {
+            dialog.Title = "Export the parsed records as CSV";
+            dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
+            dialog.FileName = Path.GetFileNameWithoutExtension(path) + ".csv";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            return ExportCsvTo(dialog.FileName);
+        }
+    }
+
+    // Structured records, one row per string, with the fields the reader decoded and the encoding
+    // evidence. No slot column, because the binding is not decoded.
+    public string ExportCsvTo(string destination)
+    {
+        DqixTextTable table = SelectedTable();
+        if (table == null) throw new InvalidOperationException("Select a text table first.");
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination file is required.", "destination");
+        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        string directory = Path.GetDirectoryName(Path.GetFullPath(destination));
+        if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllText(destination, DqixTextRecords.Csv(table), new UTF8Encoding(false));
+        status.Text = "Wrote " + table.Strings.Count + " record(s) as CSV to \"" + Path.GetFullPath(destination) + "\".";
+        return Path.GetFullPath(destination);
+    }
+
+    public string ExportJsonTo(string destination)
+    {
+        DqixTextTable table = SelectedTable();
+        if (table == null) throw new InvalidOperationException("Select a text table first.");
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination file is required.", "destination");
+        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        File.WriteAllText(destination, DqixTextRecords.Json(table), new UTF8Encoding(false));
+        return Path.GetFullPath(destination);
+    }
+
+    // The selected table, whether it is a loose file or a package member. Null when nothing usable
+    // is selected, so an export refuses instead of writing an empty file.
+    DqixTextTable SelectedTable()
+    {
+        string path = SelectedTablePath;
+        if (path != null && parsed.ContainsKey(path)) return parsed[path];
+        string label = SelectedTableName;
+        if (label != null && memberParsed.ContainsKey(label)) return memberParsed[label];
+        return null;
+    }
+
+    public string DescribeSelectedTable()
+    {
+        DqixTextTable table = SelectedTable();
+        return table == null ? null : table.Describe();
+    }
+
+    // Text tables inside packages: the catalog's member index says which members are text, and the
+    // bytes are read only when that table is selected, so 48,000 tables cost a list, not a decode.
+    private List<DqixCatalogMember> memberTables;
+    private Func<string, List<DqixArchiveMemberView>> memberReader;
+    private readonly Dictionary<string, DqixTextTable> memberParsed = new Dictionary<string, DqixTextTable>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, List<Row>> memberRows = new Dictionary<string, List<Row>>(StringComparer.OrdinalIgnoreCase);
+
+    public void LoadTextMembers(List<DqixCatalogMember> members, Func<string, List<DqixArchiveMemberView>> reader)
+    {
+        memberReader = reader;
+        memberTables = new List<DqixCatalogMember>();
+        if (members != null)
+            foreach (DqixCatalogMember member in members)
+            {
+                string name = Path.GetFileName(member.MemberPath ?? String.Empty);
+                if (name.StartsWith("str_", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mes", StringComparison.OrdinalIgnoreCase))
+                    memberTables.Add(member);
+            }
+        int fileTables = tables.Items.Count;
+        foreach (DqixCatalogMember member in memberTables)
+            tables.Items.Add(new TableItem(member.PackageRelative + "!" + member.MemberPath, member.PackageRelative + "!" + member.MemberPath) { Member = member });
+        status.Text = "Text: " + fileTables + " loose table(s) and " + memberTables.Count + " table(s) inside packages"
+            + ". Order is the file's string order; slot binding is not interpreted.";
+    }
+
+    public int MemberTableCount { get { return memberTables == null ? 0 : memberTables.Count; } }
+
+    // Parse one member table on demand and cache it, so re-selecting it is free.
+    public bool ReadMemberTable(int index)
+    {
+        if (memberTables == null || index < 0 || index >= memberTables.Count) throw new ArgumentOutOfRangeException("index");
+        DqixCatalogMember member = memberTables[index];
+        string key = member.PackageRelative + "!" + member.MemberPath;
+        if (memberParsed.ContainsKey(key)) return true;
+        if (memberReader == null) return false;
+        try
+        {
+            // A cached catalog row carries no full path; rebuild it from the workspace root.
+            string packagePath = member.PackageFullPath;
+            if (String.IsNullOrEmpty(packagePath) && !String.IsNullOrEmpty(loadedRoot))
+                packagePath = Path.Combine(loadedRoot, member.PackageRelative);
+            List<DqixArchiveMemberView> views = memberReader(packagePath);
+            if (views == null) return false;
+            foreach (DqixArchiveMemberView view in views)
+            {
+                if (!String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) continue;
+                DqixTextTable table = DqixTextTable.Read(view.Data, member.MemberPath);
+                memberParsed[key] = table;
+                List<Row> rows = new List<Row>();
+                for (int i = 0; i < table.Strings.Count; i++)
+                    rows.Add(new Row
+                    {
+                        TablePath = key, TableName = Path.GetFileName(member.MemberPath), StringIndex = i,
+                        RecordCount = table.RecordCount, Text = table.Strings[i],
+                        Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
+                    });
+                memberRows[key] = rows;
+                return true;
+            }
+        }
+        catch (Exception) { }
+        return false;
+    }
+
+    sealed class TableItem
+    {
+        public readonly string Label, Path;
+        public DqixCatalogMember Member;
+        public TableItem(string label, string path) { Label = label; Path = path; }
+        public override string ToString() { return Label; }
     }
 }

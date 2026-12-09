@@ -5442,6 +5442,9 @@ public sealed class DqixTextTable
     public string Source;
     public int RecordCount, BlobOffset, BlobSize, DeclaredStrings;
     public readonly List<string> Strings = new List<string>();
+    // One line per string: the encoding used for it, and whether the table proved it or the
+    // reader guessed it from the block. A record is never labelled ASCII just because it parsed.
+    public readonly List<string> RecordEncodings = new List<string>();
     public string EncodingName;
 
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
@@ -5489,14 +5492,37 @@ public sealed class DqixTextTable
         for (int i = 0; i <= raw.Length; i++)
         {
             if (i < raw.Length && raw[i] != 0) continue;
-            if (i > start) table.Strings.Add(encoding.GetString(raw, start, i - start));
-            else if (i < raw.Length) table.Strings.Add(String.Empty);
+            if (i > start)
+            {
+                table.Strings.Add(encoding.GetString(raw, start, i - start));
+                bool high = false;
+                for (int b = start; b < i; b++) if (raw[b] >= 0x80) { high = true; break; }
+                table.RecordEncodings.Add(RecordEncoding(encoding, table.EncodingName, high));
+            }
+            else if (i < raw.Length)
+            {
+                table.Strings.Add(String.Empty);
+                table.RecordEncodings.Add("empty");
+            }
             start = i + 1;
         }
-        while (table.Strings.Count > 0 && String.IsNullOrEmpty(table.Strings[table.Strings.Count - 1])) table.Strings.RemoveAt(table.Strings.Count - 1);
+        while (table.Strings.Count > 0 && String.IsNullOrEmpty(table.Strings[table.Strings.Count - 1]))
+        {
+            table.Strings.RemoveAt(table.Strings.Count - 1);
+            if (table.RecordEncodings.Count > 0) table.RecordEncodings.RemoveAt(table.RecordEncodings.Count - 1);
+        }
         Need(table.Strings.Count == table.DeclaredStrings,
             "Text table declares " + table.DeclaredStrings + " string(s) but its block holds " + table.Strings.Count + ".");
         return table;
+    }
+
+    // Evidence, not assumption: pure ASCII bytes are proven; a strict UTF-8 decode is proven; the
+    // Shift-JIS fallback is a guess (the block could be another high-byte encoding), so it says so.
+    static string RecordEncoding(Encoding encoding, string tableEncoding, bool highBytes)
+    {
+        if (!highBytes) return "ASCII (proven)";
+        if (tableEncoding == "UTF-8") return "UTF-8 (proven)";
+        return tableEncoding + " (guessed from the block)";
     }
 
     public string Describe()
@@ -5931,5 +5957,73 @@ public static class DqixArchiveMemberActions
         if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath)) throw new FileNotFoundException("Archive source is missing.", archivePath);
         byte[] bytes = File.ReadAllBytes(archivePath);
         return DqixArchiveTree.ExportMember(bytes, archivePath, member.Path, destination);
+    }
+}
+
+// Structured record export for the text tables: the columns the reader actually decoded, plus the
+// encoding evidence per record. The field that would bind a string to a menu slot is not decoded,
+// so it is absent rather than invented.
+public static class DqixTextRecords
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+
+    public static string Csv(DqixTextTable table)
+    {
+        Need(table != null, "A parsed text table is required.");
+        StringBuilder text = new StringBuilder();
+        text.Append("table,recordIndex,stringIndex,encoding,evidence,text\r\n");
+        string tableName = Path.GetFileName(table.Source ?? String.Empty);
+        for (int i = 0; i < table.Strings.Count; i++)
+        {
+            string evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown";
+            string encoding = evidence.StartsWith("ASCII", StringComparison.Ordinal) ? "ASCII"
+                : evidence.StartsWith("UTF-8", StringComparison.Ordinal) ? "UTF-8"
+                : evidence.StartsWith("empty", StringComparison.Ordinal) ? "empty" : (table.EncodingName ?? "unknown");
+            text.Append(CsvCell(tableName)).Append(',').Append(table.RecordCount).Append(',').Append(i).Append(',')
+                .Append(CsvCell(encoding)).Append(',').Append(CsvCell(evidence)).Append(',').Append(CsvCell(table.Strings[i])).Append("\r\n");
+        }
+        return text.ToString();
+    }
+
+    public static string Json(DqixTextTable table)
+    {
+        Need(table != null, "A parsed text table is required.");
+        StringBuilder json = new StringBuilder();
+        json.Append("{\"table\":\"").Append(Escape(Path.GetFileName(table.Source ?? String.Empty)))
+            .Append("\",\"encoding\":\"").Append(Escape(table.EncodingName ?? "unknown"))
+            .Append("\",\"declaredStrings\":").Append(table.DeclaredStrings)
+            .Append(",\"records\":").Append(table.RecordCount)
+            .Append(",\"slotBinding\":\"not interpreted; order is string extraction order\"")
+            .Append(",\"strings\":[");
+        for (int i = 0; i < table.Strings.Count; i++)
+        {
+            if (i > 0) json.Append(',');
+            string evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown";
+            json.Append("{\"stringIndex\":").Append(i).Append(",\"evidence\":\"").Append(Escape(evidence))
+                .Append("\",\"text\":\"").Append(Escape(table.Strings[i])).Append("\"}");
+        }
+        json.Append("]}");
+        return json.ToString();
+    }
+
+    static string CsvCell(string value)
+    {
+        if (value == null) return String.Empty;
+        bool quote = value.IndexOf(',') >= 0 || value.IndexOf('"') >= 0 || value.IndexOf('\r') >= 0 || value.IndexOf('\n') >= 0;
+        return quote ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+    }
+
+    static string Escape(string value)
+    {
+        if (value == null) return String.Empty;
+        StringBuilder text = new StringBuilder();
+        foreach (char c in value)
+        {
+            if (c == '\\') text.Append("\\\\");
+            else if (c == '"') text.Append("\\\"");
+            else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.ToString();
     }
 }
