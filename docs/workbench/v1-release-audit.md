@@ -194,9 +194,11 @@ Measured result on `xenlon_OP_A.mods`:
   the PNG is 40,161 bytes, and the pixel digest in row order over RGB is
   `0db88720d92e85854b83a034c1ad0ccb500a1b3300e15ed8177659ba75b539a6`. The picture shows a bright
   sky with cloud shapes and light rays, which is the opening shot of the film.
-- P-frames after a keyframe return no picture from this library's top-level call: frames 1, 30, 60,
-  120 and 600 all returned null, because that entry point expects the frame analysis path used by
-  the GUI player. So only keyframes decode today: 54 of 1,960 frames in this file.
+- Inter frames decode when they are fed in stream order. My first run decoded each frame alone and
+  got null for every P-frame; that was the test's fault, not the codec's. One decoder instance fed
+  frames 5, 6, 7 ... in order decoded **60 consecutive frames (5..64) with no gap**, and each frame
+  consumed its whole payload (for example frame 6: 2,508 of 2,508 bytes). Frame 50 shows leaves
+  against a bright sun, which is real motion-video content, not a still.
 - The picture was looked at on screen; it was not compared frame by frame against the game.
 
 How a third-party decoder would ship, recorded for the R6 export decision. This is not settled code
@@ -211,3 +213,11 @@ and nothing is vendored:
 - A decoder that ships must therefore be MIT or compatible with a visible licence, pinned by commit,
   and either vendored with its licence beside it or built by a script the user runs. Until such a
   library is chosen, R6 stays without a shipped decoder.
+
+FFmpeg check on this machine: `ffmpeg` is version 4.2.3 (from ImageMagick). Its decoder list has **no
+`mobiclip` entry** (`ffmpeg -decoders | grep -ci mobiclip` returns 0), no `mods` demuxer is listed,
+and `ffmpeg -i xenlon_OP_A.mods` stops with `Invalid data found when processing input`. So this
+FFmpeg build cannot decode a movie: the Mobiclip decoder landed in later FFmpeg releases, and even
+those need the container demuxed by us. The LGPL route is still open — a newer FFmpeg with
+`mobiclip.c` plus a demuxer of our own is licence-clean — but it is not present yet, so nothing is
+claimed for it.

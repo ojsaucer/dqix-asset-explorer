@@ -431,9 +431,18 @@ at 0x10 (192), frame rate byte at 0x17 (12 on four files, 15 on three), a frame-
 at 0x28 and its entry count at 0x2C, with `(u32 frame index, u32 byte offset)` entries ending the
 file (first frame at 0x34, indexes ascending, offsets ascending; 1-131 key entries per file, up to
 2,310 frames). The frames themselves are a proprietary Mobiclip-style bitstream, not JPEG or MPEG:
-no SOI/RIFF/THP markers exist beyond four stray `FF D8 FF` triples. Decoding pictures therefore
-needs a Mobiclip decoder, which this tool does not have; the container is described only, and no
-preview, native export or converted export is claimed for video yet.
+no SOI/RIFF/THP markers exist beyond four stray `FF D8 FF` triples. Picture decoding was proven outside the tool on 2026-12-09 with LibMobiclip
+(`Gericom/MobiclipDecoder`) built from source. The result defines the shape of the real feature:
+
+- The codec carries state between frames. A frame decoded alone gives nothing; one decoder instance
+  fed frames 5..64 of `xenlon_OP_A.mods` in stream order produced 60 consecutive 256x192 pictures,
+  each consuming its own payload. A shipped decoder must walk the stream, not jump between frames.
+- This machine's `ffmpeg` (4.2.3) has no `mobiclip` decoder, no `mods` demuxer, and refuses the file
+  with "Invalid data found when processing input". A newer FFmpeg carrying `libavcodec/mobiclip.c`
+  (LGPL) plus our own demuxer is the licence-clean route; it is not set up yet.
+- LibMobiclip has no licence file, so it cannot be vendored. It stays a local verification tool and
+  is never committed, bundled or release-listed.
+- No preview, native export or converted export is claimed for video in the tool yet.
 
 ## Texture palettes and the A3I5/A5I3 set (cycle 11)
 
