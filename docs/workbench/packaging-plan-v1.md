@@ -62,3 +62,28 @@ exactly these and nothing else:
 8. Prepare a workspace from a clean ROM, open each section, and confirm the map view and its export
    button work (this is the one step that needs a real machine and a real ROM).
 9. Record the bundle hash and the checklist results in `docs/workbench/completion-status.md`.
+
+## Bundle measured on 2026-12-09
+
+Built with `Build-DqixRelease.ps1 -OutputPath <temp folder>` (no zip, not source-only):
+
+- **124 files, 5.1 MB**: 39 `*.ps1`, 70 `*.cs`, `apicula-latest-windows/apicula.exe`, `data/`,
+  `DEPENDENCIES.md`, `README.md`, `THIRD-PARTY-NOTICES.txt`.
+- `GameAssetsIncluded` reports **False**; a search of the bundle for `*.nds`, `DQIX_DATA` and
+  `ffmpeg*` finds **nothing**; no `INCOMPLETE.txt` remains.
+- `sha256(apicula.exe)` is `b546d359…85d54d98597d8` and equals `DqixModelResources.ConverterSHA256`, so
+  the pinned converter is the one shipped.
+- `THIRD-PARTY-NOTICES.txt` names apicula (commit `3d4e91e`, 0BSD) and states it is the only bundled
+  third-party executable.
+
+Two findings that change this plan:
+
+1. **The bundle has no `CompileAll2.ps1`.** Helpers are compiled by `Initialize-DqixViewerStartup.ps1`
+   from a prepared checkpoint, so checklist step 1 is a source-tree check, not a bundle check. It was
+   run in the source tree (`compile ok`); inside the bundle there is nothing to run.
+2. **No document in the bundle mentions FFmpeg.** `DqixMovieTools` looks for it at runtime, but the
+   three shipped documents say nothing about FFmpeg being user-supplied. The FFmpeg notice this plan
+   asks for does not exist yet, and that is an open item before any release.
+
+Checklist steps 1, 5 and 6 passed. Step 2 (the gate), step 7 (viewer with no workspace), step 8 (a
+real ROM) and step 9 (recording the result) were not run.

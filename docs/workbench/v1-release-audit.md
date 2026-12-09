@@ -246,6 +246,38 @@ workspace-root and protected-destination cases, so the two promises that need a 
 inside its root, destination outside the prepared workspace) are still tested there; the member, model,
 glTF and text exporters refuse empty and occupied destinations and report the reason.
 
+### R4: the decomp and symbol repositories do not hold the routine (2026-12-09)
+
+I cloned all three repositories and searched them, rather than leaving it at "what would settle it".
+
+- `dqix/dqix-decomp` (shallow clone, complete tree): modules are `Combat`, `Filesystem`, `GameState`,
+  `Graphics`, `Grotto`, `Input`, `Memory`, `NitroSDK`, `Resource`, `Util`, `World`. There is **no text,
+  message or script module**, and no file that mentions a message table, a string table, `str_`, `.mes`
+  or a slot-to-string lookup.
+- `dqix/dqix-script-disasm`: documentation and opcode context notes only (`Contexts.md`, three info
+  files). No table loader.
+- `dqix/dqix-functions` (`symbols/*.yml`): the closest thing is `appendMenuTextAtRow` at `0x20421FC`.
+  Its declared fields are: `r0` NUL-terminated text command buffer, `r1` visible row index relative to
+  the current scroll start, `r2` Shift-JIS/CP932 menu-label pointer, returning the updated byte
+  offset. That is a **menu-drawing** helper that takes an already-known string pointer. It does not
+  read a table and it does not turn a slot id into a string, so it is not the binding. `getMenuEntryCount`
+  (entry count at `[r0]`) and `getMenuVisibleRange` describe a pagination structure, again with no
+  string index.
+
+So the answer to the question is plain: **the decomp gives no such struct**, and no symbol names a
+message-table accessor. That is the remaining gap for R4.
+
+Re-read of `str_fms_en.bin` against what the table itself declares: header records **30**, blob at
+**368**, blob size **376**, declared strings **29**. A framing of `u16 id | u8 field count | u8 kind |
+field count × u32` consumes the record area exactly (16 to 368) in all six language copies, which shows
+the records are variable length, not fixed. It does not turn into a rule: the walk parses **31** records
+where the header says 30, the apparent id field has only **5** distinct values, and the last record runs
+past the blob. Two independent readings now fail on the same table, so the field meanings stay unproven.
+
+**R4 stays at its current level.** The artifact that would settle it is neither repository: it is a
+disassembly of the code that *loads* one of these `.mes`/`str_*.bin` files (a read of the header's four
+words, then an indexed fetch), which none of the three repositories contains today.
+
 ### R4: no binding rule found, so it stays (2026-12-09)
 
 I looked at one real table, `str_fms_en.bin` from asset `a001477` (752 bytes): header records 30, blob
