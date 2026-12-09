@@ -84,7 +84,7 @@ Nothing in this table has been observed on screen; it is read from the wiring in
   interpolates, but its interpolant is not published, so a smooth curve would add values no byte in
   the file contains.
 - **Singular rest matrices.** A node whose rest world matrix has no inverse gets the identity
-  inverse bind matrix, and the export summary counts those joints. On `ev999990300` that is 4 of 2.
+  inverse bind matrix, and the export summary counts those joints (4 such matrices on `ev999990300`).
 - **Blender appearance is unverified.** The file parses and its counts match the reader, but nobody
   has opened it in Blender yet.
 - A shape whose render script yields no usable skin blend refuses the export instead of guessing
