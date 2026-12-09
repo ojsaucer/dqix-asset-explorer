@@ -575,6 +575,12 @@ public sealed class AudioPreviewResult : DqixAudioPreviewResult
 // next byte must be a legal opcode and inside the track. If it is not, the command is counted by
 // opcode and that track stops there, so a wrong width can never produce a note that the file does not
 // hold. Every skip is reported.
+// One tempo change: the value is beats per minute, the tick is where it takes effect.
+public sealed class DqixSseqTempo
+{
+    public int Tick, Value;
+}
+
 public sealed class DqixSseqNote
 {
     public int Track, Key, Velocity;
@@ -604,6 +610,8 @@ public sealed class DqixSseq
     public long TickRange;
     public readonly List<DqixSseqTrack> TrackList = new List<DqixSseqTrack>();
     public readonly List<int> Tempos = new List<int>();
+    // The reader sees each 0xE1 at a known tick, so the position is recorded next to the value.
+    public readonly List<DqixSseqTempo> TempoList = new List<DqixSseqTempo>();
     public readonly List<string> TimeSignatures = new List<string>();
     public readonly List<DqixSseqInstrument> Instruments = new List<DqixSseqInstrument>();
     public readonly SortedDictionary<int, int> SkippedByOpcode = new SortedDictionary<int, int>();
@@ -809,6 +817,7 @@ public sealed class DqixSseq
                 int tempo = bytes[at + 1] | bytes[at + 2] << 8;
                 if (tempo <= 0 || tempo > 1000 || after >= bytes.Length) { Skip(sseq, track, opcode); break; }
                 sseq.Tempos.Add(tempo);
+                sseq.TempoList.Add(new DqixSseqTempo { Tick = (int)ticks, Value = tempo });
             }
             else if (opcode == 0xE7)
             {
@@ -913,10 +922,20 @@ public static class DqixMidiExport
     static byte[] ConductorTrack(DqixSseq sequence)
     {
         Blob body = new Blob();
-        foreach (int tempo in sequence.Tempos)
+        // Each tempo change keeps the position the reader saw, scaled to MIDI ticks. A tempo with no
+        // recorded position (an older parse) falls back to tick 0 so its value is never lost.
+        List<DqixSseqTempo> changes = new List<DqixSseqTempo>(sequence.TempoList);
+        if (changes.Count == 0)
+            foreach (int tempo in sequence.Tempos) changes.Add(new DqixSseqTempo { Tick = 0, Value = tempo });
+        changes.Sort(delegate(DqixSseqTempo a, DqixSseqTempo b) { return a.Tick.CompareTo(b.Tick); });
+        int lastTempoTick = 0;
+        foreach (DqixSseqTempo change in changes)
         {
-            body.Var(0); body.Byte(0xFF); body.Byte(0x51); body.Var(3);
-            int value = 60000000 / Math.Max(1, tempo);
+            int tick = checked(change.Tick * 2);
+            if (tick < lastTempoTick) tick = lastTempoTick;
+            body.Var(tick - lastTempoTick); lastTempoTick = tick;
+            body.Byte(0xFF); body.Byte(0x51); body.Var(3);
+            int value = 60000000 / Math.Max(1, change.Value);
             body.Byte((byte)(value >> 16)); body.Byte((byte)(value >> 8)); body.Byte((byte)value);
         }
         string signature = sequence.TimeSignatures.Count > 0 ? sequence.TimeSignatures[0] : "4/4";

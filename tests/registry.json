@@ -33,6 +33,23 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixMidiExport.ps1",
+                      "Area":  "audio",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace bgm.sdat"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Writes a MIDI file from bgm.sdat sequence 0 and parses it back independently: format 1, 17 chunks, 7,993 note-ons, 56 tempo events at their own ticks, division 96, 66,829 bytes, conductor chunk 433 bytes, last event tick 161,282. Measured 2026-12-09.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixSseq.ps1",
                       "Area":  "audio",
                       "Classification":  "real-checkpoint",
