@@ -229,6 +229,26 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### Map geometry route: blocked on the member, not the viewer (2026-12-09)
+
+The plan was to extract a map's `BMD0`, convert it with `apicula.exe` (present at
+`apicula-latest-windows/apicula.exe`) and draw it. That failed at the first step, on real bytes:
+
+- `B01M05.amdj` (17,308 bytes) holds the ASCII `BMD0` at offset 633, but the eight bytes after it are
+  `FF FE 02 00 00 0C 52 00`, so the NITRO size field reads **5,377,024**, header size **4,096** and
+  section count **256** — impossible for a 17 KB archive. A plain `.nsbmd` does not look like this, so
+  the block at 633 is not a bare model, or it is wrapped.
+- Fed to apicula anyway, it refuses: `expected: header_size == 16`, `Got 0 models, 0 textures`.
+- My NARC member-table read of the same file is also wrong (`FATB` located at -1, `GMIF` at 320, and
+  65,091 bogus entries), so the member offsets printed earlier (628/10921 and friends) cannot be
+  trusted either. The archive reader in the tool (`DqixAssetContainers.ReadNarc`) gives usable offsets
+  for `.ambl` (120, 228, 272 with `BTX0` at 277) but not for `.amdj`, and that mismatch is the next
+  thing to fix.
+
+So no map is drawn, there is no node, mesh, triangle or texture count, and no geometry digest. R8
+stays at 3. The blocker is the map archive's member table plus whatever wrapper sits around the model,
+not the preview, the converter, or the `.bmbl`.
+
 ### Inside a decompressed `.bmbl`: names and floats, no grid yet (2026-12-09)
 
 Cross-file evidence over the 664 distinct decompressed blocks (each file name is unique in that dump,
