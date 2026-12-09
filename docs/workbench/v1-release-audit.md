@@ -262,6 +262,63 @@ bundle has no `CompileAll2.ps1` at all.
 Rebuilt bundle: 124 files, 5.1 MB, `GameAssetsIncluded: False`, no `INCOMPLETE.txt`, and the two
 documents now mention FFmpeg 6 and 7 times respectively. Nothing else changed.
 
+### R4: the string tables are Script files, and the decomp declares the struct (2026-12-09)
+
+`dqix/dqix-decomp` does not commit per-function `.s` files; it ships `config/<region>/arm9/` with
+`delinks.txt` and `symbols.txt` (6,205 functions) and generates assembly at build time. The symbols
+were enough. `symbols.txt` names the whole script path:
+
+| symbol | address | size |
+| --- | --- | --- |
+| `Script::Load(void const*, unsigned)` | `0x02030734` | 0x40 |
+| `Script::Execute()` | `0x02030774` | 0x5c |
+| `Script::ExecuteSingleInstruction(bool)` | `0x020307D0` | 0x200 |
+| `Script::GetInstructionParamsOffset(InstructionPrefix const*)` | `0x020309D0` | 0x54 |
+| `Script::LookupOpcode(int)` | `0x02030A24` | 0x60 |
+| `Script::GetDataString(int)` | `0x02030A84` | 0x88 |
+
+`include/Resource/Script.h` declares the header, and it is the four words these tables start with:
+
+```c
+struct Script::InstructionPrefix { uint16_t opcode; uint8_t numParams; };
+struct Script::FileHeader { int32_t numInstructions; uint32_t dataOffset;
+                            int32_t dataLength; uint32_t maybeNumStrings; };
+```
+
+`str_fms_en.bin` reads `numInstructions = 30`, `dataOffset = 368`, `dataLength = 376`,
+`maybeNumStrings = 29`. So the numbers are the Script header, and the "records" are **instructions**.
+
+The rule, read from `src/Resource/Script.cpp`:
+
+1. Instruction prefix is 3 bytes at the current offset: `uint16 opcode`, `uint8 numParams`.
+2. Immediately after it come the parameter type bits, 2 bits per parameter, low bits first:
+   `0` string, `1` int, `2` float, `3` unused/bits that skip the slot.
+3. Parameter data starts at `paramsOffset = align4(3 + ceil(2*numParams/8))`, and each parameter
+   takes 4 bytes.
+4. The next instruction is at `align4(prefix + paramsOffset + 4*numParams)`.
+5. A string parameter is **an offset into the data section**, not a slot id:
+   `GetDataString` returns `dataSection + offset`, returns a shared empty string for `-1`, and null for
+   anything negative or `>= dataLength`.
+
+Tested with the tool's own reader over every `str_*.bin` and `*.mes` in the prepared workspace that has
+this header (96 of 625 files; the rest are other formats):
+
+- **96 of 96** walk `numInstructions` instructions and land inside `dataOffset`, separated from it only
+  by `0xFF` padding of 4, 8 or 12 bytes.
+- **4,839** string parameters, all of them inside the blob's `dataLength`.
+- **4,718 of 4,839** land exactly on a NUL-delimited string start; **56 of 96** tables have every single
+  string parameter on a start. The other 121 offsets point inside a string, which is legal for this
+  format (`dataSection + offset` is just a char pointer), so a sub-string is not an error.
+
+So the binding is real and comes from a named struct: **instruction order is menu order, the opcode is
+the menu slot, and a string parameter's 4-byte value is the byte offset of that slot's text in the
+blob.** R4 rises to **4 — structure**, from 3.
+
+What keeps it from 5: the Text panel still lists strings in blob order. Showing menu order needs an
+instruction walk in `DqixTextTable` plus a column that says "menu order" and cites
+`Script::ExecuteSingleInstruction` — that change is not made yet, and until it is, the panel's order is
+not the menu's order.
+
 ### R4: binary search for the string-table loader (2026-12-09)
 
 The unpacked `arm9.bin` is plain ARM9 code (`FF DE FF E7` at offset 0, 638,208 bytes), not BLZ-packed,
