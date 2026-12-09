@@ -23,7 +23,7 @@ not a verified on-screen result.
 | R2 | GUI integration for native decoders and converted exporters | all families | mixed: 4 for models/audio/archives, 3 for clips, 2 for movie/text export | 5 (every decoder and exporter reachable by clicking) | **audited this turn; gaps wired** |
 | R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 5 (Text tab: 14 loose and 96 packaged tables read, listed with per-record encoding evidence, searched across all, exported as UTF-8/JSON; candidates whose bytes do not parse as a table are skipped, e.g. `str_ark_de.nat`) | 5 (readable in the app, exportable) | open |
 | R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (CSV + JSON of the decoded fields with an evidence column; slot binding still absent and marked as not interpreted) | 5 (record structure + CSV/JSON) | open |
-| R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 3 (listed with counts, not played) | 5 (playback + standard sequence file) | open |
+| R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 5 (standard MIDI file from a real sequence; no playback) | 5 (playback + standard sequence file) | open |
 | R6 | Functional movie playback and standard video export | `MODS` | 3 (container, frame table, keyframe slices) | 5 (pictures + MP4) | open |
 | R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 5 (glTF 2.0 through the Models panel: nodes with rest transforms and parents, one skin with the file's inverse bind matrices, JOINTS_0/WEIGHTS_0 from the shape's skin blend, animation samplers with node targets and times; proven on `ev999990400`, 15 nodes, 14 meshes, 15 joints, 28 channels matching the reader) | 5 (glTF with skin and animation) | open |
 | R8 | Basic map visualization and export | `.ambl`/`.amdj`, `BMBL`, map `BMD0` | 3 (members described; map models open as models) | 5 (a visible map + usable export) | open |
@@ -119,5 +119,27 @@ tempo, `0xE7` time signature, `0xFE` define tracks, `0xFF` running status. Paths
 SSEQ ticks per quarter.
 
 Not yet interpreted: the loop point itself is not marked, note ties and velocity envelopes are
-carried as data only, and jumps/calls are stepped over rather than followed. The MIDI writer and
-the Audio-panel control are not built, so R5 stays below its level-4 target.
+carried as data only, and jumps/calls are stepped over rather than followed.
+
+`DqixMidiExport` writes format 1 at 96 ticks per quarter (MIDI tick = SSEQ tick x 2). Track 0 holds
+every tempo change at the tick the reader saw, plus one time signature; each part with notes gets
+its own track, its channel is the part index, and `0x81` instrument switches become program changes.
+`Test-DqixMidiExport.ps1` walks the bytes back with its own parser and passes 32,458 assertions on
+`bgm.sdat` sequence 0: 66,829 bytes, 17 `MTrk` chunks, 433-byte conductor, 7,993 note-ons, 56 tempo
+events whose ticks match the reader's scaled by two and never decrease, every body ending in
+`FF 2F 00`, every delta non-negative, last event tick 161,282.
+
+Limits, written in on purpose:
+
+- One pass per track. A `0x94` jump or `0x95` call is stepped over, so a track that loops or calls a
+  shared phrase writes the notes of its first pass only, plus whatever follows the jump in file order.
+- Drum channel rule. Channel is the part index, so part 9 keeps the General MIDI drum channel; parts
+  above 15 are clamped to 15, and a second part that lands on a drum channel would share its notes.
+- No playback. The Audio panel exports a file; the tool does not synthesize or play a sequence.
+- The exported file is validated by parsers, not yet opened in a media player or notation program, so
+  tempo, note lengths and channel mapping are proven as bytes, not as sound.
+
+The Audio-panel control is built: a sequence picker beside the WAV exports, and `Export MIDI...`
+enabled only when a sequence is selected, refusing an existing file and reporting
+`DqixMidiExport.Summary` (file name, byte size, track count, note count). The panel was driven
+headlessly, not clicked.
