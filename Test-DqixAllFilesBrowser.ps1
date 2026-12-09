@@ -67,7 +67,7 @@ Assert 'Workspace is unchanged by enumeration and export' ((Get-FileHash -Litera
 $browser=[DqixAllFilesBrowser]::new(16)
 $browser.LoadFromRoot($root)
 Assert 'Panel lists the same entries as the enumeration' ($browser.EntryCount -eq 3)
-Assert 'Panel reports what it holds' ($browser.StatusText -match 'All Files: 3 files')
+Assert 'Panel reports what it holds' ($browser.StatusText -match 'Catalog: 3 of 3 file')
 $browser.SelectIndex(2)
 Assert 'Selection renders a bounded hex view' ($browser.HexText.StartsWith('00000000  00 01 02 03') -and ($browser.HexText -split "`r`n").Count -eq 1)
 Assert 'Selection reports the preview limit' ($browser.StatusText -match 'hex preview limited to 16 bytes')
@@ -81,6 +81,37 @@ $empty=[DqixAllFilesBrowser]::new(16)
 $empty.LoadFromRoot($root)
 $empty.SelectIndex(1)
 Assert 'Empty file renders the explicit empty marker' ($empty.HexText -ceq [DqixAllFiles]::EmptyFileText)
+# Universal catalog: classification, capability level, search and family filter
+Assert 'A model file is catalogued as a model' ([DqixResourceCatalog]::FamilyOf('chara/a.nsbmd') -eq 'model')
+Assert 'A texture set is catalogued as a texture' ([DqixResourceCatalog]::FamilyOf('chara/a.nsbtx') -eq 'texture')
+Assert 'A movie is catalogued as a movie' ([DqixResourceCatalog]::FamilyOf('movie/mv0000.mods') -eq 'movie')
+Assert 'A string table is catalogued as text' ([DqixResourceCatalog]::FamilyOf('message/str_dc_en.bin') -eq 'text')
+Assert 'A package is catalogued as a package' ([DqixResourceCatalog]::FamilyOf('chara/chara.chr') -eq 'package')
+Assert 'An unrecognised file is catalogued as unknown' ([DqixResourceCatalog]::FamilyOf('misc/blob.xyz') -eq 'unknown')
+Assert 'Levels follow the five-level definition' ([DqixResourceCatalog]::LevelOf('texture') -eq 5 -and [DqixResourceCatalog]::LevelOf('model') -eq 4 -and [DqixResourceCatalog]::LevelOf('movie') -eq 3 -and [DqixResourceCatalog]::LevelOf('unknown') -eq 2)
+Assert 'Level names are spoken, not numbered' ([DqixResourceCatalog]::LevelName(5) -eq 'standard export' -and [DqixResourceCatalog]::LevelName(2) -eq 'bytes')
+$catRoot=Join-Path $run 'catalog'
+[void][IO.Directory]::CreateDirectory($catRoot)
+$catFiles=@{'a.nsbmd'=4;'b.nsbtx'=4;'c.nsbca'=4;'d.sdat'=4;'str_x.bin'=4;'e.ambl'=4;'f.mods'=4;'g.xyz'=4}
+foreach($name in $catFiles.Keys){[IO.File]::WriteAllBytes((Join-Path $catRoot $name),(New-Object byte[] $catFiles[$name]))}
+$catalog=[DqixAllFilesBrowser]::new(16)
+$catalog.LoadFromRoot($catRoot)
+Assert 'The catalog lists every prepared file' ($catalog.CatalogCount -eq 8 -and $catalog.VisibleCount -eq 8)
+Assert 'The catalog names the families it holds' ($catalog.CatalogSummary -match 'in 8 family')
+Assert 'The family filter offers all families first' ($catalog.FamilyChoices[0] -eq [DqixResourceCatalog]::AllFamilies)
+$catalog.SearchText='str_'
+Assert 'Search narrows the visible rows' ($catalog.VisibleCount -eq 1 -and $catalog.CatalogCount -eq 8)
+Assert 'Search says how many of how many are shown' ($catalog.StatusText -match 'Catalog: 1 of 8 file'
+)
+$catalog.SearchText=''
+$catalog.SetFamily('model')
+Assert 'A family filter shows only that family' ($catalog.VisibleCount -eq 1 -and $catalog.StatusText -match 'model 1')
+$catalog.SetFamily([DqixResourceCatalog]::AllFamilies)
+Assert 'Clearing the family filter restores every row' ($catalog.VisibleCount -eq 8)
+$catalog.SearchText='MODS'
+Assert 'Search is case-insensitive' ($catalog.VisibleCount -eq 1)
+$catalog.SearchText=''
+Assert 'A search with no match shows nothing and keeps the catalog' ($catalog.VisibleCount -eq 8 -and $catalog.CatalogCount -eq 8)
 # Byte-range navigation
 $range=[DqixAllFiles]::RenderHexRange($nested,[long]16,32)
 $rangeLines=$range -split "`r`n"

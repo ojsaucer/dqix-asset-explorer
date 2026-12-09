@@ -1,0 +1,99 @@
+# V1.0 plan
+
+Ordered by dependency. Each item names the requirement it closes (`R1`..`R10` from
+`v1-release-audit.md`) and the capability level it takes a family to. Nothing here starts until the
+item above it is done, except where noted as "started".
+
+## 1. Universal resource catalog with search and filtering (R1) - started
+
+One collection, built from the identities the tool already has (`DqixAllFiles.Enumerate` and the
+archive/reader classification), with a family, a capability level and a stable identity per row.
+Search is a substring match over the relative path; filtering is by family and by "has an
+interpreter". Rows open the panel that understands them.
+Level: family discovery 1 -> 5 as a browsing surface; no family's own level changes.
+
+**Measured on the real image** (`catalog-notes.md`): 7,521 files, 1,140 ms to index, six families.
+The measurement also shows that models and textures are **members** of packages, not files, so a
+file-level catalog cannot find `p_h050a` (0 hits). The next step for this item is a cached member
+index that merges member rows into the same search; it is written up in `catalog-notes.md` and is
+not done yet. R1 stays open until member rows are searchable.
+
+## 2. GUI integration audit and wiring (R2) - started
+
+Every decoder and every exporter must be reachable by clicking. Audit table lives in
+`v1-release-audit.md`; what cannot be reached gets a control, not a new subsystem. First gap fixed:
+"Export archive..." (whole-package, movie, text). Next: clip JSON export.
+Level: brings the reachable surfaces of every family to their capability level, and no family claims
+a level it cannot show.
+
+## 3. Text browser and dialogue reading (R3)
+
+A panel that lists text tables, shows their strings in order with the table and record index, and
+lets the user export them. Reuses `DqixTextTable`; adds the table-to-record binding so a string can
+be named by table and slot.
+Level: text 3 -> 4 (readable), 5 for the export that already works (UTF-8 + JSON).
+
+## 4. Structured gameplay-data inspection and export (R4)
+
+Built on the text tables and the record tables the readers already parse: item, skill, monster and
+place name tables become typed records with a header, a name column and a CSV/JSON export. No new
+file formats are invented; every column is a field the reader actually decoded.
+Level: gameplay data 3 -> 5.
+
+## 5. Rigged, animated model export (R7)
+
+glTF 2.0 written directly (JSON + binary buffer): mesh, skin with the inverse binds already computed,
+skeleton, and animation sampled from the matched clips. Opens in Blender with weights and an action.
+No FBX writer and no new dependency.
+Level: models 4 -> 5; animation 4 -> 5.
+
+## 6. Sequenced music playback and export (R5)
+
+Walk `SSEQ` sequence events with the existing SDAT reader, render a short preview for playback in the
+audio tab, and export Standard MIDI File (SMF). Bank and sample mapping come from the `SWAR` data the
+tool already reads.
+Level: sequences 3 -> 5.
+
+## 7. Movie playback and standard video export (R6)
+
+Decode with an existing implementation, per the library policy: PlayMobic (.NET, MIT) for the
+Mobiclip bitstream and MODS demux, FFmpeg as an external executable for MP4 muxing. Nothing is
+rewritten. Frames are decoded on demand, cached to the workspace, and played in the movie row; export
+writes MP4.
+Level: movies 3 -> 5.
+
+## 8. Basic map visualization and export (R8)
+
+Draw the map's floor grid from the `BMBL` records that are already parsed far enough to count, place
+the map models from `.amdj` at their transforms, and export the visible geometry (OBJ per model set)
+plus a PNG thumbnail.
+Level: maps 3 -> 5 for the basic view; layout fidelity stays deferred.
+
+## 9. Export safety and responsiveness sweep (R9)
+
+One export contract for every family: validated names, new-or-empty destination, `CreateNew`,
+no work on the UI thread, progress and cancel. Audit every exporter against it and fix the outliers.
+Level: no family changes level; this is the consistency requirement.
+
+## 10. Real-ROM acceptance and verified packaging (R10)
+
+Run the whole flow on the owner's ROM: prepare, open every tab, export one item per family, verify
+the files open outside the tool. Then build the release bundle with `Build-DqixRelease.ps1` and check
+the allowlist against `dqix-release-files.json`.
+Level: R10 2 -> 5. This is the last item, because it certifies the others.
+
+## Policy decisions taken (library route)
+
+| Need | Choice | Reason |
+| --- | --- | --- |
+| Mobiclip video decode | PlayMobic (.NET, **MIT**) | Shippable, C#-native, MODS + Mobiclip + audio codecs, and it already demuxes the container. |
+| MP4 export | FFmpeg, external executable | Do not write a muxer. Distributing an FFmpeg build has licence duties: LGPL builds ship as a separate binary with the licence text; GPL builds also require the source offer. Decide at packaging (R10). |
+| Rigged model format | glTF 2.0, written directly | Blender opens it with skins and actions; no dependency and no FBX writer. |
+| Music sequencing | SMF (MIDI) from parsed `SSEQ` | Standard, tiny, and plays in any DAW. No synth dependency for export. |
+| Gameplay data | CSV + JSON over parsed tables | Same standard formats the text export already uses. |
+| Gericom/MobiclipDecoder | reference only | No stated licence ("mixed" per its distribution page), so it is not shipped. |
+
+## Out of V1.0, still committed later
+
+Character customization and equipment assembly (post-V1.0, not discarded). Script interpretation,
+game logic, runtime fidelity, ROM editing, interactive environment reconstruction: deferred.

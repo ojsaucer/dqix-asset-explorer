@@ -1,57 +1,79 @@
-# V1.0 completion audit
+# V1.0 requirements audit
 
-Read-only Dragon Quest IX Asset Explorer, audited against the owner's definition: *a resource
-family is functionally complete when its assets are discoverable, meaningfully inspectable and
-exportable in their original form and, where applicable, a useful standard format.*
+Owner's definition of V1.0: the tool ships when the ten requirements below are satisfied, or one is
+explicitly waived. Capability is graded in five levels, and a family is only complete at level 5:
 
-Verdicts below are based on measurements recorded in `feature-status.md` and on the headless suites.
-Nothing here is a claim about on-screen behaviour: **no GUI surface has been viewed by the agent.**
+1. **Discovered** - the file is listed.
+2. **Original bytes accessible** - the bytes can be viewed or copied out unchanged.
+3. **Structurally interpreted** - the tool parses the structure and reports it truthfully.
+4. **Meaningfully previewable** - a person can see the content (image, pose, audio, text).
+5. **Exportable in a useful standard format** - a standard file a third-party tool can open.
 
-## Per-family verdict
+Discovery, structural inspection and raw export alone do not close a requirement.
 
-| Family | Discoverable | Inspectable | Native export | Converted export | Verdict |
+Every "level now" below is what the code and the headless suites show against the real USA image.
+**No panel has been viewed on screen by the agent.** The GUI column is what the code path reaches,
+not a verified on-screen result.
+
+## The ten requirements
+
+| # | Requirement | Families that carry it | Level now | Level demanded | Status |
 | --- | --- | --- | --- | --- | --- |
-| Packages (`NARC`, `GPC1`, `GPC2`, nested, LZ10) | yes | member list, stored/decoded sizes, per-member description | one member at a time or whole package | not applicable | **complete** |
-| Models (`BMD0`, including map models in `.amdj`) | yes | node/shape/material/texture counts, pose clips, skinned mesh render | `.nsbmd` member bytes | OBJ + MTL + PNG + skeleton JSON, posed OBJ + JSON | **complete**, with normals unskinned |
-| Textures (`BTX0`/`NSBTX`, embedded `TEX0`) | yes | format, size, palette count, palette the material names | `.nsbtx` member bytes | PNG per texture | **complete** for models with texels; 194 models name textures no archive carries |
-| Animation clips (`BCA0`, `BTP0`, `BMA0`, `BTA0` family) | yes | channel list, frame count, sampled values, clip JSON | member bytes | clip JSON, posed mesh | **complete** for the formats the readers accept |
-| Audio (`SDAT`: `SWAR` samples, `STRM` streams) | yes | 726-row list for `bgm.sdat`, codec, duration | member bytes | WAV | **complete** for samples and streams; sequences (`SSEQ`) listed but not played |
-| Text resources (`str_*.bin`) | yes | string count, block size, encoding, the strings | member bytes | UTF-8 text + JSON | **complete for text**; the records that bind strings to slots are not interpreted |
-| Movies (`MODS`) | yes | frame count, size, fps, codec, keyframe table | frame table JSON + GOP slices | none (no pixel decode) | **container only** - deliberately, see backlog |
-| Map archives (`.ambl`/`.amdj`) | yes | member rows describe BMBL, `.dat` text, NSBTX texture counts; `.amdj` holds real `BMD0` models | member bytes | same as models/textures | **complete** except `BMBL` layout |
-| Fonts | yes (pack browsable) | the pack holds one 536-byte `.mes` file; no glyph table is present in the game data tree (the only `RTFN` container in the dump is `data/dwc/utility.bin`) | member bytes | none | **raw only, and correctly so** |
-| Any other container (`.pac`, `mapt`, `bats`, `bcfg`, unknown signatures) | yes | size + signature + "no interpreter", or the members if it is an archive | original bytes, byte-identical | none | **raw only by design** |
+| R1 | Universal resource catalog with search and filtering | every prepared file | 3 (file-level search + family filter, measured: 7,521 files, 1,140 ms; members not indexed) | 5 (searchable to member level, one identity per resource) | **started this turn; open** |
+| R2 | GUI integration for native decoders and converted exporters | all families | mixed: 4 for models/audio/archives, 3 for clips, 2 for movie/text export | 5 (every decoder and exporter reachable by clicking) | **audited this turn; gaps wired** |
+| R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 3 (strings read, no slot binding, no reader UI) | 5 (readable in the app, exportable) | open |
+| R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (strings and record counts only) | 5 (record structure + CSV/JSON) | open |
+| R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 3 (listed with counts, not played) | 5 (playback + standard sequence file) | open |
+| R6 | Functional movie playback and standard video export | `MODS` | 3 (container, frame table, keyframe slices) | 5 (pictures + MP4) | open |
+| R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 4 (posed OBJ/PNG/JSON; skin weights computed, not exported as a rig) | 5 (glTF with skin and animation) | open |
+| R8 | Basic map visualization and export | `.ambl`/`.amdj`, `BMBL`, map `BMD0` | 3 (members described; map models open as models) | 5 (a visible map + usable export) | open |
+| R9 | Consistent export safety and responsive GUI behaviour | all exporters | 4 (validated names, empty-folder rule, `CreateNew`, bounded decode) | 5 (uniform across every exporter, no work on the UI thread) | open |
+| R10 | Real-ROM acceptance testing and verified release packaging | the tool | 2 (synthetic gate green; preparation verified on the owner's ROM; no acceptance run, no package test) | 5 | open |
 
-## What genuinely blocks a V1.0 release
+## Per-family capability
 
-1. **No human has seen the GUI.** Every panel, including the new movie/text rows, is covered by
-   headless tests only. This is the single largest release risk and cannot be closed by the agent:
-   it needs one pass on a machine with the ROM prepared, opening the Models, Audio and All Files
-   tabs. Everything else below is smaller than this.
-   **Releasing V1.0 now awaits only that pass.** The steps, the correct result for each, and what to
-   report are in `gui-pass-checklist.md`; it takes about ten minutes. While writing that checklist
-   one gap was found and closed: whole-package export (`ExportSelectedArchive`) existed but no
-   control called it, so the movie, text and package export routes had no button. The All Files
-   panel now has an **"Export archive..."** button that calls it.
-2. **194 models name textures that no archive in the tree carries.** They report the gap and never
-   substitute; a user will see a textureless model in those cases. Acceptable for V1.0 if the
-   release notes say so.
-3. **Text-to-screen binding is not interpreted.** Text tables list strings in order; which string
-   belongs to which menu slot is unknown. If "read the game's dialogue in order" is a V1.0 goal, this
-   is a blocker; if "extract the strings" is the goal, it is complete.
-4. **Video has no picture.** Labelled as container-only in the UI text and docs. Not a blocker
-   unless video preview is in V1.0 scope.
-5. **Map geometry `BMBL` is uninterpreted.** Its bytes export; its layout does not. The map *models*
-   (`BMD0` inside `.amdj`) are fully handled, so this is narrower than it sounds.
+| Family | L1 | L2 | L3 | L4 | L5 | Level now | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Packages (`NARC`, `GPC1`, `GPC2`, LZ10) | yes | yes | yes (member table, sizes, compression) | yes (member list + hex in All Files) | n/a | **4** | Browsing is the useful output; members export raw. |
+| Models (`BMD0`, incl. map `.amdj` models) | yes | yes | yes | yes (textured, posed render) | partial (OBJ + MTL + PNG, posed OBJ) | **4** | No rig or animation in the exported file, so not 5. |
+| Textures (`BTX0`/`NSBTX`, embedded) | yes | yes | yes (formats, palettes) | yes (PNG preview) | yes (PNG) | **5** | 194 models name textures no archive carries; the gap is reported. |
+| Animation clips (`BCA0`, `BTP0`, `BMA0`) | yes | yes | yes | yes (pose on the model) | no (JSON is not a standard animation format) | **4** | Needs glTF animation to reach 5. |
+| Audio samples and streams (`SWAR`, `STRM`) | yes | yes | yes | yes (Play in the audio tab) | yes (WAV) | **5** | Playback and WAV are verified headlessly only. |
+| Audio sequences (`SSEQ`) | yes | yes | partial (counts) | no | no | **3** | Needs a sequence event walk. |
+| Text tables (`str_*.bin`, `.mes`, map `.dat`) | yes | yes | yes (strings, encoding, record count) | no (no reader UI) | no (UTF-8/JSON exist but the records are unbound) | **3** | R3 and R4 both wait on this. |
+| Movies (`MODS`) | yes | yes | yes (frames, size, rate, codec, keyframes) | no | no | **3** | R6. |
+| Map archives | yes | yes | yes (members described, models open) | partial (models only) | partial | **3** | R8: no map view, no tile export. |
+| Fonts | yes | yes | no (the pack holds one 536-byte `.mes`) | no | no | **2** | The game data tree has no glyph table; the only `RTFN` container is `data/dwc/utility.bin`. |
+| Unknown containers (`.pac`, `mapt`, `bats`, ...) | yes | yes | no | no | no | **2** | Raw export is the correct answer; nothing is claimed. |
 
-## Where the freeze could reasonably move (raised here, not acted on)
+## What this means
 
-- The 194 missing-texture models might be closable by searching sibling archives beyond the model's
-  own file. That is new research, not a small fix, and is left alone under the freeze.
-- If video preview matters for V1.0, the Mobiclip port estimate in `post-release-backlog.md`
-  applies; the audit does not recommend starting it.
+- R1, R3, R4, R5, R6, R7, R8 and R10 are **open**. V1.0 is not close to complete under this
+  definition; the earlier "release awaits a GUI pass" conclusion was wrong and is withdrawn.
+- The cheapest path to level 5 is to reuse working external implementations, not to write decoders:
+  PlayMobic (MIT, .NET) for Mobiclip video and MODS demux, FFmpeg (external executable) for MP4
+  muxing, glTF 2.0 for rigged animation (hand-written JSON + buffer, no dependency), MIDI (SMF) for
+  sequences, and CSV/JSON over the parsed record tables for gameplay data.
+- The gaps that block more than one requirement are: the text-record binding (R3, R4), the sequence
+  walk (R5), and the rigged export (R7, and the last level of models).
+- Character customization, equipment assembly, script interpretation, game logic, runtime fidelity,
+  ROM editing and environment reconstruction stay out of V1.0. Nothing here depends on them.
 
-## Not in scope and not blocking
+## GUI reachability (R2 audit, from code)
 
-Scripts, game logic, NPC behaviour, collision, environment reconstruction, ROM writing, region
-support: excluded by the freeze, and nothing in the shipped code depends on them.
+| Decoder / exporter | Panel and path | Reachable by clicking? |
+| --- | --- | --- |
+| Archive summary + member list + member export | All Files -> select a package -> "Export member" | yes |
+| Whole-archive export (package, movie, text routes) | All Files -> "Export archive..." | yes - **button added this turn**; before it, no control called `ExportSelectedArchive` |
+| Raw file export | All Files -> "Export raw" | yes |
+| Clip summary + clip JSON export | All Files -> `ClipSummaryProvider` (summary in the status line) | summary yes; **clip JSON export had no button** - to be wired |
+| Model summary, OBJ/MTL/PNG/skeleton export | 3D models tab -> model list + export controls | yes |
+| Pose/skinning preview and posed export | 3D models tab -> clip panel (`PoseSummaryProvider`, `PoseExporter`, `PoseRenderProvider`) | yes |
+| Texture preview + PNG export | Preview tab / 3D models tab | yes |
+| Audio list, play, WAV export | Audio tab | yes |
+| Maps derived preview | "Maps (derived preview)" tab | yes (derived preview only) |
+| Fonts, Battle UI (Symbols) | "Fonts", "Battle UI" tabs | yes |
+| Catalog search and filter | All Files | **added this turn** |
+
+Nothing in this table has been observed on screen; it is read from the wiring in
+`DqixTextureViewer.cs` and the panel controls.
