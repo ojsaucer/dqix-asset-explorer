@@ -1434,6 +1434,39 @@ public sealed class DqixModelBrowser : Forms.UserControl
         return path;
     }
     // ---- Animation strip (section 5) ----
+    // glTF 2.0 export of the loaded model and the chosen clip. It needs the native model file and the
+    // clip's native bytes, so it is offered only when both were read from the workspace.
+    public bool CanExportGltf
+    {
+        get
+        {
+            return CurrentResult != null && CurrentContext != null && !String.IsNullOrEmpty(CurrentContext.NativePath)
+                && File.Exists(CurrentContext.NativePath);
+        }
+    }
+
+    public string GltfUnavailableReason
+    {
+        get
+        {
+            if (CurrentResult == null) return "Load a model before exporting glTF.";
+            if (CurrentContext == null || String.IsNullOrEmpty(CurrentContext.NativePath)) return "The model has no native file to export.";
+            return File.Exists(CurrentContext.NativePath) ? null : "The native model file is gone: " + CurrentContext.NativePath;
+        }
+    }
+
+    // The clip is the one chosen in the clip list; the rest pose exports the skin and nodes alone.
+    public DqixGltfExport.Result ExportGltf(string destinationDirectory)
+    {
+        if (!CanExportGltf) throw new InvalidOperationException(GltfUnavailableReason ?? "Export glTF is not available.");
+        string clipPath = null;
+        if (clipIndex >= 0 && CurrentContext != null && clipIndex < CurrentContext.Animations.Count)
+            clipPath = CurrentContext.Animations[clipIndex].Path;
+        DqixGltfExport.Result result = DqixGltfExport.Export(CurrentContext.NativePath, clipPath, destinationDirectory);
+        SetStatus(result.Summary);
+        return result;
+    }
+
     public IReadOnlyList<DqixModelClip> Clips
     {
         get

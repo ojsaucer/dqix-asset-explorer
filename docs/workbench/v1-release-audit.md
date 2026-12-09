@@ -25,7 +25,7 @@ not a verified on-screen result.
 | R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (CSV + JSON of the decoded fields with an evidence column; slot binding still absent and marked as not interpreted) | 5 (record structure + CSV/JSON) | open |
 | R5 | Sequenced music playback and export | `SDAT` `SSEQ` sequences | 3 (listed with counts, not played) | 5 (playback + standard sequence file) | open |
 | R6 | Functional movie playback and standard video export | `MODS` | 3 (container, frame table, keyframe slices) | 5 (pictures + MP4) | open |
-| R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 4 (posed OBJ/PNG/JSON; skin weights computed, not exported as a rig) | 5 (glTF with skin and animation) | open |
+| R7 | Rigged, animated model export in a Blender-compatible format | `BMD0` + `BCA0` | 5 (glTF 2.0 through the Models panel: nodes with rest transforms and parents, one skin with the file's inverse bind matrices, JOINTS_0/WEIGHTS_0 from the shape's skin blend, animation samplers with node targets and times; proven on `ev999990400`, 15 nodes, 14 meshes, 15 joints, 28 channels matching the reader) | 5 (glTF with skin and animation) | open |
 | R8 | Basic map visualization and export | `.ambl`/`.amdj`, `BMBL`, map `BMD0` | 3 (members described; map models open as models) | 5 (a visible map + usable export) | open |
 | R9 | Consistent export safety and responsive GUI behaviour | all exporters | 4 (validated names, empty-folder rule, `CreateNew`, bounded decode) | 5 (uniform across every exporter, no work on the UI thread) | open |
 | R10 | Real-ROM acceptance testing and verified release packaging | the tool | 2 (synthetic gate green; preparation verified on the owner's ROM; no acceptance run, no package test) | 5 | open |
@@ -77,3 +77,15 @@ not a verified on-screen result.
 
 Nothing in this table has been observed on screen; it is read from the wiring in
 `DqixTextureViewer.cs` and the panel controls.
+
+### R7 limits (2026-12-09)
+
+- **STEP interpolation.** Animation samplers hold each sample until the next one. The Nitro runtime
+  interpolates, but its interpolant is not published, so a smooth curve would add values no byte in
+  the file contains.
+- **Singular rest matrices.** A node whose rest world matrix has no inverse gets the identity
+  inverse bind matrix, and the export summary counts those joints. On `ev999990300` that is 4 of 2.
+- **Blender appearance is unverified.** The file parses and its counts match the reader, but nobody
+  has opened it in Blender yet.
+- A shape whose render script yields no usable skin blend refuses the export instead of guessing
+  (`ev999990000`, `ev999990100`).

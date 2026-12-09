@@ -1,4 +1,4 @@
-{
+﻿{
     "SchemaVersion":  1,
     "Kind":  "dqix-test-registry",
     "Generated":  "2026-12-08",
@@ -32,6 +32,23 @@
                   "general"
               ],
     "Tests":  [
+                  {
+                      "Name":  "Test-DqixGltfExport.ps1",
+                      "Area":  "model",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "TEXTURE_EFFECTS effect export from the prepared workspace"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Exports ev999990400.nsbmd with its .nsbca as glTF 2.0 and asserts node, mesh, skin, joint, animation and channel counts, joint index range, finite inverse bind matrices and JSON parse. Measured 2026-12-09: 10 assertions pass.",
+                      "Blocker":  ""
+                  },
                   {
                       "Name":  "Test-Dqix2D.ps1",
                       "Area":  "general",

@@ -1321,6 +1321,7 @@ public sealed class DqixTextureViewer : Form
     }
     private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
+    private Button exportGltf;
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
     private DqixTextBrowser TextBrowser;
@@ -1480,6 +1481,7 @@ public sealed class DqixTextureViewer : Form
             {
                 EnsureModels();
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["ModelTab"];
+                UpdateGltfExportState();
                 ModelBrowser.SetSharedQuery(state.Query);
                 ModelBrowser.ShowDetails(state.Details);
                 ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
@@ -2881,6 +2883,10 @@ public sealed class DqixTextureViewer : Form
         cancelExport.Text = "Cancel e&xport"; cancelExport.AutoSize = true; cancelExport.Enabled = false; cancelExport.AccessibleName = "Cancel export";
         Button exportPreview = new Button { Text = "Export preview...", AutoSize = true, Name = "ExportPreview", AccessibleName = "Export preview" };
         exportPreview.Click += delegate { Guard(delegate { RunExportPreview(); }); };
+        // glTF export needs a rigged model, so the button stays disabled until one is loaded.
+        exportGltf = new Button { Text = "Export glTF...", AutoSize = true, Name = "ExportGltf", AccessibleName = "Export rigged glTF", Enabled = false };
+        exportGltf.Click += delegate { Guard(delegate { RunGltfExport(); }); };
+        controls.Controls.Add(exportGltf);
         controls.Controls.Add(export); controls.Controls.Add(cancelExport); controls.Controls.Add(exportPreview); ConfigureLabel(selectionStatus); controls.Controls.Add(selectionStatus);
         controls.SetFlowBreak(selectionStatus, true);
         AddLabel(controls, "Saved selection"); savedGroup.Width = 160; savedGroup.Name = "SavedSelection"; controls.Controls.Add(savedGroup);
@@ -4177,7 +4183,39 @@ public sealed class DqixTextureViewer : Form
     {
         using (Bitmap bitmap = new Bitmap(Width, Height)) { DrawToBitmap(bitmap, new Rectangle(0, 0, Width, Height)); bitmap.Save(path, ImageFormat.Png); }
     }
-     void RunExportPreview()
+     // The glTF control follows the Models section and the loaded model: enabled only when a rigged
+    // model with a skin is on screen, so a click can never export nothing.
+    void UpdateGltfExportState()
+    {
+        if (exportGltf == null) return;
+        exportGltf.Enabled = activeSection == 3 && ModelBrowser != null && ModelBrowser.CanExportGltf;
+        exportGltf.AccessibleDescription = exportGltf.Enabled ? "Writes the loaded model and clip as glTF 2.0."
+            : (ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged."));
+    }
+
+    // Same destination rule as every other export: a folder the user chooses, validated by the
+    // exporter itself (it refuses a folder that already holds files and never overwrites a file).
+    void RunGltfExport()
+    {
+        if (ModelBrowser == null || !ModelBrowser.CanExportGltf)
+        {
+            status.Text = ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged.");
+            UpdateGltfExportState();
+            return;
+        }
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose an empty folder for the glTF file and its binary buffer";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            DqixGltfExport.Result result = ModelBrowser.ExportGltf(dialog.SelectedPath);
+            string name = Path.GetFileName(result.GltfPath);
+            status.Text = name + ": " + result.Nodes + " node(s), " + result.Joints + " joint(s), " + result.AnimationChannels
+                + " animation channel(s)" + (result.SkippedChannels > 0 ? ", " + result.SkippedChannels + " skipped as unsupported" : String.Empty) + ".";
+        }
+        UpdateGltfExportState();
+    }
+
+    void RunExportPreview()
      {
          if (activeSection == 4 && (FontBrowser == null || !FontBrowser.CanExport))
          {
