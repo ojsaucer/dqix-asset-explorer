@@ -229,6 +229,48 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### R9 closes: every exporter in the table now has panel-level refusal cases (2026-12-09)
+
+`Test-DqixExportSafety.ps1` grows from 22 to **49 assertions**, and it passes. The new cases drive the
+method a click reaches, and cover the four exporters that had none:
+
+| exporter | cases |
+| --- | --- |
+| archive member (`DqixArchiveMemberActions.Export`, `DqixAllFilesBrowser`) | empty destination, existing file, missing archive source, panel with nothing selected, panel reporting a refusing exporter |
+| model (`DqixNsbmdExport.Export`, `DqixModelClipPanel`) | empty source, empty destination, pose panel with no clip selected |
+| glTF (`DqixGltfExport.Export`) | empty destination directory, folder that already holds files |
+| text tables (`DqixTextActions.Export`, `DqixTextBrowser`) | empty destination, folder that already holds files, panel with no table selected |
+
+Every case asserts both a refusal and the words that explain it. The raw-file exporter keeps its own
+workspace-root and protected-destination cases, so the two promises that need a workspace guard (source
+inside its root, destination outside the prepared workspace) are still tested there; the member, model,
+glTF and text exporters refuse empty and occupied destinations and report the reason.
+
+### R4: no binding rule found, so it stays (2026-12-09)
+
+I looked at one real table, `str_fms_en.bin` from asset `a001477` (752 bytes): header records 30, blob
+at 368, blob size 376, declared strings 29. The header reads cleanly, and the six language copies
+(`de`, `en`, `es`, `fr`, `it`, and the Japanese original) carry the same header, so the table family is
+identified.
+
+The records do not parse by any rule I could hold. A candidate layout — `u16` slot id, `u8` channel
+count, that many `(u8, u8)` pairs, then a `u32` offset into the blob — fits the first record and then
+misaligns: the parsed record count stops at 9 of 30, the offsets leave the blob, and they are not
+monotone. Every language file fails the same way, so this is not one damaged table.
+
+Result: **R4 stays where it is.** The rule the requirement wants (slot id to string index) is not shown.
+The artifact that would settle it: a disassembly of the routine that reads these tables from
+`dqix-org/dqix-script-disasm` or `dqix-decomp` (the store that takes a slot id and returns a string), or
+an emulator watch on the menu-loading code that reads this blob. Either would give the record size and
+the index field without guessing.
+
+### R10: packaging plan written, packaging not started (2026-12-09)
+
+`docs/workbench/packaging-plan-v1.md` now holds: what ships (launchers, helpers, `apicula.exe`, reviewed
+metadata, the audit), the launch dependency checks, what must not ship (ROM-derived output,
+`DQIX_DATA/`, `tools/ffmpeg` treated as user-supplied), the FFmpeg and apicula licence notices, and a
+nine-step release checklist. No bundle has been built.
+
 ### The Map section and its export are in the viewer (2026-12-09)
 
 `DqixMapViewPanel` (in `DqixAreaScenes.cs`, already startup-bound and hashed) is the Map section's

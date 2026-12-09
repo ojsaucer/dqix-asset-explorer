@@ -86,6 +86,71 @@ if (Test-Path -LiteralPath $soundDir) {
     $audio.Dispose()
 }
 
+# Panel-level cases for the exporters that had none: archive/member, model, glTF and the text tables.
+# Each case drives the method a user's click reaches, and a status-line refusal is as valid as a throw.
+function StatusRefusal([string]$Name, [scriptblock]$Action, [string]$Pattern) {
+    $text = & $Action
+    Assert $Name (![String]::IsNullOrEmpty($text))
+    if ($Pattern) { Assert ($Name + ' says why') ($text -match $Pattern) }
+}
+
+$workspaceRoot = Join-Path $PSScriptRoot 'DQIX_DATA'
+$archiveSource = Join-Path $PSScriptRoot 'DQIX_DATA/a5bbe96f69256d97/b-50987fd22d0f/UNPACKED/data/data/map/B01M05.amdj'
+$textSource = $null
+foreach ($candidate in Get-ChildItem -LiteralPath (Join-Path $workspaceRoot 'a5bbe96f69256d97/b-50987fd22d0f/UNPACKED/data/data') -Recurse -Filter 'str_*.bin' -ErrorAction SilentlyContinue | Select-Object -First 1) { $textSource = $candidate.FullName }
+
+# Archive and member: the real exporter, then the All Files panel that calls it.
+if (Test-Path -LiteralPath $archiveSource) {
+    $members = [DqixArchiveMemberActions]::Members($archiveSource)
+    Assert 'The map archive exposes members to the member exporter' ($members -ne $null -and $members.Count -gt 0)
+    Refused 'Member export refuses an empty destination' { [DqixArchiveMemberActions]::Export($archiveSource, $members[0], '') } 'destination path is required'
+    $memberTaken = Join-Path $run 'member-taken.bin'
+    [IO.File]::WriteAllBytes($memberTaken, [byte[]](0))
+    Refused 'Member export refuses an existing file' { [DqixArchiveMemberActions]::Export($archiveSource, $members[0], $memberTaken) } 'already exists'
+    Refused 'Member export refuses a source that is missing' { [DqixArchiveMemberActions]::Export((Join-Path $run 'absent.narc'), $members[0], (Join-Path $run 'x.bin')) } 'Archive source is missing'
+
+    $memberPanel = [DqixAllFilesBrowser]::new(64)
+    $memberPanel.LoadFromRoot($root)
+    StatusRefusal 'Member panel refuses an export with nothing selected' {
+        [void]$memberPanel.ExportSelectedArchiveMember((Join-Path $run 'panel-member.bin')); $memberPanel.StatusText
+    } 'Select a package member before exporting'
+    $memberPanel.ArchiveMemberProvider = [Func[string, Collections.Generic.List[DqixArchiveMemberView]]] {
+        param($path) $members }
+    $memberPanel.SelectIndex(0)
+    $memberPanel.ArchiveMemberExporter = [Func[string, DqixArchiveMemberView, string, string]] {
+        param($path, $member, $destination) throw 'Destination already exists.' }
+    $memberPanel.SelectArchiveMember($members[0].Path)
+    StatusRefusal 'Member panel reports a refusing exporter in its status line' {
+        [void]$memberPanel.ExportSelectedArchiveMember((Join-Path $run 'panel-member.bin')); $memberPanel.StatusText
+    } 'member export refused'
+}
+
+# Model export: the static path the model panel uses, plus the clip panel that owns the pose export.
+Refused 'Model export refuses an empty source' { [DqixNsbmdExport]::Export('', (Join-Path $run 'model-empty')) } 'A model path is required'
+Refused 'Model export refuses an empty destination' { [DqixNsbmdExport]::Export($inside, '') } 'A destination directory is required'
+$modelPanel = [DqixModelClipPanel]::new()
+StatusRefusal 'Pose panel refuses an export with no clip selected' {
+    try { [void]$modelPanel.ExportSelectedPoseTo('') } catch { $null }; $modelPanel.StatusText
+} 'Select a clip before exporting'
+$modelPanel.Dispose()
+
+# glTF export: the destination must be new or empty.
+Refused 'glTF export refuses an empty destination directory' { [DqixGltfExport]::Export($inside, $null, '') } 'A destination directory is required'
+$held = Join-Path $run 'held-glb'
+[void][IO.Directory]::CreateDirectory($held)
+[IO.File]::WriteAllText((Join-Path $held 'keep.txt'), 'held')
+Refused 'glTF export refuses a folder that already holds files' { [DqixGltfExport]::Export($inside, $null, $held) } 'already holds files'
+
+# Text tables: the same guards through the static action and through the text panel.
+Refused 'Text table export refuses an empty destination' { [DqixTextActions]::Export($inside, '') } 'A destination directory is required'
+$heldText = Join-Path $run 'held-text'
+[void][IO.Directory]::CreateDirectory($heldText)
+[IO.File]::WriteAllText((Join-Path $heldText 'keep.txt'), 'held')
+Refused 'Text table export refuses a folder that already holds files' { [DqixTextActions]::Export($inside, $heldText) } 'already holds files'
+$textPanel = [DqixTextBrowser]::new()
+Refused 'Text panel refuses an export with no table selected' { [void]$textPanel.ExportTableTo((Join-Path $run 'panel-text')) } 'Select a text table first'
+$textPanel.Dispose()
+
 [ordered]@{ Status = 'passed'; Assertions = $checks.Count; Checks = $checks.ToArray() } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $run 'result.json') -Encoding UTF8
 "PASS: $($checks.Count) export safety assertions. Evidence: $run"
