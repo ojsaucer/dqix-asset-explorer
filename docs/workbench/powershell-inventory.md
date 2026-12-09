@@ -25,9 +25,10 @@ The chain today is `Open-DqixTextureViewer.cmd` → `Open-DqixTextureViewer.vbs`
 
 ## 2. ROM preparation
 
-Since phase 3 step 1, the stage table, the identity (fingerprints, stage keys, build name), the stage
-receipts, the ROM scope and the extraction stage run in C# in `src\DqixDesktop\Preparation\`. The
-script remains the canonical definition until the last stage moves, and every value was checked equal.
+Since phase 3 steps 1 and 2, the stage table, the identity (fingerprints, stage keys, build name), the
+stage receipts, the ROM scope and the `extraction`, `fonts` and `symbols` stages run in C# in
+`src\DqixDesktop\Preparation\`. The script remains the canonical definition until the last stage moves,
+and every value was checked equal; both resource packages are byte-identical to the script's.
 
 | Script | What it does | User? | `.cs` compiled | External tools | Writes | Needed in C# |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -41,8 +42,8 @@ script remains the canonical definition until the last stage moves, and every va
 | `DqixGraphicsAdmission.ps1` | Reads sprite-layout evidence and admission rules | yes, indirect | none | none | nothing | admission rule reader |
 | `Set-DqixCandidateContext.ps1` (160 lines) | Refines source-context labels into a separate manifest directory | development | none | none | new manifest directory | none for V1 |
 | `Build-DqixTextureLibrary.ps1` (445 lines) | Builds the pixel-deduplicated texture library from approved candidates (the `library` stage) | yes, indirect | `DqixTextureCatalog.cs` | none | library directory, catalog, `seal.json` | library builder |
-| `Export-DqixFontMasks.ps1` (85 lines) | Builds `FONT_MASK_LIBRARY` (537 PNG masks, 127 spacing rows, manifest, seal) | yes, indirect | none | none | package directory | font-mask packager |
-| `Export-DqixRomSymbols.ps1` (15 lines) | One call to `DqixRomSymbolExtractor.Build` through the symbols initializer | development | `DqixRomSymbolExtractor.cs` via `Initialize-DqixSymbolsHelpers.ps1` | none | symbol package in the workspace | one reference and a menu command |
+| `Export-DqixFontMasks.ps1` (85 lines) | Builds `FONT_MASK_LIBRARY` (537 PNG masks, 127 spacing rows, manifest, seal) | yes, indirect | none | none | package directory | **done in C#**: `Preparation\ResourceStages.cs` with `DqixFontMaskExtractor`; the package is byte-identical, and every mask is read back before the receipt is written |
+| `Export-DqixRomSymbols.ps1` (15 lines) | One call to `DqixRomSymbolExtractor.Build` through the symbols initializer | development | `DqixRomSymbolExtractor.cs` via `Initialize-DqixSymbolsHelpers.ps1` | none | symbol package in the workspace | **done in C#**: `Preparation\ResourceStages.cs` with `DqixRomSymbolExtractor`; the package is byte-identical, so `DqixPackageJson` now writes package JSON the way `JavaScriptSerializer` did |
 | `New-DqixRomCheckpoint.ps1` (138 lines) | Validates prepared manifests and writes `viewer-checkpoint.json` (the `checkpoint` stage) | yes, indirect | none | none | `viewer-checkpoint.json` | checkpoint writer |
 | `Repair-DqixPreparedWorkspace.ps1` (1252 lines) | Plans or applies pointer and checkpoint relocation; keeps backups; refuses changed hashes | yes, maintenance | none | none | backups, rewritten checkpoint fields, `prepared-workspace.json` | repair service (large; keep the script as fallback at first) |
 | `DqixPortableProject.ps1` (159 lines) | Loads the project-storage helpers and refuses stale versions | yes, indirect | `DqixDurableJson.cs`, `DqixPortableProject.cs` | none | nothing | nothing; the types are already C# |

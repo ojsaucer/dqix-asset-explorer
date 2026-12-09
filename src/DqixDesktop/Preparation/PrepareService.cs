@@ -112,18 +112,26 @@ namespace Dqix.Preparation
 
             progress("Preparing: " + stage.Name);
             Stopwatch clock = Stopwatch.StartNew();
-            int files;
+            List<string> stageLog = new List<string>();
+            Action<string> logger = delegate(string message) { stageLog.Add(message); progress(message); };
+            string summary;
             if (stage.Name == "extraction")
-                files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
-            else
-                throw new NotSupportedException("No C# body for stage: " + stage.Name);
+            {
+                int files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
+                summary = files.ToString(CultureInfo.InvariantCulture) + " files written.";
+            }
+            else if (stage.Name == "fonts") summary = ResourceStages.RunFonts(data, logger, token) + ".";
+            else if (stage.Name == "symbols") summary = ResourceStages.RunSymbols(data, logger, token) + ".";
+            else throw new NotSupportedException("No C# body for stage: " + stage.Name);
+            // The script keeps a child-console log for these two stages; keep the same file names.
+            if (stageLog.Count > 0) File.WriteAllText(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");
             long action = clock.ElapsedMilliseconds;
             token.ThrowIfCancellationRequested();
 
             progress("Hashing completed stage: " + stage.Name);
             StageReceipt.Write(data, identity, stage, "executed", action, clock.Elapsed.TotalMilliseconds, "", token);
             outcome.Milliseconds = clock.Elapsed.TotalMilliseconds;
-            outcome.Detail = files.ToString(CultureInfo.InvariantCulture) + " files written.";
+            outcome.Detail = summary;
             progress("Completed stage: " + stage.Name + " (" + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s)");
             return "executed";
         }

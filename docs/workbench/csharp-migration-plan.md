@@ -184,7 +184,7 @@ Measured on the real ROM, read only, scratch workspace `%TEMP%\dqix-prep-scratch
 DQIXAssetExplorer.exe -Prepare <rom> -SourceRoot <repo> -Workspace %TEMP%\dqix-prep-scratch2
   extraction: executed (39.2 s) - 7516 files written
   build folder: a5bbe96f69256d97\b-c513522773b6
-  Complete: False; the other ten stages are recorded as "script-only"
+  Complete: False; the other eight stages are recorded as "script-only"
 ```
 
 The receipt `stage-extraction.json` holds `Stage=extraction`, `Directory=UNPACKED`,
@@ -214,6 +214,56 @@ Not proven here: the picker window was not viewed (every run was headless), Canc
 and a full preparation cannot run from the app until the ten remaining stages have C# bodies. The app
 byte-hashes the whole allowlist before it starts, so `-SourceRoot` must point at the source tree until
 the shipped bundle carries its own dependency manifest (phase 4 work).
+
+## 0.5 Phase 3 step 2: fonts and symbols in C#, measured
+
+`Preparation\ResourceStages.cs` runs the `fonts` and `symbols` stage bodies. The extractor sources were
+copied into the port (`DqixFontMaskExtractor.cs`, `DqixRomSymbolExtractor.cs`) with the same code and
+the same guards: the five font bank files, entry and PNG counts (539 / 537), the seal hash, and a read
+back of every mask; the symbol builder keeps its own 53-entry verification and refuses a package with
+`INCOMPLETE.txt` still in it.
+
+Measured on the real ROM, read only, fresh scratch workspace `%TEMP%\dqix-prep-final`:
+
+```
+extraction: 37.3 s - 7516 files written
+fonts:      10.4 s - 539 entries, 537 PNG masks
+symbols:     4.2 s - 53 entries, 53 candidate contexts
+Complete: False; eight stages still script-only
+```
+
+Receipts, both `Mode=executed` with `extraction` as the only upstream key:
+
+| Stage | Receipt | Files | Bytes | Action time | Stage key |
+| --- | --- | --- | --- | --- | --- |
+| `fonts` | `stage-fonts.json` | 540 | 502,402 | 9,989 ms | `a7afe36cccdaf2f7...` |
+| `symbols` | `stage-symbols.json` | 120 | 115,306 | 4,045 ms | `ea558b93debbf209...` |
+
+Both packages are **byte-identical to the package the script produced for the same ROM** in
+`DQIX_DATA\a5bbe96f69256d97\b-50987fd22d0f`: `FONT_MASK_LIBRARY` manifest and seal, all 537 masks and
+the evidence file (538 files, 0 differ); `SYMBOL_LIBRARY_ROM` manifest, verification, all 53 PNGs, 53
+proofs, palettes and evidence (118 files, 0 differ). `-SelfCheck` on that old workspace still passes
+every section, `Symbols` included, so the app reads the script's package with the same hashes.
+
+Two real porting gaps were found by running it, not by reading it:
+
+1. **Code page 932 is not in .NET 5+ by default.** `DqixGpcVerifier.Read` decodes GPC member names as
+   Shift-JIS, and the fonts stage died on the first GP2 read: `No data is available for encoding 932`.
+   The project now references `System.Text.Encoding.CodePages` 5.0.0 and `Program.Main` calls
+   `Encoding.RegisterProvider(CodePagesEncodingProvider.Instance)` before anything else. Every stage
+   that reads a GP2 or PAC archive needs this, so the textures stage will need it too.
+2. **The package writer changed the bytes.** .NET Framework's `JavaScriptSerializer` writes a quote
+   inside a string as `\"`; `System.Text.Json` writes `\u0022`. The symbol package embeds JSON in
+   `ConsumerProof`, so the manifest, every proof and every binding hash differed. `DqixPackageJson`
+   writes package files with the relaxed encoder, and `DqixSymbolLibrary.ComputeBinding` uses it as
+   well, so writer and reader agree with the script. That is why the symbol package now matches byte
+   for byte. The fonts package had no embedded JSON, which is why it matched on the first run.
+
+Also changed: a failed headless run printed its error into a message box and blocked, because the
+`-Prepare` and `-Identity` paths were not treated as console modes. They are now, so a failure prints
+the exception and the stack and exits 1.
+
+Not proven here: the picker window still was not viewed, and Cancel was not exercised.
 
 ## 1. What the compatibility probe found
 
@@ -395,28 +445,27 @@ replaces `DqixWorkspace.ps1`, `Initialize-DqixViewerStartup.ps1`, `DqixDiagnosti
 Verify: open a workspace prepared by the V1.0 scripts; the window must show the same row counts, and
 `startup-cache` must rebuild once and then hit.
 
-### Phase 3: ROM preparation inside the app (step 1 built, see section 0.4)
+### Phase 3: ROM preparation inside the app (steps 1 and 2 built, see sections 0.4 and 0.5)
 
 Goal: a user picks a ROM in the window and watches it prepare, with no script anywhere.
 
-Step 1 is built and measured: the stage table, the identity (fingerprints, stage keys, build name), the
-receipts, the ROM scope and the extraction stage run in C#, and the picker window opens the flow.
+Built and measured: the stage table, the identity (fingerprints, stage keys, build name), the receipts,
+the ROM scope, and the `extraction`, `fonts` and `symbols` stage bodies. The packages from these two
+resource stages are byte-identical to the script's packages for the same ROM.
 
 Still script-only in this phase, in the order they must be ported:
 
 | Stage | Script body | Why it is not ported yet |
 | --- | --- | --- |
-| `fonts` | `Export-DqixFontMasks.ps1` | 85 lines of mask packaging; needs `DqixFontMaskExtractor` wiring and a package seal check |
-| `symbols` | `Export-DqixRomSymbols.ps1` | one call into `DqixRomSymbolExtractor`, but its helper set is compiled by `Initialize-DqixSymbolsHelpers.ps1` |
-| `textures` | `Export-DqixTextures.ps1` | the longest stage; walks containers and verifies GPC/GP2 |
+| `textures` | `Export-DqixTextures.ps1` | the longest stage; walks containers and verifies GPC/GP2, and `DqixGpcVerifier` now needs the code page provider |
 | `2d`, `maps` | `Export-Dqix2D.ps1`, `Export-DqixMapSources.ps1` | depend on the texture export output |
 | `candidates`, `context` | `Get-DqixTextureCandidates.ps1`, `Set-DqixCandidateContext.ps1` | evidence-driven labelling; `context` is development-only for V1 |
 | `metadata`, `library`, `checkpoint` | `Add-DqixReplacementMetadata.ps1`, `Add-DqixVerifiedRawMetadata.ps1`, `Build-DqixTextureLibrary.ps1`, `New-DqixRomCheckpoint.ps1` | catalog and library builders; `checkpoint` also needs the activation rule |
 
-Remaining steps to finish phase 3: port those stage bodies behind `PrepareService` (each one gets its
-own measured run and receipt), then activation (open the workspace only after every stage and the
-launcher validation pass), then a dependency manifest in the shipped bundle so preparation works
-without the source tree.
+Remaining steps to finish phase 3: port the texture and catalog stage bodies behind `PrepareService`
+(each one gets a measured run and a receipt, and each package is compared byte for byte with the
+script's), then activation (open the workspace only after every stage and the launcher validation
+pass), then a dependency manifest in the shipped bundle so preparation works without the source tree.
 
 What stays PowerShell-only after phase 3: `Build-DqixRelease.ps1` and `Verify-DqixDependencies.ps1`
 (release packaging), the 190 `Test-Dqix*.ps1` suites and the gate, and the research collectors listed

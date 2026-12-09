@@ -121,9 +121,10 @@ namespace Dqix.Data
                         }
                     case JsonValueKind.Array:
                         {
+                            // JavaScriptSerializer returned object[]; callers cast to it, so keep that shape.
                             List<object> list = new List<object>();
                             foreach (JsonElement item in element.EnumerateArray()) list.Add(Materialize(item));
-                            return list;
+                            return list.ToArray();
                         }
                     case JsonValueKind.String:
                         return element.GetString();

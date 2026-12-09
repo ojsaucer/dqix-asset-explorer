@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Dqix.Data;
@@ -20,10 +21,15 @@ namespace Dqix
         [STAThread]
         static int Main(string[] args)
         {
+            // Shift-JIS names appear in GPC archives; register the provider before any decode.
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
+            // These modes are started from a shell, so a failure must print, not open a box that
+            // blocks a headless run with no one to click it.
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -31,7 +37,11 @@ namespace Dqix
             catch (Exception failure)
             {
                 string text = "DQIX Asset Explorer could not start." + Environment.NewLine + Environment.NewLine + failure.Message;
-                if (validateOnly || selfCheck) Console.Error.WriteLine(text);
+                if (headless)
+                {
+                    Console.Error.WriteLine(text);
+                    Console.Error.WriteLine(failure.ToString());
+                }
                 else MessageBox.Show(text, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }

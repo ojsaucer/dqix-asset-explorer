@@ -184,7 +184,7 @@ public sealed class DqixSymbolLibrary
         foreach (string id in entry.SourceIds) bindings.Add(files[id]);
         foreach (string id in context.PaletteSourceIds) bindings.Add(files[id]);
         foreach (string id in context.EvidenceIds) bindings.Add(files[id]);
-        return Hash(Encoding.UTF8.GetBytes(new DqixJsonSerializer().Serialize(new { EntryId = entry.Id, Family = entry.Family, Index = entry.Index,
+        return Hash(Encoding.UTF8.GetBytes(DqixPackageJson.Serialize(new { EntryId = entry.Id, Family = entry.Family, Index = entry.Index,
             Width = entry.Width, Height = entry.Height, LayoutFingerprint = entry.LayoutFingerprint, ContextId = context.Id,
             Status = context.Status, SHA256 = context.SHA256, RgbaSHA256 = context.RgbaSHA256,
             PaletteFingerprint = context.PaletteFingerprint, PaletteSourceId = context.PaletteSourceId,
