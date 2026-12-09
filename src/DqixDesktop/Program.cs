@@ -25,6 +25,10 @@ namespace Dqix
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // Headless parity mode: render one sequence with one bank and print the WAV hash. It reads
+            // only the file named on the command line, so it needs no prepared workspace and no GUI.
+            string sequenceSdat = Value(args, "-SequenceWav");
+            if (!String.IsNullOrEmpty(sequenceSdat)) return SequenceWav(sequenceSdat, args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
@@ -176,6 +180,38 @@ namespace Dqix
                     (String.IsNullOrEmpty(outcome.Detail) ? "" : " - " + outcome.Detail));
             }
             Console.Out.WriteLine("Run record: " + run.RunPath);
+            return 0;
+        }
+
+        // The same renderer the audio panel uses: one SSEQ sequence, one SBNK bank, mono 32 kHz WAV.
+        // Printed as "SEQUENCE <sha256> <bytes>" so another host can compare byte for byte.
+        static int SequenceWav(string path, string[] args)
+        {
+            int index = 0;
+            Int32.TryParse(Value(args, "-Sequence"), NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
+            int bank = -1;
+            Int32.TryParse(Value(args, "-Bank"), NumberStyles.Integer, CultureInfo.InvariantCulture, out bank);
+            string output = Value(args, "-Out");
+            byte[] bytes = File.ReadAllBytes(path);
+            DqixSdatArchive archive = DqixSdat.Read(bytes, path);
+            DqixSseq sequence = DqixSseq.ReadSdatSequence(bytes, index, path);
+            if (bank < 0)
+            {
+                int[] ids = DqixSdatIndex.ListFileIds(bytes, 2);
+                for (int candidate = 0; candidate < ids.Length && bank < 0; candidate++) if (ids[candidate] >= 0) bank = candidate;
+            }
+            if (bank < 0) { Console.Error.WriteLine("This archive declares no usable instrument bank."); return 4; }
+            DqixSequenceRenderResult render = DqixSequenceAudio.RenderWav(bytes, archive, sequence, bank, DqixSequenceAudio.MaxMilliseconds);
+            if (!String.IsNullOrEmpty(output)) File.WriteAllBytes(output, render.Wav);
+            string hash;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            {
+                System.Text.StringBuilder text = new System.Text.StringBuilder();
+                foreach (byte value in sha.ComputeHash(render.Wav)) text.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+                hash = text.ToString();
+            }
+            Console.Out.WriteLine("SEQUENCE " + hash + " " + render.Wav.Length);
+            Console.Out.WriteLine(render.Detail);
             return 0;
         }
 

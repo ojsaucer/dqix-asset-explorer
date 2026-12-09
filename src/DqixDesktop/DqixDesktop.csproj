@@ -1,8 +1,16 @@
 <!--
   Port of the DQIX Asset Explorer sources to a normal Windows Forms application.
-  This project exists only on the csharp-migration branch; the PowerShell app is untouched.
-  Declared target is .NET 10 LTS. On a machine with only SDK 5.0.301 the build is run with
-  -p:TargetFramework=net5.0-windows as a stand-in; nothing here needs .NET 10 specifically.
+
+  The root C# tree is the single authoritative source. This project compiles those files
+  directly (linked below); it no longer keeps a second copy of them. Only files that use
+  PowerShell types (PSObject and the PowerShell serializer) stay local, because they cannot
+  compile against .NET without the host: DqixModelResources.cs, DqixTextureCatalog.cs,
+  DqixTextureExport.cs, DqixTextureViewer.cs and DqixViewerStartup.cs. Those five differ from
+  the root files only by the documented substitutions (PSObject -> DqixRow,
+  JavaScriptSerializer -> DqixJsonSerializer, no System.Management.Automation).
+
+  Declared target is .NET 10 LTS. The .NET 5 build is compatibility evidence only:
+  dotnet build -c Release -p:TargetFramework=net5.0-windows
 -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -10,14 +18,15 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <UseWPF>true</UseWPF>
-    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <Nullable>disable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>DQIXAssetExplorer</AssemblyName>
     <RootNamespace>Dqix</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <NoWarn>CS0169;CS0414;CS0649;CS8981</NoWarn>
+    <StartupObject>Dqix.Program</StartupObject>
+    <NoWarn>CS0169;CS0414;CS0649;CS8981;WFO1000</NoWarn>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
@@ -29,5 +38,28 @@
     <!-- Shift-JIS (code page 932) for GPC/archive member names. .NET Framework had the table built in;
          .NET Core and later need this provider, or Encoding.GetEncoding(932) throws. -->
     <PackageReference Include="System.Text.Encoding.CodePages" Version="5.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The authoritative sources: every root helper except the five PowerShell-bound files and the
+         root test-only helpers. These are the same bytes the PowerShell app compiles at runtime. -->
+    <Compile Include="..\..\*.cs"
+             Exclude="..\..\DqixModelResources.cs;..\..\DqixTextureCatalog.cs;..\..\DqixTextureExport.cs;..\..\DqixTextureViewer.cs;..\..\DqixViewerStartup.cs;..\..\DqixResearchStore.cs;..\..\Test-*.cs"
+             Link="Root\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The five host-bound port files, plus the .NET-side shims and the entry point. -->
+    <Compile Include="DqixModelResources.cs" />
+    <Compile Include="DqixTextureCatalog.cs" />
+    <Compile Include="DqixTextureExport.cs" />
+    <Compile Include="DqixTextureViewer.cs" />
+    <Compile Include="DqixViewerStartup.cs" />
+    <Compile Include="DqixResearchStore.cs" />
+    <Compile Include="SystemWebScriptSerialization.cs" />
+    <Compile Include="DqixRow.cs" />
+    <Compile Include="DqixJsonSerializer.cs" />
+    <Compile Include="DqixPackageJson.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="Preparation\*.cs" />
+    <Compile Include="Workspace\*.cs" />
   </ItemGroup>
 </Project>

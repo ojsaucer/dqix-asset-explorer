@@ -319,6 +319,65 @@ Not proven here: the Apicula conversion path (`conversions.csv`, `textures\*` PN
 stage by design and is still script-only; the `2d` and `maps` stages that read this `files.csv` are not
 ported yet; the picker window was not viewed.
 
+## 0.7 Phase 4 step 1: one authoritative C# tree, measured
+
+**The root `*.cs` tree is authoritative.** `src\DqixDesktop\DqixDesktop.csproj` no longer keeps a
+copy of the helpers: it compiles `..\..\*.cs` directly (linked as `Root\%(Filename)%(Extension)`),
+excluding the root test-only helpers and the six files that still need a host-side substitution.
+Seventy duplicate files were deleted from `src\DqixDesktop`; the port folder now holds 9 sources:
+
+| Kept in the port | Why |
+| --- | --- |
+| `DqixTextureViewer.cs`, `DqixTextureCatalog.cs`, `DqixTextureExport.cs`, `DqixViewerStartup.cs` | they take PowerShell objects (`PSObject`) from the host; the port uses `DqixRow` |
+| `DqixModelResources.cs` | same, regenerated from the root file by the three documented substitutions |
+| `DqixResearchStore.cs` | its two `[ScriptIgnore]` fields need `[JsonIgnore]` on .NET |
+| `SystemWebScriptSerialization.cs` | the `System.Web.Script.Serialization` surface the linked root files expect, backed by `DqixJsonSerializer` |
+| `DqixRow.cs`, `DqixJsonSerializer.cs`, `DqixPackageJson.cs`, `Program.cs` | the .NET-side data types and entry point |
+
+Measured on this machine, after the change:
+
+```
+dotnet10\dotnet.exe build -c Release                     (declared net10.0-windows)
+    Build succeeded. 0 Error(s), 2 Warning(s)
+dotnet build -c Release -p:TargetFramework=net5.0-windows  (SDK 5 stand-in)
+    Build succeeded. 0 Error(s)
+```
+
+Because the linked files are the same bytes, a change made for the PowerShell app reaches the
+compiled app by rebuild, with no copy step. The first change to arrive this way is the R5 sequenced
+playback and audio export (section 0.8).
+
+Still only in PowerShell (no compiled equivalent):
+
+- preparation stages `2d`, `maps`, `candidates`, `context`, `metadata`, `library`, `checkpoint`;
+  the app prepares `extraction`, `fonts`, `symbols`, `textures` and refuses the rest;
+- the Apicula texture conversion step, which the preparation script itself skips;
+- release packaging (`Build-DqixRelease.ps1`, `Verify-DqixDependencies.ps1`), the 190 test suites and
+  the gate, and the research collectors;
+- `Audit-DqixRetainedGeometry.ps1`, which slices C# source as text before compiling it.
+
+What the compiled app could not do that the legacy app did, before this step: sequenced music
+playback and sequence WAV export. The helpers for R5 were written in the root tree; the port's stale
+copy of `DqixAudioInventory.cs` predated them, so the compiled audio panel had no renderer and no
+buttons. Linking removed the copy, so both apps now run the same renderer and the same panel code.
+
+## 0.8 Parity evidence: one sequence rendered by both apps on the real ROM
+
+Input: `DQIX_DATA\a5bbe96f69256d97\b-50987fd22d0f\UNPACKED\data\data\sound\bgm.sdat` from the
+prepared real-ROM build, sequence 3, bank 3, 15 s cap.
+
+```
+Compiled app:  DQIXAssetExplorer.dll -SequenceWav <bgm.sdat> -Sequence 3 -Bank 3 -Out <temp>\desktop-seq3.wav
+              SEQUENCE 716bb4de369b2aea3bb695c70e4f2b61f79b80dbb3a6e847466cc96385cc924a 983084
+Legacy panel: [DqixAudioBrowser].LoadFromDirectory(sound) -> SelectEntry('bgm.sdat') -> SelectSequence(3)
+              -> ExportSelectedSequenceWavTo(<temp>\legacy-seq3.wav)
+              LEGACY SEQUENCE 716bb4de369b2aea3bb695c70e4f2b61f79b80dbb3a6e847466cc96385cc924a 983084
+```
+
+Same SHA-256, same byte count, same status line (`42` of `2640` notes, `1` unresolved, the rest past
+the cap, 15000 ms at 32768 Hz). The desktop run went through the new headless switch; the legacy run
+went through the panel's export method, not the renderer directly.
+
 ## 1. What the compatibility probe found
 
 Branch `csharp-migration`, folder `porting/winforms-probe/`. Two probe projects include the real

@@ -1,11 +1,12 @@
 using System;
+using System.Text.Json.Serialization;
+using System.Web.Script.Serialization;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
-using Dqix.Data;
 using System.Runtime.Serialization.Json;
 using System.Xml;
 
@@ -30,8 +31,8 @@ public class DqixResearchStore
     public int changeSetSchemaVersion=1;
     public List<object> changeSets=new List<object>();
     public bool metadataOnly=true, noGameBytes=true;
-    [System.Text.Json.Serialization.JsonIgnore] public int LoadedSchemaVersion=SchemaVersion;
-    [System.Text.Json.Serialization.JsonIgnore] public bool IsReadOnly { get { return LoadedSchemaVersion!=SchemaVersion; } }
+    [JsonIgnore] public int LoadedSchemaVersion=SchemaVersion;
+    [JsonIgnore] public bool IsReadOnly { get { return LoadedSchemaVersion!=SchemaVersion; } }
     string legacyJson,exportedAt;
     public class Entity { public string id,type,label; }
     public class CodeReference { public string repository,commit,region,module,address,symbol,contentFingerprint; }
@@ -60,7 +61,7 @@ public class DqixResearchStore
     }
     public static DqixResearchStore Create(){return new DqixResearchStore();}
     public static DqixResearchStore New(){return Create();}
-    static DqixJsonSerializer Serializer(){return new DqixJsonSerializer{MaxJsonLength=(int)MaxPackageBytes,RecursionLimit=MaxDepth};}
+    static JavaScriptSerializer Serializer(){return new JavaScriptSerializer{MaxJsonLength=(int)MaxPackageBytes,RecursionLimit=MaxDepth};}
     static void Require(bool value,string message){if(!value)throw new InvalidDataException(message);}
     public static bool ContainsString(string[] list,string value){foreach(string item in list)if(item==value)return true;return false;}
     public static bool IsValidClaimState(string s){return ContainsString(ValidClaimStates,s);}
