@@ -19,7 +19,7 @@ not a verified on-screen result.
 
 | # | Requirement | Families that carry it | Level now | Level demanded | Status |
 | --- | --- | --- | --- | --- | --- |
-| R1 | Universal resource catalog with search and filtering | every prepared file | 4 (file + member search: 7,522 files and 74,511 members indexed, cache load 116 ms, member search 48 ms) | 5 (one identity per resource, both levels searchable) | **R1 closed to level 4; member rows open their package** |
+| R1 | Universal resource catalog with search and filtering | every prepared file | 5 (file + member search: 7,522 files and 74,511 members indexed, cache load 116 ms, member search 48 ms; a package now opens as a view: `font_lv5.gp2` 1 member 460 stored / 536 decoded bytes, `path.gp2` 151 members 82,940 stored / 224,696 decoded bytes, an original-form export that is byte-identical and a member export that writes every member under its own name) | 5 (one identity per resource, both levels searchable) | **closed to level 5** |
 | R2 | GUI integration for native decoders and converted exporters | all families | mixed: 4 for models/audio/archives, 3 for clips, 2 for movie/text export | 5 (every decoder and exporter reachable by clicking) | **audited this turn; gaps wired** |
 | R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 5 (Text tab: 14 loose and 96 packaged tables read, listed with per-record encoding evidence, searched across all, exported as UTF-8/JSON; candidates whose bytes do not parse as a table are skipped, e.g. `str_ark_de.nat`) | 5 (readable in the app, exportable) | open |
 | R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 5 (menu order as the Text panel default: one row per string parameter with instruction, opcode, parameter and byte offset, 96 of 96 tables walk to the data offset, 4,839 string parameters; CSV and JSON carry the same fields and cite `Script::ExecuteSingleInstruction`/`Script::GetDataString`; blob order kept as a second sort) | 5 (record structure + CSV/JSON) | **closed to level 5** |
@@ -43,12 +43,12 @@ not a verified on-screen result.
 | Text tables (`str_*.bin`, `.mes`, map `.dat`) | yes | yes | yes (strings, per-record encoding evidence, instruction walk, record count) | yes (Text tab: 110 tables, menu order by default, blob order as a second sort, cross-table search) | yes (UTF-8 + JSON + record CSV, menu-order fields in both) | **5** | R3 and R4 at 5. The 121 sub-string offsets are reported, not hidden. |
 | Movies (`MODS`) | yes | yes | yes (frames, size, rate, codec, keyframes) | no | no | **3** | R6. |
 | Map archives | yes | yes | yes (members described, models open) | partial (models only) | partial | **3** | R8: no map view, no tile export. |
-| Fonts | yes | yes | no (the pack holds one 536-byte `.mes`) | no | no | **2** | The game data tree has no glyph table; the only `RTFN` container is `data/dwc/utility.bin`. |
+| Fonts (`fi_*.bin`/`fd_*.bin`) | yes | yes | yes (fi 1.1 glyph index: count, per-glyph key, width, sheet bit offset; fd 1.0 sheet: 12-pixel cell, MSB-first bits) | yes (Game fonts tab draws a real table string; s7 245 glyphs, 90 ASCII, 155 tags, 22 kerning pairs) | yes (original fi/fd bytes plus one PNG per glyph, a sheet PNG and glyphs.json; bitmap only, so no TTF) | **5** | The `RTFN` container in `data/dwc/utility.bin` is not the game font; the game font is this bitmap bank pair. |
 | Unknown containers (`.pac`, `mapt`, `bats`, ...) | yes | yes | no | no | no | **2** | Raw export is the correct answer; nothing is claimed. |
 
 ## What this means
 
-- R1, R3, R5, R6, R7, R8 and R10 are **open**. V1.0 is not close to complete under this
+- R3, R5, R6, R7, R8 and R10 are **open**. V1.0 is not close to complete under this
   definition; the earlier "release awaits a GUI pass" conclusion was wrong and is withdrawn.
 - The cheapest path to level 5 is to reuse working external implementations, not to write decoders:
   PlayMobic (MIT, .NET) for Mobiclip video and MODS demux, FFmpeg (external executable) for MP4
@@ -318,6 +318,42 @@ What keeps it from 5: the Text panel still lists strings in blob order. Showing 
 instruction walk in `DqixTextTable` plus a column that says "menu order" and cites
 `Script::ExecuteSingleInstruction` — that change is not made yet, and until it is, the panel's order is
 not the menu's order.
+
+### R1 and fonts: a package as a view, and the real font decoded (2026-12-09)
+
+**Packages.** `DqixPackage` (in `DqixGpcVerifier.cs`) reuses the existing, unchanged GPC reader and
+totals it: signature, member count, stored bytes, decoded bytes, file bytes, and per member the stored
+and decoded sizes side by side. The "Packages" tab lists every `.gp2`/`.gpc` under the prepared
+`UNPACKED` tree, shows the member table with both sizes and the compression type, and offers two
+exports: the package in its original form (the exact source bytes, hash re-checked after the write) and
+the members as ordinary files under their own names plus a `package.json` manifest.
+
+Measured on real files: `font_lv5.gp2` is GPC2 with 1 member (`f8.mes`), 460 stored bytes that decode
+to 536 bytes, a 512-byte file; the original export took 15 ms and the member export 13 ms.
+`path.gp2` has 151 members, 82,940 stored bytes and 224,696 decoded bytes, and its member export writes
+151 files. Both exports refuse a parent that does not exist, a UNC parent, the folder that holds the
+package, and a second export into the same folder.
+
+**Fonts.** The game font is not `RTFN`: it is the pair `fi_s7.bin`/`fd_s7.bin` (and `fi_me`/`fd_me`) in
+`data/data/pack_lv5`. `DqixGameFont` decodes it directly from the original bytes: the fi 1.1 index gives
+the glyph count, each glyph key bytes, its width and its bit offset in the shared sheet; the fd 1.0
+header gives the 12-pixel cell height, the sheet width and the row pitch, and the sheet is 1 bit per
+pixel, MSB first. The 22 kerning pairs in the index are applied when two glyphs are drawn next to each
+other. The key bytes are the character code: 90 single-byte keys are exactly printable ASCII 0x21-0x7D,
+and the remaining 155 keys in s7 are tags such as `<c>`, `<C=>`, `<degree>` and `<capslock>`.
+
+Measured: s7 has 245 glyphs, a 1312-bit (164-byte pitch) sheet, cell height 12, 90 ASCII glyphs, 155 tag
+glyphs, 22 kerning pairs; me has 242 glyphs, a 1600-bit sheet and 105 pairs. A real string from
+`str_fms_en.bin`, `2010/04/08 22:40:19`, renders at 84x12 pixels with ink; the test saves it as a PNG.
+The font is **bitmap only**: `fd_s7.bin` is exactly 16 header bytes plus 1968 sheet bytes, there is no
+outline table, and the byte strings `glyf`, `loca`, `cmap`, `CFF ` and `head` do not occur in either
+file, so the standard export is PNG (one file per glyph, the whole sheet, and `glyphs.json`) and there
+is no TTF to write. The original export writes the fi and fd bytes unchanged with their hashes
+verified.
+
+New suites: `Test-DqixPackageView.ps1` (33 assertions), `Test-DqixGameFont.ps1` (36 assertions) and
+`Test-DqixPackageFontViews.ps1` (28 assertions, which drives both panels without a window). The panel
+layout itself, the tab placement and the two file dialogs were not seen on screen.
 
 ### R4: menu order in the panel and in both exports (2026-12-09)
 

@@ -534,3 +534,364 @@ public sealed class DqixFontBrowser : UserControl
 
     protected override void Dispose(bool disposing) { if (disposing) { canvas.SetImage(null); if (thumbnails != null) { thumbnails.Changed -= RefreshGrid; thumbnails.Dispose(); } } base.Dispose(disposing); }
 }
+
+// The game's own proportional font. USA YDQE ships two banks in UNPACKED/data/data/pack_lv5:
+// fi_s7.bin indexes fd_s7.bin (field/dialogue text), fi_me.bin indexes fd_me.bin (menus).
+// fi signature "1.1\0": u32 count, u32 pairCount, u32 pairOffset, u32 entryOffset, u32 keyOffset.
+// Each 8-byte entry is u32 keyPointer, sbyte width, byte flags (low 6 bits = key length),
+// i16 bitOffset into the shared sheet, and the key bytes at keyPointer are the character code.
+// fd signature "1.0\0": u16 widthBits, u16 height, u32 sheetBytes, u32 pixelOffset; the sheet is
+// MSB-first, one bit per pixel, pitch widthBits/8. So this is a bitmap font: neither fi nor fd
+// carries an outline table, and no TrueType outline can be produced from it.
+public sealed class DqixGameFontGlyph
+{
+    public int Index, Width, Height, BitOffset;
+    public string Key, KeyHex;
+    public byte[] KeyBytes;
+    public bool[] Pixels;
+    public bool IsAscii;
+    public override string ToString()
+    {
+        return KeyHex + " \"" + Key + "\" " + Width + "x" + Height + " at bit " + BitOffset;
+    }
+}
+
+public sealed class DqixGameFont
+{
+    const int Limit = 64 * 1024 * 1024;
+    readonly List<DqixGameFontGlyph> glyphs = new List<DqixGameFontGlyph>();
+    readonly Dictionary<string, DqixGameFontGlyph> byHex = new Dictionary<string, DqixGameFontGlyph>(StringComparer.Ordinal);
+    readonly Dictionary<string, int> kerning = new Dictionary<string, int>(StringComparer.Ordinal);
+    byte[] sheet;
+
+    public string Bank { get; private set; }
+    public int GlyphCount { get { return glyphs.Count; } }
+    public int CellHeight { get; private set; }
+    public int SheetWidthBits { get; private set; }
+    public int PitchBytes { get; private set; }
+    public int KerningPairCount { get; private set; }
+    public int AsciiGlyphCount { get; private set; }
+    public int TagGlyphCount { get { return glyphs.Count - AsciiGlyphCount; } }
+    public int DuplicateKeyCount { get; private set; }
+    public IList<DqixGameFontGlyph> Glyphs { get { return glyphs; } }
+    public string FiPath { get; private set; }
+    public string FdPath { get; private set; }
+    public byte[] FiBytes { get; private set; }
+    public byte[] FdBytes { get; private set; }
+    public int MaxKeyLength { get; private set; }
+
+    static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static void Range(byte[] bytes, int offset, int length)
+    {
+        Require(bytes != null && offset >= 0 && length >= 0 && offset <= bytes.Length - length, "Font range exceeds the input.");
+    }
+    static int U16(byte[] bytes, int offset) { Range(bytes, offset, 2); return bytes[offset] | bytes[offset + 1] << 8; }
+    static int I16(byte[] bytes, int offset) { return (short)U16(bytes, offset); }
+    static int U32(byte[] bytes, int offset)
+    {
+        Range(bytes, offset, 4);
+        uint value = (uint)(bytes[offset] | bytes[offset + 1] << 8 | bytes[offset + 2] << 16 | bytes[offset + 3] << 24);
+        Require(value <= Int32.MaxValue, "Font offset or count overflows an int.");
+        return (int)value;
+    }
+    public static string Hash(byte[] bytes)
+    {
+        using (SHA256 sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+    static string Hex(byte[] bytes, int offset, int length)
+    {
+        Range(bytes, offset, length);
+        StringBuilder text = new StringBuilder(length * 2);
+        for (int i = 0; i < length; i++) text.Append(bytes[offset + i].ToString("x2"));
+        return text.ToString();
+    }
+    static string KeyLabel(byte[] key)
+    {
+        StringBuilder text = new StringBuilder(key.Length);
+        foreach (byte value in key)
+        {
+            if (value >= 32 && value < 127) text.Append((char)value);
+            else text.Append('.').Append(value.ToString("x2"));
+        }
+        return text.ToString();
+    }
+    public static DqixGameFont Read(string fiPath, string fdPath, string bank)
+    {
+        Require(!String.IsNullOrEmpty(fiPath) && !String.IsNullOrEmpty(fdPath), "Both the fi and the fd font file are required.");
+        DqixViewerStartup.NoLinks(fiPath); DqixViewerStartup.NoLinks(fdPath);
+        DqixGameFont font = Parse(File.ReadAllBytes(fiPath), File.ReadAllBytes(fdPath), bank);
+        font.FiPath = fiPath; font.FdPath = fdPath;
+        return font;
+    }
+    // workspace is the prepared data root; the pack_lv5 folder holds both banks.
+    public static DqixGameFont ReadBank(string workspace, string bank)
+    {
+        Require(!String.IsNullOrEmpty(workspace), "A prepared workspace is required for the game font.");
+        string pack = Path.Combine(Path.GetFullPath(workspace), "UNPACKED", "data", "data", "pack_lv5");
+        return Read(Path.Combine(pack, "fi_" + bank + ".bin"), Path.Combine(pack, "fd_" + bank + ".bin"), bank);
+    }
+    public static DqixGameFont Parse(byte[] fi, byte[] fd, string bank)
+    {
+        Require(bank == "s7" || bank == "me", "Unsupported game font bank: " + (bank ?? "none") + ".");
+        Require(fi != null && fd != null && fi.Length <= Limit && fd.Length <= Limit, "Font input is absent or exceeds the bounded limit.");
+        Range(fi, 0, 24); Range(fd, 0, 16);
+        Require(Encoding.ASCII.GetString(fi, 0, 4) == "1.1\0", "The fi file does not carry the 1.1 signature.");
+        Require(Encoding.ASCII.GetString(fd, 0, 4) == "1.0\0", "The fd file does not carry the 1.0 signature.");
+        int count = U32(fi, 4), pairs = U32(fi, 8), pairOffset = U32(fi, 12), entries = U32(fi, 16), keys = U32(fi, 20);
+        Require(count > 0 && count <= 4096, "Font glyph count is out of range.");
+        Require(pairs >= 0 && pairs <= 65536, "Font kerning pair count is out of range.");
+        Require(pairOffset >= 24, "Font kerning table overlaps the fi header.");
+        Range(fi, pairOffset, pairs * 4);
+        Range(fi, entries, count * 8);
+        Require(entries >= pairOffset + pairs * 4, "Font kerning table overlaps the glyph entries.");
+        Require(keys >= entries + count * 8 && keys <= fi.Length, "Font glyph entries overlap the key pool or pass the fi end.");
+        int widthBits = U16(fd, 4), height = U16(fd, 6), sheetBytes = U32(fd, 8), pixelOffset = U32(fd, 12);
+        Require(widthBits > 0 && widthBits % 8 == 0, "Font sheet width is not a whole number of bytes.");
+        Require(height > 0 && height <= 64, "Font cell height is out of range.");
+        Require(pixelOffset >= 16 && sheetBytes == widthBits / 8 * height, "Font sheet size does not match its declared geometry.");
+        Range(fd, pixelOffset, sheetBytes);
+        Require(pixelOffset + sheetBytes <= fd.Length, "Font sheet passes the fd end.");
+        DqixGameFont font = new DqixGameFont
+        {
+            Bank = bank, CellHeight = height, SheetWidthBits = widthBits, PitchBytes = widthBits / 8,
+            KerningPairCount = pairs, FiBytes = fi, FdBytes = fd, MaxKeyLength = 1
+        };
+        font.sheet = new byte[sheetBytes];
+        Buffer.BlockCopy(fd, pixelOffset, font.sheet, 0, sheetBytes);
+        for (int i = 0; i < pairs; i++)
+        {
+            int p = pairOffset + i * 4;
+            int left = fi[p], right = fi[p + 1];
+            Require(left < count && right < count, "A kerning pair names an absent glyph.");
+            font.kerning[left + "|" + right] = (sbyte)fi[p + 2];
+        }
+        for (int i = 0; i < count; i++)
+        {
+            int p = entries + i * 8;
+            int keyPointer = U32(fi, p), width = (sbyte)fi[p + 4], flags = fi[p + 5], length = flags & 63;
+            int start = I16(fi, p + 6);
+            Require(width >= 0 && width <= widthBits, "A glyph width is outside the sheet.");
+            Require(start >= 0 && start <= widthBits - width, "A glyph bit offset is outside the sheet.");
+            Require(length > 0, "A glyph key has no length.");
+            Require(keyPointer >= keys && keyPointer <= fi.Length - length - 1, "A glyph key pointer is outside the key pool.");
+            Range(fi, keyPointer, length + 1);
+            Require(fi[keyPointer + length] == 0, "A glyph key is not NUL-terminated.");
+            byte[] keyBytes = new byte[length];
+            Buffer.BlockCopy(fi, keyPointer, keyBytes, 0, length);
+            bool ascii = length == 1 && keyBytes[0] >= 0x21 && keyBytes[0] <= 0x7D;
+            DqixGameFontGlyph glyph = new DqixGameFontGlyph
+            {
+                Index = i, Width = width, Height = height, BitOffset = start, KeyBytes = keyBytes,
+                Key = ascii ? ((char)keyBytes[0]).ToString() : KeyLabel(keyBytes),
+                KeyHex = Hex(keyBytes, 0, length), IsAscii = ascii
+            };
+            glyph.Pixels = new bool[width * height];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                    glyph.Pixels[y * width + x] = ((font.sheet[y * font.PitchBytes + (start + x) / 8] >> (7 - (start + x) % 8)) & 1) != 0;
+            font.glyphs.Add(glyph);
+            if (font.byHex.ContainsKey(glyph.KeyHex)) font.DuplicateKeyCount++;
+            else font.byHex.Add(glyph.KeyHex, glyph);
+            if (ascii) font.AsciiGlyphCount++;
+            if (length > font.MaxKeyLength) font.MaxKeyLength = length;
+        }
+        return font;
+    }
+    public DqixGameFontGlyph Find(string character)
+    {
+        if (String.IsNullOrEmpty(character)) return null;
+        byte[] key = Encoding.UTF8.GetBytes(character);
+        return FindByKey(key);
+    }
+    public DqixGameFontGlyph FindByKey(byte[] key)
+    {
+        if (key == null || key.Length == 0) return null;
+        DqixGameFontGlyph glyph;
+        return byHex.TryGetValue(Hex(key, 0, key.Length), out glyph) ? glyph : null;
+    }
+    public string Describe()
+    {
+        return "Font " + Bank + ": " + GlyphCount + " glyph(s), cell " + CellHeight + " px, sheet " + SheetWidthBits + " bits"
+            + " (" + PitchBytes + " bytes per row, " + sheet.Length + " bytes), " + KerningPairCount + " kerning pair(s), "
+            + AsciiGlyphCount + " ASCII glyph(s) (0x21-0x7D, the key byte is the character code), "
+            + TagGlyphCount + " multi-byte tag(s), " + DuplicateKeyCount + " duplicate key(s). Bitmap sheet only: fi and fd carry no outline table, so no TTF is possible.";
+    }
+    // The text is walked byte by byte and the longest key wins, so a tag like "<c>" is not read as
+    // "<", "c" and ">". A 0x20 byte is a space: neither bank carries a space glyph, so a space is laid
+    // out as a fixed 4-pixel gap. Other bytes that match no key are skipped and counted, because the
+    // game's control codes outside these two banks are not decoded here.
+    public const int SpaceWidth = 4;
+    List<DqixGameFontGlyph> Pick(string text, out int skipped)
+    {
+        skipped = 0;
+        List<DqixGameFontGlyph> picked = new List<DqixGameFontGlyph>();
+        if (text == null) return picked;
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        int i = 0;
+        while (i < bytes.Length)
+        {
+            DqixGameFontGlyph hit = null; int length = 0;
+            for (int size = MaxKeyLength; size >= 1; size--)
+            {
+                if (i + size > bytes.Length) continue;
+                if (byHex.TryGetValue(Hex(bytes, i, size), out hit)) { length = size; break; }
+            }
+            if (hit != null) { picked.Add(hit); i += length; continue; }
+            if (bytes[i] == 0x20) picked.Add(null);
+            else skipped++;
+            i++;
+        }
+        return picked;
+    }
+    static int CellWidth(DqixGameFontGlyph glyph) { return glyph == null ? SpaceWidth : glyph.Width; }
+    int[] Positions(IList<DqixGameFontGlyph> picked)
+    {
+        int[] xs = new int[picked.Count];
+        int x = 0;
+        for (int i = 0; i < picked.Count; i++)
+        {
+            xs[i] = x;
+            int advance = CellWidth(picked[i]) + 1;
+            int delta;
+            if (i + 1 < picked.Count && picked[i] != null && picked[i + 1] != null &&
+                kerning.TryGetValue(picked[i].Index + "|" + picked[i + 1].Index, out delta)) advance += delta;
+            if (advance < 1) advance = 1;
+            x += advance;
+        }
+        return xs;
+    }
+    static int Extent(IList<DqixGameFontGlyph> picked, int[] xs)
+    {
+        int width = 0;
+        for (int i = 0; i < picked.Count; i++)
+        {
+            int right = xs[i] + CellWidth(picked[i]);
+            if (right > width) width = right;
+        }
+        return width;
+    }
+    public int RenderWidth(string text)
+    {
+        int skipped;
+        IList<DqixGameFontGlyph> picked = Pick(text, out skipped);
+        if (picked.Count == 0) return 0;
+        return Extent(picked, Positions(picked));
+    }
+    public int SkippedBytes(string text) { int skipped; Pick(text, out skipped); return skipped; }
+    // Black ink on opaque white. Display only: occupancy, not game colours.
+    public Bitmap RenderText(string text)
+    {
+        int skipped;
+        IList<DqixGameFontGlyph> picked = Pick(text, out skipped);
+        if (picked.Count == 0) return null;
+        int[] xs = Positions(picked);
+        int width = Extent(picked, xs);
+        if (width <= 0) width = 1;
+        Bitmap image = new Bitmap(width, CellHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        for (int y = 0; y < CellHeight; y++)
+            for (int x = 0; x < width; x++) image.SetPixel(x, y, Color.White);
+        for (int i = 0; i < picked.Count; i++)
+        {
+            DqixGameFontGlyph glyph = picked[i];
+            if (glyph == null) continue;
+            for (int y = 0; y < glyph.Height; y++)
+                for (int x = 0; x < glyph.Width; x++)
+                    if (glyph.Pixels[y * glyph.Width + x]) image.SetPixel(xs[i] + x, y, Color.Black);
+        }
+        return image;
+    }
+    // Everything under here writes only to a fresh subfolder of an existing local parent. The exact fi
+    // and fd bytes are the "original form" export; the PNGs are the standard-format export.
+    string NewFolder(string parent, string prefix)
+    {
+        if (String.IsNullOrEmpty(parent)) throw new ArgumentException("A destination folder is required.");
+        string root = Path.GetFullPath(parent);
+        if (root.StartsWith("\\\\", StringComparison.Ordinal)) throw new IOException("Font exports require a local destination.");
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("The font export parent must already exist: " + root);
+        DqixViewerStartup.NoLinks(root);
+        string output = Path.Combine(root, prefix + Guid.NewGuid().ToString("N"));
+        Require(!Directory.Exists(output) && !File.Exists(output), "The font export folder already exists.");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "INCOMPLETE.txt"), "Export incomplete; do not use.", Encoding.UTF8);
+        return output;
+    }
+    public string ExportOriginal(string parent)
+    {
+        Require(FiBytes != null && FdBytes != null, "The font bytes are not loaded.");
+        string output = NewFolder(parent, "font-original-");
+        string fiName = "fi_" + Bank + ".bin", fdName = "fd_" + Bank + ".bin";
+        File.WriteAllBytes(Path.Combine(output, fiName), FiBytes);
+        File.WriteAllBytes(Path.Combine(output, fdName), FdBytes);
+        Require(Hash(File.ReadAllBytes(Path.Combine(output, fiName))) == Hash(FiBytes), "The written fi bytes changed.");
+        Require(Hash(File.ReadAllBytes(Path.Combine(output, fdName))) == Hash(FdBytes), "The written fd bytes changed.");
+        File.WriteAllText(Path.Combine(output, "font.json"), Metadata(), new UTF8Encoding(false));
+        File.Delete(Path.Combine(output, "INCOMPLETE.txt"));
+        return output;
+    }
+    string Metadata()
+    {
+        List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
+        foreach (DqixGameFontGlyph glyph in glyphs)
+        {
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["Index"] = glyph.Index; row["Key"] = glyph.Key; row["KeyHex"] = glyph.KeyHex;
+            row["Width"] = glyph.Width; row["Height"] = glyph.Height; row["BitOffset"] = glyph.BitOffset; row["Ascii"] = glyph.IsAscii;
+            list.Add(row);
+        }
+        Dictionary<string, object> report = new Dictionary<string, object>();
+        report["SchemaVersion"] = 1;
+        report["Kind"] = "dqix-game-font-bitmap-no-outlines";
+        report["Bank"] = Bank;
+        report["Glyphs"] = GlyphCount;
+        report["CellHeight"] = CellHeight;
+        report["SheetWidthBits"] = SheetWidthBits;
+        report["PitchBytes"] = PitchBytes;
+        report["KerningPairs"] = KerningPairCount;
+        report["AsciiGlyphs"] = AsciiGlyphCount;
+        report["MultiByteTags"] = TagGlyphCount;
+        report["FiSHA256"] = Hash(FiBytes);
+        report["FdSHA256"] = Hash(FdBytes);
+        report["Mapping"] = "A single-byte key is the character code itself (0x21-0x7D printable ASCII); a multi-byte key is a tag such as <c> or <capslock>.";
+        report["Outlines"] = "None: the fd sheet is one bit per pixel, so this reader exports PNG, never TTF.";
+        report["GlyphEntries"] = list.ToArray();
+        return new JavaScriptSerializer().Serialize(report);
+    }
+    public string ExportSheet(string parent)
+    {
+        Require(sheet != null, "The font sheet is not loaded.");
+        string output = NewFolder(parent, "font-sheet-");
+        int pngs = 0;
+        foreach (DqixGameFontGlyph glyph in glyphs)
+        {
+            if (glyph.Width <= 0) continue;
+            using (Bitmap image = new Bitmap(glyph.Width, glyph.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                for (int y = 0; y < glyph.Height; y++)
+                    for (int x = 0; x < glyph.Width; x++)
+                        image.SetPixel(x, y, glyph.Pixels[y * glyph.Width + x] ? Color.Black : Color.White);
+                image.Save(Path.Combine(output, Bank + "-" + glyph.Index.ToString("D3") + "-" + glyph.KeyHex + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
+            pngs++;
+        }
+        using (Bitmap whole = new Bitmap(SheetWidthBits, CellHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            for (int y = 0; y < CellHeight; y++)
+                for (int x = 0; x < SheetWidthBits; x++)
+                    whole.SetPixel(x, y, ((sheet[y * PitchBytes + x / 8] >> (7 - x % 8)) & 1) != 0 ? Color.Black : Color.White);
+            whole.Save(Path.Combine(output, "sheet-" + Bank + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        File.WriteAllText(Path.Combine(output, "glyphs.json"), Metadata(), new UTF8Encoding(false));
+        Dictionary<string, object> receipt = new Dictionary<string, object>();
+        receipt["Status"] = "verified-native-bitmap-glyphs";
+        receipt["Bank"] = Bank;
+        receipt["GlyphPngs"] = pngs;
+        receipt["SheetPng"] = "sheet-" + Bank + ".png";
+        receipt["SheetWidthBits"] = SheetWidthBits;
+        receipt["CellHeight"] = CellHeight;
+        receipt["GlyphsSHA256"] = Hash(File.ReadAllBytes(Path.Combine(output, "glyphs.json")));
+        File.WriteAllText(Path.Combine(output, "verification.json"), new JavaScriptSerializer().Serialize(receipt), new UTF8Encoding(false));
+        Require(File.Exists(Path.Combine(output, "sheet-" + Bank + ".png")), "The sheet PNG was not written.");
+        File.Delete(Path.Combine(output, "INCOMPLETE.txt"));
+        return output;
+    }
+}

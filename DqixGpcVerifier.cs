@@ -229,3 +229,200 @@ public static class DqixGpcVerifier
         return archive;
     }
 }
+
+// A package opened as a unit: one GPC1/GPC2 container, its members, and the two exports a person
+// asked for. Every structural check stays in DqixGpcVerifier.Read; this class only totals what that
+// reader already proved and writes the two forms: the archive exactly as stored, and its members
+// written out under their own names so another tool can use them.
+public sealed class DqixPackage
+{
+    public string Path { get; private set; }
+    public string Signature { get; private set; }
+    public string SHA256 { get; private set; }
+    public int MemberCount { get; private set; }
+    public long StoredBytes { get; private set; }
+    public long DecodedBytes { get; private set; }
+    public long FileBytes { get; private set; }
+    // True when the container stored its members compressed and the reader decoded them, which is the
+    // GPC2 stream case; false for GPC1 and for a GPC2 that stores members as they are.
+    public bool MembersAreDecoded { get; private set; }
+    public int UnreferencedPayloadBytes { get; private set; }
+    private readonly List<DqixGpcVerifier.Member> members = new List<DqixGpcVerifier.Member>();
+    public IList<DqixGpcVerifier.Member> Members { get { return members; } }
+    private byte[] source;
+
+    static void Need(bool condition, string message)
+    {
+        if (!condition) throw new InvalidDataException(message);
+    }
+
+    static string Name(string path)
+    {
+        string name = System.IO.Path.GetFileName(path ?? String.Empty);
+        return String.IsNullOrEmpty(name) ? "package.bin" : name;
+    }
+
+    static string Stem(string path)
+    {
+        string stem = System.IO.Path.GetFileNameWithoutExtension(path ?? String.Empty);
+        return String.IsNullOrEmpty(stem) ? "package" : stem;
+    }
+
+    static string Escape(string value)
+    {
+        if (value == null) return String.Empty;
+        StringBuilder text = new StringBuilder();
+        foreach (char c in value)
+        {
+            if (c == '\\') text.Append("\\\\");
+            else if (c == '"') text.Append("\\\"");
+            else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+            else text.Append(c);
+        }
+        return text.ToString();
+    }
+
+    public static DqixPackage Read(byte[] bytes, string path)
+    {
+        Need(bytes != null && bytes.Length > 0, "A package needs its bytes.");
+        DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(bytes);
+        DqixPackage package = new DqixPackage();
+        package.source = bytes;
+        package.Path = path ?? String.Empty;
+        package.Signature = archive.Signature;
+        package.SHA256 = DqixGpcVerifier.Hash(bytes);
+        package.FileBytes = bytes.Length;
+        package.MembersAreDecoded = !archive.Uncompressed;
+        package.UnreferencedPayloadBytes = archive.UnreferencedPayloadBytes;
+        foreach (DqixGpcVerifier.Member member in archive.Members)
+        {
+            Need(member.Data != null && member.StoredLength > 0, "A package member has no data.");
+            package.members.Add(member);
+            package.StoredBytes += member.StoredLength;
+            package.DecodedBytes += member.Data.Length;
+        }
+        package.MemberCount = package.members.Count;
+        Need(package.MemberCount > 0, "A package with no members is not a package.");
+        return package;
+    }
+
+    public static DqixPackage ReadFile(string path)
+    {
+        Need(!String.IsNullOrEmpty(path) && File.Exists(path), "The package file does not exist: " + path);
+        return Read(File.ReadAllBytes(path), path);
+    }
+
+    public string Describe()
+    {
+        return Signature + " package \"" + Name(Path) + "\": " + MemberCount + " member(s), " + StoredBytes
+            + " stored byte(s), " + DecodedBytes + " byte(s) decoded, " + FileBytes + " file byte(s); members were "
+            + (MembersAreDecoded ? "compressed in the container and decoded by the reader" : "stored as they are")
+            + (UnreferencedPayloadBytes > 0 ? ", " + UnreferencedPayloadBytes + " unreferenced payload byte(s)" : String.Empty) + ".";
+    }
+
+    // Spacing between what the container holds and what a member costs once it is decoded. Equal for
+    // a stored container; the honest number to show beside the stored length otherwise.
+    public static string SizePair(DqixGpcVerifier.Member member)
+    {
+        Need(member != null, "A member is required.");
+        return member.StoredLength + " stored / " + (member.Data == null ? 0 : member.Data.Length) + " decoded";
+    }
+
+    string Destination(string parent, string suffix)
+    {
+        Need(!String.IsNullOrEmpty(parent), "A destination folder is required.");
+        if (parent.StartsWith("\\\\", StringComparison.Ordinal)) throw new IOException("Package exports require a local destination.");
+        string full = System.IO.Path.GetFullPath(parent);
+        Need(Directory.Exists(full), "The package export parent folder must already exist.");
+        string sourceDirectory = String.IsNullOrEmpty(Path) ? null : System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path));
+        Need(String.IsNullOrEmpty(sourceDirectory) || !String.Equals(sourceDirectory.TrimEnd('\\'), full.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase),
+            "A package export cannot write into the folder that holds the package.");
+        string output = System.IO.Path.Combine(full, Stem(Path) + suffix + Guid.NewGuid().ToString("N"));
+        Need(!Directory.Exists(output) && !File.Exists(output), "The package export folder already exists.");
+        return output;
+    }
+
+    string Manifest(bool original, string writtenName)
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"schemaVersion\":1,\"kind\":\"").Append(original ? "dqix-package-original" : "dqix-package-members")
+            .Append("\",\"source\":\"").Append(Escape(Name(Path))).Append("\",\"signature\":\"").Append(Escape(Signature))
+            .Append("\",\"sha256\":\"").Append(SHA256).Append("\",\"fileBytes\":").Append(FileBytes)
+            .Append(",\"memberCount\":").Append(MemberCount).Append(",\"storedBytes\":").Append(StoredBytes)
+            .Append(",\"decodedBytes\":").Append(DecodedBytes).Append(",\"membersAreDecoded\":").Append(MembersAreDecoded ? "true" : "false")
+            .Append(",\"unreferencedPayloadBytes\":").Append(UnreferencedPayloadBytes);
+        if (original) text.Append(",\"written\":\"").Append(Escape(writtenName)).Append("\",\"note\":\"The archive file is copied byte for byte; the members in it are unchanged.\"");
+        else text.Append(",\"note\":\"Member bytes are written under each member's own name; stored is the container size, decoded is the file size.\"");
+        text.Append(",\"members\":[");
+        for (int i = 0; i < members.Count; i++)
+        {
+            DqixGpcVerifier.Member member = members[i];
+            if (i > 0) text.Append(',');
+            text.Append("{\"name\":\"").Append(Escape(member.Name)).Append("\",\"index\":").Append(member.Index)
+                .Append(",\"storedBytes\":").Append(member.StoredLength).Append(",\"decodedBytes\":").Append(member.Data.Length)
+                .Append(",\"compressionType\":").Append(member.CompressionType).Append(",\"crc\":").Append(member.CRC)
+                .Append(",\"sha256\":\"").Append(member.SHA256).Append("\"}");
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    static void Commit(string output)
+    {
+        string marker = System.IO.Path.Combine(output, "INCOMPLETE.txt");
+        File.Delete(marker);
+    }
+
+    // The archive in its original form: the exact source bytes, checked again after the write.
+    public string ExportOriginal(string parent)
+    {
+        Need(source != null && source.Length > 0, "The package bytes are not loaded.");
+        string output = Destination(parent, "-original-");
+        Directory.CreateDirectory(output);
+        string marker = System.IO.Path.Combine(output, "INCOMPLETE.txt");
+        File.WriteAllText(marker, "Export incomplete; do not use.", new UTF8Encoding(false));
+        string written = Name(Path);
+        string target = System.IO.Path.Combine(output, written);
+        Need(!File.Exists(target), "The package export name already exists.");
+        File.WriteAllBytes(target, source);
+        Need(String.Equals(DqixGpcVerifier.Hash(File.ReadAllBytes(target)), SHA256, StringComparison.OrdinalIgnoreCase),
+            "The written package bytes differ from the source bytes.");
+        File.WriteAllText(System.IO.Path.Combine(output, "package.json"), Manifest(true, written), new UTF8Encoding(false));
+        Commit(output);
+        return output;
+    }
+
+    // The members in a standard form: a folder tree of plain files with their own names.
+    public string ExportMembers(string parent)
+    {
+        Need(source != null && source.Length > 0, "The package bytes are not loaded.");
+        string output = Destination(parent, "-members-");
+        Directory.CreateDirectory(output);
+        string marker = System.IO.Path.Combine(output, "INCOMPLETE.txt");
+        File.WriteAllText(marker, "Export incomplete; do not use.", new UTF8Encoding(false));
+        string root = output.TrimEnd('\\') + "\\";
+        foreach (DqixGpcVerifier.Member member in members)
+        {
+            string relative = member.Name.Replace('/', '\\');
+            string[] parts = relative.Split('\\');
+            string directory = output;
+            for (int i = 0; i < parts.Length - 1; i++)
+            {
+                Need(parts[i] != "" && parts[i] != "." && parts[i] != "..", "Unsafe package member name: " + member.Name);
+                directory = System.IO.Path.Combine(directory, parts[i]);
+            }
+            string leaf = parts[parts.Length - 1];
+            Need(leaf != "" && leaf != "." && leaf != "..", "Unsafe package member name: " + member.Name);
+            Directory.CreateDirectory(directory);
+            string target = System.IO.Path.Combine(directory, leaf);
+            Need(target.StartsWith(root, StringComparison.OrdinalIgnoreCase), "A package member name escapes the export folder.");
+            Need(!File.Exists(target), "Two package members share the name \"" + member.Name + "\" on this file system.");
+            File.WriteAllBytes(target, member.Data);
+            Need(String.Equals(DqixGpcVerifier.Hash(File.ReadAllBytes(target)), member.SHA256, StringComparison.OrdinalIgnoreCase),
+                "The written member \"" + member.Name + "\" differs from the decoded bytes.");
+        }
+        File.WriteAllText(System.IO.Path.Combine(output, "package.json"), Manifest(false, null), new UTF8Encoding(false));
+        Commit(output);
+        return output;
+    }
+}

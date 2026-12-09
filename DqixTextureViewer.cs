@@ -2144,6 +2144,29 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("startup.map-control-handles")) MapBrowser.PrepareControls();
         theme.Apply(tab);
     }
+    public DqixPackagePanel PackageView { get; private set; }
+    // The package view: one .gp2 opened as a unit, its members and both exports. Attached only when a
+    // prepared workspace exists, so a metadata-only window keeps its current tabs.
+    public void AttachPackages(string packageRoot)
+    {
+        if (PackageView != null) return;
+        TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+        PackageView = new DqixPackagePanel(packageRoot);
+        TabPage tab = new TabPage("Packages") { Name = "PackageTab" };
+        tab.Controls.Add(PackageView); tabs.TabPages.Add(tab);
+        theme.Apply(tab);
+    }
+    public DqixGameFontPanel GameFontView { get; private set; }
+    // The game font view: the real fi/fd bank pair, drawn with a typed or game-supplied string.
+    public void AttachGameFonts(string workspace)
+    {
+        if (GameFontView != null) return;
+        TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
+        GameFontView = new DqixGameFontPanel(workspace);
+        TabPage tab = new TabPage("Game fonts") { Name = "GameFontTab" };
+        tab.Controls.Add(GameFontView); tabs.TabPages.Add(tab);
+        theme.Apply(tab);
+    }
     private bool BrowsingSprites { get { return activeSection == 1; } }
     private int MatchCount { get { return BrowsingSprites ? spriteMatches.Count : matches.Count; } }
     public int VisibleResultCount { get { return activeSection == 5 ? SymbolBrowser == null ? 0 : SymbolBrowser.VisibleEntryCount : activeSection == 4 ? FontBrowser == null ? 0 : FontBrowser.VisibleEntryCount : activeSection == 2 ? MapBrowser == null ? 0 : MapBrowser.VisibleSourceCount : activeSection == 3 ? ModelBrowser == null ? 0 : ModelBrowser.VisibleContextCount : MatchCount; } }
@@ -5289,5 +5312,268 @@ public sealed class DqixTextBrowser : UserControl
         public DqixCatalogMember Member;
         public TableItem(string label, string path) { Label = label; Path = path; }
         public override string ToString() { return Label; }
+    }
+}
+// A package (.gp2) opened as a unit: the member list with stored and decoded sizes beside each other,
+// the totals, and the two exports. The reader behind it is DqixGpcVerifier/DqixPackage, which already
+// validates every member, so this panel only presents what that reader verified.
+public sealed class DqixPackagePanel : UserControl
+{
+    private readonly string root;
+    private readonly ComboBox packages = new ComboBox { Name = "PackageList", DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ListView members = new ListView
+    {
+        Name = "PackageMembers", Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, MultiSelect = false
+    };
+    private readonly Label status = new Label { Name = "PackageStatus", Dock = DockStyle.Top, AutoSize = true };
+    private readonly Dictionary<string, DqixPackage> loaded = new Dictionary<string, DqixPackage>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private DqixPackage current;
+    public string PackageRoot { get { return root; } }
+    public int PackageCount { get { return packages.Items.Count; } }
+    public int MemberCount { get { return members.Items.Count; } }
+    public string StatusText { get { return status.Text; } }
+    public string SelectedPackageName { get { return current == null ? null : current.Path; } }
+    public string LastError { get; private set; }
+    public string LastExportDirectory { get; private set; }
+    public DqixPackage SelectedPackage { get { return current; } }
+
+    public DqixPackagePanel(string packageRoot)
+    {
+        Dock = DockStyle.Fill; Name = "PackagePanel";
+        root = packageRoot ?? String.Empty;
+        members.Columns.Add("Member", 300);
+        members.Columns.Add("Stored bytes", 100, HorizontalAlignment.Right);
+        members.Columns.Add("Decoded bytes", 110, HorizontalAlignment.Right);
+        members.Columns.Add("Compression", 90);
+        members.Columns.Add("Offset", 90, HorizontalAlignment.Right);
+        FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        Button original = new Button { Name = "ExportPackageOriginal", Text = "Export package (original form)...", AutoSize = true };
+        original.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the package copy." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportOriginalTo(dialog.SelectedPath); });
+        };
+        Button parts = new Button { Name = "ExportPackageMembers", Text = "Export members (standard files)...", AutoSize = true };
+        parts.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the member files." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportMembersTo(dialog.SelectedPath); });
+        };
+        tools.Controls.Add(new Label { Text = "Package", AutoSize = true });
+        tools.Controls.Add(packages); tools.Controls.Add(original); tools.Controls.Add(parts);
+        Controls.Add(members); Controls.Add(status); Controls.Add(tools);
+        packages.SelectedIndexChanged += delegate { Run(ShowSelected); };
+        Scan();
+    }
+
+    // Only the header signature is read here, so a folder with hundreds of packages opens at once and
+    // a slow package is parsed when it is chosen.
+    private void Scan()
+    {
+        status.Text = "Packages: no package under \"" + root + "\".";
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return;
+        List<string> found = new List<string>();
+        try
+        {
+            foreach (string path in Directory.GetFiles(root, "*.gp2", SearchOption.AllDirectories)) found.Add(path);
+            foreach (string path in Directory.GetFiles(root, "*.gpc", SearchOption.AllDirectories)) found.Add(path);
+        }
+        catch (Exception error) { LastError = error.Message; status.Text = "Packages: the folder could not be listed: " + error.Message; return; }
+        found.Sort(StringComparer.OrdinalIgnoreCase);
+        packages.BeginUpdate();
+        try
+        {
+            foreach (string path in found)
+            {
+                string name = Path.GetFileName(path);
+                files[name] = path; packages.Items.Add(name);
+            }
+        }
+        finally { packages.EndUpdate(); }
+        status.Text = "Packages: " + packages.Items.Count + " package file(s) under \"" + root + "\"; pick one to list its members.";
+        if (packages.Items.Count > 0) packages.SelectedIndex = 0;
+    }
+
+    public void SelectPackage(string fileName)
+    {
+        for (int i = 0; i < packages.Items.Count; i++)
+            if (String.Equals((string)packages.Items[i], fileName, StringComparison.OrdinalIgnoreCase)) { packages.SelectedIndex = i; return; }
+        throw new ArgumentOutOfRangeException("fileName", "No package named \"" + fileName + "\".");
+    }
+
+    private void ShowSelected()
+    {
+        if (packages.SelectedItem == null) return;
+        string name = (string)packages.SelectedItem;
+        DqixPackage package;
+        if (!loaded.TryGetValue(name, out package))
+        {
+            package = DqixPackage.ReadFile(files[name]);
+            loaded[name] = package;
+        }
+        current = package;
+        members.BeginUpdate();
+        try
+        {
+            members.Items.Clear();
+            foreach (DqixGpcVerifier.Member member in package.Members)
+            {
+                ListViewItem row = new ListViewItem(member.Name);
+                row.SubItems.Add(member.StoredLength.ToString(CultureInfo.InvariantCulture));
+                row.SubItems.Add(member.Data.Length.ToString(CultureInfo.InvariantCulture));
+                row.SubItems.Add(member.CompressionType < 0 ? "stored" : "type " + member.CompressionType);
+                row.SubItems.Add(member.Offset.ToString(CultureInfo.InvariantCulture));
+                row.Tag = member;
+                members.Items.Add(row);
+            }
+        }
+        finally { members.EndUpdate(); }
+        status.Text = package.Describe();
+    }
+
+    public string ExportOriginalTo(string parent)
+    {
+        if (current == null) throw new InvalidOperationException("Select a package first.");
+        LastExportDirectory = current.ExportOriginal(parent);
+        status.Text = "Wrote the package in its original form to \"" + LastExportDirectory + "\".";
+        return LastExportDirectory;
+    }
+
+    public string ExportMembersTo(string parent)
+    {
+        if (current == null) throw new InvalidOperationException("Select a package first.");
+        LastExportDirectory = current.ExportMembers(parent);
+        status.Text = "Wrote " + current.MemberCount + " member file(s) to \"" + LastExportDirectory + "\".";
+        return LastExportDirectory;
+    }
+
+    private void Run(Action action)
+    {
+        try { action(); LastError = null; }
+        catch (Exception error) { LastError = error.Message; status.Text = "ERROR: " + error.Message; }
+    }
+}
+
+// A real game font: the fi/fd bank pair decoded by DqixGameFont, drawn with a string from the game, and
+// exportable as the original bytes or as PNG. The bank data is bitmap only, so there is no TTF.
+public sealed class DqixGameFontPanel : UserControl
+{
+    private readonly Dictionary<string, DqixGameFont> banks = new Dictionary<string, DqixGameFont>(StringComparer.Ordinal);
+    private readonly ComboBox bankBox = new ComboBox { Name = "GameFontBank", DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly TextBox input = new TextBox { Name = "GameFontText", Width = 360 };
+    private readonly Label status = new Label { Name = "GameFontStatus", Dock = DockStyle.Top, AutoSize = true };
+    private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "GameFontPicture", Zoom = 4 };
+    private readonly Label unavailable = new Label { Dock = DockStyle.Fill, Name = "GameFontUnavailable", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(24), Visible = false };
+    public string Workspace { get; private set; }
+    public int BankCount { get { return banks.Count; } }
+    public int GlyphCount { get { DqixGameFont font = SelectedFont; return font == null ? 0 : font.GlyphCount; } }
+    public int CellHeight { get { DqixGameFont font = SelectedFont; return font == null ? 0 : font.CellHeight; } }
+    public int AsciiGlyphCount { get { DqixGameFont font = SelectedFont; return font == null ? 0 : font.AsciiGlyphCount; } }
+    public string StatusText { get { return status.Text; } }
+    public string LastError { get; private set; }
+    public string LastExportDirectory { get; private set; }
+    public DqixGameFont SelectedFont { get { return bankBox.SelectedItem == null ? null : banks[(string)bankBox.SelectedItem]; } }
+    public Bitmap PreviewImage { get { return canvas.Image; } }
+    public string PreviewText { get { return input.Text; } }
+
+    public DqixGameFontPanel(string workspace)
+    {
+        Dock = DockStyle.Fill; Name = "GameFontPanel";
+        Workspace = workspace ?? String.Empty;
+        foreach (string bank in new[] { "s7", "me" })
+        {
+            try { banks[bank] = DqixGameFont.ReadBank(Workspace, bank); }
+            catch (Exception error) { LastError = bank + ": " + error.Message; }
+        }
+        if (banks.Count == 0)
+        {
+            unavailable.Text = "Game fonts unavailable: the fi/fd bank pair under pack_lv5 could not be read in this workspace."
+                + Environment.NewLine + Environment.NewLine + (LastError ?? "no detail");
+            Controls.Add(unavailable);
+            unavailable.Visible = true;
+            return;
+        }
+        FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        tools.Controls.Add(new Label { Text = "Bank", AutoSize = true });
+        foreach (string bank in banks.Keys) bankBox.Items.Add(bank);
+        bankBox.SelectedIndex = 0;
+        tools.Controls.Add(bankBox);
+        tools.Controls.Add(new Label { Text = "Text", AutoSize = true });
+        tools.Controls.Add(input);
+        Button original = new Button { Name = "ExportGameFontOriginal", Text = "Export original bytes...", AutoSize = true };
+        original.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the fi/fd bytes." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportOriginalTo(dialog.SelectedPath); });
+        };
+        Button sheet = new Button { Name = "ExportGameFontSheet", Text = "Export glyphs as PNG...", AutoSize = true };
+        sheet.Click += delegate
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the PNG glyphs." })
+                if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportSheetTo(dialog.SelectedPath); });
+        };
+        tools.Controls.Add(original); tools.Controls.Add(sheet);
+        Controls.Add(canvas); Controls.Add(status); Controls.Add(tools);
+        bankBox.SelectedIndexChanged += delegate { Run(Draw); };
+        input.TextChanged += delegate { Run(Draw); };
+        input.Text = "DRAGON QUEST IX";
+        Run(Draw);
+    }
+
+    public void SetBank(string bank)
+    {
+        for (int i = 0; i < bankBox.Items.Count; i++)
+            if (String.Equals((string)bankBox.Items[i], bank, StringComparison.OrdinalIgnoreCase)) { bankBox.SelectedIndex = i; return; }
+        throw new ArgumentOutOfRangeException("bank", "No decoded font bank named \"" + bank + "\".");
+    }
+
+    public void SetText(string value)
+    {
+        input.Text = value ?? String.Empty;
+    }
+
+    // The status line names the geometry and the coverage, and the skipped count keeps an unresolvable
+    // character visible instead of silently drawing a gap.
+    public void Draw()
+    {
+        DqixGameFont font = SelectedFont;
+        if (font == null) return;
+        int skipped = font.SkippedBytes(input.Text);
+        canvas.SetImage(font.RenderText(input.Text));
+        status.Text = "Game font " + font.Bank + ": " + font.GlyphCount + " glyph(s), cell " + font.CellHeight + " px tall, sheet "
+            + font.SheetWidthBits + " bits wide, " + font.AsciiGlyphCount + " ASCII glyph(s), " + font.TagGlyphCount + " tag glyph(s), "
+            + font.KerningPairCount + " kerning pair(s); bitmap glyphs only, so the standard export is PNG, not TTF."
+            + (skipped > 0 ? " " + skipped + " byte(s) of the text had no glyph." : " Every character in the text has a glyph.");
+    }
+
+    public string ExportOriginalTo(string parent)
+    {
+        DqixGameFont font = SelectedFont;
+        if (font == null) throw new InvalidOperationException("No decoded game font is loaded.");
+        LastExportDirectory = font.ExportOriginal(parent);
+        status.Text = "Wrote the original fi/fd bytes for " + font.Bank + " to \"" + LastExportDirectory + "\".";
+        return LastExportDirectory;
+    }
+
+    public string ExportSheetTo(string parent)
+    {
+        DqixGameFont font = SelectedFont;
+        if (font == null) throw new InvalidOperationException("No decoded game font is loaded.");
+        LastExportDirectory = font.ExportSheet(parent);
+        status.Text = "Wrote " + font.GlyphCount + " glyph PNG file(s) for " + font.Bank + " to \"" + LastExportDirectory + "\".";
+        return LastExportDirectory;
+    }
+
+    private void Run(Action action)
+    {
+        try { action(); LastError = null; }
+        catch (Exception error) { LastError = error.Message; status.Text = "ERROR: " + error.Message; }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) canvas.SetImage(null);
+        base.Dispose(disposing);
     }
 }

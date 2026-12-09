@@ -281,6 +281,10 @@ try {
     $viewer.SymbolManifestSHA256=$SymbolManifestSHA256
     Write-DqixViewerLifecycle 'map-attachment-start'
     if($mapSources.Count){$viewer.AttachMaps($mapSources)}
+    if($result.DataWorkspace){
+        $viewer.AttachPackages((Join-Path $result.DataWorkspace 'UNPACKED'))
+        $viewer.AttachGameFonts($result.DataWorkspace)
+    }
     Write-DqixViewerLifecycle 'map-attachment-complete'
     $viewer.add_Shown({ Write-DqixViewerLifecycle 'form-shown' ('Handle='+$viewer.Handle+'; Visible='+$viewer.Visible) })
     $viewer.add_FormClosing({ param($sender,$e) Write-DqixViewerLifecycle 'form-closing' ('Reason='+$e.CloseReason+'; Cancel='+$e.Cancel) })

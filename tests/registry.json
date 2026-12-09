@@ -67,6 +67,57 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixPackageView.ps1",
+                      "Area":  "archive",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace pack_lv5 package and fi/fd font banks"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Opens a real .gp2 as a unit through DqixGpcVerifier: member count, stored and decoded bytes, an original-form export that is byte-identical, and a member export that writes each member under its own name.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixGameFont.ps1",
+                      "Area":  "fonts",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace pack_lv5 package and fi/fd font banks"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Decodes the real fi/fd font banks: glyph count, 12-pixel cell, sheet width, the 90 single-byte ASCII keys and the multi-byte tag keys, a render of a real table string, and original-byte plus per-glyph PNG exports.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixPackageFontViews.ps1",
+                      "Area":  "archive",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace pack_lv5 package and fi/fd font banks"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Drives the Packages and Game fonts panels without a window: package selection and both exports, the s7 bank geometry, a drawn table string saved as PNG, and both font exports.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixMobiclipHeader.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",
