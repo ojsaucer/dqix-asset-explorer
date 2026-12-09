@@ -25,10 +25,11 @@ The chain today is `Open-DqixTextureViewer.cmd` → `Open-DqixTextureViewer.vbs`
 
 ## 2. ROM preparation
 
-Since phase 3 steps 1 and 2, the stage table, the identity (fingerprints, stage keys, build name), the
-stage receipts, the ROM scope and the `extraction`, `fonts` and `symbols` stages run in C# in
+Since phase 3 steps 1 to 3, the stage table, the identity (fingerprints, stage keys, build name), the
+stage receipts, the ROM scope and the `extraction`, `fonts`, `symbols` and `textures` stages run in C# in
 `src\DqixDesktop\Preparation\`. The script remains the canonical definition until the last stage moves,
-and every value was checked equal; both resource packages are byte-identical to the script's.
+and every value was checked equal; the resource packages, `files.csv`, `unresolved.csv` and the
+extracted archive tree are byte-identical to the script's.
 
 | Script | What it does | User? | `.cs` compiled | External tools | Writes | Needed in C# |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -42,6 +43,7 @@ and every value was checked equal; both resource packages are byte-identical to 
 | `DqixGraphicsAdmission.ps1` | Reads sprite-layout evidence and admission rules | yes, indirect | none | none | nothing | admission rule reader |
 | `Set-DqixCandidateContext.ps1` (160 lines) | Refines source-context labels into a separate manifest directory | development | none | none | new manifest directory | none for V1 |
 | `Build-DqixTextureLibrary.ps1` (445 lines) | Builds the pixel-deduplicated texture library from approved candidates (the `library` stage) | yes, indirect | `DqixTextureCatalog.cs` | none | library directory, catalog, `seal.json` | library builder |
+| `Export-DqixTextures.ps1` | Walks the unpacked ROM, extracts NARC/GPC1/GPC2, decompresses packed GP1 and LZ model files, writes `files.csv`, `unresolved.csv`, `summary.json` | yes, indirect | `DqixArchiveExtraction.cs`, `DqixLzDecompressor.cs`, `DqixGpcVerifier.cs`, `DqixGp2Extractor.cs` | none in the preparation stage (Apicula only when conversions are on) | `TEXTURE_EXPORT` tree, 77k report rows, 7k logs | **done in C#**: `Preparation\TextureStage.cs`; reports and extracted files are byte-identical. The Apicula conversion (`conversions.csv`, PNGs) stays script-only |
 | `Export-DqixFontMasks.ps1` (85 lines) | Builds `FONT_MASK_LIBRARY` (537 PNG masks, 127 spacing rows, manifest, seal) | yes, indirect | none | none | package directory | **done in C#**: `Preparation\ResourceStages.cs` with `DqixFontMaskExtractor`; the package is byte-identical, and every mask is read back before the receipt is written |
 | `Export-DqixRomSymbols.ps1` (15 lines) | One call to `DqixRomSymbolExtractor.Build` through the symbols initializer | development | `DqixRomSymbolExtractor.cs` via `Initialize-DqixSymbolsHelpers.ps1` | none | symbol package in the workspace | **done in C#**: `Preparation\ResourceStages.cs` with `DqixRomSymbolExtractor`; the package is byte-identical, so `DqixPackageJson` now writes package JSON the way `JavaScriptSerializer` did |
 | `New-DqixRomCheckpoint.ps1` (138 lines) | Validates prepared manifests and writes `viewer-checkpoint.json` (the `checkpoint` stage) | yes, indirect | none | none | `viewer-checkpoint.json` | checkpoint writer |

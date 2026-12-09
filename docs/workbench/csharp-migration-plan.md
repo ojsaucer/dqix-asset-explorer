@@ -156,12 +156,14 @@ cd src\DqixDesktop
 dotnet publish -c Release -r win-x64 --self-contained true -p:TargetFramework=net5.0-windows -o out\selfcontained
 ```
 
-Result after phase 3 step 1, on this machine: exit 0, **141,892,341 bytes (135.3 MiB) in 280 files**
+Result after phase 3 step 3, on this machine: exit 0, **141,962,481 bytes (135.4 MiB) in 280 files**
 (`DQIXAssetExplorer.exe` 128,000 bytes, `createdump.exe`, `*.deps.json`, `*.runtimeconfig.json`, and
 276 `.dll` files: `coreclr.dll`, `System.Private.CoreLib.dll`, `System.Windows.Forms.dll`,
 `PresentationFramework.dll`, `PresentationCore.dll`, `System.Private.Xml.dll`, `D3DCompiler_47_cor3.dll`
-and the rest of the runtime). The published exe passes `-ValidateOnly` on the prepared workspace and
-prints the same data and application fingerprint as the built exe, so it needs no installed runtime.
+and the rest of the runtime, plus `System.Text.Encoding.CodePages.dll` for the Shift-JIS archive
+names). `DQIXAssetExplorer.runtimeconfig.json` carries `System.Globalization.UseNls: true`. The
+published exe ran a full preparation on the real ROM (extraction, fonts, symbols) and prints the same
+data and application fingerprint as the built exe, so it needs no installed runtime.
 The `net5.0-windows` switch is only because this machine has SDK 5.0.301; the same command with the
 declared `net10.0-windows` target needs SDK 10 and produces a comparable folder.
 
@@ -264,6 +266,58 @@ Also changed: a failed headless run printed its error into a message box and blo
 the exception and the stack and exits 1.
 
 Not proven here: the picker window still was not viewed, and Cancel was not exercised.
+
+## 0.6 Phase 3 step 3: the textures stage in C#, measured
+
+`Preparation\TextureStage.cs` walks the unpacked ROM and does what the preparation script does with
+`-SkipConversions`: extract every NARC, GPC1 and GPC2 archive, decompress every packed GP1 and every
+LZ10/LZ11 model file onto copies, and write `files.csv`, `unresolved.csv` and `summary.json`. No PNG is
+made in this stage; Apicula conversion belongs to the later stages. `DqixArchiveExtraction.cs` and
+`DqixLzDecompressor.cs` were copied into the port (the decompressor's developer `Main` was dropped so
+the app keeps one entry point).
+
+Measured on the real ROM, read only, in a workspace that already had the first three stages:
+
+```
+extraction: verified (0 s)
+fonts:      verified (0 s)
+symbols:    verified (0 s)
+textures:   executed (414.8 s; 304.7 s of work, the rest is receipt hashing)
+```
+
+The receipt `stage-textures.json` holds 77,036 files totalling 374,187,715 bytes, `Mode=executed`,
+`extraction` as the only upstream key, stage key `f244f87ce2b61798...`. The run record keeps
+`Complete=false`; seven stages are still script-only.
+
+Compared with the package the script produced for the same ROM (`b-50987fd22d0f`):
+
+| Output | Result |
+| --- | --- |
+| `files.csv` (77,359 rows) | byte-identical after normalising the build root |
+| `unresolved.csv` (37,331 rows) | byte-identical after normalising the build root |
+| `summary.json` | same values; only the two root paths differ |
+| `assets\**` | 69,880 extracted files, 0 differ |
+| `logs\**` | 7,152 logs, 0 differ |
+
+The script numbers are reproduced exactly: 7,481 root files, 77,359 inspected, 7,152 archives
+extracted, 570 duplicate archives, 37,331 unresolved, 0 failed, 3,891 Nitro groups held for the later
+stages.
+
+Two differences had to be fixed to reach that state, and both came from the comparison, not from
+reading the code:
+
+1. **The four-character signature spelling.** The script decodes the first four bytes as ASCII, so a
+   byte above 0x7F reads as `?`, and only control characters become `.`. The first port mapped every
+   non-printable byte to `.`, which changed 8,079 rows.
+2. **The walk order.** `Sort-Object` is culture-aware and the .NET runtime on Windows uses ICU by
+   default, so names such as `bg_btl3.pac` and `bgds.gp2` ordered differently and every row id moved.
+   The project now sets `System.Globalization.UseNls` in the project file and the stage sorts with
+   `CurrentCultureIgnoreCase`; the row order then matches the script exactly, and the preparation
+   fingerprints and stage keys do not change (re-measured after the switch).
+
+Not proven here: the Apicula conversion path (`conversions.csv`, `textures\*` PNGs) stays out of this
+stage by design and is still script-only; the `2d` and `maps` stages that read this `files.csv` are not
+ported yet; the picker window was not viewed.
 
 ## 1. What the compatibility probe found
 
@@ -445,27 +499,32 @@ replaces `DqixWorkspace.ps1`, `Initialize-DqixViewerStartup.ps1`, `DqixDiagnosti
 Verify: open a workspace prepared by the V1.0 scripts; the window must show the same row counts, and
 `startup-cache` must rebuild once and then hit.
 
-### Phase 3: ROM preparation inside the app (steps 1 and 2 built, see sections 0.4 and 0.5)
+### Phase 3: ROM preparation inside the app (steps 1 to 3 built, see sections 0.4 to 0.6)
 
 Goal: a user picks a ROM in the window and watches it prepare, with no script anywhere.
 
 Built and measured: the stage table, the identity (fingerprints, stage keys, build name), the receipts,
-the ROM scope, and the `extraction`, `fonts` and `symbols` stage bodies. The packages from these two
-resource stages are byte-identical to the script's packages for the same ROM.
+the ROM scope, and the `extraction`, `fonts`, `symbols` and `textures` stage bodies. Every package and
+report these stages write matches the script's output for the same ROM, byte for byte.
 
 Still script-only in this phase, in the order they must be ported:
 
 | Stage | Script body | Why it is not ported yet |
 | --- | --- | --- |
-| `textures` | `Export-DqixTextures.ps1` | the longest stage; walks containers and verifies GPC/GP2, and `DqixGpcVerifier` now needs the code page provider |
-| `2d`, `maps` | `Export-Dqix2D.ps1`, `Export-DqixMapSources.ps1` | depend on the texture export output |
+| `2d` | `Export-Dqix2D.ps1` | reads `TEXTURE_EXPORTiles.csv` and builds the picture inventory; needs the texture and sprite readers wired |
+| `maps` | `Export-DqixMapSources.ps1` | reads `TEXTURE_2Diles.csv` |
 | `candidates`, `context` | `Get-DqixTextureCandidates.ps1`, `Set-DqixCandidateContext.ps1` | evidence-driven labelling; `context` is development-only for V1 |
 | `metadata`, `library`, `checkpoint` | `Add-DqixReplacementMetadata.ps1`, `Add-DqixVerifiedRawMetadata.ps1`, `Build-DqixTextureLibrary.ps1`, `New-DqixRomCheckpoint.ps1` | catalog and library builders; `checkpoint` also needs the activation rule |
 
-Remaining steps to finish phase 3: port the texture and catalog stage bodies behind `PrepareService`
-(each one gets a measured run and a receipt, and each package is compared byte for byte with the
-script's), then activation (open the workspace only after every stage and the launcher validation
-pass), then a dependency manifest in the shipped bundle so preparation works without the source tree.
+Also outside these stages: the Apicula conversion that turns Nitro models into PNGs. The preparation
+script skips it (`-SkipConversions`), so it stays a separate step and a separate decision about
+shipping the pinned converter.
+
+Remaining steps to finish phase 3: port the `2d`, `maps`, `candidates/category`, `metadata`, `library`
+and `checkpoint` bodies behind `PrepareService` (each with a measured run, a receipt and a comparison
+against the script's output), then activation (open the workspace only after every stage and the
+launcher validation pass), then a dependency manifest in the shipped bundle so preparation works
+without the source tree.
 
 What stays PowerShell-only after phase 3: `Build-DqixRelease.ps1` and `Verify-DqixDependencies.ps1`
 (release packaging), the 190 `Test-Dqix*.ps1` suites and the gate, and the research collectors listed

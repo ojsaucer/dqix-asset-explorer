@@ -21,6 +21,11 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Windows PowerShell sorts with the NLS tables; the runtime default on Windows is ICU, which
+         orders names differently. Preparation keeps the script's file order. -->
+    <RuntimeHostConfigurationOption Include="System.Globalization.UseNls" Value="true" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Shift-JIS (code page 932) for GPC/archive member names. .NET Framework had the table built in;
          .NET Core and later need this provider, or Encoding.GetEncoding(932) throws. -->
     <PackageReference Include="System.Text.Encoding.CodePages" Version="5.0.0" />

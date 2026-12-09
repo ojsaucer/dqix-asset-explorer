@@ -64,7 +64,7 @@ namespace Dqix.Preparation
         }
 
         /// <summary>Stage names that this build can produce in C#. The rest still need their script.</summary>
-        public static readonly string[] Implemented = new string[] { "extraction", "fonts", "symbols" };
+        public static readonly string[] Implemented = new string[] { "extraction", "fonts", "symbols", "textures" };
 
         public static bool IsImplemented(string stage)
         {
