@@ -1,0 +1,27 @@
+<!--
+  Second compatibility probe: the application helper set only (the 58 .cs files that
+  CompileAll2.ps1 compiles), with WPF and System.Management referenced the way a normal
+  project would, so the remaining errors are real porting blockers and not missing
+  references. Test-only helpers and Test-*.cs probe files are excluded.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DqixAppProbe</AssemblyName>
+    <NoWarn>CS0169;CS0414;CS0649;CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\*.cs"
+             Exclude="..\..\Test-*.cs;..\..\DqixTextureGapAnalysis.cs;..\..\DqixCoverage.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Management" />
+  </ItemGroup>
+</Project>

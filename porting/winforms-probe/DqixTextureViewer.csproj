@@ -1,0 +1,24 @@
+<!--
+  Compatibility probe only. This is not the product project.
+  It asks one question: do the existing viewer and decoder sources compile as ordinary
+  C# files in a normal Windows Forms project, with no Add-Type and no PowerShell?
+  The sources are included as they are; nothing is edited for this probe.
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>DqixTextureViewerProbe</AssemblyName>
+    <RootNamespace>Dqix</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <NoWarn>CS0169;CS0414;CS0649;CS8981</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\*.cs" />
+  </ItemGroup>
+</Project>

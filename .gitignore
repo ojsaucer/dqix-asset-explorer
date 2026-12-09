@@ -24,6 +24,13 @@
 !/.github/workflows/
 !/.github/workflows/*.yml
 
+# C# migration probe: authored project files only, no build output.
+!/porting/
+!/porting/**
+/porting/**/bin/
+/porting/**/obj/
+/porting/**/*.log
+
 # Authored documentation and contract tests (Wave 0/1).
 !/docs/
 !/docs/**
