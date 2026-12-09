@@ -37,11 +37,15 @@ namespace Dqix
             // compared file by file with the script's output for the same inputs.
             string twoDManifest = Value(args, "-Stage2d");
             if (!String.IsNullOrEmpty(twoDManifest)) return Stage2d(twoDManifest, args);
+            // Headless single-stage mode for the maps stage: the real stage path (record check, redo,
+            // temporary folder) on an existing build, so a test can reach reuse and failure without a ROM.
+            string mapsBuild = Value(args, "-StageMaps");
+            if (!String.IsNullOrEmpty(mapsBuild)) return StageMaps(mapsBuild, args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -263,6 +267,28 @@ namespace Dqix
                 " PNGs, " + summary.StaticFrames + " sprite frames, " + summary.TileSheets + " tile sheets, " + summary.ScreenLayers +
                 " screen layers, " + summary.Failed + " failed, " + summary.Unresolved + " unresolved, " + summary.SkippedUpstream +
                 " skipped upstream, " + summary.SkippedMetadata + " skipped metadata");
+            return 0;
+        }
+
+        static int StageMaps(string buildDirectory, string[] args)
+        {
+            // With -Out the same body runs on a fresh folder, so its bytes can be compared with the
+            // script's output for the same build. Without -Out the whole stage path runs.
+            string freshOutput = Value(args, "-Out");
+            if (!String.IsNullOrEmpty(freshOutput))
+            {
+                Dqix.Preparation.MapStage.Summary summary = Dqix.Preparation.MapStage.RunManifest(
+                    Path.Combine(Path.GetFullPath(buildDirectory), "TEXTURE_2D\\files.csv"), freshOutput, buildDirectory,
+                    delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+                Console.Out.WriteLine("STAGEMAPS " + summary.Sources + " sources, " + summary.OutputDirectory);
+                return 0;
+            }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            string romSha256 = Value(args, "-RomSHA256");
+            if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
+            string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "maps",
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
             return 0;
         }
 

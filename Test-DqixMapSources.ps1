@@ -238,6 +238,71 @@ try {
     Move-Item -LiteralPath ($mapCopy+'.held') -Destination $mapCopy
     Move-Item -LiteralPath ($libraryCopy+'.held') -Destination $libraryCopy
     Assert 'valid map planner state recovers after receipt and missing-index fixtures' ((Plan).Status -eq 'Current')
+    # The C# stage owns the same work in the product. Run it through the real stage path
+    # (record check, redo, temporary folder) on a synthetic build of this fixture's shape.
+    $appDll = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'
+    $dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
+    if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnetHost -PathType Leaf)) {
+        Write-Host 'SKIP: the C# maps stage needs the desktop build; its assertions did not run.'
+    }
+    else {
+        $build = Join-Path $root 'csharp-build'
+        $buildInventoryDirectory = Join-Path $build 'TEXTURE_2D'
+        $buildAssets = Join-Path $build 'assets'
+        [void][IO.Directory]::CreateDirectory($buildInventoryDirectory)
+        [void][IO.Directory]::CreateDirectory($buildAssets)
+        $buildRows = [Collections.Generic.List[object]]::new()
+        for ($i = 0; $i -lt 268; $i++) {
+            $name = 'map{0:D4}.obg' -f $i
+            $path = Join-Path $buildAssets $name
+            [IO.File]::WriteAllBytes($path, $bytes)
+            $buildRows.Add([pscustomobject][ordered]@{ Id = 'd{0:D7}' -f $i; Source = 'data\pack_lv5\minimap.gp2 > ' + $name; Path = $path })
+        }
+        $buildRows | Export-Csv -LiteralPath (Join-Path $buildInventoryDirectory 'files.csv') -NoTypeInformation -Encoding UTF8
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        function Invoke-MapsStage {
+            $text = (& $dotnetHost $appDll '-StageMaps' $build '-SourceRoot' $PSScriptRoot 2>&1 | Out-String)
+            return [pscustomobject]@{ Text = $text; Exit = $LASTEXITCODE }
+        }
+        $mapOutput = Join-Path $build 'TEXTURE_MAPS'
+        $first = Invoke-MapsStage
+        Assert 'C# maps stage prepares the build' ($first.Exit -eq 0 -and $first.Text -match 'STAGE maps executed')
+        Assert 'C# maps stage writes only the source index and the summary' (@(Get-ChildItem -LiteralPath $mapOutput -File | Select-Object -ExpandProperty Name | Sort-Object) -join ',' -eq 'obg-sources.csv,summary.json')
+        $csharpIndex = @(Import-Csv -LiteralPath (Join-Path $mapOutput 'obg-sources.csv'))
+        Assert 'C# maps index has 268 hash-bound rows' ($csharpIndex.Count -eq 268 -and @($csharpIndex | Where-Object { $_.SourceSHA256 -ne (Get-FileHash -LiteralPath (Join-Path $buildAssets ($_.Name + '.obg')) -Algorithm SHA256).Hash.ToLowerInvariant() }).Count -eq 0)
+        $firstIndex = (Get-FileHash -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Algorithm SHA256).Hash
+        $firstSummary = (Get-FileHash -LiteralPath (Join-Path $mapOutput 'summary.json') -Algorithm SHA256).Hash
+        Assert 'C# maps stage writes its record' ((Get-Content -LiteralPath (Join-Path $build 'stage-maps.json') -Raw | ConvertFrom-Json).Files.Count -eq 2)
+        Assert 'C# maps stage removes its temporary folder on success' (@(Get-ChildItem -LiteralPath $build -Directory -Force -Filter '.maps.staging-*').Count -eq 0)
+
+        $second = Invoke-MapsStage
+        Assert 'C# maps stage reuses the verified record without rewriting it' ($second.Exit -eq 0 -and $second.Text -match 'Verified completed stage: maps' -and $second.Text -match 'STAGE maps verified')
+        Assert 'C# maps reuse leaves both files byte-identical' ((Get-FileHash -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Algorithm SHA256).Hash -eq $firstIndex -and (Get-FileHash -LiteralPath (Join-Path $mapOutput 'summary.json') -Algorithm SHA256).Hash -eq $firstSummary)
+
+        Add-Content -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Value 'stale'
+        $third = Invoke-MapsStage
+        Assert 'C# maps stage redoes the stage when the record and the files disagree' ($third.Exit -eq 0 -and $third.Text -match 'redoing maps' -and $third.Text -match 'STAGE maps executed')
+        Assert 'C# maps redo restores the recorded bytes' ((Get-FileHash -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Algorithm SHA256).Hash -eq $firstIndex)
+
+        # A failed attempt must leave the build as it was: keep the tampered record, break the input.
+        Add-Content -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Value 'stale'
+        $heldSource = Join-Path $buildAssets 'map0000.obg'
+        $heldBytes = [IO.File]::ReadAllBytes($heldSource)
+        [IO.File]::Delete($heldSource)
+        $tampered = (Get-FileHash -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Algorithm SHA256).Hash
+        try {
+            $failed = Invoke-MapsStage
+            Assert 'C# maps failure is reported, not hidden' ($failed.Exit -ne 0 -and $failed.Text -match 'Map source file missing')
+            Assert 'C# maps failure leaves the previous output untouched' ((Get-FileHash -LiteralPath (Join-Path $mapOutput 'obg-sources.csv') -Algorithm SHA256).Hash -eq $tampered)
+            Assert 'C# maps failure removes its temporary folder' (@(Get-ChildItem -LiteralPath $build -Directory -Force -Filter '.maps.staging-*').Count -eq 0)
+        }
+        finally {
+            [IO.File]::WriteAllBytes($heldSource, $heldBytes)
+            $ErrorActionPreference = $previous
+        }
+    }
+
     Write-Host "Map source tests passed: $script:checks checks."
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }

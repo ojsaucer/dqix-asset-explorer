@@ -199,8 +199,14 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters. Added 2026-12-09: a C# 2d block runs the compiled stage on the first prepared build in DQIX_DATA and compares it with that build's TEXTURE_2D (file list, sizes, SHA256 of every PNG and PAC file, and the five reports after the folder path is normalised), then checks that a second run refuses the existing output folder and leaves it unchanged. It prints SKIP when the desktop build or a prepared build is absent.",
-                      "Blocker":  "Measured 2026-12-09: exit 1. The C# 2d comparisons pass (13,337 files both sides, 0 missing, 0 extra, 0 size or SHA256 differences); the suite then stops on a sample the repository does not contain: EXPORT_TEST\\gp2\\export\\bgds_en.pac."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-Dqix2D.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-09",
+                                       "DurationSeconds":  154
+                                   },
+                      "Note":  "Passes on this machine in 154 s (137 assertions, 0 failed, measured 2026-12-09). It reads local samples under UNPACKED\\data and, for the exported PAC, the prepared workspace's TEXTURE_EXPORT copy when the old EXPORT_TEST path is absent; the C# block needs the desktop build. The C# 2d block compares the compiled stage with the first prepared build's TEXTURE_2D (13,337 files both sides, 0 missing, 0 extra, 0 size or SHA256 differences, both reports equal after the folder path is normalised) and checks that a second run refuses the existing output folder and leaves it unchanged; it prints SKIP when the desktop build or a prepared build is absent.",
+                      "Blocker":  ""
                   },
                   {
                       "Name":  "Test-DqixAnimatedExport.ps1",
@@ -1247,10 +1253,10 @@
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapSources.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08",
-                                       "DurationSeconds":  25.9
+                                       "Date":  "2026-12-09",
+                                       "DurationSeconds":  30
                                    },
-                      "Note":  "Passes unattended in 25.9 s (67 checks); kept out of the routine gate because of its cost, not its result."
+                      "Note":  "Passes unattended in 30 s (79 checks, measured 2026-12-09). The C# maps block runs the compiled stage through the real record and temporary-folder path: the first run executes, the second reuses the verified record and leaves both files byte-identical, a tampered index makes it redo and restore the recorded bytes, and a broken input makes the run fail with the previous output untouched and no temporary folder left. It prints SKIP when the desktop build is absent. Kept out of the routine gate because of its cost, not its result."
                   },
                   {
                       "Name":  "Test-DqixMergedSymbolEvidence.ps1",

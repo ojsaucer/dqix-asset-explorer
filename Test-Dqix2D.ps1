@@ -560,6 +560,12 @@ $before = @{}
 $i = 0
 foreach ($name in $originalNames) {
     $path = Join-Path $PSScriptRoot $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf) -and $name -like '*bgds_en.pac') {
+        # The repository carries no extracted game assets, so when the old EXPORT_TEST copy is
+        # absent this sample comes from the prepared workspace that really produces it.
+        $workspaceSamples = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA\*\*\TEXTURE_EXPORT\assets\*\export\bgds_en.pac') -File -ErrorAction SilentlyContinue | Sort-Object FullName)
+        if ($workspaceSamples.Count -gt 0) { $path = $workspaceSamples[0].FullName }
+    }
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required original sample not found: $path" }
     $before[$path] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     $originals += [pscustomobject]@{ Path = $path; Source = $name; Id = "sample-$i"; Status = 'unresolved' }

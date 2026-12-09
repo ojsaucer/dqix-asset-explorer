@@ -96,7 +96,24 @@ namespace Dqix.Preparation
         // their port gives them the same option.
         static bool Staged(string stage)
         {
-            return stage == "2d";
+            return stage == "2d" || stage == "maps";
+        }
+
+        /// <summary>
+        /// Runs one stage on an existing build through the same record, verification and staging path
+        /// the full preparation uses. A test can reach reuse, redo and the temporary folder without a ROM.
+        /// </summary>
+        public static string RunSingleStage(string buildDirectory, string sourceRoot, string romSha256, string stageName, Action<string> progress, CancellationToken token)
+        {
+            if (progress == null) progress = delegate(string message) { };
+            PreparationIdentity identity = PreparationIdentityCalculator.Compute(sourceRoot, romSha256);
+            StageDefinition stage;
+            if (!identity.Stages.TryGetValue(stageName, out stage)) throw new ArgumentException("Unknown preparation stage: " + stageName);
+            if (!StageTable.IsImplemented(stageName)) throw new NotSupportedException("No C# body for stage: " + stageName);
+            StageOutcome outcome = new StageOutcome { Name = stageName };
+            outcome.Status = RunStage(Path.GetFullPath(buildDirectory), identity, stage, null, token, progress, outcome);
+            progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
+            return outcome.Status;
         }
 
         static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, CancellationToken token, Action<string> progress, StageOutcome outcome)
@@ -145,6 +162,7 @@ namespace Dqix.Preparation
                 else if (stage.Name == "symbols") summary = ResourceStages.RunSymbols(data, logger, token) + ".";
                 else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
                 else if (stage.Name == "2d") summary = TwoDStage.Run(data, staging, target, logger, token) + ".";
+                else if (stage.Name == "maps") summary = MapStage.Run(data, staging, logger, token);
                 else throw new NotSupportedException("No C# body for stage: " + stage.Name);
                 if (staging != null)
                 {
