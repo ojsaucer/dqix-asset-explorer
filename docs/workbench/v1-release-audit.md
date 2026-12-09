@@ -229,6 +229,31 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### Inside a decompressed `.bmbl`: names and floats, no grid yet (2026-12-09)
+
+Cross-file evidence over the 664 distinct decompressed blocks (each file name is unique in that dump,
+so these are 664 different blocks):
+
+- **No two blocks are byte-identical.** Zero groups of size 2 or more. The earlier statement that
+  `B01M0500` and `B01M0600` were byte-identical was an artefact of my dump naming: both assets carry
+  the same base name, so one file overwrote the other. That claim is withdrawn.
+- The tail of every block is **ASCII names, NUL-separated**. `B01M0500` (176 bytes) ends at 144 with
+  `42 30 31 4d 30 35 54 31 00 42 30 31 4d 30 35 30 30 00` = `"B01M05T1 B01M0500 "`, then `FF`
+  padding. The 144-byte block `B01M3700` ends at 128 with `"B01M3700 "`. So the block names the map's
+  own texture set (`…T1`) and its model.
+- Large blocks carry **float triples**. `X01M0600` (4,320 bytes) has `00 00 80 3e 00 00 8c c1 8f c2 45
+  40` at 24 = **(0.25, -17.5, 3.09)**, and repeats `a4 70 87 c1 9a 99 19 3e a4 70 3d 41` = **(-16.93,
+  0.15, 11.84)** for several units, then `33 33 3b c1 … 00 00 80 41` = **(-11.7, … , 16.0)**. Those are
+  placement coordinates.
+- Its header fits the size: words `0x4A, 0x10B0, 0x22, 0x04` and `0x10B0` is 4,272 = 4,320 − 48.
+
+So the block is a **named placement table with float coordinates**, not a cell grid, and its unit size
+is not a constant 16 bytes: the 16-byte view of `B01M0500` splits records across boundaries
+(`70 00 03 15` sits at 36, not 32). The unit delimiter looks like a small ASCII tag byte (`0x6e 'n'`,
+`0x70 'p'`, `0x6c 'l'`, `0x64 'd'`, `0x65 'e'`, `0x66 'f'`, `0x68 'h'`, `0x6a 'j'`, `0x72 'r'`,
+`0x7b '{'`), which is a type id, not a coordinate. No picture is drawn from it, and R8 still waits on
+that tag set's meaning.
+
 ### `.bmbl` are LZ10 streams (2026-12-09)
 
 Byte 0 `0x10` is the method byte, as suspected. `DqixLzDecompressor.DecompressLz10` was run over
