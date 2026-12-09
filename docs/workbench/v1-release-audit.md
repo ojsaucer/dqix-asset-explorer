@@ -19,7 +19,7 @@ not a verified on-screen result.
 
 | # | Requirement | Families that carry it | Level now | Level demanded | Status |
 | --- | --- | --- | --- | --- | --- |
-| R1 | Universal resource catalog with search and filtering | every prepared file | 3 (file-level search + family filter, measured: 7,521 files, 1,140 ms; members not indexed) | 5 (searchable to member level, one identity per resource) | **started this turn; open** |
+| R1 | Universal resource catalog with search and filtering | every prepared file | 4 (file + member search: 7,522 files and 74,511 members indexed, cache load 116 ms, member search 48 ms) | 5 (one identity per resource, both levels searchable) | **R1 closed to level 4; member rows open their package** |
 | R2 | GUI integration for native decoders and converted exporters | all families | mixed: 4 for models/audio/archives, 3 for clips, 2 for movie/text export | 5 (every decoder and exporter reachable by clicking) | **audited this turn; gaps wired** |
 | R3 | Readable text and dialogue browsing | `str_*.bin`, `.mes`, map `.dat` | 3 (strings read, no slot binding, no reader UI) | 5 (readable in the app, exportable) | open |
 | R4 | Structured gameplay-data inspection and export | text tables, item/skill/monster name tables | 3 (strings and record counts only) | 5 (record structure + CSV/JSON) | open |

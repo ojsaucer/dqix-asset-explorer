@@ -411,6 +411,12 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly TextBox searchBox = new TextBox();
     private readonly ComboBox familyFilter = new ComboBox();
     private string duplicateLeafNote = String.Empty;
+    // Archive members are indexed once per workspace and merged into the same search, so a
+    // model or texture name inside a package is findable from the catalog box.
+    private readonly List<DqixCatalogMember> memberIndex = new List<DqixCatalogMember>();
+    private readonly List<DqixCatalogMember> memberMatches = new List<DqixCatalogMember>();
+    private volatile bool memberIndexBuilding;
+    private string memberIndexStatus = String.Empty;
     private readonly List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
     private readonly int hexByteLimit;
     private readonly TextBox offsetBox = new TextBox();
@@ -725,6 +731,96 @@ public sealed class DqixAllFilesBrowser : UserControl
         if (index < 0) throw new ArgumentException("Unknown family filter: " + wanted, "family");
         if (familyFilter.SelectedIndex == index) ApplyFilter(); else familyFilter.SelectedIndex = index;
     }
+// Supplied by the host: the members of one package, from the same reader the member list uses.
+public Func<string, List<DqixArchiveMemberView>> MemberIndexReader;
+public int MemberIndexCount { get { return memberIndex.Count; } }
+public string MemberIndexStatus { get { return memberIndexStatus; } }
+public List<DqixCatalogMember> MemberIndexSnapshot() { return new List<DqixCatalogMember>(memberIndex); }
+
+// Load the cached member index for this workspace, or build it once on a worker thread. The cache
+// sits beside the prepared data and records the package count it was built from, so a cache from
+// another build is refused instead of trusted.
+public void LoadMemberIndex(string root)
+{
+    if (String.IsNullOrEmpty(root) || MemberIndexReader == null) { memberIndexStatus = "Member index unavailable: no archive reader attached."; return; }
+    string cache = DqixMemberIndex.CachePath(root);
+    int packages = 0;
+    foreach (DqixAllFileEntry entry in allEntries) if (DqixResourceCatalog.FamilyOf(entry.RelativePath) == "package") packages++;
+    List<DqixCatalogMember> cached = DqixMemberIndex.Load(cache, packages);
+    if (cached != null)
+    {
+        memberIndex.Clear(); memberIndex.AddRange(cached);
+        memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s), cached.";
+        ApplyFilter();
+        return;
+    }
+    if (memberIndexBuilding) return;
+    memberIndexBuilding = true;
+    memberIndexStatus = "Member index: building from " + packages + " package(s)...";
+    List<DqixAllFileEntry> snapshot = new List<DqixAllFileEntry>(allEntries);
+    System.Threading.ThreadPool.QueueUserWorkItem(delegate
+    {
+        List<DqixCatalogMember> built = new List<DqixCatalogMember>();
+        string error = null;
+        try
+        {
+            foreach (DqixAllFileEntry entry in snapshot)
+            {
+                if (DqixResourceCatalog.FamilyOf(entry.RelativePath) != "package") continue;
+                try
+                {
+                    List<DqixArchiveMemberView> members = MemberIndexReader(entry.FullPath);
+                    if (members == null) continue;
+                    foreach (DqixArchiveMemberView member in members)
+                        built.Add(new DqixCatalogMember { PackageRelative = entry.RelativePath, PackageFullPath = entry.FullPath, MemberPath = member.Path, Family = DqixResourceCatalog.FamilyOf(member.Path), Length = member.Data == null ? 0 : member.Data.Length });
+                }
+                catch (Exception) { }
+            }
+            string writeError = DqixMemberIndex.Save(cache, packages, built);
+            if (writeError != null) error = writeError;
+        }
+        catch (Exception failure) { error = failure.Message; }
+        try
+        {
+            BeginInvoke((Action)delegate
+            {
+                memberIndexBuilding = false;
+                memberIndex.Clear(); memberIndex.AddRange(built);
+                memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s)" + (error == null ? ", cached beside the build." : "; cache not written: " + error);
+                ApplyFilter();
+            });
+        }
+        catch (InvalidOperationException) { memberIndexBuilding = false; }
+    });
+}
+
+// A member hit is shown with its package path; choosing it selects that package so the member
+// list, hex view and export controls all point at the right container.
+public string SelectMemberMatch(int index)
+{
+    if (index < 0 || index >= memberMatches.Count) throw new ArgumentOutOfRangeException("index");
+    DqixCatalogMember hit = memberMatches[index];
+        // The package may be hidden by the search that found the member: widen the view first.
+        if (searchBox.Text.Length > 0) searchBox.Text = String.Empty;
+        if (FamilyFilter != null && FamilyFilter != DqixResourceCatalog.AllFamilies) SetFamily(DqixResourceCatalog.AllFamilies);
+    for (int i = 0; i < entries.Count; i++)
+    {
+        if (!String.Equals(entries[i].RelativePath, hit.PackageRelative, StringComparison.OrdinalIgnoreCase)) continue;
+        rows.SelectedIndex = i;
+        UpdateSelection();
+        for (int m = 0; m < archiveMembers.Count; m++)
+        {
+            if (!String.Equals(archiveMembers[m].Path, hit.MemberPath, StringComparison.OrdinalIgnoreCase)) continue;
+            try { memberRows.SelectedIndex = m; UpdateMemberSelection(); } catch (InvalidOperationException) { }
+            break;
+        }
+        return hit.PackageRelative + "!" + hit.MemberPath;
+    }
+    status.Text = hit.PackageRelative + "! " + hit.MemberPath + " - the package is not in the current filter.";
+    return null;
+}
+
+
     void RebuildFamilyChoices()
     {
         familyFilter.Items.Clear();
@@ -752,9 +848,32 @@ public sealed class DqixAllFilesBrowser : UserControl
         rows.EndUpdate();
         currentIndex = -1;
         if (allEntries.Count == 0) { status.Text = "All Files is empty."; return; }
-        bool filtered = query.Length > 0 || (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies);
-        status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s)"
-            + (filtered ? " matching" : String.Empty) + " - " + DqixResourceCatalog.Summarize(entries) + duplicateLeafNote;
+bool filtered = query.Length > 0 || (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies);
+memberMatches.Clear();
+if (query.Length > 1 && memberIndex.Count > 0)
+{
+    const int Limit = 400;
+    foreach (DqixCatalogMember member in memberIndex)
+    {
+        if (memberMatches.Count >= Limit) break;
+        if (member.MemberPath == null) continue;
+        if (member.MemberPath.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
+            && member.PackageRelative.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+        if (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies
+            && !String.Equals(member.Family, family, StringComparison.OrdinalIgnoreCase)) continue;
+        memberMatches.Add(member);
+    }
+}
+if (memberMatches.Count > 0)
+{
+    memberRows.BeginUpdate(); memberRows.Items.Clear();
+    foreach (DqixCatalogMember member in memberMatches) memberRows.Items.Add(member.PackageRelative + "!" + member.MemberPath);
+    memberRows.EndUpdate();
+}
+status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s)"
+    + (filtered ? " matching" : String.Empty) + " - " + DqixResourceCatalog.Summarize(entries)
+    + (memberMatches.Count > 0 ? "; " + memberMatches.Count + " member(s) inside packages" : String.Empty)
+    + duplicateLeafNote;
     }
 
     private void UpdateSelection()
@@ -1227,4 +1346,74 @@ public static class DqixResourceCatalog
         parts.Sort(StringComparer.Ordinal);
         return total + " file(s) in " + counts.Count + " family(ies): " + String.Join(", ", parts.ToArray());
     }
-}
+}
+
+// One archive member as the catalog indexes it: the package that holds it, the member path, the
+// family and the decoded size. The package path is the row context that finds it again.
+public sealed class DqixCatalogMember
+{
+    public string PackageRelative;
+    public string PackageFullPath;
+    public string MemberPath;
+    public string Family;
+    public int Length;
+}
+
+// The member index cache: tab-separated text beside the prepared data, with the package count in
+// the header, so a cache built from another build is refused instead of trusted.
+public static class DqixMemberIndex
+{
+    public const string Magic = "DQIX-MEMBERS";
+    public const int Version = 1;
+    private const char Tab = (char)9;
+    private const char NewLine = (char)10;
+
+    public static string CachePath(string workspaceRoot)
+    {
+        if (String.IsNullOrEmpty(workspaceRoot)) throw new ArgumentException("A workspace root is required.", "workspaceRoot");
+        return Path.Combine(workspaceRoot, "catalog-members-" + Version + ".tsv");
+    }
+
+    public static List<DqixCatalogMember> Load(string path, int expectedPackages)
+    {
+        if (!File.Exists(path)) return null;
+        try
+        {
+            string[] rows = File.ReadAllLines(path);
+            if (rows.Length == 0) return null;
+            string[] header = rows[0].Split(Tab);
+            if (header.Length < 3 || header[0] != Magic || header[1] != Version.ToString() || header[2] != expectedPackages.ToString()) return null;
+            List<DqixCatalogMember> found = new List<DqixCatalogMember>(rows.Length - 1);
+            for (int i = 1; i < rows.Length; i++)
+            {
+                if (rows[i].Length == 0) continue;
+                string[] parts = rows[i].Split(Tab);
+                if (parts.Length < 4) return null;
+                int length;
+                if (!Int32.TryParse(parts[3], out length)) return null;
+                found.Add(new DqixCatalogMember { PackageRelative = parts[0], MemberPath = parts[1], Family = parts[2], Length = length });
+            }
+            return found;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // Null on success, else why the cache could not be written. A miss never fails the catalog.
+    public static string Save(string path, int packages, List<DqixCatalogMember> members)
+    {
+        try
+        {
+            StringBuilder text = new StringBuilder();
+            text.Append(Magic).Append(Tab).Append(Version).Append(Tab).Append(packages).Append(NewLine);
+            foreach (DqixCatalogMember member in members)
+                text.Append(member.PackageRelative).Append(Tab).Append(member.MemberPath).Append(Tab).Append(member.Family).Append(Tab).Append(member.Length).Append(NewLine);
+            string temporary = path + ".tmp";
+            File.WriteAllText(temporary, text.ToString(), new UTF8Encoding(false));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(temporary, path);
+            return null;
+        }
+        catch (Exception error) { return error.Message; }
+    }
+}

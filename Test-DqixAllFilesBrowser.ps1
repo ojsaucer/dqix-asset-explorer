@@ -112,6 +112,21 @@ $catalog.SearchText='MODS'
 Assert 'Search is case-insensitive' ($catalog.VisibleCount -eq 1)
 $catalog.SearchText=''
 Assert 'A search with no match shows nothing and keeps the catalog' ($catalog.VisibleCount -eq 8 -and $catalog.CatalogCount -eq 8)
+# Member index: cache roundtrip, header mismatch refusal, and member search merged into the catalog
+$memberCache = [DqixMemberIndex]::CachePath($catRoot)
+$members = [Collections.Generic.List[DqixCatalogMember]]::new()
+$members.Add([DqixCatalogMember]@{PackageRelative='a.chr';PackageFullPath='';MemberPath='p_x.nsbmd';Family='model';Length=10})
+$members.Add([DqixCatalogMember]@{PackageRelative='a.chr';PackageFullPath='';MemberPath='p_x.nsbtx';Family='texture';Length=20})
+Assert 'The member cache writes without error' ($null -eq [DqixMemberIndex]::Save($memberCache,0,$members))
+Assert 'The member cache reads back at the same package count' ([DqixMemberIndex]::Load($memberCache,0).Count -eq 2)
+Assert 'A cache built for another package count is refused' ($null -eq [DqixMemberIndex]::Load($memberCache,2))
+$memberPanel=[DqixAllFilesBrowser]::new(16)
+$memberPanel.LoadFromRoot($catRoot)
+$memberPanel.MemberIndexReader = [Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) $null }
+$memberPanel.LoadMemberIndex($catRoot)
+Assert 'The panel loads the cached member index without a reader call' ($memberPanel.MemberIndexCount -eq 2)
+$memberPanel.SearchText='p_x'
+Assert 'A member search reports member hits beside file hits' ($memberPanel.StatusText -match '2 member\(s\) inside packages')
 # Byte-range navigation
 $range=[DqixAllFiles]::RenderHexRange($nested,[long]16,32)
 $rangeLines=$range -split "`r`n"

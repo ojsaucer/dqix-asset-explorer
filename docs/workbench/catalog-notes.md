@@ -20,7 +20,7 @@ Model and texture files do not exist as separate files in the prepared tree: the
 supports best, and a user searching for a model name gets nothing. R1 is not satisfied by a
 file-level catalog alone.
 
-## Next step for R1 (not done)
+## Member index (done)
 
 Index archive members as catalog rows:
 
@@ -32,3 +32,21 @@ Index archive members as catalog rows:
   `chara.chr` and opens the 3D models tab on it.
 
 Until that exists, the catalog is honest about what it can see: files, not members.
+
+## Member index (implemented)
+
+Every package is opened once and its members recorded as catalog rows. The index is cached beside
+the prepared data as `catalog-members-1.tsv`, with the package count in the header, so a cache from
+another build is refused instead of trusted. It is built on a worker thread, never on the UI thread.
+
+Measured on the owner's ROM (build `b-50987fd22d0f-35e64eab`):
+
+- 4,480 packages, **74,511 members**, build **54.1 s** (one time), cache **4.2 MB**.
+- Cache load into the panel: **116 ms**.
+- Search `p_h050a`: **48 ms**, 2 member hits, shown as `package!member`.
+- Choosing the first hit returns `data/data/pack_lv5/chara_pc.gp2!p_h050a.nsbmd` and selects that
+  package, so the member list, hex view and export controls point at the right container.
+- Search `nsbtx`: **11 ms**, capped at 400 member rows.
+
+Member hits appear in the lower list with the package path as context; the status line reports the
+file hits and the member hits separately. Record-to-slot binding is still not interpreted.
