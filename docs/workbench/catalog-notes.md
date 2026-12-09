@@ -50,3 +50,24 @@ Measured on the owner's ROM (build `b-50987fd22d0f-35e64eab`):
 
 Member hits appear in the lower list with the package path as context; the status line reports the
 file hits and the member hits separately. Record-to-slot binding is still not interpreted.
+
+## Packaged text tables (done, R3)
+
+The text tab lists loose `str_*.bin` / `.mes` files and, from the cached member index, the members
+whose name starts with `str_` or ends with `.mes`. A name proves nothing: `str_ark_de.nat` inside
+`str_ark.gp2` is not a table. So each candidate is read once on a worker thread and listed only when
+its bytes parse as a table. The parse is the filter; the panel never shows an empty table for a
+member it could not read.
+
+Real-ROM measurement (same build):
+
+- 14 loose tables, 1,101 strings, 157 ms.
+- 910 packaged candidates read, **96** kept as tables, 5,406 strings in total; 0.43 s for the whole
+  pass, because each package is read once and the result is held.
+- First packaged table: `data\data\bin\menu\str_fms.gp2!str_fms_de.bin`, 29 strings, ASCII block,
+  30 record slots.
+- Cross-table search `Prinz`: **20 ms**, 8 hits across 110 tables.
+- Record CSV for that table: 1,720 bytes; JSON 2,198 bytes.
+
+Still open for R4: the command records that bind a string to a menu slot are not decoded, so the
+order is the string order in the file. The JSON says that in a `slotBinding` field.

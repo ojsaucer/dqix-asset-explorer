@@ -737,6 +737,10 @@ public int MemberIndexCount { get { return memberIndex.Count; } }
 public string MemberIndexStatus { get { return memberIndexStatus; } }
 public List<DqixCatalogMember> MemberIndexSnapshot() { return new List<DqixCatalogMember>(memberIndex); }
 
+// Raised on the UI thread when the member index is ready, from cache or from a fresh build, so
+// views that list members can fill themselves without polling.
+public event Action MemberIndexReady;
+
 // Load the cached member index for this workspace, or build it once on a worker thread. The cache
 // sits beside the prepared data and records the package count it was built from, so a cache from
 // another build is refused instead of trusted.
@@ -752,6 +756,7 @@ public void LoadMemberIndex(string root)
         memberIndex.Clear(); memberIndex.AddRange(cached);
         memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s), cached.";
         ApplyFilter();
+        if (MemberIndexReady != null) MemberIndexReady();
         return;
     }
     if (memberIndexBuilding) return;
@@ -788,6 +793,7 @@ public void LoadMemberIndex(string root)
                 memberIndex.Clear(); memberIndex.AddRange(built);
                 memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s)" + (error == null ? ", cached beside the build." : "; cache not written: " + error);
                 ApplyFilter();
+                if (MemberIndexReady != null) MemberIndexReady();
             });
         }
         catch (InvalidOperationException) { memberIndexBuilding = false; }

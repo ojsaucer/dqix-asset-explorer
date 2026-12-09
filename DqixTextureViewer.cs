@@ -2770,17 +2770,29 @@ public sealed class DqixTextureViewer : Form
         AllFilesBrowser.ArchiveExporter = DqixArchiveActions.Export;
         AllFilesBrowser.ArchiveMemberProvider = DqixArchiveMemberActions.Members;
         AllFilesBrowser.ArchiveMemberExporter = DqixArchiveMemberActions.Export;
+        // The catalog needs a package reader of its own to index members and to resolve a hit.
+        AllFilesBrowser.MemberIndexReader = DqixArchiveMemberActions.Members;
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+        {
             AllFilesBrowser.LoadFromRoot(library.ModelOptions.Workspace);
+            AllFilesBrowser.LoadMemberIndex(library.ModelOptions.Workspace);
+        }
         tabs.TabPages.Add(allFilesTab);
         // Readable text: the tables, their strings with per-record encoding evidence, search and export.
         TabPage textTab = new TabPage("Text") { Name = "TextTab" };
         TextBrowser = new DqixTextBrowser();
         textTab.Controls.Add(TextBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+        {
             TextBrowser.LoadFromDirectory(library.ModelOptions.Workspace);
             TextBrowser.LoadTextMembers(AllFilesBrowser.MemberIndexSnapshot(), DqixArchiveMemberActions.Members);
+            // The index may still be building when the tab is created; collect its tables when it lands.
+            AllFilesBrowser.MemberIndexReady += delegate
+            {
+                Guard(delegate { TextBrowser.LoadTextMembers(AllFilesBrowser.MemberIndexSnapshot(), DqixArchiveMemberActions.Members); });
+            };
+        }
         tabs.TabPages.Add(textTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
@@ -4787,6 +4799,7 @@ public sealed class DqixTextBrowser : UserControl
     {
         public string TablePath, TableName, Text, Evidence;
         public int StringIndex, RecordCount;
+        public DqixCatalogMember Member;
         public override string ToString()
         {
             return TableName + " [" + StringIndex + "] [" + Evidence + "] " + Text;
@@ -4895,13 +4908,11 @@ public sealed class DqixTextBrowser : UserControl
     {
         TableItem item = tables.SelectedItem as TableItem;
         records.BeginUpdate(); records.Items.Clear();
+        // A packaged table is already parsed; list its strings and name its block encoding.
         if (item != null && item.Member != null)
         {
             string key = item.Label;
-            int index = -1;
-            for (int i = 0; i < memberTables.Count; i++) if (memberTables[i].PackageRelative + "!" + memberTables[i].MemberPath == key) { index = i; break; }
-            bool ok = index >= 0 && ReadMemberTable(index);
-            if (ok && memberRows.ContainsKey(key))
+            if (memberRows.ContainsKey(key))
             {
                 foreach (Row row in memberRows[key]) records.Items.Add(row);
                 DqixTextTable parsedMember = memberParsed.ContainsKey(key) ? memberParsed[key] : null;
@@ -4909,7 +4920,7 @@ public sealed class DqixTextBrowser : UserControl
                     + " record(s), " + (parsedMember == null ? "unknown" : parsedMember.EncodingName)
                     + " block, slot binding not interpreted.";
             }
-            else status.Text = key + ": refused - the package member could not be read.";
+            else status.Text = key + ": not parsed.";
             records.EndUpdate();
             return;
         }
@@ -5035,69 +5046,133 @@ public sealed class DqixTextBrowser : UserControl
         return table == null ? null : table.Describe();
     }
 
-    // Text tables inside packages: the catalog's member index says which members are text, and the
-    // bytes are read only when that table is selected, so 48,000 tables cost a list, not a decode.
-    private List<DqixCatalogMember> memberTables;
+    // Text tables inside packages. The member index says which members are named like text, but the
+    // name proves nothing: str_ark_de.nat is not a table. So each candidate is read once on a worker
+    // thread, kept only when its bytes parse as a table, and its strings are held for the list and
+    // the search. Nothing is decoded on the UI thread.
+    private List<DqixCatalogMember> memberTables = new List<DqixCatalogMember>();
     private Func<string, List<DqixArchiveMemberView>> memberReader;
     private readonly Dictionary<string, DqixTextTable> memberParsed = new Dictionary<string, DqixTextTable>(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<Row>> memberRows = new Dictionary<string, List<Row>>(StringComparer.OrdinalIgnoreCase);
+    private bool memberLoading;
+
+    public int MemberTableCount { get { return memberTables.Count; } }
+    public bool MemberTablesLoading { get { return memberLoading; } }
 
     public void LoadTextMembers(List<DqixCatalogMember> members, Func<string, List<DqixArchiveMemberView>> reader)
     {
+        if (members == null || reader == null) return;
         memberReader = reader;
-        memberTables = new List<DqixCatalogMember>();
-        if (members != null)
-            foreach (DqixCatalogMember member in members)
+        List<DqixCatalogMember> candidates = new List<DqixCatalogMember>();
+        foreach (DqixCatalogMember member in members)
+        {
+            string name = Path.GetFileName(member.MemberPath ?? String.Empty);
+            if (name.StartsWith("str_", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mes", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(member);
+        }
+        // A second load replaces the first: drop stale member rows, keep the loose tables.
+        for (int i = tables.Items.Count - 1; i >= 0; i--)
+        {
+            TableItem existing = tables.Items[i] as TableItem;
+            if (existing != null && existing.Member != null) tables.Items.RemoveAt(i);
+        }
+        memberTables.Clear(); memberParsed.Clear(); memberRows.Clear();
+        for (int i = allRows.Count - 1; i >= 0; i--)
+            if (allRows[i].Member != null) allRows.RemoveAt(i);
+
+        int loose = tables.Items.Count;
+        if (candidates.Count == 0)
+        {
+            status.Text = "Text: " + loose + " loose table(s); no packaged text candidates in the index.";
+            return;
+        }
+        memberLoading = true;
+        // Force the handle now: the worker reports back with BeginInvoke, which needs one. A tab that
+        // is created before the window is shown would otherwise lose the result silently.
+        IntPtr ensure = Handle;
+        status.Text = "Text: " + loose + " loose table(s); reading " + candidates.Count + " packaged candidate(s) on a worker thread...";
+        string root = loadedRoot;
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            List<DqixCatalogMember> kept = new List<DqixCatalogMember>();
+            Dictionary<string, DqixTextTable> parsedTables = new Dictionary<string, DqixTextTable>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<Row>> rowSets = new Dictionary<string, List<Row>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<DqixArchiveMemberView>> packages = new Dictionary<string, List<DqixArchiveMemberView>>(StringComparer.OrdinalIgnoreCase);
+            foreach (DqixCatalogMember member in candidates)
             {
-                string name = Path.GetFileName(member.MemberPath ?? String.Empty);
-                if (name.StartsWith("str_", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".mes", StringComparison.OrdinalIgnoreCase))
-                    memberTables.Add(member);
+                try
+                {
+                    string packagePath = member.PackageFullPath;
+                    if (String.IsNullOrEmpty(packagePath) || !File.Exists(packagePath))
+                        packagePath = Path.Combine(root ?? String.Empty, member.PackageRelative ?? String.Empty);
+                    if (!File.Exists(packagePath)) continue;
+                    List<DqixArchiveMemberView> views;
+                    if (!packages.TryGetValue(packagePath, out views)) { views = reader(packagePath); packages[packagePath] = views; }
+                    if (views == null) continue;
+                    foreach (DqixArchiveMemberView view in views)
+                    {
+                        if (!String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (view.Data == null || !DqixTextTable.Looks(view.Data)) break;
+                        DqixTextTable table = DqixTextTable.Read(view.Data, member.MemberPath);
+                        string key = member.PackageRelative + "!" + member.MemberPath;
+                        parsedTables[key] = table;
+                        List<Row> rows = new List<Row>();
+                        for (int i = 0; i < table.Strings.Count; i++)
+                            rows.Add(new Row
+                            {
+                                TablePath = key, TableName = Path.GetFileName(member.MemberPath), StringIndex = i,
+                                RecordCount = table.RecordCount, Text = table.Strings[i], Member = member,
+                                Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
+                            });
+                        rowSets[key] = rows;
+                        kept.Add(member);
+                        break;
+                    }
+                }
+                catch (Exception) { }
             }
-        int fileTables = tables.Items.Count;
-        foreach (DqixCatalogMember member in memberTables)
-            tables.Items.Add(new TableItem(member.PackageRelative + "!" + member.MemberPath, member.PackageRelative + "!" + member.MemberPath) { Member = member });
-        status.Text = "Text: " + fileTables + " loose table(s) and " + memberTables.Count + " table(s) inside packages"
-            + ". Order is the file's string order; slot binding is not interpreted.";
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    memberLoading = false;
+                    memberTables = kept;
+                    int strings = 0;
+                    foreach (DqixCatalogMember member in kept)
+                    {
+                        string key = member.PackageRelative + "!" + member.MemberPath;
+                        memberParsed[key] = parsedTables[key];
+                        memberRows[key] = rowSets[key];
+                        strings += rowSets[key].Count;
+                        allRows.AddRange(rowSets[key]);
+                        tables.Items.Add(new TableItem(key, key) { Member = member });
+                    }
+                    status.Text = "Text: " + tables.Items.Count + " table(s) (" + (tables.Items.Count - kept.Count) + " loose, "
+                        + kept.Count + " packaged), " + allRows.Count + " string(s) read. Order is the file's string order; slot binding is not interpreted.";
+                    ApplySearch();
+                });
+            }
+            catch (InvalidOperationException) { memberLoading = false; }
+        });
     }
 
-    public int MemberTableCount { get { return memberTables == null ? 0 : memberTables.Count; } }
+    // The label of a packaged table by index, so callers and tests can select one without guessing.
+    public string MemberTableName(int index)
+    {
+        if (index < 0 || index >= memberTables.Count) throw new ArgumentOutOfRangeException("index");
+        return memberTables[index].PackageRelative + "!" + memberTables[index].MemberPath;
+    }
 
-    // Parse one member table on demand and cache it, so re-selecting it is free.
+    // Kept for callers that hold an index position; the table is already parsed by the worker.
     public bool ReadMemberTable(int index)
     {
-        if (memberTables == null || index < 0 || index >= memberTables.Count) throw new ArgumentOutOfRangeException("index");
-        DqixCatalogMember member = memberTables[index];
-        string key = member.PackageRelative + "!" + member.MemberPath;
-        if (memberParsed.ContainsKey(key)) return true;
-        if (memberReader == null) return false;
-        try
-        {
-            // A cached catalog row carries no full path; rebuild it from the workspace root.
-            string packagePath = member.PackageFullPath;
-            if (String.IsNullOrEmpty(packagePath) && !String.IsNullOrEmpty(loadedRoot))
-                packagePath = Path.Combine(loadedRoot, member.PackageRelative);
-            List<DqixArchiveMemberView> views = memberReader(packagePath);
-            if (views == null) return false;
-            foreach (DqixArchiveMemberView view in views)
-            {
-                if (!String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) continue;
-                DqixTextTable table = DqixTextTable.Read(view.Data, member.MemberPath);
-                memberParsed[key] = table;
-                List<Row> rows = new List<Row>();
-                for (int i = 0; i < table.Strings.Count; i++)
-                    rows.Add(new Row
-                    {
-                        TablePath = key, TableName = Path.GetFileName(member.MemberPath), StringIndex = i,
-                        RecordCount = table.RecordCount, Text = table.Strings[i],
-                        Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
-                    });
-                memberRows[key] = rows;
-                return true;
-            }
-        }
-        catch (Exception) { }
-        return false;
+        if (index < 0 || index >= memberTables.Count) throw new ArgumentOutOfRangeException("index");
+        string key = memberTables[index].PackageRelative + "!" + memberTables[index].MemberPath;
+        return memberParsed.ContainsKey(key);
     }
+
+    // Last reason a packaged table did not open, so the panel can say why instead of failing quietly.
+    public string LastMemberError { get; private set; }
 
     sealed class TableItem
     {

@@ -132,6 +132,43 @@ try{
     $viewer2.Dispose();[Windows.Forms.Application]::DoEvents()
     $viewer2=$null
 
+    # The Text surface: a section that exists, and a panel that reads a table, lists its strings
+    # with encoding evidence, searches them and exports CSV without a workspace of real data.
+    $viewerTabs=[Windows.Forms.TabControl](Control 'InspectorTabs')
+    Assert 'The heading offers a Text button and the window has a Text tab' ((Control 'OpenText') -ne $null -and $viewerTabs.TabPages['TextTab'] -ne $null)
+    $textRoot="$run\text-fixture"
+    [void][IO.Directory]::CreateDirectory($textRoot)
+    foreach($pair in @(@('str_en.bin','Hello from the fixture'),@('str_de.bin','Willkommen im Fixture'))){
+        $body=[Text.Encoding]::ASCII.GetBytes($pair[1])
+        $blob=New-Object byte[] ($body.Length+1)
+        [Array]::Copy($body,$blob,$body.Length)
+        $table=New-Object byte[] (0x20+$blob.Length)
+        [BitConverter]::GetBytes([int]1).CopyTo($table,0)
+        [BitConverter]::GetBytes([int]0x20).CopyTo($table,4)
+        [BitConverter]::GetBytes([int]$blob.Length).CopyTo($table,8)
+        [BitConverter]::GetBytes([int]1).CopyTo($table,0xC)
+        $blob.CopyTo($table,0x20)
+        [IO.File]::WriteAllBytes((Join-Path $textRoot $pair[0]),$table)
+    }
+    $textPanel=[DqixTextBrowser]::new()
+    $textPanel.LoadFromDirectory($textRoot)
+    Assert 'The Text panel reads every table in a directory' ($textPanel.TableCount -eq 2 -and $textPanel.StringCount -eq 2)
+    Assert 'The Text panel shows each string with its encoding evidence' ($textPanel.StatusText -match '2 table\(s\)' -and $textPanel.SearchText -eq '')
+    $textPanel.SelectTable('str_de.bin')
+    Assert 'Choosing a table names its block encoding and disclaims slot order' ($textPanel.DescribeSelectedTable() -match 'ASCII' -and $textPanel.DescribeSelectedTable() -match 'not interpreted')
+    $textPanel.SearchText='willkommen'
+    Assert 'Search across the loaded tables returns a hit' ($textPanel.ShownCount -eq 1)
+    $textPanel.SearchText=''
+    $csvPath=Join-Path $run 'text-fixture.csv'
+    [void]$textPanel.ExportCsvTo($csvPath)
+    $csvLines=[IO.File]::ReadAllLines($csvPath)
+    Assert 'The record CSV writes the known fields and the evidence column' ($csvLines[0] -ceq 'table,recordIndex,stringIndex,encoding,evidence,text' -and $csvLines.Count -eq 2 -and $csvLines[1] -match 'ASCII \(proven\),Willkommen')
+    $emptyMembers=New-Object 'Collections.Generic.List[DqixCatalogMember]'
+    $nullReader=[Delegate]::CreateDelegate([Func[string,Collections.Generic.List[DqixArchiveMemberView]]],[DqixArchiveMemberActions].GetMethod('Members',[type[]]@([string])))
+    $textPanel.LoadTextMembers($emptyMembers,$nullReader)
+    Assert 'An empty member index leaves the loose tables in place' ($textPanel.TableCount -eq 2 -and $textPanel.MemberTableCount -eq 0)
+    $textPanel.Dispose()
+
     Assert 'DpiChanged, FontChanged and Shown lifecycle hooks are declared on the viewer' (
         $null -ne $viewer.GetType().GetMethod('OnDpiChanged',[Reflection.BindingFlags]'Instance,NonPublic,DeclaredOnly') -and
         $null -ne $viewer.GetType().GetMethod('OnFontChanged',[Reflection.BindingFlags]'Instance,NonPublic,DeclaredOnly') -and
