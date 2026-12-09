@@ -61,7 +61,14 @@ try {
 
     # 3. Installed but unverifiable packages must fail closed. The library still throws; only the
     #    browser contains that failure as an explicit unavailable UI, never accepting a substitute hash.
-    $sourceManifest=Join-Path $PSScriptRoot 'FONT_MASK_LIBRARY\manifest.json'
+    # The private package may live in the repo or in a prepared build; it is resolved by its manifest
+    # so this suite runs on the prepared data instead of skipping on a folder id.
+    $libraryRoot=$PSScriptRoot
+    if(!(Test-Path -LiteralPath (Join-Path $libraryRoot 'FONT_MASK_LIBRARY\manifest.json') -PathType Leaf)){
+        $prepared=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue|ForEach-Object{Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue}|Where-Object{Test-Path -LiteralPath (Join-Path $_.FullName 'FONT_MASK_LIBRARY\manifest.json') -PathType Leaf}|Select-Object -First 1)
+        if($prepared.Count){$libraryRoot=$prepared[0].FullName}
+    }
+    $sourceManifest=Join-Path $libraryRoot 'FONT_MASK_LIBRARY\manifest.json'
     $sealedPackage=Test-Path -LiteralPath $sourceManifest -PathType Leaf
     $tampered=Join-Path $run 'tampered-workspace';[void][IO.Directory]::CreateDirectory("$tampered\FONT_MASK_LIBRARY")
     if($sealedPackage){Copy-Item -LiteralPath $sourceManifest -Destination "$tampered\FONT_MASK_LIBRARY\manifest.json";Add-Content -LiteralPath "$tampered\FONT_MASK_LIBRARY\manifest.json" ' '}
@@ -86,12 +93,12 @@ try {
     #    export behavior is unchanged. This is synthetic/local package evidence, not a human result.
     $privateUsable=$false
     if($sealedPackage){
-        try{$library=[DqixFontLibrary]::new($PSScriptRoot,$null);$privateUsable=$true}
+        try{$library=[DqixFontLibrary]::new($libraryRoot,$null);$privateUsable=$true}
         catch{$privateUsable=$false;Skip 'Private verified package remains available' $_.Exception.Message}
     }else{Skip 'Private verified package remains available' 'private FONT_MASK_LIBRARY is absent from this bundle'}
     if($privateUsable){
         $before=(Get-FileHash -LiteralPath $sourceManifest -Algorithm SHA256).Hash
-        $browser=[DqixFontBrowser]::new($PSScriptRoot,$null)
+        $browser=[DqixFontBrowser]::new($libraryRoot,$null)
         Assert 'Complete private package remains fully available' ($browser.FontsAvailable -and $null -ne $browser.Library -and $browser.CanExport -and $null -eq $browser.UnavailableReason)
         Assert 'Complete private package still exposes all 539 identities' ($browser.VisibleEntryCount -eq 539 -and $browser.PreviewReady)
         Assert 'Complete private package keeps font tools enabled' ((Control 'FontBank').Enabled -and (Control 'FontZoom').Enabled -and (Control 'ExportFonts').Enabled -and (Control 'ExportFontPreview').Enabled)

@@ -76,6 +76,33 @@ foreach ($mesh in @($json.meshes)) {
 }
 Assert "Every joint index is inside the joint list (max $maxJoint of $joints)" ($maxJoint -ge 0 -and $maxJoint -lt $joints)
 
+# Textures and materials: every shape names a material, the material binds one texture, the
+# texture points at one PNG written beside the glTF, and the texels are the reader's own decode.
+$textured = @($json.meshes | Where-Object { $null -ne @($_.primitives)[0].material })
+Assert "Every mesh is textured by a material ($($textured.Count) of $(@($json.meshes).Count))" ($textured.Count -eq $result.TexturedMeshes -and $textured.Count -gt 0)
+Assert 'Every textured primitive carries TEXCOORD_0' (@($textured | Where-Object { $null -eq @($_.primitives)[0].attributes.TEXCOORD_0 }).Count -eq 0)
+Assert "The writer reports the images and materials it wrote ($($result.Images) image(s), $($result.Materials) material(s))" ($result.Images -eq @($json.images).Count -and $result.Images -eq @($json.textures).Count -and $result.Materials -eq @($json.materials).Count -and $result.Images -ge 1 -and $result.Materials -ge 1)
+Assert 'The image the writer names is the texture the material names' ((@($json.images | ForEach-Object { $_.name }) -join ',') -eq 'z999990400_01')
+foreach ($image in @($json.images)) {
+    $file = Join-Path $destination $image.uri
+    Assert "Image $($image.name) was written beside the glTF as a PNG" ((Test-Path -LiteralPath $file -PathType Leaf) -and ([BitConverter]::ToString([IO.File]::ReadAllBytes($file)[0..7]) -eq '89-50-4E-47-0D-0A-1A-0A'))
+}
+foreach ($material in @($json.materials)) {
+    $index = $material.pbrMetallicRoughness.baseColorTexture.index
+    Assert "Material $($material.name) binds a texture whose image exists" ($index -ge 0 -and $index -lt @($json.textures).Count -and $json.textures[$index].source -lt @($json.images).Count)
+}
+$uvValues = 0; $uvOutside = 0
+foreach ($mesh in @($json.meshes)) {
+    $accessor = $json.accessors[@($mesh.primitives)[0].attributes.TEXCOORD_0]
+    $view = $json.bufferViews[$accessor.bufferView]
+    for ($i = 0; $i -lt ([int]$accessor.count * 2); $i++) {
+        $value = [BitConverter]::ToSingle($binary, [int]$view.byteOffset + $i * 4)
+        $uvValues++
+        if ($value -lt -0.001 -or $value -gt 1.001) { $uvOutside++ }
+    }
+}
+Assert "Every texture coordinate is inside the unit square ($uvValues value(s))" ($uvValues -gt 0 -and $uvOutside -eq 0)
+
 Assert 'A second export refuses the folder that already holds the files' $(try { [void][DqixGltfExport]::Export($modelPath, $clipPath, $destination); $false } catch { $true })
 
 [ordered]@{

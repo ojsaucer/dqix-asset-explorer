@@ -16,12 +16,15 @@ if(!$LibraryDirectory){$LibraryDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIBRA
 if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FINAL\candidates.csv')}
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# This suite's shared-leaf case reads one real effect model from the local TEXTURE_EFFECTS tree.
-# The model it names is not in the prepared build on this machine (checked 2026-12-09: 0 hits in the
-# 74,511-row member index, 0 in the unpacked tree, 0 in data\data\effect), so that fixture cannot be
-# restored here. Skip loudly instead of failing on a file no local build holds; the rest of the gate
-# is unchanged.
+# This suite's shared-leaf case reads one real effect model. The export folder id differs per build,
+# so the file is resolved by name under TEXTURE_EFFECTS, then a prepared TEXTURE_EXPORT or DQIX_DATA
+# tree. When no tree holds it the suite skips loudly instead of failing on a missing folder; the
+# rest of the gate is unchanged.
 $sharedLeafFixture = Join-Path $PSScriptRoot 'TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd'
+if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
+    $found = @(Get-ChildItem -Path @((Join-Path $PSScriptRoot 'TEXTURE_EFFECTS'), (Join-Path $PSScriptRoot 'TEXTURE_EXPORT'), (Join-Path $PSScriptRoot 'DQIX_DATA')) -Filter 'ev999993200.nsbmd' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($found.Count) { $sharedLeafFixture = $found[0].FullName }
+}
 if (!(Test-Path -LiteralPath $sharedLeafFixture)) {
     $builds = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'DQIX_DATA') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Directory -ErrorAction SilentlyContinue } | Select-Object -ExpandProperty Name -Unique)
     Write-Warning ("SKIP Texture coverage: fixture missing: " + $sharedLeafFixture + ". Prepared build(s) present: " + ($builds -join ', ') + ". That model is absent from every local build, so this suite cannot run until the fixture is obtained. Rebuild TEXTURE_EFFECTS from another build with Export-DqixTextures.ps1 -InputPath <build>\UNPACKED\data\data\effect -FileFilter 'ev99*' -SkipConversions.")
@@ -171,7 +174,7 @@ foreach($name in @('spelling','spelling-wrong','spelling-duplicate')){
 }
 $rows += [pscustomobject]@{Id='spelling-alias';Parent='';Source='spelling-alias.pac';Path=(Join-Path $data 'spelling-alias.pac');SHA256='';Status='duplicate-archive';CanonicalId='spelling'}
 $sharedLeafPath=Join-Path $inventory 'shared-root-leaf.bin'
-[IO.File]::WriteAllBytes($sharedLeafPath,[IO.File]::ReadAllBytes("$PSScriptRoot\TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd"))
+[IO.File]::WriteAllBytes($sharedLeafPath,[IO.File]::ReadAllBytes($sharedLeafFixture))
 $rows += [pscustomobject]@{Id='shared-root';Parent='';Source='alternate.gp1';Path=(Join-Path $data 'verified.gp1');SHA256='';Status='compressed-expanded';CanonicalId=''}
 $rows += [pscustomobject]@{Id='shared-leaf';Parent='';Source='alternate.gp1 > decompressed.gpc1 > ev999993200.chr > ev999993200.nsbmd';Path=$sharedLeafPath;SHA256='';Status='nitro-input';CanonicalId=''}
 foreach ($overlap in $overlaps) {

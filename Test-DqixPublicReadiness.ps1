@@ -130,6 +130,9 @@ $suites=@(
 )
 # Suites own their lifecycle; their stdin must never be an interactive console,
 # so a stray read returns EOF instead of blocking the whole gate.
+# A suite that skips a case still exits 0, so a gate pass alone does not say the case ran. Every
+# skip line a suite prints is collected and reported with the pass, and the count is never hidden.
+$script:skips = @()
 function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = Join-Path $PSHOME 'powershell.exe'
@@ -154,7 +157,14 @@ function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
             }
         }
         foreach ($text in @($stdout.Result, $stderr.Result)) {
-            if (![string]::IsNullOrWhiteSpace($text)) { Write-Host $text.TrimEnd() }
+            if (![string]::IsNullOrWhiteSpace($text)) {
+                Write-Host $text.TrimEnd()
+                foreach ($line in ($text -split "`r?`n")) {
+                    $reported = $line -match '^(SKIPPED:|SKIP )' -or $line -match '^WARNING:.*\bskip'
+                    if (!$reported -and $line -match '(\d+) skipped') { $reported = [int]$Matches[1] -gt 0 }
+                    if ($reported) { $script:skips += [pscustomobject]@{ Suite = $File; Line = $line.Trim() } }
+                }
+            }
         }
         return $process.ExitCode
     } finally {
@@ -166,4 +176,9 @@ foreach($suite in $suites){
     $code = Invoke-Suite $suite.File $suite.Args
     if($code -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $code)."}
 }
-Write-Output "PASS: all $($suites.Count) ROM-free readiness suites. Local-ROM clean-room validation remains a separate mandatory binary release gate."
+if($script:skips.Count -gt 0){
+    $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)
+    Write-Output "SKIPS: $($script:skips.Count) skip report(s) from $($skipSuites.Count) suite(s). A skip is not a verified case:"
+    foreach($skip in $script:skips){ Write-Output ('  ' + $skip.Suite + ': ' + $skip.Line) }
+}
+Write-Output "PASS: all $($suites.Count) ROM-free readiness suites with $($script:skips.Count) skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate."
