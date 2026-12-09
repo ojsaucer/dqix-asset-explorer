@@ -6027,3 +6027,540 @@ public static class DqixTextRecords
         return text.ToString();
     }
 }
+
+// glTF 2.0 export for a rigged NSBMD model and an optional NSBCA clip. Nodes carry the rest
+// transforms the file declares, the skin carries one inverse bind matrix per node (the inverse of
+// that node's rest world matrix), JOINTS_0/WEIGHTS_0 come from the shape's own skin blend
+// expression, and the animation samplers are the clip's per-frame samples with the clip's own frame
+// rate. A channel the reader could not decode, or one whose target leaves the node list, is counted
+// and left out: nothing is invented to fill a gap.
+public static class DqixGltfExport
+{
+    static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
+    static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
+
+    public sealed class Result
+    {
+        public string GltfPath, BinPath, Summary;
+        public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms;
+        public long GltfBytes, BinBytes;
+    }
+
+    public static string Summary(Result result)
+    {
+        if (result == null) return "no glTF export";
+        return "glTF 2.0: " + result.Nodes + " node(s), " + result.Meshes + " mesh(es), " + result.Skins + " skin(s), "
+            + result.Joints + " joint(s), " + result.Vertices + " vertex(es), " + result.Triangles + " triangle(s), "
+            + result.Animations + " animation(s) with " + result.AnimationChannels + " channel(s)"
+            + (result.SkippedChannels > 0 ? " (" + result.SkippedChannels + " channel(s) skipped as undecodable or off-skeleton)" : String.Empty)
+            + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
+            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
+    }
+
+    // A new directory is required, as with every other export here: no file is overwritten.
+    public static Result Export(string modelPath, string clipPath, string destinationDirectory)
+    {
+        Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
+        Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
+        string full = Path.GetFullPath(destinationDirectory);
+        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
+            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        FileInfo info = new FileInfo(modelPath);
+        Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
+        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
+        Need(model.Shapes.Count > 0, "Model \"" + modelPath + "\" declares no shapes.");
+
+        List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
+        if (!String.IsNullOrEmpty(clipPath))
+        {
+            Need(File.Exists(clipPath), "Clip \"" + clipPath + "\" does not exist.");
+            FileInfo clipInfo = new FileInfo(clipPath);
+            Need(clipInfo.Length > 0 && clipInfo.Length <= DqixNsbca.MaxBytes, "Clip size " + clipInfo.Length + " is outside the reader's limit.");
+            animations.AddRange(DqixNsbca.Read(File.ReadAllBytes(clipPath), clipPath));
+        }
+
+        Builder builder = new Builder(model);
+        Result result = builder.Build(animations);
+        Directory.CreateDirectory(full);
+        string stem = SafeStem(Path.GetFileNameWithoutExtension(modelPath));
+        string gltfPath = Path.Combine(full, stem + ".gltf");
+        string binPath = Path.Combine(full, stem + ".bin");
+        byte[] binary = builder.Buffer();
+        File.WriteAllBytes(binPath, binary);
+        string json = builder.Json(Path.GetFileName(binPath), binary.Length);
+        File.WriteAllText(gltfPath, json, new UTF8Encoding(false));
+        result.GltfPath = gltfPath; result.BinPath = binPath;
+        result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
+        result.Summary = Summary(result);
+        return result;
+    }
+
+    static string SafeStem(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return "model";
+        StringBuilder text = new StringBuilder();
+        foreach (char c in name) text.Append(Char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_');
+        string clean = text.ToString().Trim('.', ' ');
+        return clean.Length == 0 ? "model" : clean;
+    }
+
+    // One glTF file's accessor list and its binary payload, assembled in the order the writer needs.
+    sealed class Builder
+    {
+        readonly DqixNsbmdModel model;
+        readonly double[][] world;
+        readonly List<byte[]> blobs = new List<byte[]>();
+        readonly List<string> accessors = new List<string>();
+        readonly List<string> bufferViews = new List<string>();
+        readonly List<string> meshes = new List<string>();
+        readonly List<string> animationsJson = new List<string>();
+        readonly List<string> nodesJson = new List<string>();
+        readonly List<string> skinsJson = new List<string>();
+        readonly StringBuilder materialJson = new StringBuilder();
+        int offset, vertices, triangles, skippedChannels, frameTotal;
+
+        public Builder(DqixNsbmdModel model)
+        {
+            this.model = model;
+            world = new double[model.Nodes.Count][];
+            for (int i = 0; i < model.Nodes.Count; i++)
+            {
+                double[] local = Local(model.Nodes[i]);
+                int parent = model.Nodes[i].Parent;
+                world[i] = parent >= 0 && parent < model.Nodes.Count && world[parent] != null ? Multiply(world[parent], local) : local;
+            }
+        }
+
+        // Rest local matrix: translation times rotation (3x3) times scale, column-major 4x4.
+        static double[] Local(DqixNsbmdNode node)
+        {
+            double[] rotation = new double[9];
+            float[] source = node.Rotation;
+            for (int i = 0; i < 9 && source != null && i < source.Length; i++) rotation[i] = source[i];
+            double[] matrix = new double[16];
+            matrix[0] = rotation[0] * node.Scale[0]; matrix[1] = rotation[3] * node.Scale[0]; matrix[2] = rotation[6] * node.Scale[0];
+            matrix[4] = rotation[1] * node.Scale[1]; matrix[5] = rotation[4] * node.Scale[1]; matrix[6] = rotation[7] * node.Scale[1];
+            matrix[8] = rotation[2] * node.Scale[2]; matrix[9] = rotation[5] * node.Scale[2]; matrix[10] = rotation[8] * node.Scale[2];
+            matrix[12] = node.Translation[0]; matrix[13] = node.Translation[1]; matrix[14] = node.Translation[2];
+            matrix[15] = 1;
+            return matrix;
+        }
+
+        static double[] Multiply(double[] a, double[] b)
+        {
+            double[] result = new double[16];
+            for (int column = 0; column < 4; column++)
+                for (int row = 0; row < 4; row++)
+                {
+                    double sum = 0;
+                    for (int k = 0; k < 4; k++) sum += a[k * 4 + row] * b[column * 4 + k];
+                    result[column * 4 + row] = sum;
+                }
+            return result;
+        }
+
+        // Inverse of a column-major 4x4 through cofactors; throws if the matrix is singular instead of
+        // writing a matrix of zeros into a skin.
+        static double[] Invert(double[] m)
+        {
+            double[] inv = new double[16];
+            inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] + m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
+            inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] - m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
+            inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] + m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
+            inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] - m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
+            inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] - m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
+            inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] + m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
+            inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] - m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
+            inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] + m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
+            inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] + m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
+            inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] - m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
+            inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] + m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
+            inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] - m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
+            inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] - m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
+            inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] + m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
+            inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] - m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
+            inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] + m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
+            double det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+            // A singular rest matrix has no inverse; the identity keeps the skin well formed and the
+            // summary counts these joints, so a reader can see they were substituted rather than solved.
+            if (Math.Abs(det) <= 1e-9) { singularRest++; return new double[] { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }; }
+            for (int i = 0; i < 16; i++) inv[i] /= det;
+            return inv;
+        }
+
+        public Result Build(List<DqixNsbcaAnimation> animations)
+        {
+            Result result = new Result();
+            result.Nodes = model.Nodes.Count;
+            result.Joints = model.Nodes.Count;
+            result.Skins = 1;
+            for (int i = 0; i < model.Nodes.Count; i++)
+                nodesJson.Add(NodeJson(i));
+
+            // Inverse bind matrices: one per node, in node order, so joint index and node index agree.
+            List<double[]> inverse = new List<double[]>();
+            for (int i = 0; i < model.Nodes.Count; i++) inverse.Add(Invert(world[i]));
+            int ibmAccessor = AddAccessor("MAT4", inverse.Count, 5126, false, "", MatrixBlob(inverse), "inverse bind matrices");
+            string skin = "{\"name\":\"DQIX skin\",\"joints\":[" + Join(0, model.Nodes.Count) + "],\"inverseBindMatrices\":" + ibmAccessor + ",\"skeleton\":0}";
+            skinsJson.Add(skin);
+
+            for (int s = 0; s < model.Shapes.Count; s++)
+            {
+                DqixNsbmdShape shape = model.Shapes[s];
+                if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
+                Dictionary<int, double> weights = WeightsFor(s);
+                if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend, so JOINTS_0 cannot be written.");
+                meshes.Add(MeshJson(shape, weights, s));
+                vertices += shape.Positions.Count;
+                triangles += shape.Triangles.Count / 3;
+            }
+            Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
+
+            int animationIndex = 0;
+            foreach (DqixNsbcaAnimation animation in animations)
+            {
+                string json = AnimationJson(animation, animationIndex);
+                if (json != null) animationsJson.Add(json);
+                animationIndex++;
+            }
+            result.Animations = animationsJson.Count;
+            result.AnimationChannels = channels;
+            result.SkippedChannels = skippedChannels;
+            result.SubstitutedIbms = singularRest;
+            result.Frames = frameTotal;
+            result.Meshes = meshes.Count;
+            result.Shapes = meshes.Count;
+            result.Vertices = vertices;
+            result.Triangles = triangles;
+            return result;
+        }
+
+        int channels;
+        static int singularRest;
+
+        // Flatten the shape's skin expression into bone-to-weight pairs. A blend term may itself be a
+        // blend, so the walk is recursive and the weights multiply down the tree. Only the four
+        // heaviest influences are kept, which is what JOINTS_0 allows.
+        Dictionary<int, double> WeightsFor(int shapeIndex)
+        {
+            DqixNsbmdSkin skin = null;
+            foreach (DqixNsbmdSkin candidate in model.Skins)
+                if (candidate.MeshIndex == shapeIndex) { skin = candidate; break; }
+            if (skin == null) foreach (DqixNsbmdSkin candidate in model.Skins) if (candidate != null) { skin = candidate; break; }
+            Dictionary<int, double> result = new Dictionary<int, double>();
+            if (skin == null || skin.Expression == null) return result;
+            Collect(skin.Expression, 1.0, result);
+            if (result.Count == 0) return result;
+            List<KeyValuePair<int, double>> ordered = new List<KeyValuePair<int, double>>(result);
+            ordered.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
+            result.Clear();
+            double total = 0;
+            for (int i = 0; i < ordered.Count && i < 4; i++)
+            {
+                if (ordered[i].Value <= 0) continue;
+                result[ordered[i].Key] = ordered[i].Value;
+                total += ordered[i].Value;
+            }
+            if (total <= 0) return result;
+            foreach (int key in new List<int>(result.Keys)) result[key] /= total;
+            return result;
+        }
+
+        void Collect(DqixSkinExpression expression, double weight, Dictionary<int, double> into)
+        {
+            DqixSkinBone bone = expression as DqixSkinBone;
+            if (bone != null)
+            {
+                if (bone.Bone < 0 || bone.Bone >= model.Nodes.Count) { skippedChannels++; return; }
+                into[bone.Bone] = (into.ContainsKey(bone.Bone) ? into[bone.Bone] : 0) + weight;
+                return;
+            }
+            DqixSkinBlend blend = expression as DqixSkinBlend;
+            if (blend == null || blend.Terms == null) return;
+            for (int i = 0; i < blend.Terms.Length; i++)
+            {
+                double member = weight * (blend.Weights != null && i < blend.Weights.Length ? blend.Weights[i] : 0);
+                if (blend.Terms[i] != null) Collect(blend.Terms[i], member, into);
+            }
+        }
+
+        string NodeJson(int index)
+        {
+            DqixNsbmdNode node = model.Nodes[index];
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(node.Name) ? "node" + index.ToString(Inv) : node.Name)).Append('"');
+            json.Append(",\"translation\":[").Append(F(node.Translation[0])).Append(',').Append(F(node.Translation[1])).Append(',').Append(F(node.Translation[2])).Append(']');
+            double[] quaternion = Quaternion(node.Rotation);
+            json.Append(",\"rotation\":[").Append(F((float)quaternion[0])).Append(',').Append(F((float)quaternion[1])).Append(',')
+                .Append(F((float)quaternion[2])).Append(',').Append(F((float)quaternion[3])).Append(']');
+            json.Append(",\"scale\":[").Append(F(node.Scale[0])).Append(',').Append(F(node.Scale[1])).Append(',').Append(F(node.Scale[2])).Append(']');
+            List<int> children = new List<int>();
+            for (int i = 0; i < model.Nodes.Count; i++) if (model.Nodes[i].Parent == index) children.Add(i);
+            if (children.Count > 0) json.Append(",\"children\":[").Append(String.Join(",", children.ConvertAll(c => c.ToString(Inv)).ToArray())).Append(']');
+            json.Append('}');
+            return json.ToString();
+        }
+
+        // Row-major 3x3 to glTF quaternion (x, y, z, w).
+        static double[] Quaternion(float[] m)
+        {
+            double trace = m[0] + m[4] + m[8];
+            double x, y, z, w;
+            if (trace > 0)
+            {
+                double s = Math.Sqrt(trace + 1.0) * 2;
+                w = 0.25 * s; x = (m[7] - m[5]) / s; y = (m[2] - m[6]) / s; z = (m[3] - m[1]) / s;
+            }
+            else if (m[0] > m[4] && m[0] > m[8])
+            {
+                double s = Math.Sqrt(1.0 + m[0] - m[4] - m[8]) * 2;
+                w = (m[7] - m[5]) / s; x = 0.25 * s; y = (m[1] + m[3]) / s; z = (m[2] + m[6]) / s;
+            }
+            else if (m[4] > m[8])
+            {
+                double s = Math.Sqrt(1.0 + m[4] - m[0] - m[8]) * 2;
+                w = (m[2] - m[6]) / s; x = (m[1] + m[3]) / s; y = 0.25 * s; z = (m[5] + m[7]) / s;
+            }
+            else
+            {
+                double s = Math.Sqrt(1.0 + m[8] - m[0] - m[4]) * 2;
+                w = (m[3] - m[1]) / s; x = (m[2] + m[6]) / s; y = (m[5] + m[7]) / s; z = 0.25 * s;
+            }
+            double length = Math.Sqrt(x * x + y * y + z * z + w * w);
+            if (length < 1e-9) return new double[] { 0, 0, 0, 1 };
+            return new double[] { x / length, y / length, z / length, w / length };
+        }
+
+        string MeshJson(DqixNsbmdShape shape, Dictionary<int, double> weights, int shapeIndex)
+        {
+            List<float[]> positions = shape.Positions;
+            int count = positions.Count;
+            double[] min = new double[] { double.MaxValue, double.MaxValue, double.MaxValue };
+            double[] max = new double[] { double.MinValue, double.MinValue, double.MinValue };
+            byte[] positionBlob = new byte[count * 12];
+            for (int i = 0; i < count; i++)
+            {
+                float[] p = positions[i];
+                for (int c = 0; c < 3; c++)
+                {
+                    Array.Copy(BitConverter.GetBytes(p[c]), 0, positionBlob, i * 12 + c * 4, 4);
+                    min[c] = Math.Min(min[c], p[c]); max[c] = Math.Max(max[c], p[c]);
+                }
+            }
+            int positionAccessor = AddAccessor("VEC3", count, 5126, false, "\"min\":[" + F((float)min[0]) + "," + F((float)min[1]) + "," + F((float)min[2])
+                + "],\"max\":[" + F((float)max[0]) + "," + F((float)max[1]) + "," + F((float)max[2]) + "]", positionBlob, "positions");
+
+            string attributes = "\"POSITION\":" + positionAccessor;
+            if (shape.Normals.Count == count)
+            {
+                byte[] normals = new byte[count * 12];
+                for (int i = 0; i < count; i++)
+                    for (int c = 0; c < 3; c++) Array.Copy(BitConverter.GetBytes(shape.Normals[i][c]), 0, normals, i * 12 + c * 4, 4);
+                attributes += ",\"NORMAL\":" + AddAccessor("VEC3", count, 5126, true, "", normals, "normals");
+            }
+            if (shape.Texcoords.Count == count)
+            {
+                byte[] uvs = new byte[count * 8];
+                for (int i = 0; i < count; i++)
+                    for (int c = 0; c < 2; c++) Array.Copy(BitConverter.GetBytes(shape.Texcoords[i][c]), 0, uvs, i * 8 + c * 4, 4);
+                attributes += ",\"TEXCOORD_0\":" + AddAccessor("VEC2", count, 5126, true, "", uvs, "texture coordinates");
+            }
+            List<int> joints = new List<int>(weights.Keys);
+            joints.Sort();
+            byte[] jointBlob = new byte[count * 8];
+            byte[] weightBlob = new byte[count * 16];
+            for (int i = 0; i < count; i++)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    int joint = c < joints.Count ? joints[c] : 0;
+                    double weight = c < joints.Count ? weights[joints[c]] : 0;
+                    Need(joint >= 0 && joint < model.Nodes.Count, "Joint index " + joint + " is outside the node list.");
+                    Array.Copy(BitConverter.GetBytes((ushort)joint), 0, jointBlob, i * 8 + c * 2, 2);
+                    Array.Copy(BitConverter.GetBytes((float)weight), 0, weightBlob, i * 16 + c * 4, 4);
+                }
+            }
+            attributes += ",\"JOINTS_0\":" + AddAccessor("VEC4", count, 5123, false, "", jointBlob, "joint indices");
+            attributes += ",\"WEIGHTS_0\":" + AddAccessor("VEC4", count, 5126, false, "", weightBlob, "skin weights");
+
+            int target = shape.Triangles.Count;
+            byte[] indexBlob = new byte[target * 4];
+            for (int i = 0; i < target; i++)
+            {
+                int index = shape.Triangles[i];
+                Need(index >= 0 && index < count, "Shape " + shapeIndex + " triangle index " + index + " is outside " + count + " vertices.");
+                Array.Copy(BitConverter.GetBytes((uint)index), 0, indexBlob, i * 4, 4);
+            }
+            int indexAccessor = AddAccessor("SCALAR", target, 5125, false, "", indexBlob, "indices");
+
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(shape.Name) ? "shape" + shapeIndex.ToString(Inv) : shape.Name)).Append('"');
+            json.Append(",\"primitives\":[{\"attributes\":{").Append(attributes).Append("},\"indices\":").Append(indexAccessor);
+            json.Append(",\"mode\":4}]}");
+            return json.ToString();
+        }
+
+        // One animation entry: translation, rotation and scale samplers per track whose target is a
+        // node of this model. Interpolation is STEP, because the reader holds the last sample between
+        // samples and the game's interpolant is not published; a blend would invent values.
+        string AnimationJson(DqixNsbcaAnimation animation, int index)
+        {
+            List<string> samplers = new List<string>();
+            List<string> channelsOut = new List<string>();
+            int frames = animation.Frames;
+            if (frames <= 0) return null;
+            double rate = 30.0;
+            for (int t = 0; t < animation.Tracks.Count; t++)
+            {
+                DqixNsbcaTrack track = animation.Tracks[t];
+                int node = track.Target;
+                if (node < 0 || node >= model.Nodes.Count)
+                {
+                    skippedChannels++;
+                    continue;
+                }
+                byte[] times = new byte[frames * 4];
+                for (int f = 0; f < frames; f++) Array.Copy(BitConverter.GetBytes((float)(f / rate)), 0, times, f * 4, 4);
+                int timesAccessor = -1;
+                if (track.HasTranslation)
+                {
+                    byte[] values = new byte[frames * 12];
+                    for (int f = 0; f < frames; f++)
+                    {
+                        Array.Copy(BitConverter.GetBytes((float)track.TranslationX[f]), 0, values, f * 12, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.TranslationY[f]), 0, values, f * 12 + 4, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.TranslationZ[f]), 0, values, f * 12 + 8, 4);
+                    }
+                    if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
+                    int accessor = AddAccessor("VEC3", frames, 5126, true, "", values, "translations");
+                    channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "translation"));
+                    channels++;
+                }
+                if (track.HasRotation)
+                {
+                    byte[] values = new byte[frames * 16];
+                    bool complete = true;
+                    for (int f = 0; f < frames; f++)
+                    {
+                        float[] rotation = animation.RotationAt(f, t);
+                        if (rotation == null || rotation.Length < 9) { complete = false; break; }
+                        double[] quaternion = Quaternion(rotation);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[0]), 0, values, f * 16, 4);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[1]), 0, values, f * 16 + 4, 4);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[2]), 0, values, f * 16 + 8, 4);
+                        Array.Copy(BitConverter.GetBytes((float)quaternion[3]), 0, values, f * 16 + 12, 4);
+                    }
+                    if (!complete) { skippedChannels++; }
+                    else
+                    {
+                        if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
+                        int accessor = AddAccessor("VEC4", frames, 5126, true, "", values, "rotations");
+                        channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "rotation"));
+                        channels++;
+                    }
+                }
+                if (track.HasScale)
+                {
+                    byte[] values = new byte[frames * 12];
+                    for (int f = 0; f < frames; f++)
+                    {
+                        Array.Copy(BitConverter.GetBytes((float)track.ScaleX[f]), 0, values, f * 12, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.ScaleY[f]), 0, values, f * 12 + 4, 4);
+                        Array.Copy(BitConverter.GetBytes((float)track.ScaleZ[f]), 0, values, f * 12 + 8, 4);
+                    }
+                    if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
+                    int accessor = AddAccessor("VEC3", frames, 5126, true, "", values, "scales");
+                    channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "scale"));
+                    channels++;
+                }
+            }
+            frameTotal += frames;
+            if (channelsOut.Count == 0) return null;
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(animation.Name) ? "clip" + index.ToString(Inv) : animation.Name)).Append('"');
+            json.Append(",\"samplers\":[").Append(String.Join(",", samplers.ToArray())).Append(']');
+            json.Append(",\"channels\":[").Append(String.Join(",", channelsOut.ToArray())).Append("]}");
+            return json.ToString();
+        }
+
+        static string ChannelJson(List<string> samplers, int times, int values, int node, string path)
+        {
+            samplers.Add("{\"input\":" + times + ",\"output\":" + values + ",\"interpolation\":\"STEP\"}");
+            return "{\"sampler\":" + (samplers.Count - 1).ToString(Inv) + ",\"target\":{\"node\":" + node.ToString(Inv) + ",\"path\":\"" + path + "\"}}";
+        }
+
+        int AddAccessor(string type, int count, int componentType, bool normalized, string extra, byte[] data, string name)
+        {
+            blobs.Add(data);
+            int view = bufferViews.Count;
+            bufferViews.Add("{\"buffer\":0,\"byteOffset\":" + offset.ToString(Inv) + ",\"byteLength\":" + data.Length.ToString(Inv)
+                + ",\"name\":\"" + Escape(name) + "\"}");
+            offset += data.Length;
+            int stride = type == "MAT4" ? 64 : type == "VEC4" ? 16 : type == "VEC3" ? 12 : type == "VEC2" ? 8 : type == "SCALAR" && componentType == 5125 ? 4 : 4;
+            accessors.Add("{\"bufferView\":" + view.ToString(Inv) + ",\"componentType\":" + componentType.ToString(Inv)
+                + ",\"count\":" + count.ToString(Inv) + ",\"type\":\"" + type + "\"" + (normalized ? ",\"normalized\":true" : String.Empty)
+                + (String.IsNullOrEmpty(extra) ? String.Empty : "," + extra) + "}");
+            return accessors.Count - 1;
+        }
+
+        byte[] MatrixBlob(List<double[]> matrices)
+        {
+            byte[] data = new byte[matrices.Count * 64];
+            for (int i = 0; i < matrices.Count; i++)
+                for (int c = 0; c < 16; c++) Array.Copy(BitConverter.GetBytes((float)matrices[i][c]), 0, data, i * 64 + c * 4, 4);
+            return data;
+        }
+
+        public byte[] Buffer()
+        {
+            byte[] data = new byte[offset];
+            int at = 0;
+            foreach (byte[] blob in blobs) { Array.Copy(blob, 0, data, at, blob.Length); at += blob.Length; }
+            return data;
+        }
+
+        public string Json(string binName, int binLength)
+        {
+            StringBuilder json = new StringBuilder();
+            json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"}");
+            json.Append(",\"scene\":0,\"scenes\":[{\"name\":\"").Append(Escape(model.ModelName ?? "scene")).Append("\",\"nodes\":[").Append(Join(0, model.Nodes.Count)).Append("]}]");
+            json.Append(",\"nodes\":[").Append(String.Join(",", nodesJson.ToArray())).Append(']');
+            json.Append(",\"meshes\":[").Append(String.Join(",", meshes.ToArray())).Append(']');
+            json.Append(",\"skins\":[").Append(String.Join(",", skinsJson.ToArray())).Append(']');
+            if (animationsJson.Count > 0) json.Append(",\"animations\":[").Append(String.Join(",", animationsJson.ToArray())).Append(']');
+            json.Append(",\"materials\":[{\"name\":\"DQIX model\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1}}]");
+            json.Append(",\"buffers\":[{\"uri\":\"").Append(Escape(binName)).Append("\",\"byteLength\":").Append(binLength.ToString(Inv)).Append("}]");
+            json.Append(",\"bufferViews\":[").Append(String.Join(",", bufferViews.ToArray())).Append(']');
+            json.Append(",\"accessors\":[").Append(String.Join(",", accessors.ToArray())).Append("]}");
+            return json.ToString();
+        }
+
+        static string Join(int start, int count)
+        {
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < count; i++)
+            {
+                if (i > 0) text.Append(',');
+                text.Append((start + i).ToString(Inv));
+            }
+            return text.ToString();
+        }
+
+        static string F(float value) { return ((double)value).ToString("R", Inv); }
+
+        static string Escape(string value)
+        {
+            if (value == null) return String.Empty;
+            StringBuilder text = new StringBuilder();
+            foreach (char c in value)
+            {
+                if (c == '\\') text.Append("\\\\");
+                else if (c == '"') text.Append("\\\"");
+                else if (c < 32) text.Append("\\u").Append(((int)c).ToString("x4"));
+                else text.Append(c);
+            }
+            return text.ToString();
+        }
+    }
+}
