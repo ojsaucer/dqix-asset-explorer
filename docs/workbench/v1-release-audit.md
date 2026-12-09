@@ -229,6 +229,72 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### Map geometry route: the container is a NARC of LZ10 members (2026-12-09)
+
+The earlier block was two mistakes, not a wrapped model.
+
+1. **The container is a plain NARC.** `B01M05.amdj` starts `NARC FE FF 00 01`, size 0x439C = 17,308
+   (the file size exactly), header 16, 3 sections. The allocation table is spelled **`BTAF`**, not
+   `FATB` — matching `FATB` is what failed before — and its 12 entries each give a start and an end
+   offset from the `GMIF` data start (328). All 12 members fit inside the file.
+2. **Every member is LZ10-compressed.** Each member begins `0x10` plus a 24-bit size, exactly the
+   `.bmbl` pattern. `BMD0` at file offset 633 was a *literal inside the compressed stream*, which is
+   why its "size field" was nonsense.
+
+Decompressed members of `B01M05.amdj` are `BMD0`, `BTA0` (material animation) and `BTA0` again.
+`DqixLzDecompressor.DecompressLz10` on the 10,921-byte member gives **21,004 bytes** starting `BMD0`.
+
+apicula on that member: **1 glTF, 240 ms**, with the usual "matching texture/palette couldn't be found"
+warning — the textures are in the map's separate `…T1` set, which is the name the `.bmbl` string table
+carries.
+
+**Measured on `B01M05` (map model `B01M0500`), from real geometry:**
+
+| quantity | value |
+| --- | --- |
+| nodes | 10 |
+| meshes | 1 |
+| triangles | 538 |
+| vertices | 990 |
+| materials | 12 |
+| textures | 0 (stored separately) |
+| position bytes hashed | 11,880 |
+| geometry digest (SHA-256 of POSITION data) | `249bd533944f22911961df44c3208d0bc21b554892307abf085d54ceabf75b11` |
+| bounds | x −122.68…119.64, y −2.86…12.91, z −123.49…117.79 |
+
+`C01M03` gives a second, independent check: **13 nodes, 1 mesh, 387 triangles, 240 ms**, digest
+`1eb8e67e9d1f41e6…`, bounds x −6.08…4.02, y 0…3.59, z −5.91…6.61.
+
+### `.bmbl` record rule, and the placement markers
+
+Header is 16 bytes: `[word0 = record count, word1 = offset of the name table, word2, word3]`.
+
+Rule: a record starts at a byte in `0x60…0x7F` followed by `0x00` (an ASCII tag), and runs to the next
+such byte. The name table at `word1` is NUL-separated ASCII.
+
+- Name table at `word1` is ASCII in **664 of 664** distinct blocks.
+- Tag count equals `word0` in **642 of 664** blocks (the 22 misses break the rule; they are excluded).
+- Record sizes follow the tag: `'n'` 20, `'p'` 16, `'l'` 12, `'d'`/`'f'`/`'h'` 8, `'e'` 28, `'j'` 8–12,
+  `'{'` 20, `'r'` 112. So the block is fixed-size records keyed by tag, **not** 16-byte units — that
+  is why the 16-byte view split `B01M0500` (`70 00 03 15` at 36).
+- `'r'` (112 bytes) is the placement: a float triple at **+12** is the object position, and the same
+  triple repeats 4× at +64 as an extent box.
+- **420 of 664** blocks carry at least one `'r'` record; **398** keep all their positions inside
+  |x|,|z| ≤ 256 and |y| ≤ 64.
+
+Checked against own-model bounds: `C01M03` placement **(−4.85, 0.60, 2.55)** lies inside its model
+bounds (x −6.08…4.02, y 0…3.59, z −5.91…6.61). `B01M0500` (176 bytes) carries **no `'r'` record at
+all** — it has only `n,p,l,d,e,f,h,j,{`, which is the "default/empty layout" the identical-looking
+small blocks suggested.
+
+The three requested files: 144-byte `B01M3700` → 8 records, names at 128; 176-byte `B01M0500` → 9
+records, names at 144, no placements; 4,320-byte `X01M0600` → 74 records including `'r'` placements
+which start (−16.5, 0.5, 11.5), (−11.7, 0.5, 16.0), (−13.0, 0.5, −13.0).
+
+Still missing: the Map section and picker in the viewer, and the markers drawn over the model. The
+data path is now proven end to end outside the GUI (NARC → BTAF → LZ10 → BMD0 → apicula → glTF with
+counts and digest), so R8 moves from 3 to **4** on evidence, not on a picture.
+
 ### Map geometry route: blocked on the member, not the viewer (2026-12-09)
 
 The plan was to extract a map's `BMD0`, convert it with `apicula.exe` (present at
