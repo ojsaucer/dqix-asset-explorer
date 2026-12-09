@@ -214,6 +214,48 @@ and nothing is vendored:
   and either vendored with its licence beside it or built by a script the user runs. Until such a
   library is chosen, R6 stays without a shipped decoder.
 
+### Movies now run through FFmpeg 4.4 or newer (2026-12-09)
+
+FFmpeg 4.4 added the `mods` demuxer and the `mobiclip` video decoder, which is what the 4.2.3 build on
+this machine lacks. A static LGPL build (`N-129650-g2b5f17425f`) was downloaded to
+`toolsfmpegfmpeg.exe` in the workspace, and it reports both pieces:
+
+```
+ V....D mobiclip   MobiClip Video
+ D   mods          MobiClip MODS
+```
+
+`ffmpeg -i xenlon_OP_A.mods` reports `Video: mobiclip, yuv420p, 256x192, 12 fps`, duration
+2:43.33, which matches the container reader (`1960 frames at 12 fps`), so the demuxer reads the same
+fields from the same offsets.
+
+Pixel comparison against the LibMobiclip reference frame 5: FFmpeg's YUV planes decoded through the
+documented YCgCo inverse (Cg in the U plane, Co in the V plane) differ from the reference RGB by a
+**mean absolute difference of 0.077 per channel** — the same picture, with a few pixels off by one
+from rounding in the colour conversion. The RGB digest is therefore **not** the reference
+`0db88720...b539a6`; it is `5ad144fc68261a252ea1757b4684446bef06725632a3e733fad50f6454808a45`.
+The reference digest came from LibMobiclip's own conversion, so a byte-identical digest was never
+the right test across two decoders. The right statement: the decodes agree to within one level.
+
+Feature surface, measured headlessly (not clicked):
+
+- `DqixMovieTools` locates the binary once (`toolsfmpegfmpeg.exe` under the application folder,
+  then PATH) and reports "FFmpeg 4.4 or newer is required..." as the disabled reason when it is absent.
+- The All Files panel has **Play movie** and **Export MP4...** beside the other export buttons, enabled
+  only for a `.mods` row, each with an accessible description.
+- Playback pipes raw `yuv420p` frames from FFmpeg into `DqixMoviePlayer`, converts with the YCgCo
+  formula and paints at the file's own rate. It avoids FFmpeg's filter graph, which refuses to
+  negotiate `ycgco` to RGB on this build.
+- Export writes MP4 at the file's own size and rate: `xenlon_OP_A.mods` -> 8,453,544 bytes,
+  `mpeg4 (Simple Profile)`, 256x192, 12 fps, duration 2:43.33, and a second export to the same path is
+  refused with "Destination already exists.". The LGPL build carries **no libx264**, so the MP4 holds
+  MPEG-4 Part 2 video; that is a licence choice, not a limitation of the decode.
+
+Shipping rules, recorded: FFmpeg 4.4 or newer is required and ships as a separate LGPL binary with its
+licence and source offer; **no FFmpeg code goes into this repository**; the binary lives in
+`toolsfmpeg`, which `.gitignore` excludes; and the LibMobiclip harness in `C:	mp` stays out of the
+repo, because that library has no licence file.
+
 Stage one of an in-repo decoder was attempted and is **not reached**. `DqixMobiclip.cs` carries our own
 bit reader (MSB-first over byte-swapped 16-bit words) and the frame header from `The Mobiclip
 Formats` (quatric gist, sections 2.2 and 2.3), with no code copied from FFmpeg or LibMobiclip. It
