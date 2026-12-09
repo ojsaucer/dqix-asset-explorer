@@ -192,16 +192,17 @@ try {
     Set-Text $seq 0x40 'INFO'; Set-U32 $seq 0x44 0x60
     Set-U32 $seq 0x48 0x28; Set-U32 $seq 0x4C 0
     Set-U32 $seq 0x50 0x30; Set-U32 $seq 0x54 0x38
-    # sequence list: one entry, whose record at INFO+0x40 names FAT file 0
+    # sequence list: one entry. Its record at INFO+0x40 names FAT file 0 and, at +4, bank list entry 0.
+    # Records are 12 bytes wide like the retail files, so each record has its own slot.
     Set-U32 $seq 0x68 1; Set-U32 $seq 0x6C 0x40
-    Set-U16 $seq 0x80 0
-    # bank list: one entry, record at INFO+0x44 names FAT file 1 and wave archive slot 0
-    Set-U32 $seq 0x70 1; Set-U32 $seq 0x74 0x44
-    Set-U16 $seq 0x84 1; Set-U16 $seq 0x86 0
-    Set-U16 $seq 0x88 0; Set-U16 $seq 0x8A 0xFFFF; Set-U16 $seq 0x8C 0xFFFF; Set-U16 $seq 0x8E 0xFFFF
-    # wave-archive list: one entry, record at INFO+0x50 names FAT file 2
-    Set-U32 $seq 0x78 1; Set-U32 $seq 0x7C 0x50
-    Set-U16 $seq 0x90 2
+    Set-U16 $seq 0x80 0; Set-U16 $seq 0x84 0
+    # bank list: one entry, record at INFO+0x4C names FAT file 1 and wave archive slot 0
+    Set-U32 $seq 0x70 1; Set-U32 $seq 0x74 0x4C
+    Set-U16 $seq 0x8C 1; Set-U16 $seq 0x8E 0
+    Set-U16 $seq 0x90 0; Set-U16 $seq 0x92 0xFFFF; Set-U16 $seq 0x94 0xFFFF; Set-U16 $seq 0x96 0xFFFF
+    # wave-archive list: one entry, record at INFO+0x58 names FAT file 2
+    Set-U32 $seq 0x78 1; Set-U32 $seq 0x7C 0x58
+    Set-U16 $seq 0x98 2
     Set-Text $seq 0xA0 'FAT '
     Set-U32 $seq 0xA4 0x3C; Set-U32 $seq 0xA8 3
     Set-U32 $seq 0xAC 0x120; Set-U32 $seq 0xB0 0x40
@@ -271,6 +272,174 @@ try {
     try { [void]$browser.ExportSelectedSequenceWavTo($seqWav) } catch { $seqRefused = $_.Exception.Message }
     if ($null -eq $seqRefused) { throw 'sequence WAV export overwrote an existing file' }
     Write-Output 'PASS: The panel plays and exports the selected sequence through its bank, refusing an existing file'
+
+        # Fixture B: two sequences, two banks, one wave archive. Sequence 0's own record names bank list
+    # entry 1 while its index is 0, so metadata and index disagree; bank 0 has no usable wave slot, so
+    # the wrong bank cannot resolve a single note. Track 0 holds a call and track 1 holds a jump loop;
+    # sequence 1 runs 20 seconds and switches to a program its bank does not define.
+    $fb = New-Object byte[] 0x500
+    Set-Text $fb 0 'SDAT'; Set-U16 $fb 4 0xFEFF; Set-U16 $fb 6 0x0100; Set-U32 $fb 8 0x500
+    Set-U16 $fb 0x0C 0x40; Set-U16 $fb 0x0E 4
+    Set-U32 $fb 0x10 0; Set-U32 $fb 0x14 0
+    Set-U32 $fb 0x18 0x40; Set-U32 $fb 0x1C 0xE0
+    Set-U32 $fb 0x20 0x120; Set-U32 $fb 0x24 0x5C
+    Set-U32 $fb 0x28 0x180; Set-U32 $fb 0x2C 0x380
+    Set-Text $fb 0x40 'INFO'; Set-U32 $fb 0x44 0xE0
+    # lists: SEQ at INFO+0x28, BANK at +0x38, SWAR at +0x44; the rest are unused
+    Set-U32 $fb 0x48 0x28; Set-U32 $fb 0x4C 0; Set-U32 $fb 0x50 0x38; Set-U32 $fb 0x54 0x44
+    Set-U32 $fb 0x58 0; Set-U32 $fb 0x5C 0; Set-U32 $fb 0x60 0; Set-U32 $fb 0x64 0
+    # SEQ list: two rows at INFO+0x60 and INFO+0x70, so the records sit at 0xA0 and 0xB0
+    Set-U32 $fb 0x68 2; Set-U32 $fb 0x6C 0x60; Set-U32 $fb 0x70 0x70
+    # BANK list: two rows at INFO+0x80 and INFO+0x90, so the records sit at 0xC0 and 0xD0
+    Set-U32 $fb 0x78 2; Set-U32 $fb 0x7C 0x80; Set-U32 $fb 0x80 0x90
+    # SWAR list: one row at INFO+0xA0, so the record sits at 0xE0
+    Set-U32 $fb 0x84 1; Set-U32 $fb 0x88 0xA0
+    # sequence records: FAT 0 and 1, both naming bank list entry 1 at +4, volume/priority at +6
+    Set-U16 $fb 0xA0 0; Set-U16 $fb 0xA4 1; $fb[0xA6] = 0x73; $fb[0xA7] = 0x7F
+    Set-U16 $fb 0xB0 1; Set-U16 $fb 0xB4 1; $fb[0xB6] = 0x73; $fb[0xB7] = 0x7F
+    # bank records: FAT 2 has no usable wave slot; FAT 3 points at wave archive list entry 0.
+    # A record is fileId at +0, one word at +2, then the four wave-archive slots at +4..+0xB.
+    Set-U16 $fb 0xC0 2; Set-U16 $fb 0xC4 0xFFFF; Set-U16 $fb 0xC6 0xFFFF; Set-U16 $fb 0xC8 0xFFFF; Set-U16 $fb 0xCA 0xFFFF
+    Set-U16 $fb 0xD0 3; Set-U16 $fb 0xD4 0; Set-U16 $fb 0xD6 0xFFFF; Set-U16 $fb 0xD8 0xFFFF; Set-U16 $fb 0xDA 0xFFFF
+    Set-U16 $fb 0xE0 4
+    Set-Text $fb 0x120 'FAT '; Set-U32 $fb 0x124 0x5C; Set-U32 $fb 0x128 5
+    Set-U32 $fb 0x12C 0x180; Set-U32 $fb 0x130 0x80
+    Set-U32 $fb 0x13C 0x200; Set-U32 $fb 0x140 0xE0
+    Set-U32 $fb 0x14C 0x2E0; Set-U32 $fb 0x150 0x60
+    Set-U32 $fb 0x15C 0x340; Set-U32 $fb 0x160 0x60
+    Set-U32 $fb 0x16C 0x3A0; Set-U32 $fb 0x170 0x160
+    Set-Text $fb 0x180 'FILE'; Set-U32 $fb 0x184 0x380
+    # SSEQ A at 0x180: DATA at 0x19C. note, call, open track 1, note, end; call body note+return;
+    # track 1 note and a jump back to its own start.
+    Set-Text $fb 0x180 'SSEQ'; Set-U16 $fb 0x184 0xFEFF; Set-U16 $fb 0x186 0x0100
+    Set-U32 $fb 0x188 0x80; Set-U16 $fb 0x18C 0x10; Set-U16 $fb 0x18E 1
+    Set-Text $fb 0x190 'DATA'; Set-U32 $fb 0x194 0x50; Set-U32 $fb 0x198 0x1C
+    $fb[0x19C] = 0x3C; $fb[0x19D] = 0x7F; $fb[0x19E] = 0x18
+    $fb[0x19F] = 0x95; $fb[0x1A0] = 0x20; $fb[0x1A1] = 0; $fb[0x1A2] = 0
+    $fb[0x1A3] = 0x93; $fb[0x1A4] = 0x01; $fb[0x1A5] = 0x30; $fb[0x1A6] = 0; $fb[0x1A7] = 0
+    $fb[0x1A8] = 0x3D; $fb[0x1A9] = 0x7F; $fb[0x1AA] = 0x18; $fb[0x1AB] = 0xE0
+    $fb[0x1BC] = 0x40; $fb[0x1BD] = 0x7F; $fb[0x1BE] = 0x18; $fb[0x1BF] = 0xFD
+    $fb[0x1CC] = 0x41; $fb[0x1CD] = 0x7F; $fb[0x1CE] = 0x18
+    $fb[0x1CF] = 0x94; $fb[0x1D0] = 0x30; $fb[0x1D1] = 0; $fb[0x1D2] = 0; $fb[0x1D3] = 0xE0
+    # SSEQ B at 0x200: twenty notes, a program change the bank does not define, twenty more notes.
+    Set-Text $fb 0x200 'SSEQ'; Set-U16 $fb 0x204 0xFEFF; Set-U16 $fb 0x206 0x0100
+    Set-U32 $fb 0x208 0xE0; Set-U16 $fb 0x20C 0x10; Set-U16 $fb 0x20E 1
+    Set-Text $fb 0x210 'DATA'; Set-U32 $fb 0x214 0x80; Set-U32 $fb 0x218 0x1C
+    $cursor = 0x21C
+    for ($i = 0; $i -lt 20; $i++) { $fb[$cursor] = 0x3C; $fb[$cursor + 1] = 0x7F; $fb[$cursor + 2] = 0x30; $cursor += 3 }
+    $fb[$cursor] = 0x81; $fb[$cursor + 1] = 0x05; $cursor += 2
+    for ($i = 0; $i -lt 20; $i++) { $fb[$cursor] = 0x3C; $fb[$cursor + 1] = 0x7F; $fb[$cursor + 2] = 0x30; $cursor += 3 }
+    $fb[$cursor] = 0xE0
+    # SBNK wrong at 0x2E0 (program 0 -> sample 0 of wave slot 0, which that bank leaves unused)
+    Set-Text $fb 0x2E0 'SBNK'; Set-U16 $fb 0x2E4 0xFEFF; Set-U16 $fb 0x2E6 0x0100
+    Set-U32 $fb 0x2E8 0x60; Set-U16 $fb 0x2EC 0x10; Set-U16 $fb 0x2EE 1
+    Set-Text $fb 0x2F0 'DATA'; Set-U32 $fb 0x2F4 0x50
+    Set-U32 $fb 0x318 1; $fb[0x31C] = 1; Set-U16 $fb 0x31D 0x40
+    Set-U16 $fb 0x320 0; Set-U16 $fb 0x322 0; $fb[0x324] = 60
+    $fb[0x325] = 127; $fb[0x326] = 127; $fb[0x327] = 127; $fb[0x328] = 127; $fb[0x329] = 64
+    # SBNK right at 0x340: the same program, now with a usable wave slot
+    Set-Text $fb 0x340 'SBNK'; Set-U16 $fb 0x344 0xFEFF; Set-U16 $fb 0x346 0x0100
+    Set-U32 $fb 0x348 0x60; Set-U16 $fb 0x34C 0x10; Set-U16 $fb 0x34E 1
+    Set-Text $fb 0x350 'DATA'; Set-U32 $fb 0x354 0x50
+    Set-U32 $fb 0x378 1; $fb[0x37C] = 1; Set-U16 $fb 0x37D 0x40
+    Set-U16 $fb 0x380 0; Set-U16 $fb 0x382 0; $fb[0x384] = 60
+    $fb[0x385] = 127; $fb[0x386] = 127; $fb[0x387] = 127; $fb[0x388] = 127; $fb[0x389] = 64
+    # SWAR at 0x3A0: one PCM8 sample at SWAR+0x48
+    Set-Text $fb 0x3A0 'SWAR'; Set-U16 $fb 0x3A4 0xFEFF; Set-U16 $fb 0x3A6 0x0100
+    Set-U32 $fb 0x3A8 0x160; Set-U16 $fb 0x3AC 0x10; Set-U16 $fb 0x3AE 1
+    Set-Text $fb 0x3B0 'DATA'; Set-U32 $fb 0x3B4 0xA0
+    Set-U32 $fb 0x3D8 1; Set-U32 $fb 0x3DC 0x48
+    $fb[0x3E9] = 1; Set-U16 $fb 0x3EA 8000; Set-U32 $fb 0x3F0 16
+    for ($i = 0; $i -lt 64; $i++) { $fb[0x3F4 + $i] = if (($i % 8) -lt 4) { 0x50 } else { 0xD0 } }
+    $fbPath = Join-Path $dir 'fixture-b.sdat'
+    [IO.File]::WriteAllBytes($fbPath, $fb)
+
+    $fbArchive = [DqixSdat]::Read($fb, 'fixture-b.sdat')
+    if ($fbArchive.Sequences -ne 2 -or $fbArchive.Banks -ne 2 -or $fbArchive.WaveArchives -ne 1 -or $fbArchive.Samples.Count -ne 1) {
+        throw "fixture B layout: $($fbArchive.Sequences) sequence(s), $($fbArchive.Banks) bank(s), $($fbArchive.WaveArchives) wave archive(s), $($fbArchive.Samples.Count) sample(s)"
+    }
+    $fbBankIds = [DqixSdatIndex]::ListFileIds($fb, 2)
+    if ([DqixSdatIndex]::SequenceBank($fb, 0) -ne 1 -or [DqixSdatIndex]::SequenceBank($fb, 1) -ne 1) {
+        throw "metadata bank: seq 0 -> $([DqixSdatIndex]::SequenceBank($fb, 0)), seq 1 -> $([DqixSdatIndex]::SequenceBank($fb, 1))"
+    }
+    if ($fbBankIds[0] -lt 0 -or $fbBankIds[1] -lt 0 -or $fbBankIds[0] -eq $fbBankIds[1]) {
+        throw "bank list: $($fbBankIds -join ',')"
+    }
+    Write-Output 'PASS: A sequence bank is read from its own SDAT record, not from its index'
+
+    $fbA = [DqixSseq]::ReadSdatSequence($fb, 0, 'fixture-b.sdat')
+    if ($fbA.NotesDecoded -ne 5 -or $fbA.CallsFollowed -ne 1 -or $fbA.Returns -ne 1 -or $fbA.JumpsFollowed -ne 1 -or -not $fbA.LoopBoundReached -or $fbA.Tracks -ne 2) {
+        throw "control flow: notes $($fbA.NotesDecoded), calls $($fbA.CallsFollowed), returns $($fbA.Returns), jumps $($fbA.JumpsFollowed), bound $($fbA.LoopBoundReached), tracks $($fbA.Tracks)"
+    }
+    if ($fbA.TrackList[0].NoteList.Count -ne 3 -or $fbA.TrackList[1].NoteList.Count -ne 2) {
+        throw "track note split: $($fbA.TrackList[0].NoteList.Count) / $($fbA.TrackList[1].NoteList.Count)"
+    }
+    Write-Output 'PASS: Calls are followed and return, and a jump loop stops at its one-pass bound'
+
+    $fbGood = [DqixSequenceAudio]::RenderWav($fb, $fbArchive, $fbA, 1, 4000)
+    if ($fbGood.Voices -ne 5 -or $fbGood.UnresolvedNotes -ne 0 -or $fbGood.BankFileId -ne $fbBankIds[1]) {
+        throw "metadata bank render: $($fbGood.Detail)"
+    }
+    $fbBad = [DqixSequenceAudio]::RenderWav($fb, $fbArchive, $fbA, 0, 4000)
+    if ($fbBad.Voices -ne 0 -or $fbBad.UnresolvedNotes -ne 5 -or $fbBad.BankFileId -ne $fbBankIds[0]) {
+        throw "index-matched bank render: $($fbBad.Detail)"
+    }
+    Write-Output "PASS: The metadata bank resolves every note ($($fbGood.Voices) of $($fbGood.Notes)); the sequence index bank resolves none ($($fbBad.Voices))"
+
+    $fbB = [DqixSseq]::ReadSdatSequence($fb, 1, 'fixture-b.sdat')
+    $fbPreview = [DqixSequenceAudio]::RenderWav($fb, $fbArchive, $fbB, 1, [DqixSequenceAudio]::MaxMilliseconds)
+    $fbFull = [DqixSequenceAudio]::RenderFullWav($fb, $fbArchive, $fbB, 1)
+    if (-not $fbPreview.Preview -or $fbPreview.Milliseconds -gt 15000 -or $fbPreview.Wav.Length -ge $fbFull.Wav.Length) {
+        throw "preview bound: preview=$($fbPreview.Preview) $($fbPreview.Milliseconds) ms, full=$($fbFull.Milliseconds) ms"
+    }
+    # 1,920 ticks at the default 120 BPM is 20 s, plus the 0.4 s release tail; a millisecond is lost to
+    # whole-frame rounding, so the check allows two.
+    if ($fbFull.Preview -or $fbFull.Milliseconds -le 15000 -or [Math]::Abs($fbFull.Milliseconds - 20400) -gt 2 -or $fbFull.SequenceTicks -ne 1920) {
+        throw "full export length: $($fbFull.Preview) $($fbFull.Milliseconds) ms for $($fbFull.SequenceTicks) tick(s)"
+    }
+    # The cap is the recorded length, not a claim: 15,000 ms at 32,768 Hz is exactly 491,520 frames.
+    if ($fbPreview.Milliseconds -ne 15000 -or $fbPreview.Wav.Length -ne 44 + 491520 * 2) {
+        throw "preview length: $($fbPreview.Milliseconds) ms, $($fbPreview.Wav.Length) byte(s)"
+    }
+    Write-Output "PASS: A bounded preview stops at 15 s ($($fbPreview.Milliseconds) ms, 10 notes skipped) while the full export runs to the sequence end ($($fbFull.Milliseconds) ms)"
+
+    if ($fbFull.UnsupportedInstruments -ne 1 -or $fbFull.UnresolvedNotes -ne 20 -or $fbFull.Voices -ne 20 -or $fbFull.Notes -ne 40) {
+        throw "unsupported instrument accounting: $($fbFull.Detail)"
+    }
+    if ($fbFull.Voices + $fbFull.UnresolvedNotes -ne $fbFull.Notes) { throw 'voice and unresolved counts do not add up to the notes' }
+    if ($fbFull.Detail -notmatch '1 unsupported instrument' -or $fbFull.Detail -notmatch '20 unresolved') { throw "detail does not report both counts: $($fbFull.Detail)" }
+    Write-Output 'PASS: A missing bank program is counted as unsupported and its notes as unresolved, never played with another instrument'
+
+    # A fresh panel: the earlier one is disposed, and a disposed session refuses every play before the
+    # generation check runs, which would hide the race this block exists to prove.
+    $live = [DqixAudioBrowser]::new()
+    $live.LoadFromDirectory($dir)
+    $live.SelectEntry('fixture-b.sdat')
+    $live.SelectSequence(0)
+    if ($live.SelectedSequenceBank -ne 1) { throw "panel metadata bank: $($live.SelectedSequenceBank)" }
+    $stale = $live.PlaybackGeneration
+    $live.StopPlayback()
+    $stopped = $live.PlaySelectedSequenceAt($stale)
+    if ($stopped.Success -or $stopped.ReasonCode -ne 'superseded') {
+        throw "a stopped playback still started: success=$($stopped.Success) reason=$($stopped.ReasonCode)"
+    }
+    $fresh = $live.PlaybackGeneration
+    $live.SelectSequence(1)
+    if ($live.PlaybackGeneration -le $fresh) { throw 'a sequence change did not invalidate queued playback' }
+    $changed = $live.PlaySelectedSequenceAt($fresh)
+    if ($changed.Success -or $changed.ReasonCode -ne 'superseded') {
+        throw "a stale render started after a selection change: success=$($changed.Success) reason=$($changed.ReasonCode)"
+    }
+    Write-Output 'PASS: A background render cannot start audio after Stop or after the selection changes'
+
+    $live.SelectSequence(1)
+    $panelPreview = $live.RenderSelectedSequence()
+    $panelFullPath = Join-Path $dir 'sequence-b-full.wav'
+    [void]$live.ExportSelectedSequenceWavTo($panelFullPath)
+    if (-not $panelPreview.Preview -or $panelPreview.Milliseconds -gt 15000) { throw 'the panel preview is not bounded' }
+    if ((Get-Item -LiteralPath $panelFullPath).Length -le $panelPreview.Wav.Length) { throw 'the panel export is not full length' }
+    $live.Dispose()
+    Write-Output 'PASS: The panel plays a bounded preview and exports the full sequence'
 
     $bare = [DqixAudioBrowser]::new()
     $bareError = $null

@@ -42,7 +42,13 @@ Refused 'Raw export refuses an empty destination' { [DqixAllFiles]::ExportRaw($i
 
 $sdat = Join-Path $PSScriptRoot 'DQIX_DATA/a5bbe96f69256d97/b-50987fd22d0f-35e64eab/UNPACKED/data/data/sound/bgm.sdat'
 if (Test-Path -LiteralPath $sdat) {
-    $sequence = [DqixSseq]::ReadSdatSequence([IO.File]::ReadAllBytes($sdat), 0, 'bgm.sdat')
+    # Row 0 of bgm.sdat is an unused list entry in this build, so the refusal checks run on the first
+    # used sequence rather than on a row that cannot be read at all.
+    $sdatBytes = [IO.File]::ReadAllBytes($sdat)
+    $sequenceIds = [DqixSdatIndex]::ListFileIds($sdatBytes, 0)
+    $sequenceIndex = 0
+    while ($sequenceIndex -lt $sequenceIds.Length -and $sequenceIds[$sequenceIndex] -lt 0) { $sequenceIndex++ }
+    $sequence = [DqixSseq]::ReadSdatSequence($sdatBytes, $sequenceIndex, 'bgm.sdat')
     Refused 'MIDI export refuses an empty destination' { [DqixMidiExport]::Export($sequence, '') } 'destination file is required'
     $taken = Join-Path $run 'taken.mid'
     [IO.File]::WriteAllBytes($taken, [byte[]](0))

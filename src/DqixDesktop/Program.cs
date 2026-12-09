@@ -197,19 +197,23 @@ namespace Dqix
         {
             int index = 0;
             Int32.TryParse(Value(args, "-Sequence"), NumberStyles.Integer, CultureInfo.InvariantCulture, out index);
+            // The bank comes from the sequence's own SDAT record, and -Bank only overrides it for a
+            // deliberate cross-bank comparison. Without an override a sequence whose metadata names
+            // no used bank is refused instead of borrowing the first bank in the archive.
+            // TryParse assigns zero when the text is missing, so the sentinel is restored afterwards;
+            // otherwise "no -Bank" silently means "bank 0".
             int bank = -1;
-            Int32.TryParse(Value(args, "-Bank"), NumberStyles.Integer, CultureInfo.InvariantCulture, out bank);
+            if (!Int32.TryParse(Value(args, "-Bank"), NumberStyles.Integer, CultureInfo.InvariantCulture, out bank)) bank = -1;
+            bool full = HasSwitch(args, "-Full");
             string output = Value(args, "-Out");
             byte[] bytes = File.ReadAllBytes(path);
             DqixSdatArchive archive = DqixSdat.Read(bytes, path);
             DqixSseq sequence = DqixSseq.ReadSdatSequence(bytes, index, path);
-            if (bank < 0)
-            {
-                int[] ids = DqixSdatIndex.ListFileIds(bytes, 2);
-                for (int candidate = 0; candidate < ids.Length && bank < 0; candidate++) if (ids[candidate] >= 0) bank = candidate;
-            }
-            if (bank < 0) { Console.Error.WriteLine("This archive declares no usable instrument bank."); return 4; }
-            DqixSequenceRenderResult render = DqixSequenceAudio.RenderWav(bytes, archive, sequence, bank, DqixSequenceAudio.MaxMilliseconds);
+            if (bank < 0) bank = DqixSdatIndex.SequenceBank(bytes, index);
+            if (bank < 0) { Console.Error.WriteLine("Sequence " + index + " names no used instrument bank in its SDAT record."); return 4; }
+            DqixSequenceRenderResult render = full
+                ? DqixSequenceAudio.RenderFullWav(bytes, archive, sequence, bank)
+                : DqixSequenceAudio.RenderWav(bytes, archive, sequence, bank, DqixSequenceAudio.MaxMilliseconds);
             if (!String.IsNullOrEmpty(output)) File.WriteAllBytes(output, render.Wav);
             string hash;
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())

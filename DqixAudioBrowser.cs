@@ -65,7 +65,7 @@ public sealed class DqixAudioBrowser : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         play.Text = "Play WAV"; play.AutoSize = true; play.Name = "PlayAudioWav"; play.Click += delegate { PlaySelected(); };
-        stop.Text = "Stop"; stop.AutoSize = true; stop.Name = "StopAudio"; stop.Click += delegate { session.Stop(); status.Text = "Audio stopped."; };
+        stop.Text = "Stop"; stop.AutoSize = true; stop.Name = "StopAudio"; stop.Click += delegate { StopPlayback(); };
         exportWav.Text = "Export WAV"; exportWav.AutoSize = true; exportWav.Name = "ExportAudioWav"; exportWav.Enabled = false;
         exportWav.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export this sound as WAV"; dialog.Filter = "WAV (*.wav)|*.wav"; dialog.FileName = "sound.wav"; if (dialog.ShowDialog(this) == DialogResult.OK) ExportSelectedWavTo(dialog.FileName); } };
         exportNative.Text = "Export native"; exportNative.AutoSize = true; exportNative.Name = "ExportAudioNative"; exportNative.Enabled = false;
@@ -245,6 +245,8 @@ public sealed class DqixAudioBrowser : UserControl
     }
     private void UpdatePartSelection()
     {
+        // A new row is a new decision: queued renders for the old row must not start audio.
+        session.Invalidate();
         Part part = SelectedPart;
         bool ready = part != null;
         exportWav.Enabled = ready; exportNative.Enabled = ready;
@@ -253,6 +255,7 @@ public sealed class DqixAudioBrowser : UserControl
     }
     private void UpdateSelection()
     {
+        session.Invalidate();
         Entry entry = rows.SelectedItem as Entry;
         LoadParts(entry);
         if (entry == null) { play.Enabled = false; return; }
@@ -350,45 +353,79 @@ public sealed class DqixAudioBrowser : UserControl
     // index (or bank 0 when the archive has fewer banks) and played through the same PCM path as a
     // sample. The preview is one pass through each track; the SSEQ reader steps over loops.
     public bool SequencePlaybackEnabled { get { return playSequence.Enabled; } }
+    // The bank comes from the sequence's own SDAT record, not from its place in the list. Measured on
+    // this ROM's bgm.sdat: all 64 used sequences name a used bank, 60 of them their own index, and 59,
+    // 60, 62 and 64 share a neighbour's bank. Index matching named an unused bank for 59 and 64.
+    public int SelectedSequenceBank
+    {
+        get
+        {
+            if (archive == null || sequenceBox.SelectedIndex < 0) return -1;
+            return DqixSdatIndex.SequenceBank(File.ReadAllBytes(archive.Source), sequenceBox.SelectedIndex);
+        }
+    }
     public DqixSequenceRenderResult RenderSelectedSequence()
+    {
+        return RenderSequence(true);
+    }
+    // Full length, no preview cap: the export path and the playback path are separate calls.
+    public DqixSequenceRenderResult RenderSelectedSequenceFull()
+    {
+        return RenderSequence(false);
+    }
+    DqixSequenceRenderResult RenderSequence(bool preview)
     {
         if (archive == null || sequenceBox.SelectedIndex < 0) throw new InvalidOperationException("Select a sequence first.");
         int index = sequenceBox.SelectedIndex;
         byte[] bytes = File.ReadAllBytes(archive.Source);
         DqixSdatArchive parsed = DqixSdat.Read(bytes, archive.Source);
         DqixSseq sequence = DqixSseq.ReadSdatSequence(bytes, index, archive.Source);
-        // The bank of the same index is the sequence's bank in a file that keeps them aligned; when that
-        // row is unused (retail files start with one), the first declared bank is used instead.
-        int[] bankIds = DqixSdatIndex.ListFileIds(bytes, 2);
-        int bank = index < bankIds.Length && bankIds[index] >= 0 ? index : -1;
-        if (bank < 0) for (int candidate = 0; candidate < bankIds.Length; candidate++) if (bankIds[candidate] >= 0) { bank = candidate; break; }
-        if (bank < 0) throw new InvalidOperationException("This archive declares no usable instrument bank.");
-        return DqixSequenceAudio.RenderWav(bytes, parsed, sequence, bank, DqixSequenceAudio.MaxMilliseconds);
+        int bank = DqixSdatIndex.SequenceBank(bytes, index);
+        if (bank < 0) throw new InvalidOperationException("Sequence " + index + " names no used instrument bank in its SDAT record.");
+        return preview
+            ? DqixSequenceAudio.RenderWav(bytes, parsed, sequence, bank, DqixSequenceAudio.MaxMilliseconds)
+            : DqixSequenceAudio.RenderFullWav(bytes, parsed, sequence, bank);
+    }
+    // The current generation. A caller that renders on a worker captures it first and the session
+    // refuses a stale result, so a slow render can never start audio after a selection change or Stop.
+    public long PlaybackGeneration { get { return session.Generation; } }
+    public void StopPlayback()
+    {
+        session.Stop(); status.Text = "Audio stopped.";
     }
     public void PlaySelectedSequence()
     {
         Entry entry = rows.SelectedItem as Entry;
         int index = sequenceBox.SelectedIndex;
         if (entry == null || index < 0) { status.Text = "Select an SDAT archive and a sequence first."; return; }
-        status.Text = "Rendering sequence " + index + "...";
+        long token = session.Generation;
+        status.Text = "Rendering sequence " + index + " (bounded preview)...";
         System.Threading.ThreadPool.QueueUserWorkItem(delegate
         {
             string message;
             try
             {
                 DqixSequenceRenderResult render = RenderSelectedSequence();
-                DqixAudioPreviewResult played = session.PlayWav(render.Wav);
-                message = render.Detail + (played.Success ? "" : " Playback refused: " + played.Detail);
+                DqixAudioPreviewResult played = session.PlayWavIfCurrent(render.Wav, token);
+                message = played.Success ? render.Detail
+                    : played.ReasonCode == "superseded" ? "Sequence preview dropped: the selection changed or Stop was pressed."
+                    : render.Detail + " Playback refused: " + played.Detail;
             }
             catch (Exception error) { message = "Sequence preview refused: " + error.Message; }
             try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
         });
     }
+    // The same decision without a worker, so a test can hold the old generation and prove the refusal.
+    public DqixAudioPreviewResult PlaySelectedSequenceAt(long token)
+    {
+        DqixSequenceRenderResult render = RenderSelectedSequence();
+        return session.PlayWavIfCurrent(render.Wav, token);
+    }
     public string ExportSelectedSequenceWavTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
         if (File.Exists(destination)) throw new IOException("Destination already exists.");
-        DqixSequenceRenderResult render = RenderSelectedSequence();
+        DqixSequenceRenderResult render = RenderSelectedSequenceFull();
         File.WriteAllBytes(destination, render.Wav);
         status.Text = "Exported " + Path.GetFileName(destination) + ": " + render.Detail;
         return render.Detail;
@@ -401,6 +438,7 @@ public sealed class DqixAudioBrowser : UserControl
     }
     private void UpdateSequenceSelection()
     {
+        session.Invalidate();
         bool ready = archive != null && sequenceBox.SelectedIndex >= 0;
         exportMidi.Enabled = ready;
         playSequence.Enabled = exportSequenceWav.Enabled = ready;

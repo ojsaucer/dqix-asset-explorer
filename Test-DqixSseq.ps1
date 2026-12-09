@@ -4,7 +4,9 @@ Reads a real SSEQ sequence out of the prepared bgm.sdat and asserts its numbers.
 .DESCRIPTION
 Real-checkpoint test: needs the prepared workspace's sound folder. Asserts the track count,
 decoded commands, notes, tick range, first tempo, first instrument switch and the skip count of
-bgm.sdat sequence 0, and checks that every note the reader produced is inside MIDI range.
+the first used bgm.sdat sequence (row 0 is an unused list entry; row 1 names FAT file 0), and
+checks that every note the reader produced is inside MIDI range. The reader follows calls and one
+pass of every jump loop, so the notes asserted here include the sections held in calls.
 #>
 [CmdletBinding()]
 param([string]$TestRoot)
@@ -23,13 +25,19 @@ function Assert([string]$Name, [bool]$Value) { $checks.Add([pscustomobject]@{ Te
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
 $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-$sequence = [DqixSseq]::ReadSdatSequence([IO.File]::ReadAllBytes($sdat[0].FullName), 0, 'bgm.sdat')
+$sdatBytes = [IO.File]::ReadAllBytes($sdat[0].FullName)
+$sequenceIds = [DqixSdatIndex]::ListFileIds($sdatBytes, 0)
+$sequenceIndex = -1
+for ($i = 0; $i -lt $sequenceIds.Length; $i++) { if ($sequenceIds[$i] -ge 0) { $sequenceIndex = $i; break } }
+Assert 'The first used sequence row is row 1, naming FAT file 0' ($sequenceIndex -eq 1 -and $sequenceIds[1] -eq 0)
+$sequence = [DqixSseq]::ReadSdatSequence($sdatBytes, $sequenceIndex, 'bgm.sdat')
 $stopwatch.Stop()
 
 Assert 'The sequence opens sixteen tracks' ($sequence.Tracks -eq 16)
-Assert 'The sequence decodes its commands' ($sequence.CommandsDecoded -eq 25834)
-Assert 'The sequence decodes its notes' ($sequence.NotesDecoded -eq 7993)
-Assert 'The tick range is the sum of the track waits' ($sequence.TickRange -eq 80689)
+Assert 'The sequence decodes its commands' ($sequence.CommandsDecoded -eq 27526)
+Assert 'The sequence decodes its notes, including the sections held in calls' ($sequence.NotesDecoded -eq 8809)
+Assert 'All 102 calls are followed and return to their caller' ($sequence.Calls -eq 102 -and $sequence.CallsFollowed -eq 102 -and $sequence.Returns -eq 102)
+Assert 'The tick range is the longest followed track walk' ($sequence.TickRange -eq 85939)
 Assert 'The first tempo is 126 BPM' ($sequence.Tempos.Count -gt 1 -and $sequence.Tempos[0] -eq 126 -and $sequence.Tempos[1] -eq 139)
 Assert 'The first instrument switch is program 1 on bank 0' ($sequence.Instruments.Count -eq 145 -and $sequence.Instruments[0].Program -eq 1 -and $sequence.Instruments[0].Bank -eq 0)
 $first = $sequence.TrackList[0].NoteList[0]
@@ -43,7 +51,7 @@ foreach ($track in $sequence.TrackList) {
         if ($note.Velocity -lt 0 -or $note.Velocity -gt 127) { $badVelocity++ }
     }
 }
-Assert 'Every note key and velocity is inside MIDI range' ($badKey -eq 0 -and $badVelocity -eq 0 -and $notes -eq 7993)
+Assert 'Every note key and velocity is inside MIDI range' ($badKey -eq 0 -and $badVelocity -eq 0 -and $notes -eq 8809)
 Assert 'The parse finishes in under two seconds' ($stopwatch.ElapsedMilliseconds -lt 2000)
 
 [ordered]@{

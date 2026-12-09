@@ -2,7 +2,7 @@
 .SYNOPSIS
 Writes a MIDI file from a real SSEQ and parses it back independently.
 .DESCRIPTION
-Real-checkpoint test. Reads bgm.sdat sequence 0 from the prepared workspace, writes the MIDI file,
+Real-checkpoint test. Reads the first used bgm.sdat sequence from the prepared workspace, writes the MIDI file,
 then walks the bytes itself: header, every chunk length, every delta, every event and the
 end-of-track meta, and asserts the counts the reader produced. It does not trust the writer's own
 numbers. Lengths and shifts use multiplication, because PowerShell gives -shl the same precedence
@@ -28,7 +28,12 @@ function U32([byte[]]$b, [int]$at) { [long]$b[$at] * 16777216L + [long]$b[$at + 
 
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
-$sequence = [DqixSseq]::ReadSdatSequence([IO.File]::ReadAllBytes($sdat[0].FullName), 0, 'bgm.sdat')
+$sdatBytes = [IO.File]::ReadAllBytes($sdat[0].FullName)
+$sequenceIds = [DqixSdatIndex]::ListFileIds($sdatBytes, 0)
+$sequenceIndex = -1
+for ($i = 0; $i -lt $sequenceIds.Length; $i++) { if ($sequenceIds[$i] -ge 0) { $sequenceIndex = $i; break } }
+Assert 'The first used sequence row is row 1, naming FAT file 0' ($sequenceIndex -eq 1 -and $sequenceIds[1] -eq 0)
+$sequence = [DqixSseq]::ReadSdatSequence($sdatBytes, $sequenceIndex, 'bgm.sdat')
 $result = [DqixMidiExport]::Export($sequence, (Join-Path $run 'bgm0.mid'))
 $bytes = [IO.File]::ReadAllBytes($result.Path)
 $source = $sequence.TempoList | ForEach-Object { [int]$_.Tick } | Sort-Object
@@ -39,7 +44,7 @@ $tracks = [int]$bytes[10] * 256 + $bytes[11]
 $division = [int]$bytes[12] * 256 + $bytes[13]
 Assert 'The header declares format 1 and division 96' ($format -eq 1 -and $division -eq 96)
 Assert 'The header declares 17 tracks' ($tracks -eq 17)
-Assert 'The file is 66,829 bytes' ($bytes.Length -eq 66829)
+Assert 'The file is 73,399 bytes' ($bytes.Length -eq 73399)
 
 $at = 14; $chunks = 0; $notes = 0; $tempos = 0; $lastTick = 0; $badStatus = 0
 $tempoTicks = [Collections.Generic.List[int]]::new()
@@ -83,14 +88,14 @@ while ($at + 8 -le $bytes.Length) {
 }
 
 Assert 'There are 17 chunks' ($chunks -eq 17)
-Assert 'The file holds 7,993 note-on events, as the reader counted' ($notes -eq 7993)
+Assert 'The file holds 8,809 note-on events, as the reader counted' ($notes -eq 8809)
 Assert 'The file holds 56 tempo events, as the reader counted' ($tempos -eq 56)
 Assert 'The conductor holds all 56 tempo events' ($tempoTicks.Count -eq 56)
 Assert 'Tempo ticks in the file are non-decreasing' ((@($tempoTicks) -join ',') -eq ((@($tempoTicks) | Sort-Object) -join ','))
 Assert 'Tempo ticks match the reader''s ticks, scaled by two' ((@($tempoTicks | ForEach-Object { $_ / 2 }) -join ',') -eq ((@($source) -join ',')))
 Assert 'The first tempo sits at tick 0' ($tempoTicks[0] -eq 0)
 Assert ('No status byte outside the set the writer emits [' + ($badList -join ',') + ']') ($badStatus -eq 0)
-Assert 'The last event tick matches the writer report' ($lastTick -eq 161282)
+Assert 'The last event tick matches the writer report' ($lastTick -eq 171782)
 
 [ordered]@{
     Status = 'passed'; Assertions = $checks.Count; File = $result.Path; Bytes = $bytes.Length

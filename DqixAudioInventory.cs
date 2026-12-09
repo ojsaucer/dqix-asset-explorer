@@ -123,33 +123,58 @@ public static class DqixAudioInventoryScanner
 
 public sealed class DqixAudioPreviewSession : IDisposable
 {
+    private readonly object sync = new object();
     private SoundPlayer player;
     private MemoryStream stream;
     private bool disposed;
+    private long generation;
 
-    public bool IsDisposed { get { return disposed; } }
+    public bool IsDisposed { get { lock (sync) return disposed; } }
+
+    // A render that runs on a worker must not start audio after the user changed the selection or
+    // pressed Stop. Every stop, selection change and accepted play increments this number, and a
+    // queued render is refused unless its own number is still the current one.
+    public long Generation { get { lock (sync) return generation; } }
+    public long Invalidate()
+    {
+        lock (sync) { generation++; StopPlayer(); return generation; }
+    }
 
     // Bounded playback slice: uncompressed PCM WAV only. SoundPlayer.Play is
     // asynchronous, so it does not block the UI thread. Pause is deliberately
     // unsupported rather than simulated or silently mapped to stop.
     public DqixAudioPreviewResult PlayWav(byte[] data)
     {
-        if (disposed) return DqixAudioPreviewResult.Failure("disposed", "Audio preview session is disposed.");
+        return PlayWavIfCurrent(data, -1);
+    }
+
+    // token -1 means "no queued work": the caller is on the thread that owns the decision. Any other
+    // value is refused once a stop or a selection change has happened since it was captured.
+    public DqixAudioPreviewResult PlayWavIfCurrent(byte[] data, long token)
+    {
+        if (data == null || IsDisposed) return DqixAudioPreviewResult.Failure("disposed", "Audio preview session is disposed.");
         DqixAudioPreviewResult validation = ValidatePcmWav(data);
         if (!validation.Success) return validation;
-        try
+        lock (sync)
         {
-            Stop();
-            stream = new MemoryStream(data, false);
-            player = new SoundPlayer(stream);
-            player.Play();
-            validation.Disposed = false;
-            return validation;
-        }
-        catch (Exception ex)
-        {
-            Stop();
-            return DqixAudioPreviewResult.Failure("playback-failure", ex.Message);
+            if (disposed) return DqixAudioPreviewResult.Failure("disposed", "Audio preview session is disposed.");
+            if (token >= 0 && token != generation)
+                return DqixAudioPreviewResult.Failure("superseded", "A newer selection or a Stop replaced this playback before it started.");
+            try
+            {
+                StopPlayer();
+                generation++;
+                stream = new MemoryStream(data, false);
+                player = new SoundPlayer(stream);
+                player.Play();
+                validation.Disposed = false;
+                return validation;
+            }
+            catch (Exception ex)
+            {
+                StopPlayer();
+                return DqixAudioPreviewResult.Failure("playback-failure", ex.Message);
+            }
         }
     }
 
@@ -159,6 +184,10 @@ public sealed class DqixAudioPreviewSession : IDisposable
     }
 
     public void Stop()
+    {
+        lock (sync) { generation++; StopPlayer(); }
+    }
+    void StopPlayer()
     {
         if (player != null)
         {
@@ -175,9 +204,13 @@ public sealed class DqixAudioPreviewSession : IDisposable
 
     public void Dispose()
     {
-        if (disposed) return;
-        Stop();
-        disposed = true;
+        lock (sync)
+        {
+            if (disposed) return;
+            generation++;
+            StopPlayer();
+            disposed = true;
+        }
     }
 
     public static DqixAudioPreviewResult ValidatePcmWav(byte[] data)
@@ -607,8 +640,19 @@ public sealed class DqixSseqTrack
 public sealed class DqixSseq
 {
     public const int MaxBytes = 4194304;
+    // Bounded control flow: a call returns to the byte after it (stack depth 8), and a jump is
+    // followed once per target. A target that reaches the pass limit is stepped over, so the walk
+    // always ends; the step and tick budgets stop a malformed file as well.
+    public const int MaxCallDepth = 8;
+    public const int MaxLoopPasses = 1;
+    public const int MaxTrackSteps = 300000;
+    public const long MaxTrackTicks = 200000;
     public string Source;
     public int Tracks, CommandsDecoded, NotesDecoded, SkippedCommands, Jumps, Calls;
+    // Counts of control-flow instructions actually followed, and whether a loop was left after its
+    // bounded number of passes. Nothing is repeated forever: one extra pass is the limit.
+    public int JumpsFollowed, CallsFollowed, Returns;
+    public bool LoopBoundReached;
     public long TickRange;
     public readonly List<DqixSseqTrack> TrackList = new List<DqixSseqTrack>();
     public readonly List<int> Tempos = new List<int>();
@@ -649,7 +693,8 @@ public sealed class DqixSseq
         if (opcode >= 0x00 && opcode <= 0x81) return true;
         if (opcode == 0x93 || opcode == 0x94 || opcode == 0x95 || opcode == 0xE0 || opcode == 0xE1 || opcode == 0xE7) return true;
         if (opcode >= 0xC0 && opcode <= 0xDF) return true;
-        if (opcode == 0xFE || opcode == 0xFF) return true;
+        // 0xFD is the return from a call, so a tempo or time signature may legally be followed by one.
+        if (opcode == 0xFD || opcode == 0xFE || opcode == 0xFF) return true;
         return false;
     }
 
@@ -717,8 +762,14 @@ public sealed class DqixSseq
         int at = start;
         long ticks = 0;
         int lastNote = -1;
+        // Control flow is followed, not stepped over: a call pushes where it came from and a jump is
+        // taken once per target. Both are bounded, so no file can make this walk run without an end.
+        List<int> callStack = new List<int>();
+        Dictionary<int, int> jumpPasses = new Dictionary<int, int>();
+        int steps = 0;
         while (at < bytes.Length)
         {
+            if (++steps > MaxTrackSteps || ticks > MaxTrackTicks) { sseq.LoopBoundReached = true; Skip(sseq, track, -2); break; }
             int opcode = bytes[at];
             if (opcode == 0xFE)
             {
@@ -735,8 +786,18 @@ public sealed class DqixSseq
                 opened.Enqueue(new int[] { index, target });
                 at += 5; track.Events++; sseq.CommandsDecoded++; continue;
             }
-            // 0xE0 ends a track; 0xFD ends the event stream after a call returns. Both stop the walk.
-            if (opcode == 0xE0 || opcode == 0xFD) { track.Events++; sseq.CommandsDecoded++; at++; break; }
+            // 0xE0 ends a track. 0xFD returns from a call when one is open; with no open call it ends
+            // the event stream, which is how every retail file ends its outermost track.
+            if (opcode == 0xE0) { track.Events++; sseq.CommandsDecoded++; at++; break; }
+            if (opcode == 0xFD)
+            {
+                track.Events++; sseq.CommandsDecoded++;
+                if (callStack.Count == 0) { at++; break; }
+                int resume = callStack[callStack.Count - 1];
+                callStack.RemoveAt(callStack.Count - 1);
+                sseq.Returns++;
+                at = resume; continue;
+            }
             if (opcode == 0x80)
             {
                 int cursor = at + 1;
@@ -782,12 +843,30 @@ public sealed class DqixSseq
 
             if (opcode == 0x94 || opcode == 0x95)
             {
-                // Jump and call carry a 24-bit target. They are stepped over, not followed: the target
-                // is a position in this same event stream, so following it would double count notes.
+                // Jump and call carry a 24-bit target inside this same DATA block. Following them is
+                // what makes the note list the notes the game plays: an intro held in a call, or a
+                // loop body, was invisible while they were stepped over.
                 if (at + 4 > bytes.Length) { Skip(sseq, track, opcode); break; }
-                at += 4; track.Events++; sseq.CommandsDecoded++;
-                sseq.Jumps++; if (opcode == 0x95) sseq.Calls++;
-                continue;
+                // Unlike 0x93, jump and call carry no index byte: the 24-bit target follows the opcode.
+                int offset = bytes[at + 1] | bytes[at + 2] << 8 | bytes[at + 3] << 16;
+                int target = dataStart + offset;
+                if (target < dataStart || target >= bytes.Length) { Skip(sseq, track, opcode); break; }
+                track.Events++; sseq.CommandsDecoded++;
+                if (opcode == 0x95)
+                {
+                    sseq.Calls++;
+                    if (callStack.Count >= MaxCallDepth) { Skip(sseq, track, opcode); at += 4; continue; }
+                    callStack.Add(at + 4);
+                    sseq.CallsFollowed++;
+                    at = target; continue;
+                }
+                sseq.Jumps++;
+                int passes;
+                jumpPasses.TryGetValue(target, out passes);
+                if (passes >= MaxLoopPasses) { sseq.LoopBoundReached = true; at += 4; continue; }
+                jumpPasses[target] = passes + 1;
+                sseq.JumpsFollowed++;
+                at = target; continue;
             }
 
             if (opcode == 0x81)
@@ -836,6 +915,10 @@ public sealed class DqixSseq
             .Append(" tick(s) (48 per quarter note)");
         if (Tempos.Count > 0) text.Append(", tempo ").Append(String.Join(", ", Tempos.ConvertAll(t => t.ToString()).ToArray()));
         if (TimeSignatures.Count > 0) text.Append(", time signature ").Append(String.Join(", ", TimeSignatures.ToArray()));
+        if (Calls > 0 || Jumps > 0)
+            text.Append("; control flow followed: ").Append(CallsFollowed).Append(" of ").Append(Calls).Append(" call(s), ")
+                .Append(Returns).Append(" return(s), ").Append(JumpsFollowed).Append(" of ").Append(Jumps).Append(" jump(s)")
+                .Append(LoopBoundReached ? ", loop bound reached (one pass per target)" : "");
         if (SkippedCommands > 0)
         {
             List<string> parts = new List<string>();
@@ -1084,6 +1167,20 @@ public static class DqixSdatIndex
         Need(entry > 0 && info + entry + 12 <= sdat.Length, "INFO list " + listIndex + " entry " + entryIndex + " leaves the file.");
         return info + (int)entry;
     }
+    // The sequence's bank comes from its own entry record, not from its place in the list. The record
+    // holds the bank list entry at +4 (u16), then volume and priority at +6 and the player entry at
+    // +12. Measured on this ROM's bgm.sdat: all 64 used sequences name a used bank, 60 of them the
+    // same index, and sequences 59, 60, 62 and 64 share a neighbour's bank (57 or 58). Matching by
+    // index would name an unused bank for 59 and 64, which is the defect this replaces.
+    public static int SequenceBank(byte[] sdat, int sequenceIndex)
+    {
+        int record = EntryRecordOffset(sdat, 0, sequenceIndex);
+        Need(record + 6 <= sdat.Length, "SDAT sequence record " + sequenceIndex + " leaves the file.");
+        int entry = U16(sdat, record + 4);
+        int[] banks = ListFileIds(sdat, 2);
+        if (entry >= banks.Length || banks[entry] < 0) return -1;
+        return entry;
+    }
     public static void Record(byte[] sdat, int fileId, out int offset, out int size)
     {
         int info, fat; Blocks(sdat, out info, out fat);
@@ -1133,6 +1230,15 @@ public sealed class DqixSbnkInstrument
     }
 }
 
+// What a bank holds that this reader cannot play. A program with an unknown record type is counted
+// here instead of aborting the whole bank: the rest of the bank is still real, and the caller reports
+// the number so an unsupported instrument is never silently replaced by another one.
+public sealed class DqixSbnkReport
+{
+    public int UnsupportedPrograms;
+    public readonly List<int> UnsupportedProgramNumbers = new List<int>();
+}
+
 public static class DqixSbnk
 {
     public const int MaxBytes = 4194304;
@@ -1158,6 +1264,10 @@ public static class DqixSbnk
         return bank;
     }
     public static List<DqixSbnkInstrument> Read(byte[] sdat, int bankIndex)
+    {
+        return Read(sdat, bankIndex, null);
+    }
+    public static List<DqixSbnkInstrument> Read(byte[] sdat, int bankIndex, DqixSbnkReport report)
     {
         DqixSdatBank bank = ReadBank(sdat, bankIndex);
         Need(bank.Bytes >= 0x40 && bank.Bytes <= MaxBytes, "SBNK " + bank.FileId + " is " + bank.Bytes + " bytes.");
@@ -1209,7 +1319,13 @@ public static class DqixSbnk
                     if (low > 127) break;
                 }
             }
-            else throw new InvalidDataException("SBNK " + bank.FileId + " program " + program + " uses record type " + recordType + ", which is not a note, range or regional definition.");
+            else
+            {
+                if (report == null) throw new InvalidDataException("SBNK " + bank.FileId + " program " + program + " uses record type " + recordType + ", which is not a note, range or regional definition.");
+                report.UnsupportedPrograms++;
+                report.UnsupportedProgramNumbers.Add(program);
+                continue;
+            }
             instruments.Add(instrument);
         }
         return instruments;
@@ -1228,27 +1344,54 @@ public static class DqixSbnk
 public sealed class DqixSequenceRenderResult
 {
     public byte[] Wav;
+    // Preview is true for a bounded playback render and false for a full-length export. The two are
+    // separate on purpose: a preview may stop early, an export may not, and the caller can never
+    // mistake one for the other.
+    public bool Preview;
     public int SampleRate, Milliseconds, Notes, Voices, UnresolvedNotes, SkippedNotes, ClippedSamples;
+    // Bank instruments the renderer could not resolve (unknown record type, or a program change the
+    // bank does not define) and loop bounds reached while following control flow.
+    public int UnsupportedInstruments, LoopBounds;
+    public int BankIndex, BankFileId;
+    public long SequenceTicks;
     public string Detail;
 }
 
-// Offline preview of one SSEQ sequence with one SBNK bank: every note picks the instrument in force
+// Offline render of one SSEQ sequence with one SBNK bank: every note picks the instrument in force
 // on its track at that tick, the instrument resolves the key to a note definition, and the note
 // definition names an SWAR slot and a sample inside it. The mix is mono at the Nitro output rate.
-// The SSEQ reader steps over jumps and calls, so the preview is one pass through each track and
-// does not repeat a loop; the bank's loops inside a sample are honoured.
+// The SSEQ reader now follows calls and one loop pass, so the notes heard here are the notes the
+// sequence plays; a sample's own bank loop is still honoured.
+//
+// Two lengths exist and never share a number by accident: a preview is bounded (15 s) and reports
+// Preview=true, a full export runs to the end of the parsed sequence and reports Preview=false.
 public static class DqixSequenceAudio
 {
     public const int SampleRate = 32768;
     public const int MaxMilliseconds = 15000;
+    public const int MaxExportMilliseconds = 600000;
     static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
 
     public static DqixSequenceRenderResult RenderWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds)
     {
+        return Render(sdat, archive, sseq, bankIndex, maxMilliseconds, true);
+    }
+
+    // The full-length export. It uses the sequence's own end, so nothing is cut off, and a ten-minute
+    // ceiling keeps a damaged file from filling memory if the reader ever reported a huge tick range.
+    public static DqixSequenceRenderResult RenderFullWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex)
+    {
+        return Render(sdat, archive, sseq, bankIndex, MaxExportMilliseconds, false);
+    }
+
+    static DqixSequenceRenderResult Render(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds, bool preview)
+    {
         Need(sdat != null && archive != null && sseq != null, "A sequence, its SDAT and the parsed archive are required.");
-        Need(maxMilliseconds > 0 && maxMilliseconds <= MaxMilliseconds, "Preview length " + maxMilliseconds + " ms is outside 1.." + MaxMilliseconds + ".");
+        int limit = preview ? MaxMilliseconds : MaxExportMilliseconds;
+        Need(maxMilliseconds > 0 && maxMilliseconds <= limit, (preview ? "Preview" : "Export") + " length " + maxMilliseconds + " ms is outside 1.." + limit + ".");
         DqixSdatBank bank = DqixSbnk.ReadBank(sdat, bankIndex);
-        List<DqixSbnkInstrument> instruments = DqixSbnk.Read(sdat, bankIndex);
+        DqixSbnkReport bankReport = new DqixSbnkReport();
+        List<DqixSbnkInstrument> instruments = DqixSbnk.Read(sdat, bankIndex, bankReport);
         Need(instruments.Count > 0, "Bank " + bankIndex + " holds no playable instrument.");
 
         // Tempo map: the value in force at a tick, starting from the default 120 BPM at tick 0.
@@ -1277,19 +1420,32 @@ public static class DqixSequenceAudio
 
         Dictionary<int, short[]> decoded = new Dictionary<int, short[]>();
         DqixSequenceRenderResult result = new DqixSequenceRenderResult();
-        result.SampleRate = SampleRate;
+        result.SampleRate = SampleRate; result.Preview = preview;
+        result.BankIndex = bankIndex; result.BankFileId = bank.FileId;
+        result.SequenceTicks = sseq.TickRange;
+        result.UnsupportedInstruments = bankReport.UnsupportedPrograms;
+        result.LoopBounds = sseq.LoopBoundReached ? 1 : 0;
+        HashSet<int> missingPrograms = new HashSet<int>();
         foreach (DqixSseqTrack track in sseq.TrackList)
         {
             List<DqixSseqInstrument> changes = new List<DqixSseqInstrument>();
             foreach (DqixSseqInstrument change in sseq.Instruments) if (change.Track == track.Index) changes.Add(change);
             int changeAt = 0;
-            DqixSbnkInstrument instrument = Instrument(instruments, 0);
+            DqixSbnkInstrument instrument = Find(instruments, 0);
             foreach (DqixSseqNote note in track.NoteList)
             {
                 while (changeAt < changes.Count && changes[changeAt].Tick <= note.Tick)
                 {
-                    DqixSbnkInstrument switchedIn = Instrument(instruments, changes[changeAt].Program);
-                    if (switchedIn != null) instrument = switchedIn;
+                    // A program the bank does not define is counted and leaves the track without an
+                    // instrument until a defined one is selected. It is never played with program 0
+                    // or with whatever instrument happened to be current.
+                    DqixSbnkInstrument switchedIn = Find(instruments, changes[changeAt].Program);
+                    if (switchedIn == null)
+                    {
+                        instrument = null;
+                        if (missingPrograms.Add(changes[changeAt].Program)) result.UnsupportedInstruments++;
+                    }
+                    else instrument = switchedIn;
                     changeAt++;
                 }
                 result.Notes++;
@@ -1370,17 +1526,25 @@ public static class DqixSequenceAudio
             samples[i] = (short)Math.Round(value * 32000);
         }
         result.Wav = DqixAudioDecode.ToWav(samples, 1, SampleRate);
-        result.Milliseconds = frames * 1000 / SampleRate;
-        result.Detail = "Rendered " + result.Voices + " of " + result.Notes + " note(s) with bank " + bankIndex + " (" + bank.Describe() + ")"
-            + ", " + result.UnresolvedNotes + " unresolved, " + result.SkippedNotes + " past the " + maxMilliseconds + " ms cap"
+        // A full export can run for minutes, so the length is computed in 64 bits: frames * 1000
+        // overflows a 32-bit integer past about 35 minutes and would print a negative length.
+        result.Milliseconds = (int)(frames * 1000L / SampleRate);
+        result.Detail = (preview ? "Bounded preview" : "Full export") + ": rendered " + result.Voices + " of " + result.Notes + " note(s) with bank "
+            + bankIndex + " (" + bank.Describe() + ")"
+            + ", " + result.UnresolvedNotes + " unresolved (no instrument, key, wave slot or sample)"
+            + ", " + result.UnsupportedInstruments + " unsupported instrument(s)"
+            + ", " + result.SkippedNotes + " past the " + maxMilliseconds + " ms " + (preview ? "preview cap" : "export ceiling")
+            + ", " + (sseq.LoopBoundReached ? "loop bounded to one pass" : "no loop bound reached")
             + ", " + result.Milliseconds + " ms at " + SampleRate + " Hz.";
         return result;
     }
 
-    static DqixSbnkInstrument Instrument(List<DqixSbnkInstrument> instruments, int program)
+    // A program is either in the bank or it is not. There is no fallback instrument: a missing one is
+    // reported by the caller, never guessed.
+    static DqixSbnkInstrument Find(List<DqixSbnkInstrument> instruments, int program)
     {
         foreach (DqixSbnkInstrument instrument in instruments) if (instrument.Program == program) return instrument;
-        return instruments.Count > 0 ? instruments[0] : null;
+        return null;
     }
     static int SampleIndex(DqixSdatArchive archive, int waveArchive, int sampleNumber)
     {
