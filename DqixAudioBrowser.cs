@@ -83,7 +83,31 @@ public sealed class DqixAudioBrowser : UserControl
     }
 
     public int EntryCount { get { return entries.Count; } }
+    // The row the user picked, exposed for the headless surface and for the catalog router.
+    public string SelectedEntryPath
+    {
+        get
+        {
+            int index;
+            try { index = rows.SelectedIndex; } catch (InvalidOperationException) { return null; }
+            return index < 0 || index >= entries.Count ? null : entries[index].Path;
+        }
+    }
     // Selection is exposed for the headless surface: the panel's list boxes are private.
+    // Open one file by path, adding it when the directory scan did not see it (a package member copied
+    // out for the catalog). The row is selected, so the part list, MIDI sequence list and export
+    // controls point at it.
+    public void OpenFile(string path)
+    {
+        if (String.IsNullOrEmpty(path) || !File.Exists(path)) throw new FileNotFoundException("Audio file not found.", path);
+        string full = Path.GetFullPath(path);
+        bool known = false;
+        foreach (Entry entry in entries)
+            if (String.Equals(Path.GetFullPath(entry.Path), full, StringComparison.OrdinalIgnoreCase)) { known = true; break; }
+        if (!known) AddFile(full);
+        SelectEntry(Path.GetFileName(full));
+    }
+
     public void SelectEntry(string fileName)
     {
         for (int i = 0; i < entries.Count; i++)

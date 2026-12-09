@@ -42,6 +42,14 @@ Level: gameplay data 3 -> 5.
 
 ## 5. Rigged, animated model export (R7)
 
+Measured 2026-12-09 in Blender 5.0 (`bpy` 5.0.1): the export imports with 14 skinned meshes,
+15 bones, 14 textured materials and an 84 F-curve action. A render at frame 1 shows the card; a
+render at frame 12 with the camera fixed on the rest bounds is empty, not because the export is
+wrong: the evaluated bounds move from z -5..5 to z -54..0 and x -19..40 by frame 8, and the sampled
+scale curves read 0.1001 at frame 1 and 0.21..0.30 at frame 12, so nothing collapses to zero. With
+the camera refitted per frame, frame 12 renders the textured cards.
+
+
 glTF 2.0 written directly (JSON + binary buffer): mesh, skin with the inverse binds already computed,
 skeleton, and animation sampled from the matched clips. Opens in Blender with weights and an action.
 No FBX writer and no new dependency.

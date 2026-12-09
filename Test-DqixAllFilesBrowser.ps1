@@ -132,6 +132,14 @@ Assert 'A one-character search also reaches member hits' ($memberPanel.StatusTex
 Assert 'A search below the cap does not report a limit' (!$memberPanel.MemberSearchLimited)
 $memberPanel.SearchText=''
 Assert 'Clearing the search removes the member hits and their status' ($memberPanel.StatusText -notmatch 'member\(s\) inside packages' -and !$memberPanel.MemberSearchLimited)
+
+# Choosing a member hit must tell the owning panel which member to open.
+$script:activatedMember = $null
+$memberPanel.add_MemberActivated([Action[DqixCatalogMember]]{ param($m) $script:activatedMember = $m })
+$memberPanel.SearchText='p_x'
+$identity = $memberPanel.ActivateMember(0)
+Assert 'Choosing a member hit raises the activation event with that member' ($null -ne $script:activatedMember -and $script:activatedMember.MemberPath -ceq 'p_x.nsbmd' -and $script:activatedMember.PackageRelative -ceq 'a.chr')
+Assert 'Choosing a member hit reports the identity it selected' ($identity -eq 'a.chr!p_x.nsbmd' -or ($null -eq $identity -and $memberPanel.StatusText -match 'a\.chr'))
 # Byte-range navigation
 $range=[DqixAllFiles]::RenderHexRange($nested,[long]16,32)
 $rangeLines=$range -split "`r`n"

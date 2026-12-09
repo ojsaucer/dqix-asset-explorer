@@ -285,6 +285,15 @@ try{
     $index=$browser.Index
     $index.Contexts|Select-Object Id,OriginalId,Source,IndexError,@{n='Assets';e={$_.AssetIds.Count}}|Export-Csv "$run\contexts.csv" -NoTypeInformation -Encoding UTF8
     Assert 'Indexed contexts have unique stable IDs' (@($index.Contexts|Group-Object Id|Where-Object Count -GT 1).Count -eq 0)
+
+    # A model file opened from outside the library (a catalog member) still previews, with no library pick.
+    $loosePath = Join-Path $PSScriptRoot 'TEXTURE_EFFECTS\assets\a000006\files\ev999990400.nsbmd'
+    if (Test-Path -LiteralPath $loosePath) {
+        $looseId = $browser.OpenLooseModel($loosePath)
+        Pump {!$browser.IsBusy -and $browser.ActiveWorkers -eq 0} 'opened loose model'
+        Assert 'An opened model file becomes its own context and is previewed' ($looseId -eq 'opened:ev999990400.nsbmd' -and $null -ne $browser.CurrentContext -and $browser.CurrentContext.Id -eq $looseId -and $null -ne $browser.CurrentResult)
+        Assert 'Opening the same file twice reuses its context' (($browser.OpenLooseModel($loosePath)) -eq $looseId)
+    } else { Write-Host 'SKIPPED: no TEXTURE_EFFECTS model fixture for the opened-file check.' }
     Assert 'Index groups bounded metadata resolutions instead of full occurrence materialization' ($index.MetadataRowsResolved -lt $index.AdmittedOccurrenceRows)
     Write-Host "Model index: $($index.Contexts.Count) contexts, $($index.AdmittedOccurrenceRows) admitted rows, $($index.MetadataRowsResolved) resolved groups, $($index.InventoryRows) inventory rows"
     $representatives=@(

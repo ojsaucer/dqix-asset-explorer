@@ -1823,6 +1823,46 @@ public sealed class DqixTextureViewer : Form
         ModelBrowser.SetSelectedAsset(currentAsset == null ? sectionStates[0].Asset == null ? null : sectionStates[0].Asset.Id : currentAsset.Id);
         ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
     }
+    // A member hit from the catalog opens in the panel that owns it: model and animation members in
+    // Models, sound and sequence members in Audio, text members in Text. The member is copied out of
+    // its package into a session temp folder because no panel reads a package member directly; the
+    // package and the prepared workspace are not changed.
+    public string OpenMember(DqixCatalogMember member)
+    {
+        if (member == null) throw new ArgumentNullException("member");
+        if (library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return "No prepared workspace is attached.";
+        string archive = Path.Combine(library.ModelOptions.Workspace, member.PackageRelative);
+        if (!File.Exists(archive)) return "The package is not on disk: " + member.PackageRelative;
+        DqixArchiveMemberView hit = null;
+        foreach (DqixArchiveMemberView view in DqixArchiveMemberActions.Members(archive))
+            if (String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) { hit = view; break; }
+        if (hit == null) return "The member is not in " + member.PackageRelative + ": " + member.MemberPath;
+        string directory = Path.Combine(Path.GetTempPath(), "dqix-member-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        string file = DqixArchiveMemberActions.Export(archive, hit, directory);
+        string family = DqixResourceCatalog.FamilyOf(member.MemberPath);
+        if (family == "model" || family == "animation")
+        {
+            NavigateTo("Models");
+            EnsureModels();
+            ModelBrowser.OpenLooseModel(file);
+            return "Models: " + member.MemberPath;
+        }
+        if (family == "audio" || family == "sequence")
+        {
+            NavigateTo("Audio");
+            AudioBrowser.OpenFile(file);
+            return "Audio: " + member.MemberPath;
+        }
+        if (family == "text")
+        {
+            NavigateTo("Text");
+            if (TextBrowser.OpenFile(file)) return "Text: " + member.MemberPath;
+            return "Text: " + member.MemberPath + " is not a text table.";
+        }
+        return "No panel opens a " + family + " member yet: " + member.MemberPath;
+    }
+
     private void EnsureModels()
     {
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
@@ -2809,6 +2849,11 @@ public sealed class DqixTextureViewer : Form
         AllFilesBrowser.ArchiveMemberExporter = DqixArchiveMemberActions.Export;
         // The catalog needs a package reader of its own to index members and to resolve a hit.
         AllFilesBrowser.MemberIndexReader = DqixArchiveMemberActions.Members;
+        // Choosing a member hit opens it in its own panel; the All Files tab stays on its package.
+        AllFilesBrowser.MemberActivated += delegate(DqixCatalogMember member)
+        {
+            Guard(delegate { OpenMember(member); });
+        };
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
         {
@@ -5022,6 +5067,53 @@ public sealed class DqixTextBrowser : UserControl
             + ". Menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
     }
 
+    // Open one text file by path, adding its rows to the same lists the directory scan fills. A file
+    // whose bytes do not parse as a table is refused, never shown as an empty table.
+    public bool OpenFile(string path)
+    {
+        if (String.IsNullOrEmpty(path) || !File.Exists(path)) throw new FileNotFoundException("Text file not found.", path);
+        if (!parsed.ContainsKey(path))
+        {
+            DqixTextTable table;
+            try { table = DqixTextTable.Read(File.ReadAllBytes(path), path); }
+            catch (Exception) { refused++; status.Text = "Text: " + Path.GetFileName(path) + " does not parse as a text table."; return false; }
+            parsed[path] = table;
+            tables.Items.Add(new TableItem(Path.GetFileName(path), path));
+            for (int i = 0; i < table.Strings.Count; i++)
+                blobRows.Add(new Row
+                {
+                    TablePath = path, TableName = Path.GetFileName(path), StringIndex = i,
+                    RecordCount = table.RecordCount, Text = table.Strings[i],
+                    Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
+                });
+            int firstMenuRow = MenuOrderRows.Count;
+            for (int i = 0; i < table.MenuOrder.Count; i++)
+            {
+                DqixTextTable.TextSlot slot = table.MenuOrder[i];
+                MenuOrderRows.Add(new Row
+                {
+                    TablePath = path, TableName = Path.GetFileName(path), StringIndex = slot.StringIndex,
+                    RecordCount = table.RecordCount, Text = slot.Text ?? String.Empty,
+                    Evidence = slot.Evidence, Instruction = slot.Instruction, Opcode = slot.Opcode,
+                    Parameter = slot.Parameter, ByteOffset = slot.ByteOffset, MenuOrder = true
+                });
+            }
+            if (table.MenuOrder.Count == 0)
+                for (int i = 0; i < table.Strings.Count; i++)
+                    MenuOrderRows.Add(new Row
+                    {
+                        TablePath = path, TableName = Path.GetFileName(path), StringIndex = i,
+                        RecordCount = table.RecordCount, Text = table.Strings[i],
+                        Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown",
+                        Instruction = -1, Opcode = -1, Parameter = -1, ByteOffset = -1, MenuOrder = false
+                    });
+            for (int k = firstMenuRow; k < MenuOrderRows.Count; k++) allRows.Add(MenuOrderRows[k]);
+            status.Text = "Text: opened " + Path.GetFileName(path) + ", " + table.Strings.Count + " string(s).";
+        }
+        SelectTable(Path.GetFileName(path));
+        return SelectedTablePath != null && String.Equals(SelectedTablePath, path, StringComparison.OrdinalIgnoreCase);
+    }
+
     // Show one table's records in the lower list.
     public void SelectTable(string fileName)
     {
@@ -5095,7 +5187,7 @@ public sealed class DqixTextBrowser : UserControl
         get { TableItem item = tables.SelectedItem as TableItem; return item == null ? null : item.Label; }
     }
 
-    string SelectedTablePath
+    public string SelectedTablePath
     {
         get { TableItem item = tables.SelectedItem as TableItem; return item == null ? null : item.Path; }
     }

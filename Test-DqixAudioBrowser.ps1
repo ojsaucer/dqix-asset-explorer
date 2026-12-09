@@ -26,6 +26,17 @@ try {
     if ($browser.EntryCount -ne 2) { throw "expected two audio rows, got $($browser.EntryCount)" }
     Write-Output 'PASS: Audio surface recognizes native metadata and bounded WAV rows'
 
+    # A file outside the scanned folder opens by path: this is how a catalog member reaches this panel.
+    $outside = Join-Path ([IO.Path]::GetTempPath()) ('opened-' + [Guid]::NewGuid().ToString('N') + '.wav')
+    Copy-Item -LiteralPath (Join-Path $dir 'sample.wav') -Destination $outside
+    try {
+        $before = $browser.EntryCount
+        $browser.OpenFile($outside)
+        if ($browser.EntryCount -ne $before + 1) { throw 'OpenFile did not add the file to the audio list' }
+        if ($browser.SelectedEntryPath -ne [IO.Path]::GetFullPath($outside)) { throw 'OpenFile did not select the opened file' }
+        Write-Output 'PASS: an audio file outside the folder opens by path and its row is selected'
+    } finally { Remove-Item -LiteralPath $outside -Force -ErrorAction SilentlyContinue }
+
     $sdat = New-Object byte[] 0x1B0
     Set-Text $sdat 0 'SDAT'
     Set-U16 $sdat 4 0xFEFF

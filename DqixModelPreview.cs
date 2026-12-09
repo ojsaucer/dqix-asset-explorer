@@ -1946,6 +1946,48 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // A file opened from the catalog (a package member or a loose model) gets a context of its own, so
+    // the Models panel shows it with no second pick. It is not added to the texture library and it
+    // claims no verified texture binding: textures and clips come from the file and its siblings only.
+    public string OpenLooseModel(string nativePath)
+
+    {
+
+        if (String.IsNullOrEmpty(nativePath) || !File.Exists(nativePath)) throw new FileNotFoundException("Model file not found.", nativePath);
+
+        if (index == null) throw new InvalidOperationException("Wait for model index.");
+
+        string id = "opened:" + Path.GetFileName(nativePath);
+
+        foreach (DqixModelContext existing in index.Contexts)
+        {
+            if (!String.Equals(existing.Id, id, StringComparison.Ordinal)) continue;
+            SelectContext(id);
+            if (!active) StartPreview(false);
+            return id;
+        }
+
+        string hash = DqixModelResources.Hash(nativePath, CancellationToken.None);
+
+        DqixModelContext context = new DqixModelContext
+        {
+            Id = id, Source = "Opened file: " + Path.GetFileName(nativePath), OriginalId = id,
+            SourcePath = nativePath, SourceSHA256 = hash, NativePath = nativePath, NativeSHA256 = hash,
+            LastDisposition = "Opened from the catalog; textures and clips resolved from its own files"
+        };
+
+        context.AssetIds.Add(id);
+
+        index.Contexts.Add(context);
+
+        SelectContext(id);
+
+        if (!active) StartPreview(false);
+
+        return id;
+
+    }
+
     public void PreviewOriginalId(string originalId)
 
     {

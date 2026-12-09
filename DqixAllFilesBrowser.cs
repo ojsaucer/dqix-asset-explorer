@@ -469,7 +469,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         {
             if (!memberRowsShownHits) return;
             int index = memberRows.SelectedIndex;
-            if (index >= 0 && index < memberMatches.Count) SelectMemberMatch(index);
+            if (index >= 0 && index < memberMatches.Count) ActivateMember(index);
         };
         content.Controls.Add(memberRows, 0, 0);
         content.Controls.Add(hex, 1, 0);
@@ -765,6 +765,8 @@ public List<DqixCatalogMember> MemberIndexSnapshot() { return new List<DqixCatal
 // Raised on the UI thread when the member index is ready, from cache or from a fresh build, so
 // views that list members can fill themselves without polling.
 public event Action MemberIndexReady;
+// A member hit the user chose: the owning panel opens it, so no second pick is needed.
+public event Action<DqixCatalogMember> MemberActivated;
 
 // Load the cached member index for this workspace, or build it once on a worker thread. The cache
 // sits beside the prepared data and records the package count it was built from, so a cache from
@@ -823,6 +825,18 @@ public void LoadMemberIndex(string root)
         }
         catch (InvalidOperationException) { memberIndexBuilding = false; }
     });
+}
+
+// Choosing a member hit: the package is selected, and every attached panel is told which member to
+// open. The return value is the identity, or null when the package is not in the current view.
+public string ActivateMember(int index)
+{
+    if (index < 0 || index >= memberMatches.Count) throw new ArgumentOutOfRangeException("index");
+    DqixCatalogMember member = memberMatches[index];
+    string identity = SelectMemberMatch(index);
+    Action<DqixCatalogMember> handler = MemberActivated;
+    if (handler != null) handler(member);
+    return identity;
 }
 
 // A member hit is shown with its package path; choosing it selects that package so the member

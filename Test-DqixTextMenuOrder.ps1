@@ -102,6 +102,14 @@ $panel.SetOrder($false)
 Assert 'The panel can still show the file order' (!$panel.OrderIsMenuOrder)
 Assert 'The file order keeps every string' ($panel.StringCount -ge $table.Strings.Count)
 $panel.SetOrder($true)
+
+# A table file outside the loaded folder opens by path: this is how a catalog member reaches this panel.
+$opened = Join-Path $run 'str_opened.bin'
+[IO.File]::WriteAllBytes($opened, [IO.File]::ReadAllBytes($tablePath))
+$tablesBefore = $panel.TableCount
+Assert 'The text panel opens a table file by path' ($panel.OpenFile($opened) -and $panel.TableCount -eq $tablesBefore + 1 -and $panel.SelectedTablePath -eq $opened)
+[IO.File]::WriteAllBytes((Join-Path $run 'not_a_table.bin'), [byte[]](1,2,3,4,5,6,7,8))
+Assert 'A file that does not parse is refused, not shown as an empty table' (!$panel.OpenFile((Join-Path $run 'not_a_table.bin')) -and $panel.TableCount -eq $tablesBefore + 1)
 $panel.Dispose()
 
 [ordered]@{ Status = 'passed'; Assertions = $checks.Count; Checks = $checks.ToArray() } |

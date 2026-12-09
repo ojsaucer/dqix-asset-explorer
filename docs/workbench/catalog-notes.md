@@ -87,6 +87,22 @@ Four defects in the member half of the catalog are fixed:
 - The 400-row cap was silent. The status line now says `(first 400, more exist)` when it applies,
   and `MemberSearchLimited` reports it.
 
-Still open: a member hit selects its package, but no family panel accepts a package member path yet,
-so a model member still does not open the Models tab on that model. That is the next catalog step.
+## Member hits open their own panel (2026-12-09)
+
+Choosing a member hit now goes to the panel that owns it, with the file already open:
+
+| Member family | Panel | What is open |
+| --- | --- | --- |
+| model, animation (`.nsbmd`, `.nsbca`, `.nsbtp`, `.nsbma`, `.nsbta`) | Models | a context of its own, previewed (`DqixModelBrowser.OpenLooseModel`) |
+| audio, sequence (`.sdat`, `.swar`, `.strm`, `.swav`, `.sseq`) | Audio | its row selected, part list and MIDI sequence list filled (`DqixAudioBrowser.OpenFile`) |
+| text (`str_*.bin`, `.mes`) | Text | its table selected with records shown (`DqixTextBrowser.OpenFile`); a file that does not parse is refused, not shown empty |
+
+The member is copied out of its package into a session temp folder (`%TEMP%\dqix-member-<id>`) because
+no panel reads a package member directly. The package and the prepared workspace are not changed.
+A family with no panel says so in the status line instead of doing nothing.
+
+Assertions: `Test-DqixAllFilesBrowser.ps1` (the hit raises the activation event with that member),
+`Test-DqixAudioBrowser.ps1` (a file outside the folder opens and its row is selected),
+`Test-DqixTextMenuOrder.ps1` (a table opens by path; a non-table is refused) and
+`Test-DqixModelPreview.ps1` (an opened model file becomes its own context and is previewed).
 
