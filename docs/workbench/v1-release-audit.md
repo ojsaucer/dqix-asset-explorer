@@ -229,6 +229,39 @@ rate. The limits, written down so they are not rediscovered as faults:
   the colour conversion, with a mean absolute difference of 0.077 per channel. A later run that
   reports the FFmpeg digest is **not** a regression; a run that reports a digest near neither is.
 
+### The `.bmbl` sidecars, measured across all 1,992 files (2026-12-09)
+
+Evidence first, hypothesis second. Every `*.bmbl` in this workspace was measured:
+
+- **1,992 files**, sizes from **89** to **1,364** bytes, **310 distinct sizes**; the modal size is
+  **104 bytes** (273 files).
+- **Byte 0 is `0x10` in all 1,992 files.**
+- Byte 1 takes values that are multiples of 16 (`0x00, 0x10, 0x20 … 0xC0`), and each of those groups
+  spans nearly the whole size range (`0x20`: 162..1,364 bytes; `0x00`: 160..978), so byte 1 is not a
+  record count.
+- Three first-64-byte samples: `B01M0500.bmbl` (107 B) and `B01M0600.bmbl` (107 B) begin
+  `10 b0 00 00 05 09 00 00 00 90 00 03 12 00 07 43 02 00 0b 6e 00 04 aa …` and are **byte-identical
+  to each other**, which already says the block is not a per-map object list. `B02M0100.bmbl` (104 B)
+  shares that prefix through byte 24 and then diverges (`… 00 04 aa 00 12 a0 02 06 70 00 03 15 0f 00
+  27 50 …`).
+
+Hypothesis test: a header followed by count × fixed-size records. For every header 0..16 and record
+size 2..32, the share of files where `(size - header) % record == 0` was computed. **No pair with a
+record size of 2 or more fits every file.** The best is record size 2 at **1,119 of 1,992 files (56 %)**,
+which is the parity artefact of half the sizes being even, not a layout. Record-size 3 fits 693 files,
+and nothing else rises above that.
+
+The nibble histogram over the first 300 files is broad (counts from 2,416 to 39,380 across the sixteen
+nibbles), which is what an entropy-coded stream looks like and not what a plain cell grid looks like.
+
+Result: **no structure holds across the set**, so no map is drawn and R8 stays at 3. The test that
+failed, on how many files: header+record arithmetic fails on at least 873 of 1,992 files for every
+candidate with a record of 2 bytes or more, and byte 1 is not a count in any of the 1,992.
+
+What would unblock it: a named parser for the block. The decompilation names the loader handler and
+the `.bmbl` file name but not the decoder, and its only tile map is generated at runtime. The
+emulator scrape remains the alternative that reads layout from a running game.
+
 ### Map layout search in the DQI-haX repositories (2026-12-09)
 
 Looked before working around the gap. `DQIX/dqix-decomp` does mention maps, and the named things are
@@ -259,8 +292,8 @@ addresses, which then have to be reconciled with the file formats we read.
 ### R9 export safety sweep (2026-12-09)
 
 Every exporter is listed with the guard that protects it. "Tested" means
-`Test-DqixExportSafety.ps1` asks that exporter to do the wrong thing and sees it refused; it passes 16
-assertions.
+`Test-DqixExportSafety.ps1` asks that exporter to do the wrong thing and sees it refused; it passes 22
+assertions, including the audio panel's WAV and MIDI methods.
 
 | Exporter | Destination rule | Overwrite | Escape / containment | Tested |
 | --- | --- | --- | --- | --- |
@@ -271,7 +304,7 @@ assertions.
 | MIDI export, `DqixMidiExport` | path required | refuses an existing file | single file, no member names used | yes |
 | Movie JSON, `DqixModsActions.Export` | directory required | refuses a folder that holds files | fixed names from the file stem | yes |
 | MP4 export, `DqixMovieTools.ExportMp4` | path required | refuses an existing file | runs the external FFmpeg with quoted paths | yes |
-| WAV / native audio, `DqixAudioBrowser` | path required | refuses an existing file | writes the bytes it decoded, no member path | partly (panel path is manual) |
+| WAV / native audio, `DqixAudioBrowser` | path required | refuses an existing file | writes the bytes it decoded, no member path | yes (panel methods) |
 | Text tables, record CSV/JSON | path required | refuses an existing file | names built from the table id | partly |
 
 The sweep is honest about its reach: four exporters have a headless refusal test today, five are

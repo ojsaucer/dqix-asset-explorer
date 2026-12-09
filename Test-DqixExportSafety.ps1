@@ -70,6 +70,22 @@ if (Test-Path -LiteralPath $movie) {
     }
 }
 
+# Panel-driven exporters: the audio panel exposes the same refusals through its own methods.
+$soundDir = Join-Path $PSScriptRoot 'DQIX_DATA/a5bbe96f69256d97/b-50987fd22d0f-35e64eab/UNPACKED/data/data/sound'
+if (Test-Path -LiteralPath $soundDir) {
+    $audio = New-Object DqixAudioBrowser
+    $audio.LoadFromDirectory($soundDir)
+    $audio.SelectEntry('bgm.sdat')
+    $audio.SelectPart(0)
+    $takenWav = Join-Path $run 'taken.wav'
+    [IO.File]::WriteAllBytes($takenWav, [byte[]](0))
+    Refused 'Audio WAV export refuses an existing file' { $audio.ExportSelectedWavTo($takenWav) } 'already exists'
+    Refused 'Audio WAV export refuses an empty destination' { $audio.ExportSelectedWavTo('') } 'destination path is required'
+    $audio.SelectSequence(0)
+    Refused 'Audio MIDI export refuses an existing file' { $audio.ExportSelectedMidiTo($takenWav) } 'already exists'
+    $audio.Dispose()
+}
+
 [ordered]@{ Status = 'passed'; Assertions = $checks.Count; Checks = $checks.ToArray() } |
     ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $run 'result.json') -Encoding UTF8
 "PASS: $($checks.Count) export safety assertions. Evidence: $run"
