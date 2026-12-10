@@ -1855,7 +1855,32 @@ public sealed class DqixTextureViewer : Form
         browser.Canvas.Appearance = previewAppearance;
         SymbolBrowser = browser;
         TabPage tab = new TabPage("Battle UI") { Name = "SymbolTab" };
-        tab.Controls.Add(browser); inspectorTabs.TabPages.Add(tab);
+        tab.Controls.Add(browser);
+        // An empty battle-UI list has a reason, and the reason belongs on the panel. Without the
+        // optional package the list is empty because the data is not in this workspace, not because
+        // the panel failed, and the note says what the user can do about it.
+        if (browser.Library == null)
+        {
+            Label note = new Label
+            {
+                Name = "SymbolsMissingNote",
+                Dock = DockStyle.Top,
+                Height = 76,
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(10, 6, 10, 6),
+                AccessibleName = "Battle UI package note",
+                Text = "No Battle UI palette contexts are listed here. This workspace has no optional symbol " +
+                    "evidence package, so there is nothing to list; every other section works as usual. " +
+                    "To add it, prepare the workspace again with the symbol package in place and open the " +
+                    "viewer with its relative path and SHA-256. See docs/workbench/completion-status.md."
+            };
+            // Added after the fill control and left behind it in z-order: docking reserves the top
+            // band for the note first, and the browser fills what is left. Bringing it to the front
+            // would make the fill control dock first and cover it.
+            tab.Controls.Add(note);
+        }
+        inspectorTabs.TabPages.Add(tab);
         theme.Apply(tab);
     }
     private void EnsureFonts()
@@ -2302,18 +2327,35 @@ public sealed class DqixTextureViewer : Form
         Directory.CreateDirectory(directory);
         string[] families = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Research" };
         string[] names = { "textures", "sprites", "maps", "models", "fonts", "battle-ui", "audio", "player-preview", "all-files", "text", "research" };
+        // Every family, at the two window sizes the acceptance names. One clipped control leaves its
+        // size out of the step, so a family cannot pass by being photographed at the larger size only.
+        string[] sizeNames = { "1920x1080", "1366x768" };
         for (int i = 0; i < families.Length; i++)
         {
             SelfTestStep step = new SelfTestStep { Panel = "Workspace " + families[i] };
-            string picture = Path.Combine(directory, "20-workspace-" + (i + 1).ToString("00", CultureInfo.InvariantCulture) + "-" + names[i] + ".png");
+            List<string> pictures = new List<string>();
+            List<string> problems = new List<string>();
+            bool drawn = true;
             try
             {
                 OpenFamily(families[i]);
+                WindowState = FormWindowState.Normal;
                 Pump(1500);
-                bool drawn = Capture(picture);
-                string problems = ShellLayoutProblems();
-                step.Passed = drawn && problems == "no clipping found";
-                step.Detail = "opened through the one navigation surface; " + problems + "; picture: " + Path.GetFileName(picture);
+                foreach (string sizeName in sizeNames)
+                {
+                    string[] parts = sizeName.Split('x');
+                    Size = new Size(Int32.Parse(parts[0], CultureInfo.InvariantCulture), Int32.Parse(parts[1], CultureInfo.InvariantCulture));
+                    Pump(1000);
+                    string picture = Path.Combine(directory, "20-workspace-" + (i + 1).ToString("00", CultureInfo.InvariantCulture) + "-" + names[i] + "-" + sizeName + ".png");
+                    drawn = Capture(picture) && drawn;
+                    pictures.Add(Path.GetFileName(picture));
+                    string found = ShellLayoutProblems();
+                    if (found != "no clipping found") problems.Add(sizeName + ": " + found);
+                }
+                step.Passed = drawn && problems.Count == 0;
+                step.Detail = "opened through the one navigation surface at " + String.Join(" and ", sizeNames) +
+                    (problems.Count == 0 ? "; no clipping found" : "; " + String.Join("; ", problems.ToArray())) +
+                    "; pictures: " + String.Join(", ", pictures.ToArray());
             }
             catch (Exception error)
             {
@@ -2337,10 +2379,28 @@ public sealed class DqixTextureViewer : Form
             SetDarkMode(true); Pump(800);
             string dark = Path.Combine(directory, "22-window-1920-dark.png");
             bool darkDrawn = Capture(dark);
+            // A drop-down is its own window, so it needs its own picture. The menu must keep the theme
+            // and stay readable, and the renderer is the thing that decides both.
+            ToolStripMenuItem viewMenu = null;
+            foreach (ToolStripItem item in mainMenu.Items) if (item.Name == "ViewMenu") viewMenu = item as ToolStripMenuItem;
+            string menuPicture = Path.Combine(directory, "22b-window-1920-dark-menu.png");
+            bool menuDrawn = false;
+            bool menuThemed = false;
+            if (viewMenu != null)
+            {
+                viewMenu.ShowDropDown();
+                Pump(500);
+                menuDrawn = CaptureControl(viewMenu.DropDown, menuPicture);
+                menuThemed = mainMenu.Renderer is DqixMenuRenderer && viewMenu.DropDown.Renderer is DqixMenuRenderer;
+                viewMenu.HideDropDown();
+                Pump(200);
+            }
             SetDarkMode(darkWasOn); Pump(400);
             string problems = ShellLayoutProblems();
-            fullWindow.Passed = lightDrawn && darkDrawn && problems == "no clipping found";
-            fullWindow.Detail = "light and dark at 1920x1080; " + problems + "; pictures: " + Path.GetFileName(light) + ", " + Path.GetFileName(dark);
+            fullWindow.Passed = lightDrawn && darkDrawn && menuDrawn && menuThemed && problems == "no clipping found";
+            fullWindow.Detail = "light and dark at 1920x1080; " +
+                (menuThemed ? "the menu keeps the theme" : "the menu did not take the dark renderer") + "; " + problems +
+                "; pictures: " + Path.GetFileName(light) + ", " + Path.GetFileName(dark) + ", " + Path.GetFileName(menuPicture);
         }
         catch (Exception error)
         {
@@ -2389,6 +2449,94 @@ public sealed class DqixTextureViewer : Form
             scaled.Detail = "the scaled window could not be drawn: " + error.Message;
         }
         steps.Add(scaled);
+
+        // The layout after a restart. The close path's own save writes the file, and a second process
+        // opens the same workspace and reports what it restored. This is the file and a new window,
+        // not a value read back from the form that wrote it.
+        SelfTestStep restart = new SelfTestStep { Panel = "Layout after restart" };
+        string layoutFile = String.IsNullOrEmpty(shellLayoutDirectory) ? null : Path.Combine(shellLayoutDirectory, DqixShellLayout.FileNameOnly);
+        byte[] layoutBefore = layoutFile != null && File.Exists(layoutFile) ? File.ReadAllBytes(layoutFile) : null;
+        Size sizeBefore = Size;
+        string sectionBefore = ActiveSection;
+        bool gridBefore = gridLayout;
+        try
+        {
+            if (layoutFile == null) throw new InvalidOperationException("the viewer has no preference directory to save a layout in");
+            Size = new Size(1500, 900);
+            Pump(800);
+            OpenFamily("Sprites");
+            Pump(800);
+            SetGridLayout(true);
+            Pump(300);
+            browserSplit.SplitterDistance = 700;
+            Pump(300);
+            CaptureShellLayout();
+            // Read the file back the way the next launch reads it, so a write failure and a restore
+            // failure cannot look the same in the report.
+            DqixShellLayout written = DqixShellLayout.Open(shellLayoutDirectory);
+            string fileState = File.Exists(layoutFile) ? new FileInfo(layoutFile).Length + " bytes" : "no file";
+            string readBack = "file " + fileState + ", section " + written.Section + ", list " + written.BrowserSplitWidth +
+                (String.IsNullOrEmpty(written.LastError) ? "" : ", error: " + written.LastError);
+
+            string restartPictures = Path.Combine(directory, "restart");
+            Directory.CreateDirectory(restartPictures);
+            // The second process must open the same workspace this window opened, or it reads another
+            // preference folder. That workspace is the parent of the state folder, not the prepared
+            // build the library happens to sit in.
+            string workspace = Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(shellLayoutDirectory)));
+            if (String.IsNullOrEmpty(workspace)) workspace = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
+                "-ShellProbe \"1500x900\" -Workspace \"" + workspace + "\" -Screenshots \"" + restartPictures + "\"");
+            start.UseShellExecute = false;
+            start.RedirectStandardOutput = true;
+            start.RedirectStandardError = true;
+            start.CreateNoWindow = true;
+            string output = "";
+            int exit = -1;
+            using (System.Diagnostics.Process probe = System.Diagnostics.Process.Start(start))
+            {
+                output = probe.StandardOutput.ReadToEnd() ?? "";
+                probe.StandardError.ReadToEnd();
+                if (!probe.WaitForExit(180000)) exit = -2; else exit = probe.ExitCode;
+            }
+            bool sizeRestored = output.Contains("Window 1500x900");
+            bool splitRestored = output.Contains("List pane 700 px");
+            bool sectionRestored = output.Contains("section Sprites");
+            restart.Passed = exit == 0 && sizeRestored && splitRestored && sectionRestored;
+            restart.Detail = "saved by the close path at 1500x900 with the list at 700 px on Sprites, then a second process opened the workspace: exit " + exit +
+                ", " + (sizeRestored ? "window 1500x900" : "window size not restored") +
+                ", " + (sectionRestored ? "section Sprites" : "section not restored") +
+                ", " + (splitRestored ? "list 700 px" : "list width not restored") +
+                "; saved " + readBack + "; picture: restart/probe-1500x900.png";
+        }
+        catch (Exception error)
+        {
+            restart.Passed = false;
+            restart.Detail = "the layout could not be checked after a restart: " + error.Message;
+        }
+        finally
+        {
+            // The self-test uses the real preference folder, so the layout it had before this step is
+            // put back byte for byte. A test run leaves no user state behind.
+            try
+            {
+                if (layoutFile != null)
+                {
+                    if (layoutBefore != null) File.WriteAllBytes(layoutFile, layoutBefore);
+                    else if (File.Exists(layoutFile)) File.Delete(layoutFile);
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                SetGridLayout(gridBefore);
+                Size = sizeBefore;
+                if (sectionBefore != ActiveSection) OpenFamily(sectionBefore);
+                Pump(500);
+            }
+            catch (Exception) { }
+        }
+        steps.Add(restart);
         return steps;
     }
 
@@ -2665,6 +2813,26 @@ public sealed class DqixTextureViewer : Form
                     if (colours.Count > 24) return true;
                 }
             return colours.Count > 24;
+        }
+    }
+
+    /// <summary>Saves a picture of one control. A drop-down menu is its own window, so the form's
+    /// picture never shows it.</summary>
+    bool CaptureControl(Control control, string path)
+    {
+        if (control == null || control.Width <= 0 || control.Height <= 0) return false;
+        using (Bitmap picture = new Bitmap(control.Width, control.Height))
+        {
+            control.DrawToBitmap(picture, new Rectangle(0, 0, control.Width, control.Height));
+            picture.Save(path, ImageFormat.Png);
+            HashSet<int> colours = new HashSet<int>();
+            for (int y = 0; y < picture.Height; y += 3)
+                for (int x = 0; x < picture.Width; x += 3)
+                {
+                    colours.Add(picture.GetPixel(x, y).ToArgb());
+                    if (colours.Count > 16) return true;
+                }
+            return colours.Count > 16;
         }
     }
 
@@ -3287,7 +3455,24 @@ public sealed class DqixTextureViewer : Form
         }
     }
     public DqixTextureViewer(DqixViewerLibrary library, string savedSelectionDirectory)
-        : this(library, new DqixSavedSelections(library, savedSelectionDirectory)) { }
+        : this(library, new DqixSavedSelections(library, ResolveSavedSelectionDirectory(savedSelectionDirectory))) { }
+
+    /// <summary>
+    /// The saved-selection store refuses any entry it did not write, and the theme preference folder
+    /// is created beside it. The launcher gives the store its own "selections" folder; a caller that
+    /// names the shared "VIEWER_USER_DATA" folder gets the same layout here, so the preference folder
+    /// can never land inside the store and stop the next launch with "unexpected file".
+    /// </summary>
+    static string ResolveSavedSelectionDirectory(string directory)
+    {
+        if (String.IsNullOrWhiteSpace(directory)) return directory;
+        string full;
+        try { full = Path.GetFullPath(directory); } catch (Exception) { return directory; }
+        string trimmed = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string leaf = Path.GetFileName(trimmed);
+        if (String.Equals(leaf, "VIEWER_USER_DATA", StringComparison.OrdinalIgnoreCase)) return Path.Combine(trimmed, "selections");
+        return trimmed;
+    }
 
     public DqixTextureViewer(DqixViewerLibrary library, DqixSavedSelections savedSelectionStore)
     {
@@ -4102,7 +4287,7 @@ public sealed class DqixTextureViewer : Form
         AddNavigationItem(navigate, "Research", "");
         menu.Items.Add(navigate);
 
-        ToolStripMenuItem view = new ToolStripMenuItem("&View");
+        ToolStripMenuItem view = new ToolStripMenuItem("&View") { Name = "ViewMenu" };
         gridMenuItem = CheckMenuItem("Grid layout", false, delegate(bool on) { SetGridLayout(on); });
         themeMenuItem = CheckMenuItem("Dark theme", false, delegate(bool on) { SetDarkMode(on); });
         detailsMenuItem = CheckMenuItem("Details", false, delegate(bool on) { SetDetails(on); });
@@ -4491,19 +4676,36 @@ public sealed class DqixTextureViewer : Form
         }
         ApplyTheme();
     }
-    // Tool strips paint their items directly, so the theme colors the strip and each item. The menu's
-    // drop-downs keep the system look: a light drop-down with readable text is better than a dark one
-    // with system-colored text.
+    // Tool strips paint their items directly, so the theme colors the strip and each item. In the dark
+    // theme the menu and the toolbar also take a themed renderer: a drop-down inherits its owner's
+    // renderer, so the menus inside a dark window are dark too, with text, arrows and check marks
+    // drawn by the theme instead of the system's light palette.
     public void ApplyStripColors(ToolStrip strip)
     {
         if (strip == null) return;
         strip.BackColor = theme.ControlSurface;
         strip.ForeColor = theme.Text;
-        foreach (ToolStripItem item in strip.Items)
+        foreach (ToolStripItem item in strip.Items) ApplyStripItemColors(item);
+        if (theme.IsDark && (strip is MenuStrip || strip == mainToolbar))
         {
-            item.BackColor = theme.ControlSurface;
-            item.ForeColor = theme.Text;
+            strip.RenderMode = ToolStripRenderMode.Professional;
+            strip.Renderer = new DqixMenuRenderer(theme);
         }
+        else
+        {
+            strip.RenderMode = ToolStripRenderMode.System;
+            strip.Renderer = null;
+        }
+    }
+
+    private void ApplyStripItemColors(ToolStripItem item)
+    {
+        if (item == null) return;
+        item.BackColor = theme.ControlSurface;
+        item.ForeColor = theme.Text;
+        ToolStripDropDownItem dropDown = item as ToolStripDropDownItem;
+        if (dropDown == null) return;
+        foreach (ToolStripItem child in dropDown.DropDownItems) ApplyStripItemColors(child);
     }
 
     private void ApplyTheme()
@@ -4515,6 +4717,7 @@ public sealed class DqixTextureViewer : Form
             if (MapBrowser != null) MapBrowser.Theme = theme;
             if (ModelBrowser != null) ModelBrowser.DarkMode = theme.IsDark;
             if (navigation != null) navigation.BackColor = theme.NavBackground;
+            ApplyStripColors(mainMenu);
             ApplyStripColors(mainToolbar);
             ApplyStripColors(statusStrip);
             UpdateSectionButtons();

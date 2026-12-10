@@ -1,5 +1,6 @@
 {
     "Generated":  "2026-12-10",
+    "Note":  "The compiled app in src/DqixDesktop is the product and carries the V1.0 shell (one navigation column, one menu, one toolbar, one status area). The shipped PowerShell copy of DqixTextureViewer.cs keeps the old shell. That difference is a waiver, not a silent pass: it is recorded here with the commit that made it, and any other change on either side still fails Test-DqixHelperDrift.ps1.",
     "Pairs":  [
                   {
                       "File":  "DqixModelResources.cs",
@@ -21,9 +22,11 @@
                   },
                   {
                       "File":  "DqixTextureViewer.cs",
-                      "ChangedLines":  1409,
-                      "Hunks":  63,
-                      "DiffSHA256":  "8419da97227bc4b1e02365290256baf61606a95f7cda480822568111f89f506f"
+                      "ChangedLines":  1624,
+                      "Hunks":  65,
+                      "DiffSHA256":  "edae56b1dc0fdbc005fdbb9b5c83b98acb5cdf3ebcbf1fe0ddb933fad228656b",
+                      "Waiver":  "The legacy PowerShell copy keeps the old shell; the compiled C# app is the product.",
+                      "WaiverCommit":  "9777814"
                   },
                   {
                       "File":  "DqixViewerStartup.cs",
