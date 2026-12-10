@@ -126,6 +126,14 @@ try {
     Assert 'the first run writes the stage output and its record' ((Test-Path -LiteralPath (Join-Path $stageOutput 'candidates.csv') -PathType Leaf) -and (Test-Path -LiteralPath $receiptPath -PathType Leaf))
     $firstReceipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
     Assert 'the first run records the stage as executed' ($firstReceipt.Mode -eq 'executed' -and @($firstReceipt.Files).Count -gt 0)
+    # The stage built in a temporary folder that was moved into place; the rows must name the folder
+    # the images ended up in, or every later stage reads a path that no longer exists.
+    $stagedText = Get-Content -LiteralPath (Join-Path $stageOutput 'candidates.csv') -Raw
+    $stagedRows = @(Import-Csv -LiteralPath (Join-Path $stageOutput 'candidates.csv'))
+    if ($stagedRows.Count -gt 0) { Write-Host ('First staged ImagePath: ' + $stagedRows[0].ImagePath) }
+    Assert 'the staged rows never name the temporary folder' (-not ($stagedText -match '\.candidates\.staging-'))
+    Assert 'the staged rows name the final folder, not the temporary one' (@($stagedRows |
+        Where-Object { $_.ImagePath -notlike ($stageOutput + '\images\*') }).Count -eq 0)
     $firstHash = (Get-FileHash -LiteralPath (Join-Path $stageOutput 'candidates.csv') -Algorithm SHA256).Hash
 
     & $dotnetHost $appDll @stageArgs | Out-Null

@@ -195,7 +195,7 @@ namespace Dqix.Preparation
                 }
                 else if (stage.Name == "candidates")
                 {
-                    CandidateStage.Summary result = CandidateStage.RunFull(data, sourceRoot, staging, logger, token);
+                    CandidateStage.Summary result = CandidateStage.RunFull(data, sourceRoot, staging, logger, token, target);
                     summary = result.CandidateOccurrences.ToString(CultureInfo.InvariantCulture) + " rows, " +
                         result.ReviewItems.ToString(CultureInfo.InvariantCulture) + " review, " +
                         result.Images.ToString(CultureInfo.InvariantCulture) + " images across " +

@@ -75,16 +75,20 @@ namespace Dqix.Preparation
         /// <summary>Runs only the 2D passes. Used for the slice parity check and the stage tests.</summary>
         public static Summary RunTwoDimensional(string buildDirectory, string sourceRoot, string outputDirectory, Action<string> log, CancellationToken token)
         {
-            return RunCore(buildDirectory, sourceRoot, outputDirectory, false, log, token);
+            return RunCore(buildDirectory, sourceRoot, outputDirectory, false, log, token, null);
         }
 
-        /// <summary>The whole stage: Nitro contexts first, then the 2D passes, then the alias rows.</summary>
-        public static Summary RunFull(string buildDirectory, string sourceRoot, string outputDirectory, Action<string> log, CancellationToken token)
+        /// <summary>
+        /// The whole stage: Nitro contexts first, then the 2D passes, then the alias rows. When the body
+        /// builds in a staging folder that is moved into place afterwards, imagePathRoot names the folder
+        /// the images end up in, so the rows never point at a temporary folder.
+        /// </summary>
+        public static Summary RunFull(string buildDirectory, string sourceRoot, string outputDirectory, Action<string> log, CancellationToken token, string imagePathRoot = null)
         {
-            return RunCore(buildDirectory, sourceRoot, outputDirectory, true, log, token);
+            return RunCore(buildDirectory, sourceRoot, outputDirectory, true, log, token, imagePathRoot);
         }
 
-        static Summary RunCore(string buildDirectory, string sourceRoot, string outputDirectory, bool nitro, Action<string> log, CancellationToken token)
+        static Summary RunCore(string buildDirectory, string sourceRoot, string outputDirectory, bool nitro, Action<string> log, CancellationToken token, string imagePathRoot)
         {
             if (log == null) log = delegate(string message) { };
             string data = Path.GetFullPath(buildDirectory);
@@ -419,6 +423,15 @@ namespace Dqix.Preparation
                 }
             }
 
+            // The script writes its rows straight into TEXTURE_CANDIDATES. A staged body builds beside
+            // the build folder, so its rows must name the destination instead of the temporary folder.
+            if (!String.IsNullOrEmpty(imagePathRoot))
+            {
+                string destination = Path.GetFullPath(imagePathRoot);
+                foreach (Candidate candidate in candidates)
+                    if (candidate.ImagePath != null && candidate.ImagePath.StartsWith(output + "\\", StringComparison.OrdinalIgnoreCase))
+                        candidate.ImagePath = Path.Combine(destination, candidate.ImagePath.Substring(output.Length + 1));
+            }
             WriteCsv(Path.Combine(output, "candidates.csv"), CandidateColumns, candidates.Count == 0 ? null : CandidateLines(candidates));
             WriteCsv(Path.Combine(output, "review.csv"), ReviewColumns, review.Count == 0 ? null : ReviewLines(review));
             WriteSummary(Path.Combine(output, "summary.json"), candidates.Count, review.Count, nitroContexts, sequence);
