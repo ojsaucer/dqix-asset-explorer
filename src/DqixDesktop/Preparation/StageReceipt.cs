@@ -16,6 +16,8 @@ namespace Dqix.Preparation
     {
         public const int SchemaVersion = 1;
         public const int CacheSchemaVersion = 1;
+        // A stage record lists every file the stage wrote, so the textures record passes 14 MB.
+        public const int MaxRecordLength = 256 * 1024 * 1024;
 
         public sealed class Receipt
         {
@@ -41,7 +43,7 @@ namespace Dqix.Preparation
 
         public static Receipt Read(string path)
         {
-            Dictionary<string, object> root = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+            Dictionary<string, object> root = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path), MaxRecordLength) as Dictionary<string, object>;
             if (root == null) throw new InvalidDataException("Stage receipt is not a JSON object: " + path);
             Receipt receipt = new Receipt
             {

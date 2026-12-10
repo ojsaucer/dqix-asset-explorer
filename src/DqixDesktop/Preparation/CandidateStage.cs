@@ -25,20 +25,21 @@ namespace Dqix.Preparation
             public string OutputDirectory;
         }
 
-        sealed class Candidate
+        internal sealed class Candidate
         {
             public string ImagePath, Source, SourcePath, SourceTexture, Palette, Evidence, Kind, Category, Language,
                 OriginalId, Layout, PaletteSource, PalettePath, Bindings, DecodedSourcePath, WrapperChain;
         }
 
-        sealed class ReviewRow
+        internal sealed class ReviewRow
         {
             public string Source, SourcePath, OriginalId, Reason;
         }
 
-        sealed class TwoFile
+        internal sealed class TwoFile
         {
-            public string Key, Source, Path, Kind;
+            public string Key, Source, Path, Kind, Decoded, Context, Status, Canonical, Id, Parent, Extension;
+            public bool IsNitro;
         }
 
         sealed class ImageRow
@@ -74,6 +75,17 @@ namespace Dqix.Preparation
         /// <summary>Runs only the 2D passes. Used for the slice parity check and the stage tests.</summary>
         public static Summary RunTwoDimensional(string buildDirectory, string sourceRoot, string outputDirectory, Action<string> log, CancellationToken token)
         {
+            return RunCore(buildDirectory, sourceRoot, outputDirectory, false, log, token);
+        }
+
+        /// <summary>The whole stage: Nitro contexts first, then the 2D passes, then the alias rows.</summary>
+        public static Summary RunFull(string buildDirectory, string sourceRoot, string outputDirectory, Action<string> log, CancellationToken token)
+        {
+            return RunCore(buildDirectory, sourceRoot, outputDirectory, true, log, token);
+        }
+
+        static Summary RunCore(string buildDirectory, string sourceRoot, string outputDirectory, bool nitro, Action<string> log, CancellationToken token)
+        {
             if (log == null) log = delegate(string message) { };
             string data = Path.GetFullPath(buildDirectory);
             string twoRoot = Path.Combine(data, "TEXTURE_2D");
@@ -92,12 +104,13 @@ namespace Dqix.Preparation
             // files.csv rows keep the export identity; the 2D passes name them with the 2D namespace.
             Dictionary<string, TwoFile> exportFiles = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, TwoFile> twoFiles = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, TwoFile> sources = new Dictionary<string, TwoFile>(StringComparer.Ordinal);
+            Dictionary<string, TwoFile> byPath = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
             List<string[]> filesRows = ReadCsv(Path.Combine(twoRoot, "files.csv"));
             List<string[]> imageRows = ReadCsv(Path.Combine(twoRoot, "images.csv"));
             Dictionary<string, int> fileIndex = Index(filesRows[0]);
             Dictionary<string, int> imageIndex = Index(imageRows[0]);
 
-            List<string> canonicalIds = new List<string>();
             for (int i = 1; i < filesRows.Count; i++)
             {
                 token.ThrowIfCancellationRequested();
@@ -107,12 +120,78 @@ namespace Dqix.Preparation
                     Key = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "Id"),
                     Source = Cell(row, fileIndex, "Source"),
                     Path = Cell(row, fileIndex, "Path"),
-                    Kind = Cell(row, fileIndex, "Kind")
+                    Kind = Cell(row, fileIndex, "Kind"),
+                    Decoded = Cell(row, fileIndex, "Path"),
+                    Context = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "Parent"),
+                    Status = Cell(row, fileIndex, "Status"),
+                    Canonical = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "CanonicalId"),
+                    Id = Cell(row, fileIndex, "Id"),
+                    Parent = Cell(row, fileIndex, "Parent"),
+                    Extension = Cell(row, fileIndex, "Extension")
                 };
                 allRecords.Add(record);
+                sources[record.Key] = record;
+                byPath[record.Path] = record;
                 exportFiles[Cell(row, fileIndex, "Id")] = record;
                 twoFiles[Cell(row, fileIndex, "Id")] = new TwoFile { Key = twoNamespace + ":" + Cell(row, fileIndex, "Id"), Source = record.Source, Path = record.Path, Kind = record.Kind };
             }
+            // The Nitro half reads the export manifest: those rows carry the archive extension and the
+            // decoded copy of an unresolved resource.
+            List<TwoFile> exportRecords = new List<TwoFile>();
+            List<string[]> exportRows = ReadCsv(Path.Combine(data, "TEXTURE_EXPORT\\files.csv"));
+            Dictionary<string, int> exportIndex = Index(exportRows[0]);
+            for (int i = 1; i < exportRows.Count; i++)
+            {
+                string[] row = exportRows[i];
+                TwoFile record = new TwoFile
+                {
+                    Key = "TEXTURE_EXPORT:" + Cell(row, exportIndex, "Id"),
+                    Source = Cell(row, exportIndex, "Source"),
+                    Path = Cell(row, exportIndex, "Path"),
+                    Kind = Cell(row, exportIndex, "Kind"),
+                    Decoded = Cell(row, exportIndex, "Path"),
+                    Context = "TEXTURE_EXPORT:" + Cell(row, exportIndex, "Parent"),
+                    Status = Cell(row, exportIndex, "Status"),
+                    Canonical = "TEXTURE_EXPORT:" + Cell(row, exportIndex, "CanonicalId"),
+                    Id = Cell(row, exportIndex, "Id"),
+                    Parent = Cell(row, exportIndex, "Parent"),
+                    Extension = Cell(row, exportIndex, "Extension")
+                };
+                exportRecords.Add(record);
+                sources[record.Key] = record;
+                byPath[record.Path] = record;
+            }
+            // The effects export is optional; when it exists its rows join the same record set.
+            string effectsManifest = Path.Combine(data, "TEXTURE_EFFECTS\\files.csv");
+            if (File.Exists(effectsManifest))
+            {
+                List<string[]> effectsRows = ReadCsv(effectsManifest);
+                Dictionary<string, int> effectsIndex = Index(effectsRows[0]);
+                for (int i = 1; i < effectsRows.Count; i++)
+                {
+                    string[] row = effectsRows[i];
+                    TwoFile record = new TwoFile
+                    {
+                        Key = "TEXTURE_EFFECTS:" + Cell(row, effectsIndex, "Id"),
+                        Source = "data\\effect\\" + Cell(row, effectsIndex, "Source"),
+                        Path = Cell(row, effectsIndex, "Path"),
+                        Kind = Cell(row, effectsIndex, "Kind"),
+                        Decoded = Cell(row, effectsIndex, "Path"),
+                        Context = "TEXTURE_EFFECTS:" + Cell(row, effectsIndex, "Parent"),
+                        Status = Cell(row, effectsIndex, "Status"),
+                        Canonical = "TEXTURE_EFFECTS:" + Cell(row, effectsIndex, "CanonicalId"),
+                        Id = Cell(row, effectsIndex, "Id"),
+                        Parent = Cell(row, effectsIndex, "Parent"),
+                        Extension = Cell(row, effectsIndex, "Extension")
+                    };
+                    exportRecords.Add(record);
+                    sources[record.Key] = record;
+                    byPath[record.Path] = record;
+                }
+            }
+            int sequence = 0;
+            int nitroContexts = 0;
+            if (nitro) nitroContexts = CandidateNitro.Run(data, sourceRoot, output, exportRecords, sources, byPath, candidates, review, ref sequence, log, token);
 
             List<ImageRow> images = new List<ImageRow>();
             for (int i = 1; i < imageRows.Count; i++)
@@ -145,7 +224,6 @@ namespace Dqix.Preparation
             List<ImageRow> screens = new List<ImageRow>();
             foreach (ImageRow image in images) if (image.Kind == "screen-layer") screens.Add(image);
 
-            int sequence = 0;
             foreach (RowGroup group in spriteGroups)
             {
                 token.ThrowIfCancellationRequested();
@@ -301,26 +379,19 @@ namespace Dqix.Preparation
             // Exact duplicate archives take alias rows that point at the same image bytes.
             List<Candidate> baseCandidates = new List<Candidate>(candidates);
             List<string> canonicalSources = new List<string>();
-            Dictionary<string, string> canonicalKeyOf = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (int i = 1; i < filesRows.Count; i++)
+            List<TwoFile> duplicates = new List<TwoFile>();
+            foreach (TwoFile record in exportRecords)
             {
-                string[] row = filesRows[i];
-                if (Cell(row, fileIndex, "Status") != "duplicate-archive") continue;
-                TwoFile duplicate = exportFiles[Cell(row, fileIndex, "Id")];
-                string canonicalKey = "TEXTURE_EXPORT:" + Cell(row, fileIndex, "CanonicalId");
-                canonicalKeyOf[duplicate.Key] = canonicalKey;
+                if (record.Status != "duplicate-archive") continue;
                 TwoFile canonical;
-                if (exportFiles.TryGetValue(Cell(row, fileIndex, "CanonicalId"), out canonical)) canonicalSources.Add(canonical.Source);
+                if (!sources.TryGetValue(record.Canonical ?? "", out canonical)) continue;
+                duplicates.Add(record);
+                canonicalSources.Add(canonical.Source);
             }
             Dictionary<string, List<Candidate>> aliases = ArchiveAliasIndex(baseCandidates, canonicalSources);
-            foreach (KeyValuePair<string, string> pair in canonicalKeyOf)
+            foreach (TwoFile duplicate in duplicates)
             {
-                TwoFile duplicate = null;
-                foreach (TwoFile record in allRecords) if (record.Key == pair.Key) { duplicate = record; break; }
-                if (duplicate == null) continue;
-                TwoFile canonical = null;
-                foreach (TwoFile record in allRecords) if (record.Key == pair.Value) { canonical = record; break; }
-                if (canonical == null) continue;
+                TwoFile canonical = sources[duplicate.Canonical];
                 List<Candidate> matches;
                 if (!aliases.TryGetValue(canonical.Source, out matches)) continue;
                 foreach (Candidate candidate in matches)
@@ -350,9 +421,9 @@ namespace Dqix.Preparation
 
             WriteCsv(Path.Combine(output, "candidates.csv"), CandidateColumns, candidates.Count == 0 ? null : CandidateLines(candidates));
             WriteCsv(Path.Combine(output, "review.csv"), ReviewColumns, review.Count == 0 ? null : ReviewLines(review));
-            WriteSummary(Path.Combine(output, "summary.json"), candidates.Count, review.Count, 0, sequence);
-            log("DQIX candidates (2D): " + Text(candidates.Count) + " rows, " + Text(review.Count) + " review, " + Text(sequence) + " images; " + output);
-            return new Summary { CandidateOccurrences = candidates.Count, ReviewItems = review.Count, NitroContexts = 0, Images = sequence, OutputDirectory = output };
+            WriteSummary(Path.Combine(output, "summary.json"), candidates.Count, review.Count, nitroContexts, sequence);
+            log("DQIX candidates: " + Text(candidates.Count) + " rows, " + Text(review.Count) + " review, " + Text(sequence) + " images; " + output);
+            return new Summary { CandidateOccurrences = candidates.Count, ReviewItems = review.Count, NitroContexts = nitroContexts, Images = sequence, OutputDirectory = output };
         }
 
         static Dictionary<string, List<Candidate>> ArchiveAliasIndex(List<Candidate> candidates, List<string> canonicalSources)
@@ -400,7 +471,7 @@ namespace Dqix.Preparation
             return groups;
         }
 
-        static void AddImage(List<Candidate> candidates, string output, TwoFile record, Bitmap bitmap, string name, string palette,
+        internal static void AddImage(List<Candidate> candidates, string output, TwoFile record, Bitmap bitmap, string name, string palette,
             string evidence, string kind, string layout, TwoFile paletteRecord, string bindings, ref int sequence)
         {
             sequence++;
@@ -428,7 +499,7 @@ namespace Dqix.Preparation
             });
         }
 
-        static ReviewRow ReviewOf(TwoFile record, string reason)
+        internal static ReviewRow ReviewOf(TwoFile record, string reason)
         {
             return new ReviewRow { Source = record.Source, SourcePath = record.Path, OriginalId = record.Key, Reason = reason };
         }
@@ -651,7 +722,16 @@ namespace Dqix.Preparation
 
         static string Bool(bool value) { return value ? "True" : "False"; }
 
-        static string Text(int value) { return value.ToString(CultureInfo.InvariantCulture); }
+        internal static string Text(int value) { return value.ToString(CultureInfo.InvariantCulture); }
+
+        /// <summary>
+        /// The text PowerShell puts in Exception.Message for a failed .NET method call. It reaches
+        /// review.csv, so a failure must read the same as the script's.
+        /// </summary>
+        internal static string PowerShellCall(string method, int arguments, Exception failure)
+        {
+            return "Exception calling \"" + method + "\" with \"" + Text(arguments) + "\" argument(s): \"" + failure.Message + "\"";
+        }
 
         static Dictionary<string, int> Index(string[] header)
         {

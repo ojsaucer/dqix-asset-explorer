@@ -3074,9 +3074,9 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixTextureCandidates.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-09",
-                                       "DurationSeconds":  224
+                                       "DurationSeconds":  2100
                                    },
-                      "Note":  "Passes in 224 s on this machine (10 assertions, measured 2026-12-09) and prints SKIP without a prepared build or the desktop build. Compares the compiled 2D slice of the candidates stage with Get-DqixTextureCandidates.ps1 -TwoDimensionalOnly on the same TEXTURE_2D: 11,818 files both sides, 11,815 PNGs with the same SHA256, identical review.csv and summary.json, identical candidates.csv after the output folder name is normalised, and a refused second run that leaves the output untouched. The Nitro half of the stage is a later slice and is not covered.",
+                      "Note":  "Prints SKIP without a prepared build or the desktop build. Compares the whole compiled candidates stage with Get-DqixTextureCandidates.ps1 on the same TEXTURE_2D and TEXTURE_EXPORT: 23,466 files both sides, 0 missing, 0 extra, 0 size or SHA256 differences across 21,063 PNGs and 2,400 tool logs, identical review.csv and summary.json, and identical candidates.csv after the output folder name is normalised. It then runs the stage path on a small synthetic build and checks the four paths: first run executes, second run reuses the verified record, a tampered record redoes the stage and restores the output, and a broken input fails with the previous output untouched and no temporary folder left. 19 assertions, about 35 minutes on this machine (measured 2026-12-09), because each side runs the apicula tool for 3,216 contexts.",
                       "Blocker":  ""
                   },
                   {

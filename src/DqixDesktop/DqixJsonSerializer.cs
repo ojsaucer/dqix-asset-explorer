@@ -81,7 +81,14 @@ namespace Dqix.Data
 
         public object DeserializeObject(string json)
         {
-            Check(json);
+            return DeserializeObject(json, MaxJsonLength);
+        }
+
+        /// <summary>Reads a record this build wrote itself, where the caller sets the size bound.</summary>
+        public object DeserializeObject(string json, int maxLength)
+        {
+            if (json == null) throw new ArgumentNullException("json");
+            if (json.Length > maxLength) throw new ArgumentException("JSON text exceeds the configured size bound.", "json");
             using (JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = RecursionLimit >= 1 ? RecursionLimit : 100 }))
                 return DqixObjectConverter.Materialize(document.RootElement);
         }

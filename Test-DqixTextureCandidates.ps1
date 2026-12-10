@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-Compares the ported C# candidates 2D slice with the script on the same prepared workspace.
+Compares the ported C# candidates stage with the script on the same prepared workspace.
 .DESCRIPTION
 Real-checkpoint suite. It needs a prepared build under DQIX_DATA and the desktop build. It runs
-Export-DqixTextureCandidates.ps1 -TwoDimensionalOnly and the compiled 2D slice on the same
-TEXTURE_2D, then compares the file list, every size, the SHA256 of every file, and both reports
-line by line. Evidence printed: counts for files, images, candidate rows and review rows.
-The Nitro half of the stage is a later slice and is not covered here.
+Get-DqixTextureCandidates.ps1 and the compiled stage on the same TEXTURE_2D and TEXTURE_EXPORT,
+then compares the file list, every size, the SHA256 of every file, and every report line by line.
+It then runs the stage path on a small synthetic build: first run executes, second run reuses the
+verified record, a tampered record redoes the stage, and a broken input fails without touching the
+previous output and without leaving a temporary folder.
 #>
 param()
 Set-StrictMode -Version Latest
@@ -21,11 +22,11 @@ $dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
 $preparedBuilds = @(Get-ChildItem -Path (Join-Path $PSScriptRoot 'DQIX_DATA\*\*\TEXTURE_2D') -Directory -ErrorAction SilentlyContinue |
     Where-Object { Test-Path -LiteralPath (Join-Path $_.Parent.FullName 'TEXTURE_EXPORT\files.csv') -PathType Leaf } | Sort-Object FullName)
 if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnetHost -PathType Leaf) -or $preparedBuilds.Count -eq 0) {
-    Write-Host 'SKIP: the C# candidates 2D slice needs the desktop build and a prepared workspace.'
+    Write-Host 'SKIP: the C# candidates stage needs the desktop build and a prepared workspace.'
     return
 }
 $build = $preparedBuilds[0].Parent.FullName
-$root = Join-Path $env:TEMP ('opencode\dqix-candidates-2d-' + [guid]::NewGuid().ToString('N'))
+$root = Join-Path $env:TEMP ('opencode\dqix-candidates-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($root)
 $previous = $ErrorActionPreference
@@ -33,9 +34,9 @@ try {
     # Two folders of the same name length keep every recorded path the same length.
     $scriptOutput = Join-Path $root 'script'
     $csharpOutput = Join-Path $root 'csharp'
-    & (Join-Path $PSScriptRoot 'Get-DqixTextureCandidates.ps1') -Workspace $build -OutputDirectory $scriptOutput -TwoDimensionalOnly | Out-Null
-    & $dotnetHost $appDll '-Candidates2d' $build '-Out' $csharpOutput '-SourceRoot' $PSScriptRoot | Out-Null
-    Assert 'the C# candidates 2D slice exits cleanly' ($LASTEXITCODE -eq 0)
+    & (Join-Path $PSScriptRoot 'Get-DqixTextureCandidates.ps1') -Workspace $build -OutputDirectory $scriptOutput | Out-Null
+    & $dotnetHost $appDll '-Candidates' $build '-Out' $csharpOutput '-SourceRoot' $PSScriptRoot | Out-Null
+    Assert 'the C# candidates stage exits cleanly' ($LASTEXITCODE -eq 0)
 
     function Map-Tree([string]$Root) {
         $map = @{}
@@ -50,14 +51,14 @@ try {
     $onlyCsharp = @($csharpTree.Keys | Where-Object { -not $scriptTree.ContainsKey($_) })
     Assert ("C# writes the same {0}-file list as the script (0 missing, 0 extra)" -f $scriptTree.Count) ($onlyScript.Count -eq 0 -and $onlyCsharp.Count -eq 0 -and $csharpTree.Count -eq $scriptTree.Count)
     $sizeMismatch = @($scriptTree.Keys | Where-Object { $scriptTree[$_].Length -ne $csharpTree[$_].Length })
-    Assert 'C# writes the same size for every image and report' ($sizeMismatch.Count -eq 0)
+    Assert 'C# writes the same size for every image, log and report' ($sizeMismatch.Count -eq 0)
     $reports = @('candidates.csv', 'review.csv', 'summary.json')
     $hashMismatch = New-Object 'System.Collections.Generic.List[string]'
     foreach ($key in $scriptTree.Keys) {
         if ($reports -contains $key) { continue }
         if ((Get-FileHash -LiteralPath $scriptTree[$key].FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $csharpTree[$key].FullName -Algorithm SHA256).Hash) { $hashMismatch.Add($key) }
     }
-    Assert 'C# writes the same SHA256 for every PNG' ($hashMismatch.Count -eq 0)
+    Assert 'C# writes the same SHA256 for every PNG and every tool log' ($hashMismatch.Count -eq 0)
     foreach ($report in @('review.csv', 'summary.json')) {
         $left = Get-Content -LiteralPath (Join-Path $scriptOutput $report) -Raw
         $right = Get-Content -LiteralPath (Join-Path $csharpOutput $report) -Raw
@@ -74,18 +75,86 @@ try {
     $candidateRows = @(Import-Csv -LiteralPath (Join-Path $csharpOutput 'candidates.csv')).Count
     $reviewRows = @(Import-Csv -LiteralPath (Join-Path $csharpOutput 'review.csv')).Count
     $imageCount = @($csharpTree.Keys | Where-Object { $_ -like 'images\*' }).Count
-    Assert 'the C# slice reports the candidate, review and image counts' ($summary.CandidateOccurrences -eq $candidateRows -and $summary.ReviewItems -eq $reviewRows -and $summary.Images -eq $imageCount)
+    $logCount = @($csharpTree.Keys | Where-Object { $_ -like 'logs\*' }).Count
+    Assert 'the C# stage reports the candidate, review, image and context counts' ($summary.CandidateOccurrences -eq $candidateRows -and $summary.ReviewItems -eq $reviewRows -and $summary.Images -eq $imageCount -and $summary.NitroContexts -gt 0)
 
     # A second run must refuse the existing folder and leave it as it was.
     $beforeIndex = (Get-FileHash -LiteralPath (Join-Path $csharpOutput 'candidates.csv') -Algorithm SHA256).Hash
     $ErrorActionPreference = 'Continue'
-    & $dotnetHost $appDll '-Candidates2d' $build '-Out' $csharpOutput '-SourceRoot' $PSScriptRoot *> $null
+    & $dotnetHost $appDll '-Candidates' $build '-Out' $csharpOutput '-SourceRoot' $PSScriptRoot *> $null
     $guardExit = $LASTEXITCODE
     $ErrorActionPreference = $previous
-    Assert 'the C# slice refuses to write over an existing folder' ($guardExit -ne 0)
+    Assert 'the C# stage refuses to write over an existing folder' ($guardExit -ne 0)
     Assert 'a refused run leaves the earlier output untouched' ((Get-FileHash -LiteralPath (Join-Path $csharpOutput 'candidates.csv') -Algorithm SHA256).Hash -eq $beforeIndex)
 
-    Write-Host ("Candidates 2D parity passed: {0} assertions, {1} files, {2} PNGs, {3} candidate rows, {4} review rows." -f $script:checks, $csharpTree.Count, $imageCount, $candidateRows, $reviewRows)
+    # Stage path on a small synthetic build: record, reuse, redo and failure.
+    $stageRoot = Join-Path $root 'stage'
+    $stageSource = Join-Path $stageRoot 'src'
+    $stageBuild = Join-Path $stageRoot 'build'
+    [void][IO.Directory]::CreateDirectory((Join-Path $stageBuild 'TEXTURE_2D\png\d0000001'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $stageBuild 'TEXTURE_EXPORT'))
+    [void][IO.Directory]::CreateDirectory($stageSource)
+    # The stage computes its identity from the application manifest and needs the pinned tool, so the
+    # synthetic source root carries both. The evidence file is written last with no approvals.
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'dqix-release-files.json') -Destination $stageSource
+    $manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dqix-release-files.json') -Raw | ConvertFrom-Json
+    foreach ($name in $manifest.Files) {
+        $from = Join-Path $PSScriptRoot $name
+        if (Test-Path -LiteralPath $from -PathType Leaf) {
+            $to = Join-Path $stageSource $name
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to))
+            Copy-Item -LiteralPath $from -Destination $to
+        }
+    }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'apicula-latest-windows') -Destination $stageSource -Recurse
+    Set-Content -LiteralPath (Join-Path $stageSource 'dqix-sprite-layout-evidence.json') -Value '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}' -Encoding UTF8 -NoNewline
+    $sourceFiles = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\files.csv') -TotalCount 2)
+    $sourceImages = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\images.csv') -TotalCount 2)
+    $sourceExport = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_EXPORT\files.csv') -TotalCount 2)
+    Set-Content -LiteralPath (Join-Path $stageBuild 'TEXTURE_2D\files.csv') -Value ($sourceFiles -replace [regex]::Escape($build), $stageBuild) -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $stageBuild 'TEXTURE_2D\images.csv') -Value ($sourceImages -replace [regex]::Escape($build), $stageBuild) -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $stageBuild 'TEXTURE_EXPORT\files.csv') -Value ($sourceExport -replace [regex]::Escape($build), $stageBuild) -Encoding UTF8
+    $firstImage = (Import-Csv -LiteralPath (Join-Path $stageBuild 'TEXTURE_2D\images.csv'))[0]
+    # The row path was rewritten to the synthetic build; copy the real image to that place.
+    $realImage = $firstImage.Path -replace [regex]::Escape($stageBuild), $build
+    Copy-Item -LiteralPath $realImage -Destination $firstImage.Path
+    $stageArgs = @('-StageCandidates', $stageBuild, '-SourceRoot', $stageSource, '-RomSHA256', ('a' * 64))
+    & $dotnetHost $appDll @stageArgs | Out-Null
+    Assert 'the first stage run executes' ($LASTEXITCODE -eq 0)
+    $receiptPath = Join-Path $stageBuild 'stage-candidates.json'
+    $stageOutput = Join-Path $stageBuild 'TEXTURE_CANDIDATES'
+    Assert 'the first run writes the stage output and its record' ((Test-Path -LiteralPath (Join-Path $stageOutput 'candidates.csv') -PathType Leaf) -and (Test-Path -LiteralPath $receiptPath -PathType Leaf))
+    $firstReceipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+    Assert 'the first run records the stage as executed' ($firstReceipt.Mode -eq 'executed' -and @($firstReceipt.Files).Count -gt 0)
+    $firstHash = (Get-FileHash -LiteralPath (Join-Path $stageOutput 'candidates.csv') -Algorithm SHA256).Hash
+
+    & $dotnetHost $appDll @stageArgs | Out-Null
+    Assert 'the second stage run reuses the verified record' ($LASTEXITCODE -eq 0 -and ((Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json).Mode -eq 'executed') -and
+        ((Get-FileHash -LiteralPath (Join-Path $stageOutput 'candidates.csv') -Algorithm SHA256).Hash -eq $firstHash))
+
+    Add-Content -LiteralPath (Join-Path $stageOutput 'candidates.csv') -Value 'tampered'
+    & $dotnetHost $appDll @stageArgs | Out-Null
+    Assert 'a tampered record redoes the stage' ($LASTEXITCODE -eq 0 -and (Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json).Mode -eq 'executed')
+    Assert 'the redone stage restores the recorded output' ((Get-FileHash -LiteralPath (Join-Path $stageOutput 'candidates.csv') -Algorithm SHA256).Hash -eq $firstHash)
+
+    # Break the input after invalidating the record, so the stage must run and fail.
+    Add-Content -LiteralPath (Join-Path $stageOutput 'summary.json') -Value 'tampered'
+    $beforeTree = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $stageOutput -File -Recurse) { $beforeTree[$file.FullName] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash }
+    Remove-Item -LiteralPath (Join-Path $stageBuild 'TEXTURE_2D\files.csv') -Force
+    $ErrorActionPreference = 'Continue'
+    & $dotnetHost $appDll @stageArgs *> $null
+    $brokenExit = $LASTEXITCODE
+    $ErrorActionPreference = $previous
+    Assert 'a broken input fails the stage' ($brokenExit -ne 0)
+    $afterTree = @{}
+    foreach ($file in Get-ChildItem -LiteralPath $stageOutput -File -Recurse) { $afterTree[$file.FullName] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash }
+    $treeSame = ($beforeTree.Count -eq $afterTree.Count)
+    foreach ($key in $beforeTree.Keys) { if (-not $afterTree.ContainsKey($key) -or $afterTree[$key] -ne $beforeTree[$key]) { $treeSame = $false } }
+    Assert 'a failed run leaves the previous output untouched' $treeSame
+    Assert 'a failed run leaves no temporary folder' (@(Get-ChildItem -LiteralPath $stageBuild -Directory -Filter '.candidates.staging-*').Count -eq 0)
+
+    Write-Host ("Candidates parity passed: {0} assertions, {1} files, {2} PNGs, {3} tool logs, {4} candidate rows, {5} review rows, {6} Nitro contexts." -f $script:checks, $csharpTree.Count, $imageCount, $logCount, $candidateRows, $reviewRows, $summary.NitroContexts)
 }
 finally {
     $ErrorActionPreference = $previous

@@ -84,7 +84,7 @@ namespace Dqix.Preparation
                     outcome.Detail = "Not run by this build; the script produces this stage.";
                     continue;
                 }
-                outcome.Status = RunStage(data, identity, stage, rom, token, progress, outcome);
+                outcome.Status = RunStage(data, identity, stage, rom, sourceRoot, token, progress, outcome);
             }
 
             run.Complete = AllStagesDone(run);
@@ -96,7 +96,7 @@ namespace Dqix.Preparation
         // their port gives them the same option.
         static bool Staged(string stage)
         {
-            return stage == "2d" || stage == "maps";
+            return stage == "2d" || stage == "maps" || stage == "candidates";
         }
 
         /// <summary>
@@ -111,12 +111,12 @@ namespace Dqix.Preparation
             if (!identity.Stages.TryGetValue(stageName, out stage)) throw new ArgumentException("Unknown preparation stage: " + stageName);
             if (!StageTable.IsImplemented(stageName)) throw new NotSupportedException("No C# body for stage: " + stageName);
             StageOutcome outcome = new StageOutcome { Name = stageName };
-            outcome.Status = RunStage(Path.GetFullPath(buildDirectory), identity, stage, null, token, progress, outcome);
+            outcome.Status = RunStage(Path.GetFullPath(buildDirectory), identity, stage, null, sourceRoot, token, progress, outcome);
             progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
             return outcome.Status;
         }
 
-        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, CancellationToken token, Action<string> progress, StageOutcome outcome)
+        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)
         {
             string receiptPath = StageReceipt.PathFor(data, stage.Name);
             string target = Path.Combine(data, stage.Directory);
@@ -163,6 +163,14 @@ namespace Dqix.Preparation
                 else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
                 else if (stage.Name == "2d") summary = TwoDStage.Run(data, staging, target, logger, token) + ".";
                 else if (stage.Name == "maps") summary = MapStage.Run(data, staging, logger, token);
+                else if (stage.Name == "candidates")
+                {
+                    CandidateStage.Summary result = CandidateStage.RunFull(data, sourceRoot, staging, logger, token);
+                    summary = result.CandidateOccurrences.ToString(CultureInfo.InvariantCulture) + " rows, " +
+                        result.ReviewItems.ToString(CultureInfo.InvariantCulture) + " review, " +
+                        result.Images.ToString(CultureInfo.InvariantCulture) + " images across " +
+                        result.NitroContexts.ToString(CultureInfo.InvariantCulture) + " Nitro contexts.";
+                }
                 else throw new NotSupportedException("No C# body for stage: " + stage.Name);
                 if (staging != null)
                 {

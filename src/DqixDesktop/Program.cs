@@ -44,11 +44,20 @@ namespace Dqix
             // Headless 2D slice of the candidates stage, for parity and stage tests until the Nitro half lands.
             string candidatesBuild = Value(args, "-Candidates2d");
             if (!String.IsNullOrEmpty(candidatesBuild)) return Candidates2d(candidatesBuild, args);
+            string fullCandidatesBuild = Value(args, "-Candidates");
+            if (!String.IsNullOrEmpty(fullCandidatesBuild)) return CandidatesFull(fullCandidatesBuild, args);
+            // Headless single-stage mode for the candidates stage: the real stage path on an existing build.
+            string stageCandidatesBuild = Value(args, "-StageCandidates");
+            if (!String.IsNullOrEmpty(stageCandidatesBuild)) return StageCandidates(stageCandidatesBuild, args);
+            // Headless single-stage mode for any ported stage, by name: the same record, verification,
+            // staging and move-in path the full preparation uses.
+            string stageName = Value(args, "-Stage");
+            if (!String.IsNullOrEmpty(stageName)) return StageByName(stageName, args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -286,6 +295,19 @@ namespace Dqix
             return 0;
         }
 
+        static int CandidatesFull(string buildDirectory, string[] args)
+        {
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            Dqix.Preparation.CandidateStage.Summary summary = Dqix.Preparation.CandidateStage.RunFull(
+                buildDirectory, sourceRoot, output, delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGECANDIDATES " + summary.CandidateOccurrences + " rows, " + summary.ReviewItems + " review, " +
+                summary.NitroContexts + " contexts, " + summary.Images + " images");
+            return 0;
+        }
+
         static int StageMaps(string buildDirectory, string[] args)
         {
             // With -Out the same body runs on a fresh folder, so its bytes can be compared with the
@@ -305,6 +327,32 @@ namespace Dqix
             if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "maps",
                 delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            return 0;
+        }
+
+        static int StageByName(string stageName, string[] args)
+        {
+            string buildDirectory = Value(args, "-Build");
+            if (String.IsNullOrEmpty(buildDirectory)) { Console.Error.WriteLine("-Build <folder> is required."); return 2; }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            string romSha256 = Value(args, "-RomSHA256");
+            if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
+            string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, stageName,
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGE " + stageName + " " + status);
+            return 0;
+        }
+
+        static int StageCandidates(string buildDirectory, string[] args)
+        {
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            string romSha256 = Value(args, "-RomSHA256");
+            if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
+            string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "candidates",
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGECANDIDATES " + status);
             return 0;
         }
 

@@ -85,3 +85,6 @@ __pycache__/
 /Test-Extract.ps1
 # Local backup of the retired Switch port tree (cut 2026-12-08); never committed.
 /_cut-switch-port/
+
+# Published desktop build:
+/dist/
