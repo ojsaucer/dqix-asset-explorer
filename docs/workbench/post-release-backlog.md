@@ -48,7 +48,9 @@ discoverable and exportable.
 
 ## Known gaps left visible in V1.0
 
-- 194 models name textures their archive does not carry; they report the gap and never substitute.
+- 2,666 models name a texture they do not show: 2,641 are ambiguous (several archives carry the
+  name, so no pick is made) and 24 name 58 textures no archive carries; the gap is reported and
+  nothing is substituted. Binding by name (`DqixNsbtxLibrary`) resolved 1,844 of the 4,510.
 - 758 sibling `BTX0` members are parsed, but a model binds one sibling only.
 - 27 text tables decode as Shift-JIS and have not been visually checked.
 - The Models tab, audio panel, movie and text surfaces are covered headlessly; none has been

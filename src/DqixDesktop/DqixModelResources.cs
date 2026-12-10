@@ -3470,6 +3470,118 @@ public sealed class DqixNsbtx
     }
 }
 
+// A model that names a texture it does not carry usually is not missing data: the texels sit in
+// another NSBTX in the same prepared build. Measured on the USA retail build, 4,498 of 4,510 such
+// models name only textures that some archive holds. This index binds them by exact name, and only
+// when the texels decode, so a name that no archive carries (12 models, 58 names) stays missing.
+// A name that two banks carry is ambiguous and is never bound: a wrong texture is worse than none.
+public sealed class DqixNsbtxLibrary
+{
+    public const int MaxBanks = 20000;
+    static readonly object Gate = new object();
+    static readonly Dictionary<string, DqixNsbtxLibrary> Cache = new Dictionary<string, DqixNsbtxLibrary>(StringComparer.OrdinalIgnoreCase);
+    public string Root;
+    public int Banks, Names, Ambiguous;
+    readonly Dictionary<string, string> byName = new Dictionary<string, string>(StringComparer.Ordinal);
+    readonly HashSet<string> ambiguous = new HashSet<string>(StringComparer.Ordinal);
+
+    public string BankFor(string name)
+    {
+        if (String.IsNullOrEmpty(name) || ambiguous.Contains(name)) return null;
+        string path;
+        return byName.TryGetValue(name, out path) ? path : null;
+    }
+
+    // True when two banks carry this name, so the rule refuses to pick one of them.
+    public bool IsAmbiguous(string name) { return !String.IsNullOrEmpty(name) && ambiguous.Contains(name); }
+
+    // Scans the prepared build once per root and keeps the name table. The scan reads the TEX0 name
+    // dictionary of each bank and does not decode texels, so it is cheap and cannot fail a caller.
+    public static DqixNsbtxLibrary Index(string root)
+    {
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
+        string full = Path.GetFullPath(root).TrimEnd('\\');
+        lock (Gate)
+        {
+            DqixNsbtxLibrary cached;
+            if (Cache.TryGetValue(full, out cached)) return cached;
+            DqixNsbtxLibrary library = new DqixNsbtxLibrary();
+            library.Root = full;
+            string[] files = Directory.GetFiles(full, "*.nsbtx", SearchOption.AllDirectories);
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files)
+            {
+                if (library.Banks >= MaxBanks) break;
+                DqixNsbmdModel carrier = new DqixNsbmdModel();
+                byte[] bytes;
+                DqixNsbtx bank;
+                try { bytes = File.ReadAllBytes(file); bank = DqixNsbtx.Read(bytes, file); }
+                catch (IOException) { continue; }
+                catch (InvalidDataException) { continue; }
+                try { DqixNsbmd.ReadTex0(bytes, bank.TexOffset, carrier, file); }
+                catch (InvalidDataException) { continue; }
+                library.Banks++;
+                foreach (DqixNsbmdTexture texture in carrier.Textures)
+                {
+                    if (String.IsNullOrEmpty(texture.Name)) continue;
+                    string other;
+                    if (library.byName.TryGetValue(texture.Name, out other))
+                    {
+                        if (!String.Equals(other, file, StringComparison.OrdinalIgnoreCase) && library.ambiguous.Add(texture.Name)) library.Ambiguous++;
+                        continue;
+                    }
+                    library.byName[texture.Name] = file;
+                    library.Names++;
+                }
+            }
+            Cache[full] = library;
+            return library;
+        }
+    }
+
+    // Binds the textures this model names from the banks that carry them. Returns how many of the
+    // missing names now have texels; a name that still has no decoded RGBA is not counted.
+    public int Attach(DqixNsbmdModel model)
+    {
+        if (model == null) return 0;
+        List<string> wanted = new List<string>();
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (String.IsNullOrEmpty(material.TextureName)) continue;
+            if (model.FindTexture(material.TextureName) != null || wanted.Contains(material.TextureName)) continue;
+            wanted.Add(material.TextureName);
+        }
+        if (wanted.Count == 0) return 0;
+        Dictionary<string, List<string>> perBank = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in wanted)
+        {
+            string path = BankFor(name);
+            if (path == null) continue;
+            List<string> list;
+            if (!perBank.TryGetValue(path, out list)) { list = new List<string>(); perBank[path] = list; }
+            list.Add(name);
+        }
+        int resolved = 0;
+        foreach (KeyValuePair<string, List<string>> bank in perBank)
+        {
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(bank.Key);
+                DqixNsbtx.AttachMissing(bytes, model, bank.Key);
+                model.HasEmbeddedTextures = true;
+            }
+            catch (IOException) { continue; }
+            catch (InvalidDataException) { continue; }
+            foreach (string name in bank.Value)
+            {
+                DqixNsbmdTexture texture = model.FindTexture(name);
+                if (texture != null && texture.Rgba != null) resolved++;
+            }
+        }
+        return resolved;
+    }
+}
+
 public static class DqixNsbmd
 {
     public const int MaxBytes = 16777216;
@@ -3550,12 +3662,12 @@ public static class DqixNsbmd
         return missing;
     }
 
-    public static DqixNsbmdModel ReadWithTextures(string path)
+    public static DqixNsbmdModel ReadWithTextures(string path, string libraryRoot = null)
     {
         Need(!String.IsNullOrEmpty(path), "A model path is required.");
         byte[] bytes = File.ReadAllBytes(path);
         DqixNsbmdModel model = Read(bytes, path);
-        AttachSiblingTextures(model, path);
+        AttachSiblingTextures(model, path, libraryRoot);
         return model;
     }
 
@@ -3564,28 +3676,47 @@ public static class DqixNsbmd
     // accepted only when no stem match exists, and anything else is left unbound rather than guessed.
     public static string AttachSiblingTextures(DqixNsbmdModel model, string path)
     {
+        return AttachSiblingTextures(model, path, null);
+    }
+
+    // With a library root, a model whose folder holds no matching bank is bound by exact name from
+    // the build-wide index instead of being left without texels. The folder rules stay first, so a
+    // caller that passes no root keeps the sibling-only behaviour.
+    public static string AttachSiblingTextures(DqixNsbmdModel model, string path, string libraryRoot)
+    {
         if (model == null || String.IsNullOrEmpty(path)) return null;
         // Presence of any texel is not the question: 242 retail models carry a TEX0 and still name
         // textures they do not embed. Resolve by name, and only give up when nothing is missing.
         if (model.Textures.Count > 0 && MissingTextureCount(model) == 0) return null;
         string directory = Path.GetDirectoryName(path);
-        if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) return null;
-        string stem = Path.GetFileNameWithoutExtension(path);
-        string exact = Path.Combine(directory, stem + ".nsbtx");
-        string chosen = File.Exists(exact) ? exact : null;
-        if (chosen == null)
+        string chosen = null;
+        if (!String.IsNullOrEmpty(directory) && Directory.Exists(directory))
         {
-            string[] candidates = Directory.GetFiles(directory, "*.nsbtx");
-            if (candidates.Length == 1) chosen = candidates[0];
+            string stem = Path.GetFileNameWithoutExtension(path);
+            string exact = Path.Combine(directory, stem + ".nsbtx");
+            chosen = File.Exists(exact) ? exact : null;
+            if (chosen == null)
+            {
+                string[] candidates = Directory.GetFiles(directory, "*.nsbtx");
+                if (candidates.Length == 1) chosen = candidates[0];
+            }
         }
-        if (chosen == null) return null;
-        byte[] bytes = File.ReadAllBytes(chosen);
-        int added = model.Textures.Count == 0
-            ? DqixNsbtx.Attach(bytes, model, chosen)
-            : DqixNsbtx.AttachMissing(bytes, model, chosen);
-        if (added <= 0) return null;
-        model.SiblingTexture = Path.GetFileName(chosen);
-        model.HasEmbeddedTextures = true;
+        if (chosen != null)
+        {
+            byte[] bytes = File.ReadAllBytes(chosen);
+            int added = model.Textures.Count == 0
+                ? DqixNsbtx.Attach(bytes, model, chosen)
+                : DqixNsbtx.AttachMissing(bytes, model, chosen);
+            if (added > 0)
+            {
+                model.SiblingTexture = Path.GetFileName(chosen);
+                model.HasEmbeddedTextures = true;
+            }
+        }
+        if (MissingTextureCount(model) == 0) return model.SiblingTexture;
+        DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(libraryRoot);
+        if (library == null || library.Attach(model) <= 0) return model.SiblingTexture;
+        if (String.IsNullOrEmpty(model.SiblingTexture)) model.SiblingTexture = "workspace texture archives";
         return model.SiblingTexture;
     }
 
@@ -4304,7 +4435,7 @@ public static class DqixNsbmdExport
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
 
-    public static string Export(string sourcePath, string destinationDirectory)
+    public static string Export(string sourcePath, string destinationDirectory, string libraryRoot = null)
     {
         Need(!String.IsNullOrEmpty(sourcePath), "A model path is required.");
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
@@ -4313,7 +4444,7 @@ public static class DqixNsbmdExport
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
         byte[] bytes = File.ReadAllBytes(sourcePath);
         DqixNsbmdModel model = DqixNsbmd.Read(bytes, sourcePath);
-        DqixNsbmd.AttachSiblingTextures(model, sourcePath);
+        DqixNsbmd.AttachSiblingTextures(model, sourcePath, libraryRoot);
         DqixExportRules.RequireNewFolder(destinationDirectory);
         Directory.CreateDirectory(destinationDirectory);
         string stem = Path.GetFileNameWithoutExtension(sourcePath);

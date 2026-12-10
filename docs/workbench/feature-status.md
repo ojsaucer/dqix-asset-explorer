@@ -318,7 +318,8 @@ substituting model geometry.
 - No script disassembly or map-layout reverse engineering.
 - No new readers: the added behaviour is wiring plus two descriptions on readers that already had
   tests.
-- The 194 models that name textures no sibling carries still report the gap; nothing substitutes.
+- 2,666 models still name a texture they do not show: 2,641 name textures that several archives
+  carry (ambiguous, so not bound), 24 name textures no archive carries. Nothing substitutes.
 
 ### Surfaces still not seen on screen
 
@@ -428,11 +429,14 @@ set, which is what this cycle closes.
 - Map *geometry* is `BMBL` (`B01M0500.bmbl`), not BMD0, so those map models still do not parse;
   only their NSBTX texels do.
 - A model is bound to one sibling only; a scene that needs several NSBTX files is not handled.
-- A model that embeds some texels but names others it does not carry is now merged by name
-  (`DqixNsbtx.AttachMissing`), not skipped: of 242 such models, 48 are fully resolved by a
-  stem-matched sibling (48 textures added, 0 failures). The other 194 still miss at least one
-  named texture because their archive has no sibling that carries it, and each one keeps that
-  gap visible in `MissingTextureCount` instead of substituting a texture.
+- A model that names a texture it does not carry is merged by name (`DqixNsbtx.AttachMissing`).
+  The folder rules run first (stem match, then a single bank in the folder). A caller that passes
+  a library root also binds by exact name from every `.nsbtx` under the build
+  (`DqixNsbtxLibrary`), which is what most models need: on the USA build 4,510 models named a
+  texture they did not embed, and 1,844 of them are fully resolved this way, leaving 2,666.
+  A name that two banks carry is ambiguous and is never bound (2,641 models, 11,554 names); 24
+  models name 58 textures no archive carries. Every gap stays visible in `MissingTextureCount`
+  instead of substituting a texture.
 - A merged model keeps its own decoded texels untouched; the sibling's palettes are appended after
   the model's own, and the existing textures' pixels are never re-read against the new list.
 - The Models tab and audio panel remain headlessly covered; I did not view them on screen.

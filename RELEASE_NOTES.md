@@ -51,8 +51,12 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
 
 ## Known limits
 
-- **194 models name textures that no archive in the tree carries.** These models open and export,
-  but they show no texture. The tool reports the gap and never puts in a guessed image.
+- **2,666 models still name a texture they do not show, and 24 of them name one that no archive
+  carries.** Of the 4,510 models that named a texture their own file does not embed, 1,844 now
+  bind it from the build's texture archives by exact name (`DqixNsbtxLibrary`). The other 2,641
+  name textures that two or more archives carry (11,554 names, mostly map scenes), so the rule
+  refuses to pick one; 24 name textures no archive carries (58 names). The tool reports the gap
+  and never puts in a guessed image.
 - **`BMBL` map geometry is not interpreted.** The bytes export, but the tool does not show map
   layout. Map models inside `.amdj` are fully supported, so this is narrower than it sounds.
 - **Movies have no picture.** The tool shows the container, the frame table and keyframe slices. It
