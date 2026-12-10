@@ -147,6 +147,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixSdatSampleDecode.ps1",
+                      "Area":  "audio",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSdatSampleDecode.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  2.6
+                                   },
+                      "Note":  "Builds a synthetic SDAT from bytes in the layout the reader documents: header, INFO with the eight list offsets, a FAT with one record and one SWAR holding a PCM16 sample at 44,100 Hz. Checks one wave archive and one sample, the codec and rate, 1,000 decoded frames, the stored sample values, and the WAV header fields (RIFF/WAVE, 2,000 data bytes, 44,100 Hz), that the preview session accepts the WAV as PCM, and that a SWAR entry naming no FAT record is refused. 14 assertions, PASS 2026-12-10. The sequence reader and the bank renderer are proved on the real bgm.sdat by -FamilyProbe audio and by the real-checkpoint Test-DqixSseq.ps1.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixFontSealedExport.ps1",
                       "Area":  "fonts",
                       "Classification":  "rom-free",

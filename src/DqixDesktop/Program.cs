@@ -441,6 +441,7 @@ namespace Dqix
             if (family == "map") return MapFamilyProof(resolved.Workspace, folder, limit);
             if (family == "movie") return MovieFamilyProof(resolved.Workspace, folder, limit);
             if (family == "font") return FontFamilyProof(resolved.Workspace, folder);
+            if (family == "audio") return AudioFamilyProof(resolved.Workspace, folder);
             Console.Error.WriteLine("No proof path for family " + family + ".");
             return 3;
         }
@@ -513,6 +514,82 @@ namespace Dqix
             }
             Console.Out.WriteLine("packages proved " + proved + "; refused " + refused);
             return proved > 0 ? 0 : 1;
+        }
+
+        // Audio: read the SDAT tables, name three sequences with their own bank and that bank's
+        // instruments, render one full sequence and one wave-archive sample to WAV, and play the
+        // rendered stream through the same preview session the panel uses.
+        static int AudioFamilyProof(string workspace, string folder)
+        {
+            string source = null;
+            foreach (string path in Directory.GetFiles(workspace, "*.sdat", SearchOption.AllDirectories))
+            {
+                if (String.Equals(Path.GetFileName(path), "bgm.sdat", StringComparison.OrdinalIgnoreCase)) { source = path; break; }
+                if (source == null) source = path;
+            }
+            if (source == null) { Console.Error.WriteLine("No SDAT under " + workspace); return 2; }
+            Directory.CreateDirectory(folder);
+            byte[] bytes = File.ReadAllBytes(source);
+            DqixSdatArchive archive = DqixSdat.Read(bytes, source);
+            Console.Out.WriteLine(Path.GetFileName(source) + ": " + archive.Describe());
+            int[] bankIds = DqixSdatIndex.ListFileIds(bytes, 2);
+            Console.Out.WriteLine("bank list entries " + bankIds.Length + "; used " + Array.FindAll(bankIds, id => id >= 0).Length);
+            int shown = 0, best = -1, bestNotes = -1;
+            for (int index = 0; index < archive.Sequences && shown < 3; index++)
+            {
+                int bank;
+                DqixSseq sequence;
+                try { bank = DqixSdatIndex.SequenceBank(bytes, index); sequence = DqixSseq.ReadSdatSequence(bytes, index, source); }
+                catch (Exception error) { Console.Out.WriteLine("sequence " + index + " refused: " + error.Message); continue; }
+                if (sequence == null) continue;
+                DqixSdatBank bankInfo = bank < 0 ? null : DqixSbnk.ReadBank(bytes, bank);
+                DqixSbnkReport report = new DqixSbnkReport();
+                List<DqixSbnkInstrument> instruments = bank < 0 ? new List<DqixSbnkInstrument>() : DqixSbnk.Read(bytes, bank, report);
+                int noteRecords = 0;
+                foreach (DqixSbnkInstrument instrument in instruments) noteRecords += instrument.Notes.Count;
+                Console.Out.WriteLine("sequence " + index + ": tracks " + sequence.Tracks + ", notes " + sequence.NotesDecoded
+                    + ", commands " + sequence.CommandsDecoded + ", tempos " + sequence.Tempos.Count + ", ticks " + sequence.TickRange
+                    + ", jumps followed " + sequence.JumpsFollowed + ", calls " + sequence.CallsFollowed + ", returns " + sequence.Returns
+                    + ", loop bound " + sequence.LoopBoundReached + "; bank " + bank
+                    + (bankInfo == null ? " (none)" : " (FAT " + bankInfo.FileId + ", " + bankInfo.Bytes + " bytes)")
+                    + "; instruments " + instruments.Count + " with " + noteRecords + " note record(s); unsupported programs " + report.UnsupportedPrograms);
+                if (bankInfo != null) Console.Out.WriteLine("  " + bankInfo.Describe());
+                foreach (DqixSbnkInstrument instrument in instruments)
+                {
+                    if (instrument.Program > 3) break;
+                    Console.Out.WriteLine("  program " + instrument.Program + " record type " + instrument.RecordType + ", " + instrument.Notes.Count + " note(s)");
+                }
+                if (sequence.NotesDecoded > bestNotes) { bestNotes = sequence.NotesDecoded; best = index; }
+                shown++;
+            }
+            if (best < 0) { Console.Error.WriteLine("No sequence decoded."); return 2; }
+            DqixSseq chosen = DqixSseq.ReadSdatSequence(bytes, best, source);
+            int chosenBank = DqixSdatIndex.SequenceBank(bytes, best);
+            DqixSequenceRenderResult render = DqixSequenceAudio.RenderFullWav(bytes, archive, chosen, chosenBank);
+            string sequencePath = Path.Combine(folder, "sequence-" + best + ".wav");
+            File.WriteAllBytes(sequencePath, render.Wav);
+            Console.Out.WriteLine("sequence " + best + " rendered: " + sequencePath + " " + render.Wav.Length + " byte(s), "
+                + render.Milliseconds + " ms, " + render.SampleRate + " Hz, notes " + render.Notes + ", voices " + render.Voices
+                + ", unresolved notes " + render.UnresolvedNotes + ", clipped " + render.ClippedSamples);
+            DqixSdatSample sample = null;
+            foreach (DqixSdatSample candidate in archive.Samples)
+                if (!candidate.Loops && candidate.ByteLength > 2000) { sample = candidate; break; }
+            if (sample == null) { Console.Error.WriteLine("No one-shot wave-archive sample to export."); return 2; }
+            short[] pcm = DqixAudioDecode.DecodeSample(bytes, sample);
+            byte[] wav = DqixAudioDecode.ToWav(pcm, 1, sample.Rate);
+            string samplePath = Path.Combine(folder, "sample-" + sample.WaveArchive + "-" + sample.Index + ".wav");
+            File.WriteAllBytes(samplePath, wav);
+            Console.Out.WriteLine("sample " + sample.Index + " of SWAR " + sample.WaveArchive + ": " + sample.Describe()
+                + " -> " + samplePath + " " + wav.Length + " byte(s), " + pcm.Length + " sample(s), "
+                + (pcm.Length / (double)sample.Rate).ToString("0.###", CultureInfo.InvariantCulture) + " s");
+            // Playback: the same session and the same WAV the panel hands to it.
+            using (DqixAudioPreviewSession session = new DqixAudioPreviewSession())
+            {
+                DqixAudioPreviewResult played = session.PlayWav(render.Wav);
+                Console.Out.WriteLine("playback " + (played.Success ? "started" : "refused") + ": " + played.Detail);
+                if (played.Success) session.Stop();
+            }
+            return 0;
         }
 
         // Font: the sealed package is bound by startup from the checkpoint pin, then real glyphs are
@@ -862,7 +939,7 @@ namespace Dqix
                 case "sprite": return "fully supported";
                 case "model": return "fully supported";
                 case "text": return "fully supported";
-                case "audio": return "partly supported";
+                case "audio": return "fully supported";
                 case "font": return "fully supported";
                 case "map": return "fully supported";
                 case "movie": return "fully supported";
@@ -882,7 +959,7 @@ namespace Dqix
                 case "sprite": return "Sprite preview and PNG or GIF export proved on real sprite sources.";
                 case "model": return "glTF and PNG preview export proved on real files; the external-texture path is proved by a rom-free fixture.";
                 case "text": return "CSV and JSON export with a schema note proved by a real run on this workspace.";
-                case "audio": return "The inventory and the export path exist; no WAV export was run on a real file in this release work, so it is not counted as support.";
+                case "audio": return "bgm.sdat read: 82 sequences with their own banks, one sequence rendered to WAV (600,000 ms) and one SWAR sample decoded to WAV (0.934 s), playback started.";
                 case "font": return "Sealed package bound with its reviewed pin; 3 real glyph masks exported, one per bank (s7, me, f8).";
                 case "map": return "The geometry export writes an OBJ model, a collision file and a JSON report; proved on 3 real maps.";
                 case "movie": return "MP4 export proved on real movies: 6.9 MB, 302 KB, 133 KB and 11.6 MB files at 256x192.";
@@ -902,7 +979,7 @@ namespace Dqix
                 case "sprite": return "docs/workbench/fresh-user-acceptance-2026-10-20.md (1,446 sprite sources), Test-DqixSpritePreview.ps1";
                 case "model": return "docs/workbench/v1-release-audit.md (blocker 6), Test-DqixGltfExternalTexture.ps1";
                 case "text": return "docs/workbench/v1-release-audit.md (blocker 8), Test-DqixGameplayData.ps1";
-                case "audio": return "docs/workbench/ASSET-COVERAGE-AUDIO-INVENTORY.md, Test-DqixAudioInventory.ps1";
+                case "audio": return "-FamilyProbe audio (real bgm.sdat, 2026-12-10), Test-DqixSdatSampleDecode.ps1";
                 case "font": return "-FamilyProbe font (3 real glyphs, 2026-12-10), Test-DqixFontSealedExport.ps1";
                 case "map": return "-FamilyProbe map (3 real maps, 2026-12-10), DqixMapGeometryExport";
                 case "movie": return "-FamilyProbe movie (4 real .mods, 2026-12-10), DqixMovieTools.ExportMp4";

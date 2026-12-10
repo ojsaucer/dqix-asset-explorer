@@ -15,8 +15,8 @@ per family, one row per file signature, and the 40 content identities held by th
 | Contents held by more than one path | 6,107 |
 | Leaf names shared by two or more paths | 2,850 |
 | Bytes in the population | 1,330,930,784 (1.33 GB) |
-| **Fully supported** | **48,699 files / 41,406 unique contents** |
-| **Partly supported** | **3 files / 3 unique contents** (audio) |
+| **Fully supported** | **48,702 files / 41,409 unique contents** |
+| **Partly supported** | **0 files** |
 | Raw only | 0 files |
 | Unidentified | 30,993 files / 21,734 unique contents |
 
@@ -56,7 +56,7 @@ per family, one row per file signature, and the 40 content identities held by th
 | map | 2,014 | 2,010 | `NARC` | scene placement, day phase | OBJ model, OBJ collision, JSON report | fully supported |
 | font | 28 | 28 | `0x12000C0C` | glyph sheet, three banks | PNG per glyph | fully supported |
 | movie | 6 | 6 | `MODS` | built-in player | MP4 | fully supported |
-| audio | 3 | 3 | `SDAT` | inventory only | WAV (code path, not run here) | partly supported |
+| audio | 3 | 3 | `SDAT` | sequence, bank and sample readers; offline render | WAV sequence, WAV sample, MIDI | fully supported |
 | unknown | 30,993 | 21,734 | `0x01000000` | hex and text view only | raw bytes | unidentified |
 
 Top signatures inside the unidentified family: `0x01000000` (6,586 files), `0x02000000` (3,762),
@@ -146,11 +146,34 @@ the checkpoint's font pin no longer matches the package. The binder refuses it w
 receipt differs from its checkpoint pin", and the launcher's own check refuses the same package. The
 fonts for that workspace need a preparation stage re-run before they can be exported.
 
-Audio (3) stays partly supported and no test proves it:
-- **Audio.** The codebase has a WAV writer for already-decoded samples
-  (`DqixAudioInventory.ToWav(short[], int, int)`), and an inventory of the `SDAT` file, but no PCM
-  decoder for the sequence or wave-archive data inside `SDAT`. A real WAV export would need a new
-  decoder, so it is not invented here. The 3 audio files stay partly supported for that reason.
+Audio (3) is now proved, and the earlier note that the codebase had no decoder was wrong: the
+readers, the offline renderer and the playback session were in `DqixAudioInventory.cs` already, and
+this turn is the first real run of them.
+
+Real run, `-FamilyProbe audio`, `bgm.sdat` (38 MB), 2026-12-10:
+
+| Section | Result |
+| --- | --- |
+| Archive | 82 sequences, 82 banks (60 used), 59 wave archives with 723 samples, 3 streams |
+| Sequence 1 | 16 tracks, 8,809 notes, 27,526 commands, 102 calls and 102 returns, 56 tempo events, 85,939 ticks; bank 1 (FAT 64, 1,536 B) with 20 instruments and 108 note records, 0 unsupported programs |
+| Sequence 2 | 9 tracks, 3,375 notes, 15 jumps followed, loop bound reached |
+| Sequence 3 | 16 tracks, 5,591 notes, 184 calls and returns |
+| Sequence render | `sequence-1.wav`, 39,321,644 B, 600,000 ms at 32,768 Hz, 8,809 notes, 6,233 voices, 17 unresolved notes, 0 clipped samples |
+| Sample render | SWAR #1 sample #1, IMA-ADPCM, 44,100 Hz, 0.934 s → `sample-1-1.wav`, 82,396 B, 41,176 frames |
+| Playback | the render was accepted and played by `DqixAudioPreviewSession` |
+
+Outputs are under `dqix-release-out\family-audio\`. Where each field comes from: the SDAT header
+holds the INFO and FAT offsets at 0x18 and 0x20; INFO holds the eight list offsets from INFO+8, and
+SWAR is list 3; a sequence's bank is the u16 at its INFO record +4; a bank's wave-archive slots are
+the four u16 values at its INFO record +4; a SWAR's DATA block holds the sample count at +0x28 and one
+offset per sample at +0x2C; each sample is a 12-byte header (codec, loop flag, rate, time, loop offset,
+non-loop words). The SBNK reader takes the instrument count at DATA+0x28 and the four-byte program
+table at DATA+0x3C. All of these are the layouts the readers' comments in `DqixAudioInventory.cs`
+already document; no new layout was assumed.
+
+Limits named by the run: sequence 0 is an unused list row (the reader refuses it and the first used
+row is 1); 17 of 8,809 notes name no resolvable instrument; the export is capped at 600,000 ms
+(`MaxExportMilliseconds`), and one sequence hit that cap; sequence archives (`SSAR`) are not decoded.
 
 Both families now have a gate test:
 
@@ -158,6 +181,8 @@ Both families now have a gate test:
   reader documents and checks the frame count, the channel names and values, the stored rotation index,
   and the JSON export the window uses. It also checks that a clip whose matrix offset leaves the
   section is refused.
+- `Test-DqixSdatSampleDecode.ps1` (14 rom-free checks) builds a synthetic SDAT and decodes its SWAR
+  sample to WAV, and refuses a wave archive that names no FAT record.
 - `Test-DqixFontSealedExport.ps1` (25 rom-free checks) binds the sealed package with its reviewed pin
   and exports the widest glyph of each bank, then refuses a pin that is not the manifest hash.
 - `Test-DqixMapGeometryContract.ps1` (10 rom-free checks) proves the guards every map export passes
