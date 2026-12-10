@@ -15,8 +15,8 @@ per family, one row per file signature, and the 40 content identities held by th
 | Contents held by more than one path | 6,107 |
 | Leaf names shared by two or more paths | 2,850 |
 | Bytes in the population | 1,330,930,784 (1.33 GB) |
-| **Fully supported** | **30,084 files / 26,356 unique contents** |
-| **Partly supported** | **18,618 files / 15,053 unique contents** |
+| **Fully supported** | **48,665 files / 41,372 unique contents** |
+| **Partly supported** | **37 files / 37 unique contents** |
 | Raw only | 0 files |
 | Unidentified | 30,993 files / 21,734 unique contents |
 
@@ -51,9 +51,9 @@ per family, one row per file signature, and the 40 content identities held by th
 | sprite | 1,526 | 1,466 | `0x01000300` | frame preview, animation playback | PNG, GIF | fully supported |
 | model | 13,114 | 12,993 | `BMD0` | 3D preview, player-part assembly | glTF, PNG still | fully supported |
 | text | 914 | 598 | `0x12000C0C` | typed rows, menu order | CSV, JSON, UTF-8 text | fully supported |
-| animation | 16,567 | 13,006 | `BCA0` | sampling through the player preview | JSON clip for `BMA0`, `BTA0`, `BTP0`; none for `BCA0` | partly supported |
+| animation | 16,567 | 13,006 | `BCA0` | sampling through the player preview | JSON clip for `BCA0`, `BMA0`, `BTA0`, `BTP0` | fully supported |
 | package | 5,546 | 4,903 | `NARC` | member list, archive summary | single member, byte for byte | fully supported |
-| map | 2,014 | 2,010 | `NARC` | map view (code path, not run here) | map view PNG (not run here) | partly supported |
+| map | 2,014 | 2,010 | `NARC` | scene placement, day phase | OBJ model, OBJ collision, JSON report | fully supported |
 | font | 28 | 28 | `0x12000C0C` | glyph sheet (code path, not run here) | PNG per glyph (not run here) | partly supported |
 | movie | 6 | 6 | `MODS` | built-in player | MP4 (not run here) | partly supported |
 | audio | 3 | 3 | `SDAT` | inventory only | WAV (code path, not run here) | partly supported |
@@ -69,13 +69,25 @@ CSV keeps the top 40.
 
 ## Family proofs run on 2026-12-10
 
-Animation (16,567 files). `-FamilyProbe animation` exported real clips through
-`DqixModelClipActions.Export`: `ev001_kenhikari.nsbma` (37 frames, 65 channels, 0 undecoded) and
-`ev004_claw.nsbma` (88 frames, 90 channels), plus one `nsbta`, each to its own `.clip.json` with its
-sha256 in the log. It refused every `.nsbca` with `No native reader for animation kind nsbca`: the
-clip export reads `BMA0`, `BTA0` and `BTP0` only. `BCA0` is skeletal, has no clip writer, and one will
-not be invented here. That is why animation stays partly supported: 10,633 of its 16,567 files are
-`BCA0`.
+Animation (16,567 files). All four native kinds now export to the same clip document. The `BCA0` path
+is new: `DqixAnimationFormats.ReadNsbca` uses the existing skeletal reader (`DqixNsbca.Read`: `JNT0`
+section dictionary, `J.AC` animation header, per-track curves, pivot and basis matrix tables) and emits
+one channel per stored curve. A rotation channel carries the stored matrix index and a flag channel
+says which table it indexes; no matrix is turned into an angle, because the file holds no angle. The
+frame rate is 60 Hz, the rate the rest of this codebase reads the DS tables at, and the file itself
+carries a frame count only.
+
+`-FamilyProbe animation` on real files, 2026-12-10:
+
+| File | Clip | Size |
+| --- | --- | --- |
+| `…/d0002811/entry_00001/ev_feather.nsbca` | 3 frames, 0 channels, 0 undecoded | `ev_feather-6ee3f2f9.clip.json`, 223 B |
+| `…/d0002815/entry_00001/ev001_kenhikari.nsbca` | 37 frames, 92 channels, 0 undecoded | `ev001_kenhikari-…clip.json`, 16,079 B |
+| `…/d0002813/entry_00001/ev_i_star.nsbca` | 120 frames, 25 channels, 0 undecoded | `ev_i_star-8e9b1a09.clip.json`, 8,178 B |
+| `…/d0002813/entry_00002/ev_i_star.nsbma` | 120 frames, 35 channels, 0 undecoded | `ev_i_star-cea5d223.clip.json` |
+
+3 of the first 3 tried exported, 0 refused. `ev_feather` really does carry no curve: its tracks exist
+but every curve is marked absent, so the clip has 0 channels and says so.
 
 Packages (5,546 files). `-FamilyProbe package` listed real containers and extracted member 0 of each:
 `bgii20_de.pac` 3 members, 14,352 bytes, sha256 `f473505…3483`; `bgii20_en.pac` 3 members, 14,352
@@ -83,13 +95,31 @@ bytes, sha256 `59aba687…c9888`; `bgii20_es.pac` 3 members, 20,496 bytes, sha25
 Output: `dqix-release-out\family-package\*.member0.bin`. A package whose bytes are not a NARC is
 refused by name (60 of 63 `.pac` files tried in this walk were packed with another container).
 
-Maps (2,014 files). Not proved today. `-FamilyProbe map` reaches the geometry export and is refused by
-the export guard: `Path escapes the workspace/cache or uses a stream` for every map id, and without a
-startup binding it says `Area helpers must be startup-bound: DqixAreaScenes.cs`. The existing guard is
-not weakened to make the probe pass, so maps stay partly supported with that reason.
+Maps (2,014 files). Proved. The headless path now binds the area helpers the way startup does
+(`StartupService.Open` first, then its `ModelOptions` unchanged), and writes into the startup's own cache
+root, which the path guard accepts; the guard itself is untouched. A map id needs both halves
+(`.ambl` and `.amdj`), and the run folder is fresh per run because the exporter refuses a folder that
+already holds files.
+
+`-FamilyProbe map` on real maps, 2026-12-10, output under
+`<workspace>\VIEWER_USER_DATA\model-cache\maps\20261210-224431\`:
+
+| Map | Model OBJ | Parts / vertices / triangles | Collision OBJ | Report |
+| --- | --- | --- | --- | --- |
+| `B01M05` | 495,224 B | 16 / 12,114 / 636 | 284 B | 1,383 B |
+| `B01M06` | 382,017 B | 13 / 10,007 / 689 | 284 B | 1,383 B |
+| `B01M07` | 721,326 B | 20 / 18,362 / 713 | 284 B | 1,383 B |
+
+3 maps proved, 0 refused. The collision file is empty with a comment, because the BMBL block is not
+decoded; that limit is unchanged and named.
 
 Font (28), movie (6) and audio (3) were not attempted in this pass. They stay partly supported with
 their previous evidence, not promoted on a test I did not run.
+
+Gate tests for these two families are **not written yet**. The map geometry export needs the pinned
+`apicula` converter and real assets, and the `BCA0` clip path needs a real clip; neither has a rom-free
+fixture yet, so neither is claimed in the gate. The existing `Test-DqixPackageMemberExtract.ps1` covers
+packages only.
 
 New gate test: `Test-DqixPackageMemberExtract.ps1`, 15 rom-free checks (member table, exact member
 bytes, extraction to one file per member, and three refusals), registered `rom-free` with `Gate: true`.
@@ -142,5 +172,5 @@ leaf names shared by two or more paths 2850
 ## What this report does not claim
 
 It does not claim that a partly supported family is broken, and it does not claim that an unidentified
-family is unusable: hex view and extraction work for both. It does claim that only the five families
+family is unusable: hex view and extraction work for both. It does claim that only the eight families
 in the "fully supported" bucket have a preview or a standard-format export proved by a real run.

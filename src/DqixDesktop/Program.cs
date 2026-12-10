@@ -469,7 +469,8 @@ namespace Dqix
                 {
                     string summary = DqixModelClipActions.Summary(member);
                     if (String.IsNullOrEmpty(summary)) { refused++; continue; }
-                    string destination = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + ".clip.json");
+                    // Leaf names repeat across packages, so the destination carries a short identity hash.
+                    string destination = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + "-" + member.SHA256.Substring(0, 8) + ".clip.json");
                     string written = DqixModelClipActions.Export(member, destination);
                     Console.Out.WriteLine("exported " + identity + " -> " + written + "; " + summary);
                     exported++;
@@ -523,28 +524,44 @@ namespace Dqix
             // follows: open the workspace first, then use the options startup produced.
             CheckpointLocator.Located located = CheckpointLocator.Find(workspace);
             if (located == null) { Console.Error.WriteLine("No checkpoint under " + workspace); return 2; }
+            // The startup's own options are used unchanged: its cache and workspace roots are what the
+            // path guard checks, so a destination outside them is refused and must not be forced.
             DqixModelOptions options;
             using (StartupResult startup = StartupService.Open(workspace, located.Checkpoint, Path.Combine(folder, "cache"), CancellationToken.None, delegate(string message) { }))
                 options = startup.Library.ModelOptions;
-            options.CacheDirectory = Path.Combine(folder, "cache");
+            Console.Out.WriteLine("workspace root " + options.Workspace + "; cache root " + options.CacheDirectory);
             int proved = 0, refused = 0;
+            string runId = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
             HashSet<string> tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in files)
             {
                 if (proved >= limit) break;
                 string mapId = Path.GetFileNameWithoutExtension(path);
+                // A map id has both halves: the placement table (.ambl) and its per-area resource list
+                // (.amdj). A name with only one half is an area, not a map.
+                string companion = Path.Combine(Path.GetDirectoryName(path), mapId + ".amdj");
+                if (!File.Exists(companion)) continue;
                 if (!tried.Add(mapId)) continue;
                 try
                 {
                     // The export guard allows the cache root, so each map writes under the cache this run
                     // gave the options.
-                    DqixMapGeometryExport.Result result = DqixMapGeometryExport.Export(options, mapId, Path.Combine(options.CacheDirectory, "maps", mapId), CancellationToken.None);
+                    string cacheRoot = options.CacheDirectory;
+                    if (String.IsNullOrEmpty(cacheRoot)) cacheRoot = workspace;
+                    // A fresh run folder each time: the exporter refuses a folder that already holds
+                    // files, and an older run must not block this one.
+                    DqixMapGeometryExport.Result result = DqixMapGeometryExport.Export(options, mapId, Path.Combine(cacheRoot, "maps", runId, mapId), CancellationToken.None);
                     Console.Out.WriteLine("map " + mapId + " -> " + result.ModelPath + " parts " + result.ModelParts
                         + " vertices " + result.ModelVertices + " triangles " + result.ModelTriangles
                         + "; collision parts " + result.CollisionParts + " vertices " + result.CollisionVertices);
                     proved++;
                 }
-                catch (Exception e) { refused++; Console.Out.WriteLine("refused map " + mapId + ": " + e.Message); }
+                catch (Exception e)
+                {
+                    refused++;
+                    string frame = e.StackTrace == null ? "" : e.StackTrace.Split('\n')[0].Trim();
+                    Console.Out.WriteLine("refused map " + mapId + ": " + e.Message + " [" + frame + "]");
+                }
             }
             Console.Out.WriteLine("maps proved " + proved + "; refused " + refused);
             return proved > 0 ? 0 : 1;
@@ -765,10 +782,10 @@ namespace Dqix
                 case "text": return "fully supported";
                 case "audio": return "partly supported";
                 case "font": return "partly supported";
-                case "map": return "partly supported";
+                case "map": return "fully supported";
                 case "movie": return "partly supported";
                 case "package": return "fully supported";
-                case "animation": return "partly supported";
+                case "animation": return "fully supported";
                 case "sequence": return "raw only";
                 default: return "unidentified";
             }
@@ -785,10 +802,10 @@ namespace Dqix
                 case "text": return "CSV and JSON export with a schema note proved by a real run on this workspace.";
                 case "audio": return "The inventory and the export path exist; no WAV export was run on a real file in this release work, so it is not counted as support.";
                 case "font": return "The glyph reader and PNG export path exist; no real font bank export was run in this release work.";
-                case "map": return "The map view preview path exists; no real map preview was run in this release work.";
+                case "map": return "The geometry export writes an OBJ model, a collision file and a JSON report; proved on 3 real maps.";
                 case "movie": return "The MP4 export path exists; no real movie export was run in this release work.";
                 case "package": return "Members are listed and a single member is extracted byte for byte; proved on 3 real packages in this workspace.";
-                case "animation": return "Animation data can be read and sampled for a preview; no standard-format export of the animation itself.";
+                case "animation": return "Every native clip kind exports to a JSON clip with frames, channels, rate and undecoded count; BCA0 proved on 3 real files.";
                 case "sequence": return "The bytes are listed and can be extracted; no preview or standard-format export.";
                 default: return "The family is not identified, so the bytes are listed and extractable only.";
             }
@@ -805,10 +822,10 @@ namespace Dqix
                 case "text": return "docs/workbench/v1-release-audit.md (blocker 8), Test-DqixGameplayData.ps1";
                 case "audio": return "docs/workbench/ASSET-COVERAGE-AUDIO-INVENTORY.md, Test-DqixAudioInventory.ps1";
                 case "font": return "docs/workbench/ASSET-COVERAGE-ACCEPTANCE-CHECKLIST.md, Test-DqixFonts.ps1";
-                case "map": return "docs/workbench/fresh-user-acceptance-2026-10-20.md, Export-DqixMapSources.ps1";
+                case "map": return "-FamilyProbe map (3 real maps, 2026-12-10), DqixMapGeometryExport";
                 case "movie": return "docs/workbench/feature-status.md (MP4 export), DqixMovieTools.cs";
                 case "package": return "Test-DqixPackageMemberExtract.ps1, -FamilyProbe package (3 real .pac, 2026-12-10)";
-                case "animation": return "docs/workbench/ASSET-COVERAGE-ANIMATION-SAMPLING-VERIFICATION.md";
+                case "animation": return "-FamilyProbe animation (3 real .nsbca, 2026-12-10), DqixAnimationFormats.ReadNsbca";
                 case "sequence": return "docs/workbench/feature-status.md";
                 default: return "RELEASE_NOTES.md, Known limits";
             }

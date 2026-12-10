@@ -2813,7 +2813,78 @@ public static class DqixAnimationFormats
         if (kind == "nsbtp") return ReadBtp(bytes, source);
         if (kind == "nsbta") return ReadBta(bytes, source);
         if (kind == "nsbma") return ReadBma(bytes, source, 0);
+        if (kind == "nsbca") return ReadNsbca(bytes, source);
         throw new InvalidDataException("No native reader for animation kind " + kind + ".");
+    }
+    // BCA0 is skeletal: one track per bone, and a rotation sample is an index into the animation's
+    // pivot or basis matrix table, not an angle. The clip therefore carries the stored index and a flag
+    // that says which table it indexes. No matrix is turned into an angle here, because the file holds
+    // no angle to turn.
+    public static Clip ReadNsbca(byte[] bytes, string source)
+    {
+        List<DqixNsbcaAnimation> animations = DqixNsbca.Read(bytes, source);
+        Clip clip = new Clip { Kind = "nsbca", Source = source };
+        int frames = 0;
+        foreach (DqixNsbcaAnimation animation in animations) if (animation.Frames > frames) frames = animation.Frames;
+        clip.Frames = frames;
+        // The file stores a frame count and no rate. 60 Hz is the rate the rest of this codebase reads
+        // the DS animation tables at, so the clip says 60 and FramesDerived stays false.
+        clip.FrameRate = 60;
+        foreach (DqixNsbcaAnimation animation in animations)
+        {
+            foreach (DqixNsbcaTrack track in animation.Tracks)
+            {
+                string target = "node" + track.Target;
+                if (track.HasTranslation)
+                {
+                    AddCurve(clip, target, "translationX", track.TranslationX, "translation along X; the file's 1.3.12 fixed point divided by 4096");
+                    AddCurve(clip, target, "translationY", track.TranslationY, "translation along Y; the file's 1.3.12 fixed point divided by 4096");
+                    AddCurve(clip, target, "translationZ", track.TranslationZ, "translation along Z; the file's 1.3.12 fixed point divided by 4096");
+                }
+                if (track.HasScale)
+                {
+                    AddCurve(clip, target, "scaleX", track.ScaleX, "scale along X; the file's fixed point divided by 4096");
+                    AddCurve(clip, target, "scaleY", track.ScaleY, "scale along Y; the file's fixed point divided by 4096");
+                    AddCurve(clip, target, "scaleZ", track.ScaleZ, "scale along Z; the file's fixed point divided by 4096");
+                }
+                if (track.HasRotation)
+                {
+                    int pivotCount = animation.PivotMatrices.Count, basisCount = animation.BasisMatrices.Count;
+                    bool outside = false;
+                    for (int f = 0; f < track.RotationIndex.Length; f++)
+                    {
+                        int index = track.RotationIndex[f];
+                        int available = track.RotationIsPivot[f] ? pivotCount : basisCount;
+                        if (index < 0 || index >= available) outside = true;
+                    }
+                    Channel indexChannel = AddCurve(clip, target, "rotationIndex", ToDouble(track.RotationIndex), "index into the animation's matrix table; not an angle");
+                    if (indexChannel != null && outside)
+                    {
+                        indexChannel.Unsupported = true;
+                        indexChannel.Note = "a stored index leaves its matrix table; the value is kept and nothing is applied";
+                    }
+                    double[] pivot = new double[track.RotationIndex.Length];
+                    for (int f = 0; f < pivot.Length; f++) pivot[f] = track.RotationIsPivot[f] ? 1 : 0;
+                    AddCurve(clip, target, "rotationIsPivot", pivot, "1 = pivot matrix table, 0 = basis matrix table");
+                }
+            }
+        }
+        return clip;
+    }
+    static Channel AddCurve(Clip clip, string target, string name, double[] values, string note)
+    {
+        if (values == null) return null;
+        Channel channel = new Channel { Target = target, Name = name, Note = note };
+        foreach (double value in values) channel.Values.Add(value);
+        clip.Channels.Add(channel);
+        return channel;
+    }
+    static double[] ToDouble(int[] values)
+    {
+        if (values == null) return null;
+        double[] result = new double[values.Length];
+        for (int i = 0; i < values.Length; i++) result[i] = values[i];
+        return result;
     }
     public static string Describe(Clip clip)
     {
