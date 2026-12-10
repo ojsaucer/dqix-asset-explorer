@@ -97,7 +97,7 @@ namespace Dqix.Preparation
         static bool Staged(string stage)
         {
             return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" ||
-                stage == "library" || stage == "checkpoint";
+                stage == "metadata" || stage == "library" || stage == "checkpoint";
         }
 
         /// <summary>
@@ -170,6 +170,13 @@ namespace Dqix.Preparation
                     summary = result.CandidateOccurrences.ToString(CultureInfo.InvariantCulture) + " rows, " +
                         result.ReviewItems.ToString(CultureInfo.InvariantCulture) + " review, " +
                         result.FailuresCarried.ToString(CultureInfo.InvariantCulture) + " carried failures.";
+                }
+                else if (stage.Name == "metadata")
+                {
+                    MetadataStage.Summary result = MetadataStage.Run(data, staging, logger, token);
+                    summary = result.CandidateOccurrences.ToString(CultureInfo.InvariantCulture) + " rows, " +
+                        result.MappedReadOnly.ToString(CultureInfo.InvariantCulture) + " mapped read-only, " +
+                        result.MappingBlocked.ToString(CultureInfo.InvariantCulture) + " blocked.";
                 }
                 else if (stage.Name == "library")
                 {

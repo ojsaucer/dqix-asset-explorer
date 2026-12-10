@@ -49,6 +49,10 @@ namespace Dqix
             // and for the stage suite. Without -Out the whole stage path runs on an existing build.
             string libraryBuild = Value(args, "-StageLibrary");
             if (!String.IsNullOrEmpty(libraryBuild)) return StageLibrary(libraryBuild, args);
+            // Headless metadata mode: the stage body writes a fresh metadata folder, for byte comparison
+            // and for the stage suite. Without -Out the whole stage path runs on an existing build.
+            string metadataBuild = Value(args, "-StageMetadata");
+            if (!String.IsNullOrEmpty(metadataBuild)) return StageMetadata(metadataBuild, args);
             // Headless 2D slice of the candidates stage, for parity and stage tests until the Nitro half lands.
             string candidatesBuild = Value(args, "-Candidates2d");
             if (!String.IsNullOrEmpty(candidatesBuild)) return Candidates2d(candidatesBuild, args);
@@ -70,7 +74,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-Context");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -429,6 +433,27 @@ namespace Dqix
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, sha, "library",
                 delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
             Console.Out.WriteLine("STAGELIBRARY " + status);
+            return 0;
+        }
+
+        static int StageMetadata(string buildDirectory, string[] args)
+        {
+            string freshOutput = Value(args, "-Out");
+            if (!String.IsNullOrEmpty(freshOutput))
+            {
+                Dqix.Preparation.MetadataStage.Summary summary = Dqix.Preparation.MetadataStage.Run(
+                    buildDirectory, freshOutput, delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+                Console.Out.WriteLine("STAGEMETADATA " + summary.CandidateOccurrences + " rows, " +
+                    summary.MappedReadOnly + " mapped read-only, " + summary.MappingBlocked + " blocked");
+                return 0;
+            }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            string sha = Value(args, "-RomSHA256");
+            if (String.IsNullOrEmpty(sha)) sha = RecordedRomSHA256(buildDirectory);
+            string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, sha, "metadata",
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGEMETADATA " + status);
             return 0;
         }
 

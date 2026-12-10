@@ -351,7 +351,7 @@ namespace Dqix.Preparation
             return result;
         }
 
-        static DqixRow RowOf(string[] values, string[] header)
+        internal static DqixRow RowOf(string[] values, string[] header)
         {
             DqixRow row = new DqixRow();
             for (int i = 0; i < header.Length; i++) row.Add(header[i], i < values.Length ? values[i] : "");
@@ -383,7 +383,7 @@ namespace Dqix.Preparation
 
         // ---- CSV: PowerShell Export-Csv, then a BOM-less header for an empty set ----
 
-        static void WriteCsv(string path, List<DqixRow> records, string[] columns)
+        internal static void WriteCsv(string path, List<DqixRow> records, string[] columns)
         {
             if (records.Count == 0)
             {
@@ -419,7 +419,7 @@ namespace Dqix.Preparation
             return Convert.ToString(value, CultureInfo.InvariantCulture);
         }
 
-        static void WriteText(string path, string text, bool bom)
+        internal static void WriteText(string path, string text, bool bom)
         {
             File.WriteAllText(path, text, new UTF8Encoding(bom));
         }
@@ -428,7 +428,7 @@ namespace Dqix.Preparation
 
         // ---- JSON: the Windows PowerShell 5.1 ConvertTo-Json layout ----
 
-        static string PsJson(object value, bool indented)
+        internal static string PsJson(object value, bool indented)
         {
             StringBuilder text = new StringBuilder();
             if (!indented) { Compressed(text, value); return text.ToString(); }
@@ -439,7 +439,7 @@ namespace Dqix.Preparation
             return text.ToString();
         }
 
-        static string CompressedJson(object value)
+        internal static string CompressedJson(object value)
         {
             StringBuilder text = new StringBuilder();
             Compressed(text, value);
@@ -587,6 +587,12 @@ namespace Dqix.Preparation
             if (value is bool) return (bool)value ? "true" : "false";
             if (value is int) return ((int)value).ToString(CultureInfo.InvariantCulture);
             if (value is long) return ((long)value).ToString(CultureInfo.InvariantCulture);
+            if (value is uint) return ((uint)value).ToString(CultureInfo.InvariantCulture);
+            if (value is byte) return ((byte)value).ToString(CultureInfo.InvariantCulture);
+            if (value is short) return ((short)value).ToString(CultureInfo.InvariantCulture);
+            if (value is ushort) return ((ushort)value).ToString(CultureInfo.InvariantCulture);
+            if (value is double) return ((double)value).ToString("R", CultureInfo.InvariantCulture);
+            if (value is float) return ((float)value).ToString("R", CultureInfo.InvariantCulture);
             return "\"" + Escape(Convert.ToString(value, CultureInfo.InvariantCulture)) + "\"";
         }
 

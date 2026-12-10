@@ -3128,6 +3128,30 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixMetadataStage.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared build with a script-built TEXTURE_METADATA",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMetadataStage.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  23
+                                   },
+                      "Note":  "Prints SKIP without the desktop build or a prepared build whose TEXTURE_METADATA was written by Add-DqixReplacementMetadata.ps1. Runs the compiled metadata stage on that build into a fresh folder and compares all three produced files (candidates.csv, review.csv, summary.json) with the script's: 21,107 rows, every one MappedReadOnly, byte-identical. Then it builds a synthetic prepared build with two candidates whose kind cannot be mapped and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. Two refusals the script has are required too: an output folder that is not fresh, and a missing candidate manifest. 21 assertions, measured 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixUiSmoke.ps1",
                       "Area":  "shell",
                       "Classification":  "real-checkpoint",
