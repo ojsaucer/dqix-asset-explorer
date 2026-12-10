@@ -3257,12 +3257,12 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 -Workspace <prepared> -Model <model.nsbmd> \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-09",
-                                       "DurationSeconds":  169
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  620
                                    },
-                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode against DQIX_DATA, which opens the real window off screen, picks the first texture, waits for the preview, walks the Maps, Audio and All Files panels, writes a one-page report and saves a picture of each panel. The suite checks the exit code, the report lines and that every picture is saved and different from the others. It also checks that the audio panel lists its streams, samples, instrument banks and a decoded WAV, and that a selection change leaves no preview playing. 20 assertions, measured 2026-12-09.",
+                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode, which opens the real window off screen, picks the first texture, waits for the preview, walks the Maps, Audio and All Files panels, opens the Models tab (with -Model it opens that model), reads the map panel's standing line, exports map geometry twice into one folder and photographs each state. It writes a one-page report and a picture of each panel and checks the exit code, the report lines, that every picture is saved and different from the others, that the Models panel reports a textured part, and that the map line holds the collision standing line, the \"Model geometry only\" wording and the \"already holds\" refusal. -Workspace and -Model are optional; without them the suite uses DQIX_DATA and the first model context. 30 assertions and 9 pictures, measured 2026-12-10 from the source tree.",
                       "Blocker":  ""
                   },
                   {

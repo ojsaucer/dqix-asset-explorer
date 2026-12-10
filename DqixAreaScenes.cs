@@ -1944,6 +1944,35 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         return result;
     }
 
+    public string StatusLine { get { return status.Text; } }
+
+    // The work behind "Export map geometry", without the folder dialog, so a self-test drives exactly
+    // this path and reads its status line. A refusal throws the exporter's own message.
+    public DqixMapGeometryExport.Result ExportGeometryTo(string folder)
+    {
+        if (String.IsNullOrEmpty(area)) throw new InvalidOperationException("Pick a map first.");
+        if (GeometryAction == null) throw new InvalidOperationException("Map geometry export is not wired.");
+        DqixMapGeometryExport.Result written;
+        try { written = GeometryAction(area, folder); }
+        catch (Exception error)
+        {
+            // The refusal text is the exporter's own and starts with "Export refused:". Put it on the
+            // panel line as well, so the reason is visible where the user pressed the button.
+            status.Text = error.Message;
+            throw;
+        }
+        status.Text = SuccessLine(written);
+        return written;
+    }
+
+    static string SuccessLine(DqixMapGeometryExport.Result written)
+    {
+        return "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
+            written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
+            Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) +
+            ". Model geometry only: collision (BMBL) is not decoded, so the collision file is empty.";
+    }
+
     void GuardGeometry()
     {
         if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
@@ -1952,14 +1981,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         {
             dialog.Description = "Choose an empty folder for the map geometry.";
             if (dialog.ShowDialog(this) != Forms.DialogResult.OK) return;
-            try
-            {
-                DqixMapGeometryExport.Result written = GeometryAction(area, dialog.SelectedPath);
-                status.Text = "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
-                    written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
-                    Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) +
-                    ". Model geometry only: collision (BMBL) is not decoded, so the collision file is empty.";
-            }
+            try { ExportGeometryTo(dialog.SelectedPath); }
             catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
         }
     }

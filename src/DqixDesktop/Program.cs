@@ -222,7 +222,7 @@ namespace Dqix
                 string unpacked = Path.Combine(resolved.Workspace, "UNPACKED");
                 if (Directory.Exists(unpacked)) viewer.AttachPackages(unpacked);
                 viewer.AttachGameFonts(resolved.Workspace);
-                List<DqixTextureViewer.SelfTestStep> steps = viewer.RunSelfTest(pictures);
+                List<DqixTextureViewer.SelfTestStep> steps = viewer.RunSelfTest(pictures, Value(args, "-Model"));
                 int failed = 0;
                 report.AppendLine();
                 report.AppendLine("Panel                    Result  Detail");

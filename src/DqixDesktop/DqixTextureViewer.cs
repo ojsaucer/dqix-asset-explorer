@@ -2154,6 +2154,13 @@ public sealed class DqixTextureViewer : Form
     /// </summary>
     public List<SelfTestStep> RunSelfTest(string screenshotDirectory)
     {
+        return RunSelfTest(screenshotDirectory, null);
+    }
+
+    // modelPath: optional native model to open in the Models tab, so a self-test run can photograph one
+    // model that the texture library binds from another archive.
+    public List<SelfTestStep> RunSelfTest(string screenshotDirectory, string modelPath)
+    {
         List<SelfTestStep> steps = new List<SelfTestStep>();
         Directory.CreateDirectory(screenshotDirectory);
         if (!Visible)
@@ -2194,12 +2201,144 @@ public sealed class DqixTextureViewer : Form
                     nativeCanvas.Image.Height.ToString(CultureInfo.InvariantCulture);
         }
         steps.Add(new SelfTestStep { Panel = "Texture preview", Passed = previewed, Detail = asset });
-        Capture(Path.Combine(screenshotDirectory, "02-texture.png"));
+        // The preview canvas is not beside the list in this window layout, so a second window shot would
+        // repeat the list. Draw the decoded image on a labelled panel instead: a picture of the texture
+        // itself, which is what this panel is for.
+        string texturePicture = Path.Combine(screenshotDirectory, "02-texture.png");
+        bool drewPicture = false;
+        if (previewed && nativeCanvas != null && nativeCanvas.Image != null)
+        {
+            using (Bitmap picture = new Bitmap(900, 520))
+            {
+                using (Graphics graphics = Graphics.FromImage(picture))
+                {
+                    graphics.Clear(Color.FromArgb(28, 32, 42));
+                    int scale = Math.Max(1, Math.Min(16, Math.Min(840 / nativeCanvas.Image.Width, 420 / nativeCanvas.Image.Height)));
+                    int width = nativeCanvas.Image.Width * scale, height = nativeCanvas.Image.Height * scale;
+                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+                    graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+                    graphics.DrawImage(nativeCanvas.Image, (900 - width) / 2, 70 + (420 - height) / 2, width, height);
+                    graphics.DrawString((currentAsset == null ? "texture" : currentAsset.Name) + " - " +
+                        nativeCanvas.Image.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                        nativeCanvas.Image.Height.ToString(CultureInfo.InvariantCulture) + " drawn at " + scale + "x",
+                        new Font("Segoe UI", 14f), Brushes.White, 20f, 20f);
+                }
+                picture.Save(texturePicture, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            drewPicture = true;
+        }
+        if (!drewPicture) Capture(texturePicture);
 
         steps.Add(PanelStep("Maps (derived preview)", "MapTab", Path.Combine(screenshotDirectory, "03-maps.png")));
         steps.Add(AudioStep(Path.Combine(screenshotDirectory, "04-audio.png")));
         steps.Add(PanelStep("All Files", "AllFilesTab", Path.Combine(screenshotDirectory, "05-all-files.png")));
+        steps.Add(ModelStep(Path.Combine(screenshotDirectory, "06-models.png"), modelPath));
+        steps.Add(MapExportSteps(screenshotDirectory));
         return steps;
+    }
+
+    // The map panel's own lines, photographed: the standing line that says collision is not decoded, the
+    // line after a good export, and the line a second export into the same folder gets.
+    SelfTestStep MapExportSteps(string screenshotDirectory)
+    {
+        SelfTestStep step = new SelfTestStep { Panel = "Map geometry export" };
+        if (MapView == null) { step.Detail = "the map panel is not present in this window"; return step; }
+        Control[] found = Controls.Find("InspectorTabs", true);
+        TabControl pages = found.Length > 0 ? found[0] as TabControl : null;
+        if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "MapTab") { pages.SelectedTab = candidate; break; }
+        Pump(1200);
+        // The map panel sits under a horizontal splitter, and a fresh window leaves it collapsed, so the
+        // picture would hold only a strip of the status label. Give the panel half the tab before shooting.
+        SplitContainer split = MapView.Parent == null ? null : MapView.Parent.Parent as SplitContainer;
+        if (split != null && split.Orientation == Orientation.Horizontal && split.Height > 200)
+        {
+            split.Panel2Collapsed = false;
+            split.SplitterDistance = Math.Max(120, split.Height / 3);
+            MapView.Visible = true;
+            split.PerformLayout(); MapView.PerformLayout();
+            Pump(600);
+        }
+        string mapError = "";
+        int maps = MapView.MapCount;
+        string standing = MapView.StatusLine;
+        if (!CaptureMapPanel(Path.Combine(screenshotDirectory, "07-maps-standing.png"))) Capture(Path.Combine(screenshotDirectory, "07-maps-standing.png"));
+        if (!MapView.Ready)
+        {
+            Control[] pickers = MapView.Controls.Find("MapId", true);
+            ComboBox picker = pickers.Length > 0 ? pickers[0] as ComboBox : null;
+            // The picker fills from the workspace asynchronously, so wait for an entry before choosing.
+            if (picker != null) PumpUntil(delegate { return picker.Items.Count > 0; }, 120000);
+            if (picker != null && picker.Items.Count > 0) picker.SelectedIndex = 0;
+            PumpUntil(delegate { return MapView.Ready; }, 300000);
+            // The picker path can stay unready; try one known map directly and say why in the detail.
+            if (!MapView.Ready) { try { MapView.Start("B01M05"); } catch (Exception error) { mapError = error.Message; } }
+            PumpUntil(delegate { return MapView.Ready; }, 300000);
+        }
+        string folder = Path.Combine(screenshotDirectory, "map-export");
+        Directory.CreateDirectory(folder);
+        string success = "";
+        string refusal = "";
+        if (MapView.Ready)
+        {
+            try { MapView.ExportGeometryTo(folder); success = MapView.StatusLine; }
+            catch (Exception error) { success = "export failed: " + error.Message; }
+            if (!CaptureMapPanel(Path.Combine(screenshotDirectory, "08-maps-export.png"))) Capture(Path.Combine(screenshotDirectory, "08-maps-export.png"));
+            try { MapView.ExportGeometryTo(folder); refusal = "the second export into the same folder was allowed"; }
+            catch (Exception error) { refusal = error.Message; }
+            if (!CaptureMapPanel(Path.Combine(screenshotDirectory, "09-maps-refusal.png"))) Capture(Path.Combine(screenshotDirectory, "09-maps-refusal.png"));
+        }
+        step.Passed = MapView.Ready && standing.Contains("collision") && success.StartsWith("Exported") && refusal.Contains("already holds");
+        step.Detail = (MapView.Ready ? "map " + MapView.CurrentMap + "; " : "no map loaded; " + maps.ToString(CultureInfo.InvariantCulture) + " map(s) listed; status: " + MapView.StatusLine + (mapError.Length > 0 ? " | start error: " + mapError : "") + "; ") + "standing: " + standing + " | export: " + success + " | again: " + refusal;
+        return step;
+    }
+
+    // The Models tab, and the texture binding it got: parts drawn, parts with a texture, and the panel's own
+    // status line. Passing here means the tab path bound a texture, not only the helper API.
+    SelfTestStep ModelStep(string file, string modelPath)
+    {
+        SelfTestStep step = new SelfTestStep { Panel = "Models (texture binding)" };
+        if (ModelBrowser == null) { try { EnsureModels(); } catch (Exception error) { step.Detail = "the model panel did not start: " + error.Message; return step; } }
+        if (ModelBrowser == null) { step.Detail = "the model panel is not present in this window"; return step; }
+        Control[] found = Controls.Find("InspectorTabs", true);
+        TabControl pages = found.Length > 0 ? found[0] as TabControl : null;
+        TabPage page = null;
+        if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "ModelTab") page = candidate;
+        if (page == null) { step.Detail = "the Models tab is not present in this window"; return step; }
+        pages.SelectedTab = page;
+        if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 900000)) { step.Detail = "the model index did not finish"; return step; }
+        string opened = "";
+        if (!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
+        {
+            try { opened = ModelBrowser.OpenLooseModel(modelPath); }
+            catch (Exception error) { step.Detail = "opening " + Path.GetFileName(modelPath) + " failed: " + error.Message; return step; }
+        }
+        bool ready = PumpUntil(delegate { return ModelBrowser.CurrentResult != null && !ModelBrowser.IsBusy; }, 300000);
+        DqixModelResult result = ModelBrowser.CurrentResult;
+        int parts = ModelBrowser.SceneMaterialCount;
+        int textured = result == null ? 0 : result.TexturedMaterials;
+        string status = ModelBrowser.StatusText;
+        // The 3D render on its own, so the bound texture is visible and not only reported in text.
+        string render = "";
+        if (ready && textured > 0)
+        {
+            try
+            {
+                string written = ModelBrowser.CapturePreview("model-render.png");
+                if (!String.IsNullOrEmpty(written) && File.Exists(written))
+                {
+                    render = Path.Combine(Path.GetDirectoryName(file), "06-models-render.png");
+                    File.Copy(written, render, true);
+                }
+            }
+            catch (Exception error) { render = "render not saved: " + error.Message; }
+        }
+        step.Passed = ready && textured > 0;
+        step.Detail = (opened.Length > 0 ? "opened " + Path.GetFileName(modelPath) + "; " : "") + parts.ToString(CultureInfo.InvariantCulture) +
+            " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
+            (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
+            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "");
+        Capture(file);
+        return step;
     }
 
     SelfTestStep PanelStep(string label, string tabName, string file)
@@ -2317,6 +2456,25 @@ public sealed class DqixTextureViewer : Form
             if (deeper.Length > 0) return deeper;
         }
         return "";
+    }
+
+    // A picture of the map panel at a readable size. The panel lives under a splitter that a fresh window
+    // leaves collapsed, so it is undocked and given a fixed size first; the export status line is at its
+    // bottom and must be readable in the picture.
+    bool CaptureMapPanel(string file)
+    {
+        if (MapView == null) return false;
+        MapView.Dock = DockStyle.None;
+        MapView.Bounds = new Rectangle(0, 0, 1100, 520);
+        MapView.Visible = true;
+        MapView.PerformLayout();
+        Pump(500);
+        using (Bitmap bitmap = new Bitmap(MapView.Width, MapView.Height))
+        {
+            MapView.DrawToBitmap(bitmap, new Rectangle(0, 0, MapView.Width, MapView.Height));
+            bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+        }
+        return File.Exists(file);
     }
 
     static void Pump(int milliseconds)

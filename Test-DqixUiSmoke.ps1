@@ -8,7 +8,7 @@ saves a picture of the window for each panel, then checks the exit code, the rep
 every picture holds more than a flat colour. This is the only suite that looks at what the window
 actually draws.
 #>
-param()
+param([string]$Workspace = '', [string]$Model = '')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $script:checks = 0
@@ -17,8 +17,10 @@ function Assert([string]$Name, [bool]$Condition) {
     $script:checks++
 }
 $appDll = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'
+$appExe = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe'
 $dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
-$workspace = Join-Path $PSScriptRoot 'DQIX_DATA'
+$workspace = if ([String]::IsNullOrEmpty($Workspace)) { Join-Path $PSScriptRoot 'DQIX_DATA' } else { $Workspace }
+if (-not [String]::IsNullOrEmpty($Model)) { $Model = (Resolve-Path -LiteralPath $Model -ErrorAction SilentlyContinue).Path }
 $checkpoints = @(Get-ChildItem -Path (Join-Path $workspace '*\*\checkpoint\viewer-checkpoint.json') -File -ErrorAction SilentlyContinue | Sort-Object FullName)
 if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnetHost -PathType Leaf) -or $checkpoints.Count -eq 0) {
     Write-Host 'SKIP: the UI smoke test needs the desktop build and a prepared workspace with a viewer checkpoint.'
@@ -31,7 +33,12 @@ $previous = $ErrorActionPreference
 try {
     $report = Join-Path $root 'report.txt'
     $shots = Join-Path $root 'shots'
-    & $dotnetHost $appDll '-SelfTest' '-Workspace' $workspace '-Report' $report '-Screenshots' $shots | Out-Null
+    # The apphost is the normal way to start a WinForms app; the model index does not finish under the
+    # dotnet host alone, so the exe is used when the build made one.
+    $arguments = @('-SelfTest', '-Workspace', $workspace, '-Report', $report, '-Screenshots', $shots)
+    if (-not [String]::IsNullOrEmpty($Model)) { $arguments += @('-Model', $Model) }
+    if (Test-Path -LiteralPath $appExe -PathType Leaf) { & $appExe @arguments | Out-Null }
+    else { & $dotnetHost $appDll @arguments | Out-Null }
     Assert 'the self-test exits with code 0' ($LASTEXITCODE -eq 0)
     Assert 'the self-test writes its report' (Test-Path -LiteralPath $report -PathType Leaf)
     $lines = @(Get-Content -LiteralPath $report)
@@ -41,7 +48,7 @@ try {
     $split = [Array]::IndexOf($lines, 'Library sections')
     Assert 'the report has a panel table and a section list' ($split -gt 0 -and $split -lt $lines.Count - 1)
     $panelLines = @($lines[0..([Math]::Max(0, $split - 1))])
-    $panels = @('Texture list', 'Texture preview', 'Maps (derived preview)', 'Audio', 'All Files')
+    $panels = @('Texture list', 'Texture preview', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
     foreach ($panel in $panels) {
         Assert "$panel is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($panel.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
     }
@@ -51,7 +58,16 @@ try {
     Assert 'the audio panel names its instrument banks' ($audioLine -match 'bank\(s\)' -and $audioLine -match 'SBNK bank')
     Assert 'the audio panel decodes a playable WAV' ($audioLine -match 'decoded PCM WAV ready')
     Assert 'a selection change leaves no preview playing' ($audioLine -match 'no preview playing after a selection change')
-    $pictures = @('01-library.png', '02-texture.png', '03-maps.png', '04-audio.png', '05-all-files.png')
+    # The Models tab must bind a texture through its own path, not only the helper API, and the map
+    # export must say collision is not decoded and refuse a second write into the same folder.
+    $modelLine = @($lines | Where-Object { $_.StartsWith('Models (texture binding)'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
+    $textured = [regex]::Match($modelLine, '(\d+) with a texture')
+    Assert 'the Models tab draws a model with a texture' ($textured.Success -and [int]$textured.Groups[1].Value -gt 0)
+    $mapLine = @($lines | Where-Object { $_.StartsWith('Map geometry export'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
+    Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface \(BMBL\) is not decoded')
+    Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision \(BMBL\) is not decoded')
+    Assert 'a second map export into the same folder is refused' ($mapLine -match 'already holds')
+    $pictures = @('01-library.png', '02-texture.png', '03-maps.png', '04-audio.png', '05-all-files.png', '06-models.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
     foreach ($picture in $pictures) {
         $path = Join-Path $shots $picture
         Assert "$picture is saved and not empty" ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -gt 5000)
