@@ -15,8 +15,8 @@ per family, one row per file signature, and the 40 content identities held by th
 | Contents held by more than one path | 6,107 |
 | Leaf names shared by two or more paths | 2,850 |
 | Bytes in the population | 1,330,930,784 (1.33 GB) |
-| **Fully supported** | **24,538 files / 21,453 unique contents** |
-| **Partly supported** | **24,164 files / 19,956 unique contents** |
+| **Fully supported** | **30,084 files / 26,356 unique contents** |
+| **Partly supported** | **18,618 files / 15,053 unique contents** |
 | Raw only | 0 files |
 | Unidentified | 30,993 files / 21,734 unique contents |
 
@@ -51,8 +51,8 @@ per family, one row per file signature, and the 40 content identities held by th
 | sprite | 1,526 | 1,466 | `0x01000300` | frame preview, animation playback | PNG, GIF | fully supported |
 | model | 13,114 | 12,993 | `BMD0` | 3D preview, player-part assembly | glTF, PNG still | fully supported |
 | text | 914 | 598 | `0x12000C0C` | typed rows, menu order | CSV, JSON, UTF-8 text | fully supported |
-| animation | 16,567 | 13,006 | `BCA0` | sampling through the player preview | none of its own | partly supported |
-| package | 5,546 | 4,903 | `NARC` | member list, archive summary | member as raw bytes | partly supported |
+| animation | 16,567 | 13,006 | `BCA0` | sampling through the player preview | JSON clip for `BMA0`, `BTA0`, `BTP0`; none for `BCA0` | partly supported |
+| package | 5,546 | 4,903 | `NARC` | member list, archive summary | single member, byte for byte | fully supported |
 | map | 2,014 | 2,010 | `NARC` | map view (code path, not run here) | map view PNG (not run here) | partly supported |
 | font | 28 | 28 | `0x12000C0C` | glyph sheet (code path, not run here) | PNG per glyph (not run here) | partly supported |
 | movie | 6 | 6 | `MODS` | built-in player | MP4 (not run here) | partly supported |
@@ -66,6 +66,33 @@ Most-shared contents (identities with many occurrences): `a02c7a22…d2966` at 2
 `ev01350_de.bin`, family unidentified), `4860c793…38702` at 223 paths (`z000a_f.bact`, unidentified),
 `6cd49741…0070c` at 150 paths (`mapt_001.bnsc`, texture member). The full list is in the run output; the
 CSV keeps the top 40.
+
+## Family proofs run on 2026-12-10
+
+Animation (16,567 files). `-FamilyProbe animation` exported real clips through
+`DqixModelClipActions.Export`: `ev001_kenhikari.nsbma` (37 frames, 65 channels, 0 undecoded) and
+`ev004_claw.nsbma` (88 frames, 90 channels), plus one `nsbta`, each to its own `.clip.json` with its
+sha256 in the log. It refused every `.nsbca` with `No native reader for animation kind nsbca`: the
+clip export reads `BMA0`, `BTA0` and `BTP0` only. `BCA0` is skeletal, has no clip writer, and one will
+not be invented here. That is why animation stays partly supported: 10,633 of its 16,567 files are
+`BCA0`.
+
+Packages (5,546 files). `-FamilyProbe package` listed real containers and extracted member 0 of each:
+`bgii20_de.pac` 3 members, 14,352 bytes, sha256 `f473505…3483`; `bgii20_en.pac` 3 members, 14,352
+bytes, sha256 `59aba687…c9888`; `bgii20_es.pac` 3 members, 20,496 bytes, sha256 `b83fd336…a6433`.
+Output: `dqix-release-out\family-package\*.member0.bin`. A package whose bytes are not a NARC is
+refused by name (60 of 63 `.pac` files tried in this walk were packed with another container).
+
+Maps (2,014 files). Not proved today. `-FamilyProbe map` reaches the geometry export and is refused by
+the export guard: `Path escapes the workspace/cache or uses a stream` for every map id, and without a
+startup binding it says `Area helpers must be startup-bound: DqixAreaScenes.cs`. The existing guard is
+not weakened to make the probe pass, so maps stay partly supported with that reason.
+
+Font (28), movie (6) and audio (3) were not attempted in this pass. They stay partly supported with
+their previous evidence, not promoted on a test I did not run.
+
+New gate test: `Test-DqixPackageMemberExtract.ps1`, 15 rom-free checks (member table, exact member
+bytes, extraction to one file per member, and three refusals), registered `rom-free` with `Gate: true`.
 
 ## Unresolved resource associations
 

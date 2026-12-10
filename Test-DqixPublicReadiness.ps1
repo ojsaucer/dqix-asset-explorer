@@ -12,6 +12,7 @@ $suites=@(
     @{File='Test-DqixExportDestination.ps1';Args=@()},
     @{File='Test-DqixHelperDrift.ps1';Args=@()},
     @{File='Test-DqixGameplayData.ps1';Args=@()},
+    @{File='Test-DqixPackageMemberExtract.ps1';Args=@()},
     @{File='Test-DqixWorkers.ps1';Args=@()},
     @{File='Test-DqixGltfExternalTexture.ps1';Args=@()},
     @{File='Test-DqixLzDecompressor.ps1';Args=@()},

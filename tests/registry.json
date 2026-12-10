@@ -147,6 +147,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixPackageMemberExtract.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPackageMemberExtract.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  1.9
+                                   },
+                      "Note":  "Builds a NARC from bytes and proves the package path end to end: the reader lists both members with their exact bytes and lengths, the extractor writes one file per member byte for byte, and a container without the NARC version word, a truncated container and a NARC with a truncated allocation table are refused. Real run beside it: -FamilyProbe package listed 3 real .pac files in the prepared workspace and extracted member 0 of each with its SHA-256. 15 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixWorkers.ps1",
                       "Area":  "workspace",
                       "Classification":  "rom-free",

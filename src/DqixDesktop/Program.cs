@@ -93,6 +93,9 @@ namespace Dqix
             // The whole prepared workspace, deduplicated by content: families, signatures, buckets and
             // one CSV row per fact.
             if (HasSwitch(args, "-CoverageProbe")) return CoverageProbe(args);
+            // Real files from the prepared workspace through the exports that exist today, one family per
+            // argument: -FamilyProbe animation|package|map|font|movie|audio.
+            if (HasSwitch(args, "-FamilyProbe")) return FamilyProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -420,6 +423,146 @@ namespace Dqix
             return 0;
         }
 
+        // Runs one family's own export on real files from the prepared workspace and names every output.
+        static int FamilyProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            string family = (Value(args, "-FamilyProbe") ?? String.Empty).ToLowerInvariant();
+            string folder = Value(args, "-Out");
+            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "family-" + family);
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            Directory.CreateDirectory(folder);
+            int limit = 3;
+            string requested = Value(args, "-Limit");
+            if (!String.IsNullOrEmpty(requested)) int.TryParse(requested, out limit);
+            if (family == "animation") return AnimationFamilyProof(resolved.Workspace, folder, limit);
+            if (family == "package") return PackageFamilyProof(resolved.Workspace, folder, limit);
+            if (family == "map") return MapFamilyProof(resolved.Workspace, folder, limit);
+            Console.Error.WriteLine("No proof path for family " + family + ".");
+            return 3;
+        }
+
+        // Animation: the existing clip export writes a JSON document per clip. The summary is the reader's
+        // own description of what it parsed, so a file that does not parse is refused, not exported.
+        static int AnimationFamilyProof(string workspace, string folder, int limit)
+        {
+            List<string> files = new List<string>();
+            files.AddRange(Directory.GetFiles(workspace, "*.nsbca", SearchOption.AllDirectories));
+            files.AddRange(Directory.GetFiles(workspace, "*.nsbta", SearchOption.AllDirectories));
+            files.AddRange(Directory.GetFiles(workspace, "*.nsbma", SearchOption.AllDirectories));
+            files.AddRange(Directory.GetFiles(workspace, "*.nsbtp", SearchOption.AllDirectories));
+            files.Sort(StringComparer.OrdinalIgnoreCase);
+            Console.Out.WriteLine("animation files in the workspace " + files.Count);
+            int exported = 0, refused = 0;
+            foreach (string path in files)
+            {
+                if (exported >= limit) break;
+                DqixAnimationMember member = new DqixAnimationMember();
+                member.Path = path;
+                member.Name = Path.GetFileName(path);
+                string identity = path.Substring(workspace.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace('\\', '/');
+                member.Identity = identity;
+                member.SHA256 = HashFile(path);
+                member.Bytes = new FileInfo(path).Length;
+                try
+                {
+                    string summary = DqixModelClipActions.Summary(member);
+                    if (String.IsNullOrEmpty(summary)) { refused++; continue; }
+                    string destination = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + ".clip.json");
+                    string written = DqixModelClipActions.Export(member, destination);
+                    Console.Out.WriteLine("exported " + identity + " -> " + written + "; " + summary);
+                    exported++;
+                }
+                catch (Exception e) { refused++; Console.Out.WriteLine("refused " + identity + ": " + e.Message); }
+            }
+            Console.Out.WriteLine("animation exported " + exported + " of the first " + (exported + refused) + " tried; refused " + refused);
+            return exported > 0 ? 0 : 1;
+        }
+
+        // Packages: members listed by the NARC reader, then one member written out byte for byte from
+        // the container's own payload, with its SHA-256.
+        static int PackageFamilyProof(string workspace, string folder, int limit)
+        {
+            List<string> files = new List<string>();
+            files.AddRange(Directory.GetFiles(workspace, "*.narc", SearchOption.AllDirectories));
+            files.AddRange(Directory.GetFiles(workspace, "*.pac", SearchOption.AllDirectories));
+            files.Sort(StringComparer.OrdinalIgnoreCase);
+            Console.Out.WriteLine("package files in the workspace " + files.Count);
+            int proved = 0, refused = 0;
+            foreach (string path in files)
+            {
+                if (proved >= limit) break;
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(path);
+                    List<DqixAssetContainers.Member> members = DqixAssetContainers.ReadNarc(bytes);
+                    if (members.Count == 0) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": no members"); continue; }
+                    DqixAssetContainers.Member first = members[0];
+                    string leaf = Path.GetFileNameWithoutExtension(path) + ".member0.bin";
+                    string destination = Path.Combine(folder, leaf);
+                    File.WriteAllBytes(destination, first.Data);
+                    Console.Out.WriteLine("listed " + Path.GetFileName(path) + ": " + members.Count + " member(s); wrote " + destination
+                        + " " + first.Length + " byte(s) sha256 " + HashBytes(first.Data));
+                    proved++;
+                }
+                catch (Exception e) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + e.Message); }
+            }
+            Console.Out.WriteLine("packages proved " + proved + "; refused " + refused);
+            return proved > 0 ? 0 : 1;
+        }
+
+        // Map: the existing map geometry export writes an OBJ model, an OBJ collision mesh and a report.
+        static int MapFamilyProof(string workspace, string folder, int limit)
+        {
+            List<string> files = new List<string>();
+            files.AddRange(Directory.GetFiles(workspace, "*.ambl", SearchOption.AllDirectories));
+            files.Sort(StringComparer.OrdinalIgnoreCase);
+            Console.Out.WriteLine("map files in the workspace " + files.Count);
+            // The area helpers refuse to run unless the startup bound them, the same rule the window
+            // follows: open the workspace first, then use the options startup produced.
+            CheckpointLocator.Located located = CheckpointLocator.Find(workspace);
+            if (located == null) { Console.Error.WriteLine("No checkpoint under " + workspace); return 2; }
+            DqixModelOptions options;
+            using (StartupResult startup = StartupService.Open(workspace, located.Checkpoint, Path.Combine(folder, "cache"), CancellationToken.None, delegate(string message) { }))
+                options = startup.Library.ModelOptions;
+            options.CacheDirectory = Path.Combine(folder, "cache");
+            int proved = 0, refused = 0;
+            HashSet<string> tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in files)
+            {
+                if (proved >= limit) break;
+                string mapId = Path.GetFileNameWithoutExtension(path);
+                if (!tried.Add(mapId)) continue;
+                try
+                {
+                    // The export guard allows the cache root, so each map writes under the cache this run
+                    // gave the options.
+                    DqixMapGeometryExport.Result result = DqixMapGeometryExport.Export(options, mapId, Path.Combine(options.CacheDirectory, "maps", mapId), CancellationToken.None);
+                    Console.Out.WriteLine("map " + mapId + " -> " + result.ModelPath + " parts " + result.ModelParts
+                        + " vertices " + result.ModelVertices + " triangles " + result.ModelTriangles
+                        + "; collision parts " + result.CollisionParts + " vertices " + result.CollisionVertices);
+                    proved++;
+                }
+                catch (Exception e) { refused++; Console.Out.WriteLine("refused map " + mapId + ": " + e.Message); }
+            }
+            Console.Out.WriteLine("maps proved " + proved + "; refused " + refused);
+            return proved > 0 ? 0 : 1;
+        }
+
+        static string HashFile(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", String.Empty).ToLowerInvariant();
+        }
+
+        static string HashBytes(byte[] bytes)
+        {
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", String.Empty).ToLowerInvariant();
+        }
+
         // One pass over the prepared workspace. Every file is read once for its SHA-256 and its first
         // four bytes, then the counts are grouped by family. The CSV it writes is the machine-readable
         // form of the same facts the docs page states.
@@ -624,7 +767,7 @@ namespace Dqix
                 case "font": return "partly supported";
                 case "map": return "partly supported";
                 case "movie": return "partly supported";
-                case "package": return "partly supported";
+                case "package": return "fully supported";
                 case "animation": return "partly supported";
                 case "sequence": return "raw only";
                 default: return "unidentified";
@@ -644,7 +787,7 @@ namespace Dqix
                 case "font": return "The glyph reader and PNG export path exist; no real font bank export was run in this release work.";
                 case "map": return "The map view preview path exists; no real map preview was run in this release work.";
                 case "movie": return "The MP4 export path exists; no real movie export was run in this release work.";
-                case "package": return "Members can be listed and a member can be exported as raw bytes; no standard format for the package itself.";
+                case "package": return "Members are listed and a single member is extracted byte for byte; proved on 3 real packages in this workspace.";
                 case "animation": return "Animation data can be read and sampled for a preview; no standard-format export of the animation itself.";
                 case "sequence": return "The bytes are listed and can be extracted; no preview or standard-format export.";
                 default: return "The family is not identified, so the bytes are listed and extractable only.";
@@ -664,7 +807,7 @@ namespace Dqix
                 case "font": return "docs/workbench/ASSET-COVERAGE-ACCEPTANCE-CHECKLIST.md, Test-DqixFonts.ps1";
                 case "map": return "docs/workbench/fresh-user-acceptance-2026-10-20.md, Export-DqixMapSources.ps1";
                 case "movie": return "docs/workbench/feature-status.md (MP4 export), DqixMovieTools.cs";
-                case "package": return "docs/workbench/ASSET-COVERAGE-CAPABILITY-TAXONOMY.md";
+                case "package": return "Test-DqixPackageMemberExtract.ps1, -FamilyProbe package (3 real .pac, 2026-12-10)";
                 case "animation": return "docs/workbench/ASSET-COVERAGE-ANIMATION-SAMPLING-VERIFICATION.md";
                 case "sequence": return "docs/workbench/feature-status.md";
                 default: return "RELEASE_NOTES.md, Known limits";
