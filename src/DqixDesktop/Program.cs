@@ -184,6 +184,7 @@ namespace Dqix
             }
 
             WorkspaceLocator.AssertPreparationWorkspace(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"));
+            ProtectExports(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"), checkpoint == null ? null : Path.GetDirectoryName(Path.GetDirectoryName(checkpoint)));
             string cache = Value(args, "-CacheDirectory");
             string phase = "";
             Action<string> progress = delegate(string message) { phase = message; };
@@ -269,6 +270,7 @@ namespace Dqix
             report.AppendLine("Checkpoint: " + located.Checkpoint);
             StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
             DqixTextureViewer viewer = null;
+            ProtectExports(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"), Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint)));
             try
             {
                 viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
@@ -528,6 +530,7 @@ namespace Dqix
             object recorded;
             string build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
             if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            ProtectExports(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory, Value(args, "-RomPath"), build);
             DqixModelOptions options = ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
             DqixMapGeometryExport.Result result;
             try { result = DqixMapGeometryExport.Export(options, mapId, output, CancellationToken.None); }
@@ -880,6 +883,18 @@ namespace Dqix
                 delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
             Console.Out.WriteLine("STAGECANDIDATES " + status);
             return 0;
+        }
+
+        // One place registers what no export may write into: the ROM, the data workspace (with its viewer
+        // folder) and the application folder. Every exporter goes through DqixExportRules, so this single
+        // call covers all of them.
+        static void ProtectExports(string workspace, string codeDirectory, string romPath, string buildDirectory)
+        {
+            DqixExportRules.ProtectFolder(workspace);
+            DqixExportRules.ProtectFolder(Path.Combine(workspace, "VIEWER_USER_DATA"));
+            DqixExportRules.ProtectFolder(codeDirectory);
+            if (!String.IsNullOrEmpty(buildDirectory)) DqixExportRules.ProtectFolder(buildDirectory);
+            if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectFile(romPath);
         }
 
         static bool HasSwitch(string[] args, string name)

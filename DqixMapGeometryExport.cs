@@ -35,6 +35,9 @@ public static class DqixMapGeometryExport
         if (!ValidName(mapId)) throw new ArgumentException("A map id is required, for example B01M0001.");
         if (String.IsNullOrEmpty(destinationDirectory)) throw new ArgumentException("A destination folder is required.");
         string destination = Path.GetFullPath(destinationDirectory);
+        // The shared rule runs before anything is created, so a protected location is refused with the
+        // containment message instead of a folder-creation error.
+        DqixExportRules.RequireNewFolder(destination);
         Directory.CreateDirectory(destination);
 
         Result result = new Result { MapId = mapId, Directory = destination };
