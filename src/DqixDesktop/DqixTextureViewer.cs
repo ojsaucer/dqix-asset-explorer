@@ -1784,6 +1784,10 @@ public sealed class DqixTextureViewer : Form
     public DqixViewerSelection Selection { get { return selection; } }
     public DqixMapBrowser MapBrowser { get; private set; }
     public DqixMapViewPanel MapView { get; private set; }
+
+    // The two panes a user needs beside the lists: the inspector (texture preview) and the map view.
+    // A fresh window used to leave both at zero height, so the work was invisible.
+    SplitContainer mapSplit;
     public DqixModelBrowser ModelBrowser { get; private set; }
     public DqixModelClipPanel ModelClipPanel { get; private set; }
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
@@ -2236,7 +2240,31 @@ public sealed class DqixTextureViewer : Form
         steps.Add(PanelStep("All Files", "AllFilesTab", Path.Combine(screenshotDirectory, "05-all-files.png")));
         steps.Add(ModelStep(Path.Combine(screenshotDirectory, "06-models.png"), modelPath));
         steps.Add(MapExportSteps(screenshotDirectory));
+        steps.Add(WindowLayoutStep(screenshotDirectory));
         return steps;
+    }
+
+    // A picture of the whole window on the Maps tab, after the default layout gives the map view room.
+    // This is the picture a user would see on a fresh start, not a picture of the panel alone.
+    SelfTestStep WindowLayoutStep(string screenshotDirectory)
+    {
+        SelfTestStep step = new SelfTestStep { Panel = "Window layout" };
+        Control[] found = Controls.Find("InspectorTabs", true);
+        TabControl pages = found.Length > 0 ? found[0] as TabControl : null;
+        if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "MapTab") { pages.SelectedTab = candidate; break; }
+        Pump(900);
+        ArrangeDefaultPanes();
+        PerformLayout();
+        Pump(900);
+        // Measured through the splitter, so a panel left undocked by an earlier picture cannot pass.
+        int mapPane = mapSplit == null ? 0 : mapSplit.Panel2.Height;
+        int inspectorPane = browserSplit == null ? 0 : browserSplit.Panel2.Width;
+        string picture = Path.Combine(screenshotDirectory, "10-window-layout.png");
+        Capture(picture);
+        step.Passed = mapPane >= 150 && MapView != null && MapView.Parent == mapSplit.Panel2;
+        step.Detail = "map view " + mapPane.ToString(CultureInfo.InvariantCulture) + " px tall, inspector " +
+            inspectorPane.ToString(CultureInfo.InvariantCulture) + " px wide; picture: " + picture;
+        return step;
     }
 
     // The map panel's own lines, photographed: the standing line that says collision is not decoded, the
@@ -2249,17 +2277,10 @@ public sealed class DqixTextureViewer : Form
         TabControl pages = found.Length > 0 ? found[0] as TabControl : null;
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "MapTab") { pages.SelectedTab = candidate; break; }
         Pump(1200);
-        // The map panel sits under a horizontal splitter, and a fresh window leaves it collapsed, so the
-        // picture would hold only a strip of the status label. Give the panel half the tab before shooting.
-        SplitContainer split = MapView.Parent == null ? null : MapView.Parent.Parent as SplitContainer;
-        if (split != null && split.Orientation == Orientation.Horizontal && split.Height > 200)
-        {
-            split.Panel2Collapsed = false;
-            split.SplitterDistance = Math.Max(120, split.Height / 3);
-            MapView.Visible = true;
-            split.PerformLayout(); MapView.PerformLayout();
-            Pump(600);
-        }
+        // The same default layout a user gets: map list on top, map view with its export lines below.
+        ArrangeDefaultPanes();
+        MapView.Visible = true;
+        PerformLayout(); Pump(700);
         string mapError = "";
         int maps = MapView.MapCount;
         string standing = MapView.StatusLine;
@@ -2460,23 +2481,69 @@ public sealed class DqixTextureViewer : Form
         return "";
     }
 
+    /// <summary>
+    /// Gives the inspector and the map view the room they need on a fresh window. Called when the window
+    /// is first shown and by the self-test, so a user and a test see the same layout.
+    /// </summary>
+    internal void ArrangeDefaultPanes()
+    {
+        try
+        {
+            if (browserSplit != null && browserSplit.Width > 700 && !browserSplit.Panel2Collapsed)
+            {
+                browserSplit.Panel1MinSize = 350; browserSplit.Panel2MinSize = 320;
+                int wanted = Math.Max(360, Math.Min(browserSplit.Width - 340, browserSplit.Width * 55 / 100));
+                if (wanted > browserSplit.Panel1MinSize && wanted < browserSplit.Width - 20) browserSplit.SplitterDistance = wanted;
+            }
+        }
+        catch (Exception) { }
+        try
+        {
+            if (mapSplit != null && mapSplit.Height > 300 && !mapSplit.Panel2Collapsed)
+            {
+                mapSplit.Panel1MinSize = 160; mapSplit.Panel2MinSize = 160;
+                int wanted = Math.Max(160, mapSplit.Height * 40 / 100);
+                if (wanted < mapSplit.Height - 20) mapSplit.SplitterDistance = wanted;
+            }
+        }
+        catch (Exception) { }
+    }
+
     // A picture of the map panel at a readable size. The panel lives under a splitter that a fresh window
     // leaves collapsed, so it is undocked and given a fixed size first; the export status line is at its
     // bottom and must be readable in the picture.
     bool CaptureMapPanel(string file)
     {
         if (MapView == null) return false;
-        MapView.Dock = DockStyle.None;
-        MapView.Bounds = new Rectangle(0, 0, 1100, 520);
-        MapView.Visible = true;
-        MapView.PerformLayout();
-        Pump(500);
-        using (Bitmap bitmap = new Bitmap(MapView.Width, MapView.Height))
+        // Taking the panel out of its splitter is the only way to draw it at a readable size here, so its
+        // dock, bounds and visibility go back afterwards. The window picture that follows must show the
+        // real layout, not a panel left floating over the tab.
+        DockStyle dock = MapView.Dock;
+        Rectangle bounds = MapView.Bounds;
+        bool visible = MapView.Visible;
+        bool saved = false;
+        try
         {
-            MapView.DrawToBitmap(bitmap, new Rectangle(0, 0, MapView.Width, MapView.Height));
-            bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+            MapView.Dock = DockStyle.None;
+            MapView.Bounds = new Rectangle(0, 0, 1100, 520);
+            MapView.Visible = true;
+            MapView.PerformLayout();
+            Pump(500);
+            using (Bitmap bitmap = new Bitmap(MapView.Width, MapView.Height))
+            {
+                MapView.DrawToBitmap(bitmap, new Rectangle(0, 0, MapView.Width, MapView.Height));
+                bitmap.Save(file, System.Drawing.Imaging.ImageFormat.Png);
+            }
+            saved = true;
         }
-        return File.Exists(file);
+        finally
+        {
+            MapView.Dock = dock;
+            MapView.Bounds = bounds;
+            MapView.Visible = visible;
+            MapView.PerformLayout();
+        }
+        return saved && File.Exists(file);
     }
 
     static void Pump(int milliseconds)
@@ -2519,7 +2586,7 @@ public sealed class DqixTextureViewer : Form
             System.IO.Path.Combine(library.ModelOptions.Workspace, @"UNPACKED\data\data\map"));
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
         MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None); };
-        SplitContainer mapSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+        mapSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         mapSplit.Panel1.Controls.Add(MapBrowser);
         mapSplit.Panel2.Controls.Add(MapView);
         TabPage tab = new TabPage("Maps (derived preview)") { Name = "MapTab" };
@@ -3517,6 +3584,7 @@ public sealed class DqixTextureViewer : Form
         };
         Shown += delegate {
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
+            ArrangeDefaultPanes();
             split.SplitterDistance = Math.Max(350, Math.Min(split.Width - 404, split.Width / 2));
             if (activeSection == 0 && search.Text == "" && FilterValue(category) == "" &&
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
