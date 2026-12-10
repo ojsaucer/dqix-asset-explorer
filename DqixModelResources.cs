@@ -6,15 +6,14 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Management.Automation;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Media.Media3D;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Management.Automation;
 using System.Web.Script.Serialization;
-
 public sealed class DqixModelOptions
 {
     public string Workspace, CacheDirectory;
@@ -139,7 +138,6 @@ public sealed class DqixModelIndex
     public int AdmittedOccurrenceRows, MetadataRowsResolved, InventoryRows;
     public string InventorySHA256;
 }
-
 public sealed class DqixAnimationLibrary
 {
     public string Parent;   // container id
@@ -148,7 +146,6 @@ public sealed class DqixAnimationLibrary
     public int MemberCount { get { return Members.Count; } }
     public long TotalBytes { get { long t = 0; foreach (var m in Members) t += m.Bytes; return t; } }
 }
-
 // Phase 4 (basic): read-only BCFG (animation package script) name extractor. BCFG is the game's
 // authoritative animation package (mask 0x10, slot -1, Object3D::LoadType0AnimationPackageFromBCFGScript).
 // Full timing/looping decode is NOT performed; only the embedded clip names and count are extracted
@@ -285,7 +282,6 @@ public static class DqixMonsterAnimations
         return result;
     }
 }
-
 public sealed class DqixModelResult
 {
     public DqixModelMesh Mesh;
@@ -300,7 +296,6 @@ public sealed class DqixModelResult
     // Phase 2: cross-container (tentative) members attached, if any. Null/empty when none.
     public List<DqixAnimationMember> CrossContainerAnimations;
 }
-
 public sealed class DqixModelResources
 {
     public const string Version = "dqix-model-cache-10-nested-mon-battle-animations";
@@ -1242,7 +1237,6 @@ public sealed class DqixModelResources
             return false;
         }
     }
-
     static Bitmap CopyPixels(Bitmap source)
     {
         var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
@@ -1721,7 +1715,6 @@ public sealed class DqixModelResources
     {
         return LoadCore(context, rebuild, token, progress, true, crossContainerAnimations);
     }
-
     // Rest-pose thumbnails need verified geometry and textures, not animation
     // staging, conversion or parsing. Keep a distinct conversion-cache identity
     // so a later interactive preview still loads and validates its full clips.
@@ -1729,7 +1722,6 @@ public sealed class DqixModelResources
     {
         return LoadCore(context, false, token, progress, false, null);
     }
-
     private DqixModelResult LoadCore(DqixModelContext context, bool rebuild, CancellationToken token, Action<string> progress, bool includeAnimations, IList<DqixAnimationMember> crossContainerAnimations)
     {
         if (context == null) throw new ArgumentNullException("context");
@@ -2463,7 +2455,6 @@ public static class DqixAnimationClipActions
         if (signature == "BMA0") return "nsbma";
         return null;
     }
-
     static byte[] ReadBounded(string path)
     {
         FileInfo info = new FileInfo(path);
@@ -2617,7 +2608,6 @@ public static class DqixAnimationFormats
         return names;
     }
     static string Flags(int flags) { return "0x" + flags.ToString("X4", CultureInfo.InvariantCulture); }
-
     // NSBTP / BTP0: a per-material flipbook of texture and palette indices. Each keyframe holds
     // until the next one, so the exported channel is already expanded to one value per frame.
     public static Clip ReadBtp(byte[] bytes, string source)
@@ -2669,7 +2659,6 @@ public static class DqixAnimationFormats
         Check(clip.Channels.Count > 0, "BTP0: no pattern tracks.");
         return clip;
     }
-
     // NSBTA / BTA0: texture-coordinate animation. Channels 3 and 4 are U and V translation and
     // are the only ones any published parser decodes; channels 0-2 are reported unsupported
     // with their raw flag rather than being treated as zero.
@@ -2727,7 +2716,6 @@ public static class DqixAnimationFormats
         }
         return clip;
     }
-
     // NSBMA / BMA0: material colour. The dictionary entries are the five info words themselves
     // (diffuse, ambient, emission, specular, polygon alpha), which is what the Nitro runtime
     // reads; GBATEK's page for this format is speculative. A constant channel sets bit 29 and
@@ -2808,7 +2796,6 @@ public static class DqixAnimationFormats
         channel.Values.Add(((value >> 5) & 0x1F) * 255 / 31);
         channel.Values.Add(((value >> 10) & 0x1F) * 255 / 31);
     }
-
     public static Clip Read(string kind, byte[] bytes, string source)
     {
         if (kind == "nsbtp") return ReadBtp(bytes, source);
@@ -2911,7 +2898,6 @@ public sealed class DqixArchiveMember
         Index = index; Offset = offset; Length = length; Name = name; Data = data; Decoded = decoded; Signature = signature;
     }
 }
-
 public sealed class DqixArchiveView
 {
     public const int MaxArchiveBytes = 67108864;
@@ -2925,18 +2911,14 @@ public sealed class DqixArchiveView
     public int NamedMembers { get; private set; }
     public int UndecodedMembers { get; private set; }
     readonly List<DqixArchiveMember> members = new List<DqixArchiveMember>();
-
     public List<DqixArchiveMember> MemberList { get { return members; } }
-
     DqixArchiveView(string kind, string source) { Kind = kind; Source = source; }
-
     static void Need(bool condition, string message)
     {
         if (!condition) throw new InvalidDataException(message);
     }
     static int U16(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 2, "NARC name table bounds."); return b[p] | b[p + 1] << 8; }
     static int U32(byte[] b, int p) { Need(p >= 0 && p <= b.Length - 4, "NARC name table bounds."); return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
-
     // NARC carries its names in a BTNF block: a directory table whose entries name files, with
     // bit 0x80 marking a subdirectory and a length-prefixed Shift-JIS name for each entry. The
     // walk is bounded by depth, directory count and block size so a crafted package cannot run
@@ -2983,7 +2965,6 @@ public sealed class DqixArchiveView
             }
         }
     }
-
     // Opens one archive. NARC and GPC1/GPC2 are the two containers the image actually uses for
     // these assets; anything else refuses by signature so the caller can say what it saw.
     public static DqixArchiveView Read(byte[] bytes, string source)
@@ -3007,7 +2988,6 @@ public sealed class DqixArchiveView
         view.Classify();
         return view;
     }
-
     static DqixArchiveView FromNarc(byte[] bytes, string source)
     {
         DqixArchiveView view = new DqixArchiveView("NARC", source);
@@ -3038,7 +3018,6 @@ public sealed class DqixArchiveView
         }
         return view;
     }
-
     static DqixArchiveView FromGpc(byte[] bytes, string source, string signature)
     {
         DqixArchiveView view = new DqixArchiveView(signature, source);
@@ -3051,7 +3030,6 @@ public sealed class DqixArchiveView
         }
         return view;
     }
-
     DqixArchiveMember Build(int index, int offset, int length, string name, byte[] data)
     {
         Need(data != null && data.Length == length, "Member " + index + " length " + length + " does not match its data.");
@@ -3066,7 +3044,6 @@ public sealed class DqixArchiveView
         string signature = data.Length >= 4 ? DqixAssetContainers.Signature(data) : String.Empty;
         return new DqixArchiveMember(index, offset, length, name, data, decoded, signature);
     }
-
     void Classify()
     {
         foreach (DqixArchiveMember member in members)
@@ -3077,7 +3054,6 @@ public sealed class DqixArchiveView
             else if (member.Signature == "BCA0" || member.Signature == "BTA0" || member.Signature == "BTP0" || member.Signature == "BMA0") Animations++;
         }
     }
-
     // The one-line description the panel shows. It names the container, the member count and what
     // classifiable payloads it holds, then the first model with its absolute offset, which is what
     // makes a failure reportable against the image.
@@ -3097,7 +3073,6 @@ public sealed class DqixArchiveView
         }
         return text + ".";
     }
-
     // Writes the decoded members under the destination the caller chose, preserving the package's
     // own names. Returns the number written. A name that would leave the destination, collide with
     // another member or name a Windows device refuses the whole extraction rather than producing a
@@ -3124,7 +3099,6 @@ public sealed class DqixArchiveView
         }
         return written;
     }
-
     static void CheckName(string name)
     {
         Need(!String.IsNullOrEmpty(name), "A member name is empty.");
@@ -3135,7 +3109,6 @@ public sealed class DqixArchiveView
         Need(stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL", "Member name \"" + name + "\" is a reserved device name.");
     }
 }
-
 // Application-side adapter that puts the archive reader on the browsing surface, so the All Files
 // panel can report what a selected pack holds and write its members without depending on this file.
 public static class DqixArchiveActions
@@ -3201,9 +3174,7 @@ public static class DqixArchiveActions
             stream.Write(bytes, 0, bytes.Length);
         return "Wrote " + bytes.Length + " byte(s) of " + name + " unchanged to \"" + directory + "\" (no converter for this family).";
     }
-
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     public static string Export(string path, string destination)
     {
         if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(destination)) throw new ArgumentException("An archive path and destination are required.");
@@ -3247,7 +3218,6 @@ public sealed class DqixNsbmdShape
     public readonly List<int> Triangles = new List<int>();
     public int PrimitiveCount;
 }
-
 // The render script's matrix algebra, kept as an expression so the pose can rebuild it from the
 // clip: a bone's world matrix, that matrix scaled by the script's up/down scale, or a weighted
 // blend of terms with inverse bind matrices (the NODEMIX case). Blends nest in real files.
@@ -3258,7 +3228,6 @@ public abstract class DqixSkinExpression
     public abstract int Influences { get; }
     public abstract void Describe(StringBuilder text);
 }
-
 public sealed class DqixSkinBone : DqixSkinExpression
 {
     public int Bone;
@@ -3271,7 +3240,6 @@ public sealed class DqixSkinBone : DqixSkinExpression
     public override int Influences { get { return 1; } }
     public override void Describe(StringBuilder text) { text.Append("bone ").Append(Bone); }
 }
-
 public sealed class DqixSkinScaled : DqixSkinExpression
 {
     public DqixSkinExpression Inner;
@@ -3293,7 +3261,6 @@ public sealed class DqixSkinScaled : DqixSkinExpression
         text.Append(" x").Append(Scale.ToString("0.###", CultureInfo.InvariantCulture)).Append(')');
     }
 }
-
 public sealed class DqixSkinBlend : DqixSkinExpression
 {
     public DqixSkinExpression[] Terms;
@@ -3333,7 +3300,6 @@ public sealed class DqixSkinBlend : DqixSkinExpression
         }
     }
 }
-
 // One mesh draw's bone binding as the render script computed it.
 public sealed class DqixNsbmdSkin
 {
@@ -3375,7 +3341,6 @@ public sealed class DqixNsbmdSkin
         return result;
     }
 }
-
 public sealed class DqixNsbmdMaterial
 {
     public int Index;
@@ -3388,7 +3353,6 @@ public sealed class DqixNsbmdMaterial
     public int PaletteBase;
     public int TextureIndex = -1;
 }
-
 public sealed class DqixNsbmdNode
 {
     public int Index;
@@ -3399,7 +3363,6 @@ public sealed class DqixNsbmdNode
     public float[] Scale = new float[] { 1, 1, 1 };
     public float[] Rotation = new float[] { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
 }
-
 public sealed class DqixNsbmdTexture
 {
     public int Index;
@@ -3411,7 +3374,6 @@ public sealed class DqixNsbmdTexture
     // several palettes is one image reused with different colours, so both are kept.
     public int PaletteIndex, PaletteCount;
 }
-
 public sealed class DqixNsbmdModel
 {
     public string Source;
@@ -3446,7 +3408,6 @@ public sealed class DqixNsbmdModel
     // First reason a render script could not be resolved; diagnostic only, never used to guess.
     public string SkinFailure;
     public bool FullySkinned { get { return Shapes.Count > 0 && UnskinnedShapeCount == 0 && SkinUnsupported == 0; } }
-
     public string Describe()
     {
         string text = "BMD0: model \"" + ModelName + "\", " + Nodes.Count + " node(s), " + Shapes.Count + " shape(s)";
@@ -3466,7 +3427,6 @@ public sealed class DqixNsbmdModel
         }
         return text + ".";
     }
-
     public DqixNsbmdTexture FindTexture(string name)
     {
         if (String.IsNullOrEmpty(name)) return null;
@@ -3474,7 +3434,6 @@ public sealed class DqixNsbmdModel
         return null;
     }
 }
-
 // A standalone NSBTX (BTX0): the same TEX0 block a BMD0 can embed, in its own container. Map
 // archives keep geometry and texels apart, so a model there has no texels of its own until the
 // sibling file is read. The layout read here is the one the retail files show: magic, byte-order
@@ -3484,9 +3443,7 @@ public sealed class DqixNsbtx
     public const int MaxBytes = 16777216;
     public string Source;
     public int Version, Size, TexOffset, SectionCount;
-
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     public static DqixNsbtx Read(byte[] bytes, string source)
     {
         Need(bytes != null && bytes.Length >= 0x14, "NSBTX is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
@@ -3514,7 +3471,6 @@ public sealed class DqixNsbtx
         Need(texture.TexOffset >= 0, "NSBTX declares no TEX0 section.");
         return texture;
     }
-
     // Attaching appends this container's textures to the model and decodes them with the palettes
     // its own materials name, so the palette rule is the same one a BMD0's TEX0 uses.
     // Merge path: decode the sibling against the model's own materials, then take only the
@@ -3538,7 +3494,6 @@ public sealed class DqixNsbtx
         foreach (string name in carrier.PaletteNames) model.PaletteNames.Add(name);
         return added;
     }
-
     public static int Attach(byte[] bytes, DqixNsbmdModel model, string source)
     {
         Need(model != null, "A model is required to attach textures to.");
@@ -3548,7 +3503,6 @@ public sealed class DqixNsbtx
         return model.Textures.Count - before;
     }
 }
-
 // A model that names a texture it does not carry usually is not missing data: the texels sit in
 // another NSBTX in the same prepared build. Measured on the USA retail build, 4,498 of 4,510 such
 // models name only textures that some archive holds. This index binds them by exact name, and only
@@ -3563,7 +3517,6 @@ public sealed class DqixNsbtxLibrary
     public int Banks, Names, Ambiguous;
     readonly Dictionary<string, string> byName = new Dictionary<string, string>(StringComparer.Ordinal);
     readonly HashSet<string> ambiguous = new HashSet<string>(StringComparer.Ordinal);
-
     public string BankFor(string name)
     {
         if (String.IsNullOrEmpty(name)) return null;
@@ -3572,10 +3525,8 @@ public sealed class DqixNsbtxLibrary
         string path;
         return byName.TryGetValue(key, out path) ? path : null;
     }
-
     // True when two banks carry this name, so the rule refuses to pick one of them.
     public bool IsAmbiguous(string name) { return !String.IsNullOrEmpty(name) && ambiguous.Contains(name); }
-
     // Scans the prepared build once per root and keeps the name table. The scan reads the TEX0 name
     // dictionary of each bank and does not decode texels, so it is cheap and cannot fail a caller.
     public static DqixNsbtxLibrary Index(string root)
@@ -3621,7 +3572,6 @@ public sealed class DqixNsbtxLibrary
             return library;
         }
     }
-
     // Binds the textures this model names from the banks that carry them. Returns how many of the
     // missing names now have texels; a name that still has no decoded RGBA is not counted.
     public int Attach(DqixNsbmdModel model)
@@ -3664,7 +3614,6 @@ public sealed class DqixNsbtxLibrary
         return resolved;
     }
 }
-
 public static class DqixNsbmd
 {
     public const int MaxBytes = 16777216;
@@ -3693,7 +3642,6 @@ public static class DqixNsbmd
         return (float)(value / (double)(1 << fractionBits));
     }
     static float Fix32(int value) { return (float)(value / 4096.0); }
-
     // The Nitro dictionary (info_block): revision, count, a Patricia tree, one data section, and a
     // 16-byte name per entry. Offsets are relative to the dictionary's own base, which differs per
     // dictionary, so the base is passed in and used for every offset followed.
@@ -3704,7 +3652,6 @@ public static class DqixNsbmd
         public string[] Names;
         public uint[] Offsets;
     }
-
     static Dictionary ReadDictionary(byte[] b, int baseOffset, string what)
     {
         Dictionary dict = new Dictionary();
@@ -3729,7 +3676,6 @@ public static class DqixNsbmd
         }
         return dict;
     }
-
     // A model's file often carries no texels and its textures live in a sibling NSBTX (a map
     // archive stores B01M0500 geometry next to B01M05T1.nsbtx). Reading the model through this
     // entry point binds that sibling when it is unambiguous, and says nothing when it is not.
@@ -3744,7 +3690,6 @@ public static class DqixNsbmd
         }
         return missing;
     }
-
     public static DqixNsbmdModel ReadWithTextures(string path, string libraryRoot = null)
     {
         Need(!String.IsNullOrEmpty(path), "A model path is required.");
@@ -3753,7 +3698,6 @@ public static class DqixNsbmd
         AttachSiblingTextures(model, path, libraryRoot);
         return model;
     }
-
     // Bind the texels of a sibling NSBTX when the model's own TEX0 has none. The stem match is the
     // convention the archives use (name.nsbmd next to name.nsbtx); a single .nsbtx in the folder is
     // accepted only when no stem match exists, and anything else is left unbound rather than guessed.
@@ -3761,7 +3705,6 @@ public static class DqixNsbmd
     {
         return AttachSiblingTextures(model, path, null);
     }
-
     // With a library root, a model whose folder holds no matching bank is bound by exact name from
     // the build-wide index instead of being left without texels. The folder rules stay first, so a
     // caller that passes no root keeps the sibling-only behaviour.
@@ -3802,7 +3745,6 @@ public static class DqixNsbmd
         if (String.IsNullOrEmpty(model.SiblingTexture)) model.SiblingTexture = "workspace texture archives";
         return model.SiblingTexture;
     }
-
     public static DqixNsbmdModel Read(byte[] bytes, string source)
     {
         Need(bytes != null, "Model bytes are null.");
@@ -3837,7 +3779,6 @@ public static class DqixNsbmd
         }
         return model;
     }
-
     static void ReadMdl(byte[] b, int mdl, DqixNsbmdModel model)
     {
         int size = (int)U32(b, mdl + 4);
@@ -3907,7 +3848,6 @@ public static class DqixNsbmd
             model.UnskinnedShapeCount = model.Shapes.Count - skinned;
         }
     }
-
     static void ReadShapes(byte[] b, int m, int shapeDictOffset, int shapeCount, DqixNsbmdModel model)
     {
         if (shapeCount == 0) return;
@@ -3929,7 +3869,6 @@ public static class DqixNsbmd
             model.Shapes.Add(shape);
         }
     }
-
     // The GXFIFO packing the retail files use: one word of four opcodes, then each opcode's
     // parameters in opcode order, four bytes each, with no per-command padding.
     static int CommandParameterCount(int opcode)
@@ -3951,7 +3890,6 @@ public static class DqixNsbmd
             default: return -1;
         }
     }
-
     static void ReadPrimitives(byte[] b, int list, int length, DqixNsbmdShape shape)
     {
         int end = list + length;
@@ -4044,10 +3982,8 @@ public static class DqixNsbmd
         if (run.Count > 0) EmitRun(shape, run, primitive);
         Need(shape.Positions.Count == highest, "Shape vertex bookkeeping is inconsistent (" + shape.Positions.Count + " stored, " + highest + " emitted).");
     }
-
     static float Fix9(int value) { return Fix(value, 0, 9); }
     static float Fix10(int value) { return Fix(value, 3, 6); }
-
     // The four primitive types and their index patterns, as the GPU builds them. A strip swaps the
     // winding of every odd triangle, and a quad strip advances by two vertices per quad.
     static void EmitRun(DqixNsbmdShape shape, List<int> run, int primitive)
@@ -4083,7 +4019,6 @@ public static class DqixNsbmd
             }
         }
     }
-
     static void ReadMaterials(byte[] b, int m, int materialListOffset, int materialCount, DqixNsbmdModel model)
     {
         if (materialCount == 0 || materialListOffset == 0) return;
@@ -4114,7 +4049,6 @@ public static class DqixNsbmd
         if (texturePairing != 0) Pair(b, list, texturePairing, model, true);
         if (palettePairing != 0) Pair(b, list, palettePairing, model, false);
     }
-
     static void Pair(byte[] b, int list, int dictionaryOffset, DqixNsbmdModel model, bool texture)
     {
         Need(dictionaryOffset >= 0 && list + dictionaryOffset <= b.Length - 8, "Pairing dictionary offset " + dictionaryOffset + " is outside the file.");
@@ -4142,7 +4076,6 @@ public static class DqixNsbmd
             }
         }
     }
-
     // SBC (the render command list) is where the runtime draws: bind a material, draw a shape. The
     // pairing it establishes is the only place shape-to-material is recorded, so the export uses it.
     // The render script is what binds geometry to bones: 0x06 composes a bone's local-to-world
@@ -4255,7 +4188,6 @@ public static class DqixNsbmd
         }
         foreach (DqixNsbmdSkin skin in model.Skins) if (skin.Mixed) model.MixedSkinCount++; else model.SingleSkinCount++;
     }
-
     // An inverse bind matrix is 12 num(1.19.12) words in column-major order for a 3x4 block (the
     // fourth row of the 4x4 is (0 0 0 1) and is not stored). Only the indices a render script
     // actually references are read, so an unknown record count costs nothing.
@@ -4271,7 +4203,6 @@ public static class DqixNsbmd
         for (int i = 0; i < 12; i++) values[i] = unchecked((int)U32(b, at + 4 * i)) / 4096f;
         model.InverseBinds[index] = values;
     }
-
     // TEX0: dictionaries of textures and palettes plus the texel block they index. This decodes
     // every format the DS hardware has, including the 4x4 compressed one, into RGBA so an export
     // carries the texels instead of a pointer into the ROM.
@@ -4315,7 +4246,6 @@ public static class DqixNsbmd
             textures.Add(texture);
         }
     }
-
     // Which palette a texture is decoded with. The material pairing dictionary names both the
     // texture and the palette, and that name is the binding: one texel block plus several palettes
     // is how the game ships colour variants. PLTT_BASE is not the selector here - it is a VRAM
@@ -4329,7 +4259,6 @@ public static class DqixNsbmd
             if (String.Equals(model.PaletteNames[i], paletteName, StringComparison.OrdinalIgnoreCase)) return i;
         return -1;
     }
-
     static int PaletteFor(DqixNsbmdModel model, DqixNsbmdTexture texture)
     {
         int chosen = 0, chosenByName = -1;
@@ -4348,7 +4277,6 @@ public static class DqixNsbmd
         texture.PaletteIndex = chosen;
         return chosen;
     }
-
     // Repaint one texture with another palette from the same TEX0, without reparsing the model.
     public static byte[] DecodeTexture(byte[] bytes, DqixNsbmdModel model, int textureIndex, int paletteIndex)
     {
@@ -4357,7 +4285,6 @@ public static class DqixNsbmd
         Need(paletteIndex < model.Palettes.Count, "Palette index " + paletteIndex + " is outside the " + model.Palettes.Count + " palettes.");
         return DecodeTexels(bytes, model.Textures[textureIndex], model.Palettes, model.TexelBlock, paletteIndex);
     }
-
     static List<int[]> ReadPalettes(byte[] b, int tex, int dictionaryOffset, List<string> names)
     {
         List<int[]> palettes = new List<int[]>();
@@ -4382,7 +4309,6 @@ public static class DqixNsbmd
         }
         return palettes;
     }
-
     public static byte[] DecodeTexels(byte[] b, DqixNsbmdTexture texture, List<int[]> palettes, int texelBlock, int paletteIndex)
     {
         int width = texture.Width, height = texture.Height;
@@ -4496,7 +4422,6 @@ public static class DqixNsbmd
         }
         return rgba;
     }
-
     static int Palette(int[] palette, int index)
     {
         Need(palette != null, "A compressed texel needs a palette but TEX0 declares none.");
@@ -4517,7 +4442,6 @@ public static class DqixNsbmd
 public static class DqixNsbmdExport
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     public static string Export(string sourcePath, string destinationDirectory, string libraryRoot = null)
     {
         Need(!String.IsNullOrEmpty(sourcePath), "A model path is required.");
@@ -4595,7 +4519,6 @@ public static class DqixNsbmdExport
         return "exported " + Path.GetFileName(objPath) + ": " + triangles + " triangle(s), " + model.Materials.Count
             + " material(s), " + textures + " texture PNG(s), " + skeletonNodes + " skeleton node(s).";
     }
-
     static string MaterialName(DqixNsbmdMaterial material)
     {
         string name = String.IsNullOrEmpty(material.Name) ? "material" + material.Index : material.Name;
@@ -4612,7 +4535,6 @@ public static class DqixNsbmdExport
         return safe.Length == 0 ? "texture" : safe.ToString();
     }
     static float Channel(uint value, int shift) { return ((value >> shift) & 31) / 31.0f; }
-
     public static void WritePng(string path, byte[] rgba, int width, int height)
     {
         Need(rgba != null && width > 0 && height > 0 && rgba.Length == width * height * 4, "Texture image " + width + "x" + height + " does not match its " + (rgba == null ? 0 : rgba.Length) + " RGBA bytes.");
@@ -4628,7 +4550,6 @@ public static class DqixNsbmdExport
             bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Png);
         }
     }
-
     // The OBJ format has no skeleton, so the node list is written beside it: name, parent index and
     // the rest transform the file actually carries, which is what a rig would need to rebuild.
     public static string SkeletonJson(DqixNsbmdModel model)
@@ -4651,7 +4572,6 @@ public static class DqixNsbmdExport
         return json.Append("]}").ToString();
     }
 }
-
 // The model panel's own clip surface: the animations attached to the selected model, listed by
 // source path so two clips with the same file name stay distinct, with the decoded channel summary
 // for the selected one and an export of that clip as JSON. Providers are delegates for the same
@@ -4667,7 +4587,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label();
     readonly System.Windows.Forms.PictureBox poseImage = new System.Windows.Forms.PictureBox();
     readonly List<DqixAnimationMember> members = new List<DqixAnimationMember>();
-
     public Func<DqixAnimationMember, string> ClipSummaryProvider;
     public Func<DqixAnimationMember, string, string> ClipExporter;
     // Skeletal pose: the model the selected clip is posed onto, the pose line for the chosen frame,
@@ -4679,7 +4598,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
     // and the picture box simply hides when no renderer is wired in or the model has no skinned shape.
     public Func<DqixAnimationMember, int, int, int, System.Drawing.Bitmap> PoseRenderProvider;
     public string ModelPath;
-
     public DqixModelClipPanel()
     {
         Dock = System.Windows.Forms.DockStyle.Bottom;
@@ -4727,13 +4645,11 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         Controls.Add(poseImage);
         Controls.Add(status);
     }
-
     public string StatusText { get { return status.Text; } }
     public string PoseText { get { return pose.Text; } }
     public int FrameValue { get { return (int)frameSpinner.Value; } }
     public string SummaryText { get { return summary.Text; } }
     public int ClipCount { get { return members.Count; } }
-
     // Members are ordered by source path, so the list is stable across loads and a duplicate leaf
     // name is never the only thing telling two clips apart.
     public void Load(IEnumerable<DqixAnimationMember> animationMembers)
@@ -4752,12 +4668,10 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         clips.SelectedIndex = 0;
         DescribeSelected();
     }
-
     public string SelectedClipPath
     {
         get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex].Identity; }
     }
-
     void DescribeSelected()
     {
         DqixAnimationMember member = Selected;
@@ -4779,7 +4693,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         summary.Text = member.Identity + " - " + (String.IsNullOrEmpty(text) ? "not a native clip." : text);
         RefreshPose();
     }
-
     // The pose line is what proves the chosen clip does something: it names the frame, the number of
     // bound tracks and the largest joint displacement the clip produces on this model.
     void RefreshPose()
@@ -4797,9 +4710,7 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         catch (Exception error) { pose.Text = "pose refused: " + error.Message; }
         RenderPoseImage(member);
     }
-
     public bool PoseImageVisible { get { return poseImage.Visible; } }
-
     // The mesh preview is the difference between a bone-only pose and a posed model: the vertices are
     // the ones the skinning equation produced for this frame, rendered by the same rasterizer the
     // prepared model view uses. Bound to 320x150 so a large model cannot stall the panel.
@@ -4831,7 +4742,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         poseImage.Image = null; poseImage.Visible = false;
         if (previous != null) previous.Dispose();
     }
-
     public void SelectFrame(int frame)
     {
         if (frame < frameSpinner.Minimum) frame = (int)frameSpinner.Minimum;
@@ -4839,7 +4749,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         frameSpinner.Value = frame;
         RefreshPose();
     }
-
     public string ExportSelectedPoseTo(string destinationDirectory)
     {
         DqixAnimationMember member = Selected;
@@ -4853,7 +4762,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         status.Text = member.Identity + " - " + summary;
         return summary;
     }
-
     public string ExportSelectedPose()
     {
         DqixAnimationMember member = Selected;
@@ -4865,9 +4773,7 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
             return ExportSelectedPoseTo(dialog.SelectedPath);
         }
     }
-
     DqixAnimationMember Selected { get { return clips.SelectedIndex < 0 || clips.SelectedIndex >= members.Count ? null : members[clips.SelectedIndex]; } }
-
     public void SelectClip(string relativePath)
     {
         for (int i = 0; i < members.Count; i++)
@@ -4879,7 +4785,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
             }
         throw new ArgumentOutOfRangeException("relativePath", "No clip with source path \"" + relativePath + "\".");
     }
-
     // Export the selected clip as JSON. Refuses with a reason in the status line rather than throwing,
     // so the panel never blanks the Models tab.
     public string ExportSelectedClipTo(string destinationPath)
@@ -4894,7 +4799,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         status.Text = member.Identity + " - exported clip JSON SHA256 " + hash + ".";
         return hash;
     }
-
     public string ExportSelectedClip()
     {
         DqixAnimationMember member = Selected;
@@ -4909,7 +4813,6 @@ public sealed class DqixModelClipPanel : System.Windows.Forms.Panel
         }
     }
 }
-
 // Wires the model-panel clip surface to the native clip readers and the animation identity.
 public static class DqixModelClipActions
 {
@@ -5334,7 +5237,6 @@ public sealed class DqixModelPoseShape
     public readonly List<float[]> Positions = new List<float[]>();
     public readonly List<int> Triangles = new List<int>();
 }
-
 public sealed class DqixModelPose
 {
     public string ModelName, ClipName, Source;
@@ -5598,7 +5500,6 @@ public static class DqixModelPoseActions
         DqixModelRasterizer.Render(target, camera, parts, null, new DqixModelRasterOptions { DrawTextured = false }, System.Threading.CancellationToken.None);
         return target.ToBitmap();
     }
-
     public static string Summary(DqixAnimationMember clip, string modelPath, int frame)
     {
         DqixNsbcaAnimation animation = LoadClip(clip);
@@ -5714,10 +5615,8 @@ public sealed class DqixTextTable
     public readonly List<TextSlot> MenuOrder = new List<TextSlot>();
     public int InstructionCount, InstructionEnd, InstructionPadding;
     public bool InstructionsLand;
-
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
-
     public static bool Looks(byte[] bytes)
     {
         if (bytes == null || bytes.Length < 0x20 || bytes.Length > MaxBytes) return false;
@@ -5728,7 +5627,6 @@ public sealed class DqixTextTable
         if (strings <= 0 || strings > 65536) return false;
         return bytes[blob] >= 32 && bytes[blob] < 127;
     }
-
     public static DqixTextTable Read(byte[] bytes, string source)
     {
         Need(bytes != null && bytes.Length >= 0x20, "Text table is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
@@ -5744,7 +5642,6 @@ public sealed class DqixTextTable
         Need(table.BlobSize > 0 && table.BlobOffset + table.BlobSize <= bytes.Length,
             "Text string block of " + table.BlobSize + " byte(s) at " + table.BlobOffset + " runs past " + bytes.Length + " bytes.");
         Need(table.DeclaredStrings > 0 && table.DeclaredStrings <= 65536, "Text table declares " + table.DeclaredStrings + " string(s).");
-
         byte[] raw = new byte[table.BlobSize];
         Array.Copy(bytes, table.BlobOffset, raw, 0, table.BlobSize);
         bool highBytes = false;
@@ -5784,7 +5681,6 @@ public sealed class DqixTextTable
                 table.ReadInstructions(bytes, raw);
 return table;
     }
-
     // The instruction walk, exactly as src/Resource/Script.cpp defines it: a 3-byte prefix
     // (uint16 opcode, uint8 numParams), 2 bits of type per parameter, parameters at
     // align4(3 + ceil(2*numParams/8)), each 4 bytes, the next instruction at
@@ -5849,7 +5745,6 @@ return table;
         if (tableEncoding == "UTF-8") return "UTF-8 (proven)";
         return tableEncoding + " (guessed from the block)";
     }
-
     public string Describe()
     {
         return "Text: " + Strings.Count + " string(s), " + BlobSize + " byte(s) in the block, " + RecordCount
@@ -5857,17 +5752,14 @@ return table;
             + " and Script::GetDataString (0x02030A84): " + MenuOrder.Count + " string parameter(s).";
     }
 }
-
 public static class DqixTextActions
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     public static string Summary(string path)
     {
         Need(!String.IsNullOrEmpty(path) && File.Exists(path), "Text file \"" + path + "\" does not exist.");
         return DqixTextTable.Read(File.ReadAllBytes(path), path).Describe();
     }
-
     // Converted export: UTF-8 lines and a JSON array, plus the original bytes untouched.
     public static string Export(string path, string destination)
     {
@@ -5887,7 +5779,6 @@ public static class DqixTextActions
         int written = table.MenuOrder.Count > 0 ? table.MenuOrder.Count : table.Strings.Count;
         return "Wrote " + written + " string(s) in " + (table.MenuOrder.Count > 0 ? "menu order" : "file order") + " as UTF-8 text and JSON to \"" + full + "\".";
     }
-
     static string Escape(string value)
     {
         if (value == null) return String.Empty;
@@ -5902,7 +5793,6 @@ public static class DqixTextActions
         return text.ToString();
     }
 }
-
 // A MODS movie: the Nintendo DS "Mobiclip" container. The header layout below is the published
 // one (Mobiclip Formats documentation; PlayMobic and Gericom's MobiclipDecoder read the same
 // fields that this file set was measured against): magic "MODSN3\n", a u16 codec at 0x06, frame
@@ -5930,11 +5820,9 @@ public sealed class DqixModsMovie
     // Keyframe table: frame index and the byte offset its chunk starts at.
     public readonly List<int> KeyFrames = new List<int>();
     public readonly List<int> KeyOffsets = new List<int>();
-
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
     static int I16(byte[] b, int p) { return b[p] | b[p + 1] << 8; }
-
     public static DqixModsMovie Read(byte[] bytes, string source)
     {
         Need(bytes != null && bytes.Length >= 0x38, "MODS is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
@@ -5963,7 +5851,6 @@ public sealed class DqixModsMovie
         int end = bytes.Length;
         if (movie.AudioInfoOffset > 0x34 && movie.AudioInfoOffset < end) end = movie.AudioInfoOffset;
         if (movie.KeyTableOffset < end) end = movie.KeyTableOffset;
-
         int cursor = 0x34;
         while (cursor + 4 <= end && movie.FrameOffsets.Count < movie.FrameCount)
         {
@@ -5980,7 +5867,6 @@ public sealed class DqixModsMovie
         Need(movie.FrameOffsets.Count == movie.FrameCount,
             "MODS frame walk found " + movie.FrameOffsets.Count + " chunk(s) but the header declares " + movie.FrameCount + ".");
         Need(cursor == end, "MODS frame chunks end at " + cursor + " but the frame data ends at " + end + ".");
-
         Need(movie.KeyFrameCount >= 0 && movie.KeyFrameCount <= movie.FrameCount + 1, "MODS declares " + movie.KeyFrameCount + " keyframe(s).");
         Need((long)movie.KeyTableOffset + 8L * movie.KeyFrameCount <= bytes.Length,
             "MODS keyframe table of " + movie.KeyFrameCount + " entries runs past " + bytes.Length + " bytes.");
@@ -5995,7 +5881,6 @@ public sealed class DqixModsMovie
         }
         return movie;
     }
-
     public static string AudioCodecName(int code)
     {
         if (code == 0) return "none";
@@ -6005,7 +5890,6 @@ public sealed class DqixModsMovie
         if (code == 4) return "PCM16";
         return "unknown (" + code + ")";
     }
-
     public string Describe()
     {
         StringBuilder text = new StringBuilder();
@@ -6018,17 +5902,14 @@ public sealed class DqixModsMovie
         return text.ToString();
     }
 }
-
 public static class DqixModsActions
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     public static string Summary(string path)
     {
         Need(!String.IsNullOrEmpty(path) && File.Exists(path), "Movie file \"" + path + "\" does not exist.");
         return DqixModsMovie.Read(File.ReadAllBytes(path), path).Describe();
     }
-
     // Writes the frame table as JSON and each keyframe-to-keyframe span as a native slice. Nothing
     // is written until the destination is known to be new, and no pixel data is produced.
     public static string Export(string path, string destination)
@@ -6062,7 +5943,6 @@ public static class DqixModsActions
         }
         json.Append("]}");
         File.WriteAllText(Path.Combine(full, stem + ".frame-table.json"), json.ToString());
-
         int written = 0;
         int frameDataEnd = movie.FrameOffsets.Count > 0
             ? movie.FrameOffsets[movie.FrameOffsets.Count - 1] + movie.FrameSizes[movie.FrameSizes.Count - 1]
@@ -6078,7 +5958,6 @@ public static class DqixModsActions
         }
         return "Wrote " + written + " GOP slice(s) and the frame table for " + movie.FrameCount + " frame(s) to \"" + full + "\" (no pixel decoding).";
     }
-
     static byte[] Slice(byte[] source, int offset, int length)
     {
         byte[] slice = new byte[length];
@@ -6086,7 +5965,6 @@ public static class DqixModsActions
         return slice;
     }
 }
-
 // One member of a package, flattened into the hierarchy a browser can show. Three states are kept
 // distinct on purpose: what the file stores (StoredLength), what the reader decompressed
 // (DecodedLength, Decompressed), and what a format reader could interpret (Description). A member
@@ -6104,14 +5982,11 @@ public sealed class DqixArchiveEntry
     public byte[] Data;
     public string Description;
 }
-
 public static class DqixArchiveTree
 {
     public const int MaxDepth = 3;
     public const int MaxEntries = 20000;
-
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     public static List<DqixArchiveEntry> Read(byte[] bytes, string source)
     {
         Need(bytes != null && bytes.Length >= 16, "Archive \"" + source + "\" has no header (" + (bytes == null ? 0 : bytes.Length) + " bytes).");
@@ -6120,7 +5995,6 @@ public static class DqixArchiveTree
         Expand(view, "", 0, entries);
         return entries;
     }
-
     static void Expand(DqixArchiveView view, string prefix, int depth, List<DqixArchiveEntry> entries)
     {
         foreach (DqixArchiveMember member in view.MemberList)
@@ -6151,12 +6025,10 @@ public static class DqixArchiveTree
             Expand(nested, entry.Path + "/", depth + 1, entries);
         }
     }
-
     static bool IsArchive(string signature)
     {
         return signature == "NARC" || signature == "GPC1" || signature == "GPC2";
     }
-
     // The interpretation line: stored and decompressed sizes always, then whatever the format
     // reader could make of the bytes. A reader that refuses contributes its message, not silence.
     static string Describe(DqixArchiveMember member, string path)
@@ -6205,7 +6077,6 @@ public static class DqixArchiveTree
         if (IsArchive(member.Signature)) return state + "; nested archive";
         return state;
     }
-
     // Writes exactly one member, without extracting the package around it. The member name is
     // checked before it becomes a path and an existing destination is never overwritten.
     public static string ExportMember(byte[] archiveBytes, string source, string memberPath, string destination)
@@ -6225,7 +6096,6 @@ public static class DqixArchiveTree
             stream.Write(found.Data, 0, found.Data.Length);
         return (GetHash(found.Data));
     }
-
     static string GetHash(byte[] data)
     {
         using (SHA256 sha = SHA256.Create())
@@ -6236,7 +6106,6 @@ public static class DqixArchiveTree
             return text.ToString();
         }
     }
-
     public static void CheckName(string name)
     {
         Need(!String.IsNullOrEmpty(name), "A member name is empty.");
@@ -6247,7 +6116,6 @@ public static class DqixArchiveTree
         Need(stem != "CON" && stem != "PRN" && stem != "AUX" && stem != "NUL", "Member name \"" + name + "\" is a reserved device name.");
     }
 }
-
 // Application adapter for the browser: the members of one package, and the export of exactly one
 // of them. The panel holds views rather than readers so it still compiles on its own.
 public static class DqixArchiveMemberActions
@@ -6269,7 +6137,6 @@ public static class DqixArchiveMemberActions
         }
         return views;
     }
-
     public static string Export(string archivePath, DqixArchiveMemberView member, string destination)
     {
         if (member == null) throw new ArgumentException("A member is required.");
@@ -6278,14 +6145,12 @@ public static class DqixArchiveMemberActions
         return DqixArchiveTree.ExportMember(bytes, archivePath, member.Path, destination);
     }
 }
-
 // Structured record export for the text tables: the columns the reader actually decoded, plus the
 // encoding evidence per record. The field that would bind a string to a menu slot is not decoded,
 // so it is absent rather than invented.
 public static class DqixTextRecords
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
-
     // One row per string parameter, in menu order. The instruction index, opcode and parameter index
     // come from Script::ExecuteSingleInstruction (0x020307D0); the value is a byte offset into the
     // data section, resolved through Script::GetDataString (0x02030A84).
@@ -6316,7 +6181,6 @@ public static class DqixTextRecords
         }
         return text.ToString();
     }
-
     static string EncodingOf(DqixTextTable table, int index)
     {
         string evidence = index >= 0 && index < table.RecordEncodings.Count ? table.RecordEncodings[index] : "unknown";
@@ -6325,7 +6189,6 @@ public static class DqixTextRecords
         if (evidence.StartsWith("empty", StringComparison.Ordinal)) return "empty";
         return table.EncodingName ?? "unknown";
     }
-
     public static string Json(DqixTextTable table)
     {
         Need(table != null, "A parsed text table is required.");
@@ -6373,7 +6236,6 @@ public static class DqixTextRecords
         bool quote = value.IndexOf(',') >= 0 || value.IndexOf('"') >= 0 || value.IndexOf('\r') >= 0 || value.IndexOf('\n') >= 0;
         return quote ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
     }
-
     static string Escape(string value)
     {
         if (value == null) return String.Empty;
@@ -6388,7 +6250,6 @@ public static class DqixTextRecords
         return text.ToString();
     }
 }
-
 // glTF 2.0 export for a rigged NSBMD model and an optional NSBCA clip. Nodes carry the rest
 // transforms the file declares, the skin carries one inverse bind matrix per node (the inverse of
 // that node's rest world matrix), JOINTS_0/WEIGHTS_0 come from the shape's own skin blend
@@ -6399,7 +6260,6 @@ public static class DqixGltfExport
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-
     public sealed class Result
     {
         public string GltfPath, BinPath, Summary;
@@ -6407,7 +6267,6 @@ public static class DqixGltfExport
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
         public long GltfBytes, BinBytes;
     }
-
     // One PNG the export writes beside the glTF: the texels the reader decoded for a texture that a
     // written shape's material binds. Nothing is re-decoded here, so the image is the same one the
     // viewer shows.
@@ -6416,8 +6275,21 @@ public static class DqixGltfExport
         public string Name, Uri;
         public byte[] Rgba;
         public int Width, Height;
+        // The archive the texels came from when the model did not carry them; null for the model's own.
+        public string ExternalBank;
     }
-
+    // The model options of the running workspace, so a glTF export resolves a material's missing texels
+    // through the same archive library the viewer uses. Null in a headless run that names no workspace.
+    public static DqixModelOptions Options;
+    // One material's texels: the model's own image, or the unique image of that name from the build.
+    sealed class TextureImage
+    {
+        public string Name;
+        public byte[] Rgba;
+        public int Width, Height;
+        public string ExternalBank;
+        public string Key { get { return (ExternalBank ?? "model") + ":" + (Name ?? ""); } }
+    }
     public static string Summary(Result result)
     {
         if (result == null) return "no glTF export";
@@ -6430,7 +6302,6 @@ public static class DqixGltfExport
             + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"
             + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
     }
-
     // A new directory is required, as with every other export here: no file is overwritten.
     public static Result Export(string modelPath, string clipPath, string destinationDirectory)
     {
@@ -6443,7 +6314,6 @@ public static class DqixGltfExport
         DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
         Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
         Need(model.Shapes.Count > 0, "Model \"" + modelPath + "\" declares no shapes.");
-
         List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
         if (!String.IsNullOrEmpty(clipPath))
         {
@@ -6452,7 +6322,6 @@ public static class DqixGltfExport
             Need(clipInfo.Length > 0 && clipInfo.Length <= DqixNsbca.MaxBytes, "Clip size " + clipInfo.Length + " is outside the reader's limit.");
             animations.AddRange(DqixNsbca.Read(File.ReadAllBytes(clipPath), clipPath));
         }
-
         Builder builder = new Builder(model);
         Result result = builder.Build(animations);
         Directory.CreateDirectory(full);
@@ -6479,7 +6348,6 @@ public static class DqixGltfExport
         result.Summary = Summary(result);
         return result;
     }
-
     static string SafeStem(string name)
     {
         if (String.IsNullOrEmpty(name)) return "model";
@@ -6488,7 +6356,6 @@ public static class DqixGltfExport
         string clean = text.ToString().Trim('.', ' ');
         return clean.Length == 0 ? "model" : clean;
     }
-
     // One glTF file's accessor list and its binary payload, assembled in the order the writer needs.
     sealed class Builder
     {
@@ -6506,6 +6373,8 @@ public static class DqixGltfExport
         readonly Dictionary<string, int> imageCache = new Dictionary<string, int>();
         public readonly List<ImageFile> Images = new List<ImageFile>();
         public int TexturedMeshes, UntexturedMeshes;
+        // Mesh images whose texels came from another archive in the build.
+        public int ExternalTextures;
         public int MaterialCount { get { return materialsJson.Count; } }
         readonly List<string> meshes = new List<string>();
         readonly List<string> animationsJson = new List<string>();
@@ -6513,7 +6382,6 @@ public static class DqixGltfExport
         readonly List<string> skinsJson = new List<string>();
         readonly StringBuilder materialJson = new StringBuilder();
         int offset, vertices, triangles, skippedChannels, frameTotal;
-
         public Builder(DqixNsbmdModel model)
         {
             this.model = model;
@@ -6525,7 +6393,6 @@ public static class DqixGltfExport
                 world[i] = parent >= 0 && parent < model.Nodes.Count && world[parent] != null ? Multiply(world[parent], local) : local;
             }
         }
-
         // Rest local matrix: translation times rotation (3x3) times scale, column-major 4x4.
         static double[] Local(DqixNsbmdNode node)
         {
@@ -6540,7 +6407,6 @@ public static class DqixGltfExport
             matrix[15] = 1;
             return matrix;
         }
-
         static double[] Multiply(double[] a, double[] b)
         {
             double[] result = new double[16];
@@ -6553,7 +6419,6 @@ public static class DqixGltfExport
                 }
             return result;
         }
-
         // Inverse of a column-major 4x4 through cofactors; throws if the matrix is singular instead of
         // writing a matrix of zeros into a skin.
         static double[] Invert(double[] m)
@@ -6582,13 +6447,11 @@ public static class DqixGltfExport
             for (int i = 0; i < 16; i++) inv[i] /= det;
             return inv;
         }
-
         public Result Build(List<DqixNsbcaAnimation> animations)
         {
             Result result = new Result();
             result.Joints = model.Nodes.Count;
             result.Skins = 1;
-
             // The render script names each drawing bone's parent, and a root names itself. A parent
             // that points at its own node, leaves the list, or closes a longer loop would make the
             // node tree a cycle, which a glTF reader cannot walk (Blender recursed until it failed).
@@ -6604,14 +6467,12 @@ public static class DqixGltfExport
                 while (cursor >= 0 && parent[cursor] >= 0 && steps <= model.Nodes.Count) { cursor = parent[cursor]; steps++; }
                 if (steps > model.Nodes.Count) parent[i] = -1;
             }
-
             // Inverse bind matrices: one per node, in node order, so joint index and node index agree.
             List<double[]> inverse = new List<double[]>();
             for (int i = 0; i < model.Nodes.Count; i++) inverse.Add(Invert(world[i]));
             int ibmAccessor = AddAccessor("MAT4", inverse.Count, 5126, false, "", MatrixBlob(inverse), "inverse bind matrices");
             string skin = "{\"name\":\"DQIX skin\",\"joints\":[" + Join(0, model.Nodes.Count) + "],\"inverseBindMatrices\":" + ibmAccessor + ",\"skeleton\":0}";
             skinsJson.Add(skin);
-
             Dictionary<int, int> meshByShape = new Dictionary<int, int>();
             for (int s = 0; s < model.Shapes.Count; s++)
             {
@@ -6625,7 +6486,6 @@ public static class DqixGltfExport
                 triangles += shape.Triangles.Count / 3;
             }
             Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
-
             // One extra node per written mesh, parented to the bone its skin draws with and carrying
             // mesh and skin, so a reader instantiates the geometry under the skeleton. These nodes are
             // not joints: the skin's joint list stays the model's own node list.
@@ -6639,7 +6499,6 @@ public static class DqixGltfExport
             for (int i = 0; i < model.Nodes.Count; i++)
                 nodesJson.Add(NodeJson(i));
             result.Nodes = model.Nodes.Count + meshNodesJson.Count;
-
             int animationIndex = 0;
             foreach (DqixNsbcaAnimation animation in animations)
             {
@@ -6658,10 +6517,8 @@ public static class DqixGltfExport
             result.Triangles = triangles;
             return result;
         }
-
         int channels;
         static int singularRest;
-
         // Flatten the shape's skin expression into bone-to-weight pairs. A blend term may itself be a
         // blend, so the walk is recursive and the weights multiply down the tree. Only the four
         // heaviest influences are kept, which is what JOINTS_0 allows.
@@ -6689,7 +6546,6 @@ public static class DqixGltfExport
             foreach (int key in new List<int>(result.Keys)) result[key] /= total;
             return result;
         }
-
         void Collect(DqixSkinExpression expression, double weight, Dictionary<int, double> into)
         {
             DqixSkinBone bone = expression as DqixSkinBone;
@@ -6707,7 +6563,6 @@ public static class DqixGltfExport
                 if (blend.Terms[i] != null) Collect(blend.Terms[i], member, into);
             }
         }
-
         string NodeJson(int index)
         {
             DqixNsbmdNode node = model.Nodes[index];
@@ -6725,7 +6580,6 @@ public static class DqixGltfExport
             json.Append('}');
             return json.ToString();
         }
-
         // Row-major 3x3 to glTF quaternion (x, y, z, w).
         static double[] Quaternion(float[] m)
         {
@@ -6755,7 +6609,6 @@ public static class DqixGltfExport
             if (length < 1e-9) return new double[] { 0, 0, 0, 1 };
             return new double[] { x / length, y / length, z / length, w / length };
         }
-
         string MeshJson(DqixNsbmdShape shape, Dictionary<int, double> weights, int shapeIndex)
         {
             List<float[]> positions = shape.Positions;
@@ -6774,7 +6627,6 @@ public static class DqixGltfExport
             }
             int positionAccessor = AddAccessor("VEC3", count, 5126, false, "\"min\":[" + F((float)min[0]) + "," + F((float)min[1]) + "," + F((float)min[2])
                 + "],\"max\":[" + F((float)max[0]) + "," + F((float)max[1]) + "," + F((float)max[2]) + "]", positionBlob, "positions");
-
             string attributes = "\"POSITION\":" + positionAccessor;
             if (shape.Normals.Count == count)
             {
@@ -6816,7 +6668,6 @@ public static class DqixGltfExport
             }
             attributes += ",\"JOINTS_0\":" + AddAccessor("VEC4", count, 5123, false, "", jointBlob, "joint indices");
             attributes += ",\"WEIGHTS_0\":" + AddAccessor("VEC4", count, 5126, false, "", weightBlob, "skin weights");
-
             int target = shape.Triangles.Count;
             byte[] indexBlob = new byte[target * 4];
             for (int i = 0; i < target; i++)
@@ -6826,7 +6677,6 @@ public static class DqixGltfExport
                 Array.Copy(BitConverter.GetBytes((uint)index), 0, indexBlob, i * 4, 4);
             }
             int indexAccessor = AddAccessor("SCALAR", target, 5125, false, "", indexBlob, "indices");
-
             int material = MaterialFor(shape);
             if (material >= 0) TexturedMeshes++; else UntexturedMeshes++;
             StringBuilder json = new StringBuilder();
@@ -6836,7 +6686,6 @@ public static class DqixGltfExport
             json.Append(",\"mode\":4}]}");
             return json.ToString();
         }
-
         // The bone a shape is drawn with, from the render script's own skin record. A blended draw has
         // no single bone; the first bone its terms name is used, so the mesh still hangs under the
         // skeleton it belongs to.
@@ -6853,14 +6702,13 @@ public static class DqixGltfExport
             }
             return -1;
         }
-
         // glTF material for one shape: the material record the shape names, the texture that record
         // binds (the reader already resolved the material's palette into the texels), and one PNG per
         // distinct texture. A shape with no texture coordinates, or a material whose texels the
         // reader could not decode, stays untextured and is counted; no image is invented for it.
         // The texture a shape's material binds. The reader keeps the material's texture by name; a
         // bound index (a future binder) wins when it is present and inside the list.
-        DqixNsbmdTexture TextureFor(DqixNsbmdShape shape)
+        TextureImage TextureFor(DqixNsbmdShape shape)
         {
             int index = shape.MaterialIndex;
             if (index < 0 || index >= model.Materials.Count) return null;
@@ -6869,10 +6717,60 @@ public static class DqixGltfExport
             DqixNsbmdTexture texture = textureIndex >= 0 && textureIndex < model.Textures.Count
                 ? model.Textures[textureIndex]
                 : model.FindTexture(material.TextureName);
-            if (texture == null || texture.Rgba == null || texture.Width <= 0 || texture.Height <= 0) return null;
-            return texture;
+            if (texture != null && texture.Rgba != null && texture.Width > 0 && texture.Height > 0)
+                return new TextureImage
+                {
+                    Name = String.IsNullOrEmpty(texture.Name) ? "texture" + textureIndex.ToString(Inv) : texture.Name,
+                    Rgba = texture.Rgba, Width = texture.Width, Height = texture.Height
+                };
+            // The model does not carry these texels. Bind them from the build's archives by unique exact
+            // name, the same rule the viewer's model preview uses; an unknown or doubled name stays
+            // untextured and is counted, so no image is invented.
+            return ExternalTexture(material);
         }
-
+        // One image from the build's texture archives, by unique exact name, with the palette the bank
+        // keeps for it. A name no bank carries, or one that two banks carry, is refused.
+        static TextureImage ExternalTexture(DqixNsbmdMaterial material)
+        {
+            string name = material.TextureName;
+            if (Options == null || String.IsNullOrEmpty(Options.Workspace) || String.IsNullOrEmpty(name)) return null;
+            try
+            {
+                DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(Options.Workspace);
+                if (library == null) return null;
+                string bankPath = library.BankFor(name.Trim());
+                if (bankPath == null) return null;
+                DqixTextureEvidence.Resource bank = DqixTextureEvidence.Read(bankPath);
+                byte[] wanted = System.Text.Encoding.UTF8.GetBytes(name.Trim());
+                var textures = bank.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, wanted)).ToArray();
+                if (textures.Length != 1) return null;
+                // The palette the material names when it names one; otherwise the bank's only palette.
+                DqixTextureEvidence.Palette palette = null;
+                string paletteName = material.PaletteName;
+                if (!String.IsNullOrEmpty(paletteName))
+                {
+                    byte[] paletteBytes = System.Text.Encoding.UTF8.GetBytes(paletteName.Trim());
+                    var found = bank.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, paletteBytes)).ToArray();
+                    if (found.Length > 1) return null;
+                    palette = found.Length == 1 ? found[0] : null;
+                }
+                else if (bank.Palettes.Count == 1) palette = bank.Palettes[0];
+                using (var decoded = DqixTextureEvidence.Decode(textures[0], palette))
+                {
+                    if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
+                    byte[] rgba = new byte[decoded.Width * decoded.Height * 4];
+                    for (int y = 0; y < decoded.Height; y++)
+                        for (int x = 0; x < decoded.Width; x++)
+                        {
+                            var colour = decoded.GetPixel(x, y);
+                            int at = (y * decoded.Width + x) * 4;
+                            rgba[at] = colour.R; rgba[at + 1] = colour.G; rgba[at + 2] = colour.B; rgba[at + 3] = colour.A;
+                        }
+                    return new TextureImage { Name = textures[0].Name, Rgba = rgba, Width = decoded.Width, Height = decoded.Height, ExternalBank = Path.GetFileName(bankPath) };
+                }
+            }
+            catch (Exception) { return null; }
+        }
         int MaterialFor(DqixNsbmdShape shape)
         {
             if (shape.Texcoords.Count != shape.Positions.Count) return -1;
@@ -6914,7 +6812,6 @@ public static class DqixGltfExport
             materialCache.Add(index, written);
             return written;
         }
-
         // One animation entry: translation, rotation and scale samplers per track whose target is a
         // node of this model. Interpolation is STEP, because the reader holds the last sample between
         // samples and the game's interpolant is not published; a blend would invent values.
@@ -6997,13 +6894,11 @@ public static class DqixGltfExport
             json.Append(",\"channels\":[").Append(String.Join(",", channelsOut.ToArray())).Append("]}");
             return json.ToString();
         }
-
         static string ChannelJson(List<string> samplers, int times, int values, int node, string path)
         {
             samplers.Add("{\"input\":" + times + ",\"output\":" + values + ",\"interpolation\":\"STEP\"}");
             return "{\"sampler\":" + (samplers.Count - 1).ToString(Inv) + ",\"target\":{\"node\":" + node.ToString(Inv) + ",\"path\":\"" + path + "\"}}";
         }
-
         int AddAccessor(string type, int count, int componentType, bool normalized, string extra, byte[] data, string name)
         {
             blobs.Add(data);
@@ -7017,7 +6912,6 @@ public static class DqixGltfExport
                 + (String.IsNullOrEmpty(extra) ? String.Empty : "," + extra) + "}");
             return accessors.Count - 1;
         }
-
         byte[] MatrixBlob(List<double[]> matrices)
         {
             byte[] data = new byte[matrices.Count * 64];
@@ -7025,7 +6919,6 @@ public static class DqixGltfExport
                 for (int c = 0; c < 16; c++) Array.Copy(BitConverter.GetBytes((float)matrices[i][c]), 0, data, i * 64 + c * 4, 4);
             return data;
         }
-
         public byte[] Buffer()
         {
             byte[] data = new byte[offset];
@@ -7033,7 +6926,6 @@ public static class DqixGltfExport
             foreach (byte[] blob in blobs) { Array.Copy(blob, 0, data, at, blob.Length); at += blob.Length; }
             return data;
         }
-
         public string Json(string binName, int binLength)
         {
             StringBuilder json = new StringBuilder();
@@ -7081,7 +6973,6 @@ public static class DqixGltfExport
             json.Append(",\"accessors\":[").Append(String.Join(",", accessors.ToArray())).Append("]}");
             return json.ToString();
         }
-
         static string Join(int start, int count)
         {
             StringBuilder text = new StringBuilder();
@@ -7092,9 +6983,7 @@ public static class DqixGltfExport
             }
             return text.ToString();
         }
-
         static string F(float value) { return ((double)value).ToString("R", Inv); }
-
         static string Escape(string value)
         {
             if (value == null) return String.Empty;
