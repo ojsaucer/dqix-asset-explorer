@@ -111,7 +111,8 @@ namespace Dqix
             {
                 string message = "No prepared workspace was found." + Environment.NewLine + Environment.NewLine +
                                  "Data workspace: " + resolved.Workspace + " (" + resolved.Source + ")" + Environment.NewLine + Environment.NewLine +
-                                 "Preparation is not part of this build yet. Run Prepare-DqixWorkspace.ps1 with the ROM once, then start this program again.";
+                                 "Prepare the ROM once, then start this program again:" + Environment.NewLine + Environment.NewLine +
+                                 "  DQIXAssetExplorer.exe -Prepare \"<rom>\" -Workspace \"" + resolved.Workspace + "\"";
                 if (validateOnly || selfCheck) { Console.Error.WriteLine(message); return 2; }
                 using (RomPicker picker = new RomPicker(SourceRoot(args), resolved.Workspace))
                 {
@@ -154,6 +155,21 @@ namespace Dqix
                     viewer.Dispose();
                     Console.Out.WriteLine(failed == 0 ? "SELF-CHECK: all sections opened" : "SELF-CHECK: " + failed.ToString(CultureInfo.InvariantCulture) + " section(s) failed");
                     return failed == 0 ? 0 : 1;
+                }
+                if (HasSwitch(args, "-Sources"))
+                {
+                    // The Source repair dialog, in this application: status only, no script needed.
+                    Dqix.Working.PreparedWorkspaceStatus repair = Dqix.Working.PreparedWorkspaceStatus.Plan(resolved.Workspace);
+                    Console.Out.WriteLine("Source repair: " + repair.Status);
+                    foreach (string line in repair.Summary().Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        Console.Out.WriteLine("  " + line);
+                    if (!validateOnly)
+                    {
+                        using (Dqix.Working.SourceRepairDialog dialog = new Dqix.Working.SourceRepairDialog(resolved.Workspace, null)) dialog.ShowDialog();
+                    }
+                    viewer.Dispose();
+                    if (validateOnly) Console.Out.WriteLine("startup ok (" + phase + ")");
+                    return 0;
                 }
                 if (validateOnly)
                 {

@@ -2116,30 +2116,16 @@ public sealed class DqixTextureViewer : Form
         if (researchPanel.Session != null && researchPanel.Session.SelectedAssetId != id) return;
         using (var image = library.ReadNative(asset)) researchPanel.SetInvestigationPreview(image);
     }
-    // The repair/reconnect dialog runs as a separate STA process. That process re-plans
-    // read-only, then asks before any write: relocation apply only for a Relocatable plan,
-    // and an external project source stays session-only in that process.
+    // The repair/reconnect dialog is in this application, so it needs no script. It re-plans
+    // read-only and writes nothing: the viewer already opens a moved workspace, and project
+    // sources are connected or cleared in the Research tab, which owns the project lease.
     private void OpenSourceRepairDialog()
     {
         if (library == null || library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace))
             throw new InvalidOperationException("The prepared workspace location is unavailable; the source repair dialog was not opened.");
-        string code = library.ModelOptions.CodeDirectory;
-        if (String.IsNullOrEmpty(code)) throw new InvalidOperationException("The application source-index location is unavailable.");
-        string script = Path.Combine(code, "Open-DqixSourceRepair.ps1");
-        if (!File.Exists(script)) throw new InvalidOperationException("The source repair dialog script is missing: " + script);
-        var arguments = new StringBuilder();
-        arguments.Append("-NoProfile -STA -ExecutionPolicy Bypass -File ").Append(QuoteArgument(script));
-        arguments.Append(" -Scope ").Append(QuoteArgument(library.ModelOptions.Workspace));
         var session = researchPanel == null ? null : researchPanel.Session;
-        if (session != null && !String.IsNullOrEmpty(session.ProjectDirectory))
-            arguments.Append(" -ProjectDirectory ").Append(QuoteArgument(session.ProjectDirectory));
-        string powershell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
-        if (!File.Exists(powershell)) powershell = "powershell.exe";
-        var start = new System.Diagnostics.ProcessStartInfo {
-            FileName = powershell, Arguments = arguments.ToString(),
-            UseShellExecute = false, CreateNoWindow = true, WindowStyle = System.Diagnostics.ProcessWindowStyle.Normal
-        };
-        using (System.Diagnostics.Process.Start(start)) { }
+        string project = session == null ? null : session.ProjectDirectory;
+        using (Dqix.Working.SourceRepairDialog dialog = new Dqix.Working.SourceRepairDialog(library.ModelOptions.Workspace, project)) dialog.ShowDialog();
     }
     // Windows argument quoting: double the backslashes that precede a quote, and
     // escape a literal quote with a backslash.
