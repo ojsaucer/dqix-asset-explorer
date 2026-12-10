@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Drawing;
 using System.IO;
 using System.Security.Cryptography;
@@ -398,6 +399,50 @@ public sealed class DqixArchiveMemberView
     public byte[] Data;
 }
 
+// Paging math for the catalog, apart from the window so it can be checked without one. The retail
+// image holds 154,147 files; one list box filled with all of them is slow to fill and impossible to
+// scan, so the list shows one page at a time over the one filtered list.
+public static class DqixCatalogPaging
+{
+    public const int DefaultPageSize = 500;
+
+    public static int Count(int total, int pageSize)
+    {
+        int size = pageSize > 0 ? pageSize : DefaultPageSize;
+        if (total <= 0) return 1;
+        return (total + size - 1) / size;
+    }
+
+    public static int Clamp(int page, int total, int pageSize)
+    {
+        int pages = Count(total, pageSize);
+        if (page < 0) return 0;
+        return page >= pages ? pages - 1 : page;
+    }
+
+    public static int Start(int page, int total, int pageSize)
+    {
+        int size = pageSize > 0 ? pageSize : DefaultPageSize;
+        return Clamp(page, total, pageSize) * size;
+    }
+
+    public static int Length(int page, int total, int pageSize)
+    {
+        int size = pageSize > 0 ? pageSize : DefaultPageSize;
+        int remaining = total - Start(page, total, pageSize);
+        if (remaining <= 0) return 0;
+        return remaining < size ? remaining : size;
+    }
+
+    public static string Describe(int page, int total, int pageSize)
+    {
+        if (total <= 0) return "no rows";
+        int start = Start(page, total, pageSize), length = Length(page, total, pageSize);
+        return (start + 1).ToString(CultureInfo.InvariantCulture) + "-" + (start + length).ToString(CultureInfo.InvariantCulture)
+            + " of " + total.ToString(CultureInfo.InvariantCulture);
+    }
+}
+
 public sealed class DqixAllFilesBrowser : UserControl
 {
     private readonly ListBox rows = new ListBox();
@@ -432,6 +477,12 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly Button exportMp4 = new Button();
     private readonly DqixMoviePlayer moviePlayer = new DqixMoviePlayer();
     private int currentIndex = -1;
+    private int pageIndex;
+    private readonly Label pageLabel = new Label();
+    private readonly Button pageFirst = new Button();
+    private readonly Button pagePrevious = new Button();
+    private readonly Button pageNext = new Button();
+    private readonly Button pageLast = new Button();
     public DqixAllFilesBrowser() : this(4096) { }
 
     public DqixAllFilesBrowser(int hexPreviewBytes)
@@ -450,6 +501,18 @@ public sealed class DqixAllFilesBrowser : UserControl
         Label searchLabel = new Label { Text = "Search", AutoSize = true, ForeColor = Color.White, Margin = new Padding(0, 6, 4, 0) };
         familyFilter.Name = "CatalogFamily"; familyFilter.DropDownStyle = ComboBoxStyle.DropDownList; familyFilter.Width = 140;
         header.Controls.Add(searchLabel); header.Controls.Add(searchBox); header.Controls.Add(familyFilter);
+        pageFirst.Text = "|<"; pageFirst.AutoSize = true; pageFirst.Name = "CatalogFirstPage";
+        pagePrevious.Text = "<"; pagePrevious.AutoSize = true; pagePrevious.Name = "CatalogPreviousPage";
+        pageNext.Text = ">"; pageNext.AutoSize = true; pageNext.Name = "CatalogNextPage";
+        pageLast.Text = ">|"; pageLast.AutoSize = true; pageLast.Name = "CatalogLastPage";
+        pageLabel.Name = "CatalogPage"; pageLabel.AutoSize = true; pageLabel.ForeColor = Color.White;
+        pageLabel.Margin = new Padding(6, 6, 6, 0);
+        pageFirst.Click += delegate { FirstPage(); };
+        pagePrevious.Click += delegate { PreviousPage(); };
+        pageNext.Click += delegate { NextPage(); };
+        pageLast.Click += delegate { LastPage(); };
+        header.Controls.Add(pageFirst); header.Controls.Add(pagePrevious); header.Controls.Add(pageLabel);
+        header.Controls.Add(pageNext); header.Controls.Add(pageLast);
         layout.Controls.Add(header, 0, 0);
         rows.Dock = DockStyle.Fill; rows.Name = "AllFileRows"; rows.SelectionMode = SelectionMode.MultiExtended;
         // A click selects a row, and the hex view must follow the row under the cursor. Before this
@@ -538,6 +601,92 @@ public sealed class DqixAllFilesBrowser : UserControl
     }
 
     public int EntryCount { get { return entries.Count; } }
+    // The same notification a mouse click raises: the list reports a new SelectedIndex. A probe on a
+    // shown window uses this, so it drives the click path and not the programmatic one.
+    public string ClickRow(int row)
+    {
+        if (row < 0 || row >= rows.Items.Count) throw new ArgumentOutOfRangeException("row");
+        rows.SelectedIndex = row;
+        return SelectedRelativePath;
+    }
+
+    public int PageSize { get { return DqixCatalogPaging.DefaultPageSize; } }
+    public int PageIndex { get { return pageIndex; } }
+    public int PageCount { get { return DqixCatalogPaging.Count(entries.Count, PageSize); } }
+    public int RowsOnPage { get { return rows.Items.Count; } }
+    public string PageText { get { return pageLabel.Text; } }
+
+    // The rows the list holds right now, so a test can say two pages differ without the window.
+    public string[] PageIdentities
+    {
+        get
+        {
+            string[] paths = new string[rows.Items.Count];
+            for (int i = 0; i < rows.Items.Count; i++) paths[i] = ((DqixAllFileEntry)rows.Items[i]).RelativePath;
+            return paths;
+        }
+    }
+
+    // One page of the filtered list. Every filtered entry stays in entries, so a row's identity does
+    // not depend on which page shows it.
+    private void ShowPage()
+    {
+        pageIndex = DqixCatalogPaging.Clamp(pageIndex, entries.Count, PageSize);
+        int start = DqixCatalogPaging.Start(pageIndex, entries.Count, PageSize);
+        int length = DqixCatalogPaging.Length(pageIndex, entries.Count, PageSize);
+        rows.BeginUpdate();
+        rows.Items.Clear();
+        for (int i = 0; i < length; i++) rows.Items.Add(entries[start + i]);
+        rows.EndUpdate();
+        pageLabel.Text = DqixCatalogPaging.Describe(pageIndex, entries.Count, PageSize)
+            + " (page " + (pageIndex + 1).ToString(CultureInfo.InvariantCulture) + " of " + PageCount.ToString(CultureInfo.InvariantCulture) + ")";
+        pageFirst.Enabled = pageIndex > 0;
+        pagePrevious.Enabled = pageIndex > 0;
+        pageNext.Enabled = pageIndex + 1 < PageCount;
+        pageLast.Enabled = pageIndex + 1 < PageCount;
+    }
+
+    public void GoToPage(int page)
+    {
+        pageIndex = DqixCatalogPaging.Clamp(page, entries.Count, PageSize);
+        ShowPage();
+    }
+
+    public void FirstPage() { GoToPage(0); }
+    public void LastPage() { GoToPage(PageCount - 1); }
+    public void NextPage() { GoToPage(pageIndex + 1); }
+    public void PreviousPage() { GoToPage(pageIndex - 1); }
+
+    // Navigation by identity: show the page that holds this resource and select it. The match is the
+    // full relative path, never the leaf name, so two files with one name stay apart. A path the
+    // catalog does not hold is refused, not silently ignored.
+    public void Reveal(string relativePath)
+    {
+        if (String.IsNullOrEmpty(relativePath)) throw new ArgumentException("A resource identity is required.", "relativePath");
+        int found = IndexOfIdentity(relativePath);
+        if (found < 0)
+        {
+            // Only a filter may hide a row. When the catalog does not hold the identity at all, the
+            // request is refused with the view untouched, so a mistyped path cannot clear a filter.
+            bool held = false;
+            foreach (DqixAllFileEntry entry in allEntries)
+                if (String.Equals(entry.RelativePath, relativePath, StringComparison.OrdinalIgnoreCase)) { held = true; break; }
+            if (!held) throw new ArgumentException("No catalog resource has the identity \"" + relativePath + "\".", "relativePath");
+            searchBox.Text = String.Empty;
+            SetFamily(DqixResourceCatalog.AllFamilies);
+            found = IndexOfIdentity(relativePath);
+        }
+        if (found < 0) throw new ArgumentException("No catalog resource has the identity \"" + relativePath + "\".", "relativePath");
+        SelectIndex(found);
+    }
+
+    private int IndexOfIdentity(string relativePath)
+    {
+        for (int i = 0; i < entries.Count; i++)
+            if (String.Equals(entries[i].RelativePath, relativePath, StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
+    }
+
     // The identity of every filtered row, in list order. A test and another panel both ask this, so
     // the order the list shows is readable without the window.
     public string[] Identities
@@ -729,6 +878,8 @@ public sealed class DqixAllFilesBrowser : UserControl
     public void SelectIndex(int index)
     {
         if (index < 0 || index >= entries.Count) throw new ArgumentOutOfRangeException("index");
+        int wanted = DqixCatalogPaging.Clamp(index / PageSize, entries.Count, PageSize);
+        if (wanted != pageIndex) GoToPage(wanted);
         try { rows.SelectedItem = entries[index]; } catch (ArgumentException) { }
         currentIndex = index;
         UpdateSelection();
@@ -915,10 +1066,8 @@ public string SelectMemberMatch(int index)
                 && !String.Equals(DqixResourceCatalog.FamilyOf(entry.RelativePath), family, StringComparison.OrdinalIgnoreCase)) continue;
             entries.Add(entry);
         }
-        rows.BeginUpdate();
-        rows.Items.Clear();
-        foreach (DqixAllFileEntry entry in entries) rows.Items.Add(entry);
-        rows.EndUpdate();
+        pageIndex = 0;
+        ShowPage();
         currentIndex = -1;
         if (allEntries.Count == 0) { status.Text = "All Files is empty."; return; }
 bool filtered = query.Length > 0 || (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies);
@@ -1190,12 +1339,21 @@ status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s
     {
         rows.ClearSelected();
         if (indexes == null) return;
+        int show = -1;
         foreach (int index in indexes)
         {
             if (index < 0 || index >= entries.Count) throw new ArgumentOutOfRangeException("indexes");
-            rows.SetSelected(index, true);
+            if (show < 0) show = index;
         }
-        if (rows.SelectedIndex >= 0) currentIndex = rows.SelectedIndex;
+        if (show < 0) return;
+        int wanted = DqixCatalogPaging.Clamp(show / PageSize, entries.Count, PageSize);
+        if (wanted != pageIndex) GoToPage(wanted);
+        foreach (int index in indexes)
+        {
+            int row = index - DqixCatalogPaging.Start(pageIndex, entries.Count, PageSize);
+            if (row >= 0 && row < rows.Items.Count) rows.SetSelected(row, true);
+        }
+        currentIndex = show;
         UpdateSelection();
     }
 
@@ -1204,9 +1362,10 @@ status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s
     public List<string> ExtractSelectedTo(string destinationRoot, int maxFiles)
     {
         List<DqixAllFileEntry> selected = new List<DqixAllFileEntry>();
-        foreach (int index in rows.SelectedIndices)
+        foreach (object item in rows.SelectedItems)
         {
-            if (index >= 0 && index < entries.Count) selected.Add(entries[index]);
+            DqixAllFileEntry chosen = item as DqixAllFileEntry;
+            if (chosen != null && entries.Contains(chosen)) selected.Add(chosen);
         }
         if (selected.Count == 0 && currentIndex >= 0 && currentIndex < entries.Count) selected.Add(entries[currentIndex]);
         if (selected.Count == 0)

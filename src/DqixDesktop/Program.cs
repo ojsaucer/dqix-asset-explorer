@@ -78,6 +78,9 @@ namespace Dqix
             // same code the user runs, not by a separate layout model.
             string probeSizes = Value(args, "-ShellProbe");
             if (!String.IsNullOrEmpty(probeSizes)) return ShellProbe(args, probeSizes);
+            // The catalog, on a real prepared workspace, with a real click: it prints the page, the row
+            // the click chose and the hex length, and writes a picture of the panel.
+            if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -355,6 +358,62 @@ namespace Dqix
             {
                 if (viewer != null) viewer.Dispose();
                 startup.Dispose();
+            }
+        }
+
+        // The catalog on a real workspace, off screen: load it, page forward twice, click a row the way
+        // a mouse does, then jump by identity. It prints what the panel shows and writes pictures.
+        static int CatalogProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            string folder = Value(args, "-Screenshots");
+            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "catalog-probe");
+            Directory.CreateDirectory(folder);
+            using (Form frame = new Form())
+            {
+                frame.Text = "DQIX catalog probe";
+                frame.StartPosition = FormStartPosition.Manual;
+                frame.Location = new Point(-20000, -20000);
+                frame.ShowInTaskbar = false;
+                frame.Size = new Size(1500, 900);
+                DqixAllFilesBrowser browser = new DqixAllFilesBrowser();
+                browser.Dock = DockStyle.Fill;
+                frame.Controls.Add(browser);
+                frame.Show();
+                Application.DoEvents();
+                browser.LoadFromRoot(resolved.Workspace);
+                Application.DoEvents();
+                Console.Out.WriteLine("catalog " + browser.VisibleCount + " row(s); " + browser.PageText);
+                browser.NextPage();
+                browser.NextPage();
+                Application.DoEvents();
+                string clicked = browser.ClickRow(3);
+                Application.DoEvents();
+                Shot(frame, Path.Combine(folder, "catalog-click.png"));
+                Console.Out.WriteLine("page " + browser.PageText);
+                Console.Out.WriteLine("clicked " + clicked);
+                Console.Out.WriteLine("status " + browser.StatusText);
+                Console.Out.WriteLine("hex chars " + (browser.HexText == null ? 0 : browser.HexText.Length));
+                string first = browser.Identities.Length == 0 ? null : browser.Identities[0];
+                if (first != null)
+                {
+                    browser.Reveal(first);
+                    Application.DoEvents();
+                    Shot(frame, Path.Combine(folder, "catalog-reveal.png"));
+                    Console.Out.WriteLine("revealed " + browser.SelectedRelativePath + " on " + browser.PageText);
+                }
+                frame.Hide();
+            }
+            return 0;
+        }
+
+        static void Shot(Form frame, string path)
+        {
+            using (Bitmap picture = new Bitmap(frame.Width, frame.Height))
+            {
+                frame.DrawToBitmap(picture, new Rectangle(0, 0, frame.Width, frame.Height));
+                picture.Save(path, System.Drawing.Imaging.ImageFormat.Png);
             }
         }
 

@@ -924,9 +924,20 @@ Gaps found, in the order they block the blocker:
 4. **No jump by identity.** Nothing selects a resource from its full relative path, so a search hit
    cannot be reached from the tests or from another panel.
 
-Attempted and **not landed**: paging with a 500-row window, page controls and a header count, plus a
-row-to-entry index map and `Reveal(relativePath)`. It broke four existing assertions in
-`Test-DqixAllFilesBrowser.ps1` around catalog-row selection (the same row and the same status for two
-different catalog indexes), so the change was reverted rather than pushed red in place of a passing
-suite. The next attempt starts from `LoadCatalog` and the click handler, which are the two places that
-touch row indexes today.
+Closed on 2026-12-10, in this order, in `DqixAllFilesBrowser.cs`:
+
+1. **The click path.** The handler now finds the entry by object in the filtered list, and it ignores a
+   deferred notification from a control that has no window yet, which used to overwrite the row a
+   caller had chosen. A real run (`-CatalogProbe` on the prepared workspace) clicked row 3 of page 3
+   and the status line and hex view showed that file; picture `catalog-click.png`.
+2. **One list.** `LoadCatalog` adds to the catalog and re-runs the one filter, so a catalog-only asset
+   no longer sits at a row index the filtered list does not have. `Identities` exposes that order.
+3. **Paging.** 500 rows per page with first, previous, next and last, and a header that names the run
+   and the page: `1001-1500 of 154168 (page 3 of 309)` on the real workspace. A filter resets the page
+   and cannot leave the view past the last one.
+4. **Jump by identity.** `Reveal(relativePath)` selects a row by its full path across pages, widens a
+   filter that was hiding it, and refuses a path the catalog does not hold without touching the view.
+
+`Test-DqixAllFilesBrowser.ps1` grows from 130 to 143 assertions and passes: two pages show different
+rows, the header follows the page, the last page is short, a filter resets the page, and a refused
+identity leaves the selection where it was.

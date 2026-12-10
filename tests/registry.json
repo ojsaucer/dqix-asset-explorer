@@ -3726,7 +3726,8 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  2.1
-                                   }
+                                   },
+                      "Note":  "The catalog, driven through the control: enumerate, hex, export and identity checks, then the B7 work - the click path selects the row under the cursor (the handler finds the entry by object in the one filtered list), LoadCatalog joins the one filtered list instead of appending rows, paging shows 500 rows per page of that list with first/previous/next/last and a header naming the visible run, and Reveal(relativePath) selects a row by full identity across pages, widening a hiding filter, and refusing a path the catalog does not hold. Measured 2026-12-10: 143 assertions, PASS. Real run: DQIXAssetExplorer -CatalogProbe on the prepared workspace reported 154,168 rows in 309 pages, page 3 as 1001-1500 of 154,168, a clicked row shown in the status line and a 7,661-character hex view; picture catalog-click.png."
                   },
                   {
                       "Name":  "Test-DqixTextureExportIdentity.ps1",

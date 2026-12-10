@@ -362,4 +362,47 @@ $bareMemberBrowser.ArchiveMemberProvider = [Func[string, Collections.Generic.Lis
 $bareMemberBrowser.LoadFromRoot($root)
 $bareMemberBrowser.SelectIndex($archiveIndex)
 Assert 'Member export reports itself unavailable when no exporter is wired in' ($null -eq $bareMemberBrowser.ExportSelectedArchiveMember((Join-Path $run 'exports\bare-member')) -and $bareMemberBrowser.StatusText -match 'unavailable')
+
+# Paging (B7 step 3): the retail catalog holds 154,147 files, so the list shows one page of the one
+# filtered list at a time. The fixture holds 1,207 files, so every page edge is a real edge.
+$pagingRoot = Join-Path $run 'paging'
+for ($i = 0; $i -lt 1207; $i++) {
+    $folder = Join-Path $pagingRoot ('f{0:D2}' -f ($i % 7))
+    if (-not (Test-Path -LiteralPath $folder)) { [IO.Directory]::CreateDirectory($folder) | Out-Null }
+    [IO.File]::WriteAllBytes((Join-Path $folder ('r{0:D4}.bin' -f $i)), [byte[]]@($i -band 255))
+}
+$paged = [DqixAllFilesBrowser]::new(64)
+$paged.LoadFromRoot($pagingRoot)
+Assert 'The catalog pages the one filtered list instead of filling it' ($paged.VisibleCount -eq 1207 -and $paged.RowsOnPage -eq 500 -and $paged.PageCount -eq 3)
+Assert 'The header names the visible run and the total' ($paged.PageText.StartsWith('1-500 of 1207 (page 1 of 3)'))
+$firstPage = $paged.PageIdentities
+$paged.NextPage()
+$secondPage = $paged.PageIdentities
+Assert 'Two pages show different rows' ($secondPage.Count -eq 500 -and $firstPage[0] -ne $secondPage[0] -and $firstPage[499] -ne $secondPage[499])
+Assert 'The header follows the page' ($paged.PageText.StartsWith('501-1000 of 1207 (page 2 of 3)'))
+$paged.LastPage()
+Assert 'The last page is short and says so' ($paged.RowsOnPage -eq 207 -and $paged.PageText.StartsWith('1001-1207 of 1207 (page 3 of 3)'))
+$paged.SelectIndex(1200)
+Assert 'Selecting a row on the last page shows that row in the status line' ($paged.SelectedRelativePath -ceq $paged.Identities[1200] -and $paged.StatusText.StartsWith($paged.Identities[1200]))
+$paged.SearchText = 'r0001'
+Assert 'A filter resets the page and shrinks the count' ($paged.VisibleCount -eq 1 -and $paged.PageIndex -eq 0 -and $paged.PageCount -eq 1 -and $paged.RowsOnPage -eq 1)
+Assert 'A filter that leaves one page has one page' ($paged.PageIndex -eq 0 -and $paged.PageCount -eq 1)
+$paged.NextPage()
+Assert 'A filter that leaves one page cannot move past it' ($paged.PageIndex -eq 0 -and $paged.PageText.StartsWith('1-1 of 1'))
+
+# Jump by identity (B7 step 4): a resource is selected from its full relative path, and a path the
+# catalog does not hold is refused.
+$paged.GoToPage(0)
+$paged.SearchText = ''
+$deep = $paged.Identities[750]
+$paged.Reveal($deep)
+Assert 'A jump by identity moves to the page that holds the row and selects it' ($paged.PageIndex -eq 1 -and $paged.SelectedRelativePath -ceq $deep)
+$paged.SearchText = 'r0001'
+$paged.Reveal($deep)
+Assert 'A jump widens a filter that was hiding the row instead of failing' ($paged.SearchText -eq '' -and $paged.VisibleCount -eq 1207 -and $paged.SelectedRelativePath -ceq $deep)
+$before = $paged.SelectedRelativePath
+$refused = try { $paged.Reveal('absent\nothing.bin'); $false } catch { $_.Exception.Message -match 'No catalog resource has the identity' }
+Assert 'A path the catalog does not hold is refused with a reason' ($refused -and $paged.SelectedRelativePath -ceq $before)
+$blankRefused = try { $paged.Reveal(''); $false } catch { $true }
+Assert 'An empty identity is refused' $blankRefused
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"
