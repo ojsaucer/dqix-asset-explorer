@@ -351,7 +351,7 @@ namespace Dqix
                     int width, height;
                     if (parts.Length != 2 || !Int32.TryParse(parts[0], out width) || !Int32.TryParse(parts[1], out height)) continue;
                     string picture = String.IsNullOrEmpty(pictures) ? null : Path.Combine(pictures, "probe-" + width + "x" + height + ".png");
-                    string report = viewer.ShellProbeReport(width, height, picture);
+                    string report = viewer.ShellProbeReport(width, height, picture, HasSwitch(args, "-Dark"));
                     Console.Out.Write(report);
                     if (!report.Contains("Problems: no clipping found")) failed++;
                 }

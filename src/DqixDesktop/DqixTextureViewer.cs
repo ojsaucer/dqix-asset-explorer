@@ -1356,7 +1356,9 @@ public sealed class DqixTextureViewer : Form
     private ToolStripProgressBar progressMirror;
     private ToolStripButton inspectorButton, previewButton;
     private ToolStripDropDownButton exportMenuButton;
-    private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem;
+    private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem, exportSelectedMenuItem, exportPreviewMenuItem;
+    private ComboBox previewBackground;
+    private Label previewBackgroundLabel;
     private TabPage researchTab;
     private bool inspectorVisible = true, previewExpanded, shellNavVisible = true;
     private readonly System.Windows.Forms.Timer taskPoll = new System.Windows.Forms.Timer();
@@ -1488,7 +1490,12 @@ public sealed class DqixTextureViewer : Form
              relatedModels.Visible = index == 0;
              selectSpriteParts.Visible = index == 1;
              detailsToggle.Text = state.Details ? "Hide details" : "Details";
-             if (sharedActions != null) sharedActions.Visible = index < 6;
+             // Only the controls that act on what is on screen stay on screen. The export basket and
+             // the 2D background belong to the image families; Models keeps paging and glTF.
+             if (sharedActions != null) sharedActions.Visible = index < 2 || index == 3;
+             detailsToggle.Visible = index < 6;
+             if (previewBackground != null) previewBackground.Visible = index < 2;
+             if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
              sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
@@ -2379,6 +2386,12 @@ public sealed class DqixTextureViewer : Form
     // checked in seconds without opening a window on the user's desktop.
     public string ShellProbeReport(int width, int height, string picture)
     {
+        return ShellProbeReport(width, height, picture, false);
+    }
+
+    public string ShellProbeReport(int width, int height, string picture, bool dark)
+    {
+        if (dark != darkModeToggle.Checked) SetDarkMode(dark);
         WindowState = FormWindowState.Normal;
         Size = new Size(width, height);
         Pump(900);
@@ -2669,7 +2682,9 @@ public sealed class DqixTextureViewer : Form
             if (browserSplit != null && browserSplit.Width > 700 && !browserSplit.Panel2Collapsed)
             {
                 browserSplit.Panel1MinSize = 350; browserSplit.Panel2MinSize = 320;
-                int wanted = Math.Max(360, Math.Min(browserSplit.Width - 340, browserSplit.Width * 55 / 100));
+                // The preview gets half the width by default: the list needs one readable column of
+                // thumbnails, and the picture is the reason the window is open.
+                int wanted = Math.Max(360, Math.Min(browserSplit.Width - 380, browserSplit.Width * 48 / 100));
                 if (wanted > browserSplit.Panel1MinSize && wanted < browserSplit.Width - 20) browserSplit.SplitterDistance = wanted;
             }
         }
@@ -3615,8 +3630,9 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
         headingTools.Controls.Add(sectionHeading);
-        headingTools.Controls.Add(new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) });
-        ComboBox background = new ComboBox { Name = "PreviewBackground", DropDownStyle = ComboBoxStyle.DropDownList, Width = 115,
+        previewBackgroundLabel = new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
+        headingTools.Controls.Add(previewBackgroundLabel);
+        ComboBox background = previewBackground = new ComboBox { Name = "PreviewBackground", DropDownStyle = ComboBoxStyle.DropDownList, Width = 115,
             AccessibleName = "Preview background", AccessibleDescription = "Display only for 2D previews and thumbnails; PNG transparency and exports do not change." };
         background.Items.AddRange(new object[] { "Checkerboard", "White", "Black", "Gray" }); background.SelectedIndex = 0;
         background.SelectedIndexChanged += delegate { previewAppearance.Background = (DqixPreviewBackground)background.SelectedIndex; };
@@ -4143,8 +4159,10 @@ public sealed class DqixTextureViewer : Form
         strip.Items.Add(new ToolStripSeparator());
         exportMenuButton = new ToolStripDropDownButton("Export") { Name = "ToolbarExport", DisplayStyle = ToolStripItemDisplayStyle.Text,
             ToolTipText = "Exports that apply to the section on screen." };
-        exportMenuButton.DropDownItems.Add(MenuItem("Selected PNGs...", delegate { Guard(ChooseExportFolder); }));
-        exportMenuButton.DropDownItems.Add(MenuItem("Current preview...", delegate { Guard(RunExportPreview); }));
+        exportSelectedMenuItem = MenuItem("Selected PNGs...", delegate { Guard(ChooseExportFolder); });
+        exportMenuButton.DropDownItems.Add(exportSelectedMenuItem);
+        exportPreviewMenuItem = MenuItem("Current preview...", delegate { Guard(RunExportPreview); });
+        exportMenuButton.DropDownItems.Add(exportPreviewMenuItem);
         exportGltfMenuItem = MenuItem("Model as glTF...", delegate { Guard(RunGltfExport); });
         exportMenuButton.DropDownItems.Add(exportGltfMenuItem);
         strip.Items.Add(exportMenuButton);
@@ -4268,6 +4286,21 @@ public sealed class DqixTextureViewer : Form
         if (themeMenuItem != null) themeMenuItem.Checked = theme.IsDark;
         if (detailsMenuItem != null) detailsMenuItem.Checked = detailsToggle.Text != "Details";
         if (navMenuItem != null) navMenuItem.Checked = shellNavVisible;
+        // The one export control names only what this section can export right now.
+        if (exportSelectedMenuItem != null)
+        {
+            exportSelectedMenuItem.Enabled = listSection && selection.Count > 0 && !exporting;
+            exportSelectedMenuItem.Text = activeSection == 1 ? "Selected sprite frames..." : "Selected PNGs...";
+        }
+        if (exportPreviewMenuItem != null)
+        {
+            exportPreviewMenuItem.Enabled = activeSection <= 5;
+            exportPreviewMenuItem.Text = activeSection == 2 ? "Map preview..." : activeSection == 3 ? "Model preview..."
+                : activeSection == 4 ? "Font preview..." : activeSection == 5 ? "Battle UI preview..."
+                : activeSection == 1 ? "Sprite preview..." : "Texture preview...";
+        }
+        if (exportMenuButton != null)
+            exportMenuButton.ToolTipText = activeSection <= 5 ? "Exports that apply to " + ActiveSection + "." : "No export applies to " + ActiveSection + ".";
     }
 
     // One click back to the shipped layout: window size, both panes, the navigation and the display
@@ -4665,7 +4698,12 @@ public sealed class DqixTextureViewer : Form
             });
         });
     }
-    private void UpdateSelection() { selectionStatus.Text = "Selected images: " + selection.Count; export.Enabled = !exporting && selection.Count > 0; }
+    private void UpdateSelection()
+    {
+        selectionStatus.Text = "Selected images: " + selection.Count;
+        export.Enabled = !exporting && selection.Count > 0;
+        if (exportSelectedMenuItem != null) exportSelectedMenuItem.Enabled = activeSection < 2 && selection.Count > 0 && !exporting;
+    }
     // U1 shell binding. browserShell is the same DqixBrowserShellModel instance the research
     // panel holds (panel.Shell). Everything below publishes real viewer state into it: it never
     // invents capabilities, queues, relationships or code references and never expands all assets.
@@ -5788,6 +5826,12 @@ public sealed class DqixViewerTheme
             grid.DefaultCellStyle.ForeColor = Text;
             grid.DefaultCellStyle.SelectionBackColor = SelectionBack;
             grid.DefaultCellStyle.SelectionForeColor = SelectionText;
+            // Rows default style ranks above the grid default, so it is colored too; a row that
+            // inherited a light style there would stay white in the middle of a dark window.
+            grid.RowsDefaultCellStyle.BackColor = Field;
+            grid.RowsDefaultCellStyle.ForeColor = Text;
+            grid.RowsDefaultCellStyle.SelectionBackColor = SelectionBack;
+            grid.RowsDefaultCellStyle.SelectionForeColor = SelectionText;
             grid.ColumnHeadersDefaultCellStyle.BackColor = ControlSurface;
             grid.ColumnHeadersDefaultCellStyle.ForeColor = Text;
             grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = ControlSurface;
@@ -5805,6 +5849,10 @@ public sealed class DqixViewerTheme
             grid.DefaultCellStyle.ForeColor = Color.Empty;
             grid.DefaultCellStyle.SelectionBackColor = Color.Empty;
             grid.DefaultCellStyle.SelectionForeColor = Color.Empty;
+            grid.RowsDefaultCellStyle.BackColor = Color.Empty;
+            grid.RowsDefaultCellStyle.ForeColor = Color.Empty;
+            grid.RowsDefaultCellStyle.SelectionBackColor = Color.Empty;
+            grid.RowsDefaultCellStyle.SelectionForeColor = Color.Empty;
             grid.ColumnHeadersDefaultCellStyle.BackColor = Color.Empty;
             grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.Empty;
             grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = Color.Empty;
