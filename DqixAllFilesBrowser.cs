@@ -452,7 +452,22 @@ public sealed class DqixAllFilesBrowser : UserControl
         header.Controls.Add(searchLabel); header.Controls.Add(searchBox); header.Controls.Add(familyFilter);
         layout.Controls.Add(header, 0, 0);
         rows.Dock = DockStyle.Fill; rows.Name = "AllFileRows"; rows.SelectionMode = SelectionMode.MultiExtended;
-        rows.SelectedIndexChanged += delegate { UpdateSelection(); };
+        // A click selects a row, and the hex view must follow the row under the cursor. Before this
+        // line the handler only called UpdateSelection(), which reads currentIndex, and only a
+        // programmatic SelectIndex ever set that, so a real click changed nothing on screen.
+        rows.SelectedIndexChanged += delegate
+        {
+            // Only a window reports a real selection change. Without a handle the list defers the
+            // notification to a message loop that a headless test never runs, and the late event
+            // would overwrite the row a caller selected. A shown control is the click path.
+            if (!rows.IsHandleCreated) return;
+            // The row holds the entry itself, so the catalog index is found by object, not by
+            // arithmetic on a row number that a page or a filter can shift.
+            DqixAllFileEntry chosen = rows.SelectedItem as DqixAllFileEntry;
+            int at = chosen == null ? -1 : entries.IndexOf(chosen);
+            if (at >= 0) currentIndex = at;
+            UpdateSelection();
+        };
         layout.Controls.Add(rows, 0, 1);
         hex.Dock = DockStyle.Fill; hex.Multiline = true; hex.ReadOnly = true; hex.ScrollBars = ScrollBars.Both;
         hex.WordWrap = false; hex.Font = new Font(FontFamily.GenericMonospace, 9f); hex.Name = "AllFileHex";
@@ -523,6 +538,17 @@ public sealed class DqixAllFilesBrowser : UserControl
     }
 
     public int EntryCount { get { return entries.Count; } }
+    // The identity of every filtered row, in list order. A test and another panel both ask this, so
+    // the order the list shows is readable without the window.
+    public string[] Identities
+    {
+        get
+        {
+            string[] paths = new string[entries.Count];
+            for (int i = 0; i < entries.Count; i++) paths[i] = entries[i].RelativePath;
+            return paths;
+        }
+    }
     public string SelectedRelativePath { get { return currentIndex < 0 || currentIndex >= entries.Count ? null : entries[currentIndex].RelativePath; } }
     public string HexText { get { return hex.Text; } }
     public string StatusText { get { return status.Text; } }
@@ -703,8 +729,8 @@ public sealed class DqixAllFilesBrowser : UserControl
     public void SelectIndex(int index)
     {
         if (index < 0 || index >= entries.Count) throw new ArgumentOutOfRangeException("index");
+        try { rows.SelectedItem = entries[index]; } catch (ArgumentException) { }
         currentIndex = index;
-        try { rows.SelectedIndex = index; } catch (ArgumentOutOfRangeException) { }
         UpdateSelection();
     }
 
@@ -1133,8 +1159,10 @@ status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s
             status.Text = "Catalog not loaded: " + error.Message;
             return new DqixCatalogAsset[0];
         }
+        // The catalog joins the one list the filter reads. Appending a row to the list box here put
+        // the entry past the filter and at an index the rows and the entries did not agree on.
         Dictionary<string, DqixAllFileEntry> listed = new Dictionary<string, DqixAllFileEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (DqixAllFileEntry entry in entries) listed[entry.FullPath] = entry;
+        foreach (DqixAllFileEntry entry in allEntries) listed[entry.FullPath] = entry;
         List<DqixCatalogAsset> missing = new List<DqixCatalogAsset>();
         int added = 0;
         foreach (DqixCatalogAsset asset in assets)
@@ -1149,11 +1177,11 @@ status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s
             addedEntry.FullPath = asset.ResolvedPath;
             addedEntry.RelativePath = asset.DeclaredPath;
             addedEntry.Length = new FileInfo(asset.ResolvedPath).Length;
-            entries.Add(addedEntry);
+            allEntries.Add(addedEntry);
             listed[asset.ResolvedPath] = addedEntry;
-            rows.Items.Add(addedEntry.ToString());
             added++;
         }
+        if (added > 0) ApplyFilter();
         status.Text = DqixCatalogInventory.Describe(assets) + " " + added + " added to the list, " + missing.Count + " missing.";
         return missing.ToArray();
     }
