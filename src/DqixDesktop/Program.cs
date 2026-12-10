@@ -97,7 +97,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -137,6 +137,37 @@ namespace Dqix
                 if (!Directory.Exists(prep)) prep = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Preparation");
                 StageManifest manifest = StageManifest.Write(manifestOut, SourceRoot(args), prep);
                 Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
+                return 0;
+            }
+            // The repair path from the window, headless: open the real dialog off screen, press its repair
+            // button, save the picture it shows, and report what it wrote.
+            string repairShot = Value(args, "-RepairShot");
+            if (!String.IsNullOrEmpty(repairShot))
+            {
+                string picture = String.IsNullOrEmpty(Value(args, "-Out"))
+                    ? Path.Combine(Path.GetTempPath(), "dqix-repair-dialog.png")
+                    : Path.GetFullPath(Value(args, "-Out"));
+                using (Dqix.Working.SourceRepairDialog dialog = new Dqix.Working.SourceRepairDialog(resolved.Workspace, null))
+                {
+                    dialog.StartPosition = FormStartPosition.Manual;
+                    dialog.Location = new Point(-6000, -6000);
+                    dialog.ShowInTaskbar = false;
+                    dialog.Show();
+                    Application.DoEvents();
+                    Dqix.Working.WorkspaceRepair.Result plan = Dqix.Working.WorkspaceRepair.Plan(resolved.Workspace);
+                    Dqix.Working.WorkspaceRepair.Result result = dialog.RunRepair();
+                    using (Bitmap bitmap = new Bitmap(dialog.Width, dialog.Height))
+                    {
+                        dialog.DrawToBitmap(bitmap, new Rectangle(0, 0, dialog.Width, dialog.Height));
+                        bitmap.Save(picture, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    dialog.Hide();
+                    Console.Out.WriteLine("Workspace: " + resolved.Workspace);
+                    Console.Out.WriteLine("Before: " + plan.State + " - " + plan.Reason);
+                    Console.Out.WriteLine("Repair: " + result.State + " -> " + result.Action);
+                    Console.Out.WriteLine("Receipt: " + (result.ReceiptPath ?? "none"));
+                    Console.Out.WriteLine("Picture: " + picture);
+                }
                 return 0;
             }
             // Repair a moved build's recorded paths, or report that a valid build needs nothing.
