@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+// Typed gameplay records, as the game's own script tables carry them. One row is one string
+// parameter of one instruction, because that is the only gameplay structure this repository has
+// proved: Script::ExecuteSingleInstruction (0x020307D0) reads the instruction, and Script::GetDataString
+// (0x02030A84) resolves the parameter to a string. Nothing here invents a label: a parameter whose
+// meaning the repository has not proved is named "unknown" and its text is typed as raw.
+public sealed class DqixGameplayRow
+{
+    public string Table;
+    public int Instruction = -1;
+    public int Opcode = -1;
+    public int Parameter = -1;
+    public string ParameterMeaning;
+    public int ByteOffset = -1;
+    public int StringIndex = -1;
+    public string TextEncoding;
+    public string Text;
+    public string Evidence;
+}
+
+// The typed rows as a grid with named columns: one column per field, in the fixed order, so a reader
+// sees the type of each value rather than one formatted line. Rows whose meaning is unknown say so in
+// the ParameterMeaning column and their text is marked raw.
+public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
+{
+    private readonly System.Windows.Forms.DataGridView grid = new System.Windows.Forms.DataGridView();
+    private readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
+
+    public DqixGameplayGrid()
+    {
+        Name = "GameplayGrid";
+        Dock = System.Windows.Forms.DockStyle.Fill;
+        System.Windows.Forms.TableLayoutPanel layout = new System.Windows.Forms.TableLayoutPanel();
+        layout.Dock = System.Windows.Forms.DockStyle.Fill;
+        layout.ColumnCount = 1;
+        layout.RowCount = 3;
+        layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.AutoSize));
+        layout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100));
+        System.Windows.Forms.Label title = new System.Windows.Forms.Label();
+        title.Text = "Gameplay data - string parameters as typed records";
+        title.AutoSize = true;
+        title.Padding = new System.Windows.Forms.Padding(8, 8, 8, 4);
+        summary.AutoSize = true;
+        summary.Padding = new System.Windows.Forms.Padding(8, 0, 8, 6);
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(summary, 0, 1);
+        grid.Dock = System.Windows.Forms.DockStyle.Fill;
+        grid.ReadOnly = true;
+        grid.AllowUserToAddRows = false;
+        grid.RowHeadersVisible = false;
+        grid.AutoSizeColumnsMode = System.Windows.Forms.DataGridViewAutoSizeColumnsMode.None;
+        grid.SelectionMode = System.Windows.Forms.DataGridViewSelectionMode.FullRowSelect;
+        grid.AllowUserToOrderColumns = false;
+        layout.Controls.Add(grid, 0, 2);
+        Controls.Add(layout);
+        string[] types = DqixGameplayData.FieldTypes, notes = DqixGameplayData.FieldNotes;
+        for (int i = 0; i < DqixGameplayData.Fields.Length; i++)
+        {
+            int column = grid.Columns.Add(DqixGameplayData.Fields[i], DqixGameplayData.Fields[i] + " : " + types[i]);
+            grid.Columns[column].HeaderCell.ToolTipText = notes[i];
+            int[] widths = { 250, 90, 80, 90, 360, 90, 90, 110, 300, 260 };
+            grid.Columns[column].Width = widths[i];
+        }
+        summary.Text = "No rows loaded.";
+    }
+
+    public System.Windows.Forms.DataGridView Grid { get { return grid; } }
+    public string SummaryText { get { return summary.Text; } }
+    public int RowCount { get { return grid.Rows.Count; } }
+
+    // Shows the rows as they come, and says on screen how many meanings are proved and how many are
+    // unknown. A cap keeps the control honest on a workspace with thousands of rows.
+    public void Show(List<DqixGameplayRow> rows, int cap)
+    {
+        if (rows == null) throw new InvalidDataException("Rows are required.");
+        grid.SuspendLayout();
+        grid.Rows.Clear();
+        int unknown = 0, limit = cap > 0 ? Math.Min(cap, rows.Count) : rows.Count;
+        foreach (DqixGameplayRow row in rows) if (row.ParameterMeaning != null && row.ParameterMeaning.StartsWith("unknown", StringComparison.Ordinal)) unknown++;
+        for (int i = 0; i < limit; i++) grid.Rows.Add(DqixGameplayData.Cells(rows[i]));
+        grid.ResumeLayout();
+        summary.Text = rows.Count + " typed row(s), " + unknown + " with an unknown meaning, shown ";
+        if (limit < rows.Count) summary.Text += "first " + limit; else summary.Text += "all ";
+        summary.Text += ". Field order and types match the CSV header and the JSON schema.";
+    }
+}
+
+public static class DqixGameplayData
+{
+    // Fixed field order. The CSV header is these names in this order, and the JSON rows use the same
+    // names in the same order, so a reader can compare the two exports field by field.
+    public static readonly string[] Fields =
+    {
+        "Table", "Instruction", "Opcode", "Parameter", "ParameterMeaning",
+        "ByteOffset", "StringIndex", "TextEncoding", "Text", "Evidence"
+    };
+
+    public const string Schema = "dqix-gameplay-string-parameter/1";
+    public const string MeaningProved = "string offset into the data section (Script::GetDataString 0x02030A84)";
+    public const string MeaningUnknown = "unknown: no proved meaning in this repository; typed as raw";
+
+    public static string[] FieldTypes { get { return new string[] { "string", "int", "int", "int", "string", "int", "int", "string", "string", "string" }; } }
+
+    public static string[] FieldNotes
+    {
+        get
+        {
+            return new string[]
+            {
+                "workspace-relative path of the table file",
+                "instruction index in the file, from 0; -1 when the table has no instruction walk",
+                "Opcode field of the instruction, low 16 bits as the file stores it; -1 when absent",
+                "parameter index inside the instruction; -1 when absent",
+                "what the parameter means, or that its meaning is unknown",
+                "byte offset the parameter holds; -1 when absent",
+                "index of the string it resolves to; -1 when it resolves to none",
+                "encoding used for the string, or raw when the bytes are not text",
+                "the string the parameter names, or an empty string",
+                "the reader's own evidence line for this slot"
+            };
+        }
+    }
+
+    // Every string parameter of the table, in instruction order, typed.
+    public static List<DqixGameplayRow> FromTable(DqixTextTable table, string identity)
+    {
+        if (table == null) throw new InvalidDataException("A text table is required.");
+        List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
+        if (table.MenuOrder.Count == 0)
+        {
+            // No instruction walk in this table, so nothing here is typed beyond raw text. The rows are
+            // still listed, each with its own string index, and every meaning says unknown.
+            for (int i = 0; i < table.Strings.Count; i++)
+            {
+                DqixGameplayRow row = new DqixGameplayRow();
+                row.Table = identity;
+                row.ParameterMeaning = MeaningUnknown;
+                row.StringIndex = i;
+                row.TextEncoding = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "raw";
+                row.Text = table.Strings[i];
+                row.Evidence = "file order; the table carries no instruction walk";
+                rows.Add(row);
+            }
+            return rows;
+        }
+        foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
+        {
+            DqixGameplayRow row = new DqixGameplayRow();
+            row.Table = identity;
+            row.Instruction = slot.Instruction;
+            row.Opcode = slot.Opcode;
+            row.Parameter = slot.Parameter;
+            row.ByteOffset = slot.ByteOffset;
+            row.StringIndex = slot.StringIndex;
+            bool outside = slot.Text == null;
+            row.ParameterMeaning = outside ? MeaningUnknown : MeaningProved;
+            row.TextEncoding = outside ? "raw" : EncodingOf(slot.Evidence);
+            row.Text = outside ? String.Empty : (slot.Text ?? String.Empty);
+            row.Evidence = (slot.Evidence ?? String.Empty) + (slot.OnStringStart ? String.Empty : String.Empty);
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    static string EncodingOf(string evidence)
+    {
+        if (String.IsNullOrEmpty(evidence)) return "raw";
+        if (evidence.IndexOf("ASCII", StringComparison.Ordinal) >= 0) return "ASCII";
+        if (evidence.IndexOf("UTF-8", StringComparison.Ordinal) >= 0) return "UTF-8";
+        if (evidence.IndexOf("Shift-JIS", StringComparison.Ordinal) >= 0) return "Shift-JIS (guessed from the block)";
+        return "raw";
+    }
+
+    public static string ToCsv(IEnumerable<DqixGameplayRow> rows)
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append(String.Join(",", Fields)).Append("\r\n");
+        foreach (DqixGameplayRow row in rows)
+            text.Append(String.Join(",", new string[]
+            {
+                Quote(row.Table), Number(row.Instruction), Number(row.Opcode), Number(row.Parameter),
+                Quote(row.ParameterMeaning), Number(row.ByteOffset), Number(row.StringIndex),
+                Quote(row.TextEncoding), Quote(row.Text), Quote(row.Evidence)
+            })).Append("\r\n");
+        return text.ToString();
+    }
+
+    // A stable document: the schema, the field order with a type and a note per field, then the rows in
+    // the same field order as the CSV.
+    public static string ToJson(IEnumerable<DqixGameplayRow> rows)
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append("{\"Schema\":\"").Append(Escape(Schema)).Append('"');
+        text.Append(",\"SchemaNote\":\"").Append(Escape("One row per string parameter of one instruction. "
+            + "Meanings are only what the repository has proved; a parameter whose meaning is not proved says unknown and is typed raw. "
+            + "Field order is fixed and matches the CSV header.")).Append('"');
+        text.Append(",\"Fields\":[");
+        string[] types = FieldTypes, notes = FieldNotes;
+        for (int i = 0; i < Fields.Length; i++)
+        {
+            if (i > 0) text.Append(',');
+            text.Append("{\"Name\":\"").Append(Escape(Fields[i])).Append("\",\"Type\":\"").Append(Escape(types[i]))
+                .Append("\",\"Note\":\"").Append(Escape(notes[i])).Append("\"}");
+        }
+        text.Append("],\"Rows\":[");
+        bool first = true;
+        foreach (DqixGameplayRow row in rows)
+        {
+            if (!first) text.Append(',');
+            first = false;
+            text.Append("{\"Table\":\"").Append(Escape(row.Table)).Append('"');
+            text.Append(",\"Instruction\":").Append(Number(row.Instruction));
+            text.Append(",\"Opcode\":").Append(Number(row.Opcode));
+            text.Append(",\"Parameter\":").Append(Number(row.Parameter));
+            text.Append(",\"ParameterMeaning\":\"").Append(Escape(row.ParameterMeaning)).Append('"');
+            text.Append(",\"ByteOffset\":").Append(Number(row.ByteOffset));
+            text.Append(",\"StringIndex\":").Append(Number(row.StringIndex));
+            text.Append(",\"TextEncoding\":\"").Append(Escape(row.TextEncoding)).Append('"');
+            text.Append(",\"Text\":\"").Append(Escape(row.Text)).Append('"');
+            text.Append(",\"Evidence\":\"").Append(Escape(row.Evidence)).Append("\"}");
+        }
+        text.Append("]}");
+        return text.ToString();
+    }
+
+    // Reads our own CSV back into typed rows. A header that is not the fixed field order refuses, so a
+    // file written by another tool cannot be read as if it were this one.
+    public static List<DqixGameplayRow> ReadCsv(string csv)
+    {
+        if (csv == null) throw new InvalidDataException("A CSV document is required.");
+        string[] lines = csv.Replace("\r\n", "\n").Split('\n');
+        if (lines.Length == 0 || lines[0] != String.Join(",", Fields))
+            throw new InvalidDataException("The CSV header is not the fixed field order of " + Schema + ".");
+        List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
+        for (int i = 1; i < lines.Length; i++)
+        {
+            if (lines[i].Length == 0) continue;
+            List<string> cells = SplitCsv(lines[i]);
+            if (cells.Count != Fields.Length) throw new InvalidDataException("CSV row " + i + " has " + cells.Count + " cell(s), the schema has " + Fields.Length + ".");
+            DqixGameplayRow row = new DqixGameplayRow();
+            row.Table = cells[0];
+            row.Instruction = Int(cells[1], i);
+            row.Opcode = Int(cells[2], i);
+            row.Parameter = Int(cells[3], i);
+            row.ParameterMeaning = cells[4];
+            row.ByteOffset = Int(cells[5], i);
+            row.StringIndex = Int(cells[6], i);
+            row.TextEncoding = cells[7];
+            row.Text = cells[8];
+            row.Evidence = cells[9];
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    // Field-by-field comparison of two row lists. The first difference is named, so a failure says which
+    // field and which row.
+    public static string Compare(IList<DqixGameplayRow> left, IList<DqixGameplayRow> right)
+    {
+        if (left == null || right == null) return "a row list is missing";
+        if (left.Count != right.Count) return "row count " + left.Count + " against " + right.Count;
+        for (int i = 0; i < left.Count; i++)
+        {
+            string[] a = Cells(left[i]), b = Cells(right[i]);
+            for (int f = 0; f < a.Length; f++)
+                if (!String.Equals(a[f], b[f], StringComparison.Ordinal))
+                    return "row " + i + " field " + Fields[f] + ": \"" + a[f] + "\" against \"" + b[f] + "\"";
+        }
+        return null;
+    }
+
+    public static string[] Cells(DqixGameplayRow row)
+    {
+        return new string[]
+        {
+            row.Table ?? String.Empty, Number(row.Instruction), Number(row.Opcode), Number(row.Parameter),
+            row.ParameterMeaning ?? String.Empty, Number(row.ByteOffset), Number(row.StringIndex),
+            row.TextEncoding ?? String.Empty, row.Text ?? String.Empty, row.Evidence ?? String.Empty
+        };
+    }
+
+    // Writes the CSV, the JSON and a schema note into a fresh folder, then reads the CSV back and
+    // compares it with the rows it came from. Returns one line for the report.
+    public static string Export(List<DqixGameplayRow> rows, string destination, string stem)
+    {
+        if (rows == null) throw new InvalidDataException("Rows are required.");
+        if (String.IsNullOrEmpty(destination)) throw new InvalidDataException("A destination directory is required.");
+        string full = Path.GetFullPath(destination);
+        DqixExportRules.RequireNewFolder(full);
+        Directory.CreateDirectory(full);
+        string csvPath = Path.Combine(full, stem + ".csv");
+        string jsonPath = Path.Combine(full, stem + ".json");
+        string notePath = Path.Combine(full, stem + ".schema.md");
+        File.WriteAllText(csvPath, ToCsv(rows), new UTF8Encoding(false));
+        string json = ToJson(rows);
+        File.WriteAllText(jsonPath, json, new UTF8Encoding(false));
+        File.WriteAllText(notePath, SchemaNote(), new UTF8Encoding(false));
+        List<DqixGameplayRow> readBack = ReadCsv(File.ReadAllText(csvPath));
+        string difference = Compare(rows, readBack);
+        if (difference != null) throw new InvalidDataException("The CSV does not read back as written: " + difference);
+        string again = ToJson(readBack);
+        if (!String.Equals(again, json, StringComparison.Ordinal))
+            throw new InvalidDataException("The JSON built from the CSV differs from the written JSON.");
+        return rows.Count + " row(s); CSV reads back identical field by field; JSON rebuilt from the CSV is byte-identical.";
+    }
+
+    public static string SchemaNote()
+    {
+        StringBuilder text = new StringBuilder();
+        text.AppendLine("# " + Schema);
+        text.AppendLine();
+        text.AppendLine("One row is one string parameter of one instruction of one script text table.");
+        text.AppendLine("The instruction walk is the game's own: Script::ExecuteSingleInstruction (0x020307D0)");
+        text.AppendLine("reads a 3-byte prefix (opcode, parameter count), 2 type bits per parameter, and the");
+        text.AppendLine("parameters 4 bytes each from align4(3 + ceil(2*count/8)). A string parameter is a byte");
+        text.AppendLine("offset into the data section, resolved by Script::GetDataString (0x02030A84).");
+        text.AppendLine();
+        text.AppendLine("Field order is fixed and the CSV header carries it:");
+        text.AppendLine();
+        string[] types = FieldTypes, notes = FieldNotes;
+        for (int i = 0; i < Fields.Length; i++)
+            text.AppendLine("| " + Fields[i] + " | " + types[i] + " | " + notes[i] + " |");
+        text.AppendLine();
+        text.AppendLine("Anything the repository has not proved is named unknown and typed raw. No label is guessed.");
+        return text.ToString();
+    }
+
+    static string Number(int value) { return value.ToString(CultureInfo.InvariantCulture); }
+
+    static string Quote(string value)
+    {
+        string text = value ?? String.Empty;
+        if (text.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) < 0) return text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
+
+    static List<string> SplitCsv(string line)
+    {
+        List<string> cells = new List<string>();
+        StringBuilder cell = new StringBuilder();
+        bool quoted = false;
+        for (int i = 0; i < line.Length; i++)
+        {
+            char c = line[i];
+            if (quoted)
+            {
+                if (c == '"')
+                {
+                    if (i + 1 < line.Length && line[i + 1] == '"') { cell.Append('"'); i++; }
+                    else quoted = false;
+                }
+                else cell.Append(c);
+                continue;
+            }
+            if (c == '"') { quoted = true; continue; }
+            if (c == ',') { cells.Add(cell.ToString()); cell.Length = 0; continue; }
+            cell.Append(c);
+        }
+        cells.Add(cell.ToString());
+        return cells;
+    }
+
+    static int Int(string cell, int line)
+    {
+        int value;
+        if (!Int32.TryParse(cell, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            throw new InvalidDataException("CSV row " + line + " has \"" + cell + "\" where an integer belongs.");
+        return value;
+    }
+
+    static string Escape(string value)
+    {
+        if (String.IsNullOrEmpty(value)) return String.Empty;
+        StringBuilder text = new StringBuilder(value.Length);
+        foreach (char c in value)
+        {
+            switch (c)
+            {
+                case '"': text.Append("\\\""); break;
+                case '\\': text.Append("\\\\"); break;
+                case '\n': text.Append("\\n"); break;
+                case '\r': text.Append("\\r"); break;
+                case '\t': text.Append("\\t"); break;
+                default:
+                    if (c < 0x20) text.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    else text.Append(c);
+                    break;
+            }
+        }
+        return text.ToString();
+    }
+}

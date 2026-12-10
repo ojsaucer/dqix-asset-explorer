@@ -1,0 +1,130 @@
+<#
+.SYNOPSIS
+Checks that gameplay data is read as typed records and exported as CSV and JSON that read back the same.
+.DESCRIPTION
+Rom-free test. It builds two script tables from bytes: one with a string parameter that resolves and a
+string parameter whose offset falls outside the data section, and one with no instruction walk at all.
+It then checks the typed values, that an unproved meaning is named unknown and typed raw, the fixed
+field order of the CSV header and the JSON schema, the field-by-field read-back, the byte-identical
+JSON rebuilt from the CSV, and the refusals: a foreign CSV header and an export into an existing folder.
+#>
+[CmdletBinding()]
+param([string]$TestRoot)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+if (!$TestRoot) { $TestRoot = Join-Path $env:LOCALAPPDATA ('Temp\opencode\gameplay-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)) }
+$run = [IO.Path]::GetFullPath($TestRoot)
+[void][IO.Directory]::CreateDirectory($run)
+if ($null -eq ('DqixGameplayData' -as [type])) { . (Join-Path $PSScriptRoot 'CompileAll2.ps1') }
+
+$checks = [Collections.Generic.List[object]]::new()
+function Assert([string]$Name, [bool]$Value) { $checks.Add([pscustomobject]@{ Test = $Name; Passed = $Value }); if (!$Value) { throw "FAIL: $Name" } }
+function Refused([string]$Name, [scriptblock]$Action, [string]$Pattern) {
+    $message = $null
+    try { & $Action | Out-Null } catch {
+        $message = $_.Exception.Message
+        if ($_.Exception.InnerException) { $message = $message + ' ' + $_.Exception.InnerException.Message }
+    }
+    Assert $Name ($null -ne $message)
+    if ($Pattern) { Assert ($Name + ' says why') ($message -match $Pattern) }
+}
+
+# A script table from bytes: 0x10 header, instructions from 0x10, then the string block.
+function New-Table([string]$Path, [byte[]]$Blob, [int]$DeclaredStrings, [object[]]$Instructions) {
+    $body = [Collections.Generic.List[byte]]::new()
+    foreach ($i in $Instructions) {
+        $body.Add([byte]($i.Opcode -band 0xFF)); $body.Add([byte](($i.Opcode -shr 8) -band 0xFF))
+        $body.Add([byte]$i.Params)
+        $typeBytes = [int][Math]::Ceiling((2 * $i.Params) / 8.0)
+        for ($t = 0; $t -lt $typeBytes; $t++) { $body.Add([byte]0) }
+        $total = $typeBytes + 3
+        $paramsAt = $total + ((4 - ($total % 4)) % 4)
+        while ($body.Count -lt $paramsAt) { $body.Add([byte]0) }
+        foreach ($p in $i.Parameters) {
+            $b = [BitConverter]::GetBytes([int]$p); foreach ($x in $b) { $body.Add($x) }
+        }
+        $extra = $paramsAt + 4 * $i.Params
+        $pad = ((4 - ($extra % 4)) % 4)
+        for ($t = 0; $t -lt $pad; $t++) { $body.Add([byte]0) }
+    }
+    while ($body.Count % 4 -ne 0) { $body.Add([byte]0) }
+    $blobAt = 0x10 + $body.Count
+    $bytes = [Collections.Generic.List[byte]]::new()
+    $bytes.AddRange([BitConverter]::GetBytes([int]$Instructions.Count))
+    $bytes.AddRange([BitConverter]::GetBytes([int]$blobAt))
+    $bytes.AddRange([BitConverter]::GetBytes([int]$Blob.Length))
+    $bytes.AddRange([BitConverter]::GetBytes([int]$DeclaredStrings))
+    $bytes.AddRange($body); $bytes.AddRange($Blob)
+    [IO.File]::WriteAllBytes($Path, $bytes.ToArray())
+}
+
+$resolved = New-Table (Join-Path $run 'str_probe.bin') ([Text.Encoding]::ASCII.GetBytes("Yes`0")) 1 @(
+    @{ Opcode = 0x65; Params = 1; Parameters = @(0) },
+    @{ Opcode = 0x64; Params = 1; Parameters = @(0x7FFFFF) })
+$table = [DqixTextTable]::Read([IO.File]::ReadAllBytes((Join-Path $run 'str_probe.bin')), 'str_probe.bin')
+$rows = [DqixGameplayData]::FromTable($table, 'probe/str_probe.bin')
+
+Assert 'two string parameters, two typed rows' ($rows.Count -eq 2)
+Assert 'row 0 names its table' ($rows[0].Table -eq 'probe/str_probe.bin')
+Assert 'row 0 instruction is an int' ($rows[0].Instruction -eq 0)
+Assert 'row 0 opcode is an int' ($rows[0].Opcode -eq 0x65)
+Assert 'row 0 parameter is an int' ($rows[0].Parameter -eq 0)
+Assert 'row 0 byte offset is an int' ($rows[0].ByteOffset -eq 0)
+Assert 'row 0 string index is an int' ($rows[0].StringIndex -eq 0)
+Assert 'row 0 text is the proven string' ($rows[0].Text -eq 'Yes')
+Assert 'row 0 encoding is ASCII' ($rows[0].TextEncoding -eq 'ASCII')
+Assert 'row 0 meaning names the proved rule' ($rows[0].ParameterMeaning -eq [DqixGameplayData]::MeaningProved)
+Assert 'row 1 opcode is its own' ($rows[1].Opcode -eq 0x64)
+Assert 'row 1 offset outside the block stays typed' ($rows[1].ByteOffset -eq 0x7FFFFF)
+Assert 'row 1 meaning is unknown, not guessed' ($rows[1].ParameterMeaning -eq [DqixGameplayData]::MeaningUnknown)
+Assert 'row 1 text is empty, not invented' ($rows[1].Text -eq '')
+Assert 'row 1 encoding is raw' ($rows[1].TextEncoding -eq 'raw')
+
+# A table with no string parameters has no instruction walk to type, so every string is raw and unknown.
+# Two instructions with no parameters: the table is long enough to read and has no string parameter
+# to walk, so the panel and the export fall back to file order with every meaning unknown.
+$noWalk = New-Table (Join-Path $run 'str_nowalk.bin') ([Text.Encoding]::ASCII.GetBytes("Raw`0Yes`0")) 2 @(
+    @{ Opcode = 0x01; Params = 0; Parameters = @() },
+    @{ Opcode = 0x02; Params = 0; Parameters = @() })
+$noWalkTable = [DqixTextTable]::Read([IO.File]::ReadAllBytes((Join-Path $run 'str_nowalk.bin')), 'str_nowalk.bin')
+$noWalkRows = [DqixGameplayData]::FromTable($noWalkTable, 'probe/str_nowalk.bin')
+Assert 'a table with no walk still lists its strings' ($noWalkRows.Count -eq $noWalkTable.Strings.Count)
+Assert 'its rows carry no instruction' ($noWalkRows[0].Instruction -eq -1)
+Assert 'its meaning is unknown' ($noWalkRows[0].ParameterMeaning -eq [DqixGameplayData]::MeaningUnknown)
+
+# Fixed field order, in the CSV header and in the JSON schema.
+$csv = [DqixGameplayData]::ToCsv($rows)
+$lines = $csv -split "`r`n"
+Assert 'the CSV header is the fixed field order' ($lines[0] -eq ([string]::Join(',', [DqixGameplayData]::Fields)))
+Assert 'the CSV has one line per row plus the header' (($lines | Where-Object { $_.Length -gt 0 }).Count -eq 3)
+Assert 'the header starts with Table and ends with Evidence' ($lines[0].StartsWith('Table,') -and $lines[0].EndsWith(',Evidence'))
+$json = [DqixGameplayData]::ToJson($rows)
+Assert 'the JSON names its schema' ($json.Contains('"Schema":"' + [DqixGameplayData]::Schema + '"'))
+Assert 'the JSON carries field notes' ($json.Contains('"SchemaNote":') -and $json.Contains('"Fields":['))
+Assert 'the JSON has one field entry per field' (([regex]::Matches($json, '"Type":"')).Count -eq [DqixGameplayData]::Fields.Length)
+Assert 'the JSON has one row object per row' (([regex]::Matches($json, '"Text":"')).Count -eq 2)
+
+# Round trip: read the CSV back and compare every field.
+$readBack = [DqixGameplayData]::ReadCsv($csv)
+Assert 'the CSV reads back as typed rows' ($readBack.Count -eq 2)
+Assert 'every field compares equal' ($null -eq [DqixGameplayData]::Compare($rows, $readBack))
+Assert 'the JSON rebuilt from the CSV is identical' ([DqixGameplayData]::ToJson($readBack) -eq $json)
+$mutated = [DqixGameplayData]::ReadCsv($csv)
+$mutated[1].Text = 'guessed'
+Assert 'a changed field is reported by row and field' ([DqixGameplayData]::Compare($rows, $mutated) -match 'row 1 field Text')
+
+# Refusals: a foreign header, and an export into a folder that already holds something.
+Refused 'a foreign CSV header is refused' { [DqixGameplayData]::ReadCsv("Table,Text`r`nprobe,Yes`r`n") } 'fixed field order'
+$export = Join-Path $run 'export'
+$report = [DqixGameplayData]::Export($rows, $export, 'gameplay')
+Assert 'the export reports the read-back comparison' ($report -match 'identical field by field')
+Assert 'the CSV file is written' (Test-Path -LiteralPath (Join-Path $export 'gameplay.csv'))
+Assert 'the JSON file is written' (Test-Path -LiteralPath (Join-Path $export 'gameplay.json'))
+Assert 'the schema note is written' (Test-Path -LiteralPath (Join-Path $export 'gameplay.schema.md'))
+$note = [IO.File]::ReadAllText((Join-Path $export 'gameplay.schema.md'))
+Assert 'the schema note lists every field' ((($note -split "`n") | Where-Object { $_ -match '^\| ' }).Count -eq [DqixGameplayData]::Fields.Length)
+Assert 'the schema note says unknown is not guessed' ($note -match 'unknown and typed raw')
+Refused 'an export into an existing folder is refused' { [DqixGameplayData]::Export($rows, $export, 'gameplay') }
+
+Write-Host ("PASS: {0} gameplay-data checks (typed records, CSV and JSON, round trip, refusals)." -f $checks.Count)

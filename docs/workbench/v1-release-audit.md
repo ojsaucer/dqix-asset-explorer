@@ -941,3 +941,33 @@ Closed on 2026-12-10, in this order, in `DqixAllFilesBrowser.cs`:
 `Test-DqixAllFilesBrowser.ps1` grows from 130 to 143 assertions and passes: two pages show different
 rows, the header follows the page, the last page is short, a filter resets the page, and a refused
 identity leaves the selection where it was.
+
+## Blocker 8 — typed gameplay data, with CSV and JSON export
+
+Chosen tables, and why: the script text tables the repository has already proved, `str_*.bin` under
+`TEXTURE_EXPORT`. Their instruction walk is the game's own (`Script::ExecuteSingleInstruction`
+0x020307D0 with `Script::GetDataString` 0x02030A84), the repository's own suite `Test-DqixTextMenuOrder`
+already proves that walk, and `DqixTextTable` already reads them. No new format was reverse engineered
+for this blocker.
+
+Typed records. `DqixGameplayData` turns one string parameter of one instruction into one row with ten
+named fields and a declared type each: `Table`, `Instruction`, `Opcode`, `Parameter`,
+`ParameterMeaning`, `ByteOffset`, `StringIndex`, `TextEncoding`, `Text`, `Evidence`. The panel form is
+`DqixGameplayGrid`: one column per field, the type in each column heading, the field note in the
+tooltip, and a line above the rows that counts them and counts the unknown meanings.
+
+Refusing to guess. A parameter whose offset falls outside the data section has `Text` empty,
+`TextEncoding` `raw` and `ParameterMeaning` `unknown: no proved meaning in this repository; typed as
+raw`. A table with no instruction walk lists its strings in file order with every meaning unknown and
+`Instruction` `-1`. No label is invented.
+
+Proved on 2026-12-10 on the prepared workspace: 110 tables, 6,451 typed rows, no table refused, and
+0 rows with an unknown meaning (every string parameter of those tables resolves inside its block). The
+export writes `gameplay.csv`, `gameplay.json` and `gameplay.schema.md`, reads the CSV back, compares
+every field, and rebuilds the JSON from the CSV: `CSV reads back identical field by field; JSON rebuilt
+from the CSV is byte-identical`. Pictures: `gameplay-grid.png` (the typed grid) and
+`gameplay-panel.png` (the existing Text panel on the same tables).
+
+Gap, named: the grid is not yet wired into the shell's navigation column. The shell is the GUI chat's
+file, and blocker 9 owns that wiring, so this panel is reachable from a probe here, not from the app's
+navigation yet.

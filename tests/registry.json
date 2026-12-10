@@ -147,6 +147,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixGameplayData.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixGameplayData.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  2.4
+                                   },
+                      "Note":  "Builds two script tables from bytes and reads them as typed records: a string parameter that resolves to the string block, a parameter whose offset falls outside it (meaning unknown, text typed raw), and a table with no instruction walk (file order, meaning unknown). Checks the fixed field order in the CSV header and the JSON schema, that the CSV reads back field by field, that the JSON rebuilt from the CSV is byte-identical, that a changed field is named by row and field, and the refusals of a foreign CSV header and of an export into an existing folder. 38 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixGameFont.ps1",
                       "Area":  "fonts",
                       "Classification":  "real-checkpoint",

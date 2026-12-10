@@ -95,3 +95,12 @@ regions other than the USA image.
 - `docs/workbench/v1-release-audit.md`: family-by-family verdict and the release blockers.
 - `docs/workbench/post-release-backlog.md`: work held back from V1.0, with size and risk.
 - `docs/workbench/gui-pass-checklist.md`: the short on-screen check that closes V1.0.
+
+## Gameplay data as typed records
+
+Script text tables (`str_*.bin`) open as typed rows with named fields: table, instruction, opcode,
+parameter, meaning, byte offset, string index, encoding, text and evidence. Each field has a declared
+type in the panel heading and in the export schema. The same rows export as CSV and JSON in one fixed
+field order, with a schema note that names every field and its type. A field whose meaning is not
+proved says `unknown` and is typed raw; no label is guessed. The export reads its own CSV back and
+compares every field before it reports success.

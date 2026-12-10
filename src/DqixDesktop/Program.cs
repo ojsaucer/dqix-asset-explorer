@@ -81,6 +81,9 @@ namespace Dqix
             // The catalog, on a real prepared workspace, with a real click: it prints the page, the row
             // the click chose and the hex length, and writes a picture of the panel.
             if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
+            // The gameplay tables, typed: the text panel on a real workspace, then the same rows as
+            // CSV and JSON with a schema note, read back and compared field by field.
+            if (HasSwitch(args, "-GameplayProbe")) return GameplayProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -403,6 +406,75 @@ namespace Dqix
                     Shot(frame, Path.Combine(folder, "catalog-reveal.png"));
                     Console.Out.WriteLine("revealed " + browser.SelectedRelativePath + " on " + browser.PageText);
                 }
+                frame.Hide();
+            }
+            return 0;
+        }
+
+        // Every string parameter of every script text table under the workspace, typed, then exported
+        // three ways. The panel picture is the same panel the app shows.
+        static int GameplayProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            string folder = Value(args, "-Screenshots");
+            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "gameplay-probe");
+            Directory.CreateDirectory(folder);
+            List<string> tables = new List<string>();
+            foreach (string path in Directory.EnumerateFiles(resolved.Workspace, "str_*.bin", SearchOption.AllDirectories)) tables.Add(path);
+            tables.Sort(StringComparer.OrdinalIgnoreCase);
+            Console.Out.WriteLine("tables " + tables.Count);
+            List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
+            int refused = 0, unknown = 0;
+            foreach (string path in tables)
+            {
+                try
+                {
+                    DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
+                    string identity = path.Substring(resolved.Workspace.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                    List<DqixGameplayRow> typed = DqixGameplayData.FromTable(table, identity.Replace('\\', '/'));
+                    foreach (DqixGameplayRow row in typed) if (row.ParameterMeaning.StartsWith("unknown", StringComparison.Ordinal)) unknown++;
+                    rows.AddRange(typed);
+                }
+                catch (Exception e) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + e.Message); }
+            }
+            Console.Out.WriteLine("rows " + rows.Count + "; unknown meaning " + unknown + "; refused tables " + refused);
+            string export = Path.Combine(folder, "export");
+            if (Directory.Exists(export)) Directory.Delete(export, true);
+            Console.Out.WriteLine("export " + DqixGameplayData.Export(rows, export, "gameplay"));
+
+            using (Form frame = new Form())
+            {
+                frame.Text = "DQIX gameplay probe";
+                frame.StartPosition = FormStartPosition.Manual;
+                frame.Location = new Point(-20000, -20000);
+                frame.ShowInTaskbar = false;
+                frame.Size = new Size(1500, 900);
+                DqixTextBrowser browser = new DqixTextBrowser();
+                browser.Dock = DockStyle.Fill;
+                frame.Controls.Add(browser);
+                frame.Show();
+                Application.DoEvents();
+                string firstTable = tables.Count > 0 ? Path.GetDirectoryName(tables[0]) : resolved.Workspace;
+                browser.LoadFromDirectory(firstTable);
+                Application.DoEvents();
+                if (browser.TableCount > 0) browser.SelectTable(Path.GetFileName(tables[0]));
+                Application.DoEvents();
+                Shot(frame, Path.Combine(folder, "gameplay-panel.png"));
+                Console.Out.WriteLine("panel tables " + browser.TableCount + " menu-order string(s) " + browser.MenuOrderCount);
+                Console.Out.WriteLine("panel status " + browser.StatusText);
+                frame.Controls.Clear();
+                DqixGameplayGrid typed = new DqixGameplayGrid();
+                typed.Dock = DockStyle.Fill;
+                frame.Controls.Add(typed);
+                Application.DoEvents();
+                typed.Show(rows, 400);
+                Application.DoEvents();
+                Shot(frame, Path.Combine(folder, "gameplay-grid.png"));
+                Console.Out.WriteLine("grid " + typed.RowCount + " row(s); " + typed.SummaryText);
+                List<string> headers = new List<string>();
+                foreach (DataGridViewColumn column in typed.Grid.Columns) headers.Add(column.HeaderText);
+                Console.Out.WriteLine("grid columns " + String.Join(" | ", headers.ToArray()));
                 frame.Hide();
             }
             return 0;
