@@ -130,6 +130,8 @@ public sealed class DqixAudioPreviewSession : IDisposable
     private long generation;
 
     public bool IsDisposed { get { lock (sync) return disposed; } }
+    // True while a decoded WAV is playing; a selection change or Stop clears it.
+    public bool IsPlaying { get { lock (sync) return player != null; } }
 
     // A render that runs on a worker must not start audio after the user changed the selection or
     // pressed Stop. Every stop, selection change and accepted play increments this number, and a

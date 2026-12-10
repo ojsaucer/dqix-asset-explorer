@@ -19,6 +19,7 @@ public sealed class DqixAudioBrowser : UserControl
 
     private readonly ListBox rows = new ListBox();
     private readonly Label status = new Label();
+    private readonly Label bankLine = new Label();
     private readonly Button play = new Button();
     private readonly Button stop = new Button();
     private readonly DqixAudioPreviewSession session = new DqixAudioPreviewSession();
@@ -95,6 +96,8 @@ public sealed class DqixAudioBrowser : UserControl
         midiRow.Controls.Add(sequenceBox);
         layout.Controls.Add(midiRow, 0, 3);
         status.Text = "No audio inventory attached."; status.AutoSize = true; status.Name = "AudioStatus"; status.ForeColor = Color.White; layout.Controls.Add(status, 0, 5);
+        bankLine.AutoSize = true; bankLine.Name = "AudioBanks"; bankLine.ForeColor = Color.FromArgb(180, 180, 180);
+        layout.Controls.Add(bankLine, 0, 6); layout.RowCount = 7; layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         Controls.Add(layout);
     }
 
@@ -181,6 +184,56 @@ public sealed class DqixAudioBrowser : UserControl
         foreach (string extension in extensions)
             foreach (string path in Directory.GetFiles(directory, extension, SearchOption.AllDirectories)) AddFile(path);
         status.Text = entries.Count == 0 ? "Audio inventory empty." : "Audio: " + entries.Count + " archive file(s). Select one, then pick a stream or sample in the lower list to play or export it as WAV.";
+        // Open the first archive at once, so its streams, samples and banks are visible without a
+        // click and the panel never looks empty.
+        if (entries.Count > 0)
+        {
+            try { rows.SelectedIndex = 0; } catch (InvalidOperationException) { }
+        }
+    }
+
+    public int StreamCount { get { return archive == null ? 0 : archive.Streams.Count; } }
+    public int SampleCount { get { return archive == null ? 0 : archive.Samples.Count; } }
+    public int BankCount { get { return archive == null ? 0 : archive.Banks; } }
+    public bool IsPlaying { get { return session.IsPlaying; } }
+
+    /// <summary>The instrument banks of the open archive, read from its SBNK records.</summary>
+    public string BankSummary()
+    {
+        if (archive == null || archive.Banks <= 0 || archiveBytes == null) return "";
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        int shown = 0;
+        for (int index = 0; index < archive.Banks && shown < 6; index++, shown++)
+        {
+            try
+            {
+                if (shown > 0) text.Append(" | ");
+                text.Append(DqixSbnk.ReadBank(archiveBytes, index).Describe());
+            }
+            catch (Exception error)
+            {
+                // An unused bank slot is normal in retail SDAT files; only a real refusal is shown.
+                if (error.Message.IndexOf("unused", StringComparison.OrdinalIgnoreCase) < 0)
+                    text.Append("bank " + index + " refused: " + error.Message);
+            }
+        }
+        return text.ToString();
+    }
+
+    byte[] archiveBytes;
+
+    /// <summary>Selects the first stream or sample, so a saved picture shows real rows.</summary>
+    public void SelectFirstPart()
+    {
+        if (partRows.Count == 0) return;
+        try { parts.SelectedIndex = 0; parts.ClearSelected(); parts.SelectedIndex = 0; UpdatePartSelection(); }
+        catch (InvalidOperationException) { }
+    }
+
+    /// <summary>Selects an archive by file name, as a click in the list does.</summary>
+    public void SelectFirstEntry()
+    {
+        if (rows.Items.Count > 0) rows.SelectedIndex = 0;
     }
 
     private void AddFile(string path)
@@ -210,7 +263,7 @@ public sealed class DqixAudioBrowser : UserControl
     // selection; nothing is extracted to disk.
     private void LoadParts(Entry entry)
     {
-        partRows.Clear(); parts.Items.Clear(); archive = null;
+        partRows.Clear(); parts.Items.Clear(); archive = null; archiveBytes = null; bankLine.Text = "";
         exportWav.Enabled = false; exportNative.Enabled = false;
         sequenceBox.Items.Clear(); exportMidi.Enabled = false; playSequence.Enabled = exportSequenceWav.Enabled = false;
         exportMidi.AccessibleDescription = "Select an SDAT archive, then a sequence, to export MIDI.";
@@ -220,6 +273,7 @@ public sealed class DqixAudioBrowser : UserControl
         {
             byte[] bytes = File.ReadAllBytes(entry.Path);
             archive = DqixSdat.Read(bytes, entry.Path);
+            archiveBytes = bytes;
             foreach (DqixSdatStream stream in archive.Streams)
                 AddPart(new Part { Label = stream.Describe(), Stream = stream, Sdat = bytes, Path = entry.Path });
             const int MaxRows = 4000;
@@ -231,7 +285,10 @@ public sealed class DqixAudioBrowser : UserControl
             for (int index = 0; index < archive.Sequences && index < 4096; index++) sequenceBox.Items.Add("Sequence " + index);
             exportMidi.AccessibleDescription = archive.Sequences == 0 ? "This archive declares no sequences." : "Select a sequence to export MIDI.";
             status.Text = archive.Describe() + (partRows.Count >= MaxRows ? " Showing the first " + MaxRows + " rows." : "")
-                + (partRows.Count > 0 ? " Select a row below, then press Play WAV." : " This archive holds no playable stream or sample.");
+                + (partRows.Count > 0 ? " Select a row below, then press Play WAV." : " This archive holds no playable stream or sample.")
+                ;
+            // The bank line stays visible under the status while a stream is playing.
+            if (bankLine != null) bankLine.Text = BankSummary().Length > 0 ? "Banks: " + BankSummary() : "";
         }
         catch (Exception error)
         {

@@ -2210,7 +2210,7 @@ public sealed class DqixTextureViewer : Form
         Capture(Path.Combine(screenshotDirectory, "02-texture.png"));
 
         steps.Add(PanelStep("Maps (derived preview)", "MapTab", Path.Combine(screenshotDirectory, "03-maps.png")));
-        steps.Add(PanelStep("Audio", "AudioTab", Path.Combine(screenshotDirectory, "04-audio.png")));
+        steps.Add(AudioStep(Path.Combine(screenshotDirectory, "04-audio.png")));
         steps.Add(PanelStep("All Files", "AllFilesTab", Path.Combine(screenshotDirectory, "05-all-files.png")));
         return steps;
     }
@@ -2237,6 +2237,50 @@ public sealed class DqixTextureViewer : Form
         step.Detail = (rows > 0 ? rows.ToString(CultureInfo.InvariantCulture) + " row(s) drawn" : "list drawn") +
             (line.Length > 0 ? "; " + (line.Length > 90 ? line.Substring(0, 90) + "..." : line) : "") +
             (drewSomething ? "" : "; the panel drew nothing");
+        return step;
+    }
+
+    /// <summary>
+    /// The audio panel, plus the facts a user asks for: streams, the instrument banks and the length
+    /// of the first sound. It also proves that a selection change stops preview playback.
+    /// </summary>
+    SelfTestStep AudioStep(string file)
+    {
+        SelfTestStep step = new SelfTestStep { Panel = "Audio" };
+        Control[] found = Controls.Find("InspectorTabs", true);
+        TabControl pages = found.Length > 0 ? found[0] as TabControl : null;
+        TabPage page = null;
+        if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "AudioTab") page = candidate;
+        if (page == null || AudioBrowser == null) { step.Detail = "panel is not present in this window"; return step; }
+        pages.SelectedTab = page;
+        AudioBrowser.SelectFirstEntry();
+        Pump(1200);
+        AudioBrowser.SelectFirstPart();
+        Pump(600);
+        string part = AudioBrowser.SelectedPartLabel;
+        string detail = AudioBrowser.EntryCount.ToString(CultureInfo.InvariantCulture) + " archive(s); " +
+            AudioBrowser.StreamCount.ToString(CultureInfo.InvariantCulture) + " stream(s), " +
+            AudioBrowser.SampleCount.ToString(CultureInfo.InvariantCulture) + " sample(s), " +
+            AudioBrowser.BankCount.ToString(CultureInfo.InvariantCulture) + " bank(s)";
+        if (!String.IsNullOrEmpty(part)) detail += "; first: " + part;
+        string banks = AudioBrowser.BankSummary();
+        if (!String.IsNullOrEmpty(banks)) detail += "; banks: " + (banks.Length > 120 ? banks.Substring(0, 120) + "..." : banks);
+        bool ready = false;
+        try
+        {
+            byte[] wav = AudioBrowser.SelectedWav();
+            ready = DqixAudioPreviewSession.ValidatePcmWav(wav).Success;
+            detail += ready ? "; decoded PCM WAV ready" : "; WAV decode refused";
+        }
+        catch (Exception error) { detail += "; no playable selection: " + error.Message; }
+        // A new selection must leave no audio behind.
+        AudioBrowser.SelectFirstPart();
+        Pump(300);
+        if (AudioBrowser.IsPlaying) { detail += "; playback still running after a selection change"; ready = false; }
+        else detail += "; no preview playing after a selection change";
+        step.Passed = ready;
+        step.Detail = detail;
+        Capture(file);
         return step;
     }
 

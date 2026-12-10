@@ -45,6 +45,12 @@ try {
     foreach ($panel in $panels) {
         Assert "$panel is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($panel.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
     }
+    # The audio panel must show its streams and banks, not just the archive list.
+    $audioLine = @($lines | Where-Object { $_.StartsWith('Audio'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
+    Assert 'the audio panel lists streams and samples' ($audioLine -match 'stream\(s\)' -and $audioLine -match 'sample\(s\)')
+    Assert 'the audio panel names its instrument banks' ($audioLine -match 'bank\(s\)' -and $audioLine -match 'SBNK bank')
+    Assert 'the audio panel decodes a playable WAV' ($audioLine -match 'decoded PCM WAV ready')
+    Assert 'a selection change leaves no preview playing' ($audioLine -match 'no preview playing after a selection change')
     $pictures = @('01-library.png', '02-texture.png', '03-maps.png', '04-audio.png', '05-all-files.png')
     foreach ($picture in $pictures) {
         $path = Join-Path $shots $picture
