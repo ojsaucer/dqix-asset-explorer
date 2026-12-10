@@ -2218,10 +2218,12 @@ public sealed class DqixTextureViewer : Form
                     graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
                     graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
                     graphics.DrawImage(nativeCanvas.Image, (900 - width) / 2, 70 + (420 - height) / 2, width, height);
-                    graphics.DrawString((currentAsset == null ? "texture" : currentAsset.Name) + " - " +
-                        nativeCanvas.Image.Width.ToString(CultureInfo.InvariantCulture) + "x" +
-                        nativeCanvas.Image.Height.ToString(CultureInfo.InvariantCulture) + " drawn at " + scale + "x",
-                        new Font("Segoe UI", 14f), Brushes.White, 20f, 20f);
+                    using (Font captionFont = new Font("Segoe UI", 11f))
+                    using (StringFormat captionFormat = new StringFormat { Trimming = StringTrimming.EllipsisCharacter })
+                        graphics.DrawString((currentAsset == null ? "texture" : currentAsset.Name) + " - " +
+                            nativeCanvas.Image.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                            nativeCanvas.Image.Height.ToString(CultureInfo.InvariantCulture) + " drawn at " + scale + "x",
+                            captionFont, Brushes.White, new RectangleF(20f, 18f, 860f, 40f), captionFormat);
                 }
                 picture.Save(texturePicture, System.Drawing.Imaging.ImageFormat.Png);
             }
