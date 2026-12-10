@@ -13,14 +13,16 @@ population the coverage report uses.
 | | Files | Bytes |
 | --- | ---: | ---: |
 | Unidentified in the coverage report | 30,993 | 838,020,105 |
-| **Explained by these notes** | **25,844** | **105,130,855** |
-| — of those, from their own bytes | 18,517 | 48,738,314 |
-| — of those, from the container, the parent or the sibling that was already identified | 7,327 | 56,392,541 |
+| **Explained by these notes** | **25,844** | **827,408,372** |
+| — of those, from their own bytes (dialogue with the game's markup) | 18,517 | 38,322,816 |
 | — of those, not ROM resources at all (tool output, Subversion leftovers) | 571 | 733,070,500 |
-| Still unexplained | 5,149 | 4,818,750 |
+| — of those, from the container, the parent or an identified sibling | 6,756 | 56,015,056 |
+| Still unexplained | 5,149 | 10,611,733 |
 
 The unexplained remainder is three things: 5,038 `.bin` members of scenario archives that carry no
 text markup (see group 1), the 103 `.beff` files (group 10) and 8 minimap attachments (group 13).
+The group pages' file counts and byte counts add up to 30,993 and 838,020,105 exactly, group by
+group; `groups.csv` carries the same two columns.
 
 ## The groups, ranked by what a reader would unlock
 
