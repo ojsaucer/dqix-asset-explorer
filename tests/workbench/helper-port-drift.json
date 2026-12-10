@@ -1,0 +1,35 @@
+{
+    "Generated":  "2026-12-10",
+    "Pairs":  [
+                  {
+                      "File":  "DqixModelResources.cs",
+                      "ChangedLines":  0,
+                      "Hunks":  0,
+                      "DiffSHA256":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                  },
+                  {
+                      "File":  "DqixTextureCatalog.cs",
+                      "ChangedLines":  18,
+                      "Hunks":  3,
+                      "DiffSHA256":  "c1b9e2ca47bddf1d577212a31bcbe3b1c5176380b3e4113eb6f9f4eaeb429f82"
+                  },
+                  {
+                      "File":  "DqixTextureExport.cs",
+                      "ChangedLines":  16,
+                      "Hunks":  2,
+                      "DiffSHA256":  "faae5639e5bcec48d4a41300972986c47d3f9a412150722eec69d8951aa9dbc5"
+                  },
+                  {
+                      "File":  "DqixTextureViewer.cs",
+                      "ChangedLines":  242,
+                      "Hunks":  15,
+                      "DiffSHA256":  "1abf609cb3e6add9e712b3b2cb8f4ff26b9c7e2feda09ce58ec089f3a1978d60"
+                  },
+                  {
+                      "File":  "DqixViewerStartup.cs",
+                      "ChangedLines":  22,
+                      "Hunks":  7,
+                      "DiffSHA256":  "63ab22121acbe8686fac4e7fa426184e275544ffd957d96e1ae3cebc93e37939"
+                  }
+              ]
+}

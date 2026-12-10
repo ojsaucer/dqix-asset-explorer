@@ -33,6 +33,27 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixHelperDrift.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixHelperDrift.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10"
+                                   },
+                      "Note":  "Compares the five loose helpers the release ships (root .cs) with the copies DqixDesktop.csproj compiles (src/DqixDesktop). It removes the documented port substitutions, using lines, line endings and BOMs from both sides, diffs them and compares that diff with tests/workbench/helper-port-drift.json, which pins the differing lines and their SHA256 per pair. A change on one side alone fails, including a comment edit that keeps the line count. Measured 2026-12-10: 0, 18, 16, 242 and 22 differing lines in 0, 3, 2, 15 and 7 hunks; 18 checks. Sabotage check: altering one comment line in src/DqixDesktop/DqixTextureExport.cs failed the suite; restoring the file passed it."
+                  },
+                  {
                       "Name":  "Test-DqixExportSafety.ps1",
                       "Area":  "export",
                       "Classification":  "real-checkpoint",
