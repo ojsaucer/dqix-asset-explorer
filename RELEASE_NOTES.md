@@ -49,6 +49,15 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
 | Map archives: `.ambl` / `.amdj` | each member named for what it is: geometry block, `.dat` text, texture set with its count; `.amdj` models open like any model | members as original bytes, plus the model and texture exports above |
 | Anything else | its size and four signature bytes, and that there is no reader for it | its original bytes, unchanged |
 
+## Fixed in this release
+
+- **An image from another archive never resolved in a saved glTF.** The writer compared the material's
+  short name against the bank's padded 16-byte raw name, so the two never matched. A model whose
+  image lives in another archive exported untextured even though the window showed it. Both copies
+  of the writer now compare the readable names, and a new rom-free suite builds a model and a bank
+  from bytes and checks the four cases: no bank, one bank, a doubled name and a missing name. The
+  4,510 models that carry no material record are a separate limit, below.
+
 ## Known limits
 
 - **A saved glTF takes a missing image only through a material the model already carries.** When a
