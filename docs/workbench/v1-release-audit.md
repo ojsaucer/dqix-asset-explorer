@@ -896,3 +896,37 @@ FFmpeg build cannot decode a movie: the Mobiclip decoder landed in later FFmpeg 
 those need the container demuxed by us. The LGPL route is still open — a newer FFmpeg with
 `mobiclip.c` plus a demuxer of our own is licence-clean — but it is not present yet, so nothing is
 claimed for it.
+
+## B7 audit: universal catalog filtering, pagination, identity, navigation (2026-12-10)
+
+What the catalog does today, read from `DqixAllFilesBrowser.cs` and proved by
+`Test-DqixAllFilesBrowser.ps1` (130 assertions, PASS):
+
+- **Filtering:** a search box matches the relative path, a family filter narrows to one family, and
+  the two combine. Member search matches a member path or its package, capped at 400 hits and saying
+  so. Filtering and its counts are proved.
+- **Identity:** every entry carries `RelativePath` as its identity, never the leaf name, and a
+  duplicated leaf is counted and reported in the status line. Proved.
+- **Navigation:** `SelectIndex`, the member list, `Reveal`-style jumping is missing; and a click on a
+  list row does not move the hex view (below).
+
+Gaps found, in the order they block the blocker:
+
+1. **No pagination.** `ApplyFilter` adds every matching entry to one `ListBox`. On the retail image
+   that is 154,147 rows in one control, which is slow to fill and impossible to scan. There is no page
+   size, page index or next/previous control.
+2. **A click on a row does not update the hex view or the status line.** `SelectedIndexChanged` calls
+   `UpdateSelection()`, which reads `currentIndex`, and only `SelectIndex` sets that. A user click
+   changes `ListBox.SelectedIndex` and nothing else.
+3. **`LoadCatalog` bypasses the filtered list.** A catalog-only asset is appended to `entries` and to
+   the list box directly, so a later filter rebuild drops it from the rows while it stays in the
+   entries.
+4. **No jump by identity.** Nothing selects a resource from its full relative path, so a search hit
+   cannot be reached from the tests or from another panel.
+
+Attempted and **not landed**: paging with a 500-row window, page controls and a header count, plus a
+row-to-entry index map and `Reveal(relativePath)`. It broke four existing assertions in
+`Test-DqixAllFilesBrowser.ps1` around catalog-row selection (the same row and the same status for two
+different catalog indexes), so the change was reverted rather than pushed red in place of a passing
+suite. The next attempt starts from `LoadCatalog` and the click handler, which are the two places that
+touch row indexes today.
