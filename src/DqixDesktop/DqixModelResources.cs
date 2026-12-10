@@ -6911,8 +6911,10 @@ public static class DqixGltfExport
                 string bankPath = library.BankFor(name.Trim());
                 if (bankPath == null) return null;
                 DqixTextureEvidence.Resource bank = DqixTextureEvidence.Read(bankPath);
-                byte[] wanted = System.Text.Encoding.UTF8.GetBytes(name.Trim());
-                var textures = bank.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, wanted)).ToArray();
+                string wanted = name.Trim();
+                // The bank stores a 16-byte raw name; the material holds the readable one, so compare
+                // the readable names rather than a short buffer against the padded raw bytes.
+                var textures = bank.Textures.Where(t => String.Equals((t.Name ?? "").Trim(), wanted, StringComparison.Ordinal)).ToArray();
                 if (textures.Length != 1) return null;
                 // The palette the material names when it names one; otherwise the bank's only palette.
                 DqixTextureEvidence.Palette palette = null;
