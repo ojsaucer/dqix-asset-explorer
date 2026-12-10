@@ -78,5 +78,6 @@
     <Compile Include="Program.cs" />
     <Compile Include="Preparation\*.cs" />
     <Compile Include="Workspace\*.cs" />
+    <Compile Include="Shell\*.cs" />
   </ItemGroup>
 </Project>

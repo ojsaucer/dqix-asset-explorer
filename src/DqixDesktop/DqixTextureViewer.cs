@@ -1250,6 +1250,11 @@ public sealed class DqixTextureViewer : Form
         AccessibleName = "Dark mode", AccessibleDescription = "Display-only dark theme for this viewer window; remembered for the next launch. Native PNGs, picks and exports are unchanged." };
     private DqixViewerTheme theme = DqixViewerTheme.Light;
     private DqixViewerPreferences preferences;
+    // The shell's own remembered layout: pane sizes, display choices, section, searches and the
+    // chosen asset. It is separate from the theme store, and a bad file can only reset the layout.
+    private DqixShellLayout shellLayout;
+    private string shellLayoutDirectory;
+    private bool shellPlaceRestored;
     private bool applyingTheme;
     private FlowLayoutPanel navigation;
     private TableLayoutPanel navigationLayout;
@@ -3097,8 +3102,11 @@ public sealed class DqixTextureViewer : Form
         // unavailable the viewer still opens on the current light look without persisting.
         try { preferences = new DqixViewerPreferences(Path.Combine(Path.GetDirectoryName(savedSelections.SelectionDirectory), "preferences")); theme = DqixViewerTheme.For(preferences.Dark); }
         catch { preferences = null; theme = DqixViewerTheme.Light; }
+        shellLayoutDirectory = preferences != null ? preferences.StoreDirectory : null;
+        shellLayout = String.IsNullOrEmpty(shellLayoutDirectory) ? new DqixShellLayout() : DqixShellLayout.Open(shellLayoutDirectory);
         Text = "DQIX private library - original images and previews";
         Name = "DqixTextureViewer"; Width = 1350; Height = 850; MinimumSize = new Size(980, 650);
+        ApplyShellWindowSize();
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
@@ -3574,7 +3582,7 @@ public sealed class DqixTextureViewer : Form
             if (exporting) { e.Cancel = true; cancelRequested = true; status.Text = "Waiting for export cancellation before closing. Close again when it finishes."; }
             else if (!PrepareThumbnailClose()) { e.Cancel = true; }
             else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; ResumeThumbnailClose(); }
-            else { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); }
+            else { if (monsterPilotCancellation != null) monsterPilotCancellation.Cancel(); loadVersion++; spriteVersion++; thumbnailVersion++; Pause(); CaptureShellLayout(); }
         };
         matches = library.Filter("", "", "", "");
         spriteMatches = library.FilterSprites("", "", "", "");
@@ -3589,6 +3597,8 @@ public sealed class DqixTextureViewer : Form
             if (activeSection == 0 && search.Text == "" && FilterValue(category) == "" &&
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
             else RefreshMatches();
+            RestoreShellPaneSizes();
+            RestoreShellPlace();
         };
         // Accessible names for controls that do not derive one from visible text.
         browseMode.AccessibleName = "Browse mode";
@@ -3602,6 +3612,100 @@ public sealed class DqixTextureViewer : Form
         assembledGrid.AccessibleName = "Assembled sprite results";
         tabs.AccessibleName = "Inspector tabs";
         ApplyTheme();
+        for (int section = 0; section < sectionStates.Length; section++)
+        {
+            string saved;
+            if (shellLayout.Queries.TryGetValue(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[section], out saved))
+                sectionStates[section].Query = saved ?? "";
+        }
+        // The remembered search is in the shared box before the first query runs, so the page that
+        // opens is the page the user last had, not an unfiltered one that is replaced a moment later.
+        search.Text = sectionStates[0].Query;
+    }
+
+    // The window size and the navigation width are the two shell measurements that decide whether
+    // any control is reachable, so both are clamped to the real screen and stored back on close.
+    private void ApplyShellWindowSize()
+    {
+        if (shellLayout == null) return;
+        Rectangle area = Screen.PrimaryScreen == null ? new Rectangle(0, 0, 1920, 1080) : Screen.PrimaryScreen.WorkingArea;
+        int width = Math.Max(MinimumSize.Width, Math.Min(shellLayout.WindowWidth, area.Width));
+        int height = Math.Max(MinimumSize.Height, Math.Min(shellLayout.WindowHeight, area.Height));
+        if (width > 0 && height > 0) Size = new Size(width, height);
+    }
+
+    // Everything the shell remembers, captured from the live controls at the moment the window
+    // closes. A closed panel keeps the distance it had, so reopening restores the same proportions.
+    private void CaptureShellLayout()
+    {
+        if (shellLayout == null || String.IsNullOrEmpty(shellLayoutDirectory)) return;
+        FormWindowState state = WindowState;
+        if (state == FormWindowState.Normal) { shellLayout.WindowWidth = Width; shellLayout.WindowHeight = Height; }
+        shellLayout.Maximized = state == FormWindowState.Maximized;
+        if (navigationLayout != null && navigationLayout.ColumnStyles.Count > 0)
+            shellLayout.NavWidth = Math.Max(150, (int)navigationLayout.ColumnStyles[0].Width);
+        if (browserSplit != null && browserSplit.Width > 0 && browserSplit.SplitterDistance > 0)
+            shellLayout.BrowserSplitWidth = browserSplit.SplitterDistance;
+        if (mapSplit != null && mapSplit.Height > 0 && mapSplit.SplitterDistance > 0)
+            shellLayout.MapSplitHeight = mapSplit.SplitterDistance;
+        shellLayout.GridLayout = gridLayout;
+        shellLayout.DetailsOpen = detailsToggle.Text != "Details";
+        shellLayout.Section = ActiveSection;
+        shellLayout.AssetId = InspectedAssetId ?? "";
+        shellLayout.Queries.Clear();
+        string[] names = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" };
+        for (int section = 0; section < sectionStates.Length && section < names.Length; section++)
+            if (!String.IsNullOrEmpty(sectionStates[section].Query)) shellLayout.Queries[names[section]] = sectionStates[section].Query;
+        shellLayout.Save(shellLayoutDirectory);
+    }
+
+    // The saved pane proportions, applied after the default layout so they can never leave a pane
+    // smaller than its declared minimum. A value from an older or smaller window is clamped.
+    private void RestoreShellPaneSizes()
+    {
+        if (shellLayout == null) return;
+        try
+        {
+            if (browserSplit != null && shellLayout.BrowserSplitWidth > 0 && !browserSplit.Panel2Collapsed)
+            {
+                int limit = browserSplit.Width - browserSplit.Panel2MinSize - browserSplit.SplitterWidth;
+                int wanted = Math.Max(browserSplit.Panel1MinSize, Math.Min(shellLayout.BrowserSplitWidth, limit));
+                if (wanted > 0 && wanted < limit) browserSplit.SplitterDistance = wanted;
+            }
+        }
+        catch (Exception) { }
+        try
+        {
+            if (mapSplit != null && shellLayout.MapSplitHeight > 0 && !mapSplit.Panel2Collapsed)
+            {
+                int limit = mapSplit.Height - mapSplit.Panel2MinSize - mapSplit.SplitterWidth;
+                int wanted = Math.Max(mapSplit.Panel1MinSize, Math.Min(shellLayout.MapSplitHeight, limit));
+                if (wanted > 0 && wanted < limit) mapSplit.SplitterDistance = wanted;
+            }
+        }
+        catch (Exception) { }
+    }
+
+    // The section, the search and the chosen asset the user had last. Runs once, after the first page
+    // is ready, so it costs one navigation and no extra data read.
+    private void RestoreShellPlace()
+    {
+        if (shellPlaceRestored || shellLayout == null) return;
+        shellPlaceRestored = true;
+        if (shellLayout.GridLayout != gridLayout) SetGridLayout(shellLayout.GridLayout);
+        if (!String.IsNullOrEmpty(shellLayout.LastError)) status.Text = "Layout not restored: " + shellLayout.LastError;
+        string section = shellLayout.Section;
+        if (!String.IsNullOrEmpty(section) && section != ActiveSection) Guard(delegate { NavigateTo(section); });
+        string asset = shellLayout.AssetId;
+        if (String.IsNullOrEmpty(asset)) return;
+        foreach (DataGridViewRow row in grid.Rows)
+        {
+            DqixViewerAsset item = row.Tag as DqixViewerAsset;
+            if (item == null || item.Id != asset) continue;
+            try { grid.ClearSelection(); grid.CurrentCell = row.Cells[grid.Columns.Count > 1 ? 1 : 0]; row.Selected = true; }
+            catch (Exception) { }
+            return;
+        }
     }
 
     // Re-measure the two-line section labels with the font that is actually in effect.
@@ -3626,7 +3730,7 @@ public sealed class DqixTextureViewer : Form
         if (playerPreviewSectionButton != null) playerPreviewSectionButton.Margin = new Padding(3);
         string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
         string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
-        int navWidth = 150;
+        int navWidth = shellLayout == null ? 150 : Math.Max(150, shellLayout.NavWidth);
         Size[] sizes = new Size[sections.Length];
         for (int i = 0; i < sections.Length; i++)
         {
