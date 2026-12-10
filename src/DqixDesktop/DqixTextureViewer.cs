@@ -1345,6 +1345,9 @@ public sealed class DqixTextureViewer : Form
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
     private DqixTextBrowser TextBrowser;
+    // Two ways to read the text tables: the formatted line list, and the typed gameplay grid beside it.
+    private TabControl textDetailTabs;
+    private DqixGameplayGrid GameplayGrid;
     private FlowLayoutPanel sharedFilters, sharedActions;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
@@ -1567,7 +1570,13 @@ public sealed class DqixTextureViewer : Form
             }
             else if (index == 9)
             {
+                if (!TextBrowser.Loaded && !TextBrowser.LoadIsBusy && library.ModelOptions != null
+                    && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+                    Guard(delegate { TextBrowser.LoadFromDirectoryAsync(library.ModelOptions.Workspace); });
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
+                // The Text entry shows the formatted line list; the Gameplay entry switches this tab
+                // to the typed grid after the section is open.
+                if (textDetailTabs != null) textDetailTabs.SelectedTab = textDetailTabs.TabPages["StringsPage"];
                 status.Text = TextBrowser.StatusText;
                 TextBrowser.Focus();
             }
@@ -3711,17 +3720,28 @@ public sealed class DqixTextureViewer : Form
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
         {
-            AllFilesBrowser.LoadFromRoot(library.ModelOptions.Workspace);
+            AllFilesBrowser.LoadFromRootAsync(library.ModelOptions.Workspace);
             AllFilesBrowser.LoadMemberIndex(library.ModelOptions.Workspace);
         }
         tabs.TabPages.Add(allFilesTab);
         // Readable text: the tables, their strings with per-record encoding evidence, search and export.
         TabPage textTab = new TabPage("Text") { Name = "TextTab" };
+        // Two readings of the same tables, side by side so the old formatted line stays as it was:
+        // Strings is the list view, Typed rows is the grid with one column per typed field.
+        textDetailTabs = new TabControl { Dock = DockStyle.Fill, Name = "TextViews" };
+        TabPage stringsPage = new TabPage("Strings") { Name = "StringsPage" };
+        TabPage typedPage = new TabPage("Typed rows") { Name = "GameplayPage" };
         TextBrowser = new DqixTextBrowser();
-        textTab.Controls.Add(TextBrowser);
+        stringsPage.Controls.Add(TextBrowser);
+        GameplayGrid = new DqixGameplayGrid { Dock = DockStyle.Fill };
+        typedPage.Controls.Add(GameplayGrid);
+        textDetailTabs.TabPages.Add(stringsPage);
+        textDetailTabs.TabPages.Add(typedPage);
+        textTab.Controls.Add(textDetailTabs);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
         {
-            TextBrowser.LoadFromDirectory(library.ModelOptions.Workspace);
+            // The tables are read when the Text or Gameplay entry first opens, on a worker, so the
+            // window comes up without waiting for the directory walk.
             TextBrowser.LoadTextMembers(AllFilesBrowser.MemberIndexSnapshot(), DqixArchiveMemberActions.Members);
             // The index may still be building when the tab is created; collect its tables when it lands.
             AllFilesBrowser.MemberIndexReady += delegate
@@ -4306,6 +4326,7 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("Data and research", "Every file, the text tables and packages");
         AddNavFamily("SectionAllFiles", "All Files", "Searchable catalog", "A&ll files", false, "All Files");
         AddNavFamily("SectionText", "Text", "Strings with evidence", "&Text", false, "Text");
+        AddNavFamily("SectionGameplay", "Gameplay", "Typed string rows", "&Gameplay", false, "Gameplay");
         AddNavFamily("SectionPackages", "Packages", "One .gp2 as a unit", "&Packages", false, "Packages");
         AddNavFamily("SectionGameFonts", "Game fonts", "Real fi/fd bank pair", "&Game fonts", false, "Game fonts");
         AddNavFamily("SectionResearch", "Research", "Notes and citations", "&Research", false, "Research");
@@ -4370,6 +4391,7 @@ public sealed class DqixTextureViewer : Form
         navigate.DropDownItems.Add(new ToolStripSeparator());
         AddNavigationItem(navigate, "All Files", "");
         AddNavigationItem(navigate, "Text", "");
+        AddNavigationItem(navigate, "Gameplay", "");
         AddNavigationItem(navigate, "Packages", "");
         AddNavigationItem(navigate, "Game fonts", "");
         navigate.DropDownItems.Add(new ToolStripSeparator());
@@ -4559,8 +4581,34 @@ public sealed class DqixTextureViewer : Form
                 if (browserShell != null && browserShell.IsExploreMode) ToggleShellMode();
                 else if (researchTab != null) inspectorTabs.SelectedTab = researchTab;
                 return;
+            // The typed grid is the second reading of the text tables, so its entry opens the Text
+            // section and then the Typed rows page inside it.
+            case "Gameplay": OpenGameplayGrid(); return;
             default: NavigateTo(family); return;
         }
+    }
+
+    private void OpenGameplayGrid()
+    {
+        if (activeSection != 9) NavigateTo("Text");
+        inspectorTabs.SelectedTab = inspectorTabs.TabPages["TextTab"];
+        if (textDetailTabs != null) textDetailTabs.SelectedTab = textDetailTabs.TabPages["GameplayPage"];
+        string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        // Opening the entry starts the read when nothing is shown and no read is running, so a cancelled
+        // read can simply be started again from the same entry.
+        if (!GameplayGrid.Worker.IsBusy && GameplayGrid.Rows.Count == 0 && !String.IsNullOrEmpty(root) && Directory.Exists(root))
+        {
+            try { GameplayGrid.LoadDirectoryAsync(root); }
+            catch (Exception error)
+            {
+                status.Text = "Gameplay rows are not loaded: " + error.Message;
+                return;
+            }
+        }
+        // The grid carries its own line with the read state, so this window line never claims a read is
+        // still running when it has finished.
+        status.Text = "Gameplay data: typed string rows. The line under the title gives the read state.";
+        GameplayGrid.Focus();
     }
 
     private void OpenAttachedTab(string tabName, string unavailable)
@@ -6433,6 +6481,7 @@ public sealed class DqixTextBrowser : UserControl
     private readonly ListBox records = new ListBox();
     private readonly TextBox search = new TextBox();
     private readonly ComboBox order = new ComboBox();
+    private readonly Button cancelLoad = new Button();
     private readonly Label status = new Label();
     private readonly List<Row> allRows = new List<Row>();
     private readonly List<Row> MenuOrderRows = new List<Row>();
@@ -6463,6 +6512,11 @@ public sealed class DqixTextBrowser : UserControl
         order.Items.Add("Menu order (instructions)"); order.Items.Add("File order (string block)");
         order.SelectedIndex = 0; order.SelectedIndexChanged += delegate { ShowTable(); };
         actions.Controls.Add(order);
+        // The read runs on a worker now, so it needs its own stop: a long directory keeps a Cancel
+        // within reach instead of freezing the window until it ends.
+        cancelLoad.Text = "Cancel load"; cancelLoad.AutoSize = true; cancelLoad.Name = "CancelTextLoad";
+        cancelLoad.Enabled = false; cancelLoad.Click += delegate { CancelLoad(); };
+        actions.Controls.Add(cancelLoad);
         Button exportText = new Button { Text = "Export UTF-8 + JSON...", AutoSize = true, Name = "ExportTextTable" };
         exportText.Click += delegate { ExportSelectedTable(); };
         Button exportCsv = new Button { Text = "Export records CSV...", AutoSize = true, Name = "ExportTextCsv" };
@@ -6473,6 +6527,8 @@ public sealed class DqixTextBrowser : UserControl
         layout.Controls.Add(status, 0, 4);
         Controls.Add(layout);
     }
+
+    public bool Loaded { get; private set; }
 
     public bool OrderIsMenuOrder { get { return order.SelectedIndex <= 0; } }
     public int MenuOrderCount { get { return MenuOrderRows.Count; } }
@@ -6539,10 +6595,129 @@ public sealed class DqixTextBrowser : UserControl
             catch (Exception) { refused++; }
         }
         if (tables.Items.Count > 0) tables.SelectedIndex = 0;
+        Loaded = true;
         status.Text = "Text: " + tables.Items.Count + " table(s), " + allRows.Count + " menu-order string(s),"
             + " " + blobRows.Count + " in file order"
             + (refused > 0 ? ", " + refused + " refused" : String.Empty)
             + ". Menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
+    }
+
+    private readonly DqixWorker loader = new DqixWorker();
+
+    public bool LoadIsBusy { get { return loader.IsBusy; } }
+    public void CancelLoad() { loader.Cancel(); }
+
+    private void SetStatusFromAnyThread(string text)
+    {
+        if (text == null) return;
+        try
+        {
+            if (!IsHandleCreated) { status.Text = text; return; }
+            BeginInvoke((Action)delegate { status.Text = text; });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    private static string ScanSummary(int tableCount, int menuCount, int blobCount, int refusedCount)
+    {
+        return "Text: " + tableCount + " table(s), " + menuCount + " menu-order string(s),"
+            + " " + blobCount + " in file order"
+            + (refusedCount > 0 ? ", " + refusedCount + " refused" : String.Empty)
+            + ". Menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
+    }
+
+    // The same scan as LoadFromDirectory, on a worker thread, because the directory walk and the parse
+    // held the window for several seconds. The tables are applied in one pass when the worker finishes;
+    // a cancel leaves the current view in place and says how far it got.
+    public void LoadFromDirectoryAsync(string root)
+    {
+        if (loader.IsBusy) throw new InvalidOperationException("A text load is already running.");
+        tables.Items.Clear(); records.Items.Clear(); allRows.Clear(); MenuOrderRows.Clear(); blobRows.Clear(); shown.Clear(); parsed.Clear(); refused = 0;
+        loadedRoot = root;
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root))
+        {
+            status.Text = "Text unavailable: no prepared workspace directory."; return;
+        }
+        status.Text = "Text: reading the workspace on a worker; the window stays usable.";
+        Loaded = false;
+        cancelLoad.Enabled = true;
+        loader.Report = delegate(string message)
+        {
+            bool busy = loader.IsBusy;
+            Action update = delegate { if (message != null) status.Text = message; cancelLoad.Enabled = busy; };
+            try { if (!IsHandleCreated) { update(); return; } BeginInvoke(update); }
+            catch (InvalidOperationException) { }
+        };
+        loader.Start("Load text tables", delegate(CancellationToken token)
+        {
+            List<string> found = new List<string>();
+            foreach (string path in Directory.GetFiles(root, "*.bin", SearchOption.AllDirectories))
+                if (Path.GetFileName(path).StartsWith("str_", StringComparison.OrdinalIgnoreCase)) found.Add(path);
+            foreach (string path in Directory.GetFiles(root, "*.mes", SearchOption.AllDirectories)) found.Add(path);
+            found.Sort(StringComparer.OrdinalIgnoreCase);
+            List<KeyValuePair<string, DqixTextTable>> readTables = new List<KeyValuePair<string, DqixTextTable>>();
+            List<Row> readAll = new List<Row>();
+            List<Row> readMenu = new List<Row>();
+            List<Row> readBlob = new List<Row>();
+            int refusedTables = 0;
+            foreach (string path in found)
+            {
+                DqixWorker.ThrowIfCancelled(token);
+                DqixTextTable table;
+                try { table = DqixTextTable.Read(File.ReadAllBytes(path), path); }
+                catch (Exception) { refusedTables++; continue; }
+                readTables.Add(new KeyValuePair<string, DqixTextTable>(path, table));
+                string name = Path.GetFileName(path);
+                for (int i = 0; i < table.Strings.Count; i++)
+                    readBlob.Add(new Row
+                    {
+                        TablePath = path, TableName = name, StringIndex = i,
+                        RecordCount = table.RecordCount, Text = table.Strings[i],
+                        Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown"
+                    });
+                int firstMenuRow = readMenu.Count;
+                for (int i = 0; i < table.MenuOrder.Count; i++)
+                {
+                    DqixTextTable.TextSlot slot = table.MenuOrder[i];
+                    readMenu.Add(new Row
+                    {
+                        TablePath = path, TableName = name, StringIndex = slot.StringIndex,
+                        RecordCount = table.RecordCount, Text = slot.Text ?? String.Empty,
+                        Evidence = slot.Evidence, Instruction = slot.Instruction, Opcode = slot.Opcode,
+                        Parameter = slot.Parameter, ByteOffset = slot.ByteOffset, MenuOrder = true
+                    });
+                }
+                if (table.MenuOrder.Count == 0)
+                    for (int i = 0; i < table.Strings.Count; i++)
+                        readMenu.Add(new Row
+                        {
+                            TablePath = path, TableName = name, StringIndex = i,
+                            RecordCount = table.RecordCount, Text = table.Strings[i],
+                            Evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown",
+                            Instruction = -1, Opcode = -1, Parameter = -1, ByteOffset = -1, MenuOrder = false
+                        });
+                for (int k = firstMenuRow; k < readMenu.Count; k++) readAll.Add(readMenu[k]);
+            }
+            DqixWorker.ThrowIfCancelled(token);
+            int readCount = readTables.Count;
+            int menuCount = readMenu.Count, blobCount = readBlob.Count;
+            Action apply = delegate
+            {
+                for (int i = 0; i < readTables.Count; i++)
+                {
+                    parsed[readTables[i].Key] = readTables[i].Value;
+                    tables.Items.Add(new TableItem(Path.GetFileName(readTables[i].Key), readTables[i].Key));
+                }
+                allRows.AddRange(readAll); MenuOrderRows.AddRange(readMenu); blobRows.AddRange(readBlob);
+                refused = refusedTables;
+                if (tables.Items.Count > 0) tables.SelectedIndex = 0;
+                status.Text = ScanSummary(readCount, menuCount, blobCount, refusedTables);
+                Loaded = true;
+                cancelLoad.Enabled = false;
+            };
+            if (!IsHandleCreated) { apply(); return; }
+            try { Invoke(apply); } catch (InvalidOperationException) { }
+        });
     }
 
     // Open one text file by path, adding its rows to the same lists the directory scan fills. A file
