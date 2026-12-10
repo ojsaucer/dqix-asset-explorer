@@ -1256,6 +1256,7 @@ public sealed class DqixTextureViewer : Form
     private string shellLayoutDirectory;
     private bool playerPreviewIndexLoaded;
     private bool shellPlaceRestored;
+    private string pendingAssetRestore;
     private bool applyingTheme;
     private FlowLayoutPanel navigation;
     private TableLayoutPanel navigationLayout;
@@ -2465,8 +2466,18 @@ public sealed class DqixTextureViewer : Form
             if (layoutFile == null) throw new InvalidOperationException("the viewer has no preference directory to save a layout in");
             Size = new Size(1500, 900);
             Pump(800);
-            OpenFamily("Sprites");
+            OpenFamily("Textures");
             Pump(800);
+            // A search and a chosen asset, so the second process has to bring both back.
+            search.Text = "en_f000";
+            Pump(1200);
+            if (grid.Rows.Count > 0)
+            {
+                grid.ClearSelection();
+                grid.CurrentCell = grid.Rows[0].Cells[grid.Columns.Count > 1 ? 1 : 0];
+                grid.Rows[0].Selected = true;
+                Pump(800);
+            }
             SetGridLayout(true);
             Pump(300);
             browserSplit.SplitterDistance = 700;
@@ -2502,12 +2513,18 @@ public sealed class DqixTextureViewer : Form
             }
             bool sizeRestored = output.Contains("Window 1500x900");
             bool splitRestored = output.Contains("List pane 700 px");
-            bool sectionRestored = output.Contains("section Sprites");
-            restart.Passed = exit == 0 && sizeRestored && splitRestored && sectionRestored;
-            restart.Detail = "saved by the close path at 1500x900 with the list at 700 px on Sprites, then a second process opened the workspace: exit " + exit +
+            bool sectionRestored = output.Contains("section Textures");
+            string queryWritten = "";
+            written.Queries.TryGetValue("Textures", out queryWritten);
+            bool searchRestored = !String.IsNullOrEmpty(queryWritten) && output.Contains("search '" + queryWritten + "'");
+            bool assetRestored = !String.IsNullOrEmpty(written.AssetId) && output.Contains("asset '" + written.AssetId + "'");
+            restart.Passed = exit == 0 && sizeRestored && splitRestored && sectionRestored && searchRestored && assetRestored;
+            restart.Detail = "saved by the close path at 1500x900 with the list at 700 px on Textures, then a second process opened the workspace: exit " + exit +
                 ", " + (sizeRestored ? "window 1500x900" : "window size not restored") +
-                ", " + (sectionRestored ? "section Sprites" : "section not restored") +
+                ", " + (sectionRestored ? "section Textures" : "section not restored") +
                 ", " + (splitRestored ? "list 700 px" : "list width not restored") +
+                ", " + (searchRestored ? "search '" + queryWritten + "'" : "search '" + queryWritten + "' not restored") +
+                ", " + (assetRestored ? "asset '" + written.AssetId + "'" : "asset '" + written.AssetId + "' not restored") +
                 "; saved " + readBack + "; picture: restart/probe-1500x900.png";
         }
         catch (Exception error)
@@ -2532,6 +2549,7 @@ public sealed class DqixTextureViewer : Form
             {
                 SetGridLayout(gridBefore);
                 Size = sizeBefore;
+                search.Text = "";
                 if (sectionBefore != ActiveSection) OpenFamily(sectionBefore);
                 Pump(500);
             }
@@ -2567,6 +2585,16 @@ public sealed class DqixTextureViewer : Form
         text.AppendLine("  Toolbar items " + mainToolbar.Items.Count + ", status area " + statusStrip.Height + " px");
         text.AppendLine("  List pane " + (browserSplit.Panel1Collapsed ? "collapsed" : browserSplit.Panel1.Width + " px") + ", inspector " + (browserSplit.Panel2Collapsed ? "collapsed" : browserSplit.Panel2.Width + " px"));
         text.AppendLine("  Preview canvas " + nativeCanvas.Width + "x" + nativeCanvas.Height + ", section " + ActiveSection);
+        // What the restore put back, so a second process can prove the search and the chosen asset
+        // came from the layout file rather than from this window's memory.
+        text.AppendLine("  Restored place: search '" + (search.Text ?? "") + "', asset '" + (InspectedAssetId ?? "") + "'");
+        // Where the frames land in the picture, so a light edge can be named to its control.
+        Point origin = Bounds.Location;
+        Point tabsScreen = inspectorTabs.PointToScreen(Point.Empty);
+        Point canvasScreen = nativeCanvas.PointToScreen(Point.Empty);
+        text.AppendLine("  Frames: tabs " + inspectorTabs.GetType().Name + " at y=" + (tabsScreen.Y - origin.Y) + " h=" + inspectorTabs.Height +
+            " display " + (inspectorTabs.DisplayRectangle.Y + tabsScreen.Y - origin.Y) + "+" + inspectorTabs.DisplayRectangle.Height +
+            ", canvas " + nativeCanvas.GetType().Name + " at y=" + (canvasScreen.Y - origin.Y) + " h=" + nativeCanvas.Height);
         text.AppendLine("  Problems: " + ShellLayoutProblems());
         if (!String.IsNullOrEmpty(picture)) Capture(picture);
         return text.ToString();
@@ -2957,7 +2985,7 @@ public sealed class DqixTextureViewer : Form
             System.IO.Path.Combine(library.ModelOptions.Workspace, @"UNPACKED\data\data\map"));
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
         MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None); };
-        mapSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+        mapSplit = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         mapSplit.Panel1.Controls.Add(MapBrowser);
         mapSplit.Panel2.Controls.Add(MapView);
         TabPage tab = new TabPage("Maps (derived preview)") { Name = "MapTab" };
@@ -3537,7 +3565,7 @@ public sealed class DqixTextureViewer : Form
         excludeMapTextures.AccessibleDescription = "Textures only: hides original images used by admitted map tiles, including images shared with other uses. Picks, saved groups, exports and manifests are unchanged.";
         filters.Controls.Add(excludeMapTextures);
         layout.Controls.Add(filters, 0, 0);
-        SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 650 };
+        SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650 };
         browserSplit = split;
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
         grid.AllowUserToResizeRows = false; grid.RowHeadersVisible = false; grid.MultiSelect = false;
@@ -3560,7 +3588,7 @@ public sealed class DqixTextureViewer : Form
         split.Panel1.Controls.Add(tileGallery);
         split.Panel1.Controls.Add(assembledGrid);
         split.Panel1.Controls.Add(grid);
-        TabControl tabs = new TabControl { Dock = DockStyle.Fill, Name = "InspectorTabs", SizeMode = TabSizeMode.Fixed, ItemSize = new Size(1, 1) };
+        TabControl tabs = new DqixThemedTabs { Dock = DockStyle.Fill, Name = "InspectorTabs", SizeMode = TabSizeMode.Fixed, ItemSize = new Size(1, 1) };
         inspectorTabs = tabs;
         tabs.TabStop = false;
         TabPage nativeTab = new TabPage("Preview"), spriteTab = new TabPage("Sprite preview"), provenanceTab = new TabPage("Details");
@@ -4043,6 +4071,13 @@ public sealed class DqixTextureViewer : Form
         string[] names = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" };
         for (int section = 0; section < sectionStates.Length && section < names.Length; section++)
             if (!String.IsNullOrEmpty(sectionStates[section].Query)) shellLayout.Queries[names[section]] = sectionStates[section].Query;
+        // The box on screen is what the user sees, so it is what is saved, even when the section state
+        // has not been written yet (a typed query is remembered without a navigation).
+        if (activeSection >= 0 && activeSection < names.Length)
+        {
+            if (String.IsNullOrEmpty(search.Text)) shellLayout.Queries.Remove(names[activeSection]);
+            else shellLayout.Queries[names[activeSection]] = search.Text;
+        }
         shellLayout.Save(shellLayoutDirectory);
     }
 
@@ -4085,12 +4120,22 @@ public sealed class DqixTextureViewer : Form
         if (!String.IsNullOrEmpty(section) && section != ActiveSection) Guard(delegate { NavigateTo(section); });
         string asset = shellLayout.AssetId;
         if (String.IsNullOrEmpty(asset)) return;
+        // The page may still be rendering when the window is shown, so the chosen asset is kept until
+        // a rendered page holds it. Select it once, then forget it.
+        pendingAssetRestore = asset;
+        TryRestoreChosenAsset();
+    }
+
+    private void TryRestoreChosenAsset()
+    {
+        if (String.IsNullOrEmpty(pendingAssetRestore) || grid == null || grid.Rows.Count == 0) return;
         foreach (DataGridViewRow row in grid.Rows)
         {
             DqixViewerAsset item = row.Tag as DqixViewerAsset;
-            if (item == null || item.Id != asset) continue;
+            if (item == null || item.Id != pendingAssetRestore) continue;
             try { grid.ClearSelection(); grid.CurrentCell = row.Cells[grid.Columns.Count > 1 ? 1 : 0]; row.Selected = true; }
             catch (Exception) { }
+            pendingAssetRestore = null;
             return;
         }
     }
@@ -4743,6 +4788,15 @@ public sealed class DqixTextureViewer : Form
             // A transparent label asks its parent to paint behind the text, and in a dark window that
             // showed as a light line at the label's edges. The two preview status labels take an
             // opaque themed surface instead, so the text sits on the same color as the panel.
+            // Windows draws the tab page frame in the system window colour, so the themed tab control
+            // repaints it in the window colour. This is the one-pixel bright line the dark picture showed.
+            DqixThemedTabs themedTabs = inspectorTabs as DqixThemedTabs;
+            if (themedTabs != null) themedTabs.FrameColor = theme.IsDark ? theme.Window : Color.Empty;
+            foreach (SplitContainer themedSplit in new SplitContainer[] { browserSplit, mapSplit })
+            {
+                DqixThemedSplit paint = themedSplit as DqixThemedSplit;
+                if (paint != null) paint.SplitterColor = theme.IsDark ? theme.Border : Color.Empty;
+            }
             foreach (Label previewLabel in new Label[] { nativeStatus, spriteStatus })
             {
                 if (previewLabel == null) continue;
@@ -4902,6 +4956,8 @@ public sealed class DqixTextureViewer : Form
         UpdateSelection();
         if (grid.Rows.Count > 0 && nativeThumbnails.Count == 0) { grid.Rows[0].Selected = true; }
         else ClearInspector();
+        // A page rendered after the window opened may hold the asset the last session had chosen.
+        TryRestoreChosenAsset();
         if (thumbnails.Count > 0) LoadSpriteThumbnails(thumbnails, version);
         if (nativeThumbnails.Count > 0) LoadNativeThumbnails(nativeThumbnails, version);
         if (browserShell != null) { if (grid.Rows.Count == 0) browserShell.SetEmpty(); else browserShell.SetReady(); }
@@ -6068,6 +6124,10 @@ public sealed class DqixViewerTheme
             grid.BackgroundColor = Window;
             grid.GridColor = GridLine;
             grid.BorderStyle = BorderStyle.None;
+            // Header borders are drawn in the system window colour, which is a bright line above a dark
+            // grid; the grid lines already separate the header from the rows.
+            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+            grid.RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
             grid.DefaultCellStyle.BackColor = Field;
             grid.DefaultCellStyle.ForeColor = Text;
             grid.DefaultCellStyle.SelectionBackColor = SelectionBack;
@@ -6091,6 +6151,8 @@ public sealed class DqixViewerTheme
             grid.BackgroundColor = SystemColors.AppWorkspace;
             grid.GridColor = SystemColors.ControlDark;
             grid.BorderStyle = BorderStyle.FixedSingle;
+            grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            grid.RowHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             grid.DefaultCellStyle.BackColor = Color.Empty;
             grid.DefaultCellStyle.ForeColor = Color.Empty;
             grid.DefaultCellStyle.SelectionBackColor = Color.Empty;
