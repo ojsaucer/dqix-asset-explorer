@@ -1615,7 +1615,8 @@ public sealed class DqixTextureViewer : Form
             selectSpriteParts.Enabled = document != null;
             grid.ClearSelection();
             if (state.Row >= 0 && state.Row < grid.Rows.Count) grid.Rows[state.Row].Selected = true;
-            if (state.ScrollRow < grid.Rows.Count) grid.FirstDisplayedScrollingRowIndex = state.ScrollRow;
+            // A window that is not laid out yet has no room for rows; the restore must not throw there.
+            if (state.ScrollRow < grid.Rows.Count && grid.DisplayedRowCount(false) > 0) grid.FirstDisplayedScrollingRowIndex = state.ScrollRow;
             previous.Enabled = page > 0; next.Enabled = (page + 1) * PageSize < MatchCount;
             status.Text = state.Status;
             SyncGalleryFromGrid(); ApplyResultsLayout();

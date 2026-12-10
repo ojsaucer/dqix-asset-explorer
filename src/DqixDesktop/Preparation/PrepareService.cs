@@ -89,6 +89,8 @@ namespace Dqix.Preparation
 
             run.Complete = AllStagesDone(run);
             run.RunPath = WriteRunRecord(data, run);
+            // The marker means "not ready yet". A complete run drops it, as the preparation script does.
+            if (run.Complete && File.Exists(marker)) File.Delete(marker);
             return run;
         }
 
