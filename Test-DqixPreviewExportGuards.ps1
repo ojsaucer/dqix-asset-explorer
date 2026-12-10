@@ -2,7 +2,7 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-Add-Type -Path @("$PSScriptRoot\DqixViewerStartup.cs","$PSScriptRoot\DqixPreviewExport.cs","$PSScriptRoot\DqixAnimatedExport.cs") -ReferencedAssemblies @('System.Drawing','System.Core',[Management.Automation.PSObject].Assembly.Location)
+Add-Type -Path @("$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixViewerStartup.cs","$PSScriptRoot\DqixPreviewExport.cs","$PSScriptRoot\DqixAnimatedExport.cs") -ReferencedAssemblies @('System.Drawing','System.Core',[Management.Automation.PSObject].Assembly.Location)
 $run=Join-Path $env:TEMP ('opencode\dqix-preview-guards-'+[guid]::NewGuid().ToString('N'))
 $protected=Join-Path $run 'protected';$child=Join-Path $protected 'child';[void][IO.Directory]::CreateDirectory($child)
 $alias=Join-Path $run 'alias';$null=New-Item -ItemType Junction -Path $alias -Target $protected

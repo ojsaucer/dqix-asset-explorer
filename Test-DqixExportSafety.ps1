@@ -52,7 +52,7 @@ if (Test-Path -LiteralPath $sdat) {
     Refused 'MIDI export refuses an empty destination' { [DqixMidiExport]::Export($sequence, '') } 'destination file is required'
     $taken = Join-Path $run 'taken.mid'
     [IO.File]::WriteAllBytes($taken, [byte[]](0))
-    Refused 'MIDI export refuses an existing file' { [DqixMidiExport]::Export($sequence, $taken) } 'already exists'
+    Refused 'MIDI export refuses an existing file' { [DqixMidiExport]::Export($sequence, $taken) } 'already holds'
 }
 
 # Movie JSON export: the destination directory must be new or empty.
@@ -72,7 +72,7 @@ if (Test-Path -LiteralPath $movie) {
         Refused 'MP4 export refuses an empty destination' { [DqixMovieTools]::ExportMp4($movie, '') } 'destination path is required'
         $takenMp4 = Join-Path $run 'taken.mp4'
         [IO.File]::WriteAllBytes($takenMp4, [byte[]](0))
-        Refused 'MP4 export refuses an existing file' { [DqixMovieTools]::ExportMp4($movie, $takenMp4) } 'already exists'
+        Refused 'MP4 export refuses an existing file' { [DqixMovieTools]::ExportMp4($movie, $takenMp4) } 'already holds'
     }
 }
 
@@ -85,10 +85,10 @@ if (Test-Path -LiteralPath $soundDir) {
     $audio.SelectPart(0)
     $takenWav = Join-Path $run 'taken.wav'
     [IO.File]::WriteAllBytes($takenWav, [byte[]](0))
-    Refused 'Audio WAV export refuses an existing file' { $audio.ExportSelectedWavTo($takenWav) } 'already exists'
+    Refused 'Audio WAV export refuses an existing file' { $audio.ExportSelectedWavTo($takenWav) } 'already holds'
     Refused 'Audio WAV export refuses an empty destination' { $audio.ExportSelectedWavTo('') } 'destination path is required'
     $audio.SelectSequence(0)
-    Refused 'Audio MIDI export refuses an existing file' { $audio.ExportSelectedMidiTo($takenWav) } 'already exists'
+    Refused 'Audio MIDI export refuses an existing file' { $audio.ExportSelectedMidiTo($takenWav) } 'already holds'
     $audio.Dispose()
 }
 
@@ -112,7 +112,7 @@ if (Test-Path -LiteralPath $archiveSource) {
     Refused 'Member export refuses an empty destination' { [DqixArchiveMemberActions]::Export($archiveSource, $members[0], '') } 'destination path is required'
     $memberTaken = Join-Path $run 'member-taken.bin'
     [IO.File]::WriteAllBytes($memberTaken, [byte[]](0))
-    Refused 'Member export refuses an existing file' { [DqixArchiveMemberActions]::Export($archiveSource, $members[0], $memberTaken) } 'already exists'
+    Refused 'Member export refuses an existing file' { [DqixArchiveMemberActions]::Export($archiveSource, $members[0], $memberTaken) } 'already holds'
     Refused 'Member export refuses a source that is missing' { [DqixArchiveMemberActions]::Export((Join-Path $run 'absent.narc'), $members[0], (Join-Path $run 'x.bin')) } 'Archive source is missing'
 
     $memberPanel = [DqixAllFilesBrowser]::new(64)

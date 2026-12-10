@@ -22,7 +22,7 @@ try {
         if (!(Test-Path -LiteralPath (Join-Path $out $name))) { throw "Missing in bundle: $name" }
     }
     # Verify new modules present.
-    foreach ($n in @('DqixDiagnostics.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs')) {
+    foreach ($n in @('DqixDiagnostics.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs')) {
         if (!(Test-Path -LiteralPath (Join-Path $out $n))) { throw "Missing new module: $n" }
     }
     Write-Host "PASS: packaged startup dependency closure verified"

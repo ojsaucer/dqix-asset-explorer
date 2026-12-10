@@ -303,7 +303,7 @@ namespace Dqix
                 string file = Path.Combine(options.CodeDirectory, name);
                 if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
             }
-            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
+            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
             {
                 string file = Path.Combine(options.CodeDirectory, name);
                 if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;

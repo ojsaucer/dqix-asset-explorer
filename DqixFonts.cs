@@ -810,7 +810,7 @@ public sealed class DqixGameFont
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException("The font export parent must already exist: " + root);
         DqixViewerStartup.NoLinks(root);
         string output = Path.Combine(root, prefix + Guid.NewGuid().ToString("N"));
-        Require(!Directory.Exists(output) && !File.Exists(output), "The font export folder already exists.");
+        DqixExportRules.RequireNewFolder(output);
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "INCOMPLETE.txt"), "Export incomplete; do not use.", Encoding.UTF8);
         return output;

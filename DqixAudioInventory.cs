@@ -961,8 +961,7 @@ public static class DqixMidiExport
     {
         Need(sequence != null, "A parsed sequence is required.");
         Need(!String.IsNullOrEmpty(destinationFile), "A destination file is required.");
-        string full = Path.GetFullPath(destinationFile);
-        Need(!File.Exists(full), "Destination already exists: " + full);
+        string full = DqixExportRules.RequireNewFile(destinationFile, "WAV file name");
         string directory = Path.GetDirectoryName(full);
         if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 

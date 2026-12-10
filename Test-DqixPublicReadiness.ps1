@@ -9,6 +9,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 $suites=@(
+    @{File='Test-DqixExportDestination.ps1';Args=@()},
     @{File='Test-DqixHelperDrift.ps1';Args=@()},
     @{File='Test-DqixLzDecompressor.ps1';Args=@()},
     @{File='Test-DqixManagedImport.ps1';Args=@()},

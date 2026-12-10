@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
-Add-Type -Path (Join-Path $root 'DqixGpcVerifier.cs') -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $root 'DqixGpcVerifier.cs'),(Join-Path $root 'DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
 
 function NativeSignature([byte[]]$Bytes) {
     if($null -eq $Bytes -or $Bytes.Length -lt 4){ return '' }

@@ -19,7 +19,7 @@ if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_THROUGHPUT' }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run throughput tests in a fresh PowerShell process (catalog and export are compiled together).' }
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs", "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
 }
 $assetCount = 256
 $ceilingSeconds = 120.0

@@ -21,7 +21,7 @@ if (-not $TestRoot) { $TestRoot = Join-Path $PSScriptRoot 'TEST_IDENTITY' }
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureExport' -as [type])) {
     if ('DqixTextureCatalog' -as [type]) { throw 'Run identity tests in a fresh PowerShell process (catalog and export are compiled together).' }
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs", "$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixTextureExport.cs" -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
 }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run-' + [Guid]::NewGuid().ToString('N'))
 $checks = New-Object 'System.Collections.Generic.List[object]'

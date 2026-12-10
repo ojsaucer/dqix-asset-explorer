@@ -2422,7 +2422,7 @@ public static class DqixAnimationClipActions
     {
         if (KindOf(path) == "nsbca")
         {
-            if (new FileInfo(destination).Exists) throw new IOException("Destination already exists.");
+            DqixExportRules.RequireNewFile(destination, "clip JSON file name");
             byte[] text = Encoding.UTF8.GetBytes(DqixNsbca.ToJson(DqixNsbca.Read(ReadBounded(path), path)));
             File.WriteAllBytes(destination, text);
             using (SHA256 sha = SHA256.Create())
@@ -2786,7 +2786,7 @@ public static class DqixAnimationFormats
     {
         if (clip == null) throw new ArgumentNullException("clip");
         Check(!String.IsNullOrEmpty(path) && Path.IsPathRooted(path), "Animation export needs a rooted destination.");
-        Check(!File.Exists(path), "Animation export refused: destination already exists.");
+        DqixExportRules.RequireNewFile(path, "animation JSON file name");
         string directory = Path.GetDirectoryName(path);
         if (!String.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         byte[] bytes = new UTF8Encoding(false).GetBytes(ToJson(clip) + "\n");
@@ -3115,11 +3115,10 @@ public static class DqixArchiveActions
     {
         string name = Path.GetFileName(path);
         Need(!String.IsNullOrEmpty(name), "File \"" + path + "\" has no name to export under.");
-        if (name.IndexOf(Path.DirectorySeparatorChar) >= 0 || name.IndexOf(Path.AltDirectorySeparatorChar) >= 0 || name.IndexOf(':') >= 0 || name == "." || name == "..")
-            throw new InvalidDataException("File name \"" + name + "\" is not a safe export name.");
+        DqixExportRules.Name(name, "export file name");
         string directory = Path.GetFullPath(destination);
         Directory.CreateDirectory(directory);
-        string target = Path.Combine(directory, name);
+        string target = DqixExportRules.RequireNewFile(Path.Combine(directory, name), "export file name");
         using (FileStream stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             stream.Write(bytes, 0, bytes.Length);
         return "Wrote " + bytes.Length + " byte(s) of " + name + " unchanged to \"" + directory + "\" (no converter for this family).";
@@ -4316,6 +4315,7 @@ public static class DqixNsbmdExport
         byte[] bytes = File.ReadAllBytes(sourcePath);
         DqixNsbmdModel model = DqixNsbmd.Read(bytes, sourcePath);
         DqixNsbmd.AttachSiblingTextures(model, sourcePath);
+        DqixExportRules.RequireNewFolder(destinationDirectory);
         Directory.CreateDirectory(destinationDirectory);
         string stem = Path.GetFileNameWithoutExtension(sourcePath);
         string objPath = Path.Combine(destinationDirectory, stem + ".obj");
@@ -5660,8 +5660,7 @@ public static class DqixTextActions
     {
         Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
         string full = Path.GetFullPath(destination);
-        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
-            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        DqixExportRules.RequireNewFolder(full);
         DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(path), path);
         Directory.CreateDirectory(full);
         string stem = Path.GetFileNameWithoutExtension(path);
@@ -5823,8 +5822,7 @@ public static class DqixModsActions
     {
         Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
         string full = Path.GetFullPath(destination);
-        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
-            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        DqixExportRules.RequireNewFolder(full);
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(path), path);
         Directory.CreateDirectory(full);
         string stem = Path.GetFileNameWithoutExtension(path);
@@ -6008,7 +6006,7 @@ public static class DqixArchiveTree
         string name = Path.GetFileName(memberPath);
         Need(!String.IsNullOrEmpty(name), "Member \"" + memberPath + "\" has no file name.");
         CheckName(name);
-        string path = Path.GetFullPath(destination);
+        string path = DqixExportRules.RequireNewFile(destination, "member file name");
         Directory.CreateDirectory(Path.GetDirectoryName(path));
         using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             stream.Write(found.Data, 0, found.Data.Length);
@@ -6226,8 +6224,7 @@ public static class DqixGltfExport
         Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
         string full = Path.GetFullPath(destinationDirectory);
-        Need(!Directory.Exists(full) || Directory.GetFileSystemEntries(full).Length == 0,
-            "Destination \"" + full + "\" already holds files; refusing to overwrite them.");
+        DqixExportRules.RequireNewFolder(full);
         FileInfo info = new FileInfo(modelPath);
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
         DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);

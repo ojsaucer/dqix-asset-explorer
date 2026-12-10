@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-if (!('DqixAssetContainers' -as [type])) { Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs") }
+if (!('DqixAssetContainers' -as [type])) { Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs") }
 Add-Type -AssemblyName System.Drawing
 if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
 $assertions=0

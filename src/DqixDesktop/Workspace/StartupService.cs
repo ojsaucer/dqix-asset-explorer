@@ -115,7 +115,7 @@ namespace Dqix.Working
             }
             // The area and model decoders also bind the loose helper sources they were built from. They
             // are part of the release, so their hashes bind the map and model previews to the same files.
-            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
+            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
             {
                 string file = Path.Combine(modelOptions.CodeDirectory, name);
                 if (File.Exists(file)) modelOptions.HelperHashes[name] = Identity(file).SHA256;

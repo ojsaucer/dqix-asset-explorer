@@ -4,7 +4,7 @@ PowerShell helpers for DQIX research persistence and exchange.
 #>
 if (!('DqixResearchStore' -as [type])) {
     # One model assembly regardless of which research wrapper is imported first.
-    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixResearchStore.cs'),(Join-Path $PSScriptRoot 'DqixResearchWorkflow.cs')) -ReferencedAssemblies @('System.Web.Extensions','System.Core','System.Runtime.Serialization','System.Xml')
+    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixResearchStore.cs'),(Join-Path $PSScriptRoot 'DqixExportRules.cs'),(Join-Path $PSScriptRoot 'DqixResearchWorkflow.cs')) -ReferencedAssemblies @('System.Web.Extensions','System.Core','System.Runtime.Serialization','System.Xml')
 }
 $version=[DqixResearchStore].GetField('ImplementationVersion')
 if (!$version -or $version.GetRawConstantValue() -cne 'dqix-research-2') { throw 'Stale research models loaded; use a fresh PowerShell process.' }

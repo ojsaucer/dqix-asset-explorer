@@ -2,7 +2,7 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-Add-Type -Path @('DqixRomImport.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ })
+Add-Type -Path @('DqixRomImport.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ })
 $run=Join-Path $env:TEMP ('opencode\dqix-managed-import-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($run)
 $checks=0

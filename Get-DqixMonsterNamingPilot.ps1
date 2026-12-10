@@ -19,7 +19,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if (-not ('DqixMonsterNamingPilot' -as [type])) {
-    $helpers = @('DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixAssetContainers.cs',
+    $helpers = @('DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixAssetContainers.cs',
         'DqixTextureEvidence.cs','DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
     # Isolated compile list only. Existing hosts must include these in their own single compilation.
     Add-Type -Path @($helpers | ForEach-Object { Join-Path $PSScriptRoot $_ }) `

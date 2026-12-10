@@ -338,7 +338,7 @@ public sealed class DqixPackage
         Need(String.IsNullOrEmpty(sourceDirectory) || !String.Equals(sourceDirectory.TrimEnd('\\'), full.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase),
             "A package export cannot write into the folder that holds the package.");
         string output = System.IO.Path.Combine(full, Stem(Path) + suffix + Guid.NewGuid().ToString("N"));
-        Need(!Directory.Exists(output) && !File.Exists(output), "The package export folder already exists.");
+        DqixExportRules.RequireNewFolder(output);
         return output;
     }
 
@@ -383,7 +383,7 @@ public sealed class DqixPackage
         File.WriteAllText(marker, "Export incomplete; do not use.", new UTF8Encoding(false));
         string written = Name(Path);
         string target = System.IO.Path.Combine(output, written);
-        Need(!File.Exists(target), "The package export name already exists.");
+        DqixExportRules.RequireNewFile(target, "package file name");
         File.WriteAllBytes(target, source);
         Need(String.Equals(DqixGpcVerifier.Hash(File.ReadAllBytes(target)), SHA256, StringComparison.OrdinalIgnoreCase),
             "The written package bytes differ from the source bytes.");

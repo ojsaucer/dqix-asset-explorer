@@ -41,9 +41,9 @@ public static class DqixMapGeometryExport
         result.ModelPath = Path.Combine(destination, mapId + ".model.obj");
         result.CollisionPath = Path.Combine(destination, mapId + ".collision.obj");
         result.ReportPath = Path.Combine(destination, mapId + ".map.json");
-        // One destination, no silent overwrite: the export refuses a file it would replace.
+        // One destination, no silent overwrite: the same rule every exporter uses.
         foreach (string path in new[] { result.ModelPath, result.CollisionPath, result.ReportPath })
-            if (File.Exists(path)) throw new IOException("The destination already holds " + Path.GetFileName(path) + "; choose an empty folder or a new name.");
+            DqixExportRules.RequireNewFile(path, "map geometry file name");
 
         using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null))
         {

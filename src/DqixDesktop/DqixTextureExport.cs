@@ -381,7 +381,7 @@ public static class DqixTextureExport
             new DqixRow[][] { assets, occurrences, protection }, cancellationRequested, work);
         string output = Path.Combine(parent, "DqixTextureSelection_" + DateTime.UtcNow.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture) +
             "_" + Guid.NewGuid().ToString("N"));
-        if (Directory.Exists(output) || File.Exists(output)) throw new IOException("Export destination already exists: " + output);
+        DqixExportRules.RequireNewFolder(output);
         Directory.CreateDirectory(output);
         string reportPath = Path.Combine(output, "export-report.json");
         using (FileStream reservation = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }

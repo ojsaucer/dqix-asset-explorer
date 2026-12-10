@@ -7,7 +7,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$helpers = @('DqixViewerStartup.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs')
+$helpers = @('DqixViewerStartup.cs','DqixPreviewExport.cs','DqixExportRules.cs','DqixAnimatedExport.cs')
 foreach ($name in $helpers) {
     $path = Join-Path $root $name
     if (!(Test-Path -LiteralPath $path)) { throw "Missing helper: $name" }

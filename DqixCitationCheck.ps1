@@ -40,7 +40,7 @@ Remove-Variable -Name IndexPath, ResearchPath, Json -ErrorAction SilentlyContinu
 
 $citationCheckDependencyFiles = @()
 if (!('DqixDurableJson' -as [type])) { $citationCheckDependencyFiles += 'DqixDurableJson.cs' }
-if (!('DqixResearchStore' -as [type])) { $citationCheckDependencyFiles += 'DqixResearchStore.cs' }
+if (!('DqixResearchStore' -as [type])) { $citationCheckDependencyFiles += 'DqixResearchStore.cs','DqixExportRules.cs' }
 if (!('DqixCitationCheck' -as [type])) { $citationCheckDependencyFiles += 'DqixCitationCheck.cs' }
 if ($citationCheckDependencyFiles.Count -gt 0) {
     Add-Type -Path @($citationCheckDependencyFiles | ForEach-Object { Join-Path $citationCheckRoot $_ }) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Runtime.Serialization', 'System.Xml')

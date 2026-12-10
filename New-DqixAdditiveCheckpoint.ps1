@@ -45,7 +45,7 @@ foreach($name in $manifestNames){
 }
 if($manifests.Count -ne $captured.Count){throw 'Manifest set changed during additive checkpoint validation.'}
 $helpers=@()
-foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixRawMaterialContext.cs',
+foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixRawMaterialContext.cs',
     'DqixAdditiveCohort.cs','Add-DqixReplacementMetadata.ps1','Add-DqixVerifiedRawMetadata.ps1','Merge-DqixPrivateCohort.ps1',
     'Merge-DqixAdditiveCohort.ps1','New-DqixViewerCheckpoint.ps1','New-DqixAdditiveCheckpoint.ps1',
     'DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelPreview.cs','DqixFonts.cs','Initialize-DqixViewerStartup.ps1')){

@@ -61,7 +61,7 @@ public static class DqixViewportProbe {
 $workspace=Join-Path $run 'ws';$cache=Join-Path $workspace 'cache'
 [IO.Directory]::CreateDirectory($cache)|Out-Null
 $options=[DqixModelOptions]::new();$options.Workspace=$workspace;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory='cache'
-foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelResources.cs','DqixModelGeometry.cs','DqixModelRaster.cs')){
+foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelResources.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs')){
     $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash)
 }
 $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$workspace,[string[]]@())

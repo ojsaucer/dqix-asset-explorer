@@ -5,7 +5,7 @@ $ErrorActionPreference='Stop'
 # Targeted single-member GP2 extractor checks, mirroring decomp
 # src/Combat/Main/ExtractFileFromGP2.cpp:27-49 (commit 887e99fb;
 # dqix-decomp-leads.json NewDevelopmentLeads[3]) + FileIO.h:43-49.
-Add-Type -Path @("$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixGp2Extractor.cs")
+Add-Type -Path @("$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixGp2Extractor.cs")
 $checks=0
 function Assert([bool]$condition,[string]$name){if(!$condition){throw "FAIL: $name"};$script:checks++}
 function Reject([scriptblock]$body,[string]$name){

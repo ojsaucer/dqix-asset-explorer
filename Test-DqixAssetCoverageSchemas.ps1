@@ -9,7 +9,7 @@ function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $
 $root=$PSScriptRoot
 $files=@(
   'DqixAssetCapability.cs',
-  'DqixAudioInventory.cs',
+  'DqixAudioInventory.cs','DqixExportRules.cs',
   'DqixPlayerAssemblyEvidence.cs',
   'DqixPlayerPreview.cs',
   'DqixAssetCoverage.cs'

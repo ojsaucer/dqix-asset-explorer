@@ -60,7 +60,7 @@ if(!$startup){foreach($key in @('a','b','c','d')){$options.HelperHashes.Add($key
 else{
     # This smoke test calls the loader/rasterizer, not browser UI or preview export/import code.
     # Bind all exercised helpers; unrelated concurrent UI edits must not invalidate this loader-only test.
-    foreach($key in @('DqixModelPreview.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){$null=$options.HelperHashes.Remove($key)}
+    foreach($key in @('DqixModelPreview.cs','DqixPreviewExport.cs','DqixExportRules.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){$null=$options.HelperHashes.Remove($key)}
 }
 $resources=[DqixModelResources]::new($library,$options)
 $replay=[DqixModelResources].GetMethod('ReadAnimationMember',[Reflection.BindingFlags]'Instance,NonPublic')

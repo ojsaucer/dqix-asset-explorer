@@ -258,8 +258,7 @@ public static class DqixAllFiles
             throw new InvalidOperationException("Raw export cannot overwrite its own source.");
         if ((File.GetAttributes(source) & FileAttributes.ReparsePoint) != 0)
             throw new InvalidOperationException("Raw export refused: the source is a reparse point.");
-        if (File.Exists(destination))
-            throw new InvalidOperationException("Raw export refused: destination already exists.");
+        DqixExportRules.RequireNewFile(destination, "export file name");
         string directory = Path.GetDirectoryName(destination);
         if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
         byte[] buffer = new byte[CopyBuffer];

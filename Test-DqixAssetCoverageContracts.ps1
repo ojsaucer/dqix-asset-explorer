@@ -8,7 +8,7 @@ $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
 $fixtures=Join-Path $root 'tests\workbench\contracts\fixtures'
 function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $Name" } }
-$files=@('DqixAssetCapability.cs','DqixAudioInventory.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs')
+$files=@('DqixAssetCapability.cs','DqixAudioInventory.cs','DqixExportRules.cs','DqixPlayerAssemblyEvidence.cs','DqixPlayerPreview.cs','DqixAssetCoverage.cs')
 Add-Type -Path ($files | ForEach-Object { Join-Path $root $_ }) -ReferencedAssemblies @('System.Core')
 
 # Asset capability fixture

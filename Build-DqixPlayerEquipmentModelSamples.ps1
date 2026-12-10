@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference='Continue'
 $root=$PSScriptRoot
 if([String]::IsNullOrEmpty($ApiculaPath)){ $ApiculaPath=Join-Path $root 'apicula-latest-windows\apicula.exe' }
-Add-Type -Path (Join-Path $root 'DqixGpcVerifier.cs') -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $root 'DqixGpcVerifier.cs'),(Join-Path $root 'DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
 if(!(Test-Path -LiteralPath $ApiculaPath)){throw "Apicula not found: $ApiculaPath"}
 New-Item -ItemType Directory -Path $OutputRoot -Force|Out-Null
 $membersRoot=Join-Path $OutputRoot 'members';$daeRoot=Join-Path $OutputRoot 'dae';New-Item $membersRoot,$daeRoot -ItemType Directory -Force|Out-Null

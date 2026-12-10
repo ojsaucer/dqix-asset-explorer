@@ -33,6 +33,27 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixExportDestination.ps1",
+                      "Area":  "export",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixExportDestination.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10"
+                                   },
+                      "Note":  "Runs each covered exporter twice into the same destination: the first call must write, the second must throw, the message must say the destination already holds the file or files, and the destination listing must be unchanged. Also checks DqixExportRules directly (separator, parent segment, empty name, file where a folder belongs, existing file). Measured 2026-12-10: 24 checks, 3 exporters (text table, raw file, research JSON). The remaining exporters share the same rule but their fixtures are ROM-side: MIDI and WAV (Test-DqixExportSafety.ps1, Test-DqixAudioWavPlayback.ps1), MP4 (Test-DqixExportSafety.ps1), movie JSON (Test-DqixExportSafety.ps1), glTF (Test-DqixGltfExport.ps1), map geometry (Test-DqixMapGeometryExport.ps1)."
+                  },
+                  {
                       "Name":  "Test-DqixHelperDrift.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",

@@ -350,7 +350,7 @@ public class DqixResearchStore
             if(Directory.Exists(p)){Require((File.GetAttributes(p)&FileAttributes.ReparsePoint)==0,"Export reparse path rejected.");if(File.Exists(Path.Combine(p,"project.json"))||File.Exists(Path.Combine(p,"project.json.dqix-journal.json")))Require(full.StartsWith(Path.Combine(p,"outputs").TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase),"Project exports belong in outputs; exports must never write durable research.");}
         }
     }
-    static void WriteExport(string path,string text){ValidateExportPath(path);using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){byte[] bytes=new UTF8Encoding(false,true).GetBytes(text);stream.Write(bytes,0,bytes.Length);stream.Flush(true);}}
+    static void WriteExport(string path,string text){ValidateExportPath(path);path=DqixExportRules.RequireNewFile(path,"research export file name");using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None)){byte[] bytes=new UTF8Encoding(false,true).GetBytes(text);stream.Write(bytes,0,bytes.Length);stream.Flush(true);}}
     static void MarkdownLiteral(StringBuilder b,string value){foreach(string line in (value??"").Replace("\r\n","\n").Replace('\r','\n').Split('\n'))b.AppendLine("    "+line);}
     public static string ExportMarkdown(DqixResearchStore s){return ExportMarkdown(s,null);}
     public static string ExportMarkdown(DqixResearchStore s,string path){

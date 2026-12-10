@@ -7,7 +7,7 @@ param()
 $ErrorActionPreference='Stop'
 function Assert([string]$Name,[bool]$Condition){ if(!$Condition){ throw "FAIL: $Name" } }
 $root=$PSScriptRoot
-Add-Type -Path (Join-Path $root 'DqixAudioInventory.cs') -ReferencedAssemblies @('System.Core')
+Add-Type -Path @((Join-Path $root 'DqixAudioInventory.cs'),(Join-Path $root 'DqixExportRules.cs')) -ReferencedAssemblies @('System.Core')
 
 $wav=New-Object byte[] 48
 [Text.Encoding]::ASCII.GetBytes('RIFF').CopyTo($wav,0)

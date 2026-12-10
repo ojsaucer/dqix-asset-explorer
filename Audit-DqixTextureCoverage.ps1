@@ -42,7 +42,7 @@ if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FIN
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not ('DqixCoverage' -as [type])) {
-    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixCoverage.cs'),(Join-Path $PSScriptRoot 'DqixGpcVerifier.cs'))
+    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixCoverage.cs'),(Join-Path $PSScriptRoot 'DqixGpcVerifier.cs'),(Join-Path $PSScriptRoot 'DqixExportRules.cs'))
 }
 [DqixCoverage]::Run(
     [IO.Path]::GetFullPath($WorkspaceDirectory),

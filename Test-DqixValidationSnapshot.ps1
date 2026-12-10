@@ -67,11 +67,12 @@ if($SnapshotManifest){
         [void][IO.Directory]::CreateDirectory((Join-Path $folder 'apicula-latest-windows'))
         [IO.File]::Copy((Join-Path $actual.CodeDirectory 'apicula-latest-windows\apicula.exe'),(Join-Path $folder 'apicula-latest-windows\apicula.exe'))
         [IO.File]::Copy((Join-Path $actual.CodeDirectory 'DqixModelResources.cs'),(Join-Path $folder 'DqixModelResources.cs'))
+        [IO.File]::Copy((Join-Path $actual.CodeDirectory 'DqixExportRules.cs'),(Join-Path $folder 'DqixExportRules.cs'))
     }
     Text (Join-Path $run 'DqixA.cs') 'public class DqixA {}'
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())
     $options=[DqixModelOptions]::new();$options.Workspace=$run;$options.CacheDirectory=Join-Path $run 'cache';$options.CodeDirectory=$code
-    foreach($name in @($helpers)+@('DqixModelResources.cs')){$options.HelperHashes.Add($name,(Hash (Join-Path $code $name)))}
+    foreach($name in @($helpers)+@('DqixModelResources.cs','DqixExportRules.cs')){$options.HelperHashes.Add($name,(Hash (Join-Path $code $name)))}
     $isolated=[DqixModelResources]::new($library,$options)
     $verify=[DqixModelResources].GetMethod('VerifyCode',[Reflection.BindingFlags]'Instance,NonPublic')
     $null=$verify.Invoke($isolated,[object[]]@($none))

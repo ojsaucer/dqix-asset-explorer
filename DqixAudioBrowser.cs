@@ -399,7 +399,7 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedWavTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
-        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
         byte[] wav = SelectedWav();
         File.WriteAllBytes(destination, wav);
         status.Text = "Exported " + Path.GetFileName(destination) + " (" + wav.Length + " bytes).";
@@ -481,7 +481,7 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedSequenceWavTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
-        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
         DqixSequenceRenderResult render = RenderSelectedSequenceFull();
         File.WriteAllBytes(destination, render.Wav);
         status.Text = "Exported " + Path.GetFileName(destination) + ": " + render.Detail;
@@ -517,7 +517,7 @@ public sealed class DqixAudioBrowser : UserControl
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
         if (exportMidi.Enabled == false || sequenceBox.SelectedIndex < 0 || archive == null) throw new InvalidOperationException("Select a sequence first.");
-        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
         int index = sequenceBox.SelectedIndex;
         string source = Path.GetFileName(archive.Source);
         DqixSseq sequence = DqixSseq.ReadSdatSequence(File.ReadAllBytes(archive.Source), index, source);
@@ -529,7 +529,7 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedNativeTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
-        if (File.Exists(destination)) throw new IOException("Destination already exists.");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
         byte[] bytes = SelectedNativeBytes();
         File.WriteAllBytes(destination, bytes);
         status.Text = "Exported native " + Path.GetFileName(destination) + " (" + bytes.Length + " bytes).";

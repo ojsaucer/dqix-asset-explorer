@@ -17,7 +17,7 @@ if (('DqixCoverage' -as [type]) -or ('DqixGpcVerifier' -as [type])) {
 $root=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $root){throw 'Test evidence must be fresh.'}
 [IO.Directory]::CreateDirectory($root)|Out-Null
-Add-Type -Path "$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixGpcVerifier.cs"
+Add-Type -Path "$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixExportRules.cs"
 $script:checks=0
 $proofs=[Collections.Generic.List[object]]::new()
 $negatives=[Collections.Generic.List[object]]::new()

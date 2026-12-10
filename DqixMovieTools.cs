@@ -80,8 +80,7 @@ public static class DqixMovieTools
         if (ffmpeg == null) throw new InvalidOperationException(Requirement);
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
         if (!File.Exists(moviePath)) throw new FileNotFoundException("Movie file not found.", moviePath);
-        string full = Path.GetFullPath(destination);
-        if (File.Exists(full)) throw new IOException("Destination already exists.");
+        string full = DqixExportRules.RequireNewFile(destination, "MP4 file name");
         string folder = Path.GetDirectoryName(full);
         if (!String.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);

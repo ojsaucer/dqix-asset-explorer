@@ -6,7 +6,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA'){throw 'Run in a fresh PowerShell STA process.'}
 $repo=$PSScriptRoot
-$dependencyFiles=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs') | ForEach-Object { Join-Path $repo $_ }
+$dependencyFiles=@('DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixExportRules.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs') | ForEach-Object { Join-Path $repo $_ }
 Add-Type -Path $dependencyFiles -ReferencedAssemblies @('System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml')
 . "$repo\tests\workbench\ResearchFixture.ps1"
 . "$repo\New-DqixSecondPersonReviewPacket.ps1"

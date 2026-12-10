@@ -63,7 +63,7 @@ function Get-GifGraphicControlExtensions([byte[]]$Bytes) {
     return $records.ToArray()
 }
 
-$helpers = @('DqixViewerStartup.cs', 'DqixPreviewExport.cs', 'DqixAnimatedExport.cs',
+$helpers = @('DqixViewerStartup.cs', 'DqixPreviewExport.cs','DqixExportRules.cs', 'DqixAnimatedExport.cs',
     'DqixPlayerAnimationCapture.cs', 'DqixPreviewTiming.cs')
 foreach ($name in $helpers) { Assert-Check (Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf) "Missing helper: $name" }
 $refs = @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions',

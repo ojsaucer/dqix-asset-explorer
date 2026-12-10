@@ -10,7 +10,7 @@
     "DqixGp2Extractor.cs", "DqixRuntimeResourceRoles.cs", "DqixRawMaterialContext.cs",
     "DqixModelGeometry.cs", "DqixModelResources.cs", "DqixModelPreview.cs", "DqixModelRaster.cs", "DqixPlayerAnimationSampler.cs",
     "DqixPreviewExport.cs", "DqixAnimatedExport.cs", "DqixRomImport.cs", "DqixFonts.cs",
-    "DqixSymbols.cs", "DqixPaletteContexts.cs", "DqixAssetLinks.cs", "DqixAreaScenes.cs", "DqixMapGeometryExport.cs",
+    "DqixSymbols.cs", "DqixPaletteContexts.cs", "DqixAssetLinks.cs", "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs",
     "DqixArchiveExtraction.cs", "DqixLzDecompressor.cs", "DqixPreparationFiles.cs",
     "DqixDiagnostics.cs", "DqixAssetCapability.cs", "DqixAssetCapabilityAdapter.cs", "DqixAudioInventory.cs", "DqixMovieTools.cs", "DqixMobiclip.cs",
     "DqixPlayerAssemblyEvidence.cs", "DqixPlayerPreview.cs", "DqixAssetCoverage.cs", "DqixEquipmentInventoryModel.cs", "DqixEquipmentInventoryJson.cs",

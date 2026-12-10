@@ -56,7 +56,7 @@ if ((Test-DqixInside $outputRoot $inputRoot) -or (Test-DqixInside $inputRoot $ou
 $apicula = Join-Path $PSScriptRoot 'apicula-latest-windows\apicula.exe'
 if (!$SkipConversions) { & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $PSScriptRoot }
 if (!('DqixArchiveExtraction' -as [type])) {
-    Add-Type -Path @('DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs','DqixLzDecompressor.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ })
+    Add-Type -Path @('DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixArchiveExtraction.cs','DqixLzDecompressor.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ })
 }
 foreach ($directory in @($outputRoot, "$outputRoot\assets", "$outputRoot\textures", "$outputRoot\logs")) {
     [IO.Directory]::CreateDirectory($directory) | Out-Null

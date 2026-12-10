@@ -20,7 +20,7 @@ function Protect($p,$expected=''){
 $sourcePath=Join-Path $Workspace 'DqixModelGeometry.cs'
 $startupPath=Join-Path $Workspace 'DqixViewerStartup.cs'
 foreach($p in @($sourcePath,$startupPath,$PriorTransitions,(Join-Path $CensusDirectory 'model-results.csv'),(Join-Path $CensusDirectory 'contexts.csv'))){Protect $p}
-foreach($name in @('DqixModelResources.cs','DqixModelPreview.cs','DqixTextureViewer.cs','DqixAllFilesBrowser.cs','Start-DqixTextureViewer.ps1')){Protect (Join-Path $Workspace $name)}
+foreach($name in @('DqixModelResources.cs','DqixExportRules.cs','DqixModelPreview.cs','DqixTextureViewer.cs','DqixAllFilesBrowser.cs','Start-DqixTextureViewer.ps1')){Protect (Join-Path $Workspace $name)}
 $source=[IO.File]::ReadAllText($sourcePath)
 $startup=[IO.File]::ReadAllText($startupPath)
 $start=$startup.IndexOf('    public static void NoLinks(string path)')

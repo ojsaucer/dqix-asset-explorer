@@ -52,7 +52,7 @@ Remove-Variable -Name ProjectDirectory, OutputDirectory, PacketId, ManifestPath,
 $reviewPacketDependencyFiles = @()
 if (!('DqixDurableJson' -as [type])) { $reviewPacketDependencyFiles += 'DqixDurableJson.cs' }
 if (!('DqixPortableProject' -as [type])) { $reviewPacketDependencyFiles += 'DqixPortableProject.cs' }
-if (!('DqixResearchStore' -as [type])) { $reviewPacketDependencyFiles += @('DqixResearchStore.cs', 'DqixResearchWorkflow.cs') }
+if (!('DqixResearchStore' -as [type])) { $reviewPacketDependencyFiles += @('DqixResearchStore.cs','DqixExportRules.cs', 'DqixResearchWorkflow.cs') }
 if ($reviewPacketDependencyFiles.Count -gt 0) {
     Add-Type -Path @($reviewPacketDependencyFiles | ForEach-Object { Join-Path $reviewPacketRoot $_ }) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Runtime.Serialization', 'System.Xml')
 }
