@@ -104,3 +104,10 @@ type in the panel heading and in the export schema. The same rows export as CSV 
 field order, with a schema note that names every field and its type. A field whose meaning is not
 proved says `unknown` and is typed raw; no label is guessed. The export reads its own CSV back and
 compares every field before it reports success.
+
+## Long operations can be cancelled
+
+The catalog load (27 seconds on the full prepared workspace) and the gameplay read and export now run
+on a worker. A Cancel button stops each one. A cancelled catalog load keeps the list that was already
+shown, and a cancelled export deletes the folder it made, so no half-written export is left behind.
+The window keeps answering while they run.

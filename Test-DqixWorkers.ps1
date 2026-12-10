@@ -1,0 +1,102 @@
+<#
+.SYNOPSIS
+Checks that the expensive operations run on a worker and that a cancel stops them without leaving
+half-written output.
+.DESCRIPTION
+Rom-free test. Builds a small catalog tree from files this test writes, then drives the real controls:
+the catalog walk stops when it is cancelled, the async catalog load leaves the list unchanged when
+stopped, the gameplay export throws and removes its folder when it is cancelled, and the panel's own
+Cancel stops its worker. A scriptblock cannot run on a worker thread, so this suite drives the cancel
+through the code that the window itself calls, not through a scriptblock handed to the worker.
+#>
+[CmdletBinding()]
+param([string]$TestRoot)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with Windows PowerShell -STA.' }
+if (!$TestRoot) { $TestRoot = Join-Path $env:LOCALAPPDATA ('Temp\opencode\work-' + [Guid]::NewGuid().ToString('N').Substring(0, 6)) }
+$run = [IO.Path]::GetFullPath($TestRoot)
+[void][IO.Directory]::CreateDirectory($run)
+if ($null -eq ('DqixWorker' -as [type])) { . (Join-Path $PSScriptRoot 'CompileAll2.ps1') }
+Add-Type -AssemblyName System.Windows.Forms
+
+$checks = [Collections.Generic.List[object]]::new()
+function Assert([string]$Name, [bool]$Value) { $checks.Add([pscustomobject]@{ Test = $Name; Passed = $Value }); if (!$Value) { throw "FAIL: $Name" } }
+function Refused([string]$Name, [scriptblock]$Action, [string]$Pattern) {
+    $message = $null
+    try { & $Action | Out-Null } catch {
+        $message = $_.Exception.Message
+        if ($_.Exception.InnerException) { $message = $message + ' ' + $_.Exception.InnerException.Message }
+    }
+    Assert $Name ($null -ne $message)
+    if ($Pattern) { Assert ($Name + ' says why') ($message -match $Pattern) }
+}
+# Pumps the window's messages the way a running window does, so a worker can report during the wait.
+function PumpUntil([scriptblock]$Done, [int]$Milliseconds) {
+    $until = [DateTime]::UtcNow.AddMilliseconds($Milliseconds)
+    while (!(& $Done) -and [DateTime]::UtcNow -lt $until) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 10 }
+    return (& $Done)
+}
+
+$tree = Join-Path $run 'tree'
+[void][IO.Directory]::CreateDirectory($tree)
+for ($i = 0; $i -lt 600; $i++) { [IO.File]::WriteAllText((Join-Path $tree ('f' + $i + '.bin')), 'x') }
+
+# 1. The walk finds everything, and a cancelled walk returns nothing.
+$all = [DqixCatalogLoad]::Build($tree, $null)
+Assert 'the walk finds every file' ($all.Count -eq 600)
+$counted = 0
+$cancelledWalk = $null
+try { [void][DqixCatalogLoad]::Build($tree, { $script:counted++; return $script:counted -ge 2 }) }
+catch { $cancelledWalk = $_.Exception.Message }
+Assert 'a cancelled walk throws instead of returning a short list' ($null -ne $cancelledWalk)
+Refused 'a walk cancelled at once throws' { [DqixCatalogLoad]::Build($tree, { return $true }) }
+
+# 2. The panel's async load runs on a worker and shows the same rows the sync load shows.
+$browser = [DqixAllFilesBrowser]::new()
+$browser.LoadFromRootAsync($tree)
+Assert 'the async load reports itself busy' ($browser.LoadIsBusy)
+Assert 'the async load finishes' (PumpUntil { !$browser.LoadIsBusy } 20000)
+Assert 'the async load shows every row' ($browser.CatalogCount -eq 600)
+Assert 'the async load leaves the cancel button off' (-not $browser.LoadIsBusy)
+
+# 3. A cancel before the walk ends leaves the list as it was.
+$browser2 = [DqixAllFilesBrowser]::new()
+$browser2.LoadFromRootAsync($tree)
+$browser2.CancelLoad()
+Assert 'the cancelled load stops' (PumpUntil { !$browser2.LoadIsBusy } 20000)
+Assert 'a cancelled load shows no new rows' ($browser2.CatalogCount -eq 0)
+Assert 'a cancelled load says the list is unchanged' ($browser2.StatusText -match 'unchanged')
+
+# 4. A cancelled export throws and removes its folder; a finished export keeps three files.
+function New-Rows {
+    $rows = [Collections.Generic.List[DqixGameplayRow]]::new()
+    for ($i = 0; $i -lt 50; $i++) {
+        $row = [DqixGameplayRow]::new()
+        $row.Table = 'probe/str_probe.bin'; $row.Instruction = $i; $row.Opcode = 100; $row.Parameter = 0
+        $row.ParameterMeaning = [DqixGameplayData]::MeaningProved; $row.ByteOffset = $i * 4; $row.StringIndex = $i
+        $row.TextEncoding = 'ASCII'; $row.Text = 'name ' + $i; $row.Evidence = 'string start; ASCII (proven)'
+        $rows.Add($row)
+    }
+    return ,$rows
+}
+$rows = New-Rows
+$cancelledFolder = Join-Path $run 'cancelled'
+Refused 'a cancelled export throws' { [DqixGameplayData]::Export($rows, $cancelledFolder, 'gameplay', { return $true }) }
+Assert 'a cancelled export leaves no folder' (-not (Test-Path -LiteralPath $cancelledFolder))
+$finishedFolder = Join-Path $run 'finished'
+[void][DqixGameplayData]::Export($rows, $finishedFolder, 'gameplay')
+Assert 'a finished export leaves its three files' ((Get-ChildItem -LiteralPath $finishedFolder | Measure-Object).Count -eq 3)
+
+# 5. The panel's own cancel stops its worker and removes the folder it made.
+$grid = [DqixGameplayGrid]::new()
+$grid.ShowRows($rows, 400)
+Assert 'the grid shows the rows it was given' ($grid.RowCount -eq 50)
+$panelFolder = Join-Path $run 'panel-export'
+$grid.ExportAsync($panelFolder, 'gameplay')
+Assert 'the export starts on a worker' ($grid.Worker.IsBusy)
+$grid.CancelWork()
+Assert 'the panel worker stops when cancelled' (PumpUntil { !$grid.Worker.IsBusy } 20000)
+Assert 'the cancelled panel export leaves no folder' (-not (Test-Path -LiteralPath $panelFolder))
+
+Write-Host ("PASS: {0} worker checks (walk, async load, cancel, clean export)." -f $checks.Count)

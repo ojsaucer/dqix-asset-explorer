@@ -84,6 +84,12 @@ namespace Dqix
             // The gameplay tables, typed: the text panel on a real workspace, then the same rows as
             // CSV and JSON with a schema note, read back and compared field by field.
             if (HasSwitch(args, "-GameplayProbe")) return GameplayProbe(args);
+            // How long each expensive operation holds the window, measured by a timer that only ticks
+            // when the window is free to answer.
+            if (HasSwitch(args, "-WorkerProbe")) return WorkerProbe(args);
+            // The same operations on their worker: start, cancel part way, and check that the window
+            // kept answering and that nothing half-written was left.
+            if (HasSwitch(args, "-CancelProbe")) return CancelProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -411,6 +417,175 @@ namespace Dqix
             return 0;
         }
 
+        // Starts each expensive operation on its worker, is asked to cancel after a short wait, and
+        // reports the timer ticks that the window answered while the work ran.
+        static int CancelProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            string folder = Value(args, "-Screenshots");
+            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cancel-probe");
+            Directory.CreateDirectory(folder);
+            int wait = 1200;
+            string requestedWait = Value(args, "-CancelAfter");
+            if (!String.IsNullOrEmpty(requestedWait) && !int.TryParse(requestedWait, out wait)) wait = 1200;
+            if (wait < 20) wait = 20;
+            int ticks = 0;
+            using (Form frame = new Form())
+            {
+                frame.Text = "DQIX cancel probe";
+                frame.StartPosition = FormStartPosition.Manual;
+                frame.Location = new Point(-20000, -20000);
+                frame.ShowInTaskbar = false;
+                frame.Size = new Size(1400, 800);
+                DqixAllFilesBrowser browser = new DqixAllFilesBrowser();
+                browser.Dock = DockStyle.Fill;
+                frame.Controls.Add(browser);
+                frame.Show();
+                System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+                timer.Interval = 25;
+                timer.Tick += delegate { ticks++; };
+                Application.DoEvents();
+
+                // 1. The catalog walk.
+                ticks = 0; DateTime started = DateTime.UtcNow;
+                browser.LoadFromRootAsync(resolved.Workspace);
+                timer.Start();
+                Pump(wait);
+                int during = ticks;
+                browser.CancelLoad();
+                DateTime asked = DateTime.UtcNow;
+                while (browser.LoadIsBusy && (DateTime.UtcNow - asked).TotalSeconds < 20) Pump(50);
+                timer.Stop();
+                Shot(frame, Path.Combine(folder, "cancel-catalog.png"));
+                Console.Out.WriteLine("catalog: asked to cancel after " + wait + " ms; window answered " + during + " tick(s) meanwhile; stopped "
+                    + ((DateTime.UtcNow - asked).TotalMilliseconds).ToString("0") + " ms after the cancel; rows shown " + browser.CatalogCount + "; status " + browser.StatusText);
+
+                // 2. The gameplay table read, on the same kind of worker.
+                DqixGameplayGrid grid = new DqixGameplayGrid();
+                grid.Dock = DockStyle.Fill;
+                frame.Controls.Clear();
+                frame.Controls.Add(grid);
+                Application.DoEvents();
+                int before = grid.RowCount;
+                ticks = 0; grid.LoadDirectoryAsync(resolved.Workspace); timer.Start();
+                Pump(60);
+                during = ticks;
+                grid.CancelWork();
+                asked = DateTime.UtcNow;
+                while (grid.Worker.IsBusy && (DateTime.UtcNow - asked).TotalSeconds < 20) Pump(50);
+                timer.Stop();
+                Shot(frame, Path.Combine(folder, "cancel-gameplay.png"));
+                Console.Out.WriteLine("gameplay load: asked to cancel after " + Math.Max(20, wait / 8) + " ms; window answered " + during + " tick(s); stopped "
+                    + ((DateTime.UtcNow - asked).TotalMilliseconds).ToString("0") + " ms after the cancel; rows shown " + grid.RowCount + " (was " + before + "); worker "
+                    + grid.Worker.Status + "; cancel requested " + grid.Worker.CancelRequested + "; failure " + (grid.Worker.Failure == null ? "none" : grid.Worker.Failure.Message) + "; status " + grid.SummaryText);
+
+                // 3. The gameplay export: rows are shown first, then the export starts and is cancelled.
+                List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
+                foreach (string path in Directory.GetFiles(resolved.Workspace, "str_*.bin", SearchOption.AllDirectories))
+                {
+                    try { rows.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
+                    catch (Exception) { }
+                }
+                grid.ShowRows(rows, 400);
+                string export = Path.Combine(folder, "cancel-export");
+                if (Directory.Exists(export)) Directory.Delete(export, true);
+                ticks = 0; grid.ExportAsync(export, "gameplay"); timer.Start();
+                Pump(Math.Max(20, wait / 8));
+                during = ticks;
+                grid.CancelWork();
+                asked = DateTime.UtcNow;
+                while (grid.Worker.IsBusy && (DateTime.UtcNow - asked).TotalSeconds < 20) Pump(50);
+                timer.Stop();
+                Console.Out.WriteLine("gameplay export: asked to cancel after " + Math.Max(20, wait / 8) + " ms; window answered " + during + " tick(s); stopped "
+                    + ((DateTime.UtcNow - asked).TotalMilliseconds).ToString("0") + " ms after the cancel; output folder exists " + Directory.Exists(export) + "; status " + grid.SummaryText);
+                frame.Hide();
+            }
+            return 0;
+        }
+
+        static void Pump(int milliseconds)
+        {
+            DateTime until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+            while (DateTime.UtcNow < until) { Application.DoEvents(); System.Threading.Thread.Sleep(5); }
+        }
+
+        // One measurement per expensive operation: run it on the window thread, and count how often a
+        // 25 ms timer ticks while it runs. No ticks means the window could not answer.
+        static int WorkerProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            string folder = Value(args, "-Screenshots");
+            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "worker-probe");
+            Directory.CreateDirectory(folder);
+            List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
+            string[] tables = Directory.GetFiles(resolved.Workspace, "str_*.bin", SearchOption.AllDirectories);
+            foreach (string path in tables)
+            {
+                try { rows.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
+                catch (Exception) { }
+            }
+            using (Form frame = new Form())
+            {
+                frame.Text = "DQIX worker probe";
+                frame.StartPosition = FormStartPosition.Manual;
+                frame.Location = new Point(-20000, -20000);
+                frame.ShowInTaskbar = false;
+                frame.Size = new Size(1400, 800);
+                DqixAllFilesBrowser browser = new DqixAllFilesBrowser();
+                browser.Dock = DockStyle.Fill;
+                frame.Controls.Add(browser);
+                frame.Show();
+                Application.DoEvents();
+                int ticks = 0;
+                System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
+                timer.Interval = 25;
+                timer.Tick += delegate { ticks++; };
+                // Catalog: the whole workspace enumerated and filtered on the window thread.
+                ticks = 0; timer.Start();
+                DateTime started = DateTime.UtcNow;
+                browser.LoadFromRoot(resolved.Workspace);
+                long catalogMs = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+                timer.Stop();
+                Console.Out.WriteLine("catalog " + browser.CatalogCount + " row(s) held the window " + catalogMs + " ms; timer ticks during " + ticks);
+                // Text tables: every .bin and .mes under the workspace read on the window thread.
+                DqixTextBrowser text = new DqixTextBrowser();
+                text.Dock = DockStyle.Fill;
+                frame.Controls.Clear();
+                frame.Controls.Add(text);
+                Application.DoEvents();
+                ticks = 0; timer.Start(); started = DateTime.UtcNow;
+                text.LoadFromDirectory(resolved.Workspace);
+                long textMs = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+                timer.Stop();
+                Console.Out.WriteLine("text tables " + text.TableCount + " held the window " + textMs + " ms; timer ticks during " + ticks);
+                // Export: 6,451 typed rows to three files on the window thread.
+                string export = Path.Combine(folder, "export");
+                if (Directory.Exists(export)) Directory.Delete(export, true);
+                ticks = 0; timer.Start(); started = DateTime.UtcNow;
+                string report = DqixGameplayData.Export(rows, export, "gameplay");
+                long exportMs = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+                timer.Stop();
+                Console.Out.WriteLine("export " + rows.Count + " row(s) held the window " + exportMs + " ms; timer ticks during " + ticks + "; " + report);
+                // Startup: the prepared workspace opened through the same call the window makes.
+                CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
+                if (located == null) Console.Out.WriteLine("startup not measured: no checkpoint under the workspace");
+                else
+                {
+                    ticks = 0; timer.Start(); started = DateTime.UtcNow;
+                    using (StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { }))
+                    {
+                        long startupMs = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+                        timer.Stop();
+                        Console.Out.WriteLine("startup held the window " + startupMs + " ms; timer ticks during " + ticks);
+                    }
+                }
+                frame.Hide();
+            }
+            return 0;
+        }
+
         // Every string parameter of every script text table under the workspace, typed, then exported
         // three ways. The panel picture is the same panel the app shows.
         static int GameplayProbe(string[] args)
@@ -468,7 +643,7 @@ namespace Dqix
                 typed.Dock = DockStyle.Fill;
                 frame.Controls.Add(typed);
                 Application.DoEvents();
-                typed.Show(rows, 400);
+                typed.ShowRows(rows, 400);
                 Application.DoEvents();
                 Shot(frame, Path.Combine(folder, "gameplay-grid.png"));
                 Console.Out.WriteLine("grid " + typed.RowCount + " row(s); " + typed.SummaryText);

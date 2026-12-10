@@ -147,6 +147,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixWorkers.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixWorkers.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  3.0
+                                   },
+                      "Note":  "Drives the real controls: the catalog walk stops when cancelled instead of returning a short list, the async catalog load shows every row when it finishes and leaves the list and a message behind when it is cancelled, the gameplay export throws and removes its folder when it is cancelled and keeps three files when it finishes, and the panel's own Cancel stops its worker and removes the folder it made. 17 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixGameplayData.ps1",
                       "Area":  "workspace",
                       "Classification":  "rom-free",

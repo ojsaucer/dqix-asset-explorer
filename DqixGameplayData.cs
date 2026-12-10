@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 // Typed gameplay records, as the game's own script tables carry them. One row is one string
 // parameter of one instruction, because that is the only gameplay structure this repository has
@@ -30,6 +31,9 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
 {
     private readonly System.Windows.Forms.DataGridView grid = new System.Windows.Forms.DataGridView();
     private readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
+    private readonly System.Windows.Forms.Button cancelButton = new System.Windows.Forms.Button();
+    private readonly DqixWorker worker = new DqixWorker();
+    private List<DqixGameplayRow> loaded = new List<DqixGameplayRow>();
 
     public DqixGameplayGrid()
     {
@@ -48,8 +52,20 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         title.Padding = new System.Windows.Forms.Padding(8, 8, 8, 4);
         summary.AutoSize = true;
         summary.Padding = new System.Windows.Forms.Padding(8, 0, 8, 6);
-        layout.Controls.Add(title, 0, 0);
+        cancelButton.Text = "Cancel"; cancelButton.AutoSize = true; cancelButton.Enabled = false;
+        cancelButton.Name = "CancelGameplayWork";
+        cancelButton.Click += delegate { CancelWork(); };
+        System.Windows.Forms.FlowLayoutPanel heading = new System.Windows.Forms.FlowLayoutPanel();
+        heading.AutoSize = true; heading.Dock = System.Windows.Forms.DockStyle.Fill;
+        heading.Controls.Add(title); heading.Controls.Add(cancelButton);
+        layout.Controls.Add(heading, 0, 0);
         layout.Controls.Add(summary, 0, 1);
+        worker.Report = delegate(string message)
+        {
+            if (!IsHandleCreated) { summary.Text = message; cancelButton.Enabled = worker.IsBusy; return; }
+            try { BeginInvoke((Action)delegate { summary.Text = message; cancelButton.Enabled = worker.IsBusy; }); }
+            catch (InvalidOperationException) { }
+        };
         grid.Dock = System.Windows.Forms.DockStyle.Fill;
         grid.ReadOnly = true;
         grid.AllowUserToAddRows = false;
@@ -73,12 +89,62 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     public System.Windows.Forms.DataGridView Grid { get { return grid; } }
     public string SummaryText { get { return summary.Text; } }
     public int RowCount { get { return grid.Rows.Count; } }
+    public DqixWorker Worker { get { return worker; } }
+    public List<DqixGameplayRow> Rows { get { return loaded; } }
+    public void CancelWork() { worker.Cancel(); }
+
+    // Reads every script table under a directory on a worker thread and shows the rows when the read
+    // finishes. A cancel leaves the table as it was; nothing partial is shown.
+    public void LoadDirectoryAsync(string directory)
+    {
+        if (worker.IsBusy) throw new InvalidOperationException("Gameplay work is already running.");
+        if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory)) throw new DirectoryNotFoundException("No directory: " + directory);
+        List<string> files = new List<string>();
+        files.AddRange(Directory.GetFiles(directory, "str_*.bin", SearchOption.AllDirectories));
+        files.AddRange(Directory.GetFiles(directory, "*.mes", SearchOption.AllDirectories));
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+        cancelButton.Enabled = true;
+        summary.Text = "Reading " + files.Count + " table file(s) on a worker; Cancel leaves this table as it is.";
+        worker.Start("Gameplay load", delegate(CancellationToken token)
+        {
+            List<DqixGameplayRow> read = new List<DqixGameplayRow>();
+            int refused = 0;
+            foreach (string path in files)
+            {
+                DqixWorker.ThrowIfCancelled(token);
+                try { read.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
+                catch (InvalidDataException) { refused++; }
+            }
+            DqixWorker.ThrowIfCancelled(token);
+            if (refused > 0) summary.Text = refused + " table file(s) refused.";
+            if (!IsHandleCreated) { loaded = read; ShowRows(read, 400); return; }
+            Invoke((Action)delegate { loaded = read; ShowRows(read, 400); });
+        });
+    }
+
+    // Writes the rows that are shown. A cancel removes the folder it made, so no half-written export
+    // is left behind.
+    public void ExportAsync(string folder, string stem)
+    {
+        if (worker.IsBusy) throw new InvalidOperationException("Gameplay work is already running.");
+        List<DqixGameplayRow> rows = loaded;
+        if (rows.Count == 0) throw new InvalidOperationException("Load gameplay rows before exporting them.");
+        cancelButton.Enabled = true;
+        summary.Text = "Exporting " + rows.Count + " row(s) on a worker; Cancel removes the folder.";
+        worker.Start("Gameplay export", delegate(CancellationToken token)
+        {
+            string report = DqixGameplayData.Export(rows, folder, stem, delegate { return token.IsCancellationRequested; });
+            if (!IsHandleCreated) { summary.Text = report; return; }
+            Invoke((Action)delegate { summary.Text = report; });
+        });
+    }
 
     // Shows the rows as they come, and says on screen how many meanings are proved and how many are
     // unknown. A cap keeps the control honest on a workspace with thousands of rows.
-    public void Show(List<DqixGameplayRow> rows, int cap)
+    public void ShowRows(List<DqixGameplayRow> rows, int cap)
     {
         if (rows == null) throw new InvalidDataException("Rows are required.");
+        loaded = rows;
         grid.SuspendLayout();
         grid.Rows.Clear();
         int unknown = 0, limit = cap > 0 ? Math.Min(cap, rows.Count) : rows.Count;
@@ -289,25 +355,52 @@ public static class DqixGameplayData
     // compares it with the rows it came from. Returns one line for the report.
     public static string Export(List<DqixGameplayRow> rows, string destination, string stem)
     {
+        return Export(rows, destination, stem, null);
+    }
+
+    // The same export with a checkpoint between the files. A cancel deletes the folder this call made,
+    // so a stopped export leaves no half-written CSV, JSON or note.
+    public static string Export(List<DqixGameplayRow> rows, string destination, string stem, Func<bool> cancelled)
+    {
         if (rows == null) throw new InvalidDataException("Rows are required.");
         if (String.IsNullOrEmpty(destination)) throw new InvalidDataException("A destination directory is required.");
         string full = Path.GetFullPath(destination);
         DqixExportRules.RequireNewFolder(full);
         Directory.CreateDirectory(full);
+        try
+        {
         string csvPath = Path.Combine(full, stem + ".csv");
         string jsonPath = Path.Combine(full, stem + ".json");
         string notePath = Path.Combine(full, stem + ".schema.md");
+        Check(cancelled);
         File.WriteAllText(csvPath, ToCsv(rows), new UTF8Encoding(false));
+        Check(cancelled);
         string json = ToJson(rows);
         File.WriteAllText(jsonPath, json, new UTF8Encoding(false));
+        Check(cancelled);
         File.WriteAllText(notePath, SchemaNote(), new UTF8Encoding(false));
+        Check(cancelled);
         List<DqixGameplayRow> readBack = ReadCsv(File.ReadAllText(csvPath));
         string difference = Compare(rows, readBack);
         if (difference != null) throw new InvalidDataException("The CSV does not read back as written: " + difference);
         string again = ToJson(readBack);
         if (!String.Equals(again, json, StringComparison.Ordinal))
             throw new InvalidDataException("The JSON built from the CSV differs from the written JSON.");
+        // A cancel that arrived while the last file was being written still removes everything, so a
+        // cancelled export never leaves a complete-looking folder behind.
+        Check(cancelled);
         return rows.Count + " row(s); CSV reads back identical field by field; JSON rebuilt from the CSV is byte-identical.";
+        }
+        catch (OperationCanceledException)
+        {
+            try { Directory.Delete(full, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
+    }
+
+    static void Check(Func<bool> cancelled)
+    {
+        if (cancelled != null && cancelled()) throw new OperationCanceledException();
     }
 
     public static string SchemaNote()

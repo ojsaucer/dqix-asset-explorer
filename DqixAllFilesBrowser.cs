@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 // P1-03: one surface for every file in the prepared workspace, with a
@@ -483,6 +484,11 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly Button pagePrevious = new Button();
     private readonly Button pageNext = new Button();
     private readonly Button pageLast = new Button();
+    // The catalog load runs on its own thread when a caller asks for it, so a 27-second walk does not
+    // hold the window. The button and the status line belong to the same worker.
+    private readonly DqixWorker loader = new DqixWorker();
+    private readonly Button cancelLoad = new Button();
+    private string loadingRoot;
     public DqixAllFilesBrowser() : this(4096) { }
 
     public DqixAllFilesBrowser(int hexPreviewBytes)
@@ -570,7 +576,11 @@ public sealed class DqixAllFilesBrowser : UserControl
                 if (dialog.ShowDialog(this) == DialogResult.OK) LoadCatalog(dialog.SelectedPath);
             }
         };
+        cancelLoad.Text = "Cancel load"; cancelLoad.AutoSize = true; cancelLoad.Name = "CancelCatalogLoad";
+        cancelLoad.Enabled = false; cancelLoad.AccessibleDescription = "Stop the catalog load that is running.";
+        cancelLoad.Click += delegate { CancelLoad(); };
         actions.Controls.Add(offsetBox); actions.Controls.Add(lengthBox); actions.Controls.Add(goToOffset);
+        actions.Controls.Add(cancelLoad);
         exportMember.Text = "Export member"; exportMember.AutoSize = true; exportMember.Name = "ExportArchiveMember";
         exportMember.Click += delegate { ExportSelectedArchiveMember(null); };
         // Whole-package export (and the movie/text/raw routes) had no button: ExportSelectedArchive
@@ -893,7 +903,45 @@ public sealed class DqixAllFilesBrowser : UserControl
             status.Text = "All Files unavailable: no prepared workspace directory.";
             return;
         }
-        allEntries.Clear(); allEntries.AddRange(DqixAllFiles.Enumerate(root));
+        ApplyEntries(DqixAllFiles.Enumerate(root));
+    }
+
+    // Starts the same load on a worker thread. The list changes only when the walk finishes: a cancel
+    // leaves the rows that were already shown, and the status line says so.
+    public void LoadFromRootAsync(string root)
+    {
+        if (loader.IsBusy) throw new InvalidOperationException("A catalog load is already running.");
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) throw new DirectoryNotFoundException("No prepared workspace directory: " + root);
+        loadingRoot = root;
+        status.Text = "Loading the catalog on a worker; the Cancel button stops it.";
+        cancelLoad.Enabled = true;
+        loader.Report = delegate(string message)
+        {
+            string shown = message;
+            if (loader.CancelRequested) shown = "Catalog load cancelled; the list is unchanged.";
+            if (!IsHandleCreated) { status.Text = shown; cancelLoad.Enabled = loader.IsBusy; return; }
+            try { BeginInvoke((Action)delegate { status.Text = shown; cancelLoad.Enabled = loader.IsBusy; }); }
+            catch (InvalidOperationException) { }
+        };
+        loader.Start("Catalog load", delegate(CancellationToken token)
+        {
+            List<DqixAllFileEntry> loaded = DqixCatalogLoad.Build(loadingRoot, delegate { return token.IsCancellationRequested; });
+            DqixWorker.ThrowIfCancelled(token);
+            if (!IsHandleCreated) { ApplyEntries(loaded); return; }
+            Invoke((Action)delegate { ApplyEntries(loaded); });
+        });
+    }
+
+    public void CancelLoad() { loader.Cancel(); }
+    public DqixWorker Loader { get { return loader; } }
+    public bool LoadIsBusy { get { return loader.IsBusy; } }
+
+    // Puts a finished list on screen. Everything that reads the catalog goes through here, so the
+    // filtered list, the family choices and the page header always agree.
+    public void ApplyEntries(List<DqixAllFileEntry> loaded)
+    {
+        if (loaded == null) throw new ArgumentNullException("loaded");
+        allEntries.Clear(); allEntries.AddRange(loaded);
         int duplicateLeaves = DqixResourceIdentity.DuplicateLeafCount(allEntries);
         duplicateLeafNote = duplicateLeaves > 0 ? " " + duplicateLeaves + " duplicated file name(s) are distinct resources by full source path." : String.Empty;
         if (allEntries.Count == 0)

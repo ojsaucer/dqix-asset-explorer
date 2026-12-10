@@ -971,3 +971,52 @@ from the CSV is byte-identical`. Pictures: `gameplay-grid.png` (the typed grid) 
 Gap, named: the grid is not yet wired into the shell's navigation column. The shell is the GUI chat's
 file, and blocker 9 owns that wiring, so this panel is reachable from a probe here, not from the app's
 navigation yet.
+
+## Blocker 10 — expensive operations on cancellable workers
+
+Measured on the prepared workspace with `-WorkerProbe`, which runs each operation on the window
+thread and counts the 25 ms timer ticks the window answered while it ran. Zero ticks means the window
+could not answer at all.
+
+| Operation | Held the window | Ticks during |
+| --- | --- | --- |
+| Catalog load (`DqixAllFilesBrowser.LoadFromRoot`, 154,177 rows) | 27,774 ms | 0 |
+| Text tables (`DqixTextBrowser.LoadFromDirectory`, 110 tables, every `.bin` and `.mes` scanned) | 5,300 ms | 0 |
+| Gameplay export (6,451 rows, three files) | 180 ms | 0 |
+| Startup open (`StartupService.Open`) | 2,563 ms | 0 |
+
+Moved to a worker this turn:
+
+- **Catalog load.** `DqixAllFilesBrowser.LoadFromRootAsync(root)` walks on a worker and applies the
+  list only when the walk finishes. `CancelLoad()` stops it; the rows already shown stay, and the
+  status line reads `Catalog load cancelled; the list is unchanged.` The panel has its own
+  `Cancel load` button, off while idle.
+- **Gameplay read.** `DqixGameplayGrid.LoadDirectoryAsync(directory)` reads the tables on a worker;
+  a cancel leaves the table as it was.
+- **Gameplay export.** `DqixGameplayGrid.ExportAsync(folder, stem)` writes on a worker.
+  `DqixGameplayData.Export(rows, folder, stem, cancelled)` checks between files and once more at the
+  end, and deletes the folder it made when a cancel lands, so a stopped export leaves nothing.
+
+Real run on 2026-12-10, `-CancelProbe`, which starts each operation, cancels part way and pumps the
+window's messages meanwhile:
+
+```
+catalog: cancel after 1200 ms; window answered 38 tick(s); stopped 113 ms after the cancel;
+         rows shown 0; status Catalog load cancelled; the list is unchanged.
+gameplay load: cancel after 150 ms; window answered 1 tick(s); stopped 101 ms after the cancel;
+         rows shown 0 (was 0); status Gameplay load cancelled.
+gameplay export: cancel after 150 ms; window answered 4 tick(s); stopped 65 ms after the cancel;
+         output folder exists False; status Gameplay export cancelled.
+```
+
+The window answered 38 times during 1.2 s of the 27-second catalog walk, and the output folder was
+gone after the cancelled export. Pictures: `cancel-catalog.png` (status line on the real panel),
+`cancel-gameplay.png`.
+
+Left on the window thread, named rather than hidden:
+
+- `DqixTextBrowser.LoadFromDirectory` (5.3 s). The panel is in `DqixTextureViewer.cs`, the GUI chat's
+  file; the shell should call it through a worker the same way.
+- The viewer's own export buttons. Not measured here.
+- `StartupService.Open` already takes a `CancellationToken`; the shell must call it from a
+  `DqixWorker` and cancel with `DqixWorker.Cancel`.
