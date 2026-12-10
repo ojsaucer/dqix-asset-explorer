@@ -4003,6 +4003,7 @@ public sealed class DqixTextureViewer : Form
             nativeStatus.MaximumSize = spriteStatus.MaximumSize = mapping.MaximumSize = animationDetails.MaximumSize = new Size(width, 0);
         };
         Shown += delegate {
+            DqixWindowTheme.Apply(Handle, theme.IsDark);
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             ArrangeDefaultPanes();
             split.SplitterDistance = Math.Max(350, Math.Min(split.Width - 404, split.Width / 2));
@@ -4790,6 +4791,9 @@ public sealed class DqixTextureViewer : Form
             // opaque themed surface instead, so the text sits on the same color as the panel.
             // Windows draws the tab page frame in the system window colour, so the themed tab control
             // repaints it in the window colour. This is the one-pixel bright line the dark picture showed.
+            // Windows paints the title bar, the scroll bars and the edit borders itself. This asks it
+            // to use its dark set for them; an older build ignores the request and keeps its colours.
+            DqixWindowTheme.Apply(Handle, theme.IsDark);
             DqixThemedTabs themedTabs = inspectorTabs as DqixThemedTabs;
             if (themedTabs != null) themedTabs.FrameColor = theme.IsDark ? theme.Window : Color.Empty;
             foreach (SplitContainer themedSplit in new SplitContainer[] { browserSplit, mapSplit })
