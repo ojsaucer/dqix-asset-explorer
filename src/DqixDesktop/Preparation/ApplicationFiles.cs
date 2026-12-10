@@ -14,6 +14,8 @@ namespace Dqix.Preparation
             "dqix-release-files.json",
             "Open-DqixTextureViewer.cmd",
             "Open-DqixTextureViewer.vbs",
+            "DqixGameplayData.cs",
+            "DqixWork.cs",
             "DqixSpritePreview.cs",
             "DqixTextureExport.cs",
             "DqixTextureViewer.cs",

@@ -4406,6 +4406,10 @@ public sealed class DqixTextureViewer : Form
     // Both use the code that already exists; neither changes native bytes.
     private string ShellWorkspaceRoot()
     {
+        // A caller can name a different folder, so a preparation can be tried without touching the
+        // workspace this window has open.
+        string chosen = Environment.GetEnvironmentVariable("DQIX_PREPARE_WORKSPACE");
+        if (!String.IsNullOrEmpty(chosen)) return chosen;
         try
         {
             string preferences = shellLayoutDirectory;
@@ -4415,11 +4419,24 @@ public sealed class DqixTextureViewer : Form
         catch (Exception) { return null; }
     }
 
+    // The preparation scripts sit beside the program in a shipped bundle, and above it when the
+    // program runs from a build folder. The nearest folder that holds the script wins.
+    private static string PrepareScriptRoot()
+    {
+        DirectoryInfo folder = new DirectoryInfo(AppContext.BaseDirectory);
+        for (int level = 0; level < 6 && folder != null; level++)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "Prepare-DqixWorkspace.ps1"))) return folder.FullName;
+            folder = folder.Parent;
+        }
+        return AppContext.BaseDirectory;
+    }
+
     private void OpenPreparationDialog()
     {
         string workspace = ShellWorkspaceRoot();
         if (String.IsNullOrEmpty(workspace)) { status.Text = "Preparation needs a workspace folder; this window has none."; return; }
-        using (Dqix.Preparation.RomPicker picker = new Dqix.Preparation.RomPicker(AppContext.BaseDirectory, workspace))
+        using (Dqix.Preparation.RomPicker picker = new Dqix.Preparation.RomPicker(PrepareScriptRoot(), workspace))
         {
             picker.ShowDialog(this);
             status.Text = String.IsNullOrEmpty(picker.PreparedBuildDirectory)
@@ -4437,8 +4454,11 @@ public sealed class DqixTextureViewer : Form
         string report = Path.Combine(folder, "report.txt");
         System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
             "-SelfTest -Workspace \"" + workspace + "\" -Screenshots \"" + Path.Combine(folder, "shots") + "\" -Report \"" + report + "\"");
-        start.UseShellExecute = false;
-        start.CreateNoWindow = true;
+        // The self-test runs in a second process so this window stays usable. It starts the same way a
+        // shell starts it: normal handles and the folder that holds the preparation scripts, because a
+        // launch with no console and an inherited working folder has been seen to stall a picture step.
+        start.UseShellExecute = true;
+        start.WorkingDirectory = PrepareScriptRoot();
         System.Diagnostics.Process.Start(start);
         status.Text = "Self-test started in a second process. Its report will be " + report;
     }

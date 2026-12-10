@@ -46,6 +46,9 @@ namespace Dqix.Preparation
             pick.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             pathBox.Dock = DockStyle.Fill;
             pathBox.AccessibleName = "ROM path";
+            // A path typed or pasted in has to be read as well as one chosen with Browse, so Prepare
+            // turns on and the title line shows which ROM was found.
+            pathBox.TextChanged += delegate { Inspect(pathBox.Text); };
             browse.Text = "Browse..."; browse.AutoSize = true;
             browse.Click += delegate { Browse(); };
             prepare.Text = "Prepare"; prepare.AutoSize = true; prepare.Enabled = false;
