@@ -137,7 +137,8 @@ public static class DqixMapGeometryExport
         if (writtenParts == 0)
         {
             if (!allowEmpty) throw new InvalidDataException("The map decoded no geometry to write (" + parts.Count + " part(s)).");
-            text.Append("# This map decoded no collision model geometry.\r\n");
+            text.Append("# This map decoded no collision model geometry. The collision surface is the BMBL block,\r\n");
+            text.Append("# which this tool does not decode, so nothing is written here and no model geometry is used.\r\n");
         }
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(false, true));
     }
@@ -169,6 +170,9 @@ public static class DqixMapGeometryExport
         json.Append("  \"SchemaVersion\": ").Append(SchemaVersion.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
         json.Append("  \"Kind\": \"").Append(Kind).Append("\",\r\n");
         json.Append("  \"MapId\": \"").Append(r.MapId).Append("\",\r\n");
+        json.Append("  \"GeometryScope\": \"model-only\",\r\n");
+        json.Append("  \"CollisionDecoded\": false,\r\n");
+        json.Append("  \"Note\": \"Model geometry is the placed scene models decoded from the .ambl and .amdj. Collision is the BMBL block, which this tool reports but does not decode; the collision file is empty and says so.\",\r\n");
         json.Append("  \"TimeOfDay\": ").Append(r.TimeOfDay.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
         json.Append("  \"SourceArchives\": [\r\n");
         Archive(json, r.AmblPath, r.AmblSHA256);

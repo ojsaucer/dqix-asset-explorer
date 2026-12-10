@@ -1833,7 +1833,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); canvas.Name = "MapCanvas";
         canvas.AccessibleName = "Map view";
         status.AutoSize = true; status.Name = "MapViewStatus"; status.AutoEllipsis = true;
-        status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." : "Pick a map id to load it.";
+        status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." :
+            "Pick a map id to load it. Geometry export writes the placed models only; the collision surface (BMBL) is not decoded.";
         layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(canvas, 0, 1); layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };
@@ -1956,7 +1957,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                 DqixMapGeometryExport.Result written = GeometryAction(area, dialog.SelectedPath);
                 status.Text = "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
                     written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
-                    Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) + ".";
+                    Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) +
+                    ". Model geometry only: collision (BMBL) is not decoded, so the collision file is empty.";
             }
             catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
         }

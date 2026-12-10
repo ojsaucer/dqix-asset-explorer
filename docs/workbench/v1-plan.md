@@ -97,6 +97,29 @@ the map models from `.amdj` at their transforms, and export the visible geometry
 plus a PNG thumbnail.
 Level: maps 3 -> 5 for the basic view; layout fidelity stays deferred.
 
+### Documented limitation: the map archives carry no collision mesh
+
+Map geometry export is **model geometry only**. The collision surface is not in the map archives of
+this ROM, so the collision file is empty and says so; model geometry is never substituted for it.
+
+Evidence, measured on the prepared USA build on 2026-12-10 with the LZ10-decoded members printed:
+
+- `B01M05.ambl` (17,544 bytes) has three members: a **176-byte `BMBL` script** (LZ10 from 107
+  bytes), a 48-byte record (the `.dat` text resource), and a 34,764-byte `BTX0` texture bank.
+- The `BMBL` script header is `09 00 00 00 / 90 00 00 00 / 12 00 00 00 / 02 00 00 00`. Its records
+  use the opcodes `0x64`, `0x65`, `0x6c`, `0x6e` and `0x70` - the same script family as the `.amdj`
+  scene script. It holds no vertex data and no `BMD0`, `MDL0` or `BTX0` block.
+- The same 176 + 48 layout holds for `B01M06`, `B02M01`, `B03M01`, `B10M01` and `F01M01`, each with
+  one texture bank; `E01M01` has 176 + 48 and two texture banks. No map sampled has a larger `BMBL`.
+- `B01M05.amdj` (17,308 bytes) has twelve members: a 944-byte scene script, nine `BMD0` models and
+  one `BTA0`. No resource is a collision model.
+- The scene loader counts `CollisionResources` from the map script and found 0 on all seven maps run.
+
+What that means: there is nothing to decode as collision in `.ambl` or `.amdj`, and the count of
+collision resources is 0 for every map sampled. The Maps tab and the exported `.map.json` say so on
+every export: `GeometryScope` is `model-only`, `CollisionDecoded` is `false`, and the collision OBJ
+says the same in a comment.
+
 ## 9. Export safety and responsiveness sweep (R9)
 
 One export contract for every family: validated names, new-or-empty destination, `CreateNew`,
