@@ -1257,6 +1257,7 @@ public sealed class DqixTextureViewer : Form
     private bool playerPreviewIndexLoaded;
     private bool shellPlaceRestored;
     private string pendingAssetRestore;
+    private System.Windows.Forms.Timer nativeThemeSettle;
     private bool applyingTheme;
     private FlowLayoutPanel navigation;
     private TableLayoutPanel navigationLayout;
@@ -4004,6 +4005,8 @@ public sealed class DqixTextureViewer : Form
         };
         Shown += delegate {
             DqixWindowTheme.Apply(Handle, theme.IsDark);
+            DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
+            ScheduleNativeThemeRefresh();
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             ArrangeDefaultPanes();
             split.SplitterDistance = Math.Max(350, Math.Min(split.Width - 404, split.Width / 2));
@@ -4539,8 +4542,29 @@ public sealed class DqixTextureViewer : Form
         UpdateShellPanelControls();
     }
 
+    // One deferred pass, so a control whose window handle appears after the theme change still gets
+    // the dark handle. It changes no value and runs once per change.
+    private void ScheduleNativeThemeRefresh()
+    {
+        if (IsDisposed || Disposing) return;
+        if (nativeThemeSettle == null)
+        {
+            nativeThemeSettle = new System.Windows.Forms.Timer { Interval = 250 };
+            nativeThemeSettle.Tick += delegate
+            {
+                nativeThemeSettle.Stop();
+                DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
+            };
+        }
+        nativeThemeSettle.Stop();
+        nativeThemeSettle.Start();
+    }
+
     private void UpdateShellPanelControls()
     {
+        // A section can create its panel the first time it opens, so the native controls are given
+        // the dark theme handle again here, after every section change.
+        DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
         bool listSection = activeSection < 2;
         if (inspectorButton != null) { inspectorButton.Enabled = listSection; inspectorButton.Checked = listSection && inspectorVisible && !previewExpanded; }
         if (previewButton != null) { previewButton.Enabled = listSection; previewButton.Checked = listSection && previewExpanded; }
@@ -4794,6 +4818,13 @@ public sealed class DqixTextureViewer : Form
             // Windows paints the title bar, the scroll bars and the edit borders itself. This asks it
             // to use its dark set for them; an older build ignores the request and keeps its colours.
             DqixWindowTheme.Apply(Handle, theme.IsDark);
+            // One call per native control: Windows then draws its field, arrow and scroll bar in the
+            // dark set instead of the light system colours. The walk is repeated when a section opens
+            // because a panel can create its controls later.
+            DqixWindowTheme.ApplyToControlTree(this, theme.IsDark);
+            // A control created later, or shown later, has its window handle only then. One short
+            // settle pass after the window is up gives those controls the same handle.
+            ScheduleNativeThemeRefresh();
             DqixThemedTabs themedTabs = inspectorTabs as DqixThemedTabs;
             if (themedTabs != null) themedTabs.FrameColor = theme.IsDark ? theme.Window : Color.Empty;
             foreach (SplitContainer themedSplit in new SplitContainer[] { browserSplit, mapSplit })

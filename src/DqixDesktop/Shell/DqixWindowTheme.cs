@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Windows.Forms;
 
 /// <summary>
 /// Asks Windows to draw its own parts of this window in dark mode: the title bar and the common
@@ -23,6 +24,9 @@ public static class DqixWindowTheme
     [DllImport("uxtheme.dll", EntryPoint = "#135", SetLastError = true)]
     private static extern int SetPreferredAppModeForWindow(IntPtr window, bool allowDark);
 
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr window, string subApplication, string subIdList);
+
     public static void Apply(IntPtr window, bool dark)
     {
         if (window == IntPtr.Zero) return;
@@ -33,5 +37,48 @@ public static class DqixWindowTheme
         catch (Exception) { }
         try { SetPreferredAppModeForWindow(window, dark); }
         catch (Exception) { }
+    }
+
+    /// <summary>
+    /// Gives one native control the dark theme handle, which is the one call Windows needs to draw
+    /// its own field, arrow and scroll bar in the dark set. Best effort: a control that keeps its light
+    /// drawing is left as it is.
+    /// </summary>
+    public static void ApplyDarkControl(Control control)
+    {
+        if (control == null || !control.IsHandleCreated) return;
+        try
+        {
+            // The window must allow dark mode for this control before its theme handle takes effect.
+            // A drop-down and an edit field use their own dark theme class.
+            SetPreferredAppModeForWindow(control.Handle, true);
+            string themeName = control is ComboBox || control is TextBox ? "DarkMode_CFD" : "DarkMode_Explorer";
+            SetWindowTheme(control.Handle, themeName, null);
+            control.Invalidate();
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>Puts one control back to the standard theme handle.</summary>
+    public static void ApplyLightControl(Control control)
+    {
+        if (control == null || !control.IsHandleCreated) return;
+        try { SetWindowTheme(control.Handle, "", ""); }
+        catch (Exception) { }
+    }
+
+    /// <summary>
+    /// Applies the handle to every control of a kind Windows draws itself: a text field, a drop-down,
+    /// a list, a grid and its scroll bar. The walk repeats because a section can create its panel later.
+    /// </summary>
+    public static void ApplyToControlTree(Control root, bool dark, int depth = 0)
+    {
+        if (root == null || depth > 12) return;
+        if (root is ComboBox || root is TextBox || root is ListBox || root is ListView || root is TreeView ||
+            root is DataGridView || root is ScrollBar || root is RichTextBox || root is NumericUpDown)
+        {
+            if (dark) ApplyDarkControl(root); else ApplyLightControl(root);
+        }
+        foreach (Control child in root.Controls) ApplyToControlTree(child, dark, depth + 1);
     }
 }
