@@ -1221,6 +1221,30 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixMapGeometryExport.ps1",
+                      "Area":  "maps",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace with map archives",
+                                            "release folder with the pinned converter and the loose helper sources"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryExport.ps1 -Workspace <prepared data root> -Exe <release folder>\\DQIXAssetExplorer.exe -MapId B01M05",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  25
+                                   },
+                      "Note":  "Prints SKIP without -Workspace and -Exe. Exports one map through -MapGeometry, then reads the written OBJ files and checks that their vertex and triangle counts and bounds equal the JSON record, that the record names the map id and both source archives with full SHA256 values, and that a second export into the same folder is refused. Measured 2026-12-10 on B01M05: 16 parts, 12,114 vertices, 636 triangles, bounds -140 -4.8516 -138.1328 / 140 60.625 138.1328, 24 assertions. Collision: that map names no collision resource; the collision surface is BMBL, which this tool does not decode, so the collision file says so instead of guessing.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixMapAreaNavigation.ps1",
                       "Area":  "maps",
                       "Classification":  "real-checkpoint",

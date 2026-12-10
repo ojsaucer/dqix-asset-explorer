@@ -2358,6 +2358,7 @@ public sealed class DqixTextureViewer : Form
         MapView = new DqixMapViewPanel(library.ModelOptions, library.ModelOptions == null ? null :
             System.IO.Path.Combine(library.ModelOptions.Workspace, @"UNPACKED\data\data\map"));
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
+        MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None); };
         SplitContainer mapSplit = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         mapSplit.Panel1.Controls.Add(MapBrowser);
         mapSplit.Panel2.Controls.Add(MapView);

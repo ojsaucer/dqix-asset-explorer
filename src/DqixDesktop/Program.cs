@@ -68,13 +68,17 @@ namespace Dqix
             // Headless context stage on an existing build, so its bytes can be compared with the script.
             string contextBuild = Value(args, "-Context");
             if (!String.IsNullOrEmpty(contextBuild)) return Context(contextBuild, args);
+            // Headless map geometry export: one map, its placed models and its collision models, as OBJ
+            // files plus the JSON record, so a suite can check the numbers without a window.
+            string mapGeometry = Value(args, "-MapGeometry");
+            if (!String.IsNullOrEmpty(mapGeometry)) return MapGeometry(args, mapGeometry);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             if (HasSwitch(args, "-SelfTest")) return SelfTest(args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -284,6 +288,55 @@ namespace Dqix
                 File.WriteAllText(dump + "-app.txt", String.Join("\n", identity.ApplicationLines));
                 Console.Out.WriteLine("Lines written: " + dump + "-data.txt, " + dump + "-app.txt");
             }
+            return 0;
+        }
+
+        // The same model options startup builds, for a headless map export.
+        public static DqixModelOptions ModelOptionsFor(string workspace, string codeDirectory)
+        {
+            DqixModelOptions options = new DqixModelOptions();
+            options.Workspace = Path.GetFullPath(workspace);
+            options.CodeDirectory = Path.GetFullPath(codeDirectory);
+            options.CacheDirectory = Path.Combine(options.Workspace, "VIEWER_USER_DATA", "model-cache");
+            foreach (string name in new string[] { "DQIXAssetExplorer.exe", "DQIXAssetExplorer.dll", "DQIXAssetExplorer.deps.json", "DQIXAssetExplorer.runtimeconfig.json" })
+            {
+                string file = Path.Combine(options.CodeDirectory, name);
+                if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
+            }
+            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
+            {
+                string file = Path.Combine(options.CodeDirectory, name);
+                if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
+            }
+            if (options.HelperHashes.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four files.");
+            return options;
+        }
+
+        static int MapGeometry(string[] args, string mapId)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-MapGeometry needs -Out <folder>."); return 2; }
+            // The map files live in the build the checkpoint records, not at the data root.
+            Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(resolved.Workspace);
+            if (located == null) { Console.Error.WriteLine("-MapGeometry needs a prepared workspace."); return 2; }
+            Dictionary<string, object> checkpoint = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
+            object recorded;
+            string build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            DqixModelOptions options = ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
+            DqixMapGeometryExport.Result result;
+            try { result = DqixMapGeometryExport.Export(options, mapId, output, CancellationToken.None); }
+            catch (Exception failure) { Console.Error.WriteLine("Map geometry export failed: " + failure.Message); return 1; }
+            Console.Out.WriteLine("MapId = " + result.MapId);
+            Console.Out.WriteLine("Model = " + result.ModelPath);
+            Console.Out.WriteLine("Model parts = " + result.ModelParts.ToString(CultureInfo.InvariantCulture) + ", vertices = " + result.ModelVertices.ToString(CultureInfo.InvariantCulture) + ", triangles = " + result.ModelTriangles.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Model bounds = " + result.MinX.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MinY.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MinZ.ToString("0.####", CultureInfo.InvariantCulture) + " / " +
+                result.MaxX.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MaxY.ToString("0.####", CultureInfo.InvariantCulture) + " " + result.MaxZ.ToString("0.####", CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Collision = " + result.CollisionPath);
+            Console.Out.WriteLine("Collision parts = " + result.CollisionParts.ToString(CultureInfo.InvariantCulture) + ", vertices = " + result.CollisionVertices.ToString(CultureInfo.InvariantCulture) + ", triangles = " + result.CollisionTriangles.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("Report = " + result.ReportPath);
+            Console.Out.WriteLine("Archives = " + result.AmblPath + " " + result.AmblSHA256 + ", " + result.AmdjPath + " " + result.AmdjSHA256);
             return 0;
         }
 

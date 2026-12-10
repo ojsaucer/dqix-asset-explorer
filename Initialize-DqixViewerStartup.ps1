@@ -36,7 +36,7 @@ try {
     $helpers=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs','DqixTextureExport.cs','DqixTextureViewer.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixPreviewTiming.cs','DqixSavedSelections.cs','DqixViewerStartup.cs',
         'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPlayerAnimationSampler.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs','DqixDiagnostics.cs','DqixPortableProject.cs','DqixDecompReference.cs','DqixResearchStore.cs','DqixMonsterRelationshipProvider.cs','DqixBrowserShellModel.cs','DqixPreparationCache.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixResearchWindow.cs',
         'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs','DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs','DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs','DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs','DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs','DqixAssetCoverage.cs','DqixAudioInventory.cs','DqixMovieTools.cs','DqixMobiclip.cs')
-    $helpers += 'DqixAreaScenes.cs'
+    $helpers += 'DqixAreaScenes.cs','DqixMapGeometryExport.cs'
     $helpers += 'DqixDurableJson.cs'
     $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
     $bound=@($helpers)+@('Start-DqixTextureViewer.ps1','Initialize-DqixViewerStartup.ps1','DqixFileSafety.ps1','DqixPreparationFiles.cs','DqixWorkspace.ps1','DqixGraphicsAdmission.ps1','dqix-sprite-layout-evidence.json','dqix-language-evidence.json')
@@ -115,6 +115,7 @@ try {
     foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs')){$modelOptions.HelperHashes.Add($name,$hashes[$name])}
     $library.ModelOptions=$modelOptions
     $modelOptions.HelperHashes.Add('DqixAreaScenes.cs',$hashes['DqixAreaScenes.cs'])
+    $modelOptions.HelperHashes.Add('DqixMapGeometryExport.cs',$hashes['DqixMapGeometryExport.cs'])
     $CancellationToken.ThrowIfCancellationRequested()
     if($library.Items.Count -ne $checkpoint.CanonicalAssets -or $library.OccurrenceCount -ne $checkpoint.Occurrences){throw 'Catalog counts differ from validated checkpoint.'}
     $maps=[Management.Automation.PSObject[]]@()

@@ -113,6 +113,13 @@ namespace Dqix.Working
                 if (!File.Exists(file)) continue;
                 modelOptions.HelperHashes.Add(name, StartupService.Identity(file).SHA256);
             }
+            // The area and model decoders also bind the loose helper sources they were built from. They
+            // are part of the release, so their hashes bind the map and model previews to the same files.
+            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
+            {
+                string file = Path.Combine(modelOptions.CodeDirectory, name);
+                if (File.Exists(file)) modelOptions.HelperHashes[name] = Identity(file).SHA256;
+            }
             if (modelOptions.HelperHashes.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four files.");
             library.ModelOptions = modelOptions;
 

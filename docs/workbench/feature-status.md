@@ -298,6 +298,20 @@ resource it turns out to be. Real examples: `B01M05.ambl` -> 176-byte `B01M0500.
 textures. The geometry block is not interpreted: that stays in the post-release backlog, and the
 raw member export is the V1.0 answer for it.
 
+### A map's own geometry is written to files
+
+The Maps tab writes what the map decodes, not a picture of it: `Export map geometry...` runs the
+same scene loader the preview runs and writes `<map>.model.obj` (the placed BMD0 models in decoded
+scene coordinates), `<map>.collision.obj` (a comment-only file today, see below) and
+`<map>.map.json` (map id, the `.ambl` and `.amdj` paths with full SHA256 values, counts, day phase,
+bounds and the refusal-free bookkeeping). The destination must not already hold those files. The
+headless form is `-MapGeometry <id> -Workspace <prepared root> -Out <folder>`, and
+`Test-DqixMapGeometryExport.ps1` exports `B01M05` and re-reads the files: 16 parts, 12,114
+vertices, 636 triangles, bounds `-140 -4.8516 -138.1328 / 140 60.625 138.1328` (24 checks).
+Collision geometry is not decoded: the collision surface is the `BMBL` block, this loader reports
+its resource count and does not parse its geometry, so the collision file states that instead of
+substituting model geometry.
+
 ### What was deliberately not done
 
 - No Mobiclip decoder, no Nitro curve-exact sampling, no audio mixer: see the backlog file.

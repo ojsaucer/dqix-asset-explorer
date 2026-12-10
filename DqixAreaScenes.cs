@@ -343,6 +343,8 @@ public static class DqixAreaScenes
     public sealed class Scene : IDisposable
     {
         public string Area, Directory, Evidence;
+        // The two archives the scene was decoded from, with their hashes, so an export can name its source.
+        public string AmblPath, AmblSHA256, AmdjPath, AmdjSHA256;
         public int SourceFrames = 1, Resources, Instances, CollisionResources, MissingResources, OmittedPlacements;
         public Rect3D Bounds = Rect3D.Empty;
         public readonly List<PartState> States = new List<PartState>();
@@ -482,7 +484,7 @@ public static class DqixAreaScenes
         var amdj = ReadArchive(DqixModelResources.LocalPath(map, area + ".amdj"), token);
         string cache = DqixModelResources.LocalPath(options.Workspace, options.CacheDirectory);
         string root = DqixModelResources.LocalPath(cache, "area-" + Guid.NewGuid().ToString("N")); System.IO.Directory.CreateDirectory(root);
-        var scene = new Scene { Area = area, Directory = root }; var evidence = new StringBuilder();
+        var scene = new Scene { Area = area, Directory = root, AmblPath = ambl.Path, AmblSHA256 = ambl.SHA256, AmdjPath = amdj.Path, AmdjSHA256 = amdj.SHA256 }; var evidence = new StringBuilder();
         try
         {
             evidence.AppendLine(Version + ": preview only; no texture admission or replacement/export.");
@@ -1795,6 +1797,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly Forms.PictureBox canvas = new Forms.PictureBox();
     readonly Forms.Label status = new Forms.Label();
     readonly Forms.Button exportButton = new Forms.Button();
+    readonly Forms.Button geometryButton = new Forms.Button();
     CancellationTokenSource cancel;
     int generation;
     Bitmap image;
@@ -1802,6 +1805,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     public int PartCount, TriangleCount, MarkerCount;
     public long LoadMilliseconds;
     public Func<string, DqixPreviewExport.StillResult> ExportAction;
+    // Writes the map's own decoded geometry (OBJ plus a JSON record) to the chosen folder. Takes the
+    // map id, because the drawn image and the geometry come from the same map.
+    public Func<string, string, DqixMapGeometryExport.Result> GeometryAction;
 
     public DqixMapViewPanel(DqixModelOptions options, string mapRoot)
     {
@@ -1820,6 +1826,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         exportButton.Text = "Export map image..."; exportButton.AutoSize = true; exportButton.Enabled = false;
         exportButton.Name = "ExportMapImage"; exportButton.AccessibleName = "Export the current map image as PNG";
         toolbar.Controls.Add(exportButton);
+        geometryButton.Text = "Export map geometry..."; geometryButton.AutoSize = true; geometryButton.Enabled = false;
+        geometryButton.Name = "ExportMapGeometry"; geometryButton.AccessibleName = "Export the current map's own geometry as OBJ and JSON";
+        toolbar.Controls.Add(geometryButton);
         canvas.Dock = Forms.DockStyle.Fill; canvas.SizeMode = Forms.PictureBoxSizeMode.Zoom;
         canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); canvas.Name = "MapCanvas";
         canvas.AccessibleName = "Map view";
@@ -1828,6 +1837,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(canvas, 0, 1); layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };
+        geometryButton.Click += delegate { GuardGeometry(); };
         picker.SelectedIndexChanged += delegate
         {
             string chosen = picker.SelectedItem as string;
@@ -1886,6 +1896,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                     {
                         if (mine != generation) { drawn.Dispose(); return; }
                         image = drawn; canvas.Image = drawn; exportButton.Enabled = true;
+                        geometryButton.Enabled = GeometryAction != null;
                         PartCount = parts.Count; TriangleCount = triangles; LoadMilliseconds = milliseconds; MarkerCount = 0;
                         status.Text = mapId + ": " + parts.Count + " parts, " + triangles + " triangles, " + instances + " placed objects, "
                             + untextured + " untextured, loaded in " + milliseconds + " ms. Markers: 0 (the .bmbl script carries no decoded positions for this map).";
@@ -1930,6 +1941,25 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         FileInfo written = new FileInfo(result.PngPath);
         status.Text = "Exported " + Path.GetFileName(result.PngPath) + " (" + written.Length.ToString("N0") + " bytes).";
         return result;
+    }
+
+    void GuardGeometry()
+    {
+        if (String.IsNullOrEmpty(area)) { Forms.MessageBox.Show(this, "Pick a map first.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        if (GeometryAction == null) { Forms.MessageBox.Show(this, "Map geometry export is not wired.", "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); return; }
+        using (Forms.FolderBrowserDialog dialog = new Forms.FolderBrowserDialog())
+        {
+            dialog.Description = "Choose an empty folder for the map geometry.";
+            if (dialog.ShowDialog(this) != Forms.DialogResult.OK) return;
+            try
+            {
+                DqixMapGeometryExport.Result written = GeometryAction(area, dialog.SelectedPath);
+                status.Text = "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
+                    written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
+                    Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) + ".";
+            }
+            catch (Exception error) { Forms.MessageBox.Show(this, error.Message, "Export map geometry", Forms.MessageBoxButtons.OK, Forms.MessageBoxIcon.Warning); }
+        }
     }
 
     void Guard()
