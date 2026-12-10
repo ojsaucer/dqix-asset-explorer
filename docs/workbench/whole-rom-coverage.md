@@ -7,16 +7,16 @@ per family, one row per file signature, and the 40 content identities held by th
 
 | | Count |
 | --- | --- |
-| Files in the prepared workspace | 154,218 |
+| Files in the prepared workspace | 154,232 |
 | Files in the ROM population (what this report counts) | **79,695** |
-| Tool output excluded from the population | 74,523 |
+| Tool output excluded from the population | 74,537 |
 | Unique resource paths (= identities in this report) | 79,695 |
 | Unique contents (SHA-256 of the file's own bytes) | **63,051** |
 | Contents held by more than one path | 6,107 |
 | Leaf names shared by two or more paths | 2,850 |
 | Bytes in the population | 1,330,930,784 (1.33 GB) |
-| **Fully supported** | **48,671 files / 41,378 unique contents** |
-| **Partly supported** | **31 files / 31 unique contents** |
+| **Fully supported** | **48,699 files / 41,406 unique contents** |
+| **Partly supported** | **3 files / 3 unique contents** (audio) |
 | Raw only | 0 files |
 | Unidentified | 30,993 files / 21,734 unique contents |
 
@@ -54,7 +54,7 @@ per family, one row per file signature, and the 40 content identities held by th
 | animation | 16,567 | 13,006 | `BCA0` | sampling through the player preview | JSON clip for `BCA0`, `BMA0`, `BTA0`, `BTP0` | fully supported |
 | package | 5,546 | 4,903 | `NARC` | member list, archive summary | single member, byte for byte | fully supported |
 | map | 2,014 | 2,010 | `NARC` | scene placement, day phase | OBJ model, OBJ collision, JSON report | fully supported |
-| font | 28 | 28 | `0x12000C0C` | glyph sheet (code path, not run here) | PNG per glyph (not run here) | partly supported |
+| font | 28 | 28 | `0x12000C0C` | glyph sheet, three banks | PNG per glyph | fully supported |
 | movie | 6 | 6 | `MODS` | built-in player | MP4 | fully supported |
 | audio | 3 | 3 | `SDAT` | inventory only | WAV (code path, not run here) | partly supported |
 | unknown | 30,993 | 21,734 | `0x01000000` | hex and text view only | raw bytes | unidentified |
@@ -125,11 +125,28 @@ Movie (6) is now proved: `-FamilyProbe movie` exported three real `.mods` files 
 Outputs are under `dqix-release-out\family-movie\`; 3 proved, 0 refused. The export uses the pinned
 `tools\ffmpeg\ffmpeg.exe`.
 
-Font (28) and audio (3) stay partly supported, and no test proves them:
+Font (28) is now proved. The binding exists headless in two forms:
 
-- **Font.** The export lives in `DqixFontLibrary`, which needs a sealed font-mask package and its
-  manifest. There is no headless way to bind that package yet, so no real glyph export was run. The
-  reason is the missing binding, not a missing reader.
+- `StartupService.BindFonts` binds a prepared workspace's `FONT_MASK_LIBRARY` from the checkpoint's
+  resource-package pin, the same pin the launcher uses. It checks the stage receipt hash and the
+  manifest hash against that pin, then calls the same `DqixFontLibrary` constructor with the pin.
+  A package whose bytes do not match its pin is refused, never re-pinned from its own seal.
+- `-FamilyProbe font` with a folder that holds the sealed three-bank package binds it with the
+  reviewed constant `A63E8E0B…` and exports one glyph per bank through `DqixFontLibrary.Export`.
+
+Real export, 2026-12-10, sealed package (539 entries, 537 masks): the widest drawable glyph in each
+bank, `s7`, `me` and `f8`, wrote `s7-206.png` (140 B), `me-007.png` (155 B) and `f8-000.png` (120 B)
+plus `font-export.json` (26,980 B) and `verification.json`, under
+`dqix-release-out\family-font\font-masks-68112e2dea3b4150a60f9c531fed0b0a\`. The PNGs decode at the
+bank height (12 for `s7` and `me`, 8 for `f8`).
+
+One finding, reported as a limit: the prepared workspace `dqix-ws-nops2` cannot export fonts. Its
+`FONT_MASK_LIBRARY` was rebuilt at 12:12 on 2026-12-10, after its checkpoint was written at 03:15, so
+the checkpoint's font pin no longer matches the package. The binder refuses it with "The font stage
+receipt differs from its checkpoint pin", and the launcher's own check refuses the same package. The
+fonts for that workspace need a preparation stage re-run before they can be exported.
+
+Audio (3) stays partly supported and no test proves it:
 - **Audio.** The codebase has a WAV writer for already-decoded samples
   (`DqixAudioInventory.ToWav(short[], int, int)`), and an inventory of the `SDAT` file, but no PCM
   decoder for the sequence or wave-archive data inside `SDAT`. A real WAV export would need a new
@@ -141,6 +158,8 @@ Both families now have a gate test:
   reader documents and checks the frame count, the channel names and values, the stored rotation index,
   and the JSON export the window uses. It also checks that a clip whose matrix offset leaves the
   section is refused.
+- `Test-DqixFontSealedExport.ps1` (25 rom-free checks) binds the sealed package with its reviewed pin
+  and exports the widest glyph of each bank, then refuses a pin that is not the manifest hash.
 - `Test-DqixMapGeometryContract.ps1` (10 rom-free checks) proves the guards every map export passes
   through: no options, an empty map id, a malformed map id, a destination that already holds files,
   and an area helper that is not startup-bound. The geometry itself cannot run rom-free, so the suite

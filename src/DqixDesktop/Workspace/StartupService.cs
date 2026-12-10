@@ -21,6 +21,13 @@ namespace Dqix.Working
         public DqixViewerLibrary Library;
         public DqixRow[] Maps;
         public DqixSavedSelections Selections;
+        /// <summary>The sealed font package, bound from the checkpoint pin, or null when the
+        /// checkpoint names no font package. The window binds it the same way through the
+        /// launcher; this field is the headless path to the same library.</summary>
+        public DqixFontLibrary Fonts;
+        /// <summary>The reason the font package could not be bound, or null. The window contains this
+        /// failure the same way: an unverifiable package is an unavailable section, not a crash.</summary>
+        public string FontError;
 
         public long AssetRows { get { return Catalog == null ? 0 : Catalog.ResolvedRows; } }
 
@@ -138,6 +145,11 @@ namespace Dqix.Working
 
             DqixRow[] maps = catalog.HasTable("obg-sources.csv") ? catalog.Table("obg-sources.csv").Materialize() : new DqixRow[0];
 
+            DqixFontLibrary fonts = null;
+            string fontError = null;
+            try { fonts = BindFonts(dataWorkspace, library, checkpoint, romSha256, token, progress); }
+            catch (Exception error) { fontError = error.Message; progress("Fonts unavailable: " + fontError); }
+
             StartupResult result = new StartupResult
             {
                 Workspace = data,
@@ -148,10 +160,63 @@ namespace Dqix.Working
                 RomSHA256 = romSha256,
                 Catalog = catalog,
                 Library = library,
-                Maps = maps
+                Maps = maps,
+                Fonts = fonts,
+                FontError = fontError
             };
             progress("Ready");
             return result;
+        }
+
+        /// <summary>
+        /// Binds the sealed font-mask package the same way the launcher does: the pin comes from the
+        /// prepared checkpoint, never from a seal inside the package. The manifest, the stage receipt
+        /// and the pinned manifest hash must all agree, or nothing is bound.
+        /// </summary>
+        static DqixFontLibrary BindFonts(string dataWorkspace, DqixViewerLibrary library, Dictionary<string, object> checkpoint, string romSha256, CancellationToken token, Action<string> progress)
+        {
+            object packages;
+            if (checkpoint == null || !checkpoint.TryGetValue("ResourcePackages", out packages)) return null;
+            Dictionary<string, object> binding = packages as Dictionary<string, object>;
+            if (binding == null) throw new InvalidDataException("The checkpoint resource packages are not an object.");
+            string kind = Text(binding, "Kind");
+            string boundRom = Text(binding, "RomSHA256");
+            if (!String.IsNullOrEmpty(kind) && kind != "dqix-rom-resource-packages")
+                throw new InvalidDataException("Unsupported resource package binding kind: " + kind);
+            if (!String.IsNullOrEmpty(romSha256) && !String.Equals(romSha256, boundRom, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The resource packages were bound to a different ROM.");
+            object listed;
+            if (!binding.TryGetValue("Packages", out listed)) return null;
+            Dictionary<string, object> fonts = null;
+            foreach (object item in AsList(listed))
+            {
+                Dictionary<string, object> entry = item as Dictionary<string, object>;
+                if (entry != null && Text(entry, "Kind") == "fonts") { fonts = entry; break; }
+            }
+            if (fonts == null) return null;
+            string directory = Text(fonts, "Directory") ?? "FONT_MASK_LIBRARY";
+            if (directory != "FONT_MASK_LIBRARY") throw new InvalidDataException("Invalid font package directory.");
+            string pin = Text(fonts, "ManifestSHA256"), receiptHash = Text(fonts, "ReceiptSHA256"), receiptName = Text(fonts, "Receipt") ?? "stage-fonts.json";
+            if (String.IsNullOrEmpty(pin) || !System.Text.RegularExpressions.Regex.IsMatch(pin, "^[a-fA-F0-9]{64}$"))
+                throw new InvalidDataException("The checkpoint does not pin the font manifest.");
+            if (String.IsNullOrEmpty(receiptHash) || !System.Text.RegularExpressions.Regex.IsMatch(receiptHash, "^[a-fA-F0-9]{64}$"))
+                throw new InvalidDataException("The checkpoint does not pin the font stage receipt.");
+            if (Path.GetFileName(receiptName) != receiptName) throw new InvalidDataException("Invalid font stage receipt name.");
+            token.ThrowIfCancellationRequested();
+            progress("Binding the sealed font package");
+            string receiptPath = Path.Combine(dataWorkspace, receiptName);
+            if (!File.Exists(receiptPath)) throw new FileNotFoundException("The font stage receipt named by the checkpoint is missing.", receiptPath);
+            if (!String.Equals(Identity(receiptPath).SHA256, receiptHash.ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The font stage receipt differs from its checkpoint pin.");
+            string package = Path.Combine(dataWorkspace, "FONT_MASK_LIBRARY");
+            string manifest = Path.Combine(package, "manifest.json");
+            if (!File.Exists(manifest)) throw new FileNotFoundException("The font package manifest named by the checkpoint is missing.", manifest);
+            if (!String.Equals(Identity(manifest).SHA256, pin.ToLowerInvariant(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The font manifest differs from its checkpoint pin.");
+            if (File.Exists(Path.Combine(package, "INCOMPLETE.txt"))) throw new InvalidDataException("The font package is incomplete.");
+            // The library re-verifies the manifest it was handed and every entry it exposes; the pin
+            // above is what makes that verification independent of the package itself.
+            return new DqixFontLibrary(dataWorkspace, library, pin.ToUpperInvariant());
         }
 
         public static DqixStartupInput Identity(string path)

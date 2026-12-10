@@ -440,6 +440,7 @@ namespace Dqix
             if (family == "package") return PackageFamilyProof(resolved.Workspace, folder, limit);
             if (family == "map") return MapFamilyProof(resolved.Workspace, folder, limit);
             if (family == "movie") return MovieFamilyProof(resolved.Workspace, folder, limit);
+            if (family == "font") return FontFamilyProof(resolved.Workspace, folder);
             Console.Error.WriteLine("No proof path for family " + family + ".");
             return 3;
         }
@@ -512,6 +513,54 @@ namespace Dqix
             }
             Console.Out.WriteLine("packages proved " + proved + "; refused " + refused);
             return proved > 0 ? 0 : 1;
+        }
+
+        // Font: the sealed package is bound by startup from the checkpoint pin, then real glyphs are
+        // exported through the same library the font browser uses. One glyph from each bank.
+        static int FontFamilyProof(string workspace, string folder)
+        {
+            CheckpointLocator.Located located = CheckpointLocator.Find(workspace);
+            if (located == null)
+            {
+                // No prepared workspace: bind the sealed three-bank package at this root with its
+                // reviewed pin, which is the same constructor the launcher calls for that package.
+                DqixFontLibrary sealedPackage = new DqixFontLibrary(workspace, null);
+                Console.Out.WriteLine("sealed package bound at " + workspace);
+                return FontExport(sealedPackage, folder);
+            }
+            using (StartupResult startup = StartupService.Open(workspace, located.Checkpoint, Path.Combine(folder, "cache"), CancellationToken.None, delegate(string message) { }))
+            {
+                if (startup.Fonts == null) { Console.Error.WriteLine("The checkpoint binds no font package." + (startup.FontError == null ? "" : " " + startup.FontError)); return 2; }
+                return FontExport(startup.Fonts, folder);
+            }
+        }
+
+        // One drawable glyph from each of the three banks, exported through the library the font
+        // browser uses, so the proof is the product's own export path.
+        static int FontExport(DqixFontLibrary fonts, string folder)
+        {
+            Console.Out.WriteLine("font entries " + fonts.Manifest.EntryCount + "; pngs " + fonts.Manifest.PngCount + "; pin " + fonts.PackageManifestSHA256);
+            // The widest drawable entry in each bank, so a thin first slot cannot make a one-pixel proof.
+            List<string> ids = new List<string>();
+            foreach (string bank in new string[] { "s7", "me", "f8" })
+            {
+                DqixFontEntry widest = null;
+                foreach (DqixFontEntry entry in fonts.Manifest.Entries)
+                {
+                    if (entry.Bank != bank || entry.MetadataOnly) continue;
+                    if (widest == null || entry.Width > widest.Width) widest = entry;
+                }
+                if (widest != null) ids.Add(widest.Id);
+            }
+            if (ids.Count == 0) { Console.Error.WriteLine("No drawable font entry to export."); return 2; }
+            Directory.CreateDirectory(folder);
+            string destination = fonts.Export(ids.ToArray(), folder);
+            Console.Out.WriteLine("exported " + ids.Count + " glyph(s) -> " + destination);
+            string[] written = Directory.GetFiles(destination);
+            Array.Sort(written, StringComparer.OrdinalIgnoreCase);
+            foreach (string file in written)
+                Console.Out.WriteLine("  " + Path.GetFileName(file) + " " + (new FileInfo(file).Length) + " byte(s)");
+            return written.Length > 0 ? 0 : 1;
         }
 
         // Movie: the MP4 export needs the pinned tool; without it the reason is printed, not a claim.
@@ -814,7 +863,7 @@ namespace Dqix
                 case "model": return "fully supported";
                 case "text": return "fully supported";
                 case "audio": return "partly supported";
-                case "font": return "partly supported";
+                case "font": return "fully supported";
                 case "map": return "fully supported";
                 case "movie": return "fully supported";
                 case "package": return "fully supported";
@@ -834,7 +883,7 @@ namespace Dqix
                 case "model": return "glTF and PNG preview export proved on real files; the external-texture path is proved by a rom-free fixture.";
                 case "text": return "CSV and JSON export with a schema note proved by a real run on this workspace.";
                 case "audio": return "The inventory and the export path exist; no WAV export was run on a real file in this release work, so it is not counted as support.";
-                case "font": return "The glyph reader and PNG export path exist; no real font bank export was run in this release work.";
+                case "font": return "Sealed package bound with its reviewed pin; 3 real glyph masks exported, one per bank (s7, me, f8).";
                 case "map": return "The geometry export writes an OBJ model, a collision file and a JSON report; proved on 3 real maps.";
                 case "movie": return "MP4 export proved on real movies: 6.9 MB, 302 KB, 133 KB and 11.6 MB files at 256x192.";
                 case "package": return "Members are listed and a single member is extracted byte for byte; proved on 3 real packages in this workspace.";
@@ -854,7 +903,7 @@ namespace Dqix
                 case "model": return "docs/workbench/v1-release-audit.md (blocker 6), Test-DqixGltfExternalTexture.ps1";
                 case "text": return "docs/workbench/v1-release-audit.md (blocker 8), Test-DqixGameplayData.ps1";
                 case "audio": return "docs/workbench/ASSET-COVERAGE-AUDIO-INVENTORY.md, Test-DqixAudioInventory.ps1";
-                case "font": return "docs/workbench/ASSET-COVERAGE-ACCEPTANCE-CHECKLIST.md, Test-DqixFonts.ps1";
+                case "font": return "-FamilyProbe font (3 real glyphs, 2026-12-10), Test-DqixFontSealedExport.ps1";
                 case "map": return "-FamilyProbe map (3 real maps, 2026-12-10), DqixMapGeometryExport";
                 case "movie": return "-FamilyProbe movie (4 real .mods, 2026-12-10), DqixMovieTools.ExportMp4";
                 case "package": return "Test-DqixPackageMemberExtract.ps1, -FamilyProbe package (3 real .pac, 2026-12-10)";

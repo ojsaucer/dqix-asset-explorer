@@ -147,6 +147,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixFontSealedExport.ps1",
+                      "Area":  "fonts",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFontSealedExport.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  3.4
+                                   },
+                      "Note":  "Binds the sealed FONT_MASK_LIBRARY with the reviewed manifest pin, which is the constructor the launcher calls for that package, then exports the widest drawable glyph in each of the three banks through the same Export the font browser uses. Checks 539 entries, 537 masks, a real PNG per bank at the bank height, the export record and verification file, and that a pin which is not the manifest hash is refused. 25 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixNsbcaClipExport.ps1",
                       "Area":  "graphics",
                       "Classification":  "rom-free",
