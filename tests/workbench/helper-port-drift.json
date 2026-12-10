@@ -22,9 +22,9 @@
                   },
                   {
                       "File":  "DqixTextureViewer.cs",
-                      "ChangedLines":  1725,
-                      "Hunks":  73,
-                      "DiffSHA256":  "01d2b6c37d869c5e964233bf2a60789df551d0d63a1e082a43264a6295f6b7e8",
+                      "ChangedLines":  1729,
+                      "Hunks":  74,
+                      "DiffSHA256":  "2f9b57d3e3f11fe51961f7f41b9bd0d13062cffe3a7eb241de6177a2644ab923",
                       "Waiver":  "The legacy PowerShell copy keeps the old shell; the compiled C# app is the product.",
                       "WaiverCommit":  "9777814"
                   },
