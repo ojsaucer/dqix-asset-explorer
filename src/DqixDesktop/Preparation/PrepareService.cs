@@ -146,6 +146,19 @@ namespace Dqix.Preparation
             }
             else if (Directory.Exists(target)) throw new InvalidDataException("Incomplete stage " + stage.Name + " retained at " + target + ". Use a fresh build; no data is deleted.");
 
+            // A marker means the previous attempt at this stage died before it wrote a record. Its
+            // half-written output is dropped here, so a retry starts from the state before that
+            // attempt instead of inheriting it.
+            string partialMarker = Path.Combine(data, "." + stage.Name + ".partial");
+            bool stagedBody = Staged(stage.Name);
+            if (File.Exists(partialMarker))
+            {
+                foreach (string leftover in Directory.GetDirectories(data, "." + stage.Name + ".staging-*")) Directory.Delete(leftover, true);
+                if (Directory.Exists(target)) Directory.Delete(target, true);
+                File.Delete(partialMarker);
+                progress("Dropped the unfinished " + stage.Name + " attempt");
+            }
+
             progress("Preparing: " + stage.Name);
             Stopwatch clock = Stopwatch.StartNew();
             List<string> stageLog = new List<string>();
@@ -153,7 +166,10 @@ namespace Dqix.Preparation
             // A staged body builds into a temporary folder beside the build. Only a complete stage is
             // moved into place, so a failure leaves the current build exactly as it was.
             string staging = Staged(stage.Name) ? Path.Combine(data, "." + stage.Name + ".staging-" + Guid.NewGuid().ToString("N")) : null;
+            // From here until the record is written, this stage's output is an unfinished attempt.
+            File.WriteAllText(partialMarker, stagedBody ? "staged" : "direct");
             string summary;
+            bool receiptDone = false;
             try
             {
                 if (stage.Name == "extraction")
@@ -207,7 +223,8 @@ namespace Dqix.Preparation
                 if (staging != null)
                 {
                     if (!Directory.Exists(staging)) throw new InvalidDataException("Stage wrote no output: " + stage.Name);
-                    // Keep a redo's previous output until the new one is in place, then drop it.
+                    // Keep a redo's previous output until the new one is in place and recorded. The record
+                    // is written first, so a failure after the move puts the previous output back.
                     string stale = null;
                     if (Directory.Exists(target))
                     {
@@ -217,27 +234,50 @@ namespace Dqix.Preparation
                     try
                     {
                         Directory.Move(staging, target);
+                        token.ThrowIfCancellationRequested();
+                        progress("Hashing completed stage: " + stage.Name);
+                        StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token);
                         if (stale != null) Directory.Delete(stale, true);
                     }
                     catch
                     {
-                        if (!Directory.Exists(target) && stale != null) Directory.Move(stale, target);
+                        // Roll the move-in back completely, then let the caller see the failure.
+                        if (Directory.Exists(target)) Directory.Delete(target, true);
+                        if (stale != null && Directory.Exists(stale)) Directory.Move(stale, target);
                         throw;
                     }
+                    receiptDone = true;
                 }
             }
             catch
             {
+                // Leave no partial tree and no temporary folder behind: the workspace goes back to the
+                // state it had before this attempt.
                 if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true);
+                else if (!stagedBody && Directory.Exists(target)) Directory.Delete(target, true);
+                if (File.Exists(partialMarker)) File.Delete(partialMarker);
                 throw;
             }
             // The script keeps a child-console log for these two stages; keep the same file names.
             if (stageLog.Count > 0) File.WriteAllText(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");
-            long action = clock.ElapsedMilliseconds;
-            token.ThrowIfCancellationRequested();
-
-            progress("Hashing completed stage: " + stage.Name);
-            StageReceipt.Write(data, identity, stage, "executed", action, clock.Elapsed.TotalMilliseconds, "", token);
+            if (!receiptDone)
+            {
+                // A stage that writes straight into the build has no previous output to keep: a stop
+                // here drops what this attempt wrote.
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    progress("Hashing completed stage: " + stage.Name);
+                    StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token);
+                }
+                catch
+                {
+                    if (!stagedBody && Directory.Exists(target)) Directory.Delete(target, true);
+                    if (File.Exists(partialMarker)) File.Delete(partialMarker);
+                    throw;
+                }
+            }
+            if (File.Exists(partialMarker)) File.Delete(partialMarker);
             outcome.Milliseconds = clock.Elapsed.TotalMilliseconds;
             outcome.Detail = summary;
             progress("Completed stage: " + stage.Name + " (" + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s)");

@@ -479,6 +479,41 @@ namespace Dqix
             return 0;
         }
 
+        // A test can stop a stage while it is writing, so the transaction around a stage can be checked
+        // against a real interruption. The token cancels as soon as the stage has put a file in its
+        // temporary folder. Kept alive so the watcher can fire.
+        static readonly List<CancellationTokenSource> Timers = new List<CancellationTokenSource>();
+
+        static CancellationToken TokenWhenStaging(string[] args, string build, string stage)
+        {
+            if (!HasSwitch(args, "-CancelWhenStaging")) return CancellationToken.None;
+            CancellationTokenSource source = new CancellationTokenSource();
+            lock (Timers) Timers.Add(source);
+            string pattern = "." + stage + ".staging-*";
+            Thread watcher = new Thread(delegate()
+            {
+                for (int attempt = 0; attempt < 2400 && !source.IsCancellationRequested; attempt++)
+                {
+                    try
+                    {
+                        foreach (string folder in Directory.GetDirectories(build, pattern))
+                        {
+                            foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                            {
+                                source.Cancel();
+                                return;
+                            }
+                        }
+                    }
+                    catch (Exception) { }
+                    Thread.Sleep(25);
+                }
+            });
+            watcher.IsBackground = true;
+            watcher.Start();
+            return source.Token;
+        }
+
         // The checkpoint record names the ROM it was prepared from; a single-stage run reuses it.
         static string RecordedRomSHA256(string buildDirectory)
         {
@@ -515,8 +550,18 @@ namespace Dqix
             if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
             string romSha256 = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
-            string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, stageName,
-                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            string status;
+            try
+            {
+                status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, stageName,
+                    delegate(string message) { Console.Out.WriteLine(message); }, TokenWhenStaging(args, buildDirectory, stageName));
+            }
+            catch (OperationCanceledException)
+            {
+                // A stop is a normal outcome, not a crash: the stage transaction has already undone it.
+                Console.Error.WriteLine("Stage cancelled: " + stageName);
+                return 1;
+            }
             Console.Out.WriteLine("STAGE " + stageName + " " + status);
             return 0;
         }

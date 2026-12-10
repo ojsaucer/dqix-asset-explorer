@@ -3152,6 +3152,30 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixStageTransaction.ps1",
+                      "Area":  "validation",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared build with a 2D export",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixStageTransaction.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  5
+                                   },
+                      "Note":  "Prints SKIP without the desktop build or a prepared build with a 2D export. Builds a synthetic prepared build from 120 export rows and runs the 2d stage once to record its output. It then tampers the output so the next run must redo the stage, and interrupts the redo twice: a cancellation that fires as soon as the stage has written its first file into its temporary folder, and a real process kill after that temporary folder holds at least three files. After each interruption the previous output must be identical byte for byte, no staging folder or partial marker may remain after the exception is handled, and the stage record must be unchanged. The retry must then succeed, record the stage as executed, restore the recorded output, and leave no staging, stale or partial file. 18 assertions, measured 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixUiSmoke.ps1",
                       "Area":  "shell",
                       "Classification":  "real-checkpoint",
