@@ -50,7 +50,8 @@ $data=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 foreach($name in @($base.DataFiles)){[void]$data.Add($name)}
 foreach($name in $spec.Files){Assert ($application.Contains($name) -xor $data.Contains($name)) "Release file is not classified exactly once: $name"}
 foreach($name in $data){Assert (!$application.Contains($name)) "Data file is also application-only: $name"}
-foreach($name in $base.DataFiles){Assert ($spec.Files -ccontains $name) "Data file is not release-allowlisted: $name"}
+$legacyNames=@(Get-DqixLegacySourceNames)
+foreach($name in $base.DataFiles){Assert (($spec.Files -ccontains $name) -or ($legacyNames -ccontains $name)) "Data file is neither release-allowlisted nor a retired script: $name"}
 foreach($stage in $registry.Keys){
     foreach($dependency in @($base.StageDependencies[$stage])){Assert ($data.Contains($dependency.Path)) "Stage $stage dependency is not a data file: $($dependency.Path)"}
 }
@@ -59,7 +60,7 @@ $repeat=Identity $hashes $rom
 Assert ($repeat.DataFingerprint -ceq $base.DataFingerprint -and $repeat.ApplicationFingerprint -ceq $base.ApplicationFingerprint) 'Unchanged inputs produced a different identity.'
 foreach($stage in $expectedStages){Assert ($repeat.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Unchanged inputs changed the $stage key"}
 # Application-only edits must not touch data identity or any stage key.
-foreach($changed in @(@('DqixTextureViewer.cs'),@('README.md'),@('DqixResearchPanel.cs'),@('Start-DqixTextureViewer.ps1'),@('DqixPreparationCache.cs'))){
+foreach($changed in @(@('DqixTextureViewer.cs'),@('README.md'),@('DqixResearchPanel.cs'),@('Open-DqixTextureViewer.cmd'),@('DqixPreparationCache.cs'))){
     $next=Identity (WithChange $changed) $rom
     Assert ($next.DataFingerprint -ceq $base.DataFingerprint) "Application-only edit changed the data identity: $($changed[0])"
     Assert ($next.ApplicationFingerprint -cne $base.ApplicationFingerprint) "Application-only edit was not recorded in the application identity: $($changed[0])"
@@ -69,11 +70,11 @@ foreach($changed in @(@('DqixTextureViewer.cs'),@('README.md'),@('DqixResearchPa
 $extractionChange=Identity (WithChange @('DqixRomImport.cs')) $rom
 Assert ($extractionChange.DataFingerprint -cne $base.DataFingerprint) 'Extraction decoder change did not change the build identity.'
 foreach($stage in $expectedStages){Assert ($extractionChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Extraction decoder change did not invalidate dependent stage $stage"}
-# A late decoder: earlier independent stages must survive.
-$twodChange=Identity (WithChange @('Export-Dqix2D.ps1')) $rom
-Assert ($twodChange.DataFingerprint -cne $base.DataFingerprint) '2D decoder change did not change the build identity.'
-foreach($stage in @('extraction','fonts','symbols')){Assert ($twodChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "2D decoder change invalidated independent stage $stage"}
-foreach($stage in @('2d','maps','candidates','context','metadata','library','checkpoint')){Assert ($twodChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "2D decoder change left dependent stage $stage reusable"}
+# A retired script is not hashed: it is recorded with one fixed value, so a build keeps the
+# fingerprints and stage keys it had when the release still shipped it.
+Assert (@($base.StageDependencies['2d'] | Where-Object { $_.Path -eq 'Export-Dqix2D.ps1' -and $_.SHA256 -ceq 'legacy-script-not-shipped' }).Count -eq 1) 'The retired 2D script is not recorded with the fixed value.'
+Assert ($base.DataFiles -ccontains 'Export-Dqix2D.ps1') 'The retired 2D script is not a data file.'
+Assert (!($spec.Files -ccontains 'Export-Dqix2D.ps1')) 'The retired 2D script is still release-allowlisted.'
 # Evidence-only decoder input: candidates and its dependents, nothing upstream.
 $evidenceChange=Identity (WithChange @('dqix-sprite-layout-evidence.json')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d')){Assert ($evidenceChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Sprite-layout evidence change invalidated upstream stage $stage"}

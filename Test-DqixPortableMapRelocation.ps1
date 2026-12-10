@@ -10,6 +10,9 @@ reader. Evidence stays under %TEMP%\opencode and is removed only on success.
 #>
 [CmdletBinding()]
 param()
+# Retired 2026-12-10: the release no longer ships or needs the PowerShell launcher and repair script.
+Write-Host 'SKIP: retired suite - it tests the PowerShell launcher and repair script, which the release no longer ships.'
+exit 0
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run a fresh PowerShell STA process.' }

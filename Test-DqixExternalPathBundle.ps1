@@ -20,7 +20,9 @@ try {
     & "$PSScriptRoot\Build-DqixRelease.ps1" -OutputPath $out -SourceOnly | Out-Null
 
     # 3. Run dependency verification from that path.
-    & (Join-Path $out 'Verify-DqixDependencies.ps1') -Workspace $out -SourceOnly
+    # The release ships no script: the dependency check runs from this checkout.
+    if (@(Get-ChildItem -LiteralPath $out -Filter '*.ps1' -File).Count -ne 0) { throw 'the source bundle still ships a script' }
+    & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $out -SourceOnly
 
     # 4. Verify all allowlisted files present.
     $spec = Get-Content -LiteralPath "$PSScriptRoot\dqix-release-files.json" -Raw | ConvertFrom-Json

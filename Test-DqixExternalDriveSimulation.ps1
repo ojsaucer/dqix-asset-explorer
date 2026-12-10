@@ -21,8 +21,9 @@ try {
     $bundle=Join-Path $extRoot "bundle"
     & "$PSScriptRoot\Build-DqixRelease.ps1" -OutputPath $bundle -SourceOnly | Out-Null
 
-    # Verify bundle runs dependency check from that path.
-    & (Join-Path $bundle 'Verify-DqixDependencies.ps1') -Workspace $bundle -SourceOnly
+    # The release ships no script: the dependency check runs from this checkout against the bundle.
+    Assert (@(Get-ChildItem -LiteralPath $bundle -Filter '*.ps1' -File).Count -eq 0) 'the source bundle still ships a script'
+    & "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $bundle -SourceOnly
 
     # Fresh user: no VIEWER_USER_DATA; create portable root under bundle.
     $portableRoot=Join-Path $extRoot "portable"

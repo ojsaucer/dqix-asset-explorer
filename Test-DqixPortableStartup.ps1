@@ -3,6 +3,9 @@
    validation; -Gui additionally opens and closes only this test's own window. #>
 [CmdletBinding()]
 param([string]$CheckpointPath, [switch]$Gui)
+# Retired 2026-12-10: the release no longer ships or needs the PowerShell launcher this suite starts.
+Write-Host 'SKIP: retired suite - it tests the PowerShell launcher, which the release no longer ships.'
+exit 0
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"

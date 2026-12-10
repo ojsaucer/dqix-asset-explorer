@@ -8,6 +8,9 @@ is exercised only with -ValidateOnly against a synthetic relocated checkpoint.
 #>
 [CmdletBinding()]
 param()
+# Retired 2026-12-10: the release no longer ships or needs the PowerShell launcher and repair script.
+Write-Host 'SKIP: retired suite - it tests the PowerShell launcher and repair script, which the release no longer ships.'
+exit 0
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\DqixWorkspace.ps1"

@@ -1,7 +1,8 @@
 namespace Dqix.Preparation
 {
     /// <summary>Release-allowlisted files that cannot change prepared data. Copied from
-    /// Get-DqixPreparationApplicationFiles in DqixPreparationStages.ps1.</summary>
+    /// Get-DqixPreparationApplicationFiles in DqixPreparationStages.ps1. The PowerShell sources this
+    /// release no longer ships are listed in LegacySources instead.</summary>
     public static class ApplicationFiles
     {
         public static readonly string[] Names = new string[]
@@ -11,27 +12,8 @@ namespace Dqix.Preparation
             "README.md",
             "DEPENDENCIES.md",
             "dqix-release-files.json",
-            "Build-DqixRelease.ps1",
             "Open-DqixTextureViewer.cmd",
             "Open-DqixTextureViewer.vbs",
-            "Start-DqixTextureViewer.ps1",
-            "Initialize-DqixViewerStartup.ps1",
-            "Prepare-DqixWorkspace.ps1",
-            "Invoke-DqixRomPreparation.ps1",
-            "DqixDiagnostics.ps1",
-            "DqixPortableProject.ps1",
-            "DqixDecompReference.ps1",
-            "DqixResearchStore.ps1",
-            "DqixMonsterRelationshipProvider.ps1",
-            "DqixBrowserShellModel.ps1",
-            "DqixPreparationCache.ps1",
-            "DqixResearchWorkflow.ps1",
-            "Open-DqixResearchWindow.ps1",
-            "Repair-DqixPreparedWorkspace.ps1",
-            "Clear-DqixPreparationBuilds.ps1",
-            "Open-DqixSourceRepair.ps1",
-            "Get-DqixMonsterNamingPilot.ps1",
-            "DqixCitationCheck.ps1",
             "DqixSpritePreview.cs",
             "DqixTextureExport.cs",
             "DqixTextureViewer.cs",

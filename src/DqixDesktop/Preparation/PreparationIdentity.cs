@@ -34,9 +34,6 @@ namespace Dqix.Preparation
     {
         public const string DataPrefix = "dqix-data-fingerprint-2";
         public const string StagePrefix = "dqix-stage-key-1";
-        // The legacy PowerShell files stay in the recorded identity while they ship. A release folder
-        // without them records this value instead, so preparation and the viewer need no script.
-        public const string LegacyScriptAbsent = "legacy-script-not-shipped";
         // Must reproduce the script's Sort-Object order exactly or the build name changes. Windows
         // PowerShell sorts with the NLS tables, which give the hyphen no weight: "dqix-asset-links.json"
         // sorts after "DqixArchiveExtraction.cs". A culture comparer from .NET 5 (ICU) sorts them the
@@ -91,8 +88,7 @@ namespace Dqix.Preparation
             foreach (string name in application)
             {
                 if (!allow.Contains(name)) throw new InvalidDataException("Application-only entry is not release-allowlisted: " + name);
-                if (!File.Exists(Path.Combine(root, name)) && !IsLegacyScript(name))
-                    throw new FileNotFoundException("Application-only entry is not a shippable file.", Path.Combine(root, name));
+                if (!File.Exists(Path.Combine(root, name))) throw new FileNotFoundException("Application-only entry is not a shippable file.", Path.Combine(root, name));
             }
 
             StageDefinition[] stages = StageTable.All();
@@ -105,14 +101,17 @@ namespace Dqix.Preparation
             }
 
             Dictionary<string, string> hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            // The retired scripts are recorded with one fixed value and are never read, so a build keeps
+            // the identity it had when the release still shipped them.
+            foreach (string name in LegacySources.All)
+            {
+                if (allow.Contains(name)) throw new InvalidDataException("A retired source is still release-allowlisted: " + name);
+                hashes[name] = LegacySources.RecordedValue;
+            }
             foreach (string name in allowlisted)
             {
                 string path = Path.Combine(root, name);
-                if (!File.Exists(path))
-                {
-                    if (IsLegacyScript(name)) { hashes[name] = LegacyScriptAbsent; continue; }
-                    throw new FileNotFoundException("Release allowlisted file is missing.", path);
-                }
+                if (!File.Exists(path)) throw new FileNotFoundException("Release allowlisted file is missing.", path);
                 hashes[name] = HashFile(path);
             }
             if (!String.IsNullOrEmpty(toolPath))
@@ -139,6 +138,12 @@ namespace Dqix.Preparation
                     own.Add(name);
                     if (seen.Add(name)) dataNames.Add(name);
                 }
+                foreach (string name in LegacySources.ForStage(stage.Name))
+                {
+                    if (!hashes.ContainsKey(name)) throw new InvalidDataException("Stage " + stage.Name + " declares an unknown retired source: " + name);
+                    own.Add(name);
+                    if (seen.Add(name)) dataNames.Add(name);
+                }
                 dependencies[stage.Name] = own;
             }
             List<string> dataSorted = new List<string>(dataNames);
@@ -154,6 +159,9 @@ namespace Dqix.Preparation
             identity.DataFingerprint = CanonicalHash(DataPrefix + "\n" + romSha256 + "\n" + String.Join("\n", dataLines));
 
             List<string> applicationSorted = new List<string>(allowlisted);
+            // The retired names stay on the application lines with their recorded value, so the
+            // application fingerprint of an existing build does not change.
+            applicationSorted.AddRange(LegacySources.All);
             applicationSorted.Sort(SortOrder);
             List<string> applicationLines = new List<string>();
             foreach (string name in applicationSorted) applicationLines.Add(name + ":" + hashes[name]);
@@ -189,11 +197,6 @@ namespace Dqix.Preparation
 
             identity.Build = "b-" + identity.DataFingerprint.Substring(0, 12);
             return identity;
-        }
-
-        static bool IsLegacyScript(string name)
-        {
-            return String.Equals(Path.GetExtension(name), ".ps1", StringComparison.OrdinalIgnoreCase);
         }
 
         static List<KeyValuePair<string, string>> SortByPath(List<KeyValuePair<string, string>> pairs)

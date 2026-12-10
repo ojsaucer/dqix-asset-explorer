@@ -2062,7 +2062,7 @@
                   {
                       "Name":  "Test-DqixPortableMapRelocation.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "retired",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -2073,8 +2073,8 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "No ROM or checkpoint parameters; not executed unattended yet. Run it once and register the result before trusting it.",
-                      "Blocker":  "Measured 2026-12-08: did not finish within a 250 s bound. It printed interim PASS lines for individual checks but never completed, so no overall result is claimed; treat it as a documented landmine that needs its own longer run and probably its own reporting."
+                      "Note":  "Retired 2026-12-10: it drives the PowerShell launcher and the prepared-workspace repair script, neither of which the release ships any more. The script now prints SKIP and exits 0.",
+                      "Blocker":  ""
                   },
                   {
                       "Name":  "Test-DqixPortableProject.ps1",
@@ -2101,7 +2101,7 @@
                   {
                       "Name":  "Test-DqixPortableStartup.ps1",
                       "Area":  "workspace",
-                      "Classification":  "rom-free",
+                      "Classification":  "retired",
                       "Gate":  false,
                       "Prerequisites":  [
                                             "prepared workspace checkpoint"
@@ -2118,7 +2118,7 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  17.1
                                    },
-                      "Note":  "Passes unattended in 17.1 s; kept out of the routine gate because of its cost, not its result."
+                      "Note":  "Retired 2026-12-10: it starts the PowerShell launcher (Start-DqixTextureViewer.ps1) from a release bundle, and the release no longer ships or needs any script. The shipped application is covered by the bundle prepare, self-test, viewer and source repair runs. The script now prints SKIP and exits 0."
                   },
                   {
                       "Name":  "Test-DqixPreparationCache.ps1",
@@ -3584,7 +3584,7 @@
                   {
                       "Name":  "Test-DqixWorkspaceRelocation.ps1",
                       "Area":  "workspace",
-                      "Classification":  "rom-free",
+                      "Classification":  "retired",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -3601,7 +3601,7 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  19.3
                                    },
-                      "Note":  "Passes unattended in 19.3 s (90 prepared-workspace relocation checks); kept out of the routine gate because of its cost, not its result."
+                      "Note":  "Retired 2026-12-10: it drives the PowerShell launcher and the repair script, neither of which the release ships any more. The viewer opens a moved workspace through CheckpointLocator, and the Source repair dialog is now in the application. The script now prints SKIP and exits 0."
                   },
                   {
                       "Name":  "Test-DqixZoneObjectResources.ps1",

@@ -20,79 +20,125 @@
 # produces each stage's bytes is declared here, so a change to how a stage is
 # produced always changes that stage's key.
 
+# PowerShell sources the release no longer ships or reads. Their names stay in the identity with
+# one fixed value, so a build keeps the fingerprints and stage keys it had when they shipped.
+# Their bytes are never hashed, so editing or deleting a script cannot change a build.
+$script:DqixLegacySourceValue = 'legacy-script-not-shipped'
+$script:DqixLegacySources = [ordered]@{
+    stages      = [ordered]@{
+        extraction = @('DqixPreparationStages.ps1', 'Extract-DqixRom.ps1')
+        fonts      = @('DqixPreparationStages.ps1', 'Export-DqixFontMasks.ps1', 'DqixFileSafety.ps1',
+            'Initialize-DqixSymbolsHelpers.ps1')
+        symbols    = @('DqixPreparationStages.ps1', 'Export-DqixRomSymbols.ps1', 'Initialize-DqixSymbolsHelpers.ps1')
+        textures   = @('DqixPreparationStages.ps1', 'Export-DqixTextures.ps1', 'Verify-DqixDependencies.ps1',
+            'Extract-DqixRom.ps1')
+        '2d'       = @('DqixPreparationStages.ps1', 'Export-Dqix2D.ps1')
+        maps       = @('DqixPreparationStages.ps1', 'Export-DqixMapSources.ps1', 'DqixWorkspace.ps1',
+            'DqixFileSafety.ps1')
+        candidates = @('DqixPreparationStages.ps1', 'Get-DqixTextureCandidates.ps1', 'DqixGraphicsAdmission.ps1')
+        context    = @('DqixPreparationStages.ps1', 'Set-DqixCandidateContext.ps1')
+        metadata   = @('DqixPreparationStages.ps1', 'Add-DqixReplacementMetadata.ps1',
+            'Add-DqixVerifiedRawMetadata.ps1')
+        library    = @('DqixPreparationStages.ps1', 'Build-DqixTextureLibrary.ps1',
+            'DqixCatalogIntegrity.ps1', 'DqixGraphicsAdmission.ps1')
+        checkpoint = @('DqixPreparationStages.ps1', 'New-DqixRomCheckpoint.ps1',
+            'DqixCatalogIntegrity.ps1', 'DqixFileSafety.ps1', 'DqixResourcePackages.ps1')
+    }
+    application = @('Build-DqixRelease.ps1', 'Start-DqixTextureViewer.ps1',
+        'Initialize-DqixViewerStartup.ps1', 'Prepare-DqixWorkspace.ps1', 'Invoke-DqixRomPreparation.ps1',
+        'DqixDiagnostics.ps1', 'DqixPortableProject.ps1', 'DqixDecompReference.ps1',
+        'DqixResearchStore.ps1', 'DqixMonsterRelationshipProvider.ps1', 'DqixBrowserShellModel.ps1',
+        'DqixPreparationCache.ps1', 'DqixResearchWorkflow.ps1', 'Open-DqixResearchWindow.ps1',
+        'Repair-DqixPreparedWorkspace.ps1', 'Clear-DqixPreparationBuilds.ps1',
+        'Open-DqixSourceRepair.ps1', 'Get-DqixMonsterNamingPilot.ps1', 'DqixCitationCheck.ps1')
+}
+
+function Get-DqixLegacyStageSources {
+    param([Parameter(Mandatory = $true)][string]$Stage)
+    return @($script:DqixLegacySources.stages[$Stage])
+}
+
+function Get-DqixLegacySourceNames {
+    $names = New-Object 'System.Collections.Generic.List[string]'
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($stage in $script:DqixLegacySources.stages.Keys) {
+        foreach ($name in @($script:DqixLegacySources.stages[$stage])) {
+            if ($seen.Add($name)) { $names.Add($name) }
+        }
+    }
+    foreach ($name in @($script:DqixLegacySources.application)) {
+        if ($seen.Add($name)) { $names.Add($name) }
+    }
+    return $names.ToArray()
+}
+
 function Get-DqixPreparationRegistry {
-    # Shared by every stage: this registry declares each stage's invocation.
-    $declared = @('DqixPreparationStages.ps1')
+    # Shared by every stage: this registry declares each stage's invocation. The retired scripts are
+    # declared in $script:DqixLegacySources instead, so removing one from the release does not change
+    # any stage key.
+    $declared = @()
     $stages = [ordered]@{}
     $stages['extraction'] = [pscustomobject]@{
         Directory = 'UNPACKED'
         Upstream  = @()
-        Files     = @($declared + @('Extract-DqixRom.ps1', 'DqixRomImport.cs'))
+        Files     = @($declared + @('DqixRomImport.cs'))
     }
     $stages['fonts'] = [pscustomobject]@{
         Directory = 'FONT_MASK_LIBRARY'
         Upstream  = @('extraction')
-        Files     = @($declared + @('Export-DqixFontMasks.ps1', 'DqixFileSafety.ps1',
-            'Initialize-DqixSymbolsHelpers.ps1', 'DqixFontMaskExtractor.cs', 'DqixFonts.cs'))
+        Files     = @($declared + @('DqixFontMaskExtractor.cs', 'DqixFonts.cs'))
     }
     $stages['symbols'] = [pscustomobject]@{
         Directory = 'SYMBOL_LIBRARY_ROM'
         Upstream  = @('extraction')
-        Files     = @($declared + @('Export-DqixRomSymbols.ps1', 'Initialize-DqixSymbolsHelpers.ps1',
-            'DqixRomSymbolExtractor.cs', 'DqixSymbols.cs', 'DqixGraphics.cs',
+        Files     = @($declared + @('DqixRomSymbolExtractor.cs', 'DqixSymbols.cs', 'DqixGraphics.cs',
             'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs',
             'DqixLzDecompressor.cs', 'DqixArchiveExtraction.cs'))
     }
     $stages['textures'] = [pscustomobject]@{
         Directory = 'TEXTURE_EXPORT'
         Upstream  = @('extraction')
-        Files     = @($declared + @('Export-DqixTextures.ps1', 'Verify-DqixDependencies.ps1',
-            'Extract-DqixRom.ps1', 'DqixRomImport.cs', 'DqixArchiveExtraction.cs',
+        Files     = @($declared + @('DqixRomImport.cs', 'DqixArchiveExtraction.cs',
             'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixLzDecompressor.cs'))
     }
     $stages['2d'] = [pscustomobject]@{
         Directory = 'TEXTURE_2D'
         Upstream  = @('textures')
-        Files     = @($declared + @('Export-Dqix2D.ps1', 'DqixGraphics.cs'))
+        Files     = @($declared + @('DqixGraphics.cs'))
     }
     $stages['maps'] = [pscustomobject]@{
         Directory = 'TEXTURE_MAPS'
         Upstream  = @('2d')
-        Files     = @($declared + @('Export-DqixMapSources.ps1', 'DqixWorkspace.ps1', 'DqixFileSafety.ps1'))
+        Files     = @($declared + @())
     }
     $stages['candidates'] = [pscustomobject]@{
         Directory = 'TEXTURE_CANDIDATES'
         Upstream  = @('2d')
-        Files     = @($declared + @('Get-DqixTextureCandidates.ps1', 'DqixGraphics.cs',
-            'DqixGraphicsAdmission.ps1', 'DqixTextureEvidence.cs', 'DqixWorkspace.ps1',
+        Files     = @($declared + @('DqixGraphics.cs', 'DqixTextureEvidence.cs',
             'dqix-sprite-layout-evidence.json'))
     }
     $stages['context'] = [pscustomobject]@{
         Directory = 'TEXTURE_CONTEXT'
         Upstream  = @('candidates')
-        Files     = @($declared + @('Set-DqixCandidateContext.ps1', 'dqix-context-rules.json',
-            'dqix-language-evidence.json'))
+        Files     = @($declared + @('dqix-context-rules.json', 'dqix-language-evidence.json'))
     }
     $stages['metadata'] = [pscustomobject]@{
         Directory = 'TEXTURE_METADATA'
         Upstream  = @('textures', '2d', 'context')
-        Files     = @($declared + @('Add-DqixReplacementMetadata.ps1', 'Add-DqixVerifiedRawMetadata.ps1',
-            'DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
+        Files     = @($declared + @('DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
             'DqixRawMaterialContext.cs', 'dqix-asset-links.json'))
     }
     $stages['library'] = [pscustomobject]@{
         Directory = 'TEXTURE_LIBRARY'
         Upstream  = @('metadata', 'maps')
-        Files     = @($declared + @('Build-DqixTextureLibrary.ps1', 'DqixTextureCatalog.cs',
-            'DqixCatalogIntegrity.ps1', 'DqixGraphicsAdmission.ps1',
-            'dqix-language-evidence.json', 'dqix-sprite-layout-evidence.json'))
+        Files     = @($declared + @('DqixTextureCatalog.cs', 'dqix-language-evidence.json',
+            'dqix-sprite-layout-evidence.json'))
     }
     $stages['checkpoint'] = [pscustomobject]@{
         Directory = 'checkpoint'
         Upstream  = @('library', 'fonts', 'symbols')
-        Files     = @($declared + @('New-DqixRomCheckpoint.ps1', 'DqixCatalogIntegrity.ps1',
-            'DqixFileSafety.ps1', 'DqixGraphics.cs', 'DqixTextureCatalog.cs',
-            'DqixResourcePackages.ps1', 'DqixWorkspace.ps1', 'DqixPreparationFiles.cs'))
+        Files     = @($declared + @('DqixGraphics.cs', 'DqixTextureCatalog.cs',
+            'DqixPreparationFiles.cs'))
     }
     return $stages
 }
@@ -102,15 +148,8 @@ function Get-DqixPreparationRegistry {
 function Get-DqixPreparationApplicationFiles {
     return @(
         'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'README.md', 'DEPENDENCIES.md',
-        'dqix-release-files.json', 'Build-DqixRelease.ps1',
-        'Open-DqixTextureViewer.cmd', 'Open-DqixTextureViewer.vbs', 'Start-DqixTextureViewer.ps1',
-        'Initialize-DqixViewerStartup.ps1', 'Prepare-DqixWorkspace.ps1', 'Invoke-DqixRomPreparation.ps1',
-        'DqixDiagnostics.ps1', 'DqixPortableProject.ps1', 'DqixDecompReference.ps1',
-        'DqixResearchStore.ps1', 'DqixMonsterRelationshipProvider.ps1', 'DqixBrowserShellModel.ps1',
-        'DqixPreparationCache.ps1', 'DqixResearchWorkflow.ps1', 'Open-DqixResearchWindow.ps1',
-        'Repair-DqixPreparedWorkspace.ps1', 'Clear-DqixPreparationBuilds.ps1',
-        'Open-DqixSourceRepair.ps1', 'Get-DqixMonsterNamingPilot.ps1',
-        'DqixCitationCheck.ps1',
+        'dqix-release-files.json',
+        'Open-DqixTextureViewer.cmd', 'Open-DqixTextureViewer.vbs',
         'DqixSpritePreview.cs', 'DqixTextureExport.cs', 'DqixTextureViewer.cs', 'DqixBrowserAdapter.cs',
         'DqixPreviewTiming.cs', 'DqixSavedSelections.cs', 'DqixViewerStartup.cs',
         'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
@@ -215,15 +254,27 @@ function Get-DqixPreparationIdentity {
             $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$Hashes[$name] })
             if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
         }
+        foreach ($name in @(Get-DqixLegacyStageSources $stage)) {
+            $dependencies.Add([pscustomobject]@{ Path = $name; SHA256 = [string]$script:DqixLegacySourceValue })
+            if ($dataSeen.Add($name)) { $dataFiles.Add($name) }
+        }
         $stageDependencies[$stage] = $dependencies.ToArray()
     }
+    $legacyNames = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach ($name in @(Get-DqixLegacySourceNames)) { [void]$legacyNames.Add($name) }
     $dataLines = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($name in @($dataFiles.ToArray() | Sort-Object)) { $dataLines.Add($name + ':' + [string]$Hashes[$name]) }
+    foreach ($name in @($dataFiles.ToArray() | Sort-Object)) {
+        $value = if ($legacyNames.Contains($name)) { [string]$script:DqixLegacySourceValue } else { [string]$Hashes[$name] }
+        $dataLines.Add($name + ':' + $value)
+    }
     # The ROM identity is part of the data identity so that a stage key can never
     # change without the build directory name changing with it.
     $dataFingerprint = ConvertTo-DqixPreparationCanonicalHash ("dqix-data-fingerprint-2`n" + $RomSHA256 + "`n" + ($dataLines.ToArray() -join "`n"))
     $applicationLines = New-Object 'System.Collections.Generic.List[string]'
-    foreach ($name in @($spec.Files | Sort-Object)) { $applicationLines.Add($name + ':' + [string]$Hashes[$name]) }
+    foreach ($name in @(@($spec.Files) + @($script:DqixLegacySources.application) | Sort-Object)) {
+        $value = if ($legacyNames.Contains($name)) { [string]$script:DqixLegacySourceValue } else { [string]$Hashes[$name] }
+        $applicationLines.Add($name + ':' + $value)
+    }
     $applicationLines.Add('tool:' + [string]$Hashes[$spec.ToolPath])
     $applicationFingerprint = ConvertTo-DqixPreparationCanonicalHash ($applicationLines.ToArray() -join "`n")
     $stageKeys = [ordered]@{}

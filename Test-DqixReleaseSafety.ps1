@@ -34,7 +34,8 @@ foreach($file in $release.Files){
 }
 $notice=Join-Path $bundle.OutputDirectory 'THIRD-PARTY-NOTICES.txt'
 Move-Item -LiteralPath $notice -Destination ($notice+'.held')
-try{Reject {& (Join-Path $bundle.OutputDirectory 'Verify-DqixDependencies.ps1') -Workspace $bundle.OutputDirectory -SourceOnly} 'missing or empty'}
+Assert (@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Filter '*.ps1' -File).Count -eq 0) 'the source bundle still ships a script'
+try{Reject {& "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $bundle.OutputDirectory -SourceOnly} 'missing or empty'}
 finally{Move-Item -LiteralPath ($notice+'.held') -Destination $notice}
 # Default discovery must reject ambiguity instead of taking the first ROM.
 $root=Join-Path $run 'workspaces';[void][IO.Directory]::CreateDirectory($root)
@@ -54,6 +55,6 @@ Reject {Read-DqixPreparedWorkspace (Join-Path $root ('a'*64)) ('b'*64)} 'identit
 Reject {Read-DqixPreparedWorkspace (Join-Path $root ('b'*64)) ('b'*64)} 'checkpoint changed'
 # ValidateOnly must fail promptly without opening the first-run ROM picker.
 $empty=Join-Path $run 'empty-workspace'
-$process=Invoke-DqixValidationProcess ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$bundle.OutputDirectory+'\Start-DqixTextureViewer.ps1" -Workspace "'+$empty+'" -ValidateOnly') (Join-Path $run 'no-checkpoint') 30000
+$process=Invoke-DqixValidationProcess ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$PSScriptRoot+'\Start-DqixTextureViewer.ps1" -Workspace "'+$empty+'" -ValidateOnly') (Join-Path $run 'no-checkpoint') 30000
 Assert ($process.ExitCode -ne 0 -and [IO.File]::ReadAllText((Join-Path $run 'no-checkpoint.stderr')) -match 'No prepared checkpoint') 'Headless startup falsely succeeded without a catalog.'
 Write-Output "PASS: $checks release/path/discovery checks. Synthetic fixtures retained: $run"

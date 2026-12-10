@@ -36,7 +36,8 @@ if (!$SourceOnly) {
     [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
     [IO.File]::Copy((Join-Path $PSScriptRoot $spec.Tool.Path), $target, $false)
 }
-& (Join-Path $staging 'Verify-DqixDependencies.ps1') -Workspace $staging -SourceOnly:$SourceOnly
+# The release ships no script, so the check runs from this checkout against the staged files.
+& "$PSScriptRoot\Verify-DqixDependencies.ps1" -Workspace $staging -SourceOnly:$SourceOnly
 $files = @(Get-ChildItem -LiteralPath $staging -Recurse -File | Where-Object Name -ne 'INCOMPLETE.txt' | Sort-Object FullName | ForEach-Object {
     [ordered]@{Path=$_.FullName.Substring($staging.Length+1);Bytes=$_.Length;SHA256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
 })

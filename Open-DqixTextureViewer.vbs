@@ -1,30 +1,19 @@
-' Hidden entry point. The script shows errors and writes run-specific diagnostics.
-' Never guess the newest log or automatically export private diagnostics.
+' Hidden entry point. It starts the viewer application directly, so the release needs no script.
+' The application shows its own startup error; this message appears only when it exits non-zero
+' with no window to show it.
 Option Explicit
-Dim shell, fso, here, command, result, summaryPath, summary, stream
+Dim shell, fso, here, exe, result
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 here = fso.GetParentFolderName(WScript.ScriptFullName)
-summaryPath = fso.BuildPath(fso.GetSpecialFolder(2), fso.GetTempName())
-command = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File """ & here & "\Start-DqixTextureViewer.ps1""" & _
-    " -FailureSummaryPath """ & summaryPath & """"
-result = shell.Run(command, 0, True)
-If result <> 0 Then
-    If fso.FileExists(summaryPath) Then
-        ' Show the exact summary only if the managed error UI could not be shown.
-        ' The handshake is not a diagnostic export; no stale-log inference.
-        If Not fso.FileExists(summaryPath & ".shown") Then
-            Set stream = fso.OpenTextFile(summaryPath, 1, False, -1)
-            summary = stream.ReadAll
-            stream.Close
-            MsgBox summary, vbExclamation, "DQIX viewer"
-        End If
-    Else
-        MsgBox "DQIX viewer exited with code " & result & "." & vbCrLf & _
-            "No startup summary was received. Run this command in PowerShell to see the cause:" & vbCrLf & _
-            "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File """ & here & "\Start-DqixTextureViewer.ps1""", _
-            vbExclamation, "DQIX viewer"
-    End If
+exe = fso.BuildPath(here, "DQIXAssetExplorer.exe")
+If Not fso.FileExists(exe) Then
+    MsgBox "DQIXAssetExplorer.exe is missing from " & here & ".", vbExclamation, "DQIX viewer"
+    WScript.Quit 2
 End If
-If fso.FileExists(summaryPath) Then fso.DeleteFile summaryPath
-If fso.FileExists(summaryPath & ".shown") Then fso.DeleteFile summaryPath & ".shown"
+result = shell.Run(Chr(34) & exe & Chr(34), 0, True)
+If result <> 0 Then
+    MsgBox "DQIX viewer exited with code " & result & "." & vbCrLf & _
+        "To see the cause, run this program in a shell:" & vbCrLf & exe, _
+        vbExclamation, "DQIX viewer"
+End If
