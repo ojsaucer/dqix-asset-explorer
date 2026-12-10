@@ -6895,13 +6895,14 @@ public static class DqixGltfExport
             // The model does not carry these texels. Bind them from the build's archives by unique exact
             // name, the same rule the viewer's model preview uses; an unknown or doubled name stays
             // untextured and is counted, so no image is invented.
-            return ExternalTexture(material.TextureName);
+            return ExternalTexture(material);
         }
 
-        // One image from the build's texture archives, by unique exact name. A name no bank carries, or
-        // one that two banks carry, is refused.
-        static TextureImage ExternalTexture(string name)
+        // One image from the build's texture archives, by unique exact name, with the palette the bank
+        // keeps for it. A name no bank carries, or one that two banks carry, is refused.
+        static TextureImage ExternalTexture(DqixNsbmdMaterial material)
         {
+            string name = material.TextureName;
             if (Options == null || String.IsNullOrEmpty(Options.Workspace) || String.IsNullOrEmpty(name)) return null;
             try
             {
@@ -6910,9 +6911,21 @@ public static class DqixGltfExport
                 string bankPath = library.BankFor(name.Trim());
                 if (bankPath == null) return null;
                 DqixTextureEvidence.Resource bank = DqixTextureEvidence.Read(bankPath);
-                var textures = bank.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, System.Text.Encoding.UTF8.GetBytes(name.Trim()))).ToArray();
+                byte[] wanted = System.Text.Encoding.UTF8.GetBytes(name.Trim());
+                var textures = bank.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, wanted)).ToArray();
                 if (textures.Length != 1) return null;
-                using (var decoded = DqixTextureEvidence.Decode(textures[0], null))
+                // The palette the material names when it names one; otherwise the bank's only palette.
+                DqixTextureEvidence.Palette palette = null;
+                string paletteName = material.PaletteName;
+                if (!String.IsNullOrEmpty(paletteName))
+                {
+                    byte[] paletteBytes = System.Text.Encoding.UTF8.GetBytes(paletteName.Trim());
+                    var found = bank.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, paletteBytes)).ToArray();
+                    if (found.Length > 1) return null;
+                    palette = found.Length == 1 ? found[0] : null;
+                }
+                else if (bank.Palettes.Count == 1) palette = bank.Palettes[0];
+                using (var decoded = DqixTextureEvidence.Decode(textures[0], palette))
                 {
                     if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
                     byte[] rgba = new byte[decoded.Width * decoded.Height * 4];
