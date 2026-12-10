@@ -364,6 +364,9 @@ public sealed class DqixModelResources
         public int Model;
         public string ModelName;
         public string AssetId, PNGPath, PNGHash, Reason, TextureName, PaletteName;
+        // Set when the texels came from another archive in the build, found by unique name. The part
+        // stays textured and the report says which bank supplied the pixels.
+        public string ExternalBank;
         public bool Alpha;
         // A textureless material resolved to its native diffuse colour: FlatColor=true, Pixels=null and the
         // truthful native Reason is retained. NativeAlpha and DoubleSided record the native polygon attributes.
@@ -1177,6 +1180,69 @@ public sealed class DqixModelResources
     // compositing path, which zeroes the colour of fully transparent texels and rounds partial-alpha
     // texels by one step. SamplingAtlas samples these bytes directly, so the derived native-addressing
     // atlas must carry the admitted pixels unchanged rather than a compositing reconstruction of them.
+    // Binds a material texture from another archive in the build, by unique exact name. The bank must
+    // carry the texture once and its palette once; a name that two banks carry, or that no bank
+    // carries, is refused with a reason, so nothing is guessed. The pixels are written into the
+    // cache so the usual hash check applies, and the bank name stays on the binding as provenance.
+    bool TryExternalTexture(Binding binding, DqixTextureEvidence.StaticMaterialBinding pair, CancellationToken token, out string verdict)
+    {
+        verdict = "";
+        if (pair.TextureNameBytes == null || pair.TextureNameBytes.Length == 0) { verdict = "the material names no texture"; return false; }
+        string wanted = DqixTextureEvidence.DisplayName(pair.TextureNameBytes).Trim();
+        if (wanted.Length == 0) { verdict = "the material names an empty texture"; return false; }
+        DqixNsbtxLibrary index = DqixNsbtxLibrary.Index(workspace);
+        if (index == null) { verdict = "no prepared workspace to search"; return false; }
+        string bankPath = index.BankFor(wanted);
+        if (bankPath == null)
+        {
+            verdict = index.IsAmbiguous(wanted) ? "more than one archive carries " + wanted : "no archive carries " + wanted;
+            return false;
+        }
+        token.ThrowIfCancellationRequested();
+        DqixTextureEvidence.Resource bank;
+        try { bank = DqixTextureEvidence.Read(bankPath); }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            verdict = "the archive " + Path.GetFileName(bankPath) + " did not read: " + error.Message;
+            return false;
+        }
+        var textures = bank.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, pair.TextureNameBytes)).ToArray();
+        var palettes = pair.PaletteNameBytes == null
+            ? new DqixTextureEvidence.Palette[0]
+            : bank.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, pair.PaletteNameBytes)).ToArray();
+        if (textures.Length != 1 || palettes.Length > 1)
+        {
+            verdict = "the archive carries " + textures.Length + " texture(s) and " + palettes.Length + " palette(s) named that way";
+            return false;
+        }
+        try
+        {
+            using (var decoded = DqixTextureEvidence.Decode(textures[0], palettes.Length == 1 ? palettes[0] : null))
+            {
+                if (decoded == null || decoded.Width <= 0) { verdict = "the texture did not decode"; return false; }
+                string folder = Path.Combine(cache, "external");
+                Directory.CreateDirectory(folder);
+                string png = Path.Combine(folder, Key(wanted + "\n" + Path.GetFileName(bankPath)) + ".png");
+                decoded.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                binding.PNGPath = png;
+                binding.PNGHash = Hash(png, token);
+                binding.Pixels = CopyPixels(decoded);
+                binding.Alpha = HasTransparentPixel(decoded);
+                binding.ExternalBank = Path.GetFileName(bankPath);
+                token.ThrowIfCancellationRequested();
+                return true;
+            }
+        }
+        catch (Exception error)
+        {
+            if (error is OperationCanceledException) throw;
+            if (binding.Pixels != null) { binding.Pixels.Dispose(); binding.Pixels = null; }
+            verdict = "the texture did not decode: " + error.Message;
+            return false;
+        }
+    }
+
     static Bitmap CopyPixels(Bitmap source)
     {
         var copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
@@ -1396,6 +1462,15 @@ public sealed class DqixModelResources
                     if (error is OperationCanceledException) throw;
                     if (binding.Pixels != null) { binding.Pixels.Dispose(); binding.Pixels = null; }
                     binding.Reason = error.Message;
+                    // A model whose texels live in another archive is not missing data. Bind it from the
+                    // build's texture archives when the name is unique there; a name that two banks
+                    // carry is refused, and the original reason stands for whatever is left.
+                    if (binding.Reason.StartsWith("Missing same-source admitted native binding", StringComparison.Ordinal))
+                    {
+                        string verdict;
+                        if (TryExternalTexture(binding, pair, token, out verdict)) binding.Reason = null;
+                        else binding.Reason += " External binding refused: " + verdict;
+                    }
                 }
             }
             return bindings;
@@ -1965,6 +2040,9 @@ public sealed class DqixModelResources
                         Binding b = found.Length == 1 ? found[0] : null;
                         part.Reason = b == null ? String.Join("; ", bindings.Where(v => v.Model < 0).Select(v => v.Reason)
                             .DefaultIfEmpty("No unique native material context.")) : b.Reason;
+                        if (b != null && !String.IsNullOrEmpty(b.ExternalBank))
+                            details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName)
+                                .Append(": texture from another archive, bound by unique name from ").Append(b.ExternalBank).AppendLine();
                         // The converter mesh supplies the positions, indices and UVs, so a native/converter material name
                         // mismatch means a colour or atlas could be attached to the wrong geometry. Textured parts already
                         // refuse to sample in that case (the reason blocks sampling below); flat parts must refuse the same way.
@@ -3488,9 +3566,11 @@ public sealed class DqixNsbtxLibrary
 
     public string BankFor(string name)
     {
-        if (String.IsNullOrEmpty(name) || ambiguous.Contains(name)) return null;
+        if (String.IsNullOrEmpty(name)) return null;
+        string key = name.Trim();
+        if (ambiguous.Contains(key)) return null;
         string path;
-        return byName.TryGetValue(name, out path) ? path : null;
+        return byName.TryGetValue(key, out path) ? path : null;
     }
 
     // True when two banks carry this name, so the rule refuses to pick one of them.
@@ -3525,13 +3605,15 @@ public sealed class DqixNsbtxLibrary
                 foreach (DqixNsbmdTexture texture in carrier.Textures)
                 {
                     if (String.IsNullOrEmpty(texture.Name)) continue;
+                    string key = texture.Name.Trim();
+                    if (key.Length == 0) continue;
                     string other;
-                    if (library.byName.TryGetValue(texture.Name, out other))
+                    if (library.byName.TryGetValue(key, out other))
                     {
-                        if (!String.Equals(other, file, StringComparison.OrdinalIgnoreCase) && library.ambiguous.Add(texture.Name)) library.Ambiguous++;
+                        if (!String.Equals(other, file, StringComparison.OrdinalIgnoreCase) && library.ambiguous.Add(key)) library.Ambiguous++;
                         continue;
                     }
-                    library.byName[texture.Name] = file;
+                    library.byName[key] = file;
                     library.Names++;
                 }
             }
