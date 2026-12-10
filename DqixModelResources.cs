@@ -6503,7 +6503,7 @@ public static class DqixGltfExport
         readonly List<string> materialsJson = new List<string>();
         readonly List<string> texturesJson = new List<string>();
         readonly Dictionary<int, int> materialCache = new Dictionary<int, int>();
-        readonly Dictionary<int, int> imageCache = new Dictionary<int, int>();
+        readonly Dictionary<string, int> imageCache = new Dictionary<string, int>();
         public readonly List<ImageFile> Images = new List<ImageFile>();
         public int TexturedMeshes, UntexturedMeshes;
         public int MaterialCount { get { return materialsJson.Count; } }
@@ -6788,7 +6788,7 @@ public static class DqixGltfExport
                 // The reader keeps a DS texcoord in texel units (one texture spans 0..width and
                 // 0..height, checked on the prepared build's models), so glTF gets texel / texture size.
                 // v is flipped because glTF's texture origin is the bottom-left and the file's is the top.
-                DqixNsbmdTexture bound = TextureFor(shape);
+                TextureImage bound = TextureFor(shape);
                 float width = bound != null && bound.Width > 0 ? bound.Width : 1.0f;
                 float height = bound != null && bound.Height > 0 ? bound.Height : 1.0f;
                 byte[] uvs = new byte[count * 8];
@@ -6881,24 +6881,26 @@ public static class DqixGltfExport
             int cached;
             if (materialCache.TryGetValue(index, out cached)) return cached;
             DqixNsbmdMaterial material = model.Materials[index];
-            DqixNsbmdTexture texture = TextureFor(shape);
+            TextureImage texture = TextureFor(shape);
             if (texture == null) return -1;
-            int textureIndex = model.Textures.IndexOf(texture);
             int image;
-            if (!imageCache.TryGetValue(textureIndex, out image))
+            string imageKey = texture.Key;
+            if (!imageCache.TryGetValue(imageKey, out image))
             {
                 image = Images.Count;
-                string stem = SafeStem(String.IsNullOrEmpty(texture.Name) ? "texture" + textureIndex.ToString(Inv) : texture.Name);
+                string stem = SafeStem(String.IsNullOrEmpty(texture.Name) ? "texture" + image.ToString(Inv) : texture.Name);
                 Images.Add(new ImageFile
                 {
                     Name = String.IsNullOrEmpty(texture.Name) ? stem : texture.Name,
                     Uri = "images/" + stem + ".png",
                     Rgba = texture.Rgba,
                     Width = texture.Width,
-                    Height = texture.Height
+                    Height = texture.Height,
+                    ExternalBank = texture.ExternalBank
                 });
-                imageCache.Add(textureIndex, image);
+                imageCache.Add(imageKey, image);
                 texturesJson.Add("{\"sampler\":0,\"source\":" + image.ToString(Inv) + "}");
+                if (!String.IsNullOrEmpty(texture.ExternalBank)) ExternalTextures++;
             }
             bool blend = false;
             for (int i = 3; i < texture.Rgba.Length; i += 4) if (texture.Rgba[i] != 255) { blend = true; break; }

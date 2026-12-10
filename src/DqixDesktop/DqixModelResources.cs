@@ -6415,6 +6415,22 @@ public static class DqixGltfExport
         public string Name, Uri;
         public byte[] Rgba;
         public int Width, Height;
+        // The archive the texels came from when the model did not carry them; null for the model's own.
+        public string ExternalBank;
+    }
+
+    // The model options of the running workspace, so a glTF export resolves a material's missing texels
+    // through the same archive library the viewer uses. Null in a headless run that names no workspace.
+    public static DqixModelOptions Options;
+
+    // One material's texels: the model's own image, or the unique image of that name from the build.
+    sealed class TextureImage
+    {
+        public string Name;
+        public byte[] Rgba;
+        public int Width, Height;
+        public string ExternalBank;
+        public string Key { get { return (ExternalBank ?? "model") + ":" + (Name ?? ""); } }
     }
 
     public static string Summary(Result result)
@@ -6502,9 +6518,11 @@ public static class DqixGltfExport
         readonly List<string> materialsJson = new List<string>();
         readonly List<string> texturesJson = new List<string>();
         readonly Dictionary<int, int> materialCache = new Dictionary<int, int>();
-        readonly Dictionary<int, int> imageCache = new Dictionary<int, int>();
+        readonly Dictionary<string, int> imageCache = new Dictionary<string, int>();
         public readonly List<ImageFile> Images = new List<ImageFile>();
         public int TexturedMeshes, UntexturedMeshes;
+        // Mesh images whose texels came from another archive in the build.
+        public int ExternalTextures;
         public int MaterialCount { get { return materialsJson.Count; } }
         readonly List<string> meshes = new List<string>();
         readonly List<string> animationsJson = new List<string>();
@@ -6787,7 +6805,7 @@ public static class DqixGltfExport
                 // The reader keeps a DS texcoord in texel units (one texture spans 0..width and
                 // 0..height, checked on the prepared build's models), so glTF gets texel / texture size.
                 // v is flipped because glTF's texture origin is the bottom-left and the file's is the top.
-                DqixNsbmdTexture bound = TextureFor(shape);
+                TextureImage bound = TextureFor(shape);
                 float width = bound != null && bound.Width > 0 ? bound.Width : 1.0f;
                 float height = bound != null && bound.Height > 0 ? bound.Height : 1.0f;
                 byte[] uvs = new byte[count * 8];
@@ -6859,7 +6877,7 @@ public static class DqixGltfExport
         // reader could not decode, stays untextured and is counted; no image is invented for it.
         // The texture a shape's material binds. The reader keeps the material's texture by name; a
         // bound index (a future binder) wins when it is present and inside the list.
-        DqixNsbmdTexture TextureFor(DqixNsbmdShape shape)
+        TextureImage TextureFor(DqixNsbmdShape shape)
         {
             int index = shape.MaterialIndex;
             if (index < 0 || index >= model.Materials.Count) return null;
@@ -6868,8 +6886,47 @@ public static class DqixGltfExport
             DqixNsbmdTexture texture = textureIndex >= 0 && textureIndex < model.Textures.Count
                 ? model.Textures[textureIndex]
                 : model.FindTexture(material.TextureName);
-            if (texture == null || texture.Rgba == null || texture.Width <= 0 || texture.Height <= 0) return null;
-            return texture;
+            if (texture != null && texture.Rgba != null && texture.Width > 0 && texture.Height > 0)
+                return new TextureImage
+                {
+                    Name = String.IsNullOrEmpty(texture.Name) ? "texture" + textureIndex.ToString(Inv) : texture.Name,
+                    Rgba = texture.Rgba, Width = texture.Width, Height = texture.Height
+                };
+            // The model does not carry these texels. Bind them from the build's archives by unique exact
+            // name, the same rule the viewer's model preview uses; an unknown or doubled name stays
+            // untextured and is counted, so no image is invented.
+            return ExternalTexture(material.TextureName);
+        }
+
+        // One image from the build's texture archives, by unique exact name. A name no bank carries, or
+        // one that two banks carry, is refused.
+        static TextureImage ExternalTexture(string name)
+        {
+            if (Options == null || String.IsNullOrEmpty(Options.Workspace) || String.IsNullOrEmpty(name)) return null;
+            try
+            {
+                DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(Options.Workspace);
+                if (library == null) return null;
+                string bankPath = library.BankFor(name.Trim());
+                if (bankPath == null) return null;
+                DqixTextureEvidence.Resource bank = DqixTextureEvidence.Read(bankPath);
+                var textures = bank.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, System.Text.Encoding.UTF8.GetBytes(name.Trim()))).ToArray();
+                if (textures.Length != 1) return null;
+                using (var decoded = DqixTextureEvidence.Decode(textures[0], null))
+                {
+                    if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0) return null;
+                    byte[] rgba = new byte[decoded.Width * decoded.Height * 4];
+                    for (int y = 0; y < decoded.Height; y++)
+                        for (int x = 0; x < decoded.Width; x++)
+                        {
+                            var colour = decoded.GetPixel(x, y);
+                            int at = (y * decoded.Width + x) * 4;
+                            rgba[at] = colour.R; rgba[at + 1] = colour.G; rgba[at + 2] = colour.B; rgba[at + 3] = colour.A;
+                        }
+                    return new TextureImage { Name = textures[0].Name, Rgba = rgba, Width = decoded.Width, Height = decoded.Height, ExternalBank = Path.GetFileName(bankPath) };
+                }
+            }
+            catch (Exception) { return null; }
         }
 
         int MaterialFor(DqixNsbmdShape shape)
@@ -6880,24 +6937,26 @@ public static class DqixGltfExport
             int cached;
             if (materialCache.TryGetValue(index, out cached)) return cached;
             DqixNsbmdMaterial material = model.Materials[index];
-            DqixNsbmdTexture texture = TextureFor(shape);
+            TextureImage texture = TextureFor(shape);
             if (texture == null) return -1;
-            int textureIndex = model.Textures.IndexOf(texture);
             int image;
-            if (!imageCache.TryGetValue(textureIndex, out image))
+            string imageKey = texture.Key;
+            if (!imageCache.TryGetValue(imageKey, out image))
             {
                 image = Images.Count;
-                string stem = SafeStem(String.IsNullOrEmpty(texture.Name) ? "texture" + textureIndex.ToString(Inv) : texture.Name);
+                string stem = SafeStem(String.IsNullOrEmpty(texture.Name) ? "texture" + image.ToString(Inv) : texture.Name);
                 Images.Add(new ImageFile
                 {
                     Name = String.IsNullOrEmpty(texture.Name) ? stem : texture.Name,
                     Uri = "images/" + stem + ".png",
                     Rgba = texture.Rgba,
                     Width = texture.Width,
-                    Height = texture.Height
+                    Height = texture.Height,
+                    ExternalBank = texture.ExternalBank
                 });
-                imageCache.Add(textureIndex, image);
+                imageCache.Add(imageKey, image);
                 texturesJson.Add("{\"sampler\":0,\"source\":" + image.ToString(Inv) + "}");
+                if (!String.IsNullOrEmpty(texture.ExternalBank)) ExternalTextures++;
             }
             bool blend = false;
             for (int i = 3; i < texture.Rgba.Length; i += 4) if (texture.Rgba[i] != 255) { blend = true; break; }

@@ -124,6 +124,9 @@ namespace Dqix.Working
             }
             if (modelOptions.HelperHashes.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four files.");
             library.ModelOptions = modelOptions;
+            // The glTF export resolves a material's missing texels through the same library, so a saved
+            // file is textured like the preview instead of only inside the window.
+            DqixGltfExport.Options = modelOptions;
 
             // The catalog must hold exactly the counts the validated checkpoint recorded.
             int canonical = Number(checkpoint, "CanonicalAssets");

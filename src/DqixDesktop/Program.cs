@@ -673,6 +673,14 @@ namespace Dqix
             string clipPath = Value(args, "-Clip");
             string output = Value(args, "-Out");
             if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
+            // The export resolves a material's missing texels through the build's archives, the same rule
+            // the model preview uses, so a saved file is textured like the window.
+            string workspace = Value(args, "-Workspace");
+            if (!String.IsNullOrEmpty(workspace))
+            {
+                Dqix.Working.WorkspaceResolution resolved = Dqix.Working.WorkspaceLocator.Resolve(workspace, AppDomain.CurrentDomain.BaseDirectory);
+                DqixGltfExport.Options = ModelOptionsFor(Path.Combine(resolved.Workspace), AppDomain.CurrentDomain.BaseDirectory);
+            }
             DqixGltfExport.Result result = DqixGltfExport.Export(modelPath, String.IsNullOrEmpty(clipPath) ? null : clipPath, output);
             string[] files = Directory.GetFiles(output);
             Array.Sort(files, StringComparer.Ordinal);
