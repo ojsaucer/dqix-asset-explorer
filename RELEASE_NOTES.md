@@ -51,6 +51,15 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
 
 ## Known limits
 
+- **A saved glTF takes a missing image only through a material the model already carries.** When a
+  material names an image the model's own file does not hold, the writer takes that image from the
+  build's archives by unique exact name, and refuses a name that two archives carry. That covers the
+  window preview, the OBJ export and the glTF export with one rule. It does not cover the 4,510
+  models that name a texture and carry no material record at all: there is nothing in the file to
+  hang an image on, so their saved glTF stays untextured. A first pass over 600 models of that group
+  found no case the archive library could serve, and no case where an image was invented. This is a
+  named waiver for V1.0. Evidence: `C:\Users\johnn\Desktop\dqix-release-out\selftest-blocker6-scan.log`
+  (600 models, 0 with a material record and no image in the file).
 - **2,666 models still name a texture they do not show, and 24 of them name one that no archive
   carries.** Of the 4,510 models that named a texture their own file does not embed, 1,844 now
   bind it from the build's texture archives by exact name (`DqixNsbtxLibrary`). The other 2,641
