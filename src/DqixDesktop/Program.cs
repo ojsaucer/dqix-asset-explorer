@@ -41,6 +41,10 @@ namespace Dqix
             // temporary folder) on an existing build, so a test can reach reuse and failure without a ROM.
             string mapsBuild = Value(args, "-StageMaps");
             if (!String.IsNullOrEmpty(mapsBuild)) return StageMaps(mapsBuild, args);
+            // Headless checkpoint mode: the stage body on an existing prepared build. With -Out the
+            // bytes go to a fresh folder, so they can be compared with the script's checkpoint.
+            string checkpointBuild = Value(args, "-StageCheckpoint");
+            if (!String.IsNullOrEmpty(checkpointBuild)) return StageCheckpoint(checkpointBuild, args);
             // Headless 2D slice of the candidates stage, for parity and stage tests until the Nitro half lands.
             string candidatesBuild = Value(args, "-Candidates2d");
             if (!String.IsNullOrEmpty(candidatesBuild)) return Candidates2d(candidatesBuild, args);
@@ -62,7 +66,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-Context");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-Context");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -401,6 +405,42 @@ namespace Dqix
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "maps",
                 delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
             return 0;
+        }
+
+        static int StageCheckpoint(string buildDirectory, string[] args)
+        {
+            string freshOutput = Value(args, "-Out");
+            if (!String.IsNullOrEmpty(freshOutput))
+            {
+                string romSha256 = Value(args, "-RomSHA256");
+                if (String.IsNullOrEmpty(romSha256)) romSha256 = RecordedRomSHA256(buildDirectory);
+                Dqix.Preparation.CheckpointStage.Summary summary = Dqix.Preparation.CheckpointStage.Run(
+                    buildDirectory, freshOutput, romSha256, delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+                Console.Out.WriteLine("STAGECHECKPOINT " + summary.Assets + " assets, " + summary.Occurrences + " occurrences, " + summary.Manifests + " manifests");
+                return 0;
+            }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            string sha = Value(args, "-RomSHA256");
+            if (String.IsNullOrEmpty(sha)) sha = RecordedRomSHA256(buildDirectory);
+            string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, sha, "checkpoint",
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGECHECKPOINT " + status);
+            return 0;
+        }
+
+        // The checkpoint record names the ROM it was prepared from; a single-stage run reuses it.
+        static string RecordedRomSHA256(string buildDirectory)
+        {
+            string path = Path.Combine(Path.GetFullPath(buildDirectory), "preparation-run.json");
+            if (File.Exists(path))
+            {
+                Dictionary<string, object> record = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+                object sha;
+                if (record != null && record.TryGetValue("RomSHA256", out sha) && sha != null)
+                    return Convert.ToString(sha, CultureInfo.InvariantCulture);
+            }
+            return new string('0', 64);
         }
 
         static int Context(string buildDirectory, string[] args)

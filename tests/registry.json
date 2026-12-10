@@ -3080,6 +3080,30 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixCheckpointStage.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared build with TEXTURE_LIBRARY and a script checkpoint",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixCheckpointStage.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  366
+                                   },
+                      "Note":  "Prints SKIP without the desktop build or a prepared build that has TEXTURE_LIBRARY manifests and a checkpoint written by New-DqixRomCheckpoint.ps1. Runs the compiled checkpoint stage on that build into a fresh folder and requires viewer-checkpoint.json to be byte-identical to the script's file (15,961 assets, 20,954 occurrences). Then it builds a synthetic prepared build with one catalog asset and two resource packages and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. It also requires a map index with the wrong row count to fail with the 268-source OBG error, so the OBG check cannot be skipped silently. 18 assertions, measured 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixUiSmoke.ps1",
                       "Area":  "shell",
                       "Classification":  "real-checkpoint",
