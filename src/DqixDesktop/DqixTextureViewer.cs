@@ -2384,6 +2384,21 @@ public sealed class DqixTextureViewer : Form
             bool darkDrawn = Capture(dark);
             // A drop-down is its own window, so it needs its own picture. The menu must keep the theme
             // and stay readable, and the renderer is the thing that decides both.
+            // The File and Help menus are photographed too, because the two actions this build added -
+            // prepare a workspace and run the self-test - are only reachable there.
+            foreach (string menuName in new string[] { "FileMenu", "HelpMenu" })
+            {
+                foreach (ToolStripItem item in mainMenu.Items)
+                {
+                    ToolStripMenuItem menu = item as ToolStripMenuItem;
+                    if (menu == null || menu.Name != menuName) continue;
+                    menu.ShowDropDown();
+                    Pump(400);
+                    CaptureControl(menu.DropDown, Path.Combine(directory, "22c-window-1920-dark-" + menuName.ToLowerInvariant() + ".png"));
+                    menu.HideDropDown();
+                    Pump(200);
+                }
+            }
             ToolStripMenuItem viewMenu = null;
             foreach (ToolStripItem item in mainMenu.Items) if (item.Name == "ViewMenu") viewMenu = item as ToolStripMenuItem;
             string menuPicture = Path.Combine(directory, "22b-window-1920-dark-menu.png");
@@ -4331,7 +4346,9 @@ public sealed class DqixTextureViewer : Form
     private MenuStrip BuildMainMenu()
     {
         MenuStrip menu = new MenuStrip { Name = "MainMenu", Dock = DockStyle.Fill, AccessibleName = "Main menu", TabStop = false };
-        ToolStripMenuItem file = new ToolStripMenuItem("&File");
+        ToolStripMenuItem file = new ToolStripMenuItem("&File") { Name = "FileMenu" };
+        file.DropDownItems.Add(MenuItem("Prepare a ROM...", delegate { Guard(OpenPreparationDialog); }));
+        file.DropDownItems.Add(new ToolStripSeparator());
         file.DropDownItems.Add(MenuItem("Export selected PNGs...", delegate { Guard(ChooseExportFolder); }));
         file.DropDownItems.Add(MenuItem("Export current preview...", delegate { Guard(RunExportPreview); }));
         file.DropDownItems.Add(MenuItem("Export model as glTF...", delegate { Guard(RunGltfExport); }));
@@ -4377,10 +4394,53 @@ public sealed class DqixTextureViewer : Form
         view.DropDownItems.Add(MenuItem("Reset layout", delegate { Guard(ResetShellLayout); }));
         menu.Items.Add(view);
 
-        ToolStripMenuItem help = new ToolStripMenuItem("&Help");
+        ToolStripMenuItem help = new ToolStripMenuItem("&Help") { Name = "HelpMenu" };
+        help.DropDownItems.Add(MenuItem("Run self-test...", delegate { Guard(RunSelfTestFromMenu); }));
+        help.DropDownItems.Add(new ToolStripSeparator());
         help.DropDownItems.Add(MenuItem("About", delegate { ShowAbout(); }));
         menu.Items.Add(help);
         return menu;
+    }
+
+    // The two jobs the window could not start before: preparing a workspace, and running the self-test.
+    // Both use the code that already exists; neither changes native bytes.
+    private string ShellWorkspaceRoot()
+    {
+        try
+        {
+            string preferences = shellLayoutDirectory;
+            if (String.IsNullOrEmpty(preferences)) return null;
+            return Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(preferences)));
+        }
+        catch (Exception) { return null; }
+    }
+
+    private void OpenPreparationDialog()
+    {
+        string workspace = ShellWorkspaceRoot();
+        if (String.IsNullOrEmpty(workspace)) { status.Text = "Preparation needs a workspace folder; this window has none."; return; }
+        using (Dqix.Preparation.RomPicker picker = new Dqix.Preparation.RomPicker(AppContext.BaseDirectory, workspace))
+        {
+            picker.ShowDialog(this);
+            status.Text = String.IsNullOrEmpty(picker.PreparedBuildDirectory)
+                ? "Preparation closed with no new build."
+                : "Prepared " + picker.PreparedBuildDirectory + ". Close and start the viewer again to open it.";
+        }
+    }
+
+    private void RunSelfTestFromMenu()
+    {
+        string workspace = ShellWorkspaceRoot();
+        if (String.IsNullOrEmpty(workspace)) { status.Text = "The self-test needs a workspace folder; this window has none."; return; }
+        string folder = Path.Combine(Path.GetTempPath(), "dqix-selftest-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(folder);
+        string report = Path.Combine(folder, "report.txt");
+        System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
+            "-SelfTest -Workspace \"" + workspace + "\" -Screenshots \"" + Path.Combine(folder, "shots") + "\" -Report \"" + report + "\"");
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        System.Diagnostics.Process.Start(start);
+        status.Text = "Self-test started in a second process. Its report will be " + report;
     }
 
     private void AddNavigationItem(ToolStripMenuItem parent, string family, string shortcut)

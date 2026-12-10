@@ -304,3 +304,19 @@ The full gate was rerun after these changes: `PASS: all 118 ROM-free readiness s
 report(s)`, exit 0, and the single report is the Obg corpus census. Inside that run
 `Test-DqixOptionalFonts.ps1` reported 29 assertions and 0 skipped, and `Test-DqixTextureCoverage.ps1`
 reported `PASS: 254 checks`.
+
+## Named visual limit: three drop-down outlines in the dark theme
+
+Date: 2026-12-10. The desktop window asks Windows for its dark mode (the immersive dark mode attribute
+on the window, plus the dark theme handle on every text field, drop-down, list, grid and scroll bar).
+Three drop-downs still draw a one-pixel light outline around their field in the dark theme:
+
+- `2D background (preview only)`, in the Textures and Sprites inspector;
+- `Display zoom (not export)`, under the texture preview;
+- `Saved selection`, in the asset action row.
+
+Windows draws that outline for a drop-down control. The field inside it and the text on it are dark
+and readable, so this is cosmetic and it is the only known gap in the dark theme. It is recorded as a
+named limit and not fixed: removing it needs an owner-drawn drop-down, which is outside the V1.0
+scope. The window title bar is drawn by the desktop window manager, not by the app, so its colour can
+only be confirmed by one look at the running window on a real desktop.
