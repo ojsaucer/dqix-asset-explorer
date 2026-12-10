@@ -90,6 +90,9 @@ namespace Dqix
             // The same operations on their worker: start, cancel part way, and check that the window
             // kept answering and that nothing half-written was left.
             if (HasSwitch(args, "-CancelProbe")) return CancelProbe(args);
+            // The whole prepared workspace, deduplicated by content: families, signatures, buckets and
+            // one CSV row per fact.
+            if (HasSwitch(args, "-CoverageProbe")) return CoverageProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -415,6 +418,270 @@ namespace Dqix
                 frame.Hide();
             }
             return 0;
+        }
+
+        // One pass over the prepared workspace. Every file is read once for its SHA-256 and its first
+        // four bytes, then the counts are grouped by family. The CSV it writes is the machine-readable
+        // form of the same facts the docs page states.
+        static int CoverageProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            string csvPath = Value(args, "-Out");
+            if (String.IsNullOrEmpty(csvPath)) csvPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "whole-rom-coverage.csv");
+            List<DqixAllFileEntry> all = DqixAllFiles.Enumerate(resolved.Workspace);
+            // The report counts the ROM's own resources, not what this tool wrote. A path is in the
+            // population when it comes from the unpack, from a container the tool extracted, or from the
+            // symbol/font evidence folders; previews, logs and inventories are the tool's own output.
+            List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
+            Dictionary<string, int> excluded = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (DqixAllFileEntry entry in all)
+            {
+                if (InPopulation(entry.RelativePath)) entries.Add(entry);
+                else Count(excluded, Path.GetFileName(Path.GetDirectoryName(entry.RelativePath)) ?? "other");
+            }
+            Console.Out.WriteLine("files in the workspace " + all.Count + "; in the ROM population " + entries.Count + "; tool output excluded " + (all.Count - entries.Count));
+            Console.Out.Flush();
+            Dictionary<string, string> hashOfPath = new Dictionary<string, string>(StringComparer.Ordinal);
+            Dictionary<string, int> occurrences = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, long> bytesOfHash = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> leafOfHash = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, int> familyCount = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, int> familyUnique = new Dictionary<string, int>(StringComparer.Ordinal);
+            Dictionary<string, Dictionary<string, int>> familySignatures = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
+            Dictionary<string, long> familyBytes = new Dictionary<string, long>(StringComparer.Ordinal);
+            Dictionary<string, int> leafCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            byte[] buffer = new byte[4];
+            int scanned = 0;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            {
+                foreach (DqixAllFileEntry entry in entries)
+                {
+                    if (++scanned % 20000 == 0) { Console.Out.WriteLine("scanned " + scanned); Console.Out.Flush(); }
+                    string family = CoverageFamily(entry.RelativePath);
+                    string hash;
+                    string signature;
+                    try
+                    {
+                        // Streamed, never whole: one huge file must not stop the pass or spike memory.
+                        using (FileStream stream = new FileStream(entry.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                        {
+                            int read = stream.Read(buffer, 0, 4);
+                            byte[] head = new byte[read];
+                            Array.Copy(buffer, head, read);
+                            signature = SignatureOf(head);
+                            stream.Position = 0;
+                            hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", String.Empty).ToLowerInvariant();
+                        }
+                    }
+                    catch (IOException) { hash = "unreadable"; signature = "unreadable"; }
+                    catch (UnauthorizedAccessException) { hash = "unreadable"; signature = "unreadable"; }
+                    hashOfPath[entry.RelativePath] = hash;
+                    if (!occurrences.ContainsKey(hash)) { occurrences[hash] = 0; bytesOfHash[hash] = entry.Length; leafOfHash[hash] = Path.GetFileName(entry.RelativePath); }
+                    occurrences[hash]++;
+                    Count(familyCount, family);
+                    if (familyBytes.ContainsKey(family)) familyBytes[family] += entry.Length; else familyBytes[family] = entry.Length;
+                    if (!familySignatures.ContainsKey(family)) familySignatures[family] = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                    Count(familySignatures[family], signature);
+                    string leaf = Path.GetFileName(entry.RelativePath).ToLowerInvariant();
+                    if (leafCount.ContainsKey(leaf)) leafCount[leaf]++; else leafCount[leaf] = 1;
+                }
+            }
+            // A family's unique count is the number of distinct content hashes in it, so two copies of the
+            // same file under one family count once.
+            Dictionary<string, HashSet<string>> hashesByFamily = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            foreach (DqixAllFileEntry entry in entries)
+            {
+                string family = CoverageFamily(entry.RelativePath);
+                if (!hashesByFamily.ContainsKey(family)) hashesByFamily[family] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                hashesByFamily[family].Add(hashOfPath[entry.RelativePath]);
+            }
+            foreach (KeyValuePair<string, HashSet<string>> pair in hashesByFamily) familyUnique[pair.Key] = pair.Value.Count;
+            int duplicatedLeaves = 0;
+            foreach (KeyValuePair<string, int> pair in leafCount) if (pair.Value > 1) duplicatedLeaves++;
+            int repeatedContent = 0;
+            foreach (KeyValuePair<string, int> pair in occurrences) if (pair.Value > 1) repeatedContent++;
+            Console.Out.Flush();
+            Console.Out.WriteLine("unique paths " + hashOfPath.Count + "; unique contents " + occurrences.Count + "; contents held more than once " + repeatedContent);
+            Console.Out.WriteLine("leaf names shared by two or more paths " + duplicatedLeaves);
+            List<string> families = new List<string>(familyCount.Keys);
+            families.Sort(StringComparer.Ordinal);
+            using (StreamWriter writer = new StreamWriter(csvPath, false, new UTF8Encoding(false)))
+            {
+                writer.WriteLine("Kind,Family,Identity,Occurrences,UniqueContents,Bytes,Signature,Bucket,Reason,Evidence");
+                writer.WriteLine(Line("summary", "all", "prepared-workspace", hashOfPath.Count.ToString(CultureInfo.InvariantCulture), occurrences.Count.ToString(CultureInfo.InvariantCulture), Sum(familyBytes).ToString(CultureInfo.InvariantCulture), "", "", "Every file under the prepared workspace, deduplicated by SHA-256 of its own bytes.", "-CoverageProbe"));
+                foreach (string family in families)
+                {
+                    string bucket = BucketOf(family);
+                    writer.WriteLine(Line("family", family, family, familyCount[family].ToString(CultureInfo.InvariantCulture), familyUnique[family].ToString(CultureInfo.InvariantCulture), familyBytes[family].ToString(CultureInfo.InvariantCulture), TopSignature(familySignatures[family]), bucket, ReasonOf(family), EvidenceOf(family)));
+                    List<KeyValuePair<string, int>> signatures = new List<KeyValuePair<string, int>>(familySignatures[family]);
+                    signatures.Sort(delegate(KeyValuePair<string, int> left, KeyValuePair<string, int> right) { return right.Value.CompareTo(left.Value); });
+                    foreach (KeyValuePair<string, int> signature in signatures)
+                        writer.WriteLine(Line("signature", family, signature.Key, signature.Value.ToString(CultureInfo.InvariantCulture), "", "", signature.Key, bucket, "Native signature: the first four bytes of the file, shown as four characters or their hex form.", EvidenceOf(family)));
+                }
+                foreach (KeyValuePair<string, int> pair in TopDuplicates(occurrences, 200))
+                    writer.WriteLine(Line("identity", CoverageFamily(leafOfHash[pair.Key]), pair.Key, pair.Value.ToString(CultureInfo.InvariantCulture), "1", bytesOfHash[pair.Key].ToString(CultureInfo.InvariantCulture), "", "", "One content identity held by " + pair.Value + " paths; the leaf name shown is one of them and is never the identity by itself.", leafOfHash[pair.Key]));
+            }
+            Console.Out.WriteLine("csv " + csvPath);
+            foreach (string family in families)
+                Console.Out.WriteLine("family " + family + ": " + familyCount[family] + " file(s), " + familyUnique[family] + " unique, bucket " + BucketOf(family));
+            return 0;
+        }
+
+        // The population rule, in one place so the docs page and the CSV cannot disagree.
+        static bool InPopulation(string relativePath)
+        {
+            string path = (relativePath ?? String.Empty).Replace('\\', '/');
+            string lower = path.ToLowerInvariant();
+            if (lower.EndsWith(".png", StringComparison.Ordinal) || lower.EndsWith(".log", StringComparison.Ordinal)) return false;
+            if (lower.EndsWith("files.csv", StringComparison.Ordinal) || lower.EndsWith("images.csv", StringComparison.Ordinal)
+                || lower.EndsWith("failed.csv", StringComparison.Ordinal) || lower.EndsWith("members.tsv", StringComparison.Ordinal)) return false;
+            // TEXTURE_EXPORT holds the decoded native files beside its PNG previews; the PNGs are
+            // excluded above, the decoded native files are the ROM's own resources.
+            string[] roots = { "UNPACKED/", "TEXTURE_2D/", "TEXTURE_LIBRARY/", "TEXTURE_EXPORT/", "SYMBOL_LIBRARY_ROM/", "TEXTURE_METADATA/", "TEXTURE_CONTEXT/", "FONT_MASK_LIBRARY/" };
+            foreach (string root in roots)
+            {
+                int at = lower.IndexOf("/" + root.ToLowerInvariant(), StringComparison.Ordinal);
+                if (at >= 0) return true;
+                if (lower.StartsWith(root.ToLowerInvariant(), StringComparison.Ordinal)) return true;
+            }
+            return false;
+        }
+
+        // The report's own family map. It is finer than the catalog's, because the catalog treats a
+        // sprite and a native texture member as unknown, and those have previews and exports.
+        static string CoverageFamily(string relativePath)
+        {
+            string path = (relativePath ?? String.Empty).ToLowerInvariant();
+            string extension = Path.GetExtension(path);
+            if (extension == ".spr") return "sprite";
+            if (extension == ".bncg" || extension == ".bncl" || extension == ".bnsc" || extension == ".nclr"
+                || extension == ".ncgr" || extension == ".bcfg" || extension == ".cchr") return "texture member";
+            return DqixResourceCatalog.FamilyOf(relativePath);
+        }
+
+        static void Count(Dictionary<string, int> counts, string key)
+        {
+            if (counts.ContainsKey(key)) counts[key]++; else counts[key] = 1;
+        }
+
+        static long Sum(Dictionary<string, long> values) { long total = 0; foreach (long value in values.Values) total += value; return total; }
+
+        // Four bytes as text when they are printable, otherwise as hex, so a signature is stable in CSV.
+        static string SignatureOf(byte[] bytes)
+        {
+            if (bytes == null || bytes.Length == 0) return "(empty)";
+            int length = Math.Min(4, bytes.Length);
+            StringBuilder text = new StringBuilder();
+            bool printable = true;
+            for (int i = 0; i < length; i++)
+            {
+                byte b = bytes[i];
+                if (b < 0x20 || b > 0x7E) { printable = false; break; }
+                text.Append((char)b);
+            }
+            if (printable) return text.ToString();
+            StringBuilder hex = new StringBuilder("0x");
+            for (int i = 0; i < length; i++) hex.Append(bytes[i].ToString("X2", CultureInfo.InvariantCulture));
+            return hex.ToString();
+        }
+
+        static string TopSignature(Dictionary<string, int> signatures)
+        {
+            string best = "";
+            int count = -1;
+            List<string> keys = new List<string>(signatures.Keys);
+            keys.Sort(StringComparer.Ordinal);
+            foreach (string key in keys) if (signatures[key] > count) { count = signatures[key]; best = key; }
+            return best;
+        }
+
+        static List<KeyValuePair<string, int>> TopDuplicates(Dictionary<string, int> occurrences, int take)
+        {
+            List<KeyValuePair<string, int>> repeated = new List<KeyValuePair<string, int>>();
+            foreach (KeyValuePair<string, int> pair in occurrences) if (pair.Value > 1) repeated.Add(pair);
+            repeated.Sort(delegate(KeyValuePair<string, int> left, KeyValuePair<string, int> right)
+            {
+                int byCount = right.Value.CompareTo(left.Value);
+                return byCount != 0 ? byCount : StringComparer.Ordinal.Compare(left.Key, right.Key);
+            });
+            if (repeated.Count > take) repeated.RemoveRange(take, repeated.Count - take);
+            return repeated;
+        }
+
+        // The bucket follows the owner's rule: discovery and structural parsing are not support. A family
+        // is fully supported only where a preview or a standard-format export was proved by a real run.
+        static string BucketOf(string family)
+        {
+            switch (family)
+            {
+                case "texture": return "fully supported";
+                case "texture member": return "fully supported";
+                case "sprite": return "fully supported";
+                case "model": return "fully supported";
+                case "text": return "fully supported";
+                case "audio": return "partly supported";
+                case "font": return "partly supported";
+                case "map": return "partly supported";
+                case "movie": return "partly supported";
+                case "package": return "partly supported";
+                case "animation": return "partly supported";
+                case "sequence": return "raw only";
+                default: return "unidentified";
+            }
+        }
+
+        static string ReasonOf(string family)
+        {
+            switch (family)
+            {
+                case "texture": return "PNG export and preview proved on real files.";
+                case "texture member": return "The native member is previewed and exported as PNG; proved on real members in the texture runs.";
+                case "sprite": return "Sprite preview and PNG or GIF export proved on real sprite sources.";
+                case "model": return "glTF and PNG preview export proved on real files; the external-texture path is proved by a rom-free fixture.";
+                case "text": return "CSV and JSON export with a schema note proved by a real run on this workspace.";
+                case "audio": return "The inventory and the export path exist; no WAV export was run on a real file in this release work, so it is not counted as support.";
+                case "font": return "The glyph reader and PNG export path exist; no real font bank export was run in this release work.";
+                case "map": return "The map view preview path exists; no real map preview was run in this release work.";
+                case "movie": return "The MP4 export path exists; no real movie export was run in this release work.";
+                case "package": return "Members can be listed and a member can be exported as raw bytes; no standard format for the package itself.";
+                case "animation": return "Animation data can be read and sampled for a preview; no standard-format export of the animation itself.";
+                case "sequence": return "The bytes are listed and can be extracted; no preview or standard-format export.";
+                default: return "The family is not identified, so the bytes are listed and extractable only.";
+            }
+        }
+
+        static string EvidenceOf(string family)
+        {
+            switch (family)
+            {
+                case "texture": return "docs/workbench/v1-release-audit.md (blockers 1-6), Test-DqixTextureExport.ps1";
+                case "texture member": return "docs/workbench/v1-release-audit.md (blockers 1-6), Test-DqixSpritePreview.ps1";
+                case "sprite": return "docs/workbench/fresh-user-acceptance-2026-10-20.md (1,446 sprite sources), Test-DqixSpritePreview.ps1";
+                case "model": return "docs/workbench/v1-release-audit.md (blocker 6), Test-DqixGltfExternalTexture.ps1";
+                case "text": return "docs/workbench/v1-release-audit.md (blocker 8), Test-DqixGameplayData.ps1";
+                case "audio": return "docs/workbench/ASSET-COVERAGE-AUDIO-INVENTORY.md, Test-DqixAudioInventory.ps1";
+                case "font": return "docs/workbench/ASSET-COVERAGE-ACCEPTANCE-CHECKLIST.md, Test-DqixFonts.ps1";
+                case "map": return "docs/workbench/fresh-user-acceptance-2026-10-20.md, Export-DqixMapSources.ps1";
+                case "movie": return "docs/workbench/feature-status.md (MP4 export), DqixMovieTools.cs";
+                case "package": return "docs/workbench/ASSET-COVERAGE-CAPABILITY-TAXONOMY.md";
+                case "animation": return "docs/workbench/ASSET-COVERAGE-ANIMATION-SAMPLING-VERIFICATION.md";
+                case "sequence": return "docs/workbench/feature-status.md";
+                default: return "RELEASE_NOTES.md, Known limits";
+            }
+        }
+
+        static string Line(params string[] cells)
+        {
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (i > 0) text.Append(',');
+                string cell = cells[i] ?? String.Empty;
+                if (cell.IndexOfAny(new char[] { ',', '"', '\r', '\n' }) >= 0) cell = "\"" + cell.Replace("\"", "\"\"") + "\"";
+                text.Append(cell);
+            }
+            return text.ToString();
         }
 
         // Starts each expensive operation on its worker, is asked to cancel after a short wait, and
