@@ -92,7 +92,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -122,6 +122,19 @@ namespace Dqix
                 int prepared = Prepare(args, prepareRom, resolved.Workspace);
                 if (prepared != 0) return prepared;
                 if (HasSwitch(args, "-NoOpen")) return 0;
+            }
+            // Repair a moved build's recorded paths, or report that a valid build needs nothing.
+            if (HasSwitch(args, "-Repair"))
+            {
+                Dqix.Working.WorkspaceRepair.Result repair = Dqix.Working.WorkspaceRepair.Repair(resolved.Workspace);
+                Console.Out.WriteLine("Repair state: " + repair.State);
+                Console.Out.WriteLine("Repair action: " + repair.Action);
+                Console.Out.WriteLine("Reason: " + repair.Reason);
+                if (!String.IsNullOrEmpty(repair.Checkpoint)) Console.Out.WriteLine("Checkpoint: " + repair.Checkpoint);
+                if (!String.IsNullOrEmpty(repair.ManifestDirectory)) Console.Out.WriteLine("Manifest directory: " + repair.ManifestDirectory);
+                if (repair.Manifests > 0) Console.Out.WriteLine("Manifests checked: " + repair.Manifests.ToString(CultureInfo.InvariantCulture));
+                if (!String.IsNullOrEmpty(repair.ReceiptPath)) Console.Out.WriteLine("Receipt: " + repair.ReceiptPath);
+                return repair.Action == "refused" ? 1 : 0;
             }
             if (HasSwitch(args, "-Identity"))
                 return Identity(args, prepareRom);
@@ -265,6 +278,11 @@ namespace Dqix
                     report.AppendLine(section.Section.PadRight(24) + (section.Opened ? "PASS" : "FAIL    " + section.Error));
                 }
                 report.AppendLine();
+                report.AppendLine("Workspace repair");
+                DqixTextureViewer.SelfTestStep repairStep = WorkspaceStep(pictures, resolved.Workspace);
+                if (!repairStep.Passed) failed++;
+                report.AppendLine(repairStep.Panel.PadRight(24) + (repairStep.Passed ? "PASS    " : "FAIL    ") + repairStep.Detail);
+                report.AppendLine();
                 report.AppendLine("First launch");
                 DqixTextureViewer.SelfTestStep first = FirstLaunchStep(pictures);
                 if (!first.Passed) failed++;
@@ -328,6 +346,44 @@ namespace Dqix
             {
                 step.Passed = false;
                 step.Detail = "the first-launch window could not be drawn: " + failure.Message;
+            }
+            return step;
+        }
+
+        // The repair dialog on the real workspace: it reports where the checkpoint resolves and what a
+        // repair would do, without writing anything for a valid build.
+        static DqixTextureViewer.SelfTestStep WorkspaceStep(string pictureDirectory, string workspace)
+        {
+            DqixTextureViewer.SelfTestStep step = new DqixTextureViewer.SelfTestStep { Panel = "Workspace repair" };
+            string picture = Path.Combine(pictureDirectory, "12-workspace-repair.png");
+            Directory.CreateDirectory(pictureDirectory);
+            try
+            {
+                Dqix.Working.PreparedWorkspaceStatus status = Dqix.Working.PreparedWorkspaceStatus.Plan(workspace);
+                Dqix.Working.WorkspaceRepair.Result plan = Dqix.Working.WorkspaceRepair.Plan(workspace);
+                using (Dqix.Working.SourceRepairDialog dialog = new Dqix.Working.SourceRepairDialog(workspace, null))
+                {
+                    dialog.StartPosition = FormStartPosition.Manual;
+                    dialog.Location = new Point(-6000, -6000);
+                    dialog.ShowInTaskbar = false;
+                    dialog.Show();
+                    Application.DoEvents();
+                    using (Bitmap bitmap = new Bitmap(dialog.Width, dialog.Height))
+                    {
+                        dialog.DrawToBitmap(bitmap, new Rectangle(0, 0, dialog.Width, dialog.Height));
+                        bitmap.Save(picture, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    dialog.Hide();
+                }
+                // A valid build must plan no write; that is what makes the repair safe to offer.
+                step.Passed = status.Status == "Current" && plan.State == "current" && plan.Action == "none";
+                step.Detail = "workspace " + status.Status + ", repair plan " + plan.State + " / " + plan.Action +
+                    ", checkpoint " + (status.Checkpoint ?? "none") + "; picture: " + picture;
+            }
+            catch (Exception failure)
+            {
+                step.Passed = false;
+                step.Detail = "the repair dialog could not be drawn: " + failure.Message;
             }
             return step;
         }

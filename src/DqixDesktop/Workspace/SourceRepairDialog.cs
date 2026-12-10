@@ -53,6 +53,11 @@ namespace Dqix.Working
             Button recheck = NewButton("Recheck", "Recheck");
             recheck.Click += delegate { RefreshStatus(); };
             planButtons.Controls.Add(recheck);
+            // A moved build keeps its checkpoint paths pointing at the old folder. This button rewrites
+            // those two paths after hashing every manifest; it writes nothing for a valid build.
+            Button repair = NewButton("RepairPaths", "Repair moved paths");
+            repair.Click += delegate { RunRepair(); };
+            planButtons.Controls.Add(repair);
 
             Label projectCaption = new Label();
             projectCaption.Text = "Project source status. Connect or clear a project's stored source in the Research tab: that tab owns the project lease, so this dialog only reports it.";
@@ -92,6 +97,19 @@ namespace Dqix.Working
             button.AutoSize = true;
             button.Margin = new Padding(4);
             return button;
+        }
+
+        /// <summary>Runs the repair for this workspace and shows what it did. Returns the result.</summary>
+        public WorkspaceRepair.Result RunRepair()
+        {
+            WorkspaceRepair.Result result;
+            try { result = WorkspaceRepair.Repair(workspace); }
+            catch (Exception error) { result = new WorkspaceRepair.Result { State = "invalid", Action = "refused", Reason = error.Message }; }
+            RefreshStatus();
+            if (result.Action != "none")
+                readyLabel.Text += "\r\n\r\nRepair: " + result.State + " -> " + result.Action + "\r\n" + result.Reason +
+                    (String.IsNullOrEmpty(result.ReceiptPath) ? "" : "\r\nReceipt: " + result.ReceiptPath);
+            return result;
         }
 
         void RefreshStatus()

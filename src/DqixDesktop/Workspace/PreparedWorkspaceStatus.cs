@@ -46,40 +46,34 @@ namespace Dqix.Working
             if (String.IsNullOrEmpty(workspace)) { status.Reason = "No data workspace was supplied."; return status; }
             string data = Path.GetFullPath(workspace);
             status.DataWorkspace = data;
-            CheckpointLocator.Located located;
-            try { located = CheckpointLocator.Find(data); }
-            catch (Exception error) { status.Reason = error.Message; return status; }
-            if (located == null) { status.Reason = "No prepared checkpoint was found under this data workspace."; return status; }
-
-            status.Checkpoint = located.Checkpoint;
-            status.Pointer = located.Pointer;
-            status.Scope = located.RomScope;
-            Dictionary<string, object> checkpoint = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
-            if (checkpoint == null) { status.Reason = "The prepared checkpoint is not a JSON object."; return status; }
-            status.ManifestDirectory = Text(checkpoint, "ManifestDirectory");
-            status.RomSHA256 = Text(checkpoint, "RomSHA256");
-            string recorded = Text(checkpoint, "DataWorkspace");
-            status.RecordedDataWorkspace = recorded;
-
-            bool manifests = !String.IsNullOrEmpty(status.ManifestDirectory) && Directory.Exists(status.ManifestDirectory);
-            bool manifestsHere = manifests && WorkspaceLocator.IsInside(status.ManifestDirectory, data);
-            if (!manifests)
+            // The same path rule startup and repair use: a moved build is current here, and a build with
+            // a missing or changed manifest is damaged, not silently read from elsewhere.
+            PreparedLocation place = PreparedLocation.Locate(data);
+            status.Checkpoint = place.Checkpoint;
+            status.Scope = place.Build;
+            status.ManifestDirectory = place.Manifests;
+            status.RecordedDataWorkspace = place.RecordedData;
+            if (String.IsNullOrEmpty(place.Checkpoint))
             {
-                status.Status = "Disconnected";
-                status.Reason = "The checkpoint names a manifest directory that is not present.";
+                status.Status = "Invalid";
+                status.Reason = place.Reason;
                 return status;
             }
-            if (!manifestsHere)
+            try
             {
-                status.Status = "Disconnected";
-                status.Reason = "The recorded manifest directory is outside this data workspace.";
-                return status;
+                Dictionary<string, object> checkpoint = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(place.Checkpoint)) as Dictionary<string, object>;
+                status.RomSHA256 = Text(checkpoint, "RomSHA256");
             }
-            // The window opens the workspace because the checkpoint and its manifests are here. The
-            // pointer only records where they were, so it is reported, not required.
-            status.Status = "Current";
-            status.PointerState = DescribePointer(located);
-            status.Reason = "The checkpoint and its manifests are inside this data workspace, so the viewer opens it.";
+            catch (Exception error) { status.Reason = error.Message; }
+            CheckpointLocator.Located located = null;
+            try { located = CheckpointLocator.Find(data); } catch (Exception) { }
+            if (located != null) { status.Pointer = located.Pointer; status.PointerState = DescribePointer(located); }
+
+            if (place.State == "current") status.Status = "Current";
+            else if (place.State == "relocated") status.Status = "Relocated";
+            else status.Status = place.State == "damaged" ? "Damaged" : "Invalid";
+            status.Reason = place.Reason;
+            if (place.Problems.Count > 0) status.Reason += " (" + String.Join("; ", place.Problems) + ")";
             return status;
         }
 

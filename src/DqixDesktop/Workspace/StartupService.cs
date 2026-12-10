@@ -50,17 +50,18 @@ namespace Dqix.Working
             Dictionary<string, object> checkpoint = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(checkpointPath)) as Dictionary<string, object>;
             if (checkpoint == null) throw new InvalidDataException("Prepared workspace checkpoint is not a JSON object: " + checkpointPath);
 
-            string manifests = Text(checkpoint, "ManifestDirectory");
-            if (String.IsNullOrEmpty(manifests) || !Directory.Exists(manifests))
-                throw new InvalidDataException("The prepared checkpoint does not name a readable manifest directory.");
+            // One rule for recorded paths: the recorded folder when it is there, otherwise the same folder
+            // name beside this build. A moved workspace therefore opens, and a build whose manifests are
+            // gone is refused instead of being read from somewhere else.
+            PreparedLocation place = PreparedLocation.Locate(data, checkpointPath);
+            if (String.IsNullOrEmpty(place.Manifests) || place.State == "damaged")
+                throw new InvalidDataException("The prepared checkpoint does not name a readable manifest directory: " + place.Reason);
+            string manifests = place.Manifests;
+            if (place.Problems.Count > 0)
+                throw new InvalidDataException("A catalog manifest named by the checkpoint is missing or changed: " + place.Problems[0]);
 
             string romSha256 = Text(checkpoint, "RomSHA256");
-            // The manifests must sit inside the managed data root, either the one that was passed or the
-            // one the checkpoint records. Anything else is a stale or foreign checkpoint.
-            string recorded = Text(checkpoint, "DataWorkspace");
-            bool inside = WorkspaceLocator.IsInside(manifests, data) ||
-                          (!String.IsNullOrEmpty(recorded) && WorkspaceLocator.IsInside(manifests, recorded));
-            if (!inside) throw new InvalidDataException("The manifest directory is outside the data workspace.");
+            string recorded = place.Data;
             if (!String.IsNullOrEmpty(romSha256) && !System.Text.RegularExpressions.Regex.IsMatch(romSha256, "^[a-f0-9]{64}$"))
                 throw new InvalidDataException("The checkpoint does not carry a full ROM SHA256.");
 
@@ -97,6 +98,7 @@ namespace Dqix.Working
             // Model and preview options the launcher sets: the workspace the previews read from, the
             // folder they write caches to, and the code folder that holds the tools.
             string dataWorkspace = String.IsNullOrEmpty(recorded) ? data : recorded;
+            if (place.Relocated) progress("Build moved: paths resolved beside the checkpoint");
             DqixModelOptions modelOptions = new DqixModelOptions();
             modelOptions.Workspace = dataWorkspace;
             modelOptions.CodeDirectory = AppDomain.CurrentDomain.BaseDirectory;
