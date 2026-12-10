@@ -1327,6 +1327,17 @@ public sealed class DqixTextureViewer : Form
     }
     private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
+    // One row per family in the navigation column, with its group header. The six original sections
+    // keep their two-line measured rows; the data and research families use one-line rows so the
+    // whole column stays short enough to read without a scrollbar at 1080p.
+    private sealed class NavEntry
+    {
+        public Button Button;
+        public string Label, Description, Family;
+        public bool Primary;
+    }
+    private readonly List<NavEntry> navEntries = new List<NavEntry>();
+    private readonly List<Label> navHeaders = new List<Label>();
     private Button exportGltf;
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
@@ -1336,6 +1347,19 @@ public sealed class DqixTextureViewer : Form
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
     private TabControl inspectorTabs;
+    // Application shell: one menu, one toolbar, one status and task area. The toolbar's inspector and
+    // focus buttons are the two ways a preview gets more room; everything else stays out of the way.
+    private MenuStrip mainMenu;
+    private ToolStrip mainToolbar;
+    private StatusStrip statusStrip;
+    private ToolStripStatusLabel statusMirror, taskMirror;
+    private ToolStripProgressBar progressMirror;
+    private ToolStripButton inspectorButton, previewButton;
+    private ToolStripDropDownButton exportMenuButton;
+    private ToolStripMenuItem gridMenuItem, themeMenuItem, detailsMenuItem, inspectorMenuItem, navMenuItem, previewMenuItem, exportGltfMenuItem;
+    private TabPage researchTab;
+    private bool inspectorVisible = true, previewExpanded, shellNavVisible = true;
+    private readonly System.Windows.Forms.Timer taskPoll = new System.Windows.Forms.Timer();
     private DqixResearchPanel researchPanel;
     private DqixBrowserShellModel browserShell;
     private DqixResearchStore researchStore;
@@ -1455,7 +1479,7 @@ public sealed class DqixTextureViewer : Form
             excludeMapTextures.Visible = index == 0;
             }
             using (DqixViewerTrace.Begin("navigation.browser-collapse"))
-            { browserSplit.Panel1Collapsed = index >= 2; }
+            { ApplyShellPanels(); }
             using (DqixViewerTrace.Begin("navigation.labels-and-actions"))
             {
             previous.Visible = next.Visible = index < 2 || index == 3;
@@ -1536,6 +1560,7 @@ public sealed class DqixTextureViewer : Form
                 status.Text = SymbolBrowser.StatusText;
             }
             ApplyBrowserGrid();
+            UpdateShellPanelControls();
         }
         finally { navigating = false; }
         using (DqixViewerTrace.Begin("navigation.selection-summary")) UpdateSelection();
@@ -2246,7 +2271,154 @@ public sealed class DqixTextureViewer : Form
         steps.Add(ModelStep(Path.Combine(screenshotDirectory, "06-models.png"), modelPath));
         steps.Add(MapExportSteps(screenshotDirectory));
         steps.Add(WindowLayoutStep(screenshotDirectory));
+        steps.AddRange(ShellWorkspaceSteps(screenshotDirectory));
         return steps;
+    }
+
+    // The whole window, once per major workspace, then at 1920x1080 in both themes, at 1366x768, and at
+    // a 150% display scale. These are the pictures a layout change is reviewed from: a family that
+    // cannot be reached, a pane left collapsed, or a control that runs off its edge fails the step and
+    // shows in the photograph.
+    List<SelfTestStep> ShellWorkspaceSteps(string directory)
+    {
+        List<SelfTestStep> steps = new List<SelfTestStep>();
+        Directory.CreateDirectory(directory);
+        string[] families = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Research" };
+        string[] names = { "textures", "sprites", "maps", "models", "fonts", "battle-ui", "audio", "player-preview", "all-files", "text", "research" };
+        for (int i = 0; i < families.Length; i++)
+        {
+            SelfTestStep step = new SelfTestStep { Panel = "Workspace " + families[i] };
+            string picture = Path.Combine(directory, "20-workspace-" + (i + 1).ToString("00", CultureInfo.InvariantCulture) + "-" + names[i] + ".png");
+            try
+            {
+                OpenFamily(families[i]);
+                Pump(1500);
+                bool drawn = Capture(picture);
+                string problems = ShellLayoutProblems();
+                step.Passed = drawn && problems == "no clipping found";
+                step.Detail = "opened through the one navigation surface; " + problems + "; picture: " + Path.GetFileName(picture);
+            }
+            catch (Exception error)
+            {
+                step.Passed = false;
+                step.Detail = families[i] + " could not be opened: " + error.Message;
+            }
+            steps.Add(step);
+        }
+
+        bool darkWasOn = darkModeToggle.Checked;
+        SelfTestStep fullWindow = new SelfTestStep { Panel = "Window 1920x1080" };
+        try
+        {
+            if (browserShell != null && browserShell.IsResearchMode) SetShellMode(DqixBrowserShellMode.Explore);
+            OpenFamily("Textures");
+            WindowState = FormWindowState.Normal;
+            Size = new Size(1920, 1080);
+            Pump(1200);
+            string light = Path.Combine(directory, "21-window-1920-light.png");
+            bool lightDrawn = Capture(light);
+            SetDarkMode(true); Pump(800);
+            string dark = Path.Combine(directory, "22-window-1920-dark.png");
+            bool darkDrawn = Capture(dark);
+            SetDarkMode(darkWasOn); Pump(400);
+            string problems = ShellLayoutProblems();
+            fullWindow.Passed = lightDrawn && darkDrawn && problems == "no clipping found";
+            fullWindow.Detail = "light and dark at 1920x1080; " + problems + "; pictures: " + Path.GetFileName(light) + ", " + Path.GetFileName(dark);
+        }
+        catch (Exception error)
+        {
+            fullWindow.Passed = false;
+            fullWindow.Detail = "the 1920x1080 window could not be drawn: " + error.Message;
+        }
+        steps.Add(fullWindow);
+
+        SelfTestStep smallWindow = new SelfTestStep { Panel = "Window 1366x768" };
+        try
+        {
+            Size = new Size(1366, 768);
+            Pump(1000);
+            string picture = Path.Combine(directory, "23-window-1366-light.png");
+            bool drawn = Capture(picture);
+            string problems = ShellLayoutProblems();
+            smallWindow.Passed = drawn && problems == "no clipping found";
+            smallWindow.Detail = "1366x768; " + problems + "; picture: " + Path.GetFileName(picture);
+        }
+        catch (Exception error)
+        {
+            smallWindow.Passed = false;
+            smallWindow.Detail = "the 1366x768 window could not be drawn: " + error.Message;
+        }
+        steps.Add(smallWindow);
+
+        // A 1280x720 window scaled by 1.5 draws at 1920x1080: the same pixels a 1080p screen shows at
+        // 150% display scaling. This is a layout simulation, not a claim about a physical monitor.
+        SelfTestStep scaled = new SelfTestStep { Panel = "Window 150% scale" };
+        try
+        {
+            Size = new Size(1280, 720);
+            Pump(600);
+            Scale(new SizeF(1.5f, 1.5f));
+            Application.DoEvents();
+            Pump(1500);
+            string picture = Path.Combine(directory, "24-window-dpi150.png");
+            bool drawn = Capture(picture);
+            string problems = ShellLayoutProblems();
+            scaled.Passed = drawn && problems == "no clipping found";
+            scaled.Detail = "1280x720 scaled by 1.5 (a 1080p screen at 150%); " + problems + "; picture: " + Path.GetFileName(picture);
+        }
+        catch (Exception error)
+        {
+            scaled.Passed = false;
+            scaled.Detail = "the scaled window could not be drawn: " + error.Message;
+        }
+        steps.Add(scaled);
+        return steps;
+    }
+
+    // The same window at a requested size, measured. Used by -ShellProbe so a layout change can be
+    // checked in seconds without opening a window on the user's desktop.
+    public string ShellProbeReport(int width, int height, string picture)
+    {
+        WindowState = FormWindowState.Normal;
+        Size = new Size(width, height);
+        Pump(900);
+        StringBuilder text = new StringBuilder();
+        text.AppendLine("Window " + width + "x" + height + " (client " + ClientSize.Width + "x" + ClientSize.Height + ")");
+        text.AppendLine("  Navigation column " + navigationLayout.ColumnStyles[0].Width.ToString("0.0", CultureInfo.InvariantCulture) +
+            ", control " + navigation.Width + "x" + navigation.Height + ", client " + navigation.ClientSize.Width + "x" + navigation.ClientSize.Height +
+            ", content " + navigation.DisplayRectangle.Width + "x" + navigation.DisplayRectangle.Height +
+            ", first row " + (navEntries.Count == 0 ? "none" : navEntries[0].Button.Width + "x" + navEntries[0].Button.Height));
+        text.AppendLine("  Scrollbars: vertical " + navigation.VerticalScroll.Visible + ", horizontal " + navigation.HorizontalScroll.Visible);
+        NavEntry widest = null;
+        foreach (NavEntry entry in navEntries) if (widest == null || entry.Button.Width > widest.Button.Width) widest = entry;
+        text.AppendLine("  Widest row " + (widest == null ? "none" : widest.Label + " at " + widest.Button.Width + " px"));
+        text.AppendLine("  Toolbar items " + mainToolbar.Items.Count + ", status area " + statusStrip.Height + " px");
+        text.AppendLine("  List pane " + (browserSplit.Panel1Collapsed ? "collapsed" : browserSplit.Panel1.Width + " px") + ", inspector " + (browserSplit.Panel2Collapsed ? "collapsed" : browserSplit.Panel2.Width + " px"));
+        text.AppendLine("  Preview canvas " + nativeCanvas.Width + "x" + nativeCanvas.Height + ", section " + ActiveSection);
+        text.AppendLine("  Problems: " + ShellLayoutProblems());
+        if (!String.IsNullOrEmpty(picture)) Capture(picture);
+        return text.ToString();
+    }
+
+    // What a user would call clipped: a navigation row wider than its column, a scrollbar competing
+    // with the labels, an inspector too narrow to read, or a preview with no height.
+    string ShellLayoutProblems()
+    {
+        List<string> problems = new List<string>();
+        if (navigation != null && navigation.Visible)
+        {
+            if (navigation.HorizontalScroll.Visible)
+                problems.Add("the navigation has a horizontal scrollbar (content " + navigation.DisplayRectangle.Width +
+                    ", client " + navigation.ClientSize.Width + ", vertical " + navigation.VerticalScroll.Visible + ")");
+            foreach (NavEntry entry in navEntries)
+                if (entry.Button.Width > navigation.ClientSize.Width) problems.Add(entry.Label + " is wider than the navigation column");
+        }
+        if (browserSplit != null && !browserSplit.Panel2Collapsed && browserSplit.Panel2.Width > 0 && browserSplit.Panel2.Width < 300)
+            problems.Add("the inspector is " + browserSplit.Panel2.Width + " px wide");
+        if (activeSection == 0 && nativeCanvas != null && !browserSplit.Panel2Collapsed && nativeCanvas.Height < 160)
+            problems.Add("the texture preview is " + nativeCanvas.Height + " px tall");
+        if (statusStrip != null && statusStrip.Height <= 0) problems.Add("the status area has no height");
+        return problems.Count == 0 ? "no clipping found" : String.Join("; ", problems.ToArray());
     }
 
     // A picture of the whole window on the Maps tab, after the default layout gives the map view room.
@@ -3114,11 +3286,17 @@ public sealed class DqixTextureViewer : Form
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(6) };
+        // The search and the three catalogue filters share one row; the three "hide images used by"
+        // options are a second row that only the Textures family shows. Splitting them keeps the row
+        // from wrapping into a stray control with a scrollbar under it at a smaller window.
+        // The search and the catalogue filters are one wrapping row; a deliberate line break puts the
+        // three "hide images used by" options on their own second line, which only the Textures family
+        // shows. A deliberate break measures correctly, where an accidental wrap left a tall blank gap.
+        FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 2, 6, 2) };
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        AddLabel(filters, "Searc&h"); search.Width = 240; search.Name = "Search"; filters.Controls.Add(search);
+        AddLabel(filters, "Searc&h"); search.Width = 200; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
         // U1: one visible, accessible control drives the shared Explore/Research shell mode.
         shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
@@ -3128,7 +3306,10 @@ public sealed class DqixTextureViewer : Form
         filters.Controls.Add(shellMode);
         AddFilter(filters, "Category", category, library.Categories);
         AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
-        AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 270;
+        AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 200;
+        category.Width = 150; subcategory.Width = 150;
+        // Everything after the source filter starts on the second line of this row.
+        filters.SetFlowBreak(sourceFilter, true);
         excludeSpriteTextures.Name = "ExcludeSpriteTextures"; excludeSpriteTextures.AutoSize = true;
         excludeSpriteTextures.Text = "Hide images used by sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
         excludeSpriteTextures.AccessibleName = "Exclude assembled-sprite textures from original images";
@@ -3220,7 +3401,7 @@ public sealed class DqixTextureViewer : Form
         TabPage modelTab = new TabPage("3D models") { Name = "ModelTab" };
         modelTab.Controls.Add(new Label { Dock = DockStyle.Fill, Text = "Open this tab to discover source-bound individual models. No model scan or conversion runs during startup.\r\nModels whose source container also holds NSBCA animation members can play those same-container clips in the preview: sampled at the source rate with smooth SRT interpolation by default (stepped mode optional) and approximate timing, not certified game-time assignment.\r\nDerived static approximations are not native picks or replacement/export assets.", Padding = new Padding(12) });
         tabs.TabPages.Add(modelTab);
-        TabPage researchTab = new TabPage("Research") { Name = "ResearchTab", AutoScroll = true };
+        researchTab = new TabPage("Research") { Name = "ResearchTab", AutoScroll = true };
         researchStore = new DqixResearchStore();
         browserShell = DqixBrowserShellModel.Create();
         researchPanel = new DqixResearchPanel { Dock = DockStyle.None, Anchor = AnchorStyles.Top | AnchorStyles.Left, Size = new Size(600,560) };
@@ -3391,70 +3572,49 @@ public sealed class DqixTextureViewer : Form
         Button saveGroup = MakeButton("Sa&ve selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
         Button loadGroup = MakeButton("L&oad selection", delegate { Guard(LoadNamedSelection); }); loadGroup.Name = "LoadSelection"; controls.Controls.Add(loadGroup);
         ReloadSavedGroups("");
-        layout.Controls.Add(controls, 0, 2); ConfigureLabel(status); layout.Controls.Add(status, 0, 3);
+        layout.Controls.Add(controls, 0, 2);
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         navigationLayout = shell;
-        navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249) };
-        string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
-        string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
-        // Alt mnemonics are unique per letter across the primary chrome.
-        string[] mnemonicLabels = { "&Textures", "&Sprites", "M&aps", "M&odels", "&Fonts", "&Battle UI" };
-        // WinForms font autoscaling can leave absolutized columns and manually measured
-        // button bounds at their construction-time pixel size. Size the section column and
-        // both text lines from the runtime font, and repeat that measurement whenever the
-        // form font or DPI changes.
-        for (int i = 0; i < sections.Length; i++)
-        {
-            string target = sections[i];
-            string label = i == 5 ? "Battle UI" : target;
-            Button button = new Button { Name = "Section" + target, Text = mnemonicLabels[i] + "\r\n" + descriptions[i], TextAlign = ContentAlignment.MiddleLeft, AccessibleName = label, AccessibleDescription = descriptions[i], TabIndex = i, AutoEllipsis = true };
-            button.Click += delegate { Guard(delegate { NavigateTo(target); }); };
-            sectionButtons[i] = button; navigation.Controls.Add(button);
-        }
-        sectionButtons[0].BackColor = Color.FromArgb(216, 233, 250);
-        audioSectionButton = new Button {
-            Name = "SectionAudio",
-            Text = "Audio\r\nMetadata / PCM WAV",
-            TextAlign = ContentAlignment.MiddleLeft,
-            AccessibleName = "Audio",
-            AccessibleDescription = "Audio metadata and bounded PCM WAV preview",
-            AutoEllipsis = true
-        };
-        audioSectionButton.Click += delegate { Guard(delegate { NavigateTo("Audio"); }); };
-        navigation.Controls.Add(audioSectionButton);
-        playerPreviewSectionButton = new Button {
-            Name = "SectionPlayerPreview",
-            Text = "Player Preview\r\nControlled samples",
-            TextAlign = ContentAlignment.MiddleLeft,
-            AccessibleName = "Player Preview",
-            AccessibleDescription = "Hash-bound controlled player equipment preview",
-            AutoEllipsis = true
-        };
-        playerPreviewSectionButton.Click += delegate {
-            Guard(delegate { NavigateTo("Player Preview"); });
-        };
-        navigation.Controls.Add(playerPreviewSectionButton);
-        navigationHint = new Label { AutoSize = true, Text = "Texture picks stay shared.\r\nFont/Battle UI picks are separate.\r\n\r\nCtrl+1 to Ctrl+6: sections\r\nCtrl+F: search" };
-        navigation.Controls.Add(navigationHint);
+        navigation = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(6), BackColor = Color.FromArgb(244, 246, 249), Name = "AssetNavigation", AccessibleName = "Asset navigation" };
+        // One navigation surface: every implemented family, in one scrolling column, grouped by what
+        // the user is looking for. The measurements below size the column from the runtime font, so a
+        // DPI or font change cannot clip a label; the same rule already governed the six sections.
+        BuildNavigation();
         navigation.ClientSizeChanged += delegate { ApplySectionNavigationMetrics(); };
+        // The working area changes with the window, and a scrollbar that appears late must be paid for
+        // by the column, not by a second scrollbar under the labels.
+        ClientSizeChanged += delegate { ApplySectionNavigationMetrics(); };
+        // Last word on width: after the panel has decided about its own scrollbars, a row that is still
+        // wider than the client is narrowed to it. A horizontal scrollbar under a column of labels is
+        // never useful, so it is prevented rather than shown.
+        navigation.Layout += delegate { FitNavigationRows(); };
         ApplySectionNavigationMetrics();
-        shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0); Controls.Add(shell);
+        shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0);
+        inspectorVisible = !shellLayout.InspectorCollapsed;
+        previewExpanded = shellLayout.PreviewExpanded;
+        shellNavVisible = !shellLayout.NavCollapsed;
+        // The window is one frame: menu, toolbar, the working area, then one status and task area.
+        // Nothing else is docked at the form level, so no panel competes with the asset navigation.
+        mainMenu = BuildMainMenu();
+        mainToolbar = BuildToolbar();
+        statusStrip = BuildStatusStrip();
+        TableLayoutPanel shellFrame = new TableLayoutPanel { Dock = DockStyle.Fill, Name = "ShellFrame", ColumnCount = 1, RowCount = 4 };
+        shellFrame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        shellFrame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        shellFrame.Controls.Add(mainMenu, 0, 0);
+        shellFrame.Controls.Add(mainToolbar, 0, 1);
+        shellFrame.Controls.Add(shell, 0, 2);
+        shellFrame.Controls.Add(statusStrip, 0, 3);
+        MainMenuStrip = mainMenu;
+        Controls.Add(shellFrame);
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
         headingTools.Controls.Add(sectionHeading);
-        // The All Files panel (catalog, archive members, movie and text rows, raw export) had no
-        // control that opened it, so it was unreachable by clicking. A heading button keeps it one
-        // click away on every section without disturbing the measured section navigation.
-        Button openAllFiles = new Button { Text = "All Files", AutoSize = true, Name = "OpenAllFiles", AccessibleName = "All Files" };
-        openAllFiles.Margin = new Padding(12, 2, 3, 2);
-        openAllFiles.Click += delegate { Guard(delegate { NavigateTo("All Files"); }); };
-        headingTools.Controls.Add(openAllFiles);
-        Button openText = new Button { Text = "Text", AutoSize = true, Name = "OpenText", AccessibleName = "Text and dialogue" };
-        openText.Margin = new Padding(6, 2, 3, 2);
-        openText.Click += delegate { Guard(delegate { NavigateTo("Text"); }); };
-        headingTools.Controls.Add(openText);
         headingTools.Controls.Add(new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) });
         ComboBox background = new ComboBox { Name = "PreviewBackground", DropDownStyle = ComboBoxStyle.DropDownList, Width = 115,
             AccessibleName = "Preview background", AccessibleDescription = "Display only for 2D previews and thumbnails; PNG transparency and exports do not change." };
@@ -3473,19 +3633,9 @@ public sealed class DqixTextureViewer : Form
         headingTools.Controls.Add(background);
         darkModeToggle.Checked = theme.IsDark;
         darkModeToggle.CheckedChanged += delegate { if (!applyingTheme) SetDarkMode(darkModeToggle.Checked); };
-        headingTools.Controls.Add(darkModeToggle);
         gridLayoutToggle.CheckedChanged += delegate { SetGridLayout(gridLayoutToggle.Checked); };
-        headingTools.Controls.Add(gridLayoutToggle);
         detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true; detailsToggle.AccessibleName = "Show details";
-        detailsToggle.Click += delegate {
-            bool show = detailsToggle.Text == "Details";
-            detailsToggle.Text = show ? "Hide details" : "Details";
-            if (activeSection == 2 && MapBrowser != null) MapBrowser.ShowDetails(show);
-            else if (activeSection == 3 && ModelBrowser != null) ModelBrowser.ShowDetails(show);
-            else if (activeSection == 4 && FontBrowser != null) FontBrowser.ShowDetails(show);
-            else if (activeSection == 5 && SymbolBrowser != null) SymbolBrowser.ShowDetails(show);
-            else tabs.SelectedIndex = show ? 2 : activeSection;
-        };
+        detailsToggle.Click += delegate { Guard(delegate { SetDetails(detailsToggle.Text == "Details"); }); };
         headingTools.Controls.Add(detailsToggle);
         relatedSprite.Text = "Show related sprite"; relatedSprite.Name = "RelatedSpritePreview"; relatedSprite.AutoSize = true; relatedSprite.AccessibleName = "Show related sprite";
         relatedSprite.Click += delegate { tabs.SelectedIndex = 1; };
@@ -3599,6 +3749,9 @@ public sealed class DqixTextureViewer : Form
             else RefreshMatches();
             RestoreShellPaneSizes();
             RestoreShellPlace();
+            SetShellNavVisible(shellNavVisible);
+            ApplyShellPanels();
+            if (taskPoll != null) { taskPoll.Interval = 500; taskPoll.Tick += delegate { PublishTaskState(); }; taskPoll.Start(); }
         };
         // Accessible names for controls that do not derive one from visible text.
         browseMode.AccessibleName = "Browse mode";
@@ -3714,6 +3867,8 @@ public sealed class DqixTextureViewer : Form
     private void ApplySectionNavigationMetrics()
     {
         if (applyingNavigationMetrics || IsDisposed || Disposing || navigationLayout == null || navigation == null || sectionButtons[0] == null) return;
+        // A hidden navigation gives its column back to the working area instead of leaving a gap.
+        if (!shellNavVisible) { navigationLayout.ColumnStyles[0].Width = 0; return; }
         applyingNavigationMetrics = true;
         navigationLayout.SuspendLayout();
         navigation.SuspendLayout();
@@ -3722,21 +3877,22 @@ public sealed class DqixTextureViewer : Form
         // Form.Scale/DPI autoscaling can scale padding and margins while the measured
         // absolute column and button sizes are recomputed. Keep these three constants
         // deterministic so measured text, not accumulated padding, decides the width.
-        navigation.Padding = new Padding(6);
+        // A 4 px side padding keeps a 132 px row inside a 150 px column with room to spare, so a
+        // vertical scrollbar never forces a horizontal one underneath the labels.
+        navigation.Padding = new Padding(4);
         navigation.Margin = Padding.Empty;
-        navigationHint.Margin = new Padding(3);
-        for (int i = 0; i < sectionButtons.Length; i++) sectionButtons[i].Margin = new Padding(3);
-        if (audioSectionButton != null) audioSectionButton.Margin = new Padding(3);
-        if (playerPreviewSectionButton != null) playerPreviewSectionButton.Margin = new Padding(3);
-        string[] sections = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" };
-        string[] descriptions = { "Original images", "Assembled sprites", "Game maps", "Static models", "Inspection masks", "Palette contexts" };
+        if (navigationHint != null) navigationHint.Margin = new Padding(3);
         int navWidth = shellLayout == null ? 150 : Math.Max(150, shellLayout.NavWidth);
-        Size[] sizes = new Size[sections.Length];
-        for (int i = 0; i < sections.Length; i++)
+        Size[] sizes = new Size[navEntries.Count];
+        for (int i = 0; i < navEntries.Count; i++)
         {
-            string label = i == 5 ? "Battle UI" : sections[i];
-            Size measured = TextRenderer.MeasureText(label + "\r\n" + descriptions[i], Font);
-            sizes[i] = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
+            NavEntry entry = navEntries[i];
+            entry.Button.Margin = new Padding(3, entry.Primary ? 3 : 1, 3, entry.Primary ? 3 : 1);
+            string text = entry.Primary ? entry.Label + "\r\n" + entry.Description : entry.Label;
+            Size measured = TextRenderer.MeasureText(text, Font);
+            sizes[i] = entry.Primary
+                ? new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14))
+                : new Size(Math.Max(132, measured.Width + 18), Math.Max(26, measured.Height + 8));
             navWidth = Math.Max(navWidth, sizes[i].Width + 18);
         }
         int buttonWidth = navWidth - 18;
@@ -3744,32 +3900,15 @@ public sealed class DqixTextureViewer : Form
         // height. Reserve its width in the column and take it out of the buttons so the
         // labels keep their measured width and no horizontal scrollbar competes with them.
         int contentHeight = navigation.Padding.Vertical;
-        for (int i = 0; i < sectionButtons.Length; i++)
-            contentHeight += sizes[i].Height + sectionButtons[i].Margin.Vertical;
-        Size audioSize = Size.Empty;
-        if (audioSectionButton != null)
+        for (int i = 0; i < navEntries.Count; i++) contentHeight += sizes[i].Height + navEntries[i].Button.Margin.Vertical;
+        foreach (Label header in navHeaders)
         {
-            Size measured = TextRenderer.MeasureText("Audio\r\nMetadata / PCM WAV", Font);
-            audioSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
-            navWidth = Math.Max(navWidth, audioSize.Width + 18);
-            contentHeight += audioSize.Height + audioSectionButton.Margin.Vertical;
+            header.Margin = new Padding(5, 4, 3, 1);
+            contentHeight += header.GetPreferredSize(new Size(buttonWidth, 0)).Height + header.Margin.Vertical;
         }
-        Size playerPreviewSize = Size.Empty;
-        if (audioSectionButton != null)
-        {
-            audioSectionButton.Width = buttonWidth;
-            audioSectionButton.Height = audioSize.Height;
-        }
-        if (playerPreviewSectionButton != null)
-        {
-            Size measured = TextRenderer.MeasureText("Player Preview\r\nControlled samples", Font);
-            playerPreviewSize = new Size(Math.Max(132, measured.Width + 18), Math.Max(56, measured.Height + 14));
-            navWidth = Math.Max(navWidth, playerPreviewSize.Width + 18);
-            contentHeight += playerPreviewSize.Height + playerPreviewSectionButton.Margin.Vertical;
-        }
-        // The hint text is helpful, not required. With nine section buttons it is the first thing
-        // to go when the window is short, so the sections themselves stay reachable without a
-        // scrollbar and the measured labels keep their width.
+        // The hint text is helpful, not required. It is the first thing to go when the window is
+        // short, so every family stays reachable without a scrollbar and the measured labels keep
+        // their width.
         int hintHeight = navigationHint == null ? 0 : navigationHint.GetPreferredSize(new Size(buttonWidth, 0)).Height + navigationHint.Margin.Vertical;
         if (navigationHint != null && navigation.ClientSize.Height > 0
             && contentHeight + hintHeight > navigation.ClientSize.Height && contentHeight <= navigation.ClientSize.Height)
@@ -3779,20 +3918,28 @@ public sealed class DqixTextureViewer : Form
         }
         else if (navigationHint != null) navigationHint.Visible = true;
         contentHeight += hintHeight;
-        bool verticalScroll = navigation.ClientSize.Height > 0 && contentHeight > navigation.ClientSize.Height;
-        if (verticalScroll) { navWidth += SystemInformation.VerticalScrollBarWidth; buttonWidth -= 4; }
-        navigationLayout.ColumnStyles[0].Width = navWidth;
-        for (int i = 0; i < sectionButtons.Length; i++)
+        bool verticalScroll = navigation.ClientSize.Height > 0 && contentHeight > navigation.ClientSize.Height - 4;
+        // The scrollbar is taken out of the column, not out of the rows: a row keeps its measured
+        // width and the panel never needs a second, horizontal scrollbar.
+        // The scrollbar is taken out of the column, not out of the rows, with a few pixels of slack so
+        // the rows can never sit exactly on the client edge and ask for a horizontal bar as well.
+        int columnWidth = verticalScroll ? navWidth + SystemInformation.VerticalScrollBarWidth + 8 : navWidth;
+        navigationLayout.ColumnStyles[0].Width = columnWidth;
+        for (int i = 0; i < navEntries.Count; i++)
         {
-            sectionButtons[i].Width = buttonWidth;
-            sectionButtons[i].Height = sizes[i].Height;
+            navEntries[i].Button.Width = buttonWidth;
+            navEntries[i].Button.Height = sizes[i].Height;
         }
-        if (playerPreviewSectionButton != null)
-        {
-            playerPreviewSectionButton.Width = buttonWidth;
-            playerPreviewSectionButton.Height = playerPreviewSize.Height;
-        }
+        foreach (Label header in navHeaders) header.MaximumSize = new Size(buttonWidth, 0);
         if (navigationHint != null) navigationHint.MaximumSize = new Size(buttonWidth, 0);
+        navigation.PerformLayout();
+        // The first pass can measure before the vertical scrollbar exists. One correction pass keeps a
+        // second, horizontal scrollbar from appearing under labels that already fit.
+        if (navigation.HorizontalScroll.Visible)
+        {
+            navigationLayout.ColumnStyles[0].Width = columnWidth + SystemInformation.VerticalScrollBarWidth;
+            navigation.PerformLayout();
+        }
         }
         finally
         {
@@ -3804,6 +3951,23 @@ public sealed class DqixTextureViewer : Form
             applyingNavigationMetrics = false;
         }
     }
+    // Rows are sized from measured text in ApplySectionNavigationMetrics. This pass only corrects the
+    // case where a scrollbar appeared afterwards and took width the rows had already been given.
+    private void FitNavigationRows()
+    {
+        if (applyingNavigationMetrics || navigation == null) return;
+        int available = navigation.ClientSize.Width - 14;
+        if (available <= 40) return;
+        bool changed = false;
+        foreach (NavEntry entry in navEntries)
+            if (entry.Button.Width > available) { entry.Button.Width = available; changed = true; }
+        foreach (Label header in navHeaders)
+            if (header.MaximumSize.Width > available) { header.MaximumSize = new Size(available, 0); changed = true; }
+        if (navigationHint != null && navigationHint.MaximumSize.Width > available)
+        { navigationHint.MaximumSize = new Size(available, 0); changed = true; }
+        if (changed) navigation.PerformLayout();
+    }
+
     protected override void OnFontChanged(EventArgs e)
     {
         base.OnFontChanged(e);
@@ -3820,6 +3984,317 @@ public sealed class DqixTextureViewer : Form
         // The window handle now knows the real DPI and font; re-measure once after the
         // constructor-time estimate so first display at a scaled monitor is already complete.
         ApplySectionNavigationMetrics();
+    }
+
+    // ---- application shell ----------------------------------------------------------------
+
+    // The single navigation surface. Every implemented family is a row here, in the order a user
+    // looks for it: pictures, the world, the interface, sound, then the data surfaces and research.
+    // Those last families used to be reachable only through buttons in a heading or not at all.
+    private void BuildNavigation()
+    {
+        navEntries.Clear(); navHeaders.Clear();
+        AddNavHeader("Images", "Original pixels and assembled sprites");
+        AddNavFamily("SectionTextures", "Textures", "Original images", "&Textures", true, "Textures");
+        AddNavFamily("SectionSprites", "Sprites", "Assembled sprites", "&Sprites", true, "Sprites");
+        AddNavHeader("World", "Maps, models and player parts");
+        AddNavFamily("SectionMaps", "Maps", "Game maps", "M&aps", true, "Maps");
+        AddNavFamily("SectionModels", "Models", "Static models", "M&odels", true, "Models");
+        AddNavFamily("SectionPlayerPreview", "Player Preview", "Controlled samples", "&Player preview", true, "Player Preview");
+        AddNavHeader("Interface and sound", "Fonts, battle UI and audio");
+        AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
+        AddNavFamily("SectionSymbols", "Battle UI", "Palette contexts", "&Battle UI", true, "Symbols");
+        AddNavFamily("SectionAudio", "Audio", "Metadata / PCM WAV", "&Audio", true, "Audio");
+        AddNavHeader("Data and research", "Every file, the text tables and packages");
+        AddNavFamily("SectionAllFiles", "All Files", "Searchable catalog", "A&ll files", false, "All Files");
+        AddNavFamily("SectionText", "Text", "Strings with evidence", "&Text", false, "Text");
+        AddNavFamily("SectionPackages", "Packages", "One .gp2 as a unit", "&Packages", false, "Packages");
+        AddNavFamily("SectionGameFonts", "Game fonts", "Real fi/fd bank pair", "&Game fonts", false, "Game fonts");
+        AddNavFamily("SectionResearch", "Research", "Notes and citations", "&Research", false, "Research");
+        navigationHint = new Label { AutoSize = true, Text = "Ctrl+1 to Ctrl+6: main sections\r\nCtrl+F: search\r\nPicks stay shared; fonts and battle UI keep their own.", Margin = new Padding(4, 8, 3, 2) };
+        navigation.Controls.Add(navigationHint);
+    }
+
+    private void AddNavFamily(string name, string label, string description, string mnemonic, bool primary, string family)
+    {
+        string text = primary && description.Length > 0 ? mnemonic + "\r\n" + description : mnemonic;
+        Button button = new Button {
+            Name = name, Text = text, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            AccessibleName = label, AccessibleDescription = description, TabIndex = navEntries.Count
+        };
+        button.Click += delegate { Guard(delegate { OpenFamily(family); }); };
+        NavEntry entry = new NavEntry { Button = button, Label = label, Description = description, Family = family, Primary = primary };
+        navEntries.Add(entry);
+        navigation.Controls.Add(button);
+        for (int i = 0; i < sectionButtons.Length; i++)
+            if (family == new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols" }[i]) sectionButtons[i] = button;
+        if (family == "Audio") audioSectionButton = button;
+        if (family == "Player Preview") playerPreviewSectionButton = button;
+    }
+
+    private void AddNavHeader(string title, string description)
+    {
+        Label header = new Label {
+            Text = title.ToUpperInvariant(), AutoSize = true, Margin = new Padding(6, 10, 3, 2),
+            Font = new Font(Font.FontFamily, Math.Max(7f, Font.Size - 1f), FontStyle.Bold),
+            AccessibleName = title + " group", AccessibleDescription = description
+        };
+        navHeaders.Add(header);
+        navigation.Controls.Add(header);
+    }
+
+    // One menu. The actions here are the same methods the on-screen controls call, so a menu item
+    // cannot do something the visible application cannot, and it never bypasses a guard.
+    private MenuStrip BuildMainMenu()
+    {
+        MenuStrip menu = new MenuStrip { Name = "MainMenu", Dock = DockStyle.Fill, AccessibleName = "Main menu", TabStop = false };
+        ToolStripMenuItem file = new ToolStripMenuItem("&File");
+        file.DropDownItems.Add(MenuItem("Export selected PNGs...", delegate { Guard(ChooseExportFolder); }));
+        file.DropDownItems.Add(MenuItem("Export current preview...", delegate { Guard(RunExportPreview); }));
+        file.DropDownItems.Add(MenuItem("Export model as glTF...", delegate { Guard(RunGltfExport); }));
+        file.DropDownItems.Add(new ToolStripSeparator());
+        file.DropDownItems.Add(MenuItem("Source and workspace repair...", delegate { Guard(OpenSourceRepairDialog); }));
+        file.DropDownItems.Add(new ToolStripSeparator());
+        file.DropDownItems.Add(MenuItem("Close", delegate { Close(); }));
+        menu.Items.Add(file);
+
+        ToolStripMenuItem navigate = new ToolStripMenuItem("&Navigate");
+        AddNavigationItem(navigate, "Textures", "Ctrl+1");
+        AddNavigationItem(navigate, "Sprites", "Ctrl+2");
+        AddNavigationItem(navigate, "Maps", "Ctrl+3");
+        AddNavigationItem(navigate, "Models", "Ctrl+4");
+        AddNavigationItem(navigate, "Fonts", "Ctrl+5");
+        AddNavigationItem(navigate, "Symbols", "Ctrl+6");
+        AddNavigationItem(navigate, "Audio", "");
+        AddNavigationItem(navigate, "Player Preview", "");
+        navigate.DropDownItems.Add(new ToolStripSeparator());
+        AddNavigationItem(navigate, "All Files", "");
+        AddNavigationItem(navigate, "Text", "");
+        AddNavigationItem(navigate, "Packages", "");
+        AddNavigationItem(navigate, "Game fonts", "");
+        navigate.DropDownItems.Add(new ToolStripSeparator());
+        AddNavigationItem(navigate, "Research", "");
+        menu.Items.Add(navigate);
+
+        ToolStripMenuItem view = new ToolStripMenuItem("&View");
+        gridMenuItem = CheckMenuItem("Grid layout", false, delegate(bool on) { SetGridLayout(on); });
+        themeMenuItem = CheckMenuItem("Dark theme", false, delegate(bool on) { SetDarkMode(on); });
+        detailsMenuItem = CheckMenuItem("Details", false, delegate(bool on) { SetDetails(on); });
+        previewMenuItem = CheckMenuItem("Focus preview", false, delegate(bool on) { SetPreviewExpanded(on); });
+        inspectorMenuItem = CheckMenuItem("Inspector panel", true, delegate(bool on) { SetInspectorVisible(on); });
+        navMenuItem = CheckMenuItem("Navigation panel", true, delegate(bool on) { SetShellNavVisible(on); });
+        view.DropDownItems.Add(gridMenuItem);
+        view.DropDownItems.Add(themeMenuItem);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        view.DropDownItems.Add(detailsMenuItem);
+        view.DropDownItems.Add(previewMenuItem);
+        view.DropDownItems.Add(inspectorMenuItem);
+        view.DropDownItems.Add(navMenuItem);
+        view.DropDownItems.Add(new ToolStripSeparator());
+        view.DropDownItems.Add(MenuItem("Reset layout", delegate { Guard(ResetShellLayout); }));
+        menu.Items.Add(view);
+
+        ToolStripMenuItem help = new ToolStripMenuItem("&Help");
+        help.DropDownItems.Add(MenuItem("About", delegate { ShowAbout(); }));
+        menu.Items.Add(help);
+        return menu;
+    }
+
+    private void AddNavigationItem(ToolStripMenuItem parent, string family, string shortcut)
+    {
+        ToolStripMenuItem item = MenuItem(family, delegate { Guard(delegate { OpenFamily(family); }); });
+        item.Name = "Nav" + family.Replace(" ", "");
+        if (shortcut.Length > 0) item.ShortcutKeyDisplayString = shortcut;
+        parent.DropDownItems.Add(item);
+    }
+
+    private static ToolStripMenuItem MenuItem(string text, Action action)
+    {
+        ToolStripMenuItem item = new ToolStripMenuItem(text);
+        item.Click += delegate { action(); };
+        return item;
+    }
+
+    private static ToolStripMenuItem CheckMenuItem(string text, bool initial, Action<bool> action)
+    {
+        ToolStripMenuItem item = new ToolStripMenuItem(text) { CheckOnClick = true, Checked = initial };
+        item.Click += delegate { action(item.Checked); };
+        return item;
+    }
+
+    // One toolbar: the two preview controls a user reaches for, the two display choices, and the
+    // exports that apply to what is on screen. It is not a second navigation surface.
+    private ToolStrip BuildToolbar()
+    {
+        ToolStrip strip = new ToolStrip { Name = "MainToolbar", Dock = DockStyle.Fill, GripStyle = ToolStripGripStyle.Hidden, AccessibleName = "Main toolbar", Padding = new Padding(4, 2, 4, 2) };
+        inspectorButton = new ToolStripButton("Inspector") { Name = "ToolbarInspector", DisplayStyle = ToolStripItemDisplayStyle.Text,
+            CheckOnClick = true, ToolTipText = "Show or hide the inspector beside the asset list." };
+        inspectorButton.Click += delegate { SetInspectorVisible(!inspectorVisible); };
+        previewButton = new ToolStripButton("Focus preview") { Name = "ToolbarFocusPreview", DisplayStyle = ToolStripItemDisplayStyle.Text,
+            CheckOnClick = true, ToolTipText = "Give the preview the whole working area; click again to return." };
+        previewButton.Click += delegate { SetPreviewExpanded(!previewExpanded); };
+        strip.Items.Add(inspectorButton);
+        strip.Items.Add(previewButton);
+        strip.Items.Add(new ToolStripSeparator());
+        gridLayoutToggle.Margin = new Padding(6, 1, 6, 1);
+        darkModeToggle.Margin = new Padding(6, 1, 6, 1);
+        strip.Items.Add(new ToolStripControlHost(gridLayoutToggle) { AutoSize = true });
+        strip.Items.Add(new ToolStripControlHost(darkModeToggle) { AutoSize = true });
+        strip.Items.Add(new ToolStripSeparator());
+        exportMenuButton = new ToolStripDropDownButton("Export") { Name = "ToolbarExport", DisplayStyle = ToolStripItemDisplayStyle.Text,
+            ToolTipText = "Exports that apply to the section on screen." };
+        exportMenuButton.DropDownItems.Add(MenuItem("Selected PNGs...", delegate { Guard(ChooseExportFolder); }));
+        exportMenuButton.DropDownItems.Add(MenuItem("Current preview...", delegate { Guard(RunExportPreview); }));
+        exportGltfMenuItem = MenuItem("Model as glTF...", delegate { Guard(RunGltfExport); });
+        exportMenuButton.DropDownItems.Add(exportGltfMenuItem);
+        strip.Items.Add(exportMenuButton);
+        strip.Items.Add(new ToolStripButton("Refresh", null, delegate { Guard(RefreshMatches); }) { Name = "ToolbarRefresh", DisplayStyle = ToolStripItemDisplayStyle.Text,
+            ToolTipText = "Run the search and filters again for the section on screen." });
+        return strip;
+    }
+
+    // One status area. The long-standing status line is the source of truth; the strip shows it and
+    // adds the one thing that was missing on screen: which background task is running right now.
+    private StatusStrip BuildStatusStrip()
+    {
+        StatusStrip strip = new StatusStrip { Name = "StatusArea", Dock = DockStyle.Fill, SizingGrip = false, AccessibleName = "Status and tasks" };
+        statusMirror = new ToolStripStatusLabel { Name = "StatusText", Spring = true, TextAlign = ContentAlignment.MiddleLeft, Text = "Ready." };
+        taskMirror = new ToolStripStatusLabel { Name = "TaskState", BorderSides = ToolStripStatusLabelBorderSides.Left, Visible = false, Text = "" };
+        progressMirror = new ToolStripProgressBar { Name = "TaskProgress", Visible = false, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 40, Width = 90 };
+        strip.Items.Add(statusMirror);
+        strip.Items.Add(taskMirror);
+        strip.Items.Add(progressMirror);
+        status.TextChanged += delegate { if (statusMirror != null) statusMirror.Text = status.Text ?? ""; };
+        return strip;
+    }
+
+    // Polls the operations that already run on workers, so the task area cannot lie about work that
+    // finished or claim work that never started. Nothing here starts or stops a task.
+    private void PublishTaskState()
+    {
+        if (taskMirror == null || IsDisposed || Disposing) return;
+        string task = "";
+        if (exporting) task = "Exporting selected PNGs";
+        else if (ModelBrowser != null && ModelBrowser.IsBusy) task = "Converting a model";
+        else if (activeSection == 2 && MapView != null && !MapView.Ready) task = "Preparing a map view";
+        bool show = task.Length > 0;
+        if (taskMirror.Visible != show) { taskMirror.Visible = show; progressMirror.Visible = show; }
+        if (show) taskMirror.Text = task;
+    }
+
+    // Every implemented family is opened from this one place: the navigation column, the Navigate
+    // menu and the toolbar all end up here.
+    private void OpenFamily(string family)
+    {
+        switch (family)
+        {
+            case "Packages": OpenAttachedTab("PackageTab", "Packages are not attached: this workspace has no prepared package folder."); return;
+            case "Game fonts": OpenAttachedTab("GameFontTab", "Game fonts are not attached: this workspace has no prepared font bank."); return;
+            case "Research":
+                if (browserShell != null && browserShell.IsExploreMode) ToggleShellMode();
+                else if (researchTab != null) inspectorTabs.SelectedTab = researchTab;
+                return;
+            default: NavigateTo(family); return;
+        }
+    }
+
+    private void OpenAttachedTab(string tabName, string unavailable)
+    {
+        TabPage page = inspectorTabs == null ? null : inspectorTabs.TabPages[tabName];
+        if (page == null) { status.Text = unavailable; return; }
+        inspectorTabs.SelectedTab = page;
+        status.Text = page.Text + " is open. Its own list, filters and exports are in the panel.";
+    }
+
+    // Details is a display choice, not a navigation: the technical fields stay one click away and
+    // never occupy space during ordinary browsing.
+    private void SetDetails(bool show)
+    {
+        detailsToggle.Text = show ? "Hide details" : "Details";
+        if (activeSection == 2 && MapBrowser != null) MapBrowser.ShowDetails(show);
+        else if (activeSection == 3 && ModelBrowser != null) ModelBrowser.ShowDetails(show);
+        else if (activeSection == 4 && FontBrowser != null) FontBrowser.ShowDetails(show);
+        else if (activeSection == 5 && SymbolBrowser != null) SymbolBrowser.ShowDetails(show);
+        else if (inspectorTabs != null) inspectorTabs.SelectedIndex = show ? 2 : activeSection;
+        UpdateShellPanelControls();
+    }
+
+    private void SetInspectorVisible(bool visible)
+    {
+        inspectorVisible = visible;
+        if (visible) previewExpanded = false;
+        ApplyShellPanels();
+    }
+
+    private void SetPreviewExpanded(bool expanded)
+    {
+        previewExpanded = expanded;
+        if (expanded) inspectorVisible = true;
+        ApplyShellPanels();
+        status.Text = expanded ? "Preview only: the asset list is hidden. Focus preview again to bring it back." : status.Text;
+    }
+
+    private void SetShellNavVisible(bool visible)
+    {
+        shellNavVisible = visible;
+        if (navigation != null) navigation.Visible = visible;
+        if (navigationLayout != null) ApplySectionNavigationMetrics();
+        UpdateShellPanelControls();
+    }
+
+    // The two panes and the navigation are applied from the live section, so a collapse chosen by the
+    // user survives navigation and a section that needs the whole width is never left half hidden.
+    private void ApplyShellPanels()
+    {
+        if (browserSplit == null) return;
+        bool listSection = activeSection < 2;
+        try
+        {
+            browserSplit.Panel1Collapsed = !listSection || previewExpanded;
+            browserSplit.Panel2Collapsed = listSection && !inspectorVisible;
+        }
+        catch (Exception) { }
+        UpdateShellPanelControls();
+    }
+
+    private void UpdateShellPanelControls()
+    {
+        bool listSection = activeSection < 2;
+        if (inspectorButton != null) { inspectorButton.Enabled = listSection; inspectorButton.Checked = listSection && inspectorVisible && !previewExpanded; }
+        if (previewButton != null) { previewButton.Enabled = listSection; previewButton.Checked = listSection && previewExpanded; }
+        if (inspectorMenuItem != null) { inspectorMenuItem.Enabled = listSection; inspectorMenuItem.Checked = !listSection || inspectorVisible; }
+        if (previewMenuItem != null) { previewMenuItem.Enabled = listSection; previewMenuItem.Checked = listSection && previewExpanded; }
+        if (gridMenuItem != null) gridMenuItem.Checked = gridLayout;
+        if (themeMenuItem != null) themeMenuItem.Checked = theme.IsDark;
+        if (detailsMenuItem != null) detailsMenuItem.Checked = detailsToggle.Text != "Details";
+        if (navMenuItem != null) navMenuItem.Checked = shellNavVisible;
+    }
+
+    // One click back to the shipped layout: window size, both panes, the navigation and the display
+    // choices. It changes no asset, pick, search or export.
+    private void ResetShellLayout()
+    {
+        shellLayout = new DqixShellLayout();
+        Size = new Size(1350, 850);
+        inspectorVisible = true; previewExpanded = false; shellNavVisible = true;
+        SetGridLayout(false);
+        SetDarkMode(false);
+        ApplySectionNavigationMetrics();
+        ArrangeDefaultPanes();
+        try { if (browserSplit != null) browserSplit.SplitterDistance = Math.Max(350, Math.Min(browserSplit.Width - 404, browserSplit.Width / 2)); }
+        catch (Exception) { }
+        ApplyShellPanels();
+        status.Text = "Layout reset: window, panes, navigation and display are back to the default.";
+    }
+
+    private void ShowAbout()
+    {
+        string version = typeof(DqixTextureViewer).Assembly.GetName().Version.ToString();
+        MessageBox.Show(this, "DQIX Asset Explorer " + version + Environment.NewLine + Environment.NewLine +
+            "Browse and export Dragon Quest IX assets from your own prepared ROM. The ROM is read only." + Environment.NewLine + Environment.NewLine +
+            "Workspace: " + (library.ModelOptions == null ? "(none)" : library.ModelOptions.Workspace) + Environment.NewLine +
+            "Catalog rows: " + library.Items.Count + ", sprites: " + library.Sprites.Count,
+            "About DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private static Button MakeButton(string text, Action action)
@@ -3973,6 +4448,21 @@ public sealed class DqixTextureViewer : Form
         }
         ApplyTheme();
     }
+    // Tool strips paint their items directly, so the theme colors the strip and each item. The menu's
+    // drop-downs keep the system look: a light drop-down with readable text is better than a dark one
+    // with system-colored text.
+    public void ApplyStripColors(ToolStrip strip)
+    {
+        if (strip == null) return;
+        strip.BackColor = theme.ControlSurface;
+        strip.ForeColor = theme.Text;
+        foreach (ToolStripItem item in strip.Items)
+        {
+            item.BackColor = theme.ControlSurface;
+            item.ForeColor = theme.Text;
+        }
+    }
+
     private void ApplyTheme()
     {
         applyingTheme = true;
@@ -3982,39 +4472,40 @@ public sealed class DqixTextureViewer : Form
             if (MapBrowser != null) MapBrowser.Theme = theme;
             if (ModelBrowser != null) ModelBrowser.DarkMode = theme.IsDark;
             if (navigation != null) navigation.BackColor = theme.NavBackground;
+            ApplyStripColors(mainToolbar);
+            ApplyStripColors(statusStrip);
             UpdateSectionButtons();
+            UpdateShellPanelControls();
             if (darkModeToggle.Checked != theme.IsDark) darkModeToggle.Checked = theme.IsDark;
             Invalidate(true);
         }
         finally { applyingTheme = false; }
     }
+    // Every row of the one navigation column reports whether it is the surface on screen, so the
+    // list and the inspector can never disagree about where the user is.
     private void UpdateSectionButtons()
     {
         Color active = theme.IsDark ? theme.Accent : Color.FromArgb(216, 233, 250);
-        for (int i = 0; i < sectionButtons.Length; i++)
+        string tab = inspectorTabs != null && inspectorTabs.SelectedTab != null ? inspectorTabs.SelectedTab.Name : "";
+        foreach (NavEntry entry in navEntries)
         {
-            sectionButtons[i].UseVisualStyleBackColor = !theme.IsDark;
-            sectionButtons[i].BackColor = i == activeSection ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
-            sectionButtons[i].ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
-            sectionButtons[i].AccessibleDescription = i == activeSection ? "Active section" : "Switch section; selection is retained";
+            bool isActive;
+            switch (entry.Family)
+            {
+                case "All Files": isActive = tab == "AllFilesTab"; break;
+                case "Text": isActive = tab == "TextTab"; break;
+                case "Packages": isActive = tab == "PackageTab"; break;
+                case "Game fonts": isActive = tab == "GameFontTab"; break;
+                case "Research": isActive = tab == "ResearchTab"; break;
+                default: isActive = entry.Family == ActiveSection; break;
+            }
+            Button button = entry.Button;
+            button.UseVisualStyleBackColor = !theme.IsDark;
+            button.BackColor = isActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
+            button.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
+            button.AccessibleDescription = isActive ? "Active section" : entry.Description + "; selection is retained";
         }
-        if (playerPreviewSectionButton != null)
-        {
-            bool playerActive = inspectorTabs != null && inspectorTabs.SelectedTab != null && inspectorTabs.SelectedTab.Name == "PlayerPreviewTab";
-            playerPreviewSectionButton.UseVisualStyleBackColor = !theme.IsDark;
-            playerPreviewSectionButton.BackColor = playerActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
-            playerPreviewSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
-            playerPreviewSectionButton.AccessibleDescription = playerActive ? "Active section" : "Switch section; selection is retained";
-        }
-        if (audioSectionButton != null)
-        {
-            bool audioActive = inspectorTabs != null && inspectorTabs.SelectedTab != null && inspectorTabs.SelectedTab.Name == "AudioTab";
-            audioSectionButton.UseVisualStyleBackColor = !theme.IsDark;
-            audioSectionButton.BackColor = audioActive ? active : (theme.IsDark ? theme.ControlSurface : SystemColors.Control);
-            audioSectionButton.ForeColor = theme.IsDark ? theme.Text : SystemColors.ControlText;
-            audioSectionButton.AccessibleDescription = audioActive ? "Active section" : "Switch section; selection is retained";
-        }
-
+        foreach (Label header in navHeaders) header.ForeColor = theme.IsDark ? theme.Text : SystemColors.GrayText;
     }
     private bool PageBack()
     {
@@ -4784,6 +5275,7 @@ public sealed class DqixTextureViewer : Form
     {
         if (exportGltf == null) return;
         exportGltf.Enabled = activeSection == 3 && ModelBrowser != null && ModelBrowser.CanExportGltf;
+        if (exportGltfMenuItem != null) exportGltfMenuItem.Enabled = exportGltf.Enabled;
         exportGltf.AccessibleDescription = exportGltf.Enabled ? "Writes the loaded model and clip as glTF 2.0."
             : (ModelBrowser == null ? "Models are unavailable." : (ModelBrowser.GltfUnavailableReason ?? "The selected model is not rigged."));
     }
@@ -4909,7 +5401,7 @@ public sealed class DqixTextureViewer : Form
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }
             if (thumbnailCloseTimer != null) { thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null; }
             foreach (SectionState state in sectionStates) state.Dispose();
-            animation.Dispose(); debounce.Dispose();
+            animation.Dispose(); debounce.Dispose(); taskPoll.Dispose();
             foreach (Bitmap bitmap in pageThumbnails) bitmap.Dispose();
             pageThumbnails.Clear();
         }

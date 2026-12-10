@@ -73,6 +73,11 @@ namespace Dqix
             // files plus the JSON record, so a suite can check the numbers without a window.
             string mapGeometry = Value(args, "-MapGeometry");
             if (!String.IsNullOrEmpty(mapGeometry)) return MapGeometry(args, mapGeometry);
+            // A layout probe with no window on screen: size the real window, print the measurements and
+            // write one picture per size. It exists so a shell change is checked in seconds and by the
+            // same code the user runs, not by a separate layout model.
+            string probeSizes = Value(args, "-ShellProbe");
+            if (!String.IsNullOrEmpty(probeSizes)) return ShellProbe(args, probeSizes);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -92,7 +97,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -318,6 +323,42 @@ namespace Dqix
                 if (viewer != null) viewer.Dispose();
                 startup.Dispose();
             }
+        }
+
+        // The real window at each requested size, drawn off screen, with the shell's own measurements
+        // printed: navigation column, both scrollbars, the panes and the preview canvas.
+        static int ShellProbe(string[] args, string sizes)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
+            if (located == null) { Console.Error.WriteLine("No prepared workspace was found under " + resolved.Workspace); return 2; }
+            string pictures = Value(args, "-Screenshots");
+            if (!String.IsNullOrEmpty(pictures)) Directory.CreateDirectory(pictures);
+            StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
+            try
+            {
+                DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
+                viewer.SuppressErrorDialogs = true;
+                if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
+                viewer.StartPosition = FormStartPosition.Manual;
+                viewer.Location = new Point(-20000, -20000);
+                viewer.ShowInTaskbar = false;
+                viewer.Show();
+                int failed = 0;
+                foreach (string entry in sizes.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    string[] parts = entry.Trim().Split(new char[] { 'x', 'X' });
+                    int width, height;
+                    if (parts.Length != 2 || !Int32.TryParse(parts[0], out width) || !Int32.TryParse(parts[1], out height)) continue;
+                    string picture = String.IsNullOrEmpty(pictures) ? null : Path.Combine(pictures, "probe-" + width + "x" + height + ".png");
+                    string report = viewer.ShellProbeReport(width, height, picture);
+                    Console.Out.Write(report);
+                    if (!report.Contains("Problems: no clipping found")) failed++;
+                }
+                viewer.Dispose();
+                return failed == 0 ? 0 : 1;
+            }
+            finally { startup.Dispose(); }
         }
 
         // The window a first launch shows: ROM path, Browse, Prepare and the stage list. Drawn to a
