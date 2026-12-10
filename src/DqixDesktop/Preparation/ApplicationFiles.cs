@@ -32,6 +32,8 @@ namespace Dqix.Preparation
             "DqixPaletteContexts.cs",
             "DqixAssetLinks.cs",
             "DqixAreaScenes.cs",
+            "DqixMapGeometryExport.cs",
+            "DqixExportRules.cs",
             "DqixDiagnostics.cs",
             "DqixAssetCapability.cs",
             "DqixAssetCapabilityAdapter.cs",

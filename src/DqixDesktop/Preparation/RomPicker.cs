@@ -140,11 +140,18 @@ namespace Dqix.Preparation
                 stages.Items.Add(line);
             }
             PreparedBuildDirectory = run.BuildDirectory;
-            status.Text = run.Complete
-                ? "Preparation complete. The workspace is " + run.BuildDirectory
-                : "Stopped cleanly after the stages this build can run. The remaining stages are script-only, so this folder still holds INCOMPLETE.txt and will not open as a workspace.";
             prepare.Enabled = true;
             cancel = null;
+            if (run.Complete)
+            {
+                // A finished preparation is the whole first launch: hand back to the start path, which
+                // finds the new checkpoint and opens the viewer.
+                status.Text = "Preparation complete. Opening the viewer on " + run.BuildDirectory;
+                DialogResult = DialogResult.OK;
+                Close();
+                return;
+            }
+            status.Text = "Stopped cleanly after the stages this build can run. The remaining stages are script-only, so this folder still holds INCOMPLETE.txt and will not open as a workspace.";
         }
     }
 }

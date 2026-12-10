@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -73,7 +74,20 @@ namespace Dqix
             string mapGeometry = Value(args, "-MapGeometry");
             if (!String.IsNullOrEmpty(mapGeometry)) return MapGeometry(args, mapGeometry);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
-            if (HasSwitch(args, "-SelfTest")) return SelfTest(args);
+            // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
+            // without a second window and without a person clicking Prepare.
+            if (HasSwitch(args, "-SelfTest"))
+            {
+                string testRom = Value(args, "-Prepare");
+                if (!String.IsNullOrEmpty(testRom))
+                {
+                    WorkspaceResolution testRoot = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+                    int prepared = Prepare(args, testRom, testRoot.Workspace);
+                    if (prepared != 0) return prepared;
+                    if (HasSwitch(args, "-NoOpen")) return 0;
+                }
+                return SelfTest(args);
+            }
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
@@ -100,12 +114,17 @@ namespace Dqix
         {
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
             string prepareRom = Value(args, "-Prepare");
-            if (!String.IsNullOrEmpty(prepareRom))
-                return Prepare(args, prepareRom, resolved.Workspace);
-            if (HasSwitch(args, "-Identity"))
-                return Identity(args, prepareRom);
             CheckpointLocator.Located located = null;
             string checkpoint = Value(args, "-CheckpointPath");
+            if (!String.IsNullOrEmpty(prepareRom))
+            {
+                // Preparation opens the viewer by itself: the first launch is one action, not two.
+                int prepared = Prepare(args, prepareRom, resolved.Workspace);
+                if (prepared != 0) return prepared;
+                if (HasSwitch(args, "-NoOpen")) return 0;
+            }
+            if (HasSwitch(args, "-Identity"))
+                return Identity(args, prepareRom);
             if (String.IsNullOrEmpty(checkpoint))
             {
                 located = CheckpointLocator.Find(resolved.Workspace);
@@ -122,10 +141,17 @@ namespace Dqix
                 {
                     picker.ShowDialog();
                     if (String.IsNullOrEmpty(picker.PreparedBuildDirectory)) return 2;
-                    // A workspace is only usable when every stage and the launcher validation pass.
-                    MessageBox.Show("The scratch build is not complete yet: this build prepares only the extraction stage. The remaining stages still come from the scripts.", "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                // The picker prepared a complete workspace and closed itself. Find the checkpoint it
+                // wrote and carry on down the normal start path, so a first launch ends in the viewer.
+                located = CheckpointLocator.Find(resolved.Workspace);
+                if (located == null || String.IsNullOrEmpty(located.Checkpoint))
+                {
+                    MessageBox.Show("Preparation finished but the workspace has no checkpoint." + Environment.NewLine + Environment.NewLine +
+                                    resolved.Workspace, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 3;
                 }
+                checkpoint = located.Checkpoint;
             }
 
             WorkspaceLocator.AssertPreparationWorkspace(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath"));
@@ -239,6 +265,11 @@ namespace Dqix
                     report.AppendLine(section.Section.PadRight(24) + (section.Opened ? "PASS" : "FAIL    " + section.Error));
                 }
                 report.AppendLine();
+                report.AppendLine("First launch");
+                DqixTextureViewer.SelfTestStep first = FirstLaunchStep(pictures);
+                if (!first.Passed) failed++;
+                report.AppendLine(first.Panel.PadRight(24) + (first.Passed ? "PASS    " : "FAIL    ") + first.Detail);
+                report.AppendLine();
                 report.AppendLine("Pictures: " + Path.GetFullPath(pictures));
                 report.AppendLine("Rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
                 report.AppendLine("Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")"));
@@ -258,6 +289,71 @@ namespace Dqix
                 if (viewer != null) viewer.Dispose();
                 startup.Dispose();
             }
+        }
+
+        // The window a first launch shows: ROM path, Browse, Prepare and the stage list. Drawn to a
+        // picture without showing it, so Jay's desktop is not covered by a second window.
+        static DqixTextureViewer.SelfTestStep FirstLaunchStep(string pictureDirectory)
+        {
+            DqixTextureViewer.SelfTestStep step = new DqixTextureViewer.SelfTestStep { Panel = "First launch" };
+            string picture = Path.Combine(pictureDirectory, "11-first-launch.png");
+            Directory.CreateDirectory(pictureDirectory);
+            try
+            {
+                using (RomPicker picker = new RomPicker(AppDomain.CurrentDomain.BaseDirectory, Path.Combine(Path.GetDirectoryName(picture), "example-workspace")))
+                {
+                    // An unshown form draws an empty picture, so the window is shown far off the screen and
+                    // outside the task bar: the user's desktop is not covered and the picture holds the
+                    // real controls.
+                    picker.StartPosition = FormStartPosition.Manual;
+                    picker.Location = new Point(-6000, -6000);
+                    picker.ShowInTaskbar = false;
+                    picker.Show();
+                    Application.DoEvents();
+                    Button prepare = FindButton(picker, "Prepare");
+                    TextBox rom = FindBox(picker, "ROM path");
+                    bool hasList = picker.Controls.Find("StageResults", true).Length == 1;
+                    step.Passed = prepare != null && !prepare.Enabled && rom != null && hasList;
+                    step.Detail = "ROM path box, Prepare (disabled until a supported ROM is read) and stage list present" +
+                        (prepare == null ? " - Prepare button missing" : "") + "; picture: " + picture;
+                    using (Bitmap bitmap = new Bitmap(picker.Width, picker.Height))
+                    {
+                        picker.DrawToBitmap(bitmap, new Rectangle(0, 0, picker.Width, picker.Height));
+                        bitmap.Save(picture, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    picker.Hide();
+                }
+            }
+            catch (Exception failure)
+            {
+                step.Passed = false;
+                step.Detail = "the first-launch window could not be drawn: " + failure.Message;
+            }
+            return step;
+        }
+
+        static Button FindButton(Control root, string text)
+        {
+            foreach (Control child in root.Controls)
+            {
+                Button button = child as Button;
+                if (button != null && button.Text == text) return button;
+                Button deeper = FindButton(child, text);
+                if (deeper != null) return deeper;
+            }
+            return null;
+        }
+
+        static TextBox FindBox(Control root, string accessibleName)
+        {
+            foreach (Control child in root.Controls)
+            {
+                TextBox box = child as TextBox;
+                if (box != null && box.AccessibleName == accessibleName) return box;
+                TextBox deeper = FindBox(child, accessibleName);
+                if (deeper != null) return deeper;
+            }
+            return null;
         }
 
         static string SourceRoot(string[] args)
@@ -346,8 +442,19 @@ namespace Dqix
             Console.Out.WriteLine("ROM: " + Path.GetFullPath(romPath));
             Console.Out.WriteLine("Source root: " + source);
             Console.Out.WriteLine("Workspace: " + workspace);
-            PreparationRun run = PrepareService.Run(source, romPath, workspace, CancellationToken.None,
-                delegate(string message) { Console.Out.WriteLine(message); });
+            PreparationRun run;
+            try
+            {
+                run = PrepareService.Run(source, romPath, workspace, PreparationToken(args),
+                    delegate(string message) { Console.Out.WriteLine(message); });
+            }
+            catch (OperationCanceledException)
+            {
+                // A stop by the user is a normal outcome: the interrupted stage has already been undone
+                // and the workspace keeps the data it had before this attempt.
+                Console.Out.WriteLine("Preparation stopped by request. The workspace was not changed by the unfinished attempt.");
+                return 5;
+            }
             Console.Out.WriteLine("Build: " + run.BuildDirectory);
             Console.Out.WriteLine("Data fingerprint: " + run.DataFingerprint);
             Console.Out.WriteLine("Complete: " + run.Complete.ToString(CultureInfo.InvariantCulture));
@@ -358,7 +465,27 @@ namespace Dqix
                     (String.IsNullOrEmpty(outcome.Detail) ? "" : " - " + outcome.Detail));
             }
             Console.Out.WriteLine("Run record: " + run.RunPath);
+            if (!run.Complete)
+            {
+                Console.Out.WriteLine("Preparation is incomplete: the build keeps its INCOMPLETE.txt and will not open as a workspace.");
+                return 4;
+            }
             return 0;
+        }
+
+        // A test can ask a preparation to stop after a few seconds, so the cancel path is exercised on a
+        // real run instead of being described.
+        static CancellationToken PreparationToken(string[] args)
+        {
+            string secondsText = Value(args, "-CancelPreparationAfter");
+            if (String.IsNullOrEmpty(secondsText)) return CancellationToken.None;
+            int seconds;
+            if (!Int32.TryParse(secondsText, NumberStyles.Integer, CultureInfo.InvariantCulture, out seconds) || seconds <= 0)
+                return CancellationToken.None;
+            CancellationTokenSource source = new CancellationTokenSource();
+            lock (Timers) Timers.Add(source);
+            source.CancelAfter(TimeSpan.FromSeconds(seconds));
+            return source.Token;
         }
 
         // The same renderer the audio panel uses: one SSEQ sequence, one SBNK bank, mono 32 kHz WAV.
