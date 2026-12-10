@@ -69,8 +69,9 @@ $readme = @(
     '   DQIXAssetExplorer.exe -Workspace "D:\DQIX_DATA"',
     '',
     'Note: the viewer needs the checkpoint stage. This build prepares every stage except metadata,',
-    'library and checkpoint, so a workspace prepared here cannot open in the viewer yet; steps 1 and 2',
-    'report that plainly. A workspace prepared by the scripts opens as normal.',
+    'and the library and checkpoint stages read the metadata output, so a workspace prepared here',
+    'stops at the library stage and cannot open in the viewer yet; steps 1 and 2 report that plainly.',
+    'A workspace prepared by the scripts opens as normal.',
     '',
     'Exit codes: 0 = pass, 1 = a panel or stage failed, 2 = no prepared workspace was found.'
 )

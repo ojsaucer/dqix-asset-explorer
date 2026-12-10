@@ -3104,6 +3104,30 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixLibraryStage.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared build with a script-built TEXTURE_LIBRARY, TEXTURE_METADATA and TEXTURE_MAPS",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixLibraryStage.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  475
+                                   },
+                      "Note":  "Prints SKIP without the desktop build or a prepared build whose TEXTURE_LIBRARY was written by Build-DqixTextureLibrary.ps1. Runs the compiled library stage on that build into a fresh folder and compares every produced file: 32,132 files in all (15,961 assets, 20,954 occurrences, 18,024 review rows, gallery, shards, README) are byte-identical to the script's. Then it builds a synthetic prepared build with two candidates and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. Two refusals the script has are required too: a candidate manifest without a required column, and a missing candidate manifest. 17 assertions, measured 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixUiSmoke.ps1",
                       "Area":  "shell",
                       "Classification":  "real-checkpoint",

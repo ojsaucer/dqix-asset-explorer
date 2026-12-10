@@ -96,7 +96,8 @@ namespace Dqix.Preparation
         // their port gives them the same option.
         static bool Staged(string stage)
         {
-            return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" || stage == "checkpoint";
+            return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" ||
+                stage == "library" || stage == "checkpoint";
         }
 
         /// <summary>
@@ -169,6 +170,14 @@ namespace Dqix.Preparation
                     summary = result.CandidateOccurrences.ToString(CultureInfo.InvariantCulture) + " rows, " +
                         result.ReviewItems.ToString(CultureInfo.InvariantCulture) + " review, " +
                         result.FailuresCarried.ToString(CultureInfo.InvariantCulture) + " carried failures.";
+                }
+                else if (stage.Name == "library")
+                {
+                    LibraryStage.Summary result = LibraryStage.Run(data, staging, logger, token);
+                    summary = result.CanonicalAssets.ToString(CultureInfo.InvariantCulture) + " assets, " +
+                        result.Occurrences.ToString(CultureInfo.InvariantCulture) + " occurrences, " +
+                        result.ReviewRows.ToString(CultureInfo.InvariantCulture) + " review rows, " +
+                        result.VerifiedCopies.ToString(CultureInfo.InvariantCulture) + " verified copies.";
                 }
                 else if (stage.Name == "checkpoint")
                 {
