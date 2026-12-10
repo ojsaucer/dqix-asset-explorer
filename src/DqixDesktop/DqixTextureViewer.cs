@@ -1254,6 +1254,7 @@ public sealed class DqixTextureViewer : Form
     // chosen asset. It is separate from the theme store, and a bad file can only reset the layout.
     private DqixShellLayout shellLayout;
     private string shellLayoutDirectory;
+    private bool playerPreviewIndexLoaded;
     private bool shellPlaceRestored;
     private bool applyingTheme;
     private FlowLayoutPanel navigation;
@@ -3706,7 +3707,7 @@ public sealed class DqixTextureViewer : Form
             {
                 if (String.IsNullOrEmpty(previewRoot)) continue;
                 string inventoryPath = Path.Combine(previewRoot, "evidence", "index", "equipment-inventory-index.json");
-                if (File.Exists(inventoryPath) && PlayerPreviewBrowser.TryLoadIndex(inventoryPath)) break;
+                if (File.Exists(inventoryPath) && PlayerPreviewBrowser.TryLoadIndex(inventoryPath)) { playerPreviewIndexLoaded = true; break; }
             }
             string[] meshManifests = previewRoots.SelectMany(delegate(string previewRoot) { return String.IsNullOrEmpty(previewRoot) ? new string[0] : new[] {
                 Path.Combine(previewRoot, "evidence", "player-model-samples-full-v2", "manifest.json"),
@@ -3716,6 +3717,7 @@ public sealed class DqixTextureViewer : Form
                 Path.Combine(previewRoot, "evidence", "player-model-samples-full", "manifest.json"),
                 Path.Combine(previewRoot, "evidence", "player-model-samples-full-pd", "manifest.json")
             }; }).ToArray();
+            playerPreviewIndexLoaded = false;
             bool meshManifestLoaded = false;
             DqixExplicitMeshProvider explicitProvider = new DqixExplicitMeshProvider();
             foreach (string meshManifest in meshManifests) if (File.Exists(meshManifest))
@@ -3728,6 +3730,27 @@ public sealed class DqixTextureViewer : Form
                 catch (Exception) { PlayerPreviewBrowser.SetMeshProvider(null); }
             }
             if (meshManifestLoaded) PlayerPreviewBrowser.SetMeshProvider(explicitProvider);
+        }
+        // An empty Player Preview list has a reason too. The browser loads only a controlled, hash-bound
+        // inventory index, and this workspace has none, so the panel says so instead of showing a blank
+        // list. The note is display-only and names nothing that could be mistaken for game data.
+        if (!playerPreviewIndexLoaded)
+        {
+            Label note = new Label
+            {
+                Name = "PlayerPreviewMissingNote",
+                Dock = DockStyle.Top,
+                Height = 76,
+                AutoSize = false,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(10, 6, 10, 6),
+                AccessibleName = "Player Preview inventory note",
+                Text = "No controlled player samples are listed here. This workspace has no player inventory " +
+                    "index, so there is nothing to choose from; every other section works as usual. " +
+                    "To add it, prepare the workspace with the player-model samples in place and open the " +
+                    "viewer again."
+            };
+            playerPreviewTab.Controls.Add(note);
         }
         playerPreviewTab.Enter += delegate
         {
@@ -4717,6 +4740,16 @@ public sealed class DqixTextureViewer : Form
             if (MapBrowser != null) MapBrowser.Theme = theme;
             if (ModelBrowser != null) ModelBrowser.DarkMode = theme.IsDark;
             if (navigation != null) navigation.BackColor = theme.NavBackground;
+            // A transparent label asks its parent to paint behind the text, and in a dark window that
+            // showed as a light line at the label's edges. The two preview status labels take an
+            // opaque themed surface instead, so the text sits on the same color as the panel.
+            foreach (Label previewLabel in new Label[] { nativeStatus, spriteStatus })
+            {
+                if (previewLabel == null) continue;
+                previewLabel.UseCompatibleTextRendering = false;
+                previewLabel.BackColor = theme.IsDark ? theme.Field : Color.Transparent;
+                previewLabel.ForeColor = theme.Text;
+            }
             ApplyStripColors(mainMenu);
             ApplyStripColors(mainToolbar);
             ApplyStripColors(statusStrip);
