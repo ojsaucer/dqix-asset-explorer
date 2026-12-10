@@ -53,11 +53,16 @@ namespace Dqix
             // staging and move-in path the full preparation uses.
             string stageName = Value(args, "-Stage");
             if (!String.IsNullOrEmpty(stageName)) return StageByName(stageName, args);
+            // Headless context stage on an existing build, so its bytes can be compared with the script.
+            string contextBuild = Value(args, "-Context");
+            if (!String.IsNullOrEmpty(contextBuild)) return Context(contextBuild, args);
+            // A five-second check for a user: open the workspace, walk the panels, write a report.
+            if (HasSwitch(args, "-SelfTest")) return SelfTest(args);
             bool validateOnly = HasSwitch(args, "-ValidateOnly");
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-Context");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -155,6 +160,74 @@ namespace Dqix
 
         // Where the dependency files live. A shipped bundle carries its own manifest; the source tree is
         // the default during the migration.
+        static int SelfTest(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
+            string reportPath = Value(args, "-Report");
+            if (String.IsNullOrEmpty(reportPath)) reportPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SELFTEST.txt");
+            string pictures = Value(args, "-Screenshots");
+            if (String.IsNullOrEmpty(pictures)) pictures = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath)), "selftest-pictures");
+            StringBuilder report = new StringBuilder();
+            report.AppendLine("DQIX Asset Explorer self-test");
+            report.AppendLine("Time: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
+            report.AppendLine("Workspace: " + resolved.Workspace);
+            if (located == null)
+            {
+                report.AppendLine("Result: FAIL - no prepared workspace was found.");
+                File.WriteAllText(reportPath, report.ToString());
+                Console.Out.WriteLine("SELFTEST FAIL: no prepared workspace");
+                return 2;
+            }
+            report.AppendLine("Checkpoint: " + located.Checkpoint);
+            StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
+            DqixTextureViewer viewer = null;
+            try
+            {
+                viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
+                viewer.SuppressErrorDialogs = true;
+                if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
+                string unpacked = Path.Combine(resolved.Workspace, "UNPACKED");
+                if (Directory.Exists(unpacked)) viewer.AttachPackages(unpacked);
+                viewer.AttachGameFonts(resolved.Workspace);
+                List<DqixTextureViewer.SelfTestStep> steps = viewer.RunSelfTest(pictures);
+                int failed = 0;
+                report.AppendLine();
+                report.AppendLine("Panel                    Result  Detail");
+                foreach (DqixTextureViewer.SelfTestStep step in steps)
+                {
+                    if (!step.Passed) failed++;
+                    report.AppendLine(step.Panel.PadRight(24) + (step.Passed ? "PASS    " : "FAIL    ") + step.Detail);
+                }
+                report.AppendLine();
+                report.AppendLine("Library sections");
+                foreach (Dqix.Working.SectionCheck.Result section in Dqix.Working.SectionCheck.Run(viewer))
+                {
+                    if (!section.Opened) failed++;
+                    report.AppendLine(section.Section.PadRight(24) + (section.Opened ? "PASS" : "FAIL    " + section.Error));
+                }
+                report.AppendLine();
+                report.AppendLine("Pictures: " + Path.GetFullPath(pictures));
+                report.AppendLine("Rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
+                report.AppendLine("Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")"));
+                File.WriteAllText(reportPath, report.ToString());
+                Console.Out.WriteLine("SELFTEST " + (failed == 0 ? "PASS" : "FAIL") + ": " + reportPath);
+                return failed == 0 ? 0 : 1;
+            }
+            catch (Exception failure)
+            {
+                report.AppendLine("Result: FAIL - " + failure.Message);
+                File.WriteAllText(reportPath, report.ToString());
+                Console.Error.WriteLine("SELFTEST FAIL: " + failure.Message);
+                return 1;
+            }
+            finally
+            {
+                if (viewer != null) viewer.Dispose();
+                startup.Dispose();
+            }
+        }
+
         static string SourceRoot(string[] args)
         {
             string given = Value(args, "-SourceRoot");
@@ -327,6 +400,20 @@ namespace Dqix
             if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "maps",
                 delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            return 0;
+        }
+
+        static int Context(string buildDirectory, string[] args)
+        {
+            string output = Value(args, "-Out");
+            if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
+            string sourceRoot = Value(args, "-SourceRoot");
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            Dqix.Preparation.ContextStage.Summary summary = Dqix.Preparation.ContextStage.Run(buildDirectory, sourceRoot, output,
+                Path.Combine(Path.GetFullPath(buildDirectory), "TEXTURE_CANDIDATES"),
+                delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
+            Console.Out.WriteLine("STAGECONTEXT " + summary.CandidateOccurrences + " rows, " + summary.ReviewItems + " review, " +
+                summary.FailuresCarried + " carried");
             return 0;
         }
 

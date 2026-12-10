@@ -3056,6 +3056,54 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixContextStage.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared build with TEXTURE_CANDIDATES",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixContextStage.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-09",
+                                       "DurationSeconds":  150
+                                   },
+                      "Note":  "Prints SKIP without a prepared build or the desktop build. Compares Set-DqixCandidateContext.ps1 with the compiled context stage on the same candidate manifest (21,107 rows, 12,507 review rows, 7 categories): candidates.csv, review.csv and summary.json are byte-identical. Then runs the stage path on a small synthetic build and checks the four paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. 15 assertions, measured 2026-12-09.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixUiSmoke.ps1",
+                      "Area":  "shell",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace with a viewer checkpoint",
+                                            "desktop build"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-09",
+                                       "DurationSeconds":  169
+                                   },
+                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode against DQIX_DATA, which opens the real window off screen, picks the first texture, waits for the preview, walks the Maps, Audio and All Files panels, writes a one-page report and saves a picture of each panel. The suite checks the exit code, the report lines and that every picture is saved and different from the others. 16 assertions, measured 2026-12-09.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixTextureCandidates.ps1",
                       "Area":  "graphics",
                       "Classification":  "real-checkpoint",

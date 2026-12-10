@@ -96,7 +96,7 @@ namespace Dqix.Preparation
         // their port gives them the same option.
         static bool Staged(string stage)
         {
-            return stage == "2d" || stage == "maps" || stage == "candidates";
+            return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context";
         }
 
         /// <summary>
@@ -163,6 +163,13 @@ namespace Dqix.Preparation
                 else if (stage.Name == "textures") summary = TextureStage.Run(data, logger, token) + ".";
                 else if (stage.Name == "2d") summary = TwoDStage.Run(data, staging, target, logger, token) + ".";
                 else if (stage.Name == "maps") summary = MapStage.Run(data, staging, logger, token);
+                else if (stage.Name == "context")
+                {
+                    ContextStage.Summary result = ContextStage.Run(data, sourceRoot, staging, Path.Combine(data, "TEXTURE_CANDIDATES"), logger, token);
+                    summary = result.CandidateOccurrences.ToString(CultureInfo.InvariantCulture) + " rows, " +
+                        result.ReviewItems.ToString(CultureInfo.InvariantCulture) + " review, " +
+                        result.FailuresCarried.ToString(CultureInfo.InvariantCulture) + " carried failures.";
+                }
                 else if (stage.Name == "candidates")
                 {
                     CandidateStage.Summary result = CandidateStage.RunFull(data, sourceRoot, staging, logger, token);

@@ -1,0 +1,61 @@
+<#
+.SYNOPSIS
+Opens the real window against a prepared workspace and checks that its main panels draw.
+.DESCRIPTION
+Real-checkpoint suite. It needs a prepared workspace with a viewer checkpoint and the desktop
+build. It runs the app in -SelfTest mode, which walks the panels, writes a one-page text report and
+saves a picture of the window for each panel, then checks the exit code, the report lines and that
+every picture holds more than a flat colour. This is the only suite that looks at what the window
+actually draws.
+#>
+param()
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$script:checks = 0
+function Assert([string]$Name, [bool]$Condition) {
+    if (-not $Condition) { throw "FAIL: $Name" }
+    $script:checks++
+}
+$appDll = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.dll'
+$dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
+$workspace = Join-Path $PSScriptRoot 'DQIX_DATA'
+$checkpoints = @(Get-ChildItem -Path (Join-Path $workspace '*\*\checkpoint\viewer-checkpoint.json') -File -ErrorAction SilentlyContinue | Sort-Object FullName)
+if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -LiteralPath $dotnetHost -PathType Leaf) -or $checkpoints.Count -eq 0) {
+    Write-Host 'SKIP: the UI smoke test needs the desktop build and a prepared workspace with a viewer checkpoint.'
+    return
+}
+$root = Join-Path $env:TEMP ('opencode\dqix-ui-smoke-' + [guid]::NewGuid().ToString('N'))
+if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
+[void][IO.Directory]::CreateDirectory($root)
+$previous = $ErrorActionPreference
+try {
+    $report = Join-Path $root 'report.txt'
+    $shots = Join-Path $root 'shots'
+    & $dotnetHost $appDll '-SelfTest' '-Workspace' $workspace '-Report' $report '-Screenshots' $shots | Out-Null
+    Assert 'the self-test exits with code 0' ($LASTEXITCODE -eq 0)
+    Assert 'the self-test writes its report' (Test-Path -LiteralPath $report -PathType Leaf)
+    $lines = @(Get-Content -LiteralPath $report)
+    Assert 'the report says the result is PASS' (@($lines | Where-Object { $_ -like 'Result: PASS*' }).Count -eq 1)
+    Assert 'the report names no failing panel' (@($lines | Where-Object { $_ -like 'FAIL*' }).Count -eq 0)
+    # The panel table ends where the section list starts; both use the same padding.
+    $split = [Array]::IndexOf($lines, 'Library sections')
+    Assert 'the report has a panel table and a section list' ($split -gt 0 -and $split -lt $lines.Count - 1)
+    $panelLines = @($lines[0..([Math]::Max(0, $split - 1))])
+    $panels = @('Texture list', 'Texture preview', 'Maps (derived preview)', 'Audio', 'All Files')
+    foreach ($panel in $panels) {
+        Assert "$panel is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($panel.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
+    }
+    $pictures = @('01-library.png', '02-texture.png', '03-maps.png', '04-audio.png', '05-all-files.png')
+    foreach ($picture in $pictures) {
+        $path = Join-Path $shots $picture
+        Assert "$picture is saved and not empty" ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -gt 5000)
+    }
+    # A picture of a broken window is one flat colour; the saved files must differ from each other.
+    $hashes = @($pictures | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $shots $_) -Algorithm SHA256).Hash })
+    Assert 'every panel picture is a different drawing' (@($hashes | Sort-Object -Unique).Count -eq $pictures.Count)
+    Write-Host ("UI smoke passed: {0} assertions, {1} panel pictures, report at {2}." -f $script:checks, $pictures.Count, $report)
+}
+finally {
+    $ErrorActionPreference = $previous
+    if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
+}

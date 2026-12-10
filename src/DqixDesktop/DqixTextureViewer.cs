@@ -2155,6 +2155,157 @@ public sealed class DqixTextureViewer : Form
         builder.Append('\\', backslashes).Append('"');
         return builder.ToString();
     }
+    public sealed class SelfTestStep
+    {
+        public string Panel, Detail;
+        public bool Passed;
+    }
+
+    /// <summary>
+    /// Walks the main panels of a constructed window, waits for each one to draw, and saves a picture
+    /// of the window for each panel. -SelfTest uses it so a user can check the app without a ROM.
+    /// </summary>
+    public List<SelfTestStep> RunSelfTest(string screenshotDirectory)
+    {
+        List<SelfTestStep> steps = new List<SelfTestStep>();
+        Directory.CreateDirectory(screenshotDirectory);
+        if (!Visible)
+        {
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-20000, -20000);
+            Show();
+        }
+        Pump(400);
+
+        NavigateTo("Textures");
+        bool listed = PumpUntil(delegate { return grid != null && grid.Rows.Count > 0; }, 60000);
+        steps.Add(new SelfTestStep
+        {
+            Panel = "Texture list",
+            Passed = listed,
+            Detail = (grid == null ? "no grid" : grid.Rows.Count.ToString(CultureInfo.InvariantCulture) + " row(s) listed")
+        });
+        Capture(Path.Combine(screenshotDirectory, "01-library.png"));
+
+        bool previewed = false;
+        string asset = "no texture picked";
+        if (listed)
+        {
+            try
+            {
+                grid.ClearSelection();
+                grid.CurrentCell = grid.Rows[0].Cells[grid.Columns.Count > 1 ? 1 : 0];
+                grid.Rows[0].Selected = true;
+            }
+            catch (Exception) { }
+            previewed = PumpUntil(delegate { return InspectorReady; }, 60000);
+            if (currentAsset != null)
+                asset = currentAsset.Name + " (" + currentAsset.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                    currentAsset.Height.ToString(CultureInfo.InvariantCulture) + ") " + currentAsset.Id;
+            if (previewed && nativeCanvas.Image != null)
+                asset += "; drawn " + nativeCanvas.Image.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                    nativeCanvas.Image.Height.ToString(CultureInfo.InvariantCulture);
+        }
+        steps.Add(new SelfTestStep { Panel = "Texture preview", Passed = previewed, Detail = asset });
+        Capture(Path.Combine(screenshotDirectory, "02-texture.png"));
+
+        steps.Add(PanelStep("Maps (derived preview)", "MapTab", Path.Combine(screenshotDirectory, "03-maps.png")));
+        steps.Add(PanelStep("Audio", "AudioTab", Path.Combine(screenshotDirectory, "04-audio.png")));
+        steps.Add(PanelStep("All Files", "AllFilesTab", Path.Combine(screenshotDirectory, "05-all-files.png")));
+        return steps;
+    }
+
+    SelfTestStep PanelStep(string label, string tabName, string file)
+    {
+        SelfTestStep step = new SelfTestStep { Panel = label };
+        Control[] found = Controls.Find("InspectorTabs", true);
+        TabControl pages = found.Length > 0 ? found[0] as TabControl : null;
+        if (pages == null) { step.Detail = "no panel tabs in this window"; return step; }
+        TabPage page = null;
+        foreach (TabPage candidate in pages.TabPages) if (candidate.Name == tabName) page = candidate;
+        if (page == null)
+        {
+            step.Detail = "panel is not present in this window";
+            return step;
+        }
+        pages.SelectedTab = page;
+        Pump(2500);
+        int rows = RowCount(page);
+        string line = FirstText(page);
+        bool drewSomething = Capture(file);
+        step.Passed = rows > 0 || drewSomething;
+        step.Detail = (rows > 0 ? rows.ToString(CultureInfo.InvariantCulture) + " row(s) drawn" : "list drawn") +
+            (line.Length > 0 ? "; " + (line.Length > 90 ? line.Substring(0, 90) + "..." : line) : "") +
+            (drewSomething ? "" : "; the panel drew nothing");
+        return step;
+    }
+
+    static int RowCount(Control root)
+    {
+        int rows = 0;
+        foreach (Control child in root.Controls)
+        {
+            ListView list = child as ListView;
+            if (list != null) rows += list.Items.Count;
+            DataGridView view = child as DataGridView;
+            if (view != null) rows += view.Rows.Count;
+            TreeView tree = child as TreeView;
+            if (tree != null) rows += tree.Nodes.Count;
+            rows += RowCount(child);
+        }
+        return rows;
+    }
+
+    /// <summary>Saves a picture of the window and says whether it holds more than a flat colour.</summary>
+    bool Capture(string path)
+    {
+        if (Width <= 0 || Height <= 0) return false;
+        using (Bitmap picture = new Bitmap(Width, Height))
+        {
+            DrawToBitmap(picture, new Rectangle(0, 0, Width, Height));
+            picture.Save(path, ImageFormat.Png);
+            HashSet<int> colours = new HashSet<int>();
+            for (int y = 0; y < picture.Height; y += 7)
+                for (int x = 0; x < picture.Width; x += 7)
+                {
+                    colours.Add(picture.GetPixel(x, y).ToArgb());
+                    if (colours.Count > 24) return true;
+                }
+            return colours.Count > 24;
+        }
+    }
+
+    /// <summary>The first real line of text a panel shows, as proof that it wrote its own labels.</summary>
+    static string FirstText(Control root)
+    {
+        foreach (Control child in root.Controls)
+        {
+            Label label = child as Label;
+            if (label != null && label.Text != null && label.Text.Trim().Length > 12) return label.Text.Trim();
+            string deeper = FirstText(child);
+            if (deeper.Length > 0) return deeper;
+        }
+        return "";
+    }
+
+    static void Pump(int milliseconds)
+    {
+        DateTime end = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (DateTime.UtcNow < end) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+    }
+
+    static bool PumpUntil(Func<bool> ready, int timeoutMilliseconds)
+    {
+        DateTime end = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (DateTime.UtcNow < end)
+        {
+            if (ready()) return true;
+            Application.DoEvents();
+            System.Threading.Thread.Sleep(50);
+        }
+        return ready();
+    }
+
     public void AttachMaps(DqixRow[] sources)
     {
         if (MapBrowser != null) throw new InvalidOperationException("Map sources already attached.");
