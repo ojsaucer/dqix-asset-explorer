@@ -7,16 +7,16 @@ per family, one row per file signature, and the 40 content identities held by th
 
 | | Count |
 | --- | --- |
-| Files in the prepared workspace | 154,177 |
+| Files in the prepared workspace | 154,218 |
 | Files in the ROM population (what this report counts) | **79,695** |
-| Tool output excluded from the population | 74,482 |
+| Tool output excluded from the population | 74,523 |
 | Unique resource paths (= identities in this report) | 79,695 |
 | Unique contents (SHA-256 of the file's own bytes) | **63,051** |
 | Contents held by more than one path | 6,107 |
 | Leaf names shared by two or more paths | 2,850 |
 | Bytes in the population | 1,330,930,784 (1.33 GB) |
-| **Fully supported** | **48,665 files / 41,372 unique contents** |
-| **Partly supported** | **37 files / 37 unique contents** |
+| **Fully supported** | **48,671 files / 41,378 unique contents** |
+| **Partly supported** | **31 files / 31 unique contents** |
 | Raw only | 0 files |
 | Unidentified | 30,993 files / 21,734 unique contents |
 
@@ -55,7 +55,7 @@ per family, one row per file signature, and the 40 content identities held by th
 | package | 5,546 | 4,903 | `NARC` | member list, archive summary | single member, byte for byte | fully supported |
 | map | 2,014 | 2,010 | `NARC` | scene placement, day phase | OBJ model, OBJ collision, JSON report | fully supported |
 | font | 28 | 28 | `0x12000C0C` | glyph sheet (code path, not run here) | PNG per glyph (not run here) | partly supported |
-| movie | 6 | 6 | `MODS` | built-in player | MP4 (not run here) | partly supported |
+| movie | 6 | 6 | `MODS` | built-in player | MP4 | fully supported |
 | audio | 3 | 3 | `SDAT` | inventory only | WAV (code path, not run here) | partly supported |
 | unknown | 30,993 | 21,734 | `0x01000000` | hex and text view only | raw bytes | unidentified |
 
@@ -113,13 +113,39 @@ already holds files.
 3 maps proved, 0 refused. The collision file is empty with a comment, because the BMBL block is not
 decoded; that limit is unchanged and named.
 
-Font (28), movie (6) and audio (3) were not attempted in this pass. They stay partly supported with
-their previous evidence, not promoted on a test I did not run.
+Movie (6) is now proved: `-FamilyProbe movie` exported three real `.mods` files to MP4 on
+2026-12-10, at 256x192.
 
-Gate tests for these two families are **not written yet**. The map geometry export needs the pinned
-`apicula` converter and real assets, and the `BCA0` clip path needs a real clip; neither has a rom-free
-fixture yet, so neither is claimed in the gate. The existing `Test-DqixPackageMemberExtract.ps1` covers
-packages only.
+| Movie | Output | Size |
+| --- | --- | --- |
+| `TD_nouhin_DS_form.mods` | `TD_nouhin_DS_form.mp4` (12 fps) | 6,904,431 B |
+| `to_be_conteinued_A.mods` | `to_be_conteinued_A.mp4` (15 fps) | 302,152 B |
+| `to_be_conteinued_B.mods` | `to_be_conteinued_B.mp4` (15 fps) | 133,143 B |
+
+Outputs are under `dqix-release-out\family-movie\`; 3 proved, 0 refused. The export uses the pinned
+`tools\ffmpeg\ffmpeg.exe`.
+
+Font (28) and audio (3) stay partly supported, and no test proves them:
+
+- **Font.** The export lives in `DqixFontLibrary`, which needs a sealed font-mask package and its
+  manifest. There is no headless way to bind that package yet, so no real glyph export was run. The
+  reason is the missing binding, not a missing reader.
+- **Audio.** The codebase has a WAV writer for already-decoded samples
+  (`DqixAudioInventory.ToWav(short[], int, int)`), and an inventory of the `SDAT` file, but no PCM
+  decoder for the sequence or wave-archive data inside `SDAT`. A real WAV export would need a new
+  decoder, so it is not invented here. The 3 audio files stay partly supported for that reason.
+
+Both families now have a gate test:
+
+- `Test-DqixNsbcaClipExport.ps1` (27 rom-free checks) builds a `BCA0` file from bytes in the layout the
+  reader documents and checks the frame count, the channel names and values, the stored rotation index,
+  and the JSON export the window uses. It also checks that a clip whose matrix offset leaves the
+  section is refused.
+- `Test-DqixMapGeometryContract.ps1` (10 rom-free checks) proves the guards every map export passes
+  through: no options, an empty map id, a malformed map id, a destination that already holds files,
+  and an area helper that is not startup-bound. The geometry itself cannot run rom-free, so the suite
+  prints a named `SKIP` for it; a skip is not counted as a pass. Real geometry stays proved by the
+  three map exports above.
 
 New gate test: `Test-DqixPackageMemberExtract.ps1`, 15 rom-free checks (member table, exact member
 bytes, extraction to one file per member, and three refusals), registered `rom-free` with `Gate: true`.

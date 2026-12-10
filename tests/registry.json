@@ -147,6 +147,52 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixNsbcaClipExport.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNsbcaClipExport.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  2.2
+                                   },
+                      "Note":  "Builds a BCA0 file from bytes in the layout the reader documents: header, JNT0 with a one-name dictionary, one J.AC animation and one track whose flags carry constant translation, constant rotation and constant scale. Checks the frame count, the 60 Hz rate, eight channels with their names and target bone, the 1.5 translation value, the stored rotation index and its table flag, the description, that a matrix offset which leaves the section is refused, and that the window's own export writes the same clip as JSON and returns its hash. 27 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixMapGeometryContract.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryContract.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  1.8
+                                   },
+                      "Note":  "Proves the guards every map geometry export passes through: a missing options object, an empty map id, a malformed map id, a destination that already holds files, and an area helper that was not startup-bound are each refused with their own message. The geometry itself needs the pinned apicula converter and real map assets, so the suite prints a named SKIP for it and the skip is not counted as a pass. Real geometry is proved by -FamilyProbe map on 2026-12-10 (B01M05, B01M06, B01M07). 10 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixPackageMemberExtract.ps1",
                       "Area":  "archive",
                       "Classification":  "rom-free",

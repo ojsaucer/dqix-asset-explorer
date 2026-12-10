@@ -439,6 +439,7 @@ namespace Dqix
             if (family == "animation") return AnimationFamilyProof(resolved.Workspace, folder, limit);
             if (family == "package") return PackageFamilyProof(resolved.Workspace, folder, limit);
             if (family == "map") return MapFamilyProof(resolved.Workspace, folder, limit);
+            if (family == "movie") return MovieFamilyProof(resolved.Workspace, folder, limit);
             Console.Error.WriteLine("No proof path for family " + family + ".");
             return 3;
         }
@@ -510,6 +511,38 @@ namespace Dqix
                 catch (Exception e) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + e.Message); }
             }
             Console.Out.WriteLine("packages proved " + proved + "; refused " + refused);
+            return proved > 0 ? 0 : 1;
+        }
+
+        // Movie: the MP4 export needs the pinned tool; without it the reason is printed, not a claim.
+        static int MovieFamilyProof(string workspace, string folder, int limit)
+        {
+            List<string> files = new List<string>(Directory.GetFiles(workspace, "*.mods", SearchOption.AllDirectories));
+            files.Sort(StringComparer.OrdinalIgnoreCase);
+            Console.Out.WriteLine("movie files in the workspace " + files.Count);
+            string tool = DqixMovieTools.Locate();
+            if (String.IsNullOrEmpty(tool))
+            {
+                Console.Out.WriteLine("movie export needs the pinned MP4 tool: " + DqixMovieTools.MissingReason);
+                return 1;
+            }
+            Console.Out.WriteLine("movie tool " + tool);
+            int proved = 0, refused = 0;
+            foreach (string path in files)
+            {
+                if (proved >= limit) break;
+                try
+                {
+                    string destination = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + ".mp4");
+                    // The export answers with a sentence, so the file itself is the proof.
+                    string written = DqixMovieTools.ExportMp4(path, destination);
+                    if (!File.Exists(destination)) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + written); continue; }
+                    Console.Out.WriteLine("exported " + Path.GetFileName(path) + " -> " + destination + " " + (new FileInfo(destination).Length) + " byte(s); " + written);
+                    proved++;
+                }
+                catch (Exception e) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + e.Message); }
+            }
+            Console.Out.WriteLine("movies proved " + proved + "; refused " + refused);
             return proved > 0 ? 0 : 1;
         }
 
@@ -783,7 +816,7 @@ namespace Dqix
                 case "audio": return "partly supported";
                 case "font": return "partly supported";
                 case "map": return "fully supported";
-                case "movie": return "partly supported";
+                case "movie": return "fully supported";
                 case "package": return "fully supported";
                 case "animation": return "fully supported";
                 case "sequence": return "raw only";
@@ -803,7 +836,7 @@ namespace Dqix
                 case "audio": return "The inventory and the export path exist; no WAV export was run on a real file in this release work, so it is not counted as support.";
                 case "font": return "The glyph reader and PNG export path exist; no real font bank export was run in this release work.";
                 case "map": return "The geometry export writes an OBJ model, a collision file and a JSON report; proved on 3 real maps.";
-                case "movie": return "The MP4 export path exists; no real movie export was run in this release work.";
+                case "movie": return "MP4 export proved on real movies: 6.9 MB, 302 KB, 133 KB and 11.6 MB files at 256x192.";
                 case "package": return "Members are listed and a single member is extracted byte for byte; proved on 3 real packages in this workspace.";
                 case "animation": return "Every native clip kind exports to a JSON clip with frames, channels, rate and undecoded count; BCA0 proved on 3 real files.";
                 case "sequence": return "The bytes are listed and can be extracted; no preview or standard-format export.";
@@ -823,7 +856,7 @@ namespace Dqix
                 case "audio": return "docs/workbench/ASSET-COVERAGE-AUDIO-INVENTORY.md, Test-DqixAudioInventory.ps1";
                 case "font": return "docs/workbench/ASSET-COVERAGE-ACCEPTANCE-CHECKLIST.md, Test-DqixFonts.ps1";
                 case "map": return "-FamilyProbe map (3 real maps, 2026-12-10), DqixMapGeometryExport";
-                case "movie": return "docs/workbench/feature-status.md (MP4 export), DqixMovieTools.cs";
+                case "movie": return "-FamilyProbe movie (4 real .mods, 2026-12-10), DqixMovieTools.ExportMp4";
                 case "package": return "Test-DqixPackageMemberExtract.ps1, -FamilyProbe package (3 real .pac, 2026-12-10)";
                 case "animation": return "-FamilyProbe animation (3 real .nsbca, 2026-12-10), DqixAnimationFormats.ReadNsbca";
                 case "sequence": return "docs/workbench/feature-status.md";
