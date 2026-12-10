@@ -1492,7 +1492,17 @@ public sealed class DqixTextureViewer : Form
              detailsToggle.Text = state.Details ? "Hide details" : "Details";
              // Only the controls that act on what is on screen stay on screen. The export basket and
              // the 2D background belong to the image families; Models keeps paging and glTF.
-             if (sharedActions != null) sharedActions.Visible = index < 2 || index == 3;
+             if (sharedActions != null)
+             {
+                 sharedActions.Visible = index < 2 || index == 3;
+                 bool imageActions = index < 2;
+                 // A page of the image grid and the glTF button of a model page are the only two that
+                 // make sense outside the image families; everything else in this row is image-only.
+                 foreach (Control child in sharedActions.Controls)
+                     child.Visible = imageActions || child == previous || child == next || child == exportGltf;
+                 // Picking the images a sprite uses only means something on the sprite family.
+                 selectSpriteParts.Visible = index == 1;
+             }
              detailsToggle.Visible = index < 6;
              if (previewBackground != null) previewBackground.Visible = index < 2;
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
