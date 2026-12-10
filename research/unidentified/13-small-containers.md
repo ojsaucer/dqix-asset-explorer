@@ -1,67 +1,55 @@
-# Group 13 — Small containers, text defines, and what stays unexplained
+# Group 13 — Small containers, text defines, and the placement script
 
-**Count:** 23 files, 814,592 bytes. Divided into three parts: two explained, one not.
+**Count:** 20 files, 667,347 bytes. Three parts, all named.
 
-## Explained: containers under an extension the family map does not list (11 files, 550,274 bytes)
-
-| Extension | Files | First four bytes | What it is |
-| --- | ---: | --- | --- |
-| `.nsarc` | 7 | `NARC` | Nitro archive: `treasure.nsarc`, `actdef.nsarc`, `btarc.nsarc`, `icon.nsarc`, `actetc.nsarc`, `actskl.nsarc` |
-| `.gp1` | 4 | `GPC1` | The first version of the game's own package container: `ev99_liner.gp1`, `ev99_ship.gp1` |
-
-`DqixGpcVerifier.Read` already accepts `GPC1` and `GPC2`; `DqixAssetContainers` already opens
-`NARC`. The family map lists `.gp2` but not `.gp1`, and does not list `.nsarc` at all. That is the
-entire reason these 11 files are unidentified. `treasure.nsarc` is the parent of 268 scenario
-dialogue members (group 1), so naming this container also names a parent that matters.
-
-**Unlock:** 11 files, and one parent relationship (dialogue inside `treasure.nsarc`).
-**Experiment:** add the two extensions and open the 11 files; every one already has a reader.
-
-## Explained: sound definitions in plain text (4 files, 115,511 bytes)
-
-`UNPACKED/data/data/sound/{se_btl,se_norm,bgm,sound_data}.sadl` begin `#define`. They are plain
-ASCII `#define NAME<tab>number` lists — `#define WAVE_bt 100`, `#define SY_002`, `#define SP_t2520N`.
-These are the sound driver's symbol list: the names the waves and sequences have inside `SDAT`.
-
-**What it is:** a readable name map for the audio family. **What it is not:** audio data, and not a
-`SDAT` (the three `SDAT` files in this workspace are separate).
-**Unlock:** it gives the audio viewer names to show instead of indices, for 4 files.
-**Experiment:** none needed for identification; the first byte is `#` and the lines are readable.
-
-## Unexplained: three minimap attachments and five placement files (8 files, 148,807 bytes)
-
-| Extension | Files | Bytes | First four bytes | Parent |
+| Extension | Files | Bytes | First four bytes | What it is |
 | --- | ---: | ---: | --- | --- |
-| `.map` | 1 | 81,643 | `0xA3013EE7` | `minimap.gp2` (`C01M0000.MAP`) |
-| `.MBK` | 2 | 65,602 | `0xA500C7D2`, `0xA5003868` | `minimap.gp2` (`C01M0000.MBK`, `C01M0001.MBK`) |
-| `.bpos` | 5 | 1,562 | `0x10200400` (LZ10) | `data/map/*.ambl` (`Z01M0100.bpos` …) |
+| `.nsarc` + `.gp1` | 7 + 4 | 550,274 together | `NARC` / `GPC1` | Nitro archive and the first version of the game's own package container |
+| `.sadl` | 4 | 115,511 | `#def` | plain text sound definitions |
+| `.bpos` | 5 | 1,562 | `0x10200400` (LZ10) | the group-2 script container with place-id strings |
 
-**Evidence gathered**
+(`.MBK` and `.MAP` are counted under group 8, where the experiment on them is written up.)
 
-- `.map` and `.MBK` carry a four-byte word that is *different in each file* (`0xA3013EE7`,
-  `0xA500C7D2`, `0xA5003868`) — so it is not a magic. What follows is mostly non-printable bytes in
-  which long ASCII runs appear: `.bmdj`, `.bmbl`, `TEX02.nsbtx`, `A0010.col`, and the build-machine
-  path fragments `p\src\` and `\data\`. The runs `)*+,-./0123P` and `@ABC` in the same body are the
-  mark of a *length- or distance-coded* stream, not a plain table.
-- `.bpos` is LZ10 (`0x10` + 24-bit size), so its payload can be decompressed, but nothing in the
-  decompressed head identifies it. The repository's own table calls BPOS "placement-feature data"
-  (`DQIX-SCENE-AREA-RESEARCH.md` §1) and says the probe parsed `.bpos` files "in scope" — but this
-  group's payload does not match the script container's first opcode range, so the parse claim
-  does not cover it.
+## Containers under an extension the family map does not list — 11 files
 
-**What they are not:** not `.obg` tiles (different first word, different size class), not packages,
-not text.
+`.nsarc` files are `NARC`: `treasure.nsarc`, `actdef.nsarc`, `btarc.nsarc`, `icon.nsarc`,
+`actetc.nsarc`, `actskl.nsarc`. `.gp1` files are `GPC1`: `ev99_liner.gp1`, `ev99_ship.gp1`.
 
-**Unlock:** small in file count, but `.MBK` is 64 KB and sits beside `C01M0000.obg` — it may be the
-minimap's compressed source or a second representation, which would matter for minimap accuracy.
+`DqixGpcVerifier.Read` already accepts `GPC1` and `GPC2`; `DqixAssetContainers` already opens `NARC`.
+The family map lists `.gp2` but not `.gp1`, and does not list `.nsarc` at all.
 
-**The one experiment that settles each:**
+**Why it matters more than 11 files:** `treasure.nsarc` is the parent of 268 scenario dialogue
+members (group 1), so naming this container also names a parent.
 
-1. `.MBK`: take `C01M0001.MBK` (14,444 bytes) and `C01M0001.obg` from the same archive, decode the
-   `.obg` tile grid to a raster, and check whether the `.MBK` body is a compressed form of the same
-   raster. If the sizes line up, `.MBK` is a packed minimap graphic.
-2. `.map`: `C01M0000.MAP` (81,643 bytes) names `.bmbl` and a `.nsbtx` in its body; open it as a
-   length-coded stream and see whether the decoded body is the area's resource list.
-3. `.bpos`: decompress one file and print the first 64 bytes; if the first word is a small count
-   and the rest are offsets, it is the same table shape as `.beff` (group 10) and the experiment
-   there applies here.
+**Experiment:** add the two extensions and open the 11 files. Every one already has a reader.
+**Result:** the test is the magic, and the magic is present; nothing else is needed.
+
+## Sound definitions in plain text — 4 files
+
+`UNPACKED/data/data/sound/{se_btl,se_norm,bgm,sound_data}.sadl` begin `#`, and the lines are ASCII
+`#define NAME<tab>number`: `#define WAVE_bt 100`, `#define SY_002`, `#define SP_t2520N`.
+
+**What it is:** the sound driver's symbol list — the names the waves and sequences have inside
+`SDAT`. **What it is not:** audio data, and not an `SDAT` (the three `SDAT` files here are separate).
+
+**Unlock:** the audio viewer can show names instead of indices, for 4 files. No experiment needed:
+the first byte is `#`.
+
+## `.bpos` — experiment run: named as the script container
+
+I decompressed the five files with LZ10 and read the header words.
+
+**Result: all 5 decode to exactly 1,056 bytes, and the payload is the group-2 script container.**
+Header `19 | 960 | 90 | 18`, then opcode rows start at `0x10` (`7d 00 01 01` … `7e 00 0b …`), and the
+string pool at offset 960 holds place ids: `W01A`, `W02A`, `W03A`, `E01A`, `R01A`, `R02A`, `R03A`.
+Word 1 (960) is the string-pool offset: 1,056 − 960 = 96 bytes of names.
+
+So `.bpos` is not a new format at all. It is `.bmdj`'s container with place-name arguments, LZ10
+wrapped, one per area, beside the area's `.ambl`. The repository's own table already calls BPOS
+"placement-feature data", which the strings are consistent with; what the `0x7d`/`0x7e` opcodes do is
+not decoded.
+
+**State: named.** **What it is not:** not geometry, not a table of coordinates, and not a new format.
+**Unlock:** 5 files, plus one more area-script role for the group-2 disassembler.
+**Next experiment:** decode the `0x7e` row's eleven arguments and check whether each one index the
+string pool in order. If it does, `.bpos` gives a named place list per area for free.

@@ -1,69 +1,74 @@
-# Group 8 — Minimap tiles and placement (`.obg`, `.bmmp`)
+# Group 8 — Minimap tiles and attachments (`.obg`, `.bmmp`, `.MBK`, `.MAP`)
 
-**Count:** 551 files, 3,466,992 bytes.
+**Count:** 554 files, 3,614,237 bytes across the four extensions on this page; 271 of them are the
+index's disjoint count for this group (268 `.obg` plus the 3 `.MBK`/`.MAP`).
 
-| Extension | Files | Bytes | First four bytes | Page |
+| Extension | Files | Bytes | First four bytes | State |
 | --- | ---: | ---: | --- | --- |
-| `.obg` | 268 | 3,414,816 | a bitfield word, `0x201C00F7` / `0x101000F7` … | this page |
-| `.bmmp` | 283 | 52,176 | script container (`0x10xxxxxx` LZ10, first opcode `0x69`) | group 2 |
+| `.obg` | 268 | 3,414,816 | bitfield word, no magic | **named and proven** |
+| `.bmmp` | 283 | 52,176 | script container (`0x10xxxxxx` LZ10, first opcode `0x69`) | named (group 2) |
+| `.MBK` | 2 | 65,602 | `0xA500C7D2`, `0xA5003868` | **unexplained**, narrowed |
+| `.MAP` | 1 | 81,643 | `0xA3013EE7` | **unexplained**, narrowed |
 
-**State:** `.obg` explained by the repository's own working preview; `.bmmp` explained by group 2.
-Neither has a magic in the file, so both stayed unidentified.
+One parent for all four: `data/pack_lv5/minimap.gp2` (GPC2).
 
-## Where they sit
+## `.obg` — experiment run: decoded from the bytes
 
-One parent for both: `data/pack_lv5/minimap.gp2` (GPC2). The members are named by map or area id —
-`C01M0001.obg`, `C01M1401.obg`, `barhp.obg`, `barmp.obg`, `name0.obg`, and `C01.bmmp`,
-`C01M14.bmmp`, `M09.bmmp`. Beside them sit three more members: `C01M0000.MBK`,
-`C01M0001.MBK` and `C01M0000.MAP` (group 13, unexplained).
+I decoded `C01M0001.obg` with the layout `DqixObg` documents (8-byte header, `u32` tile count at 4,
+16-colour palette at 8, 4bpp tiles from 40, screen entries after the tiles).
 
-## What the parent says about the member
+**Result: 268 of 268 files validate exactly** — mode 0, tile count 1–1024, and a computed length that
+equals the file length with no slack. `C01M0001.obg` is 24,598 bytes = 25 × 31 tiles with 719 tiles,
+which is the repo's own "200 × 248 with 719 tiles" figure produced from the bytes alone (25 × 8 = 200,
+31 × 8 = 248).
 
-GPC2 table: name CRC, offset, stored length, plus the name block. The name carries the map id and
-the extension. `bmmp` members also appear one level up, keyed by area (`C01`, `M09`), which is what
-a placement list for an area would look like.
+So this group is not merely "rendered by the tool": the tile bank, palette, screen grid and entry
+bounds all check out. `DqixObg` also records where the layout came from — the game's own loader at
+`0203BB3C`.
 
-## Evidence
+**What it is:** the minimap tile grid for one map. **What it is not:** a 3D map mesh (those are
+`.nsbmd` under `data/map`) and not a texture bank.
 
-1. **The repository already previews `.obg`.** `docs/workbench/fresh-user-acceptance-2026-10-20.md`
-   (§ Maps) records `data\pack_lv5\minimap.gp2 > barhp.obg` selected and
-   `C01M0001.obg` "previewed at 200 x 248 with 719 tiles". `docs/workbench/completion-status.md`
-   says the same for `C01M0001.obg`, and `DqixAreaScenes`/`DqixMapGeometryExport` carry the source
-   pattern `^data\pack_lv5\minimap\.gp2 > [^>]+\.obg$`. A file the tool renders is not an unknown
-   file.
-2. **The count matches the report's own unresolved-source count.** The same acceptance doc says
-   "`TEXTURE_EXPORT` contains **268** `.obg` files" — the exact count this pass found.
-3. **The first four bytes are a bitfield, not a magic.** The top values `0x201C00F7` (18),
-   `0x101000F7` (9), `0x201C0089` (14), `0x10100089` (7) share a `0x…00F7` / `0x…0089` tail and vary
-   in the high half. A magic would not change across a group; a size or flag field does. A small
-   file (80 bytes) shows the word, then a run of offsets and then a short table, which is what a
-   tile grid with a header looks like.
-4. **`.bmmp` is the placement half.** `C01.bmmp` decodes to a script whose string block holds
-   `minimapbg2`, `C01M0001`, `C01M03` — map ids from the same archive as the `.obg` tiles.
+**Unlock:** the minimap becomes a documented export, not a special case. The tiles and the grid can
+leave the tool as PNG and JSON, and the grid joins the area ids the map exporter already uses.
 
-## What it is, and what it is not
+## `.MBK` — experiment run: refuted as the raster
 
-**It is** the minimap: `.obg` the tile grid of one map, `.bmmp` the list that says which tiles or
-resources go where for the area.
+I compared `C01M0001.MBK` (14,444 bytes) against the decoded `.obg` of the same id (24,598 bytes).
 
-**It is not** a 3D map mesh (those are `.nsbmd` under `data/map`), not a texture (`BTX0`), and not
-a package. It is also not a shortcut to the main map geometry: the minimap is a separate 2D
-artefact with its own grid.
+**Result: they are not the same content, and the `.MBK` is not a picture.**
 
-## What a reader gains
+- The sizes differ by 10 KB, against a fixed 32 bytes per tile — a packed raster of the same grid
+  would still hold 719 tiles plus a 775-entry screen.
+- The file holds **area file names**: `C01M0001.bmdj`, `TEX02.nsbtx`, `A0010.col`, and the build
+  machine's path prefix `p\src\data\`.
+- It also holds literal fragments of a model and of a texture bank: `BMD0`, `MDL0`, `polymsh` at one
+  offset, `TEX0`/`BTX0` in `.MAP`.
+- Neither fragment sits at a valid block boundary: the word after `BMD0` gives a size of
+  3,254,784,020 against 14,275 remaining bytes. So they are literals inside a coded stream, not real
+  blocks.
+- The stream is not LZ10 or LZ11 (no `0x10`/`0x11` type byte) and not the GPC method-1 framing the
+  repo decodes (the first word would give compression type 5, which is not defined). It keeps long
+  literal runs separated by short control gaps: 1 byte between runs 226 times, 2 bytes 124 times,
+  3 bytes 88 times in `C01M0001.MBK`.
 
-The minimap is already the most visible working feature of the map path. Naming this group in the
-coverage report moves 268 files out of "unidentified" without a line of new code, and gives the
-minimap a stated relationship to the area ids the map exporter already uses.
+**What it is not, with evidence:** not the minimap raster, not an image, not a `NARC`, not a script.
+**What it probably is:** a coded manifest of the area's resources that also carries a model and a
+texture bank. That is consistent with the bytes and is not proof.
 
-## What still keeps it unidentified in the report
+**State: unexplained.** The one experiment: find the coding. The names and their order are stable
+enough to test a candidate decoder — a correct one must produce `C01M0001.bmdj` and `TEX02.nsbtx` as
+whole strings and must end exactly at the last byte. `C01M0000.MBK` (51,158 bytes) and
+`C01M0000.MAP` (81,643 bytes) carry the same prefixes, so one decoder covers all three files.
 
-There is no signature to test: the family map is extension-based and has no `.obg`, and the first
-four bytes are not a constant. A magic list will never catch it; only the name rule
-(`*.obg` under `minimap.gp2`) will.
+## `.bmmp` — named by group 2
 
-## The one experiment that settles it
+`C01.bmmp` decodes to a script whose string block holds `minimapbg2`, `C01M0001`, `C01M03` — map ids
+from the same archive as the `.obg` tiles. The first opcode is `0x69` in all 279 decodable files.
+So the placement half of the minimap is a script; what `0x69` does is not decoded.
 
-Reproduce the tool's own 200 × 248 × 719-tile result for `C01M0001.obg` from the bytes alone and
-write the tile table out. If the header word's low byte and the offset run give the same grid, the
-file format is documented rather than merely rendered.
+## Ranking note
+
+This page covers 554 files, but the index's disjoint table counts only 271 here: the 283 `.bmmp` are
+counted once, under group 2, because their format is the script container. The 268 `.obg` and the
+3 `.MBK`/`.MAP` are counted here.

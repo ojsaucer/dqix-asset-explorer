@@ -1,0 +1,28 @@
+# Experiment log
+
+Date: 2026-12-10, same read-only pass as the group pages. Each entry states the experiment, what it
+returned, and what changed in the group's state. Numbers come from one walk over the same 30,993
+files the [index](README.md) counts; LZ10 decoding follows `DqixLzDecompressor.DecompressLz10`.
+
+| # | Experiment | Result | Group state after |
+| ---: | --- | --- | --- |
+| 1 | `.beff`: resolve a flat offset table at `0x24`; last entry at the file end; diff the two 580-byte files | `0x24` is a **table size**, not a table start. 103/103 files open with the word `36`; the 36 bytes after it are nine ascending offsets. The last offset is 180 in a 580-byte file, so the flat hypothesis fails. The tail is float data (`1.0`, `6.0`, …). | still unexplained, structure partly known |
+| 2a | `.obg`: decode `C01M0001.obg` with the layout `DqixObg` documents | 268/268 files validate exactly: 8-byte header, `u32` tile count at 4, palette at 8, tiles at 40, screen entries after. `C01M0001.obg` = 24,598 bytes = 25 × 31 tiles, 719 tiles — the repo's 200 × 248 / 719 numbers from the bytes alone. | named, proven |
+| 2b | `.MBK` against that raster | `C01M0001.MBK` is 14,444 bytes, not 24,598. It holds area file names (`C01M0001.bmdj`, `TEX02.nsbtx`, `A0010.col`), the build path `p\src\data\`, and literal fragments of a model and a texture bank (`BMD0`, `MDL0`, `polymsh`, `TEX0`, `BTX0`). It is not a picture. | unexplained, narrowed to a coded resource manifest |
+| 2c | `.MAP` and `.bpos` | `.MAP` behaves like `.MBK` (81,643 bytes, 3,074 printable runs, same name and path fragments). `.bpos` decodes LZ10 to 1,056 bytes in 5/5 files and the payload is the group-2 script container with place-id strings (`W01A`, `E01A`, `R01A`). | `.bpos` named, `.MAP`/`.MBK` unexplained |
+| 3a | `.col2` against the area `BMBL` | Not available: `BMBL` is a script, not a geometry block — `DqixAreaModelManifest` reads it for `0x65` scene groups and `0x6c` resource keys, so it has no triangle or vertex count to compare. Measured instead: 1,178/1,178 decode to a body whose first word is `3`, whose word at `0x24` is `60`, and whose word at `0x38` ends within 64 bytes of the body end in 1,173 files. The body after `0x3C` is signed 16-bit data (73% of words below 2048 in magnitude). | collision claim stands, layout measured, body undecoded |
+| 3b | `.ncer`/`.nanr`: reverse the four-character tags and parse | 246/246 pass: magic reverses to `NCER`/`NANR`, the size word at `0x08` equals the file length, the header size is `0x10`, and the block table tiles each file exactly. Blocks: `CEBK`+`LABL`+`UEXT` (NCER), `ABNK`+`LABL`+`UEXT` (NANR). | named, proven |
+| 4 | The 5,038 `.bin` with no `<END>`/`<PAGE>`: same record shape or another structure? | Same shape. 22,114 of all 23,555 `.bin` have readable text at the offset word 1 declares; the markup vocabulary is wider than my first check (21,547 files carry a `<TOKEN>`, 14 distinct tokens). Only 655 match the table shape with no text, and 373 do not match at all. | the 5,038 split is withdrawn; dialogue group grows to 22,114 by content |
+| 5a | `.bact`: parse records as the group-2 script rows | Fails: 0/930 walks from `0x10` reach the name block. The rows are real but not the script container's variable-length rows, and not a fixed 8-byte table either. What is proven: 930/930 have word 1 pointing at the name block, and 852 name a `.chr` model. | class explained, record layer unexplained |
+| 5b | `.stb`: find an offset table for the string pool | Fails: 0/736 have a count-plus-ascending-offset table at `0x10`; only 166 have any header word that equals a following string offset. | role explained, layout unexplained |
+| 5c | `.nat`: apply the documented `0x3c` prefix and `0x20` slices | Does not generalise: 3 of 303 files fit. 37 files instead use a 12-byte header then a `(key, offset)` table with ascending keys (2,055 pairs), e.g. `strbtl_de.nat`. | class explained, no single layout |
+
+## What the failures mean
+
+Three of the five `explained` claims in the first pass were "the layout is probably X". Two of those
+held up under measurement (`NCER`/`NANR`, `.obg`), and three did not (`.beff`, `.bact` rows,
+`.nat` slice). Those three are now stated as open, with the measured part kept and the guessed part
+removed.
+
+The `.bin` experiment is the one that changed a count rather than a layout: the 5,038 "no text"
+files were an artefact of looking for two markup tokens where the game uses fourteen.
