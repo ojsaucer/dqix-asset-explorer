@@ -94,6 +94,11 @@ namespace Dqix.Preparation
             return run;
         }
 
+        static string Short(string key)
+        {
+            return String.IsNullOrEmpty(key) ? "none" : key.Substring(0, Math.Min(16, key.Length));
+        }
+
         // Stages whose body can write into a temporary folder. The others still write in place until
         // their port gives them the same option.
         static bool Staged(string stage)
@@ -126,23 +131,33 @@ namespace Dqix.Preparation
             if (File.Exists(receiptPath))
             {
                 StageReceipt.Receipt existing = StageReceipt.Read(receiptPath);
-                if (existing.RomSHA256 != identity.RomSHA256 || existing.Fingerprint != identity.DataFingerprint || existing.Stage != stage.Name)
-                    throw new InvalidDataException("Stale stage receipt: " + stage.Name);
-                if (existing.StageKey != identity.StageKeys[stage.Name])
-                    throw new InvalidDataException("Stage dependency identity changed inside one build directory: " + stage.Name + ". Use a fresh build; existing data is retained.");
+                if (existing.Stage != stage.Name || existing.RomSHA256 != identity.RomSHA256)
+                    throw new InvalidDataException("Stale stage receipt: " + stage.Name + " (recorded for another stage or ROM)");
                 if (existing.Files.Count == 0) throw new InvalidDataException("Empty stage receipt: " + stage.Name);
-                // The record is only a record: every file it names is hashed again. A record that does
-                // not match its own output is redone, never trusted.
-                string problem = StageReceipt.Verify(data, existing, token);
-                if (problem == null)
+                // Per-stage identity, not one build-wide fingerprint: this stage is reused only when its
+                // own implementation and its own upstream keys are unchanged. A GUI-only change moves no
+                // stage key, so nothing is rebuilt. A changed stage names itself here, and every stage
+                // downstream of it moves too because its key includes the upstream key.
+                string recordedKey = existing.StageKey ?? "";
+                string wantedKey = identity.StageKeys[stage.Name];
+                if (!String.Equals(recordedKey, wantedKey, StringComparison.Ordinal))
                 {
-                    outcome.Detail = "Already verified (" + existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " files).";
-                    progress("Verified completed stage: " + stage.Name);
-                    return "verified";
+                    progress("Stage " + stage.Name + " is stale: its stage key changed (" + Short(recordedKey) + " -> " + Short(wantedKey) + "); redoing it");
                 }
-                if (!Staged(stage.Name))
-                    throw new InvalidDataException("Stage record does not match its output (" + problem + "): " + stage.Name + ". Use a fresh build; no data is deleted.");
-                progress("Stage record does not match its output (" + problem + "); redoing " + stage.Name);
+                else
+                {
+                    // The record is only a record: every file it names is hashed again. A record that
+                    // does not match its own output is redone, never trusted.
+                    string problem = StageReceipt.Verify(data, existing, token);
+                    if (problem == null)
+                    {
+                        outcome.Detail = "Reused: stage key " + Short(wantedKey) + " matched, " +
+                            existing.Files.Count.ToString(CultureInfo.InvariantCulture) + " file(s) hashed again.";
+                        progress("Reused completed stage: " + stage.Name + " (stage key " + Short(wantedKey) + ")");
+                        return "verified";
+                    }
+                    progress("Stage record does not match its output (" + problem + "); redoing " + stage.Name);
+                }
             }
             else if (Directory.Exists(target)) throw new InvalidDataException("Incomplete stage " + stage.Name + " retained at " + target + ". Use a fresh build; no data is deleted.");
 

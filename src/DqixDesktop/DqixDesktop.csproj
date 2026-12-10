@@ -80,4 +80,9 @@
     <Compile Include="Workspace\*.cs" />
     <Compile Include="Shell\*.cs" />
   </ItemGroup>
+  <!-- The preparation manifest ships beside the executable, so a shipped build computes stage keys
+       from its own data. It is written from the stage table, so it cannot fall behind the code. -->
+  <Target Name="WritePreparationManifest" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
+    <Exec Command="&quot;$(TargetPath)&quot; -WritePreparationManifest &quot;$(OutDir).&quot; -SourceRoot &quot;$(MSBuildProjectDirectory)\..\..&quot;" ContinueOnError="true" />
+  </Target>
 </Project>

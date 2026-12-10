@@ -92,7 +92,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -122,6 +122,17 @@ namespace Dqix
                 int prepared = Prepare(args, prepareRom, resolved.Workspace);
                 if (prepared != 0) return prepared;
                 if (HasSwitch(args, "-NoOpen")) return 0;
+            }
+            // The build writes its own preparation manifest beside the executable, so a copy of the build
+            // folder alone can compute stage keys.
+            string manifestOut = Value(args, "-WritePreparationManifest");
+            if (!String.IsNullOrEmpty(manifestOut))
+            {
+                string prep = Path.Combine(SourceRoot(args), "src", "DqixDesktop", "Preparation");
+                if (!Directory.Exists(prep)) prep = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Preparation");
+                StageManifest manifest = StageManifest.Write(manifestOut, SourceRoot(args), prep);
+                Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
+                return 0;
             }
             // Repair a moved build's recorded paths, or report that a valid build needs nothing.
             if (HasSwitch(args, "-Repair"))

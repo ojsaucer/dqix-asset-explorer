@@ -62,7 +62,9 @@ namespace Dqix.Preparation
             if (romSha256 == null || romSha256.Length != 64) throw new ArgumentException("A full ROM SHA256 is required for the preparation identity.");
             string root = Path.GetFullPath(sourceRoot);
             string specPath = Path.Combine(root, "dqix-release-files.json");
-            if (!File.Exists(specPath)) throw new FileNotFoundException("The application manifest is missing; the build cannot compute preparation identity.", specPath);
+            // A shipped build has no source tree beside it. Its own preparation manifest names the real C#
+            // stage files and their hashes, so the build folder alone can compute the stage keys.
+            if (!File.Exists(specPath)) return FromShippedManifest(romSha256);
 
             Dictionary<string, object> spec = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(specPath)) as Dictionary<string, object>;
             if (spec == null) throw new InvalidDataException("The application manifest is not a JSON object.");
@@ -195,7 +197,42 @@ namespace Dqix.Preparation
                 }
             }
 
-            identity.Build = "b-" + identity.DataFingerprint.Substring(0, 12);
+            identity.Build = BuildFor(romSha256);
+            return identity;
+        }
+
+        /// <summary>
+        /// The build folder is named after the ROM only. A change to stage code or to application code
+        /// then reuses the same folder and redoes just the stages whose own key moved; before this a C#
+        /// change made a new folder and every prepared byte in the old one was stranded.
+        /// </summary>
+        public static string BuildFor(string romSha256)
+        {
+            return "b-" + CanonicalHash("dqix-build-1\n" + romSha256).Substring(0, 12);
+        }
+
+        static PreparationIdentity FromShippedManifest(string romSha256)
+        {
+            StageManifest manifest = StageManifest.Load(AppDomain.CurrentDomain.BaseDirectory);
+            PreparationIdentity identity = new PreparationIdentity { RomSHA256 = romSha256, ApplicationFingerprint = manifest.ApplicationSHA256, Build = BuildFor(romSha256) };
+            foreach (StageDefinition stage in StageTable.All()) identity.Stages[stage.Name] = stage;
+            List<string> lines = new List<string>();
+            List<string> names = new List<string>();
+            foreach (StageManifest.Entry entry in manifest.Stages)
+            {
+                names.Add(entry.Name + ":" + entry.ImplementationSHA256);
+                foreach (string file in entry.Files) identity.DependencyHashes[file] = entry.ImplementationSHA256;
+            }
+            names.Sort(SortOrder);
+            lines.AddRange(names);
+            identity.DataLines = lines;
+            identity.DataFiles = new List<string>();
+            foreach (StageManifest.Entry entry in manifest.Stages)
+                foreach (string file in entry.Files)
+                    if (!identity.DataFiles.Contains(file)) identity.DataFiles.Add(file);
+            identity.DataFiles.Sort(SortOrder);
+            identity.DataFingerprint = CanonicalHash(DataPrefix + "\n" + romSha256 + "\n" + String.Join("\n", lines));
+            foreach (KeyValuePair<string, string> pair in manifest.StageKeys(romSha256)) identity.StageKeys[pair.Key] = pair.Value;
             return identity;
         }
 
