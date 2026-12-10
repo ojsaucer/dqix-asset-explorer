@@ -147,6 +147,29 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixSseqRender.ps1",
+                      "Area":  "audio",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixSseqRender.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-10",
+                                       "DurationSeconds":  9.1
+                                   },
+                      "Note":  "Builds an SDAT from bytes in the layouts the readers document: header, INFO with sequence, bank and wave-archive lists, a FAT, one SWAR with a PCM16 sample, one SBNK with a single playable program, and two SSEQ sequences. The first sequence holds a tempo, two instrument switches, five notes, a call with its return, a jump into a loop body, a program change the bank does not define, and a track end. Checks the tables, the bank's key resolution, tracks, notes, call/return, one followed jump and the loop bound, the tempo, both switches, the tick range, four mixed voices with one unresolved note and one unsupported program, no skip, a 2,199 ms render at 150 BPM, a valid PCM WAV, and the 600,000 ms export cap and the 15,000 ms preview bound. 32 assertions, PASS 2026-12-10.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixSdatSampleDecode.ps1",
                       "Area":  "audio",
                       "Classification":  "rom-free",

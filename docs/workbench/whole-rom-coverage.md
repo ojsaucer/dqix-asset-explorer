@@ -181,6 +181,10 @@ Both families now have a gate test:
   reader documents and checks the frame count, the channel names and values, the stored rotation index,
   and the JSON export the window uses. It also checks that a clip whose matrix offset leaves the
   section is refused.
+- `Test-DqixSseqRender.ps1` (32 rom-free checks) builds a synthetic SDAT with a bank and two
+  sequences and checks the render: tracks, notes, call and return, one followed jump with the loop
+  bound, tempo, instrument switches, the unsupported program counted and not replaced, a 2,199 ms
+  render, the 600,000 ms export cap and the 15,000 ms preview bound.
 - `Test-DqixSdatSampleDecode.ps1` (14 rom-free checks) builds a synthetic SDAT and decodes its SWAR
   sample to WAV, and refuses a wave archive that names no FAT record.
 - `Test-DqixFontSealedExport.ps1` (25 rom-free checks) binds the sealed package with its reviewed pin
