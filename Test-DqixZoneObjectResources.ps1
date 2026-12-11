@@ -37,6 +37,16 @@ try{
         'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs','DqixPaletteContexts.cs')
     $helpers += 'DqixAreaScenes.cs','DqixMapGeometryExport.cs'
     $helpers += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
+    # The viewer file in this list owns the Models and Player Preview tabs, so their helpers are
+    # bound here too; a short list fails Add-Type on the first type it cannot see.
+    $helpers += @('DqixMovieTools.cs','DqixMobiclip.cs','DqixNarc.cs',
+        'DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs',
+        'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs',
+        'DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs',
+        'DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs',
+        'DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs',
+        'DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs',
+        'DqixAssetCoverage.cs','DqixAllFilesBrowser.cs','DqixWork.cs')
     $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
     $wpf=Join-Path $framework 'WPF'
     Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',

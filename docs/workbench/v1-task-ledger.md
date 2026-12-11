@@ -517,7 +517,8 @@ spellings in their own places.
 | `Test-DqixNarc.ps1` | **PASS: 15 checks** |
 | `Test-DqixVerifiedLeaf.ps1` | **PASS: 70 assertions** |
 | `Test-DqixAreaScenes.ps1` | compiles again, fails `S03 combined native material and UV tracks are attached` — the same assertion fails with this branch's `DqixAreaScenes.cs` stashed, so it is not from the script reader change |
-| `Test-DqixSavedSelections.ps1`, `Test-DqixZoneObjectResources.ps1` | fail to compile in their own helper lists (`DqixPlayerPreviewBrowser` missing) at HEAD too; not touched by this turn |
+| `Test-DqixSavedSelections.ps1` | **PASS: 115 checks** after the helper-list repair (§5.22) |
+| `Test-DqixZoneObjectResources.ps1` | **PASS: 25/25 checks** after the helper-list repair (§5.22) |
 
 `Initialize-DqixSymbolsHelpers.ps1` had no `DqixNarc.cs`, so every suite that used it failed to compile
 since the NARC reader landed. It now lists `DqixNarc.cs` and `DqixLzDecompressor.cs`, which the area
@@ -541,3 +542,48 @@ Probe on synthetic scripts (Release helper set, this branch):
 | the same bytes in a literal-block LZ10 wrapper | 16 instructions after expansion |
 | declared count 9,999,999 in a 64-byte file | refused: `Declared scene count 9999999 does not fit in 64 bytes (largest fitting count 12).` |
 | 40 instructions, count equal to the file bound | 40 instructions |
+
+### 5.22 The two short helper lists and the `CreateControl()` experiment (2026-12-11 15:55)
+
+`Test-DqixSavedSelections.ps1` and `Test-DqixZoneObjectResources.ps1` compiled a list that stopped
+before the Models and Player Preview helpers, so `Add-Type` stopped at `DqixPlayerPreviewBrowser`. Both
+lists now bind the same player-preview tail the other suites use. Measured on this branch:
+
+| Suite | Result |
+| --- | --- |
+| `Test-DqixSavedSelections.ps1` | **PASS: 115 passed, 0 failed** |
+| `Test-DqixZoneObjectResources.ps1` | **PASS: 25/25** |
+
+Experiment: `RunSelfTest` now calls `CreateControl()` before `Show()`, so every control handle exists
+before the window is shown (this file is the .NET port only; the PowerShell-bound root copy has no
+self-test). Release build `C:/Users/johnn/AppData/Local/Temp/dqix-build-check`, 8 warnings, **0 errors**.
+
+The splitter stop is **gone**. Same command as before, accepted workspace
+(`a5bbe96f69256d97`), exit **0**, and the run now writes pictures `01-library`, `02-texture`, `03-maps`,
+`04-audio`, `05-all-files`. Before this change the same command produced **0** pictures.
+
+The run then stops at the **Models window capture** (`06-models.png` is not written, no report file):
+
+```
+System.InvalidOperationException: Visual Style handle creation operation did not succeed.
+  at System.Windows.Forms.VisualStyles.VisualStyleRenderer.OpenThemeData(HWND, String)
+  at System.Windows.Forms.VisualStyles.VisualStyleRenderer.DrawBackground(HDC, Rectangle, Rectangle, HWND)
+  at System.Windows.Forms.UpDownBase.OnPaint(PaintEventArgs)
+  at System.Windows.Forms.Control.OnPrint(PaintEventArgs)      <- WM_PRINTCLIENT from DrawToBitmap
+```
+
+This is a new, different stop: a `NumericUpDown` spinner is asked to paint into a bitmap through
+`WM_PRINTCLIENT`, and the theme handle for that window cannot be opened. This is a forced paint of a
+control the theme has not dressed, not a layout or splitter fault. The exception text comes from the
+process's own handler (`ThrowException` in `SelfTest`), so no stack sample was needed.
+
+`RunSelfTest` exists only in the port, so the reviewed port diff grew by the 3 new lines (2,062 →
+2,065 in the same 91 hunks). `tests/workbench/helper-port-drift.json` was refreshed with
+`-EmitBaseline` in this commit; only the `DqixTextureViewer.cs` row changed.
+
+Two ways out, for the owner to pick (no further work on this window until then):
+
+1. **Capture the whole window** with `PrintWindow` (or a screen `BitBlt` of the window rectangle), so no
+   control on an unselected tab is asked to paint into a bitmap.
+2. **Keep `DrawToBitmap`** and skip child controls whose handle is not created in `CaptureControl`,
+   and list each skipped control in the step detail, so a skip is reported and never counted as a pass.

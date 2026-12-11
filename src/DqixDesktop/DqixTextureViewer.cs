@@ -2338,6 +2338,9 @@ public sealed class DqixTextureViewer : Form
         Directory.CreateDirectory(screenshotDirectory);
         if (!Visible)
         {
+            // Create the control handles before the window is shown, so no paint on a splitter starts
+            // before the window has a device context.
+            CreateControl();
             StartPosition = FormStartPosition.Manual;
             Location = new Point(-20000, -20000);
             Show();

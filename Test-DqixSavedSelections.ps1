@@ -20,6 +20,17 @@ $paths = @('DqixGraphics.cs','DqixTextureCatalog.cs','DqixSpritePreview.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixLzDecompressor.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixBrowserAdapter.cs','DqixAssetCapability.cs','DqixAssetCapabilityAdapter.cs','DqixModelPreview.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs','DqixFonts.cs','DqixSymbols.cs',
     'DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
+# The Models and Player Preview tabs are part of the viewer this file compiles, so their helpers are
+# bound here too; a short list fails Add-Type on the first type it cannot see.
+$paths += @('DqixMovieTools.cs','DqixMobiclip.cs','DqixNarc.cs',
+    'DqixPlayerAnimationSampler.cs','DqixPaletteContexts.cs','DqixAssetLinks.cs',
+    'DqixEquipmentInventoryModel.cs','DqixEquipmentInventoryJson.cs','DqixPlayerPreviewSession.cs',
+    'DqixPlayerCompatibilityReport.cs','DqixPlayerAnimationCapture.cs','DqixPlayerPreviewBrowser.cs',
+    'DqixPlayerPreviewRenderAdapter.cs','DqixPlayerPreviewMeshProvider.cs','DqixIndexedPlayerMeshProvider.cs',
+    'DqixPlayerModelContextResolver.cs','DqixExplicitMeshProvider.cs','DqixExplicitMeshManifest.cs',
+    'DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs',
+    'DqixAssetCoverage.cs','DqixAllFilesBrowser.cs','DqixWork.cs') |
+    ForEach-Object { Join-Path $PSScriptRoot $_ }
 Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms',
     'System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
     (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsBase.dll'),
