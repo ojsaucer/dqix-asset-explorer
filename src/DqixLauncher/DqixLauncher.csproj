@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DQIXAssetExplorer</AssemblyName>
+    <RootNamespace>Dqix.Bootstrap</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <PublishAot>true</PublishAot>
+    <StripSymbols>true</StripSymbols>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The published application and its loose files travel inside this exe as one zip. The build
+         script sets PayloadZip; a build without it makes a launcher that reports a missing payload. -->
+    <EmbeddedResource Include="$(PayloadZip)" LogicalName="DqixPayload.zip" Condition="Exists('$(PayloadZip)')" />
+  </ItemGroup>
+</Project>

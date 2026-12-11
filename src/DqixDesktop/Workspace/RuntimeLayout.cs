@@ -153,6 +153,14 @@ namespace Dqix.Working
             {
                 foreach (string folder in Directory.GetDirectories(kind))
                     if (Discard(folder)) removed++;
+                // A file written straight into a kind folder is temporary work too; the folder itself
+                // stays, so the next run still finds it.
+                foreach (string file in Directory.GetFiles(kind))
+                {
+                    try { File.Delete(file); removed++; }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             }
             return removed;
         }

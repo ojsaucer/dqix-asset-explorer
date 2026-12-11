@@ -4486,29 +4486,33 @@ public sealed class DqixTextureViewer : Form
         catch (Exception) { return null; }
     }
 
-    // The preparation scripts sit beside the program in a shipped bundle, and above it when the
-    // program runs from a build folder. The nearest folder that holds the script wins.
-    private static string PrepareScriptRoot()
-    {
-        DirectoryInfo folder = new DirectoryInfo(AppContext.BaseDirectory);
-        for (int level = 0; level < 6 && folder != null; level++)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "Prepare-DqixWorkspace.ps1"))) return folder.FullName;
-            folder = folder.Parent;
-        }
-        return AppContext.BaseDirectory;
-    }
-
+    // V1.0 needs no PowerShell. Preparation runs in this same executable, in a child process, so the
+    // window never searches for a script and never starts a shell.
     private void OpenPreparationDialog()
     {
         string workspace = ShellWorkspaceRoot();
         if (String.IsNullOrEmpty(workspace)) { status.Text = "Preparation needs a workspace folder; this window has none."; return; }
-        using (Dqix.Preparation.RomPicker picker = new Dqix.Preparation.RomPicker(PrepareScriptRoot(), workspace))
+        using (OpenFileDialog picker = new OpenFileDialog())
         {
-            picker.ShowDialog(this);
-            status.Text = String.IsNullOrEmpty(picker.PreparedBuildDirectory)
-                ? "Preparation closed with no new build."
-                : "Prepared " + picker.PreparedBuildDirectory + ". Close and start the viewer again to open it.";
+            picker.Title = "Choose your Dragon Quest IX (USA) ROM";
+            picker.Filter = "Nintendo DS ROM (*.nds)|*.nds|All files (*.*)|*.*";
+            picker.CheckFileExists = true;
+            if (picker.ShowDialog(this) != DialogResult.OK) { status.Text = "Preparation closed with no new build."; return; }
+            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
+                "-Prepare \"" + picker.FileName + "\" -Workspace \"" + workspace + "\"");
+            start.UseShellExecute = false;
+            try
+            {
+                using (System.Diagnostics.Process child = System.Diagnostics.Process.Start(start))
+                {
+                    UseWaitCursor = true;
+                    child.WaitForExit();
+                    status.Text = child.ExitCode == 0
+                        ? "Prepared the workspace. Close and start the viewer again to open it."
+                        : "Preparation stopped with exit code " + child.ExitCode.ToString(CultureInfo.InvariantCulture) + ". The report is in the workspace Diagnostics folder.";
+                }
+            }
+            finally { UseWaitCursor = false; }
         }
     }
 
@@ -4523,11 +4527,11 @@ public sealed class DqixTextureViewer : Form
         string report = Path.Combine(folder, "report.txt");
         System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
             "-SelfTest -Workspace \"" + workspace + "\" -Screenshots \"" + Path.Combine(folder, "shots") + "\" -Report \"" + report + "\"");
-        // The self-test runs in a second process so this window stays usable. It starts the same way a
-        // shell starts it: normal handles and the folder that holds the preparation scripts, because a
-        // launch with no console and an inherited working folder has been seen to stall a picture step.
+        // The self-test runs in a second process so this window stays usable. It starts with normal
+        // handles from the application's own folder, because a launch with no console and an inherited
+        // working folder has been seen to stall a picture step.
         start.UseShellExecute = true;
-        start.WorkingDirectory = PrepareScriptRoot();
+        start.WorkingDirectory = AppContext.BaseDirectory;
         System.Diagnostics.Process.Start(start);
         status.Text = "Self-test started in a second process. Its report will be " + report;
     }

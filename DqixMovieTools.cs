@@ -29,10 +29,19 @@ public static class DqixMovieTools
     /// <summary>Extra read-only tool roots, such as a single-file bundle's extraction folder.</summary>
     public static readonly List<string> ExtraRoots = new List<string>();
 
+    /// <summary>The workspace's Staging\movies folder, where a part file is written before it is moved.</summary>
+    public static string StagingFolder;
+
     /// <summary>Takes the workspace the application runs in. Called once, from the entry point.</summary>
     public static void UseWorkspace(string workspaceRoot)
     {
-        RuntimeToolsFolder = String.IsNullOrEmpty(workspaceRoot) ? null : Path.Combine(Path.Combine(Path.GetFullPath(workspaceRoot), "Runtime"), "tools");
+        if (String.IsNullOrEmpty(workspaceRoot)) { RuntimeToolsFolder = null; StagingFolder = null; }
+        else
+        {
+            string root = Path.GetFullPath(workspaceRoot);
+            RuntimeToolsFolder = Path.Combine(Path.Combine(root, "Runtime"), "tools");
+            StagingFolder = Path.Combine(Path.Combine(root, "Staging"), "movies");
+        }
         Forget();
     }
 
@@ -101,31 +110,54 @@ public static class DqixMovieTools
     }
 
     // Writes an MP4 at the file's own size and rate. The destination is refused when it exists.
-    public static string ExportMp4(string moviePath, string destination)
+    public static string ExportMp4(string moviePath, string destination) { return ExportMp4(moviePath, destination, CancellationToken.None); }
+
+    // The MP4 is written to a part file in the workspace Staging folder and moved to the destination
+    // only when FFmpeg has finished with exit 0. A cancel, a crash or an FFmpeg failure therefore
+    // leaves no partial MP4 at the destination; the part file is deleted on the way out, and a restart
+    // sweeps anything a crash left behind.
+    public static string ExportMp4(string moviePath, string destination, CancellationToken cancel)
     {
         string ffmpeg = Locate();
         if (ffmpeg == null) throw new InvalidOperationException(Requirement);
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        if (String.IsNullOrEmpty(StagingFolder)) throw new InvalidOperationException("No workspace is configured, so there is no Staging folder for the MP4 part file.");
         if (!File.Exists(moviePath)) throw new FileNotFoundException("Movie file not found.", moviePath);
         string full = DqixExportRules.RequireNewFile(destination, "MP4 file name");
         string folder = Path.GetDirectoryName(full);
         if (!String.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         string rate = movie.Fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        // The LGPL build has no libx264, so the MP4 carries MPEG-4 Part 2 video, which every player opens.
-        string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + full + "\"";
-        ProcessStartInfo info = new ProcessStartInfo(ffmpeg, arguments);
-        info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
-        using (Process process = Process.Start(info))
+        // One staged folder per export, so the start sweep removes a crashed export as a folder and the
+        // destination never receives a file that FFmpeg did not finish.
+        string stage = Path.Combine(StagingFolder, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        string part = Path.Combine(stage, "movie.part.mp4");
+        try
         {
-            string error = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            if (process.ExitCode != 0 || !File.Exists(full))
-                throw new InvalidDataException("FFmpeg refused the export: " + ffmpeg + " exited " + process.ExitCode
-                    + " and wrote no usable file. " + Trim(error));
+            // The LGPL build has no libx264, so the MP4 carries MPEG-4 Part 2 video, which every player opens.
+            string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + part + "\"";
+            ProcessStartInfo info = new ProcessStartInfo(ffmpeg, arguments);
+            info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
+            using (Process process = Process.Start(info))
+            {
+                cancel.Register(delegate { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } });
+                string error = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                if (cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+                if (process.ExitCode != 0 || !File.Exists(part))
+                    throw new InvalidDataException("FFmpeg refused the export: " + ffmpeg + " exited " + process.ExitCode
+                        + " and wrote no usable file. " + Trim(error));
+            }
+            // The move is the only step that makes the destination appear, and it is one step.
+            File.Move(part, full);
+            long bytes = new FileInfo(full).Length;
+            return "Exported " + Path.GetFileName(full) + " (" + bytes + " bytes, " + movie.Width + "x" + movie.Height + " at " + rate + " fps).";
         }
-        long bytes = new FileInfo(full).Length;
-        return "Exported " + Path.GetFileName(full) + " (" + bytes + " bytes, " + movie.Width + "x" + movie.Height + " at " + rate + " fps).";
+        finally
+        {
+            try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch (Exception) { }
+        }
     }
 
     public static string Trim(string text)

@@ -266,6 +266,41 @@ namespace Dqix
 
         static int Run(string[] args, bool validateOnly, bool selfCheck)
         {
+            // The build writes its own preparation manifest into the build folder. It needs no workspace,
+            // and a build must never open a folder dialog or wait on a window, so it is answered first.
+            string manifestOut = Value(args, "-WritePreparationManifest");
+            if (!String.IsNullOrEmpty(manifestOut))
+            {
+                string prep = Path.Combine(SourceRoot(args), "src", "DqixDesktop", "Preparation");
+                if (!Directory.Exists(prep)) prep = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Preparation");
+                StageManifest manifest = StageManifest.Write(manifestOut, SourceRoot(args), prep);
+                Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
+                return 0;
+            }
+            // Adoption writes one file, workspace.json, into a workspace that is already prepared. It
+            // moves nothing, and it is the only way the contract file appears.
+            if (HasSwitch(args, "-AdoptWorkspace"))
+            {
+                string adoptRoot = Value(args, "-Workspace");
+                if (String.IsNullOrEmpty(adoptRoot)) adoptRoot = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
+                if (String.IsNullOrEmpty(adoptRoot))
+                {
+                    Console.Error.WriteLine("adopt: -Workspace <folder> is required.");
+                    return 2;
+                }
+                if (!Directory.Exists(adoptRoot))
+                {
+                    Console.Error.WriteLine("adopt: the folder is not there: " + adoptRoot);
+                    return 2;
+                }
+                bool existed = File.Exists(Path.Combine(Path.GetFullPath(adoptRoot), DqixWorkspaceContract.FileName));
+                WorkspacePaths adopted = DqixWorkspaceContract.Adopt(adoptRoot);
+                Console.Out.WriteLine("workspace: " + adopted);
+                Console.Out.WriteLine("workspace.json: " + (existed ? "already there, left as it is" : "written"));
+                foreach (KeyValuePair<string, string> pair in adopted.Mapped)
+                    Console.Out.WriteLine("  " + pair.Key + ": " + pair.Value);
+                return 0;
+            }
             WorkspaceResolution resolved = Open(args, validateOnly || selfCheck);
             string prepareRom = Value(args, "-Prepare");
             CheckpointLocator.Located located = null;
@@ -276,17 +311,6 @@ namespace Dqix
                 int prepared = Prepare(args, prepareRom, resolved.Workspace);
                 if (prepared != 0) return prepared;
                 if (HasSwitch(args, "-NoOpen")) return 0;
-            }
-            // The build writes its own preparation manifest beside the executable, so a copy of the build
-            // folder alone can compute stage keys.
-            string manifestOut = Value(args, "-WritePreparationManifest");
-            if (!String.IsNullOrEmpty(manifestOut))
-            {
-                string prep = Path.Combine(SourceRoot(args), "src", "DqixDesktop", "Preparation");
-                if (!Directory.Exists(prep)) prep = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Preparation");
-                StageManifest manifest = StageManifest.Write(manifestOut, SourceRoot(args), prep);
-                Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
-                return 0;
             }
             // Headless movie proof: the binary the app resolves exports an MP4, the MP4 is decoded
             // back, and the same file is painted on the in-app player control.

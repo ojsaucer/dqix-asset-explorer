@@ -108,3 +108,29 @@ Single-file publish is feasible and the app starts from one file. It is not suff
 Next step in Phase B: an embedded resource set for the JSON data, the nine helper sources replaced
 by the model-code identity of the assemblies, and a tiny bootstrap exe that decides the workspace,
 sets `DOTNET_BUNDLE_EXTRACT_BASE_DIR` to `<workspace>\Runtime\bundle` and starts the app.
+
+## Result 2026-12-11: the native launcher
+
+The one file is now `artifacts\DQIXAssetExplorer.exe`, **73,000,960 bytes**. It is a NativeAOT launcher
+with the published application embedded as a zip. It carries no .NET runtime of its own, so its first
+start extracts nothing anywhere.
+
+What one start does, measured with `tests/v1-01/Test-DqixSingleFileLaunch.ps1` (20 checks, exit 0):
+
+| Step | Where |
+| --- | --- |
+| application materialised | `<ws>\Runtime\app\c92d9a0f3ab21cae\` (13 files: exe, 8 loose `.cs`, 2 JSON, manifest, hash) |
+| bundle extraction base | `<ws>\Runtime\bundle\DQIXAssetExplorer\cZ2jgn3C9A9K\` (apicula included) |
+| child TEMP and TMP | `<ws>\Staging\tmp` |
+| workspace | `-Workspace`, else `DQIX_WORKSPACE`, else a Win32 folder dialog in the launcher |
+
+The test points TEMP, TMP and LOCALAPPDATA at empty private folders for the launcher. Both stayed
+empty, and nothing appeared under a `.net` extraction base. A second start reuses the same
+`Runtime\app` folder and takes no second copy. Two starts took 6.4 s together on this machine.
+
+Build it with `Build-DqixSingleFile.ps1` (publish the application, pack the publish folder, build the
+launcher with `-p:PayloadZip`). NativeAOT needs the MSVC linker; the script adds the Visual Studio
+`Installer` folder to PATH so `vswhere.exe` is found.
+
+The publish target `PublishPreparationManifest` copies the manifest into `$(PublishDir)`, so a publish
+is complete without a hand copy.
