@@ -8,6 +8,20 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 function Set-U16([byte[]]$Buffer, [int]$At, [int]$Value) { $Buffer[$At] = [byte]($Value -band 0xFF); $Buffer[$At + 1] = [byte](($Value -shr 8) -band 0xFF) }
 function Set-U32([byte[]]$Buffer, [int]$At, [long]$Value) { for ($i = 0; $i -lt 4; $i++) { $Buffer[$At + $i] = [byte](($Value -shr (8 * $i)) -band 0xFF) } }
 function Set-Text([byte[]]$Buffer, [int]$At, [string]$Text) { for ($i = 0; $i -lt $Text.Length; $i++) { $Buffer[$At + $i] = [byte][char]$Text[$i] } }
+# A sequence WAV states its own length and limit in a LIST/INFO chunk after the samples, so the tests
+# read the data chunk and the statement separately instead of comparing whole files.
+function Get-WavParts([byte[]]$Wav) {
+    $at = 12; $data = -1; $info = ''
+    while ($at + 8 -le $Wav.Length) {
+        $id = [Text.Encoding]::ASCII.GetString($Wav, $at, 4)
+        $size = [BitConverter]::ToInt32($Wav, $at + 4)
+        if ($size -lt 0 -or $at + 8 + $size -gt $Wav.Length) { break }
+        if ($id -eq 'data') { $data = $size }
+        elseif ($id -eq 'LIST') { $info = [Text.Encoding]::ASCII.GetString($Wav, $at + 8, $size) }
+        $at += 8 + $size + ($size -band 1)
+    }
+    return [pscustomobject]@{ Data = $data; Info = $info }
+}
 
 # A synthetic SDAT laid out the way the retail files are: header block table, INFO lists that point
 # at small entry records, a FAT of absolute offsets, and a FILE block holding one SWAR (PCM8, PCM16,
@@ -264,10 +278,11 @@ try {
     $browser.SelectSequence(0)
     if (-not $browser.SequencePlaybackEnabled) { throw 'sequence playback stayed disabled after a sequence was selected' }
     $panelRender = $browser.RenderSelectedSequence()
-    if ($panelRender.Voices -ne 1 -or $panelRender.Wav.Length -ne $render.Wav.Length) { throw 'the panel render differs from the direct render' }
+    if ($panelRender.Voices -ne 1 -or (Get-WavParts $panelRender.Wav).Data -ne (Get-WavParts $render.Wav).Data) { throw 'the panel render differs from the direct render' }
     $seqWav = Join-Path $dir 'sequence-out.wav'
     [void]$browser.ExportSelectedSequenceWavTo($seqWav)
-    if (-not (Test-Path -LiteralPath $seqWav) -or (Get-Item -LiteralPath $seqWav).Length -ne $render.Wav.Length) { throw 'sequence WAV export wrote the wrong bytes' }
+    if (-not (Test-Path -LiteralPath $seqWav)) { throw 'sequence WAV export wrote no file' }
+    if ((Get-WavParts ([IO.File]::ReadAllBytes($seqWav))).Data -ne (Get-WavParts $render.Wav).Data) { throw 'sequence WAV export wrote the wrong samples' }
     $seqRefused = $null
     try { [void]$browser.ExportSelectedSequenceWavTo($seqWav) } catch { $seqRefused = $_.Exception.Message }
     if ($null -eq $seqRefused) { throw 'sequence WAV export overwrote an existing file' }
@@ -398,8 +413,8 @@ try {
         throw "full export length: $($fbFull.Preview) $($fbFull.Milliseconds) ms for $($fbFull.SequenceTicks) tick(s)"
     }
     # The cap is the recorded length, not a claim: 15,000 ms at 32,768 Hz is exactly 491,520 frames.
-    if ($fbPreview.Milliseconds -ne 15000 -or $fbPreview.Wav.Length -ne 44 + 491520 * 2) {
-        throw "preview length: $($fbPreview.Milliseconds) ms, $($fbPreview.Wav.Length) byte(s)"
+    if ($fbPreview.Milliseconds -ne 15000 -or (Get-WavParts $fbPreview.Wav).Data -ne 491520 * 2) {
+        throw "preview length: $($fbPreview.Milliseconds) ms, $((Get-WavParts $fbPreview.Wav).Data) data byte(s)"
     }
     Write-Output "PASS: A bounded preview stops at 15 s ($($fbPreview.Milliseconds) ms, 10 notes skipped) while the full export runs to the sequence end ($($fbFull.Milliseconds) ms)"
 
@@ -437,9 +452,218 @@ try {
     $panelFullPath = Join-Path $dir 'sequence-b-full.wav'
     [void]$live.ExportSelectedSequenceWavTo($panelFullPath)
     if (-not $panelPreview.Preview -or $panelPreview.Milliseconds -gt 15000) { throw 'the panel preview is not bounded' }
-    if ((Get-Item -LiteralPath $panelFullPath).Length -le $panelPreview.Wav.Length) { throw 'the panel export is not full length' }
+    if ((Get-WavParts ([IO.File]::ReadAllBytes($panelFullPath))).Data -le (Get-WavParts $panelPreview.Wav).Data) { throw 'the panel export is not full length' }
+    $previewInfo = (Get-WavParts $panelPreview.Wav).Info
+    if ($previewInfo -notmatch 'Bounded preview' -or $previewInfo -notmatch 'never truncated') { throw "the preview WAV does not state its bound: $previewInfo" }
+    $exportInfo = (Get-WavParts ([IO.File]::ReadAllBytes($panelFullPath))).Info
+    if ($exportInfo -notmatch 'Full sequence' -or $exportInfo -notmatch 'nothing truncated' -or $exportInfo -notmatch 'Export ceiling') { throw "the exported WAV does not state its own length and limit: $exportInfo" }
+    Write-Output 'PASS: Each sequence WAV states in its own bytes what it is and which limit applied'
+    $live.CancelAudioWork()
+    if ($live.WorkRunning) { throw 'cancel left a render running' }
     $live.Dispose()
     Write-Output 'PASS: The panel plays a bounded preview and exports the full sequence'
+
+    # Sound effects: one SSAR with two records, where record 1 is the all-ones hole. Record 0 starts at
+    # the command area and holds one C4 note and a track end; the bank and wave archive are the ones the
+    # sequence fixture already proved, so a decoded effect must sound.
+    $fx = New-Object byte[] 0x270
+    Set-Text $fx 0 'SDAT'; Set-U16 $fx 4 0xFEFF; Set-U16 $fx 6 0x0100; Set-U32 $fx 8 0x270
+    Set-U16 $fx 0x0C 0x40; Set-U16 $fx 0x0E 3
+    Set-U32 $fx 0x10 0; Set-U32 $fx 0x14 0
+    Set-U32 $fx 0x18 0x40; Set-U32 $fx 0x1C 0x80
+    Set-U32 $fx 0x20 0xC0; Set-U32 $fx 0x24 0x3C
+    Set-U32 $fx 0x28 0x100; Set-U32 $fx 0x2C 0x170
+    Set-Text $fx 0x40 'INFO'; Set-U32 $fx 0x44 0x80
+    Set-U32 $fx 0x48 0x28; Set-U32 $fx 0x4C 0x30; Set-U32 $fx 0x50 0x38; Set-U32 $fx 0x54 0x40
+    Set-U32 $fx 0x68 0
+    Set-U32 $fx 0x70 1; Set-U32 $fx 0x74 0x48
+    Set-U32 $fx 0x78 1; Set-U32 $fx 0x7C 0x54
+    Set-U32 $fx 0x80 1; Set-U32 $fx 0x84 0x60
+    Set-U16 $fx 0x88 0; Set-U16 $fx 0x8C 0
+    Set-U16 $fx 0x94 1; Set-U16 $fx 0x96 0
+    Set-U16 $fx 0xA0 2
+    Set-Text $fx 0xC0 'FAT '
+    Set-U32 $fx 0xC4 0x3C; Set-U32 $fx 0xC8 3
+    Set-U32 $fx 0xCC 0x100; Set-U32 $fx 0xD0 0x80
+    Set-U32 $fx 0xDC 0x180; Set-U32 $fx 0xE0 0x60
+    Set-U32 $fx 0xEC 0x200; Set-U32 $fx 0xF0 0x70
+    Set-Text $fx 0x100 'SSAR'; Set-U16 $fx 0x104 0xFEFF; Set-U16 $fx 0x106 0x0100
+    Set-U32 $fx 0x108 0x80; Set-U16 $fx 0x10C 0x10; Set-U16 $fx 0x10E 1
+    Set-Text $fx 0x110 'DATA'; Set-U32 $fx 0x114 0x70
+    Set-U32 $fx 0x118 0x38; Set-U32 $fx 0x11C 2
+    Set-U32 $fx 0x120 0; Set-U16 $fx 0x124 0
+    $fx[0x126] = 0x7F; $fx[0x127] = 0x40; $fx[0x128] = 0x0A; $fx[0x129] = 0
+    Set-U32 $fx 0x12C 0xFFFFFFFF
+    $fx[0x138] = 0x3C; $fx[0x139] = 0x7F; $fx[0x13A] = 0x18; $fx[0x13B] = 0xE0
+    [Array]::Copy($seq, 0x180, $fx, 0x180, 0x60)
+    [Array]::Copy($seq, 0x200, $fx, 0x200, 0x70)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'effects.sdat'), $fx)
+
+    $fxSdat = [DqixSdat]::Read($fx, 'effects.sdat')
+    if ($fxSdat.SequenceArchives -ne 1 -or $fxSdat.Sequences -ne 0) { throw "effects fixture: $($fxSdat.Describe())" }
+    $ssar = [DqixSseqArchive]::Read($fx, 0, 'effects.sdat')
+    if ($ssar.DeclaredCount -ne 2 -or $ssar.UsedCount -ne 1 -or $ssar.Holes -ne 1) { throw "SSAR records: $($ssar.Describe())" }
+    if ($ssar.CommandOffset -ne 0x38) { throw "SSAR command area at $($ssar.CommandOffset), expected 0x38 = 0x20 + 2 records" }
+    if ($ssar.EntryList[0].Length -ne 0x48 -or $ssar.EntryList[0].Bank -ne 0 -or $ssar.EntryList[1].Used) {
+        throw "SSAR entries: $($ssar.EntryList[0].Describe()) / $($ssar.EntryList[1].Describe())"
+    }
+    if ($ssar.EntryList[0].Describe() -notmatch 'SE 0: 72 byte') { throw "SSAR row label: $($ssar.EntryList[0].Describe())" }
+    Write-Output 'PASS: An SSAR record table gives each entry its offset, bank, levels and length'
+
+    $effect = [DqixSseq]::ReadSdatArchiveSequence($fx, 0, 0, 'effects.sdat')
+    if ($effect.NotesDecoded -ne 1 -or $effect.TrackList[0].NoteList[0].Key -ne 60 -or $effect.Bank -ne 0) {
+        throw "effect read: $($effect.NotesDecoded) note(s), bank $($effect.Bank)"
+    }
+    $effectRender = [DqixSequenceAudio]::RenderWav($fx, $fxSdat, $effect, 0, 4000)
+    if ($effectRender.Voices -ne 1 -or $effectRender.UnresolvedNotes -ne 0) { throw "effect render: $($effectRender.Detail)" }
+    $effectPeak = 0
+    for ($i = 44; $i -lt $effectRender.Wav.Length; $i += 2) { $v = [Math]::Abs([BitConverter]::ToInt16($effectRender.Wav, $i)); if ($v -gt $effectPeak) { $effectPeak = $v } }
+    if ($effectPeak -lt 1000) { throw "the sound effect rendered silence (peak $effectPeak)" }
+    Write-Output 'PASS: A sound effect renders through the bank its own record names'
+
+    $holeRefused = $null
+    try { [void][DqixSseq]::ReadSdatArchiveSequence($fx, 0, 1, 'effects.sdat') } catch { $holeRefused = $_.Exception.Message }
+    if ($null -eq $holeRefused -or $holeRefused -notmatch 'unused record') { throw "an all-ones record was not refused by name: $holeRefused" }
+    $badSsar = $false
+    try { [void][DqixSseqArchive]::Parse([Text.Encoding]::ASCII.GetBytes('XSAR' + 'not an archive'), 'bad') } catch { $badSsar = $true }
+    if (-not $badSsar) { throw 'a file that is not an SSAR was accepted' }
+    $overlap = $null
+    $crowded = New-Object byte[] 0x40
+    [Array]::Copy($fx, 0x100, $crowded, 0, 0x40)
+    Set-U32 $crowded 0x1C 8
+    try { [void][DqixSseqArchive]::Parse($crowded, 'crowded') } catch { $overlap = $_.Exception.Message }
+    if ($null -eq $overlap -or $overlap -notmatch 'does not fit') { throw "a record table past the command area was not refused: $overlap" }
+    Write-Output 'PASS: An SSAR refuses an unused record, a foreign file and a record table past the command area'
+
+    $fxBrowser = [DqixAudioBrowser]::new()
+    $fxBrowser.LoadFromDirectory($dir)
+    $fxBrowser.SelectEntry('effects.sdat')
+    if ($fxBrowser.SequenceCount -ne 1) { throw "the panel listed $($fxBrowser.SequenceCount) sequence row(s), expected the one used record" }
+    $fxBrowser.SelectSequence(0)
+    if ($fxBrowser.SelectedSequenceBank -ne 0 -or -not $fxBrowser.SequencePlaybackEnabled) { throw "panel effect selection: bank $($fxBrowser.SelectedSequenceBank)" }
+    $panelEffect = $fxBrowser.RenderSelectedSequence()
+    if ((Get-WavParts $panelEffect.Wav).Data -ne (Get-WavParts $effectRender.Wav).Data) { throw 'the panel rendered a different effect than the direct call' }
+    $stored = $fxBrowser.SelectedSequenceNativeBytes()
+    if ($stored.Length -ne 0x48 -or $stored[0] -ne 0x3C -or $stored[3] -ne 0xE0) { throw "native effect bytes: $($stored.Length) byte(s), first $($stored[0]) $($stored[3])" }
+    $effectPath = Join-Path $dir 'effect.bin'
+    [void]$fxBrowser.ExportSelectedSequenceNativeTo($effectPath)
+    if ((Get-Item -LiteralPath $effectPath).Length -ne 0x48) { throw 'native effect export wrote the wrong number of bytes' }
+    $effectWav = Join-Path $dir 'effect.wav'
+    [void]$fxBrowser.ExportSelectedSequenceWavTo($effectWav)
+    if ((Get-WavParts ([IO.File]::ReadAllBytes($effectWav))).Data -ne (Get-WavParts $effectRender.Wav).Data) { throw 'effect WAV export wrote the wrong samples' }
+    $effectMidi = Join-Path $dir 'effect.mid'
+    [void]$fxBrowser.ExportSelectedMidiTo($effectMidi)
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($effectMidi), 0, 4) -ne 'MThd') { throw 'the effect MIDI export is not a Standard MIDI File' }
+    if ((Get-WavParts $panelEffect.Wav).Info -notmatch 'Bounded preview') { throw 'the effect preview does not state its bound' }
+    $fxBrowser.Dispose()
+    Write-Output 'PASS: The panel lists, previews, and exports a sound effect as WAV, MIDI and its stored bytes'
+
+    # A shared command pool: entry 0 has no terminator, so a walk that ran on would swallow entry 1's
+    # notes; entry 1 opens a track of its own beyond its last byte, which a walk that stopped at the
+    # entry would lose. The pool track plays key 72, entry 0 plays key 60, so each note can be told apart.
+    $pool = New-Object byte[] 0x270
+    Set-Text $pool 0 'SDAT'; Set-U16 $pool 4 0xFEFF; Set-U16 $pool 6 0x0100; Set-U32 $pool 8 0x270
+    Set-U16 $pool 0x0C 0x40; Set-U16 $pool 0x0E 3
+    Set-U32 $pool 0x18 0x40; Set-U32 $pool 0x1C 0x80
+    Set-U32 $pool 0x20 0xC0; Set-U32 $pool 0x24 0x3C
+    Set-U32 $pool 0x28 0x100; Set-U32 $pool 0x2C 0x170
+    Set-Text $pool 0x40 'INFO'; Set-U32 $pool 0x44 0x80
+    Set-U32 $pool 0x48 0x28; Set-U32 $pool 0x4C 0x30; Set-U32 $pool 0x50 0x38; Set-U32 $pool 0x54 0x40
+    Set-U32 $pool 0x68 0
+    Set-U32 $pool 0x70 1; Set-U32 $pool 0x74 0x48
+    Set-U32 $pool 0x78 1; Set-U32 $pool 0x7C 0x54
+    Set-U32 $pool 0x80 1; Set-U32 $pool 0x84 0x60
+    Set-U16 $pool 0x88 0; Set-U16 $pool 0x8C 0
+    Set-U16 $pool 0x94 1; Set-U16 $pool 0x96 0
+    Set-U16 $pool 0xA0 2
+    Set-Text $pool 0xC0 'FAT '
+    Set-U32 $pool 0xC4 0x3C; Set-U32 $pool 0xC8 3
+    Set-U32 $pool 0xCC 0x100; Set-U32 $pool 0xD0 0x80
+    Set-U32 $pool 0xDC 0x180; Set-U32 $pool 0xE0 0x60
+    Set-U32 $pool 0xEC 0x200; Set-U32 $pool 0xF0 0x70
+    Set-Text $pool 0x100 'SSAR'; Set-U16 $pool 0x104 0xFEFF; Set-U16 $pool 0x106 0x0100
+    Set-U32 $pool 0x108 0x80; Set-U16 $pool 0x10C 0x10; Set-U16 $pool 0x10E 1
+    Set-Text $pool 0x110 'DATA'; Set-U32 $pool 0x114 0x70
+    Set-U32 $pool 0x118 0x38; Set-U32 $pool 0x11C 2
+    Set-U32 $pool 0x120 0; Set-U16 $pool 0x124 0
+    # a record with no levels and a zero offset would be a hole, so entry 0 carries real levels
+    $pool[0x126] = 0x7F; $pool[0x127] = 0x40; $pool[0x128] = 0x0A
+    # entry 0 at 0x138, eight bytes, program 1 and key 60, with no terminating event: a walk that ran
+    # on would read entry 1's track open and the pool note below it
+    $pool[0x138] = 0xFE; $pool[0x139] = 0x02; $pool[0x13A] = 0x00
+    $pool[0x13B] = 0x81; $pool[0x13C] = 0x01; $pool[0x13D] = 0x3C; $pool[0x13E] = 0x7F; $pool[0x13F] = 0x00
+    # entry 1 at 0x140: open track 1 at +0x18 from this entry, past its own last byte
+    $pool[0x140] = 0x93; $pool[0x141] = 0x01; $pool[0x142] = 0x18; $pool[0x143] = 0x00; $pool[0x144] = 0x00
+    $pool[0x145] = 0xE0
+    # the shared track at 0x158: program 1, key 72, end
+    $pool[0x158] = 0x81; $pool[0x159] = 0x01; $pool[0x15A] = 0x48; $pool[0x15B] = 0x7F; $pool[0x15C] = 0x00; $pool[0x15D] = 0xE0
+    Set-U32 $pool 0x12C 0x08; Set-U16 $pool 0x130 0
+    [Array]::Copy($seq, 0x180, $pool, 0x180, 0x60)
+    [Array]::Copy($seq, 0x200, $pool, 0x200, 0x70)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'pool.sdat'), $pool)
+
+    $poolArchive = [DqixSseqArchive]::Read($pool, 0, 'pool.sdat')
+    $first = [DqixSseq]::ReadArchiveEntry($poolArchive, 0, 'pool.sdat')
+    $second = [DqixSseq]::ReadArchiveEntry($poolArchive, 1, 'pool.sdat')
+    $firstKeys = @(); foreach ($t in $first.TrackList) { foreach ($n in $t.NoteList) { $firstKeys += $n.Key } }
+    $secondKeys = @(); foreach ($t in $second.TrackList) { foreach ($n in $t.NoteList) { $secondKeys += $n.Key } }
+    if ($firstKeys.Count -ne 1 -or $firstKeys[0] -ne 60) { throw "entry 0 read $($firstKeys.Count) note(s): $($firstKeys -join ',')" }
+    if ($secondKeys.Count -ne 1 -or $secondKeys[0] -ne 72) { throw "entry 1 read $($secondKeys.Count) note(s): $($secondKeys -join ',')" }
+    Write-Output 'PASS: An entry stops at its own record, and a track it opens in the shared pool is still read'
+
+    # SSBR: the bank archive the app names in its signature list. No retail SDAT here holds one (measured:
+    # 0 of 186, 561 and 967 FAT records), and no published layout describes its records, so the honest
+    # behaviour is to list the file by its size, say what is missing, and export the bytes unchanged.
+    $ba = New-Object byte[] 0x100
+    Set-Text $ba 0 'SDAT'; Set-U16 $ba 4 0xFEFF; Set-U16 $ba 6 0x0100; Set-U32 $ba 8 0x100
+    Set-U16 $ba 0x0C 0x40; Set-U16 $ba 0x0E 3
+    Set-U32 $ba 0x18 0x40; Set-U32 $ba 0x1C 0x40
+    Set-U32 $ba 0x20 0x80; Set-U32 $ba 0x24 0x1C
+    Set-U32 $ba 0x28 0xA0; Set-U32 $ba 0x2C 0x50
+    Set-Text $ba 0x40 'INFO'; Set-U32 $ba 0x44 0x40
+    Set-Text $ba 0x80 'FAT '
+    Set-U32 $ba 0x84 0x1C; Set-U32 $ba 0x88 1
+    Set-U32 $ba 0x8C 0xA0; Set-U32 $ba 0x90 0x10
+    Set-Text $ba 0xA0 'SSBR'
+    Set-U16 $ba 0xA4 0xFEFF; Set-U16 $ba 0xA6 0x0100
+    [IO.File]::WriteAllBytes((Join-Path $dir 'bank-archive.sdat'), $ba)
+
+    $baSdat = [DqixSdat]::Read($ba, 'bank-archive.sdat')
+    if ($baSdat.SsbrFiles -ne 1 -or $baSdat.SsbrList[0].Size -ne 0x10 -or $baSdat.SsbrList[0].Offset -ne 0xA0) {
+        throw "the SDAT did not report its SSBR file: $($baSdat.SsbrFiles) file(s), $($baSdat.SsbrList[0].Describe())"
+    }
+    if ($baSdat.FileKinds -ne 'SSBR 1') { throw "the SDAT file kinds: $($baSdat.FileKinds)" }
+    if ($baSdat.Describe() -notmatch '1 SSBR bank archive\(s\) are listed, not decoded') { throw "the SSAT describe does not name the gap: $($baSdat.Describe())" }
+    if ($baSdat.SsbrList[0].Describe() -notmatch 'SSBR FAT #0: 16 byte\(s\), not decoded') { throw "the SSBR row: $($baSdat.SsbrList[0].Describe())" }
+    Write-Output 'PASS: An SDAT counts its file kinds from the FAT and lists an SSBR by size and gap'
+
+    $baBrowser = [DqixAudioBrowser]::new()
+    $baBrowser.LoadFromDirectory($dir)
+    $baBrowser.SelectEntry('bank-archive.sdat')
+    if ($baBrowser.PartCount -ne 1 -or $baBrowser.SelectedPartLabel -notmatch '^SSBR FAT #0') { throw "the panel rows: $($baBrowser.PartCount) / $($baBrowser.SelectedPartLabel)" }
+    if ($baBrowser.StatusText -notmatch 'record table is not decoded') { throw "the panel does not name the gap: $($baBrowser.StatusText)" }
+    $baBytes = $baBrowser.SelectedNativeBytes()
+    if ($baBytes.Length -ne 0x10 -or [Text.Encoding]::ASCII.GetString($baBytes, 0, 4) -ne 'SSBR') { throw 'native export does not return the stored SSBR bytes' }
+    $baRefused = $null
+    try { [void]$baBrowser.SelectedWav() } catch { $baRefused = $_.Exception.Message }
+    if ($null -eq $baRefused -or $baRefused -notmatch 'not decoded') { throw "an SSBR was turned into a WAV: $baRefused" }
+    $baOut = Join-Path $dir 'bank-archive.bin'
+    [void]$baBrowser.ExportSelectedNativeTo($baOut)
+    if ((Get-Item -LiteralPath $baOut).Length -ne 0x10) { throw 'the SSBR native export wrote the wrong bytes' }
+    $baBrowser.Dispose()
+    Write-Output 'PASS: The panel lists an SSBR, names the gap, refuses a WAV and exports its stored bytes'
+
+    $loose = Join-Path $dir 'loose.ssbr'
+    $looseBytes = New-Object byte[] 24
+    Set-Text $looseBytes 0 'SSBR'; Set-U16 $looseBytes 4 0xFEFF; Set-U16 $looseBytes 6 0x0100; Set-U32 $looseBytes 8 24
+    [IO.File]::WriteAllBytes($loose, $looseBytes)
+    $looseBrowser = [DqixAudioBrowser]::new()
+    $looseBrowser.LoadFromDirectory($dir)
+    $looseBrowser.SelectEntry('loose.ssbr')
+    if ($looseBrowser.StatusText -notmatch 'SSBR bank archive: 24 byte') { throw "a loose SSBR row: $($looseBrowser.StatusText)" }
+    if ($looseBrowser.StatusText -notmatch 'not decoded') { throw "a loose SSBR row does not name the gap: $($looseBrowser.StatusText)" }
+    $looseBrowser.Dispose()
+    Write-Output 'PASS: A loose .ssbr file is listed by size with the same named gap'
 
     $bare = [DqixAudioBrowser]::new()
     $bareError = $null

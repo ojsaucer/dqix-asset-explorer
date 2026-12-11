@@ -7,8 +7,9 @@ block with the sequence, bank and wave-archive lists, a FAT, one SWAR with a PCM
 with a single playable program, and two SSEQ sequences. The first sequence holds a tempo, an
 instrument switch, notes, a call with its return, a jump into a loop body, a program change the bank
 does not define, and a track end. The render must report the tracks, notes, voices, the one unresolved
-note, the one unsupported program and the loop bound. The second sequence is longer than the export
-limit and must stop at 600,000 ms, never past it.
+note, the one unsupported program and the loop bound. The second sequence runs past the export
+ceiling and must be refused with both lengths, because an export is never truncated; its preview is
+bounded at 15 s and says so inside the WAV it writes.
 #>
 [CmdletBinding()]
 param([string]$TestRoot)
@@ -75,8 +76,8 @@ $seq0[0x1C + 0x2F] = 0x43; $seq0[0x1C + 0x30] = 0x64; $seq0[0x1C + 0x31] = 0x30 
 $seq0[0x1C + 0x32] = 0x94; $seq0[0x1C + 0x33] = 0x2A; $seq0[0x1C + 0x36] = 0x00      # jump back
 $seq0[0x1C + 0x36] = 0xE0                                                             # end after one loop pass
 
-# --- sequence 1: longer than the export limit, so the cap must hold ------------------------
-$seq1 = [byte[]]::new(0x1C + 0x14)
+# --- sequence 1: longer than the export ceiling, so the export must be refused ---------------
+$seq1 = [byte[]]::new(0x1C + 0x1C)
 Put $seq1 0 (Four 'SSEQ'); W16 $seq1 4 0xFEFF; W32 $seq1 8 $seq1.Length
 Put $seq1 0x10 (Four 'DATA'); W32 $seq1 0x14 ($seq1.Length - 0x10); W32 $seq1 0x18 0x1C
 $at = 0x1C
@@ -85,6 +86,7 @@ $seq1[$at++] = 0x80; $seq1[$at++] = 0x81; $seq1[$at++] = 0x80; $seq1[$at++] = 0x
 $seq1[$at++] = 0x3C; $seq1[$at++] = 0x64; $seq1[$at++] = 0x30
 $seq1[$at++] = 0x80; $seq1[$at++] = 0x81; $seq1[$at++] = 0x80; $seq1[$at++] = 0x20   # long wait
 $seq1[$at++] = 0x3E; $seq1[$at++] = 0x64; $seq1[$at++] = 0x30
+$seq1[$at++] = 0x80; $seq1[$at++] = 0x81; $seq1[$at++] = 0x80; $seq1[$at++] = 0x20   # long wait
 $seq1[$at++] = 0xE0
 
 # --- SDAT: header, INFO with three lists, FAT with four files ------------------------------
@@ -179,12 +181,39 @@ $renderPath = Join-Path $run 'sequence-0.wav'
 # --- sequence 1: the export cap -----------------------------------------------------------
 $long = [DqixSseq]::ReadSdatSequence($sdat, 1, 'synthetic-sequence.sdat')
 Assert 'the long sequence decodes its two notes' ($long.NotesDecoded -eq 2)
-Assert 'the long sequence runs past 600,000 ms at 120 BPM' ((($long.TickRange) * 60000.0 / (48.0 * 120.0)) -gt 600000)
-$capped = [DqixSequenceAudio]::RenderFullWav($sdat, $archive, $long, 0)
-Assert 'the export stops at the 600,000 ms cap' ($capped.Milliseconds -eq 600000)
-Assert 'the capped WAV holds exactly the cap length' ($capped.Wav.Length -eq (44 + 600000 * 32768 / 1000 * 2))
+Assert 'the long sequence runs past the 1,800,000 ms export ceiling at 120 BPM' (((($long.TickRange) * 60000.0 / (48.0 * 120.0)) + 400) -gt [DqixSequenceAudio]::MaxExportMilliseconds)
+$refusal = $null
+$refusedFile = Join-Path $run 'long-sequence.wav'
+try { [void][DqixSequenceAudio]::RenderFullWav($sdat, $archive, $long, 0) }
+catch { $refusal = $_.Exception.Message }
+Assert 'a sequence past the ceiling is refused, not truncated' ($null -ne $refusal -and $refusal -match 'Export refused')
+Assert 'the refusal names the ceiling and never shortens the file' ($refusal -match '1800000' -and $refusal -match 'never truncated' -and $refusal -match 'No file was written')
+Assert 'the refused export wrote no file' (-not (Test-Path -LiteralPath $refusedFile))
 $preview = [DqixSequenceAudio]::RenderWav($sdat, $archive, $long, 0, [DqixSequenceAudio]::MaxMilliseconds)
 Assert 'the preview is marked as a preview' ($preview.Preview)
 Assert 'the preview stops at its own 15,000 ms bound' ($preview.Milliseconds -eq 15000)
+Assert 'the preview keeps the length the sequence really needs' ($preview.SequenceLengthMs -gt 1800000 -and $preview.SequenceLengthMs -gt $preview.Milliseconds)
+
+# --- the export states its own length and limit inside the file --------------------------
+function WavParts([byte[]]$Wav) {
+    $at = 12; $data = -1; $info = ''
+    while ($at + 8 -le $Wav.Length) {
+        $id = [Text.Encoding]::ASCII.GetString($Wav, $at, 4)
+        $size = [BitConverter]::ToInt32($Wav, $at + 4)
+        if ($size -lt 0 -or $at + 8 + $size -gt $Wav.Length) { break }
+        if ($id -eq 'data') { $data = $size }
+        elseif ($id -eq 'LIST') { $info = [Text.Encoding]::ASCII.GetString($Wav, $at + 8, $size) }
+        $at += 8 + $size + ($size -band 1)
+    }
+    return [pscustomobject]@{ Data = $data; Info = $info }
+}
+$fullParts = WavParts $render.Wav
+Assert 'the export keeps its samples in one data chunk ahead of the statement' ($fullParts.Data -gt 0 -and $fullParts.Data -eq ($render.Wav.Length - 44 - 8 - $fullParts.Info.Length))
+Assert 'the export states that it is complete and never truncated' ($fullParts.Info -match 'Full sequence' -and $fullParts.Info -match 'nothing truncated')
+Assert 'the export states the ceiling it obeyed' ($fullParts.Info -match 'Export ceiling 1800000 ms')
+Assert 'the export names the bank it rendered with' ($fullParts.Info -match 'Bank 0')
+$previewParts = WavParts $preview.Wav
+Assert 'the preview states that it is bounded and names the full length' ($previewParts.Info -match 'Bounded preview' -and $previewParts.Info -match 'never truncated')
+Assert 'the preview data chunk is exactly its bound' ($previewParts.Data -eq (15000 * 32768 / 1000 * 2))
 
 Write-Host ("PASS: {0} synthetic SSEQ render checks (tracks, notes, call/return, jump loop, tempo, instrument switch, unsupported program counted, preview and export caps)." -f $checks.Count)

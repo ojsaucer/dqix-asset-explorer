@@ -104,9 +104,12 @@ Assert 'valid PCM WAV accepted' ($wavResult.Success)
 Assert 'PCM WAV metadata read' ($wavResult.SampleRate -eq 8000 -and $wavResult.Channels -eq 1)
 $badWav=[DqixAudioPreviewSession]::ValidatePcmWav([Text.Encoding]::ASCII.GetBytes('not wav'))
 Assert 'corrupt WAV rejected' (!$badWav.Success -and $badWav.ReasonCode -eq 'corrupt-input')
+# Pause is a real device call now, so with nothing playing it is refused by name rather than being
+# reported as an unsupported operation.
 $session=[DqixAudioPreviewSession]::new()
 $pause=$session.Pause()
-Assert 'pause reports unsupported' (!$pause.Success -and $pause.ReasonCode -eq 'pause-unsupported')
+Assert 'pause with nothing playing is refused by name' (!$pause.Success -and $pause.ReasonCode -eq 'not-playing')
+Assert 'a fresh session is idle' ($session.State -eq 'idle')
 $session.Dispose()
 Assert 'audio session disposed' ($session.IsDisposed)
 
