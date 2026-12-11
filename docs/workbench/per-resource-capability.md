@@ -595,6 +595,28 @@ gives 0 joint and 0 vertex motion, frame 20 the same (the frame-0 and frame-20 O
 frame 44 gives 10.048 units of joint motion and 261.077 of vertex motion, and frame 87 gives 13.747 and
 340.288. The frame rate is still an assumption.
 
+A three-frame capture through the panel's own sampler and rasterizer, in one run, labelled
+**preview-only** (no window was opened; the window proof is the master's headless SelfCheck):
+
+| Frame | Joints | Vertices | Triangles | Joint motion | Vertex motion | Most moved shape |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | 19 | 576 | 432 | 0 | 0 | - |
+| 44 | 19 | 576 | 432 | 10.048 | 261.077 | `polygon2` |
+| 87 | 19 | 576 | 432 | 13.747 | 340.288 | `polygon2` |
+
+The frame-87 capture shows the claws fanned out with two curved ribbons on the right, not the frame-0
+line-up, so the drawn pose follows the sampled numbers.
+
+The BTP0 reader on the two retail samples Agent 01 measured:
+
+| File | Bytes | Patterns | Name | Frames | Tracks | Keys | Textures |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `stand.nsbtp` | 292 | 1 | `stand` | 18 | 1 | 18 | 3: `r01m01fir01`, `r01m01fir02`, `r01m01fir03` |
+| `eb0420.nsbtp` | 220 | 1 | `eb0420` | 9 | 1 | 8 | 2: `eb0420_21`, `eb0420_22` |
+
+Our counts stand on their own; the comparison with Agent 01's figures is open because their per-file
+counts are not in this branch's records.
+
 One rendered pose was checked by looking at it: `ev004_claw` (19 shapes, 88 frames) drawn at frames 0,
 20, 44 and 87. The shapes are separate claw ribbons, not one body, and they move between the frames. The
 frame rate is still an assumption and no claim here depends on it.
