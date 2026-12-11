@@ -2890,6 +2890,10 @@ public sealed class DqixTextureViewer : Form
         int parts = ModelBrowser.SceneMaterialCount;
         int textured = result == null ? 0 : result.TexturedMaterials;
         string status = ModelBrowser.StatusText;
+        // The picture is taken before the 3D render is asked for: a whole-window capture that runs
+        // after a render has started can wait on the render surface for ever, and a picture of a
+        // panel is not worth a window that stops answering.
+        Capture(file);
         // The 3D render on its own, so the bound texture is visible and not only reported in text.
         string render = "";
         if (ready && textured > 0)
@@ -2910,7 +2914,6 @@ public sealed class DqixTextureViewer : Form
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
             (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
             (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "");
-        Capture(file);
         return step;
     }
 
