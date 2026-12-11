@@ -574,6 +574,26 @@ namespace Dqix
             DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
             viewer.SuppressErrorDialogs = true;
             long windowMs = watch.ElapsedMilliseconds;
+            // The constructor's own scopes, from the viewer's trace. Enabled by DQIX_VIEWER_PROFILE=1;
+            // the dump below is the proof of what the window construction really spends.
+            if (DqixViewerTrace.Enabled)
+            {
+                Dictionary<string, double> totals = new Dictionary<string, double>();
+                Dictionary<string, int> counts = new Dictionary<string, int>();
+                foreach (DqixViewerTrace.Sample sample in DqixViewerTrace.Snapshot())
+                {
+                    double sum;
+                    int count;
+                    totals.TryGetValue(sample.Phase, out sum); counts.TryGetValue(sample.Phase, out count);
+                    totals[sample.Phase] = sum + sample.Milliseconds; counts[sample.Phase] = count + 1;
+                }
+                List<KeyValuePair<string, double>> ordered = new List<KeyValuePair<string, double>>(totals);
+                ordered.Sort(delegate(KeyValuePair<string, double> left, KeyValuePair<string, double> right) { return right.Value.CompareTo(left.Value); });
+                Console.Out.WriteLine("trace scopes " + ordered.Count + ", dropped " + DqixViewerTrace.Dropped);
+                for (int i = 0; i < ordered.Count && i < 14; i++)
+                    Console.Out.WriteLine("trace " + ordered[i].Key + " " + (long)ordered[i].Value + " ms x " + counts[ordered[i].Key]);
+            }
+            else Console.Out.WriteLine("trace off: set DQIX_VIEWER_PROFILE=1 to dump the scopes");
             viewer.StartPosition = FormStartPosition.Manual;
             viewer.Location = new Point(-20000, -20000);
             viewer.ShowInTaskbar = false;
