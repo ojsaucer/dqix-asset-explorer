@@ -249,10 +249,43 @@ public static class DqixAreaScenes
         }
         Need(pos < end && b[pos] == 0, "Unexpected NARC filename count."); return result;
     }
+    // Raw first. A count word of 0x10 or 0x11 looks exactly like an LZ10 or LZ11 stamp, so a file that
+    // reads raw is never treated as compressed. Only a failed raw read tries the wrapper, and only when
+    // its declared size is plausible. Both reasons are reported when both fail.
     public static List<Instruction> ReadScript(byte[] b)
     {
+        string raw;
+        try { return ScriptBody(b); }
+        catch (InvalidDataException error) { raw = error.Message; }
+        string lz = null;
+        byte[] expanded = Expand(b, out lz);
+        if (expanded != null)
+        {
+            try { return ScriptBody(expanded); }
+            catch (InvalidDataException error) { lz = error.Message; }
+        }
+        throw new InvalidDataException("raw: " + raw + (lz == null ? "" : "; LZ: " + lz));
+    }
+    // A wrapper is tried only when its declared size is plausible: 32 bytes to 8 MiB, and not equal to
+    // the stored length, which would mean no compression at all.
+    static byte[] Expand(byte[] b, out string why)
+    {
+        why = null;
+        if (b == null || b.Length < 8 || (b[0] != 0x10 && b[0] != 0x11)) return null;
+        int size = b[1] | (b[2] << 8) | (b[3] << 16);
+        if (size < 32 || size > 8 * 1024 * 1024 || size == b.Length) return null;
+        try { return DqixLzDecompressor.Decompress(b); }
+        catch (Exception error) { why = error.Message; return null; }
+    }
+    static List<Instruction> ScriptBody(byte[] b)
+    {
         Range(b, 0, 16); int count = Offset(b, 0), start = Offset(b, 4), length = Offset(b, 8);
-        Need(start >= 16 && count <= 20000 && count <= (start - 16) / 4, "Scene instruction count limit."); Range(b, start, length);
+        // The bound comes from the file, not from a fixed limit: count * 4 is the smallest instruction,
+        // and it must fit between offset 16 and the end of the file. The refusal names both numbers.
+        Need(start >= 16, "Scene string pool starts at " + start + ", below 16.");
+        Need(count <= (b.Length - 16) / 4, "Declared scene count " + count + " does not fit in " +
+            b.Length + " bytes (largest fitting count " + ((b.Length - 16) / 4) + ").");
+        Range(b, start, length);
         var result = new List<Instruction>(); int pos = 16;
         for (int j = 0; j < count; j++)
         {

@@ -45,6 +45,53 @@ public static class NarcReader
 
     // Names are optional in a NARC (Pokemon DP ships none). A name table that does not parse cleanly
     // leaves the names empty and the caller uses "member<index>" instead of inventing a name.
+    // The name table is a tree of directories: every directory holds a name list and the indexes of
+    // the members it names. A subdirectory entry names a child directory instead of a member.
+    static string[] Names(byte[] b, int fnt, int size, int count)
+    {
+        string[] names = new string[count];
+        try
+        {
+            if (size <= 16 || U32(b, fnt + 8) == 0) return names;
+            int start = fnt + 8, limit = fnt + size, dirs = U16(b, fnt + 14);
+            if (dirs <= 0 || dirs > 4096 || dirs * 8 > size - 8) return names;
+            Walk(b, start, limit, 0, "", dirs, names, new HashSet<int>());
+        }
+        catch (Exception)
+        {
+            for (int i = 0; i < names.Length; i++) names[i] = null;
+        }
+        return names;
+    }
+    static void Walk(byte[] b, int start, int limit, int dir, string prefix, int dirs,
+        string[] names, HashSet<int> visited)
+    {
+        if (dir < 0 || dir >= dirs || !visited.Add(dir)) throw new InvalidOperationException("directory " + dir);
+        int p = start + (int)U32(b, start + dir * 8), id = U16(b, start + dir * 8 + 4);
+        if (p < start + dirs * 8 || p >= limit) throw new InvalidOperationException("directory offset");
+        while (true)
+        {
+            if (p >= limit) throw new InvalidOperationException("name truncation");
+            int tag = b[p++];
+            if (tag == 0) return;
+            int length = tag & 127;
+            if (length == 0 || p + length > limit) throw new InvalidOperationException("name length");
+            string name = prefix + Encoding.ASCII.GetString(b, p, length); p += length;
+            if ((tag & 128) != 0)
+            {
+                if (p + 2 > limit) throw new InvalidOperationException("subdirectory");
+                int child = U16(b, p) - 0xF000; p += 2;
+                // A nested name is joined with '/' so one ancestry separator serves both the tree and
+                // the catalogue reader.
+                Walk(b, start, limit, child, name + "/", dirs, names, visited);
+            }
+            else
+            {
+                if (id >= names.Length) throw new InvalidOperationException("file id " + id);
+                names[id++] = name;
+            }
+        }
+    }
     public static NarcFile Read(byte[] b)
     {
         NarcFile file = new NarcFile();
@@ -73,9 +120,9 @@ public static class NarcReader
             int data = gmif + 8;
             if (data + gmifSize - 8 > b.Length) throw new InvalidOperationException("GMIF size");
 
-            // Names are optional and their table is a tree that this reader does not need: a member is
-            // identified by its index and its bytes. Nothing is guessed from a name.
-            string[] names = null;
+            // Names are optional. A table that does not parse cleanly leaves every name empty and the
+            // caller uses member<index>; nothing is guessed from a damaged table.
+            string[] names = Names(b, fntb, fntbSize, count);
             for (int i = 0; i < count; i++)
             {
                 int rec = btaf + 0x0C + i * 8;

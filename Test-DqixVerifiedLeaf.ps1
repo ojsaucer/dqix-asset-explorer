@@ -125,7 +125,7 @@ $returned.Bytes[0]=0
 Assert ($r.Resolve($plain.Leaf.LedgerKey,$plain.Leaf.SHA256,'0').Bytes[0] -eq 67) 'caller byte mutation cannot corrupt cached proof'
 $lz=Lz $char
 $null=Prove (NewCase 'lz' @('root.lz','root.lz > @lz10') @($lz,$char) @('root','0'))
-$null=Prove (NewCase 'nested-narc-lz' @('root.narc','root.narc > #00000','root.narc > #00000 > @lz10') @((Narc $lz),$lz,$char) @('root','0','0/0'))
+$null=Prove (NewCase 'nested-narc-lz' @('root.narc','root.narc\member0','root.narc\member0 > @lz10') @((Narc $lz),$lz,$char) @('root','0','0/0'))
 $gpc2=Gpc $char $true
 $null=Prove (NewCase 'gpc2' @('root.gp2','root.gp2 > tile.bin') @($gpc2,$char) @('root','0'))
 $gpc1=Gpc $char $false

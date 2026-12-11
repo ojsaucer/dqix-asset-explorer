@@ -159,12 +159,24 @@ Phase C (polish and speed): DPI and layout validation, one presentation standard
 
 | Branch | Head | State | Plan |
 | --- | --- | --- | --- |
-| `csharp-migration` | `9992341` | integration branch, pushed | — |
-| `origin/v1/01-infrastructure` | `9f48c21` | merged in `7d73e05` | — |
+| `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. |
+| `origin/v1/01-infrastructure` | `d9947f3` | in `docs/specs/`, tests only | Script reader rule ported here in `DqixAreaScenes.ReadScript`; no file overlap with `DqixAreaScenes.cs` on that branch, so a plain merge is safe. |
+| `origin/v1/02-catalog` | `d4feb72` | **not merged** | 6 commits ahead. Touches `src/DqixDesktop/DqixTextureViewer.cs` and `DqixModelResources.cs`, which this branch also edits; resolve by taking the catalog side for the model panel. |
+| `origin/v1/03-census` | `718afdd` | **not merged** | 6 commits ahead. Touches `DqixAllFilesBrowser.cs` and `tests/registry.json`, both shared; merge after `v1/02`. |
+| `origin/v1/04-shell` | `e25d5d5` | **not merged** | Adds `Shell/AnimationsPage.cs`, `Shell/MoviesPage.cs` and navigation rows to `DqixTextureViewer.cs`. |
 | `origin/v1/05-audio-port` | `a832ea0` | merged in `b04afd4` | — |
-| `origin/v1/06-desktop` | `cee818a` | **not merged**; 7 commits ahead of HEAD (models picture skip, model index disk cache, per-preview cancel token, back action, newest-selection picture, self-test navigation, texture-bank unpack) | Merge after `gate-full5` ends, then move the model index cache into the workspace contract. |
-| `origin/v1/02-catalog` | open | Agent 02 working | Merge on request; `DqixTextureViewer.cs` and `DqixModelResources.cs` are shared with 04. |
-| `origin/v1/03-coverage` (name to confirm) | open | Agent 03 working | Merge on request; `DqixAllFilesBrowser.cs` and the registry are shared with 04. |
+| `origin/v1/05-multimedia` | `96d5bb6` | **not merged** | Audio transport and MP4 worker; same viewer file. |
+| `origin/v1/06-desktop` | `cee818a` | **not merged** | 7 commits: models picture skip, model index disk cache, per-preview cancel, back action, newest-selection picture, self-test navigation, texture-bank unpack. The self-test navigation commit is the one to compare with this branch's `-SelfTest` work. |
+| `master` | `715a28a` | release line | — |
+| `dotnet10-compat` | `24484d1` | research | — |
+| `gui-consolidation` | `cf1c59d` | merged to origin | — |
+| `research/unidentified` | `7f0c996` | research | — |
+
+Order for the one tree: `v1/02` → `v1/03` → `v1/04` → `v1/05-multimedia` → `v1/06` → this branch, because the
+viewer file is shared by 02, 04, 05 and 06 and this branch's changes are the smallest set on top.
+Every merge step must re-run `Test-DqixNarc.ps1`, `Test-DqixTextureCoverage.ps1` and
+`Test-DqixVerifiedLeaf.ps1`: NARC member names are now read from the archive, so a merge that keeps an
+old placeholder name in a test will fail there and not in the build.
 
 Merge rule: one tree per gate run. No merge while a gate is running.
 
@@ -455,3 +467,77 @@ position and see whether the splitter repaint still fails.
 binding list is empty for `nested.bin > inner.bin > image.foo`. It fails the **same way with this
 turn's work stashed** at `d4ede6c`, so it is a defect from an earlier commit and not from the NARC
 change. It is unfixed.
+
+### 5.18 The self-test window position is not the GDI+ cause (2026-12-11 04:40)
+
+Experiment: `RunSelfTest` showed the window at `(0, 0)` with `Opacity = 0` and `ShowInTaskbar = false`
+instead of `(-20000, -20000)`. Same failure, same frame:
+
+```
+ExternalException (0x80004005): A generic error occurred in GDI+
+  at Graphics.FillRectangle(Brush, Rectangle)
+  at SplitContainer.RepaintSplitterRect()
+  at SplitContainer.ResizeSplitContainer()   <- during Show, before any panel is walked
+```
+
+So the screen position is **not** the cause, and neither is the model decoder. The change was reverted:
+no behaviour is kept without a proof. The failure happens while the window builds its controls, so the
+next experiment is to build the controls with `CreateControl()` before `Show()` and see whether the
+splitter still paints into a half-created window.
+
+### 5.19 NARC member names come from the archive, and that fixed ProvenanceBindings (2026-12-11 04:44)
+
+The reader ignored the name table, so every member was `member<index>`, while coverage's own parser
+demanded a `#` placeholder and refused real archives. A NARC member therefore had no name and, more
+importantly, no index in the shared-root chain, so `ProvenanceBindings` stayed empty for
+`verified.gp1 > decompressed.gpc1 > ev999993200.chr > ev999993200.nsbmd` and the suite stopped at
+`The property 'Kind' cannot be found on this object`.
+
+`NarcReader.Read` now walks the BTNF tree (directory offsets, `0xF000` subdirectory codes, per-directory
+file ids) and returns the real names. A table that does not parse cleanly leaves every name empty, and
+the label is `member<index>` again. `eb0000.chr` now reads:
+
+| Member | Bytes | Offset | SHA-256 |
+| --- | --- | --- | --- |
+| `eb0000.bcfg` | 80 | 136 | 29270ce5… |
+| `eb0000.nsbca` | 340 | 216 | eda23be4… |
+| `eb0000.nsbma` | 248 | 556 | 28cc4e23… |
+| `eb0000.nsbmd` | 3,676 | 804 | 7d3a1803… |
+
+Coverage lists the same four, with the same bytes and the same hashes. One separator fact for the
+merge: coverage composes a NARC child as `container/name`, then normalises the ledger source to
+`container\name` and keeps the composed spelling as a source alias. The tests now expect both
+spellings in their own places.
+
+### 5.20 Test state after the name fix (2026-12-11 04:47)
+
+| Suite | Result |
+| --- | --- |
+| `Test-DqixTextureCoverage.ps1` | **PASS: 254 checks** (failed before with `Kind`) |
+| `Test-DqixNarc.ps1` | **PASS: 15 checks** |
+| `Test-DqixVerifiedLeaf.ps1` | **PASS: 70 assertions** |
+| `Test-DqixAreaScenes.ps1` | compiles again, fails `S03 combined native material and UV tracks are attached` — the same assertion fails with this branch's `DqixAreaScenes.cs` stashed, so it is not from the script reader change |
+| `Test-DqixSavedSelections.ps1`, `Test-DqixZoneObjectResources.ps1` | fail to compile in their own helper lists (`DqixPlayerPreviewBrowser` missing) at HEAD too; not touched by this turn |
+
+`Initialize-DqixSymbolsHelpers.ps1` had no `DqixNarc.cs`, so every suite that used it failed to compile
+since the NARC reader landed. It now lists `DqixNarc.cs` and `DqixLzDecompressor.cs`, which the area
+reader needs.
+
+### 5.21 The script reader takes its bound from the file (2026-12-11 04:52)
+
+`DqixAreaScenes.ReadScript` now follows Agent 01's rule (`v1/01-infrastructure`, `d9947f3`):
+
+- a declared count is accepted only when `count * 4` fits between offset 16 and the end of the file;
+  the refusal names the count, the file size and the largest count that would fit;
+- the file is read raw first, and an LZ10 or LZ11 wrapper is tried only after a raw failure, only when
+  the declared decoded size is 32 bytes to 8 MiB and differs from the stored length; both reasons are
+  reported when both fail.
+
+Probe on synthetic scripts (Release helper set, this branch):
+
+| Case | Result |
+| --- | --- |
+| 16 instructions, first word `0x10` (looks like an LZ10 stamp) | 16 instructions, read raw |
+| the same bytes in a literal-block LZ10 wrapper | 16 instructions after expansion |
+| declared count 9,999,999 in a 64-byte file | refused: `Declared scene count 9999999 does not fit in 64 bytes (largest fitting count 12).` |
+| 40 instructions, count equal to the file bound | 40 instructions |
