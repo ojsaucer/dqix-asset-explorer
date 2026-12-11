@@ -1240,7 +1240,8 @@ public sealed class DqixSseq
     public static DqixSseq ReadArchiveEntry(DqixSseqArchive archive, int entryIndex, string source)
     {
         if (archive == null) throw new InvalidDataException("No sequence archive was read: " + source);
-        DqixSseq sseq = Parse(archive.CommandBytes(entryIndex), 0, source + " SE" + entryIndex);
+        DqixSseqArchiveEntry entry = archive.EntryList[entryIndex];
+        DqixSseq sseq = Parse(archive.CommandBytes(entryIndex), 0, entry.Length, source + " SE" + entryIndex);
         sseq.Bank = archive.EntryList[entryIndex].Bank;
         return sseq;
     }
@@ -1264,12 +1265,21 @@ public sealed class DqixSseq
         int dataStart = (int)U32(bytes, 0x18);
         Need(dataStart >= 0x1C && dataStart < bytes.Length, "SSEQ DATA offset " + dataStart + " is outside the file.");
 
-        return Parse(bytes, dataStart, source);
+        return Parse(bytes, dataStart, bytes.Length, source);
+    }
+
+    static DqixSseq Parse(byte[] bytes, int dataStart, string source)
+    {
+        return Parse(bytes, dataStart, bytes.Length, source);
     }
 
     // One event stream, walked from the offset that holds track 0. A standalone SSEQ passes its DATA
-    // offset; an SSAR entry passes the start of its own bytes, so a jump can never leave the entry.
-    static DqixSseq Parse(byte[] bytes, int dataStart, string source)
+    // offset and its whole file as the end. An SSAR entry passes the start of the shared command area
+    // and the end of its own record, so a stream that simply runs on stops at its own boundary, while a
+    // stream that jumps or opens a track outside it follows that target inside the same archive. That
+    // is how the two readings the retail files need are kept apart: no bleed from falling through, and
+    // no lost shared sub-sequence.
+    static DqixSseq Parse(byte[] bytes, int dataStart, int end, string source)
     {
         DqixSseq sseq = new DqixSseq { Source = source };
         Queue<int[]> opened = new Queue<int[]>();
@@ -1281,7 +1291,7 @@ public sealed class DqixSseq
             foreach (KeyValuePair<int, int> pair in starts) { index = pair.Key; start = pair.Value; break; }
             starts.Remove(index);
             DqixSseqTrack track = new DqixSseqTrack { Index = index, OpenedAt = start };
-            DecodeTrack(bytes, dataStart, start, track, opened, sseq);
+            DecodeTrack(bytes, dataStart, start, end, track, opened, sseq);
             sseq.TrackList.Add(track);
             sseq.TickRange = Math.Max(sseq.TickRange, track.EndTick);
             sseq.NotesDecoded += track.Notes;
@@ -1320,9 +1330,12 @@ public sealed class DqixSseq
 
     // One track's event walk. A command whose width is unproven is only kept when the byte after it is
     // a legal opcode inside this track; otherwise it is counted and the track stops.
-    static void DecodeTrack(byte[] bytes, int dataStart, int start, DqixSseqTrack track, Queue<int[]> opened, DqixSseq sseq)
+    static void DecodeTrack(byte[] bytes, int dataStart, int start, int end, DqixSseqTrack track, Queue<int[]> opened, DqixSseq sseq)
     {
         if (start < dataStart || start >= bytes.Length) { Skip(sseq, track, -1); return; }
+        // A track that was opened outside the entry lives in the shared pool, so its own stream is read
+        // to the end of the area; a track inside the entry stops at the entry boundary.
+        int limit = start >= end ? bytes.Length : end;
         int at = start;
         long ticks = 0;
         int lastNote = -1;
@@ -1331,7 +1344,7 @@ public sealed class DqixSseq
         List<int> callStack = new List<int>();
         Dictionary<int, int> jumpPasses = new Dictionary<int, int>();
         int steps = 0;
-        while (at < bytes.Length)
+        while (at < limit)
         {
             if (++steps > MaxTrackSteps || ticks > MaxTrackTicks) { sseq.LoopBoundReached = true; Skip(sseq, track, -2); break; }
             int opcode = bytes[at];
@@ -1347,6 +1360,7 @@ public sealed class DqixSseq
                 int offset = bytes[at + 2] | bytes[at + 3] << 8 | bytes[at + 4] << 16;
                 int target = dataStart + offset;
                 if (index < 0 || index > 15 || target < 0 || target >= bytes.Length) { Skip(sseq, track, opcode); break; }
+                if (target >= limit) limit = bytes.Length;
                 opened.Enqueue(new int[] { index, target });
                 at += 5; track.Events++; sseq.CommandsDecoded++; continue;
             }
@@ -1415,6 +1429,7 @@ public sealed class DqixSseq
                 int offset = bytes[at + 1] | bytes[at + 2] << 8 | bytes[at + 3] << 16;
                 int target = dataStart + offset;
                 if (target < dataStart || target >= bytes.Length) { Skip(sseq, track, opcode); break; }
+                if (target >= limit) limit = bytes.Length;
                 track.Events++; sseq.CommandsDecoded++;
                 if (opcode == 0x95)
                 {
@@ -1859,7 +1874,11 @@ public static class DqixSbnk
         {
             int recordType = bytes[table + program * 4];
             int offset = U16(bytes, table + program * 4 + 1);
-            if (recordType == 0 || offset == 0) continue;
+            // An unused program is written as type 0 with a zero offset. Type 0 itself is a plain note
+            // definition, so the offset alone says whether the slot is used: retail se_norm and se_btl
+            // banks name their plain-note programs as 0 with a real offset, and skipping type 0 here
+            // lost 757 and 1,245 notes.
+            if (offset == 0) continue;
             DqixSbnkInstrument instrument = new DqixSbnkInstrument();
             instrument.Program = program; instrument.RecordType = recordType;
             if (recordType < 16)
@@ -1929,6 +1948,28 @@ public sealed class DqixSequenceRenderResult
     // Bank instruments the renderer could not resolve (unknown record type, or a program change the
     // bank does not define) and loop bounds reached while following control flow.
     public int UnsupportedInstruments, LoopBounds;
+    // Why a note did not become a voice. Every unresolved note lands in exactly one field, so the
+    // fields add up to UnresolvedNotes and a reader gap is never mixed up with missing game data.
+    public int UnresolvedNoProgram, UnresolvedUnsupportedType, UnresolvedNoKeyRange, UnresolvedEmptyWaveSlot;
+    public int UnresolvedMissingSample, UnresolvedUndecodable;
+    public string CauseSummary()
+    {
+        if (UnresolvedNotes <= 0) return "none";
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        AppendCause(text, UnresolvedNoProgram, "no program of that number in the bank");
+        AppendCause(text, UnresolvedUnsupportedType, "instrument type not read");
+        AppendCause(text, UnresolvedNoKeyRange, "no key range holds the key");
+        AppendCause(text, UnresolvedEmptyWaveSlot, "wave slot is empty");
+        AppendCause(text, UnresolvedMissingSample, "sample number not in the wave archive");
+        AppendCause(text, UnresolvedUndecodable, "sample not decodable");
+        return text.ToString();
+    }
+    static void AppendCause(System.Text.StringBuilder text, int count, string label)
+    {
+        if (count <= 0) return;
+        if (text.Length > 0) text.Append(", ");
+        text.Append(count).Append(' ').Append(label);
+    }
     public int BankIndex, BankFileId;
     public long SequenceTicks;
     // The length the sequence really needs, the ceiling that applied, and the sentence written into
@@ -2040,7 +2081,11 @@ public static class DqixSequenceAudio
             List<DqixSseqInstrument> changes = new List<DqixSseqInstrument>();
             foreach (DqixSseqInstrument change in sseq.Instruments) if (change.Track == track.Index) changes.Add(change);
             int changeAt = 0;
+            int program = 0;
             DqixSbnkInstrument instrument = Find(instruments, 0);
+            // A program the bank lists with a type this reader does not read is a different cause from a
+            // program the bank does not hold at all, so the two are counted apart.
+            bool typeNotRead = instrument == null && UnsupportedProgram(bankReport, 0);
             foreach (DqixSseqNote note in track.NoteList)
             {
                 // A long render runs on a worker with a cancel token; every 64th note is enough to stop
@@ -2052,21 +2097,28 @@ public static class DqixSequenceAudio
                     // instrument until a defined one is selected. It is never played with program 0
                     // or with whatever instrument happened to be current.
                     DqixSbnkInstrument switchedIn = Find(instruments, changes[changeAt].Program);
+                    program = changes[changeAt].Program;
                     if (switchedIn == null)
                     {
                         instrument = null;
-                        if (missingPrograms.Add(changes[changeAt].Program)) result.UnsupportedInstruments++;
+                        typeNotRead = UnsupportedProgram(bankReport, program);
+                        if (missingPrograms.Add(program)) result.UnsupportedInstruments++;
                     }
-                    else instrument = switchedIn;
+                    else { instrument = switchedIn; typeNotRead = false; }
                     changeAt++;
                 }
                 result.Notes++;
-                if (instrument == null) { result.UnresolvedNotes++; continue; }
+                if (instrument == null)
+                {
+                    result.UnresolvedNotes++;
+                    if (typeNotRead) result.UnresolvedUnsupportedType++; else result.UnresolvedNoProgram++;
+                    continue;
+                }
                 DqixSbnkNote definition = instrument.For(note.Key);
-                if (definition == null) { result.UnresolvedNotes++; continue; }
-                if (definition.WaveSlot < 0 || definition.WaveSlot >= bank.WaveArchives.Length || bank.WaveArchives[definition.WaveSlot] < 0) { result.UnresolvedNotes++; continue; }
+                if (definition == null) { result.UnresolvedNotes++; result.UnresolvedNoKeyRange++; continue; }
+                if (definition.WaveSlot < 0 || definition.WaveSlot >= bank.WaveArchives.Length || bank.WaveArchives[definition.WaveSlot] < 0) { result.UnresolvedNotes++; result.UnresolvedEmptyWaveSlot++; continue; }
                 int sampleIndex = SampleIndex(archive, bank.WaveArchives[definition.WaveSlot], definition.SampleNumber);
-                if (sampleIndex < 0) { result.UnresolvedNotes++; continue; }
+                if (sampleIndex < 0) { result.UnresolvedNotes++; result.UnresolvedMissingSample++; continue; }
                 short[] source;
                 if (!decoded.TryGetValue(sampleIndex, out source))
                 {
@@ -2074,7 +2126,7 @@ public static class DqixSequenceAudio
                     catch (InvalidDataException) { source = null; }
                     decoded[sampleIndex] = source;
                 }
-                if (source == null || source.Length == 0) { result.UnresolvedNotes++; continue; }
+                if (source == null || source.Length == 0) { result.UnresolvedNotes++; result.UnresolvedUndecodable++; continue; }
                 DqixSdatSample sample = archive.Samples[sampleIndex];
 
                 double startMs = TickToMilliseconds(tempoAtTick, tempoAtMs, tempoAtValue, note.Tick);
@@ -2153,7 +2205,7 @@ public static class DqixSequenceAudio
         });
         result.Detail = (preview ? "Bounded preview" : "Full export") + ": rendered " + result.Voices + " of " + result.Notes + " note(s) with bank "
             + bankIndex + " (" + bank.Describe() + ")"
-            + ", " + result.UnresolvedNotes + " unresolved (no instrument, key, wave slot or sample)"
+            + ", " + result.UnresolvedNotes + " unresolved (" + result.CauseSummary() + ")"
             + ", " + result.UnsupportedInstruments + " unsupported instrument(s)"
             + ", " + result.SkippedNotes + " past the " + maxMilliseconds + " ms " + (preview ? "preview bound" : "ceiling")
             + ", " + (sseq.LoopBoundReached ? "loop bounded to one pass" : "no loop bound reached")
@@ -2168,6 +2220,12 @@ public static class DqixSequenceAudio
     {
         foreach (DqixSbnkInstrument instrument in instruments) if (instrument.Program == program) return instrument;
         return null;
+    }
+    // True when the bank holds this program but its record type is one this reader does not turn into a
+    // note. The note is still unresolved, but the cause is the reader, not a missing program.
+    static bool UnsupportedProgram(DqixSbnkReport report, int program)
+    {
+        return report != null && report.UnsupportedProgramNumbers.Contains(program);
     }
     static int SampleIndex(DqixSdatArchive archive, int waveArchive, int sampleNumber)
     {

@@ -558,6 +558,59 @@ try {
     $fxBrowser.Dispose()
     Write-Output 'PASS: The panel lists, previews, and exports a sound effect as WAV, MIDI and its stored bytes'
 
+    # A shared command pool: entry 0 has no terminator, so a walk that ran on would swallow entry 1's
+    # notes; entry 1 opens a track of its own beyond its last byte, which a walk that stopped at the
+    # entry would lose. The pool track plays key 72, entry 0 plays key 60, so each note can be told apart.
+    $pool = New-Object byte[] 0x270
+    Set-Text $pool 0 'SDAT'; Set-U16 $pool 4 0xFEFF; Set-U16 $pool 6 0x0100; Set-U32 $pool 8 0x270
+    Set-U16 $pool 0x0C 0x40; Set-U16 $pool 0x0E 3
+    Set-U32 $pool 0x18 0x40; Set-U32 $pool 0x1C 0x80
+    Set-U32 $pool 0x20 0xC0; Set-U32 $pool 0x24 0x3C
+    Set-U32 $pool 0x28 0x100; Set-U32 $pool 0x2C 0x170
+    Set-Text $pool 0x40 'INFO'; Set-U32 $pool 0x44 0x80
+    Set-U32 $pool 0x48 0x28; Set-U32 $pool 0x4C 0x30; Set-U32 $pool 0x50 0x38; Set-U32 $pool 0x54 0x40
+    Set-U32 $pool 0x68 0
+    Set-U32 $pool 0x70 1; Set-U32 $pool 0x74 0x48
+    Set-U32 $pool 0x78 1; Set-U32 $pool 0x7C 0x54
+    Set-U32 $pool 0x80 1; Set-U32 $pool 0x84 0x60
+    Set-U16 $pool 0x88 0; Set-U16 $pool 0x8C 0
+    Set-U16 $pool 0x94 1; Set-U16 $pool 0x96 0
+    Set-U16 $pool 0xA0 2
+    Set-Text $pool 0xC0 'FAT '
+    Set-U32 $pool 0xC4 0x3C; Set-U32 $pool 0xC8 3
+    Set-U32 $pool 0xCC 0x100; Set-U32 $pool 0xD0 0x80
+    Set-U32 $pool 0xDC 0x180; Set-U32 $pool 0xE0 0x60
+    Set-U32 $pool 0xEC 0x200; Set-U32 $pool 0xF0 0x70
+    Set-Text $pool 0x100 'SSAR'; Set-U16 $pool 0x104 0xFEFF; Set-U16 $pool 0x106 0x0100
+    Set-U32 $pool 0x108 0x80; Set-U16 $pool 0x10C 0x10; Set-U16 $pool 0x10E 1
+    Set-Text $pool 0x110 'DATA'; Set-U32 $pool 0x114 0x70
+    Set-U32 $pool 0x118 0x38; Set-U32 $pool 0x11C 2
+    Set-U32 $pool 0x120 0; Set-U16 $pool 0x124 0
+    # a record with no levels and a zero offset would be a hole, so entry 0 carries real levels
+    $pool[0x126] = 0x7F; $pool[0x127] = 0x40; $pool[0x128] = 0x0A
+    # entry 0 at 0x138, eight bytes, program 1 and key 60, with no terminating event: a walk that ran
+    # on would read entry 1's track open and the pool note below it
+    $pool[0x138] = 0xFE; $pool[0x139] = 0x02; $pool[0x13A] = 0x00
+    $pool[0x13B] = 0x81; $pool[0x13C] = 0x01; $pool[0x13D] = 0x3C; $pool[0x13E] = 0x7F; $pool[0x13F] = 0x00
+    # entry 1 at 0x140: open track 1 at +0x18 from this entry, past its own last byte
+    $pool[0x140] = 0x93; $pool[0x141] = 0x01; $pool[0x142] = 0x18; $pool[0x143] = 0x00; $pool[0x144] = 0x00
+    $pool[0x145] = 0xE0
+    # the shared track at 0x158: program 1, key 72, end
+    $pool[0x158] = 0x81; $pool[0x159] = 0x01; $pool[0x15A] = 0x48; $pool[0x15B] = 0x7F; $pool[0x15C] = 0x00; $pool[0x15D] = 0xE0
+    Set-U32 $pool 0x12C 0x08; Set-U16 $pool 0x130 0
+    [Array]::Copy($seq, 0x180, $pool, 0x180, 0x60)
+    [Array]::Copy($seq, 0x200, $pool, 0x200, 0x70)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'pool.sdat'), $pool)
+
+    $poolArchive = [DqixSseqArchive]::Read($pool, 0, 'pool.sdat')
+    $first = [DqixSseq]::ReadArchiveEntry($poolArchive, 0, 'pool.sdat')
+    $second = [DqixSseq]::ReadArchiveEntry($poolArchive, 1, 'pool.sdat')
+    $firstKeys = @(); foreach ($t in $first.TrackList) { foreach ($n in $t.NoteList) { $firstKeys += $n.Key } }
+    $secondKeys = @(); foreach ($t in $second.TrackList) { foreach ($n in $t.NoteList) { $secondKeys += $n.Key } }
+    if ($firstKeys.Count -ne 1 -or $firstKeys[0] -ne 60) { throw "entry 0 read $($firstKeys.Count) note(s): $($firstKeys -join ',')" }
+    if ($secondKeys.Count -ne 1 -or $secondKeys[0] -ne 72) { throw "entry 1 read $($secondKeys.Count) note(s): $($secondKeys -join ',')" }
+    Write-Output 'PASS: An entry stops at its own record, and a track it opens in the shared pool is still read'
+
     # SSBR: the bank archive the app names in its signature list. No retail SDAT here holds one (measured:
     # 0 of 186, 561 and 967 FAT records), and no published layout describes its records, so the honest
     # behaviour is to list the file by its size, say what is missing, and export the bytes unchanged.
