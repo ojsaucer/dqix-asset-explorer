@@ -102,3 +102,56 @@ and both pinned `dqix-decomp` trees. None of them names these members.
 - The English iteminfo package holds no itemplace2 or itemdrop2 member; the CSV reflects what is
   there (four languages each).
 - No preview was run. Everything above is from real runs on the retail ROM.
+## Update, later the same day: the four next families close on their length
+
+`actdt_a`, `actdt_b`, `mon_trv1` and `mon_trv2` are now **proved**, by a test that closes on the
+member length (`tests/readers/refused/Invoke-DqixStrideProof.ps1`, exit 0, 20 of 20 members).
+
+The head of all four is the same shape, and the sum proves both parts of it:
+
+- bits 0-11 of the head u32 = **record count**;
+- bits 12-31 of the head u32 = **text size**;
+- `4 + count x stride + textSize == member length`, and the text area is NUL-terminated strings that
+  end on the member's last byte.
+
+| Family | Stride | Count per member | Members | Records |
+|---|---:|---:|---:|---:|
+| actdt_a | 60 B | 63 | 5 | 315 |
+| actdt_b | 60 B | 618 | 5 | 3,090 |
+| mon_trv1 | 8 B | 345 | 5 | 1,725 |
+| mon_trv2 | 8 B | 345 | 5 | 1,725 |
+| **total** | | | **20** | **6,855** |
+
+Specs: `docs/specs/actdt-a-table.md`, `docs/specs/actdt-b-table.md`, `docs/specs/mon-trv-table.md`.
+
+What stays raw: every field inside the 60-byte and 8-byte records. For `mon_trv1`/`mon_trv2` the
+second u32 behaves like a text offset and 3,430 of 3,450 records land on a string start; the 20 that
+do not keep their text empty. No record is given a name in `actdt_a` or `actdt_b`: their tails hold
+92/86/89/92/96 and 318/317/316/315/505 strings against 63 and 618 records, so one name per record is
+ruled out by the count.
+
+### New ranking
+
+| Rank | Family | Occurrences | Outcome |
+|---:|---|---:|---|
+| 1 | itemexpl | 11 | proved: 5,890 descriptions |
+| 2 | actdt_a | 7 | **proved**: 63 x 60 B, 315 records |
+| 3 | actdt_b | 7 | **proved**: 618 x 60 B, 3,090 records |
+| 4 | item_tmn | 6 | proved: 70 records, 71 names per language |
+| 5 | mon_trv2 | 6 | **proved**: 345 x 8 B, 1,725 records |
+| 6 | mon_trv1 | 6 | **proved**: 345 x 8 B, 1,725 records |
+| 7 | enchab | 6 | refused, named reason |
+| 8 | strstd | 6 | refused, named reason |
+| 9 | skl_art | 6 | refused, named reason |
+| 10 | itemdrop2 | 5 | proved: 263 x 4 languages |
+| 11 | itemplace2 | 5 | proved: 747 x 4 languages |
+| 12 | tv | 2 | refused, named reason |
+| 13-20 | actdamage_a, actdamage_b, expadj, verinfo, itembtlprm, mon_moddata, actname, mons_info2 | 1 each | refused, named reason |
+
+**Eight families are proved, covering 53 of the 81 occurrences this ranking lists. 28 occurrences in
+12 families stay refused; the largest of them is 6.** The next three to take are `enchab`, `strstd`
+and `skl_art`, all at 6.
+
+The tool that produced this pass is `tests/readers/refused/Invoke-DqixRefusedProbe.ps1`
+(`refused-probe.txt`), which measured the head, the text start, the string count and every even
+stride division before the proof was written. Its output is in `%TEMP%\a03-probe\`.

@@ -42,3 +42,18 @@ Rows with `family=itemplace2` in `%TEMP%\a03-refused\refused-families.csv` and `
 ## Not proved
 
 The meaning of `value`, the `extra` bit, the high head bits, the 11,586 B tail.
+## Update, later on 2026-12-11: typed export and the English container
+
+The values are now exported on their own, with the item id and the raw value as separate columns:
+`tests/export/tables/DqixItemSideExport.cs` (exit 0), output
+`%TEMP%\a03-itemside\item-side-tables.csv`, columns `family, language, record, item_id, raw_value,
+raw_id_word, member, source_path`. See `docs/workbench/item-side-tables-2026-12-11.md`.
+
+The in-range check is not a fixed range: the item-name id column of the same language is read first
+(1,178 ids, 12,170 to 22,290), and every exported item id must sit inside it and be present in it.
+**747 of 747 pass in each of the four readable members** (2,988 rows, 0 failures).
+
+Correcting one line above: **the English package does hold `itemplace2`**, and its census SHA-256
+(`e37cd8c3…`) is identical to the German one. It is not read because `iteminfo_en.gp2` uses a GPC2
+decode method (3) that the frozen member reader does not decode, so the exporter reports the
+container as refused. No row is copied between languages.

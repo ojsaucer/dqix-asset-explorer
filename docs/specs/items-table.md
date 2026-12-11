@@ -81,3 +81,18 @@ named as raw.
 - Every `itemsort` value and every `itemdt` field other than the 32-byte stride and the id offset.
 - `itemdt_def.nat`: 15,780 bytes whose layout is not read here.
 - The per-category live record counts (the head count field was not located).
+## Correction, later on 2026-12-11: the count at +0x00 is proved for English only
+
+`tests/readers/refused/DqixItemIds.cs` read all five `itemname_<lang>.nat` members. The u16 at
+`+0x00` is the record count in the English member (1,178), but **not** in the others: German, French
+and Italian read **50,330** there, Spanish **17,562**. The table above still holds for
+`itemname_en.nat`; do not use `+0x00` as the count for the other four.
+
+What still holds in every language: the id u16 at `+0x0C` walks **1,178** ids from the proved record
+area before it leaves the item id range 0x2F8A-0x5712, and every tail holds at least one name per id
+(2,246 names for English, 2,325 French, 2,086 German, 2,027 Spanish, 1,958 Italian: a singular and a
+plural name per record, plus the extra names the tail holds). The five id columns are identical as
+sets.
+
+Used by `tests/export/text/DqixTextExport.cs` (the itemexpl join) and
+`tests/export/tables/DqixItemSideExport.cs` (the item id range check).

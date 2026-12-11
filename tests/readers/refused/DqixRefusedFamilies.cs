@@ -104,6 +104,15 @@ public static class DqixRefusedFamilies
         return result;
     }
 
+    // Public view of the frozen GPC member decoder, so the exporters and the probe reuse this one
+    // decoder instead of writing another.
+    public static List<KeyValuePair<string, byte[]>> ReadMembers(byte[] container, string source)
+    {
+        List<KeyValuePair<string, byte[]>> list = new List<KeyValuePair<string, byte[]>>();
+        foreach (Member m in GpcMembers(container, source)) list.Add(new KeyValuePair<string, byte[]>(m.Name, m.Data));
+        return list;
+    }
+
     static string Text(byte[] d, int at)
     {
         if (at < 0 || at >= d.Length) return "";
