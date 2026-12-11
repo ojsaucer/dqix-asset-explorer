@@ -33,6 +33,7 @@ $samples = @{}
 $scripts = 0
 $scriptFiles = 0
 $binCount = 0; $binScript = 0; $binText = 0; $binOpaque = 0
+$datFiles = 0; $datMembers = 0
 $opaqueNames = New-Object System.Collections.ArrayList
 $refusals = New-Object System.Collections.ArrayList
 
@@ -175,6 +176,20 @@ foreach ($file in Get-ChildItem $Root -Recurse -File) {
         else { $binOpaque++; if ($opaqueNames.Count -lt 12) { [void]$opaqueNames.Add($label) } }
         continue
     }
+    if ($ext -eq '.dat') {
+        # A .dat can be a Level-5 PAC of scripts (spell, spell2, battleaction).
+        # Split it with the PAC reader and read one script per member.
+        $entries = $null
+        try { $entries = [DqixGraphics]::ReadPac($bytes) } catch { $entries = $null }
+        if ($null -ne $entries -and $entries.Count -gt 0) {
+            $datFiles++; $datMembers += $entries.Count
+            foreach ($entry in $entries) {
+                Add-Script -Bytes $entry.Data -Label ($label + '/' + $entry.Name)
+                if ($lastOk) { $scriptFiles++ } else { [void]$refusals.Add($label + '/' + $entry.Name + ': ' + $lastWhy) }
+            }
+            continue
+        }
+    }
     Add-Script -Bytes $bytes -Label $label
     if ($lastOk) { $scriptFiles++ } else { [void]$refusals.Add($label + ': ' + $lastWhy) }
 }
@@ -194,6 +209,7 @@ foreach ($archive in (Get-ChildItem $Root -Recurse -File -Include '*.amdj', '*.a
 
 $sorted = $opcodes.GetEnumerator() | Sort-Object Value -Descending
 Write-Host ".bin split: total $binCount, script $binScript, text $binText, opaque $binOpaque"
+Write-Host ".dat split: containers $datFiles, member scripts $datMembers"
 Write-Host "script files parsed: $scriptFiles, instructions: $scripts"
 Write-Host "refusals by name: $($refusals.Count)"
 $reasons = @{}

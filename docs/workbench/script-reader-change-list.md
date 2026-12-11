@@ -53,9 +53,14 @@ run.
 | instructions | 62,089 | **62,188** |
 | refusals | 15 | **9**, all named in `refused-tables.md` |
 
+The current totals are **1,806 files and 64,317 instructions**, with **6 refusals**. The three `.dat`
+files were removed from the refusal list later: they are Level-5 PACs of 81 scripts
+(`docs\specs\pac.md`, section 5).
+
 ## 4. Acceptance
 
 - `bin\apinfo.bin` reads 4,012 instructions; `bin\charapreset.bin` reads 30.
-- `bin\spell.dat` is refused with `does not fit` and its count `825258099`, not with an LZ error.
+- `bin\spell.dat` is now split as a Level-5 PAC into 14 records, and each record reads as a script. It
+  is no longer refused; a file that is neither NARC nor PAC is still refused by name.
 - `scenario\str_inn.bin` reads 16 instructions; `bin\percol.bin` 17; `map\ineventdata3.bin` 17.
 - `D14.npc`, `S06.npc`, `S12.npc` read both members each.

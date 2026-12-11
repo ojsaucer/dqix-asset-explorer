@@ -102,7 +102,31 @@ These are NARCs. The existing NARC reader reads all 141 members with no refusal.
 `DqixGraphics.ReadPac` refuses them, because header word `80` is not there. The fix is a stamp branch,
 not a new parser.
 
-## 5. What this resolves, and what it does not
+## 5. Three `.dat` files are PACs too
+
+The same record layout reads `bin\spell.dat`, `bin\spell2.dat` and `bin\battleaction.dat`:
+
+| File | Records | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `bin\spell.dat` | 14 | 6,368 | `62e5a00e3fb76c1156715261ca45cd1d00daba49dae70bdbe3fd9bc2cdc4c5c3` |
+| `bin\spell2.dat` | 14 | 6,368 | `77c11b2c3193efe437b154c897c9d07c4bf8d76fd9510cf12479e7c1961035a0` |
+| `bin\battleaction.dat` | 53 | 20,032 | `ee265ed665bfd155f6b7015c98d6c3168149c8200a620af5835276ef75afaa8f` |
+
+`DqixGraphics.ReadPac` reads all 81 records with no change. Every record name is a record label, not a
+path to another file, and every payload parses as a script (81 of 81, raw first and LZ on failure).
+
+**One difference from the other PACs:** the bytes after the name's NUL are not zero. The same template
+text sits there in every record (`\resource\`, then CP932 bytes, then `\out\sp409.bact`). Only the bytes
+before the first NUL are the name. A reader must stop at the NUL and must not treat the whole 64-byte
+field as a name.
+
+So `spell.dat` and `spell2.dat` are archives of 14 battle-action scripts each, and `battleaction.dat`
+is an archive of 53. They are not tables of paths, and not scripts.
+
+`docs\workbench\battleaction-index-test.md` tests the guess that `battleaction.dat` indexes the 84
+members of `skill\actspl.nsarc`: **1 of 53 positions agree**, so it does not.
+
+## 6. What this resolves, and what it does not
 
 Resolved:
 
@@ -111,26 +135,21 @@ Resolved:
 - The effect family: `data\effect\ev001_kenhikari.pac` holds `ev001_kenhikari.nsbmd`, `.nsbca`,
   `.nsbma`, `.nsbta` and `.bcfg`.
 
-**Not resolved: `.bact` does not live in `.pac`.** The scan over 123 Level-5 PAC files finds **0**
-`.bact` members. The names in `battleaction.dat` resolve elsewhere:
+**`.bact` does not live in a `.pac` file.** The scan over 123 Level-5 PAC files finds **0** `.bact`
+members, and the three `.dat` files that carry `.bact` data are PACs themselves (section 5). Checked
+against every other container — 35,418 distinct member names from 123 PAC files, 4,129 NARCs and 1,671
+GPC2 archives — 20 of the 53 `battleaction.dat` names also exist in `data\skill\actspl.nsarc` (84
+members, `sp009.bact` … `sp912.bact`). The other 48 names have no member in any container and need none:
+each is a record label inside a `.dat`.
 
-| File | Distinct `.bact` names | Resolve | Where |
-| --- | --- | --- | --- |
-| `bin\battleaction.dat` | 55 | **49** | `data\skill\actspl.nsarc` (84 members, `sp009.bact` … `sp912.bact`) |
-| `bin\spell.dat` | 16 | 0 | no container holds these names |
-| `bin\spell2.dat` | 16 | 0 | no container holds these names |
-
-The index used for that check holds 35,418 distinct member names from 123 PAC files, 4,129 NARCs and
-1,671 GPC2 archives. So the `.pac` member index does not answer the `.dat` path question; the NARC
-reader answers most of `battleaction.dat`, and the `spell`/`spell2` names are not this ROM's file
-names.
-
-## 6. Unproved
+## 7. Unproved
 
 - The fourth word at record + 76. It is constant inside one archive (`4,426,824` in `bg_iilist.pac`,
   `1,128,415,552` in `ev001_kenhikari.pac`) and changes between archives. It is not a length, an
   offset or a CRC that this census can check. Do not use it.
 - Whether a name can be exactly 64 bytes with no NUL. None was seen.
+- The template text after the name's NUL in the three `.dat` files (section 5). It is the same in every
+  record and is not part of any name.
 - No checksum over the record was found.
 
 ## For the port

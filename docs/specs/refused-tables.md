@@ -1,12 +1,27 @@
 # Tables the script reader refuses
 
-Nine files are refused by the script reader. This spec says what each one really is, and — where the
+Six files are refused by the script reader. This spec says what each one really is, and — where the
 picture does not fit a simple layout — says so and stops. Measured 2026-12-11. No layout below is
-invented; every field named here is one the bytes show.
+invented; every field named here is one the bytes show. The three `.dat` files that used to be refused
+are solved and stay in section 1, because the failed guess is worth keeping.
 
-## 1. `spell.dat`, `spell2.dat`, `battleaction.dat`: not a NUL list
+## 1. `spell.dat`, `spell2.dat`, `battleaction.dat`: solved, they are PACs
 
-The guess was a list of NUL-separated resource paths. **The guess fails.** Split on NUL and count:
+**These three are no longer refused.** They are Level-5 PAC containers (`pac.md`, section 5). The record
+name sits at the start of each 80-byte record, the payload follows it, and every payload is a script:
+
+| File | Records | Payloads that parse as scripts | Bytes |
+| --- | --- | --- | --- |
+| `bin\spell.dat` | 14 | 14 | 6,368 |
+| `bin\spell2.dat` | 14 | 14 | 6,368 |
+| `bin\battleaction.dat` | 53 | 53 | 20,032 |
+
+One caution for a reader: the bytes after the name's NUL are **not** zero. The same template text sits
+there in every record (`\resource\`, then CP932 bytes, then `\out\sp409.bact`). The name ends at the
+first NUL.
+
+**The earlier guesses.** A list of NUL-separated resource paths was tested and failed. Split on NUL and
+count:
 
 | File | Bytes | Parts after NUL split | Parts that look like a name/path | Parts ending `.bact` |
 | --- | --- | --- | --- | --- |
@@ -19,30 +34,33 @@ of `spell.dat` read `sp0100.bact\0resource\act\spex\x01 7\0ut\sp0133.bact\0#$%&'
 from byte 72 the bytes are small little-endian numbers and opcode-like pairs (`01 00 00 ff 1d 00 01 01
 41 42 0f 00 ...`).
 
-Membership is now measured, over 35,418 distinct member names from 123 `.pac` files, 4,129 NARCs and
-1,671 GPC2 archives (`Measure-DqixBactResolution.ps1`):
+The names are **record labels**, not paths. Each one names its own record inside the `.dat`. Measured
+against 35,418 distinct member names from 123 `.pac` files, 4,129 NARCs and 1,671 GPC2 archives
+(`Measure-DqixBactResolution.ps1`), **20 of the 53** `battleaction.dat` names also exist in
+`data\skill\actspl.nsarc` (84 members). The other **48** names have no member in any container, and they
+need none, because the payload is inside the `.dat`. The 48 are listed in
+`docs\workbench\battleaction-index-test.md`, section 4. That question is closed.
 
-| File | Distinct `.bact` names | Resolve | Where |
-| --- | --- | --- | --- |
-| `bin\battleaction.dat` | 55 | **49** | `data\skill\actspl.nsarc` (`sp009.bact` … `sp912.bact`, 84 members) |
-| `bin\spell.dat` | 16 | 0 | nowhere |
-| `bin\spell2.dat` | 16 | 0 | nowhere |
+`battleaction.dat` does **not** index `actspl.nsarc` by position: **1 of 53** positions agree. The 20
+shared names do ascend in the same order, which fits a filtered copy, not an index.
 
-`.bact` does not live in `.pac` at all: **0** `.bact` members in 123 Level-5 PAC files
-(`pac.md`, section 5). The names in `battleaction.dat` are real and the NARC reader reaches them. The
-names in `spell.dat` and `spell2.dat` (`sp0100.bact` and so on) are not this ROM's member names.
-
-**Verdict: no layout found. Not a name list, and not a script. Do not guess.** The two `spell` files are
-the same size and the same shape, which suggests one format, but nothing in the bytes says which. What
-is proved is only that some of the names they contain are real member names, and some are not.
+**Verdict: a container of scripts, with a name per record. Read it with the PAC reader, then read each
+member as a script.** The two `spell` files are the same size and shape; only record 0 differs
+(`sp0100.bact` against `sp0009.bact`).
 
 ## 2. `mapname.bin`: names are there, the mapping is not
 
-8,771 bytes. Names are Shift-JIS and readable: `デバッグフロア N`, `ベッドテスト`, `モンスターモデフ…`.
-The first word is `01 00`. Records do **not** have a constant shape: some are preceded by two `u16`
-words (`08 00 0c 00` + 12 bytes), some by three (`03 00 08 00 14 00` + 20 bytes), and the length word
-matches the text byte count in some records (12, 20) but is 2 short in others (14 against 16 bytes of
-text, where the text ends in an ASCII space and `N`).
+8,771 bytes, SHA-256 `9d15e0df53039a1dbfe1e622b6501857c107521b9743a4bfccce850a214bffd1`. Names are
+Shift-JIS and readable: `デバッグフロア N`, `ベッドテスト`, `モンスターモデフ…`. The first word is `01 00`.
+Records do **not** have a constant shape: some are preceded by two `u16` words (`08 00 0c 00` + 12
+bytes), some by three (`03 00 08 00 14 00` + 20 bytes), and the length word matches the text byte
+count in some records (12, 20) but is 2 short in others (14 against 16 bytes of text, where the text
+ends in an ASCII space and `N`).
+
+**First rule tried, and rejected.** `u16 count`, then `u16 id, u16 length, length bytes`
+(`Probe-DqixMapNameRule.ps1`). It reads record 0 as `id=8, length=14, デバッグフロア …`, then stops at
+offset 32: the 2-byte-short length has already moved the next record start, and the bytes read there
+are not a record (`id=25987, length=22659`). One rule that cannot walk the file is worse than none.
 
 The same name string also sits in the pool of `bin\debugstr.bin`, a 464-byte script with 20
 instructions, so the names are real game text. But the byte that would link a name to a map id is not
@@ -55,6 +73,7 @@ identified.
 | Measure | Value |
 | --- | --- |
 | size | 1,316 bytes |
+| SHA-256 | `d6d8e8ac9f3775ca0953b31924baec72ef89be446433ae2785b4ea4716587ec9` |
 | elements | **658** (`1316 / 2`, exact) |
 | first values | `438, 1, 2, 3, 4, 5, 6, 7` |
 | largest value | 10,280 |
@@ -63,11 +82,19 @@ The first element, **438**, is the record count of a file already measured indep
 `prm\mon_btldata.nat` is 57,820 bytes, and `132 × 438 + 4 = 57,820` exactly. So `mons_dmy.bin` opens with
 the monster record count, and that count agrees with the monster table's own size.
 
-The values after it are **not** an ascending list: they climb briefly and then jump
-(`7192, 4112, 4112, 4112, 3088, 2060, 3080, 5148` at the end, largest 10,280). The array could be pairs
-(658 = 2 × 329) or bare ids; both fit the length and neither is proved.
+The count splits the array exactly: **1 + 438 + 219 = 658**. The two blocks behave differently.
 
-**Verdict: `u16` array of 658 elements; 438 matches the monster count; the rest is unread.**
+| Range | Count | Min | Max | Distinct | Order |
+| --- | --- | --- | --- | --- | --- |
+| `v[1..438]` | 438 | 1 | 900 | 438 | non-decreasing, `1, 2, 3 …` with gaps (index 65 is 75) |
+| `v[439..657]` | 219 | 2,056 | 10,280 | 38 | not sorted (`4108, 3088, 3088, 5136 …`) |
+
+The first block is 438 distinct values in ascending order, so it reads as a sorted id list. The second
+block repeats 38 values across 219 slots, so it does not read as ids. Why 219, and what the second block
+holds, is not proved. The file may be `count`, then one value per monster, then a second table of 219.
+
+**Verdict: `u16` array of 658 elements in two blocks after the count; 438 matches the monster count; the
+meaning of either block is unread.**
 
 ## 4. `pack_lv5\fd_*.bin`, `fi_*.bin`: a text header, then numbers
 
@@ -82,20 +109,24 @@ sheet rule read from the shipped decoder and checked on all four files.
 ```powershell
 $b = [IO.File]::ReadAllBytes('<ws>\...\bin\spell.dat')
 (($b -split 0).Count)                       # NUL parts, 2467
+([DqixGraphics]::ReadPac($b)).Count         # records, 14
 [IO.File]::ReadAllBytes('<ws>\...\prm\mons_dmy.bin').Length / 2   # 658
 ```
 
+`DqixGraphics` comes from `CompileAll2.ps1`; the census script splits the three `.dat` files this way.
+
 ## 6. Unproved
 
-- The layout of the three `.dat` files. Some of their names are real member names; the layout is not.
+- The template text after the record name in the three `.dat` files (`pac.md`, section 5).
 - The id field in `mapname.bin`, and every record boundary.
-- What the 657 values after 438 in `mons_dmy.bin` mean.
+- What the 438 values and the 219 values after the count in `mons_dmy.bin` mean.
 - The two high flag bits, the `u16` key and the `+3` byte of the `fi` tables (`font-banks.md`, section 6).
 
 ## For the port
 
-Read none of these as scripts. `mons_dmy.bin` can be shown as a `u16` array with its count. `mapname.bin`
-can be shown as a list of names with no ids. The `.dat` files stay opaque until a layout is proved.
+Read none of these as a script. `mons_dmy.bin` can be shown as a `u16` array with its count and the
+block boundary. `mapname.bin` can be shown as a list of names with no ids. The three `.dat` files are
+containers: split them with the PAC reader, then read each member as a script.
 
 ## What a viewer needs
 

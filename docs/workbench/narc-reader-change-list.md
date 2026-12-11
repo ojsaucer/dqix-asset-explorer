@@ -19,18 +19,59 @@ already used by the census (stamp, order `0xFFFE`, version `0x0100`, size, block
 ## 2. Direct-open path
 
 `DqixGraphics.ReadPac` ends with "Unsupported PAC header (tdata packs and NARC require another
-decoder)." Add a NARC branch before that refusal:
+decoder)." Add one branch at the top of `ReadPac`, before the record walk. Do not remove the refusal
+below it: a file that is neither NARC nor a Level-5 PAC must still be refused by name.
 
-```
-if (NarcReader.IsNarc(data)) -> members with names "member<index>", ancestry "<file>/member<index>"
+```csharp
+public static List<PacEntry> ReadPac(byte[] data)
+{
+    List<PacEntry> entries = new List<PacEntry>();
+    if (NarcReader.IsNarc(data))
+    {
+        NarcFile archive = NarcReader.Read(data);              // sets Error, does not throw
+        Require(archive.Error == null, "NARC refused: " + archive.Error);
+        foreach (NarcMember member in archive.Members)
+        {
+            PacEntry entry = new PacEntry();
+            entry.Name = member.Name ?? ("member" + member.Index);   // stored name, else the index only
+            entry.NameBytes = member.NameBytes;                        // see section 4
+            entry.Data = member.Data;
+            entry.Index = member.Index;
+            entry.RecordOffset = member.RecordOffset;                  // new field, see below
+            entry.DataOffset = member.AbsoluteStart;                   // new field, see below
+            entry.Stride = member.Length;                              // a NARC has no per-member padding
+            entry.Unknown = 0;                                         // no word on a NARC record
+            entries.Add(entry);
+        }
+        return entries;
+    }
+    /* the existing Level-5 PAC walk, unchanged, with its refusal at the end */
+}
 ```
 
-Do not remove the refusal for other formats. Only NARC gets a branch.
+Three fields the census reader does not have yet, because it only needs `Name` and `Data`:
+
+| Field | Value | Why |
+| --- | --- | --- |
+| `NarcMember.NameBytes` | the raw name bytes from `BTNF`, Latin-1 | keeps the name's identity byte for byte |
+| `NarcMember.RecordOffset` | `0x10 + 0x0C + index * 8`, the FAT record | the PAC walk reports a record offset; a NARC must too |
+| `NarcMember.AbsoluteStart` | the data-section base plus `Start` | `Start` is relative to `GMIF + 8`, and `ReadPac` reports absolute offsets |
+
+Do not pass the NARC name through `SafeMemberName` here. That guard belongs to export, and a display
+name that fails it must not refuse the whole archive.
+
+**`DqixCoverage` must change with it.** Line ~590 writes `RecordOffset`, `DataOffset`, `Stride` and
+`RawNameBytesBase64` of exactly 64 bytes, because a Level-5 PAC name field is 64 bytes. A NARC name is
+as long as it is. Write `NameBytes.Length` bytes and let the reader report the length; do not pad a NARC
+name to 64 with zeros, which would invent bytes.
 
 Measured reach of that one branch (`docs\specs\pac.md`, section 4): three `.pac` files are NARCs —
 `event_lv5\inevent.pac` (2 members), `scenario\flditem.pac` (126) and `tmap\param.pac` (13). That is
 **141 members** the direct-open path refuses today, including the first `.dat` members that a container
 index can reach (`p_500.dat` … `p_514.dat`).
+
+The branch does not touch the `.dat` family: `spell.dat`, `spell2.dat` and `battleaction.dat` are
+Level-5 PACs and the existing walk already reads their 81 members (`docs\specs\pac.md`, section 5).
 
 ## 3. Structure check
 

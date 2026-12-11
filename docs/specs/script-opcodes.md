@@ -9,7 +9,7 @@ shows the argument shape, and names are proved only where §5 and §6 say so. Me
 The reader no longer uses a fixed count limit. A declared count is accepted when `count * 4` — the
 smallest possible instruction — fits between offset 16 and the end of the file. A count that cannot fit
 is refused with the count and the largest count that would fit. The old fixed limit of 20,000 never
-bound: the largest fitting count in the corpus is 5,004.
+bound: the largest fitting count in the corpus is 2,189.
 
 Each `.bin` file gets one of three classes, in this order:
 
@@ -22,20 +22,30 @@ Each `.bin` file gets one of three classes, in this order:
 The six opaque `.bin` files: `bin\mapname.bin`, `pack_lv5\fd_me.bin`, `pack_lv5\fd_s7.bin`,
 `pack_lv5\fi_me.bin`, `pack_lv5\fi_s7.bin`, `prm\mons_dmy.bin`.
 
-Three more files that look like this family are **`.dat`**, not `.bin`, and they are refused too:
-`bin\battleaction.dat`, `bin\spell.dat`, `bin\spell2.dat`. An earlier count of "152 script, 0 text,
-9 opaque" put these three in the `.bin` bucket; they are not in it. The `.bin` split is 155/0/6.
+Three files that look like this family are **`.dat`**, not `.bin`, and they are containers, not scripts:
+`bin\spell.dat`, `bin\spell2.dat` and `bin\battleaction.dat` are Level-5 PACs (`pac.md`, section 5).
+Read with the PAC reader they hold **81 members**, and all 81 parse as scripts:
+
+| File | Records | Payloads that parse |
+| --- | --- | --- |
+| `bin\spell.dat` | 14 | 14 |
+| `bin\spell2.dat` | 14 | 14 |
+| `bin\battleaction.dat` | 53 | 53 |
+
+An earlier count of "152 script, 0 text, 9 opaque" put these three in the `.bin` bucket; they are not in
+it. The `.bin` split is 155/0/6, and the `.dat` split is 3 containers and 81 member scripts.
 
 ## 2. Corpus
 
 | Measure | Value |
 | --- | --- |
-| script files read | **1,725** |
-| instructions | **62,188** |
-| refusals | **9**, all by name in §4 |
+| script files read | **1,806** |
+| instructions | **64,317** |
+| refusals | **6**, all by name in §4 |
 
-The 1,725 are 155 loose `.bin`, 148 `.npc` members, and the `.bmdj`/`.bmbl` members of the `.ambl` and
-`.amdj` archives, which are LZ10 or LZ11 wrapped.
+The 1,806 are 155 loose `.bin`, 81 members of the three `.dat` containers, 148 `.npc` members, and the
+`.bmdj`/`.bmbl` members of the `.ambl` and `.amdj` archives, which are LZ10 or LZ11 wrapped. Splitting
+the three `.dat` files added 81 files and 2,129 instructions, and removed 3 of the 9 refusals.
 
 **Read order matters.** A file is read raw first. Only when the raw read fails is an LZ wrapper tried,
 and only when its declared size is plausible (32 bytes to 8 MiB, and not equal to the stored length).
@@ -69,28 +79,25 @@ The sample is the first instruction of that opcode the census met.
 
 | File | Reason |
 | --- | --- |
-| `bin\battleaction.dat` | first word `808480883` does not fit in 20,032 bytes (largest 5,004) |
-| `bin\mapname.bin` | first word `524289` does not fit in 8,771 bytes (largest 2,189) |
-| `bin\spell.dat` | first word `825258099` does not fit in 6,368 bytes (largest 1,588) |
-| `bin\spell2.dat` | first word `808480883` does not fit in 6,368 bytes (largest 1,588) |
-| `pack_lv5\fd_me.bin` | first word `3157553` does not fit in 2,416 bytes (largest 600) |
-| `pack_lv5\fd_s7.bin` | first word `3157553` does not fit in 1,984 bytes (largest 492) |
-| `pack_lv5\fi_me.bin` | first word `3223089` does not fit in 3,473 bytes (largest 864) |
-| `pack_lv5\fi_s7.bin` | first word `3223089` does not fit in 3,128 bytes (largest 778) |
-| `prm\mons_dmy.bin` | first word `65974` does not fit in 1,316 bytes (largest 325) |
+| `bin\mapname.bin` | declared count `524289` does not fit in 8,771 bytes (largest 2,189) |
+| `pack_lv5\fd_me.bin` | declared count `3157553` does not fit in 2,416 bytes (largest 600) |
+| `pack_lv5\fd_s7.bin` | declared count `3157553` does not fit in 1,984 bytes (largest 492) |
+| `pack_lv5\fi_me.bin` | declared count `3223089` does not fit in 3,473 bytes (largest 864) |
+| `pack_lv5\fi_s7.bin` | declared count `3223089` does not fit in 3,128 bytes (largest 778) |
+| `prm\mons_dmy.bin` | declared count `65974` does not fit in 1,316 bytes (largest 325) |
 
 **Why they fail is now known, and it is not the count limit.** Their first word is text, not a number:
 
 | File | What it holds |
 | --- | --- |
-| `spell.dat`, `spell2.dat`, `battleaction.dat` | NUL-separated resource paths (`sp0100.bact`, `resource\act\...`) |
 | `mapname.bin` | a Shift-JIS name table: `01 00` count, then a `u16` field, a `u16` length and the text (`デバッグフロア N`) |
 | `pack_lv5\fd_*.bin`, `fi_*.bin` | a font pair: version string, counts, then a glyph table (`font-banks.md`) |
 | `prm\mons_dmy.bin` | a `u16` array: `0x01B6`, then `1, 2, 3, ...` |
 
-So they are readable data of other kinds, not scripts. `refused-tables.md` carries what each one holds:
-a `u16` array with a count that matches the monster table, a Shift-JIS name table with no proved id
-link, and three `.dat` files whose guessed NUL list was tested and **failed**.
+The three `.dat` files are no longer refused: they are PACs and their 81 members read (section 1).
+So the six remaining files are readable data of other kinds, not scripts. `refused-tables.md` carries
+what each one holds: a `u16` array with a count that matches the monster table, and a Shift-JIS name
+table with no proved id link.
 
 ## 5. `0x6c` in BMBL: a texture bank name, proved
 
@@ -124,14 +131,16 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measu
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixScriptFamilies.ps1
 ```
 
-Expected: `.bin split: total 161, script 155, text 0, opaque 6`; `script files parsed: 1725,
-instructions: 62188`; `refusals by name: 9`; `0x6c string arguments: 716; names with a stored .nsbtx
-member: 707`; `files with 0x73, by member extension: 381 .bmbl`.
+Expected: `.bin split: total 161, script 155, text 0, opaque 6`; `.dat split: containers 3, member
+scripts 81`; `script files parsed: 1806, instructions: 64317`; `refusals by name: 6`; `0x6c string
+arguments: 716; names with a stored .nsbtx member: 707`; `files with 0x73, by member extension:
+381 .bmbl`.
 
 ## 8. Unproved
 
 - Every opcode name except `0x6c` and `0x73`, and both of those only to the level above.
-- The four other data kinds behind the nine refusals.
+- The three data kinds behind the six refusals: one Shift-JIS name table, two font pairs and one `u16`
+  array.
 - Whether the nine unresolved `0x6c` names are broken references or live elsewhere.
 
 ## For the port
