@@ -188,3 +188,18 @@ The reference machine question is settled: see section 1.1.
 Every agent adds a row or updates a state with its evidence date and the command or file that proves it.
 A state may go up only with new evidence. When a claim in an older document changes, add a line to
 section 2 and leave the old text in place.
+
+## 5. Numbers from the accepted workspace
+
+Workspace `C:\Users\johnn\Desktop\v1-acceptance\ws-clean\a5bbe96f69256d97\b-251d452f2153`.
+Gap of 2026-12-11 02:25. Load at both ends: **no gate, no prepare, no other DQIX process**.
+
+| Quantity | Value | How |
+| --- | --- | --- |
+| Warm startup, run 1 | **9,578 ms** | `-ValidateOnly`, warm cache |
+| Warm startup, run 2 | **8,601 ms** | same, second run |
+| Prepared catalog | **54,147 ms** | `-CatalogProbe`, warm cache |
+
+Not yet taken, because no switch measures them: shell interactive, cached search, cached preview,
+first uncached preview. D15's older catalog figure was 27,774 ms; this measurement is 54,147 ms on a
+different workspace and is the number that stands.
