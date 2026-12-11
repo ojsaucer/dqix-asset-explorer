@@ -928,3 +928,52 @@ public static class DqixModelSkin
 
     private static void Check(bool condition, string error) { if (!condition) throw new InvalidDataException(error); }
 }
+
+// One textured frame of a model with its material animation applied, through the same two calls the
+// preview panel makes: DqixModelSkin.ApplyMaterialAnimation, then DqixModelRasterizer.Render. The
+// texture for a part is the native one, or the pattern texture the frame names when the caller supplies
+// it. Nothing writes texel bytes: a pattern frame swaps which verified image is sampled.
+public static class DqixModelMaterialCapture
+{
+    public static DqixModelFrame Render(DqixModelMesh mesh, int frame, Func<string, DqixModelTexture> resolve,
+        int width, int height, out int submitted)
+    {
+        submitted = 0;
+        if (mesh == null || mesh.Parts.Count == 0) return null;
+        DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
+        DqixModelCamera camera = new DqixModelCamera();
+        if (!mesh.Bounds.IsEmpty)
+        {
+            camera.Center = new Point3D(
+                mesh.Bounds.X + mesh.Bounds.SizeX / 2, mesh.Bounds.Y + mesh.Bounds.SizeY / 2, mesh.Bounds.Z + mesh.Bounds.SizeZ / 2);
+            camera.Radius = Math.Max(1e-4, Math.Sqrt(
+                mesh.Bounds.SizeX * mesh.Bounds.SizeX + mesh.Bounds.SizeY * mesh.Bounds.SizeY + mesh.Bounds.SizeZ * mesh.Bounds.SizeZ) / 2);
+        }
+        camera.Reset((double)width / Math.Max(1, height));
+        Func<DqixModelPart, DqixModelTexture> textures = delegate (DqixModelPart part)
+        {
+            if (resolve == null) return null;
+            DqixModelTexture texture = null;
+            if (!String.IsNullOrEmpty(part.PatternTexture)) texture = resolve(part.PatternTexture);
+            if (texture == null && !String.IsNullOrEmpty(part.TexturePath)) texture = resolve(part.TexturePath);
+            return texture;
+        };
+        DqixModelFrame target = new DqixModelFrame(width, height);
+        submitted = DqixModelRasterizer.Render(target, camera, mesh.Parts, textures, new DqixModelRasterOptions(), CancellationToken.None);
+        return target;
+    }
+
+    // The texture names a frame resolves, so a caller can report what each picture carries.
+    public static List<string> FrameTextures(DqixModelMesh mesh, int frame)
+    {
+        var names = new List<string>();
+        if (mesh == null) return names;
+        DqixModelSkin.ApplyMaterialAnimation(mesh, Math.Max(0, frame));
+        foreach (DqixModelPart part in mesh.Parts)
+        {
+            string name = String.IsNullOrEmpty(part.PatternTexture) ? null : part.PatternTexture;
+            if (name != null && !names.Contains(name)) names.Add(name);
+        }
+        return names;
+    }
+}

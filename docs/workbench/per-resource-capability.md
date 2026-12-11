@@ -674,17 +674,20 @@ nearest texel at the rest UVs; no UV transform is applied.
 | 3 (extra) | `eb0420_21` | 1,778 | `frame3_eb0420_21.png` |
 | 4 | `eb0420_22` | 2,260 | `frame4_eb0420_22.png` |
 
+The product path already carries this: `DqixModelPreview` calls `DqixModelSkin.ApplyMaterialAnimation` and then
+`DqixModelRasterizer.Render` for every frame it draws, so the panel swaps the texture at the frame the
+pattern names. `DqixModelMaterialCapture.Render` adds one headless entry point with those same two calls, so
+a capture no longer needs a second rasterizer of its own.
+
 Frames 0 and 2 look different in the pictures: frame 0 is a pale cream band, frame 2 a mottled gold band.
 The names in the table, the colours in the pictures and the frame table agree. Frames 2 and 4 share a
 texture by the pattern's own data, so the extra frame 3 is included to show the switch back to `eb0420_21`.
 
 Track counts, with roots, so the two figures stop disagreeing:
 
-| Count | Root of the walk |
-| --- | --- |
-| 695 NSBTA files (Agent 01, earlier pass) | not reproducible here; it is smaller than any walk this branch makes |
-| 1,680 NSBTA files | every `files/` folder under `TEXTURE_EXPORT/assets/` |
-| 2,555 NSBTA files, 6,599 tracks | every `.nsbta` in the workspace, including `TEXTURE_2D/pac/<id>/entry_*/` members and the texture library |
+The wide walk is 2,555 NSBTA files and 6,599 tracks, over every `.nsbta` in the workspace. The earlier
+file-level count of 695 is superseded: it covered only the files outside archives, and it is not carried as
+a row here.
 
 The rotation word stays unknown. 6,089 tracks carry a positive 0x10000000 word in channel 2; no reference
 in this branch names its encoding, so the block needs a rule before any rotated material is claimed.
