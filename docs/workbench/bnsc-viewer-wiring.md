@@ -42,7 +42,17 @@ native asset.
 and a pack without a `.bncl` fails with the named message. Register it in `tests/registry.json` as
 `real-checkpoint`, `Gate: false`.
 
-## 5. What the user sees
+## 5. Batch export
+
+The tool already writes a whole export set: `Invoke-DqixBnscCompose.ps1 -All -ExportRoot <ws>\Exports`
+creates `<ws>\Exports\screens-<timestamp>\`, one PNG per screen plus `manifest.json`. The manifest lists
+the source `.bnsc`, its `.bncg` and `.bncl` with their SHA-256 values, the PNG name and its hash, the
+size and the count of flipped tiles. A run writes a new folder and never reuses one.
+
+For the app, the same call belongs behind an **Export all screens** button that writes into the export
+basket folder; the PNGs are derived previews, so they stay out of the native baskets.
+
+## 6. What the user sees
 
 149 screens become drawable, at native size, with no missing pieces: the batch composed all 149 with
-zero failures.
+zero failures, and the export set holds 149 PNGs and one manifest.

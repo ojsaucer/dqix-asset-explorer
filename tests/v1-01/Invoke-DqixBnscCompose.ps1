@@ -13,7 +13,8 @@ param(
     [string]$Out = '',
     [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data',
     [switch]$All,
-    [string]$OutDir = ''
+    [string]$OutDir = '',
+    [string]$ExportRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -124,9 +125,17 @@ function Find-Members {
 }
 
 if ($All) {
-    if (-not $OutDir) { throw "-All needs -OutDir" }
-    if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
+    if (-not $OutDir -and -not $ExportRoot) { throw "-All needs -OutDir or -ExportRoot" }
+    if ($OutDir -and -not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
     $ok = 0; $fail = 0; $failures = New-Object System.Collections.ArrayList; $flips = 0; $pacs = 0
+    $manifest = New-Object System.Collections.ArrayList
+    $exportDir = ''
+    if ($ExportRoot) {
+        # One folder per run, never an existing one, and never a real workspace.
+        $exportDir = Join-Path $ExportRoot ('screens-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        New-Item -ItemType Directory -Path $exportDir -Force | Out-Null
+        $OutDir = $exportDir
+    }
     # '$pac' would collide with the -Pac parameter: PowerShell names are case-insensitive.
     foreach ($file in Get-ChildItem $Root -Recurse -Filter '*.pac') {
         $pacs++
@@ -147,11 +156,42 @@ if ($All) {
             $png = Join-Path $OutDir ($file.BaseName + '__' + $scr.Name + '.png')
             $image.Bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
             $image.Bitmap.Dispose()
+            if ($exportDir) {
+                $hash = (Get-FileHash -LiteralPath $png -Algorithm SHA256).Hash.ToLowerInvariant()
+                [void]$manifest.Add([pscustomobject]@{
+                    pac = $file.Name
+                    screen = $scr.Name
+                    screenSha256 = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($scr.Data)).Replace('-', '').ToLowerInvariant()
+                    chars = $char.Name
+                    charsSha256 = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($char.Data)).Replace('-', '').ToLowerInvariant()
+                    palette = $p.Name
+                    paletteSha256 = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($p.Data)).Replace('-', '').ToLowerInvariant()
+                    png = [IO.Path]::GetFileName($png)
+                    pngSha256 = $hash
+                    width = $image.Width
+                    height = $image.Height
+                    flippedTiles = $image.Flips
+                })
+            }
             $ok++; $flips += $image.Flips
         }
     }
     Write-Host "scanned $pacs PACs; composed $ok, failed $fail, screens using flip bits: $flips"
     if ($script:firstError) { Write-Host ("first read error: " + $script:firstError) }
+    if ($exportDir) {
+        $manifestPath = Join-Path $exportDir 'manifest.json'
+        $summary = [pscustomobject]@{
+            tool = 'Invoke-DqixBnscCompose.ps1'
+            written = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz')
+            screens = $ok
+            failed = $fail
+            flippedTiles = $flips
+            items = $manifest
+        }
+        $summary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+        Write-Host ("export " + $exportDir)
+        Write-Host ("manifest " + $manifestPath)
+    }
     $failures | Select-Object -First 20 | ForEach-Object { Write-Host "  $_" }
     return
 }
