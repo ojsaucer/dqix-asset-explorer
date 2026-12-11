@@ -1372,7 +1372,21 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    // The one list of library sections. Every name, index and length comes from here, so adding a
+    // section is one entry and no second array can fall out of step with it. SectionCheck reads this
+    // list too, so the headless proof and the window can never disagree about what a section is.
+    public static readonly string[] SectionNames = new string[]
+    {
+        "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols",
+        "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies"
+    };
+    private readonly SectionState[] sectionStates = CreateSectionStates();
+    static SectionState[] CreateSectionStates()
+    {
+        SectionState[] states = new SectionState[SectionNames.Length];
+        for (int i = 0; i < states.Length; i++) states[i] = new SectionState();
+        return states;
+    }
     private readonly Button[] sectionButtons = new Button[6];
     // One row per family in the navigation column, with its group header. The six original sections
     // keep their two-line measured rows; the data and research families use one-line rows so the
@@ -1427,7 +1441,7 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[activeSection]; } }
+    public string ActiveSection { get { return SectionNames[activeSection]; } }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -1457,7 +1471,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }, section);
+        int index = Array.IndexOf(SectionNames, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1558,7 +1572,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + (index >= 0 && index < 6 ? new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index] : "no heading recorded");
             }
             if (index < 2)
             {
@@ -4140,7 +4154,7 @@ public sealed class DqixTextureViewer : Form
         for (int section = 0; section < sectionStates.Length; section++)
         {
             string saved;
-            if (shellLayout.Queries.TryGetValue(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[section], out saved))
+            if (shellLayout.Queries.TryGetValue(SectionNames[section], out saved))
                 sectionStates[section].Query = saved ?? "";
         }
         // The remembered search is in the shared box before the first query runs, so the page that
@@ -4178,7 +4192,7 @@ public sealed class DqixTextureViewer : Form
         shellLayout.Section = ActiveSection;
         shellLayout.AssetId = InspectedAssetId ?? "";
         shellLayout.Queries.Clear();
-        string[] names = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" };
+        string[] names = SectionNames;
         for (int section = 0; section < sectionStates.Length && section < names.Length; section++)
             if (!String.IsNullOrEmpty(sectionStates[section].Query)) shellLayout.Queries[names[section]] = sectionStates[section].Query;
         // The box on screen is what the user sees, so it is what is saved, even when the section state

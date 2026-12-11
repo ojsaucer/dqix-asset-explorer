@@ -10,11 +10,9 @@ namespace Dqix.Working
     /// </summary>
     public static class SectionCheck
     {
-        public static readonly string[] Sections = new string[]
-        {
-            "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols",
-            "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies"
-        };
+        // The window's own list, not a copy of it: a section added to the window is proved here, and a
+        // list that fell out of step could not be written down twice.
+        public static string[] Sections { get { return DqixTextureViewer.SectionNames; } }
 
         public sealed class Result
         {
