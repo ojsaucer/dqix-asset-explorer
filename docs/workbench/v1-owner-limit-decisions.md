@@ -1,97 +1,75 @@
-# Four V1.0 limits for the owner to decide
+# Four V1.0 limits: the owner's decisions
 
 Agent 04, 2026-12-11. Branch `csharp-migration`.
-**Nothing below is waived or approved.** Each item stays an open task until the owner answers it.
-Numbers are measured; cost and loss are estimates and say so.
+**The owner answered on 2026-12-11. All four are active work now. None is a waiver, and none is
+called an approved limit.** Each item names one owner and the evidence that will close it.
 
 ---
 
-## Limit 1 - 4,510 models whose texture cannot be bound
+## Decision 1 - material associations are not waived
 
-**What is refused.** 13,114 model occurrences exist. 4,210 export as glTF; 1,367 of those carry a
-texture. 4,510 models have no material record at all, and 1,844 textures that belong to them are only
-bound later or not at all. The export still writes geometry; it cannot name or attach the texture, so
-those models deliver as untextured geometry, never as a faithful textured export.
+**Owner:** Agent 02. **State:** active, L28.
 
-**Why the current evidence cannot resolve it.** The material record we read does not exist in those
-files, and the patch that would name the texture lives in code we have not proved: the pairing
-dictionary or the runtime loader path in the game binary. A guess from the file name is exactly the
-fabrication the directive forbids, so we stop at "no material record".
+The 4,510 models with no material record stay a defect. The owner does not accept them as a limit.
+Agent 02 now researches how the game really binds a texture to a model and must deliver:
 
-**What a fix would cost.** One focused research cycle: locate the runtime loader that binds a model to
-a texture, prove it on two or three of the 4,510, then write the fallback binder and re-run the model
-corpus. Estimate 3 to 5 working days, plus a full model corpus run (13,114 files).
+- a language-independent specification of the binding, written from loader evidence;
+- one reproducible case: a named model, its named texture, and the step that proves the pair;
+- no fabricated weights and no guessed pairings.
 
-**What the user loses if it stays open.** About one third of all models preview and export without
-their texture. Blender import still works, but the user must find the texture by hand.
+The 8,738 export refusals attributed to skin expressions are the same work: find the real cause
+before any export count moves.
+
+**Closes when:** the specification exists, at least one case is proved on our ROM, and the model
+corpus is rerun with the refusal reasons recounted.
 
 ---
 
-## Limit 2 - 30,993 files with no family (21,734 unique contents)
+## Decision 2 - 39% unidentified is not accepted
 
-**What is unidentified.** Of 79,695 files in the ROM population, 30,993 are unidentified: 21,734
-unique contents. The largest signature groups are `0x01000000` (6,586 files), `0x02000000` (3,762),
-`0x04000000` (1,979), `0x03000000` (1,930), `NARC` (1,195) and `0x06000000` (1,119). Every one is
-listed, hex-viewable and exportable byte for byte; none has an interpreted preview.
+**Owner:** Agent 03. **State:** active, L27 and L29.
 
-**Why the current evidence cannot resolve it.** We have no reader and no proved structure for these
-signatures. The `NARC` group is a real lead: those are containers we can open by signature but the
-census counts them as unidentified because the family rule did not classify them, so a rule fix, not
-new reverse engineering, may recover about 1,195 files. The rest need decompilation or a published
-format source before any name is honest.
+Step one is the known classification omissions, `NARC` (1,195 files) first. Step two groups the
+rest by extension, signature, compression, ancestry and structure, biggest family first. Step three
+reconciles the numbers with our older coverage statistics. A published percentage needs a
+reconciled denominator.
 
-**What a fix would cost.** The `NARC` rule fix is small: half a day plus a census rerun. The other
-26,000 files need family-by-family research: estimate 10 to 20 working days, and some will stay
-unknown. The rewritten per-resource census (open task L7) is needed first, or any number we publish
-will not reconcile.
-
-**What the user loses if it stays open.** Nearly 39% of the population is browsable and extractable
-but not understood. The product can truthfully say "unknown, bytes safe", not "complete".
+**Closes when:** the census rule has no known omission, every remaining family is grouped and
+counted, and the coverage page reconciles with the census.
 
 ---
 
-## Limit 3 - about 1,900 sound-effect sequence entries
+## Decision 3 - sound effects ship in V1.0
 
-**What is not exercised.** The retail SDATs hold SSAR sequence archives. The record counts are decoded:
-819 used records in `se_norm`, 1,081 used in `se_btl` (1,900 used in total), 812 and 2,513 unused, and
-no `SSBR` in the retail SDATs. Music is proved: 82 sequences, 82 banks, 59 wave archives, 723 samples;
-sequence 1 rendered 8,809 notes and 8,792 voices to an 88,931,982 B WAV in 1,356,990 ms, with 17
-unresolved notes. The 1,900 sound-effect entries have counts and structure but no play, no WAV and no
-MIDI export proved, and the shared sequence pools are not reconciled with them.
+**Owner:** Agent 03. **State:** active, L30.
 
-**Why the current evidence cannot resolve it.** The entries point into shared sequence and bank pools.
-A count is not a decode: we have not run the renderer on those entries, and we do not know how many
-resolve to a full instrument set. Proving them needs the same reader with a new entry path.
+All 1,900 used SSAR entries (819 `se_norm`, 1,081 `se_btl`) must be accessible, playable and
+exportable where the data allows. A refusal must name its reason.
 
-**What a fix would cost.** Estimate 2 to 4 working days: bind the SSAR entries to their sequences and
-banks, render a sample of at least 100, export WAV and MIDI, count refusals by reason, and add a
-rom-free suite with a synthetic SSAR.
-
-**What the user loses if it stays open.** About 1,900 short sound effects (menu, battle, UI) cannot be
-previewed or exported as audio, while music can. The Audio viewer shows the counts but not the sound.
+**Closes when:** the Audio viewer plays and exports a proved sample, the refusals are counted by
+reason, and a ROM-free suite covers the entry path with a synthetic SSAR.
 
 ---
 
-## Limit 4 - the clean-room run that acceptance needs
+## Decision 4 - clean room approved
 
-**What is not run.** A fresh preparation from a clean ROM, every section opened, as release
-acceptance (dossier D21). The ROM-free gate proves the code paths; it does not prove the product on a
-clean machine with a real ROM.
+**Owner:** Agent 01 with Agent 04. **State:** active, L24 and L31.
 
-**Why the current evidence cannot resolve it.** It needs two things we do not have in this chat: the
-owner's ROM file and the owner's explicit approval to start a 20 to 40 minute preparation that writes
-a new workspace.
+The owner approved **one** fresh preparation from the ROM into a new folder. That folder becomes
+the clean-room workspace for Phase D. Everything else in the clean room (`Test-DqixCleanRoom.ps1`)
+keeps its own approval rule.
 
-**What a fix would cost.** One preparation run of 20 to 40 minutes, then a manual pass through every
-viewer (about 30 to 45 minutes of clicking), on a machine with the ROM and with 62 GB free. No code
-change is expected; defects found would be new tasks.
+One preparation runs now: `C:\Users\johnn\Desktop\v1-acceptance\ws-clean`, started
+2026-12-11 01:49, ROM `v1-acceptance\rom\dqix.nds`. Nothing outside that folder is written.
 
-**What the user loses if it stays open.** V1.0 cannot be certified. Everything else can be green and
-the product still ships untested on the one path a new user takes first.
+**Closes when:** every viewer, export, dependency, portability and performance requirement is
+checked in that workspace, and the receipt is in the dossier.
 
 ---
 
-## What the owner is asked to do
+## Workspace blocker L26: the owner's rule
 
-For each limit: approve it as a V1.0 limit, or keep it as a blocker. Any answer other than "approve"
-leaves the task open in the ledger.
+Do **not** relax `CheckpointLocator`. Agent 01 makes `-Prepare` write the activation pointer
+(`prepared-workspace.json`) for every completed build, so a build whose own receipt says complete
+is accepted. A relaxation would hide the defect: the missing pointer is a real write that never
+happened.
