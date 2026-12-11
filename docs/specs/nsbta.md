@@ -78,3 +78,9 @@ Expected: `37`, `5`.
 - The unit of a U or V translation is a texture-coordinate unit after the 1.10.5 divide; the tool does
   not say how a given renderer wraps it.
 - Rate, blending between clips and playback are not in the file.
+
+## For the port
+
+A native implementation must apply the U and V samples per material per frame as a texture-coordinate
+transform. Channels 0 to 2 must stay unknown, not zero. The app marks them unsupported and passes the
+raw flag through.

@@ -115,3 +115,9 @@ Expected: `p_b178`, `14`, `3`, `3`, `3`.
   applied.
 - Animation (`NSBCA`) and visibility clips are separate formats and are not in this spec.
 - The exporter writes OBJ, MTL and PNG. It makes no claim about a renderer that draws the result.
+
+## For the port
+
+A native implementation must build node transforms from the model's own matrices, bind textures and
+palettes by name, and keep the material's GPU fields as data. The app decodes geometry and names,
+records the GPU fields, draws nothing itself and exports OBJ, MTL and PNG.

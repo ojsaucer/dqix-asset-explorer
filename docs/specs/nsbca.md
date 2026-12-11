@@ -85,3 +85,9 @@ Expected: `8`, `92`.
   the file.
 - No animation has been played back against a renderer here. The claim is that the clip decodes to the
   stored samples and matrices, not that a given engine draws the same frames.
+
+## For the port
+
+A native implementation must keep each rotation sample as an index into the pivot or basis table and
+choose the table from the per-frame flag. The app exports the index and the matrix, assumes 60 Hz and
+does not blend two clips.

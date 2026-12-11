@@ -94,3 +94,9 @@ Expected: `1196`, `256`, `192`, `12`, `1897684`, `57`, `56`.
   frame table; a picture comes only from FFmpeg, which is shipped with the application.
 - The header fields at 0x32 and the audio block layout are not parsed. No file of this ROM carries
   audio (`audio codec 0`), so those paths are unverified and are reported as such.
+
+## For the port
+
+A native implementation must hand the video payload to a Mobiclip decoder and honour the keyframe
+table, because a frame after a keyframe depends on earlier frames. Audio is not parsed and must stay
+opaque. The app shells out to FFmpeg for playback and export, so it never decodes the stream itself.

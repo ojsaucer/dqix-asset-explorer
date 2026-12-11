@@ -155,3 +155,9 @@ Expected: `1373`, `p_h175a.nsbtx`, `1`, `3375`.
 - Two `0x1C`-byte GPC2 archives elsewhere in the ROM are legitimately empty; they are not failures.
 - Method 2 appears once in this archive and is decoded by our reader; a second method-2 case has not
   been found to cross-check.
+
+## For the port
+
+A native implementation must decode every member to its declared length, keep member order and names,
+and treat a short or a long decode as an error. The app reads whole members into memory and refuses a
+mismatch; it does not stream.

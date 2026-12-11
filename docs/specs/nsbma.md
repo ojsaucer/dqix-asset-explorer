@@ -68,3 +68,9 @@ Expected: `37`, `65`, `0`.
 - GBATEK's page for this format is speculative; the field order above comes from the game's own data and
   from the reader's accepted files, not from a vendor document.
 - The rate and playback are not in the file.
+
+## For the port
+
+A native implementation must apply colour and polygon alpha per material per frame, and must choose and
+state its own blend between stored samples, because the file holds samples only. The app exports the
+stored samples without blending.

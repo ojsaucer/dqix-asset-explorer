@@ -103,3 +103,9 @@ Expected: `1220`, `1`, `20`.
   as a guess.
 - Names are matched case-sensitively for the model-to-bank binding, because the game compares raw
   16-byte names.
+
+## For the port
+
+A native implementation must keep the texel block and the palette block separate, and index texels
+through the palette named by the material, not by table order. Palette entry 0 is transparent only
+where the format says so; the app does not invent it.
