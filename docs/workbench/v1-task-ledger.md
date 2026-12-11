@@ -400,3 +400,58 @@ A saved index was considered and rejected. After the walk fix, a full directory 
 size, time and attributes of 129,369 files in **4.1 s**, so validating an index costs about what the
 walk costs, and a check of folder write times alone cannot see a file that was touched in place. Do
 not add an index without beating these numbers.
+
+### 5.14 One NARC, one parser: coverage and reader agree (2026-12-11 04:12)
+
+The coverage classifier had its own NARC parser, and on the accepted pack `eb0000.chr` it refused the
+file while the catalogue reader listed four members. Coverage now runs the reader's test (stamp plus
+`0xFFFE` at `0x04`), keeps its own strict chunk arithmetic, and takes the member list from
+`NarcReader.Read`. One log, same pack (`eb0000.chr`, 4,480 bytes,
+sha256 `6f01b75e8c859c8ffbc16eccec71a87c43097d1058c21a754bf47538e8a28c00`):
+
+| Source | Count | Ancestry | Member SHA-256 |
+| --- | --- | --- | --- |
+| Coverage tree | 4 | `@system\eb0000.chr/member0` … | 29270ce5…, eda23be4…, 28cc4e23…, 7d3a1803… |
+| Reader | 4 | container/member, offsets 136, 216, 556, 804 | same four hashes, same lengths 80, 340, 248, 3,676 |
+
+The coverage Detail is now `VerifiedMemberCount=4`; before the change the same file had no members.
+
+### 5.15 Coverage progress and cancel (2026-12-11 04:12)
+
+`DqixCoverage.Run` prints one line per pack (`Pack 567/3000: UNPACKED\pack1507.chr`) and takes a
+`CancellationToken`. The audit script passed `Write-Verbose` as its progress callback, so a normal run
+printed nothing at all; it now writes to the host and accepts `-CancelAfterSeconds`.
+
+- 3,000-pack fixture, `-CancelAfterSeconds 2`: stopped at pack 567 after **6.6 s** wall, exit 1, no
+  `coverage.csv`, `blockers.csv` or `summary.json`. The operation was canceled; nothing was written.
+
+### 5.16 The `-SelfTest` hang is a GDI+ failure, not the model decoder (2026-12-11 04:11)
+
+A managed stack on the stuck process (`dotnet-stack report`, Windows PID 20592, 76 s and 104 s after
+start) shows the main thread inside `Application.OnThreadException` → `Form.ShowDialog`: an invisible
+modal box at the off-screen window position, which is the hang. `Program.cs` installed the no-dialog
+handler only on `Application.Run`, so `-SelfTest` never reached it.
+
+With `Application.SetUnhandledExceptionMode(ThrowException)` set at the top of `SelfTest`, the same run
+prints the real failure and exits:
+
+```
+System.Runtime.InteropServices.ExternalException (0x80004005): A generic error occurred in GDI+.
+  at System.Drawing.Graphics.FillRectangle(Brush, Rectangle)
+  at System.Windows.Forms.SplitContainer.RepaintSplitterRect()
+  at System.Windows.Forms.SplitContainer.ResizeSplitContainer()
+  ... Control.OnResize ... WndProc ... DqixTextureViewer.RunSelfTest
+```
+
+It reproduces with **no** `-Model` argument: the run dies while the window is shown at
+`(-20000, -20000)`, before any panel is walked, so no picture is produced. The model decode path is
+not the cause of this stop. Next experiment: create the self-test window without a negative screen
+position and see whether the splitter repaint still fails.
+
+### 5.17 Known failure at this commit: Test-DqixTextureCoverage (2026-12-11 04:14)
+
+`Test-DqixTextureCoverage.ps1` stops at the first `ProvenanceBindings` assert with
+`The property 'Kind' cannot be found on this object` (StrictMode, `$ancestorBindings[0].Kind`), so the
+binding list is empty for `nested.bin > inner.bin > image.foo`. It fails the **same way with this
+turn's work stashed** at `d4ede6c`, so it is a defect from an earlier commit and not from the NARC
+change. It is unfixed.

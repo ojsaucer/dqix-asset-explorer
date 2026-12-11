@@ -379,6 +379,10 @@ namespace Dqix
         // the default during the migration.
         static int SelfTest(string[] args)
         {
+            // This path is started from a shell. A modal exception box on a window parked off-screen is
+            // an unkillable hang, and the exception text is the only useful result, so throw instead:
+            // Main prints it and the process exits non-zero.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
             CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
             string reportPath = Value(args, "-Report");

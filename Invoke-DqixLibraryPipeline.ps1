@@ -54,7 +54,7 @@ try {
         'Set-DqixCandidateContext.ps1','dqix-context-rules.json','dqix-language-evidence.json',
         'Recover-DqixWrappedNitro.ps1',
         'Add-DqixReplacementMetadata.ps1','Build-DqixTextureLibrary.ps1','DqixTextureCatalog.cs',
-        'Test-CuratedDqixLibrary.ps1','Audit-DqixTextureCoverage.ps1','DqixCoverage.cs','DqixGpcVerifier.cs','DqixExportRules.cs',
+        'Test-CuratedDqixLibrary.ps1','Audit-DqixTextureCoverage.ps1','DqixCoverage.cs','DqixNarc.cs','DqixGpcVerifier.cs','DqixExportRules.cs',
         'DqixTextureRoundTrip.cs','dqix-decomp-leads.json','dqix-asset-links.json',
         'Invoke-DqixLibraryPipeline.ps1','TEXTURE_EXPORT\files.csv','TEXTURE_2D\files.csv')) {
         $path=Join-Path $PSScriptRoot $name

@@ -9,7 +9,9 @@ using System.Text;
 public sealed class NarcMember
 {
     public string Name;
-    public int Start, Length;
+    // Start is relative to the GMIF image; Offset is absolute in the file. Coverage needs the absolute
+    // value because it copies the member straight out of the archive bytes.
+    public int Start, Offset, Length;
     public byte[] Data;
 }
 
@@ -86,6 +88,7 @@ public static class NarcReader
                 NarcMember member = new NarcMember();
                 member.Name = names != null && names[i] != null ? names[i] : "member" + i;
                 member.Start = start;
+                member.Offset = data + start;
                 member.Length = length;
                 member.Data = copy;
                 file.Members.Add(member);

@@ -13,7 +13,7 @@ if (!$root.StartsWith($PSScriptRoot + '\',[StringComparison]::OrdinalIgnoreCase)
 [IO.Directory]::CreateDirectory($root) | Out-Null
 Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixGraphics.cs",
     "$PSScriptRoot\DqixTextureEvidence.cs","$PSScriptRoot\DqixGpcVerifier.cs",
-    "$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixTextureGapAnalysis.cs") `
+    "$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixNarc.cs","$PSScriptRoot\DqixTextureGapAnalysis.cs") `
     -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 $script:assertions = 0
 function Assert([bool]$Ok,[string]$Message) {

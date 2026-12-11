@@ -323,7 +323,7 @@ Assert ($shared.Count -eq 1 -and $shared[0].Kind -eq 'VerifiedSharedPhysicalRoot
 Assert ($shared[0].RootProof.TargetSteps.Count -eq 3 -and $shared[0].RootProof.ReferencedSteps.Count -eq 3) 'both shared-root chains independently enumerated'
 Assert ($lookup['verified.gp1 > decompressed.gpc1 > ev999993200.chr > ev999993200.nsbmd'].Blockers -notmatch 'provenance-source-path-mismatch|provenance-byte-conflict') 'same physical-root/index/payload proof resolves namespace-only reference mismatch'
 Assert ($lookup['raw.foo > a.pac > image.foo'].MemberIndexChain -eq '0/0') 'GPC1 enumeration'
-Assert ($lookup.ContainsKey('numbered.foo > #00000')) 'NARC independent FAT enumeration'
+Assert ($lookup.ContainsKey('numbered.foo/member0')) 'NARC independent FAT enumeration'
 Assert ($lookup['duplicate.bin'].Blockers -match 'duplicate-member-name') 'duplicate member names retained and blocked'
 Assert ($lookup['cp932.pac'].Format -eq 'PAC' -and $lookup.ContainsKey('cp932.pac > '+$cpName)) 'CP932 fullwidth PAC names decoded without ASCII replacement'
 Assert (!$lookup.ContainsKey('spelling.pac::image.foo')) 'verified PAC spelling uses one ledger identity'
@@ -361,20 +361,20 @@ Assert ($lookup['texture.weird'].CoverageStatus -eq 'partial-exported-reviewed')
 Assert ($lookup['opaque.foo > opaqueimage.foo'].CoverageStatus -eq 'partial-exported') 'exported source does not imply usage completeness'
 Assert ($lookup['sixteen.foo'].CandidatesWithoutOccurrence -eq '1') 'candidate without occurrence reported'
 Assert ($lookup['texture.weird'].CandidatesWithoutOccurrence -eq '1') 'different original candidate identities do not collapse'
-Assert ($lookup['wrapped.foo > @lz10 > #00000'].SourceExported -eq 'True') 'recovered occurrence maps onto independently indexed member'
-Assert ($lookup['wrapped.foo > @lz10 > #00000'].RootOriginalIds -eq 'EXPORT:a5') 'recovery links original namespaced inventory ID'
-Assert ($lookup['wrapped.foo > @lz10 > #00000'].RecoveryRows -eq '1') 'verified recovery row counted once'
-Assert ($lookup['wrapped.foo > @lz10 > #00000'].StableSourceKey -match '^[0-9a-f]{64}$') 'portable stable source identity'
-Assert ($lookup['wrapped.foo > @lz10 > #00000'].Source -ceq $resource.Source) 'exact original recovery source retained separately from indexed ledger identity'
+Assert ($lookup['wrapped.foo > @lz10/member0'].SourceExported -eq 'True') 'recovered occurrence maps onto independently indexed member'
+Assert ($lookup['wrapped.foo > @lz10/member0'].RootOriginalIds -eq 'EXPORT:a5') 'recovery links original namespaced inventory ID'
+Assert ($lookup['wrapped.foo > @lz10/member0'].RecoveryRows -eq '1') 'verified recovery row counted once'
+Assert ($lookup['wrapped.foo > @lz10/member0'].StableSourceKey -match '^[0-9a-f]{64}$') 'portable stable source identity'
+Assert ($lookup['wrapped.foo > @lz10/member0'].Source -ceq $resource.Source) 'exact original recovery source retained separately from indexed ledger identity'
 foreach ($row in $coverage) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $expected = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($row.Source))).Replace('-','').ToLowerInvariant() }
     finally { $sha.Dispose() }
     Assert ($row.StableSourceKey -ceq $expected) 'stable source key matches exact Source UTF8 hash without index suffix'
 }
-$sourceAliases = $lookup['wrapped.foo > @lz10 > #00000'].SourceAliases | ConvertFrom-Json
-Assert ($sourceAliases -ccontains $resource.Source -and $sourceAliases -ccontains 'wrapped.foo > @lz10 > #00000') 'normalized recovery and exact original source aliases both reported'
-$replacement = $lookup['wrapped.foo > @lz10 > #00000'].ReplacementMetadata | ConvertFrom-Json
+$sourceAliases = $lookup['wrapped.foo > @lz10/member0'].SourceAliases | ConvertFrom-Json
+Assert ($sourceAliases -ccontains $resource.Source -and $sourceAliases -ccontains 'wrapped.foo > @lz10/member0') 'normalized recovery and exact original source aliases both reported'
+$replacement = $lookup['wrapped.foo > @lz10/member0'].ReplacementMetadata | ConvertFrom-Json
 Assert ($replacement.ReadOnly -and -not $replacement.WriteBackSupported) 'replacement capabilities are explicitly read-only'
 Assert ($lookup['wrapped.foo > @lz10 > member[0001]'].Blockers -match 'Opaque .bact') 'opaque recovery review preserved without treating wrapper bytes as member bytes'
 Assert (@($coverage | Where-Object {$_.Path -match '^[A-Za-z]:'}).Count -eq 0) 'portable relative paths'

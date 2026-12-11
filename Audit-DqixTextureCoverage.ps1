@@ -33,7 +33,9 @@ param(
     [string]$LibraryDirectory,
     [string]$CandidatePath,
     [Alias('RecoveryManifestPath')][string[]]$RecoveryManifestPaths = @(),
-    [Parameter(Mandatory = $true)][string]$OutputDirectory
+    [Parameter(Mandatory = $true)][string]$OutputDirectory,
+    # Cancels the audit between packs. A cancelled run leaves no summary, which is the proof it stopped.
+    [int]$CancelAfterSeconds = 0
 )
 # [CmdletBinding()] leaves $PSScriptRoot empty in param() defaults under -File.
 if(!$WorkspaceDirectory){$WorkspaceDirectory=$PSScriptRoot}
@@ -42,13 +44,21 @@ if(!$CandidatePath){$CandidatePath=(Join-Path $PSScriptRoot 'TEXTURE_CONTEXT_FIN
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not ('DqixCoverage' -as [type])) {
-    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixCoverage.cs'),(Join-Path $PSScriptRoot 'DqixGpcVerifier.cs'),(Join-Path $PSScriptRoot 'DqixExportRules.cs'))
+    Add-Type -Path @((Join-Path $PSScriptRoot 'DqixCoverage.cs'),(Join-Path $PSScriptRoot 'DqixNarc.cs'),(Join-Path $PSScriptRoot 'DqixGpcVerifier.cs'),(Join-Path $PSScriptRoot 'DqixExportRules.cs'))
 }
+$token = [Threading.CancellationToken]::None
+if ($CancelAfterSeconds -gt 0) {
+    $source = [Threading.CancellationTokenSource]::new()
+    $source.CancelAfter([TimeSpan]::FromSeconds($CancelAfterSeconds))
+    $token = $source.Token
+}
+# Every pack prints one line to the host. Write-Verbose hid the whole run unless the caller asked for it.
 [DqixCoverage]::Run(
     [IO.Path]::GetFullPath($WorkspaceDirectory),
     [IO.Path]::GetFullPath($LibraryDirectory),
     [IO.Path]::GetFullPath($CandidatePath),
     [IO.Path]::GetFullPath($OutputDirectory),
-    [Action[string]] { param($message) Write-Verbose $message },
-    [string[]]@($RecoveryManifestPaths | ForEach-Object { [IO.Path]::GetFullPath($_) }))
+    [Action[string]] { param($message) Write-Host $message },
+    [string[]]@($RecoveryManifestPaths | ForEach-Object { [IO.Path]::GetFullPath($_) }),
+    $token)
 Get-Content -LiteralPath (Join-Path $OutputDirectory 'summary.json') -Raw

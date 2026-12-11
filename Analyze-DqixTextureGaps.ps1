@@ -53,6 +53,7 @@ if (-not ('DqixTextureGapAnalysis' -as [type])) {
         (Join-Path $PSScriptRoot 'DqixGpcVerifier.cs'),
         (Join-Path $PSScriptRoot 'DqixExportRules.cs'),
         (Join-Path $PSScriptRoot 'DqixCoverage.cs'),
+        (Join-Path $PSScriptRoot 'DqixNarc.cs'),
         (Join-Path $PSScriptRoot 'DqixTextureGapAnalysis.cs')
     ) -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 }

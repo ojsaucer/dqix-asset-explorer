@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 // Deliberately independent of exporters: their statuses are observations, not proof.
 public static class DqixCoverage
@@ -608,52 +609,21 @@ public static class DqixCoverage
         int image = fnt + fntSize; Bounds(b, image, 8);
         Require(Encoding.ASCII.GetString(b, image, 4) == "GMIF" &&
             U32(b, image + 4) == b.Length - image, "NARC image.");
+        // The NARC reader in DqixNarc.cs is the one NARC parser in this program. Coverage keeps the
+        // strict chunk arithmetic above, because the reader's bounds are looser, and takes the member
+        // list from the reader, so the tree and the catalogue show the same count, the same labels and
+        // the same ancestry for the same file. A refusal keeps the reader's own words.
+        NarcFile file = NarcReader.Read(b);
+        Require(file.Error == null, "NARC reader: " + (file.Error == null ? "no members" : file.Error));
+        Require(file.Members.Count == count, "NARC reader count " + file.Members.Count + " != " + count);
         var members = new List<Member>();
-        int last = 0;
-        for (int i = 0; i < count; i++)
+        foreach (NarcMember member in file.Members)
         {
-            int start = checked((int)U32(b, fat + 12 + i * 8)),
-                end = checked((int)U32(b, fat + 16 + i * 8));
-            Require(start >= last && end >= start, "NARC member overlap.");
-            Bounds(b, image + 8 + start, end - start); last = end;
-            // A NARC with no name table has no name the archive can give, so the tree uses the same
-            // invented label as the catalogue reader. One name per member, in both places.
-            members.Add(new Member { Index = i, Name = "member" + i.ToString(),
-                Offset = image + 8 + start, Length = end - start });
-        }
-        // Number-only archives have no filename table. Hash matching joins their inventory names.
-        if (fntSize > 16 && U32(b, fnt + 8) != 4)
-        {
-            int dirs = U16(b, fnt + 14);
-            Require(dirs > 0 && dirs <= 4096 && dirs * 8 <= fntSize - 8, "NARC directories.");
-            NarcNames(b, fnt + 8, fnt + fntSize, 0, "", dirs, members, new HashSet<int>());
+            Bounds(b, member.Offset, member.Length);
+            members.Add(new Member { Index = members.Count, Name = member.Name,
+                Offset = member.Offset, Length = member.Length });
         }
         return members;
-    }
-    static void NarcNames(byte[] b, int start, int limit, int dir, string prefix,
-        int dirs, List<Member> members, HashSet<int> visited)
-    {
-        Require(dir >= 0 && dir < dirs && visited.Add(dir), "NARC directory cycle.");
-        int p = checked(start + (int)U32(b, start + dir * 8)), id = U16(b, start + dir * 8 + 4);
-        Require(p >= start + dirs * 8 && p < limit, "NARC directory offset.");
-        while (true)
-        {
-            Require(p < limit, "NARC name truncation."); int tag = b[p++];
-            if (tag == 0) break;
-            int length = tag & 127; Require(length > 0 && p + length <= limit, "NARC name.");
-            string name = prefix + Encoding.ASCII.GetString(b, p, length); p += length;
-            if ((tag & 128) != 0)
-            {
-                Require(p + 2 <= limit, "NARC subdirectory.");
-                int child = U16(b, p) - 0xf000; p += 2;
-                NarcNames(b, start, limit, child, name + "\\", dirs, members, visited);
-            }
-            else
-            {
-                Require(id < members.Count && members[id].Name.StartsWith("#"), "NARC file ID.");
-                members[id++].Name = name;
-            }
-        }
     }
     static void Inspect(State s, Node n, byte[] b, int depth)
     {
@@ -1247,6 +1217,15 @@ public static class DqixCoverage
     public static void Run(string workspace, string library, string candidates, string output, Action<string> progress,
         string[] recoveryManifests)
     {
+        Run(workspace, library, candidates, output, progress, recoveryManifests, CancellationToken.None);
+    }
+
+    // The token stops the run between packs, so a long audit can be cancelled without a dialog and
+    // without leaving a half-written ledger.
+    public static void Run(string workspace, string library, string candidates, string output, Action<string> progress,
+        string[] recoveryManifests, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         var s = new State { Root = workspace.TrimEnd('\\'), Library = library.TrimEnd('\\') };
         Require(Directory.Exists(s.Root), "Workspace missing.");
         Require(!Directory.Exists(output) && !File.Exists(output), "Output must be a fresh directory.");
@@ -1265,6 +1244,7 @@ public static class DqixCoverage
             int inspected = 0;
             foreach (var row in rows)
             {
+                if ((inspected & 1023) == 0) token.ThrowIfCancellationRequested();
                 if (++inspected % 10000 == 0 && progress != null)
                     progress("Inventory records: " + inspected + " / " + rows.Length);
                 string source = Field(row, "Source");
@@ -1326,20 +1306,30 @@ public static class DqixCoverage
         string unpacked = Path.Combine(s.Root, "UNPACKED"), data = Path.Combine(unpacked, "data");
         if (progress != null) progress("Inspecting original UNPACKED bytes.");
         if (!Directory.Exists(unpacked)) s.Global.Add(new string[] { "", "missing-unpacked", "UNPACKED" });
-        else foreach (string path in Directory.GetFiles(unpacked, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
+        else
         {
-            string source = path.StartsWith(data + "\\", StringComparison.OrdinalIgnoreCase) ?
-                path.Substring(data.Length + 1) : "@system\\" + path.Substring(unpacked.Length + 1);
-            Node n = Get(s, source); n.Original = true; n.Path = Portable(s, path); s.Paths[path] = n.Source;
-            RememberSource(n, source, 2);
-            if (n.Inventory == 0) n.Reasons.Add("original-missing-from-inventories");
-            try { Inspect(s, n, File.ReadAllBytes(path), 0); }
-            catch (IOException ex) { n.Reasons.Add("source-read-failed"); n.Detail = ex.Message; }
+            string[] originals = Directory.GetFiles(unpacked, "*", SearchOption.AllDirectories)
+                .OrderBy(x => x, StringComparer.Ordinal).ToArray();
+            for (int index = 0; index < originals.Length; index++)
+            {
+                token.ThrowIfCancellationRequested();
+                string path = originals[index];
+                if (progress != null)
+                    progress("Pack " + (index + 1) + "/" + originals.Length + ": " + Portable(s, path));
+                string source = path.StartsWith(data + "\\", StringComparison.OrdinalIgnoreCase) ?
+                    path.Substring(data.Length + 1) : "@system\\" + path.Substring(unpacked.Length + 1);
+                Node n = Get(s, source); n.Original = true; n.Path = Portable(s, path); s.Paths[path] = n.Source;
+                RememberSource(n, source, 2);
+                if (n.Inventory == 0) n.Reasons.Add("original-missing-from-inventories");
+                try { Inspect(s, n, File.ReadAllBytes(path), 0); }
+                catch (IOException ex) { n.Reasons.Add("source-read-failed"); n.Detail = ex.Message; }
+            }
         }
         // Remaining inventory-only descendants (including opaque GP1/GPC2 extractions) are inspected,
         // but their parent-to-payload relation is not certified without independent decoding.
         foreach (Node n in s.Nodes.Values.ToArray())
         {
+            token.ThrowIfCancellationRequested();
             if (!s.Nodes.ContainsKey(n.Source)) continue;
             if (!n.Inspected && n.Path != "" && File.Exists(Path.Combine(s.Root, n.Path)))
                 Inspect(s, n, File.ReadAllBytes(Path.Combine(s.Root, n.Path)), 0);

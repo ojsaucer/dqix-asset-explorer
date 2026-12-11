@@ -91,7 +91,7 @@ function Pac([byte[]]$Bytes) {
     return ,$b
 }
 Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixGraphics.cs",
-    "$PSScriptRoot\DqixTextureEvidence.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixTextureGapAnalysis.cs") `
+    "$PSScriptRoot\DqixTextureEvidence.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixCoverage.cs","$PSScriptRoot\DqixNarc.cs","$PSScriptRoot\DqixTextureGapAnalysis.cs") `
     -ReferencedAssemblies @('System.Drawing','System.Core','System.Web.Extensions')
 $ledger=[Collections.Generic.List[object]]::new()
 function Ledger([string]$Source, [string]$Name, [byte[]]$Bytes, [string]$Header, [string]$Format='', [string[]]$Aliases=@()) {
