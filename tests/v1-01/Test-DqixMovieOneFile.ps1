@@ -1,13 +1,19 @@
 # One real MP4 export from the one shipped file: the decoder and its licence travel inside it, the
 # export goes through the workspace Staging folder, and the file plays back.
 param(
-    [string]$Launcher = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'artifacts\DQIXAssetExplorer.exe')
+    [string]$Launcher = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'artifacts\DQIXAssetExplorer.exe'),
+    [string]$MoviePath = $env:DQIX_V1_MOVIE
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 if (-not (Test-Path $Launcher)) { Write-Host ('no launcher: ' + $Launcher); exit 1 }
-$movie = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods'
+$movie = $MoviePath
+if (-not $movie) {
+    $found = @(Get-ChildItem -Path 'C:\Users\johnn\Desktop\v1-acceptance\ws-clean' -Filter 'TD_nouhin_DS_form.mods' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($found.Count -eq 0) { Write-Host 'no prepared workspace has the test movie; pass -MoviePath'; exit 1 }
+    $movie = $found[0].FullName
+}
 if (-not (Test-Path $movie)) { Write-Host 'the prepared workspace has no test movie'; exit 1 }
 
 $run = Join-Path $env:TEMP ('v1-01\movie-one-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))

@@ -32,6 +32,20 @@ namespace Dqix.Working
                     viewer.NavigateTo(section);
                     Application.DoEvents();
                     result.Opened = true;
+                    // A media section must not only open: its own page must be the selected tab, or the
+                    // name would open some other panel and call it done.
+                    if (section == "Animations")
+                    {
+                        TabPage page = viewer.AnimationsBrowser == null ? null : viewer.AnimationsBrowser.Parent as TabPage;
+                        result.Opened = page != null && page.Name == "AnimationsTab";
+                        if (!result.Opened) result.Error = "the Animations page is not in its tab";
+                    }
+                    if (section == "Movies")
+                    {
+                        TabPage page = viewer.MoviesBrowser == null ? null : viewer.MoviesBrowser.Parent as TabPage;
+                        result.Opened = page != null && page.Name == "MoviesTab";
+                        if (!result.Opened) result.Error = "the Movies page is not in its tab";
+                    }
                 }
                 catch (Exception failure)
                 {

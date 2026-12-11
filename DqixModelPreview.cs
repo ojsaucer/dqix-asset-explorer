@@ -4343,17 +4343,16 @@ public static class DqixModelIndexCache
 
     }
 
-    // Beside the tool's other per-user data, never in the workspace and never in the ROM folder.
+    // Inside the prepared workspace, so no run writes to AppData or the system TEMP folder. One file
+    // per workspace root path: a different workspace cannot find, read or overwrite this one.
 
-    public static string Folder()
+    public static string Folder(DqixModelOptions options)
 
     {
 
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DqixTextureViewer", "ModelIndex");
+        return Path.Combine(Path.GetFullPath(options.Workspace).TrimEnd('\\'), "Cache", "ModelIndex");
 
     }
-
-    // One file per workspace root path: a different workspace cannot find, read or overwrite this one.
 
     public static string PathFor(DqixModelOptions options)
 
@@ -4361,7 +4360,7 @@ public static class DqixModelIndexCache
 
         string workspace = Path.GetFullPath(options.Workspace).TrimEnd('\\').ToLowerInvariant();
 
-        return Path.Combine(Folder(), Digest(System.Text.Encoding.UTF8.GetBytes(workspace)) + ".idx");
+        return Path.Combine(Folder(options), Digest(System.Text.Encoding.UTF8.GetBytes(workspace)) + ".idx");
 
     }
 
@@ -4695,7 +4694,10 @@ public static class DqixModelIndexCache
 
         if (!File.Exists(path)) { reason = "no saved index"; return null; }
 
-        string text = File.ReadAllText(path, Utf8);
+        // The file ends with the footer line and one newline, so the newline is dropped before the
+        // last line is read. Without this the footer always looked empty and every run rebuilt the
+        // whole model list: the 33-39 s stall the self-test measured twice.
+        string text = File.ReadAllText(path, Utf8).TrimEnd('\n');
 
         int cut = text.LastIndexOf('\n');
 

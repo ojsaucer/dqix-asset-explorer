@@ -99,6 +99,12 @@ try {
     Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface is the area''s \.col2 file, which is not decoded yet')
     Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision is the area''s \.col2 file, which is not decoded yet')
     Assert 'a second map export into the same folder is refused' ($mapLine -match 'already holds')
+    # Animations and Movies are ordinary navigation targets. Each name must open its own page; the
+    # section check fails a name whose page is not in its tab, so a pass here means the page opened.
+    foreach ($media in @('Animations', 'Movies')) {
+        $label = $media.PadRight(24)
+        Assert "$media is a section that opens" (@($lines | Where-Object { $_.StartsWith($label) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
+    }
     $pictures = @('01-library.png', '02-texture.png', '02b-texture-zoom2x.png', '02c-cell-view.png', '03-maps.png', '04-audio.png', '05-all-files.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
     foreach ($picture in $pictures) {
         $path = Join-Path $shots $picture

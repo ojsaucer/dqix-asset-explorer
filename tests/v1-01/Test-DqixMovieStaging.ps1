@@ -1,3 +1,6 @@
+param(
+    [string]$MoviePath = $env:DQIX_V1_MOVIE
+)
 # Proves the MP4 part file lives in the workspace Staging folder and is cleaned on success, on
 # cancel and after a crash.
 #
@@ -30,6 +33,11 @@ public static class StubFfmpeg
 {
     public static int Main(string[] args)
     {
+        // The application probes for the two capabilities a .mods movie needs before it exports.
+        // This stub never encodes; it answers the probe so the staging rule is what the test measures.
+        if (Array.IndexOf(args, "-version") >= 0) { Console.WriteLine("ffmpeg version stub"); return 0; }
+        if (Array.IndexOf(args, "-decoders") >= 0) { Console.WriteLine(" V....D mobiclip  MobiClip video"); return 0; }
+        if (Array.IndexOf(args, "-formats") >= 0) { Console.WriteLine(" DE mods  MobiClip video"); return 0; }
         string path = args[args.Length - 1];
         // Write first, then wait: a killed encoder leaves a part file, which is the crash case.
         File.WriteAllBytes(path, new byte[2048]);
@@ -44,7 +52,12 @@ $env:DQIX_FFMPEG = $stub
 [DqixMovieTools]::UseWorkspace($ws)
 
 $movie = Join-Path $run 'movie.mods'
-Copy-Item 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED\data\data\movie\TD_nouhin_DS_form.mods' $movie
+if (-not $MoviePath) {
+    $found = @(Get-ChildItem -Path 'C:\Users\johnn\Desktop\v1-acceptance\ws-clean' -Filter 'TD_nouhin_DS_form.mods' -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($found.Count -eq 0) { Write-Host 'no prepared workspace has the test movie; pass -Movie'; exit 1 }
+    $MoviePath = $found[0].FullName
+}
+Copy-Item $MoviePath $movie
 $movies = Join-Path $ws 'Staging\movies'
 function Staged {
     if (-not (Test-Path $movies)) { return 0 }

@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Dqix.Data;
+using Dqix.Working;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -1722,6 +1723,20 @@ public sealed class DqixTextureViewer : Form
                 status.Text = TextBrowser.StatusText;
                 TextBrowser.Focus();
             }
+            else if (index == 10)
+            {
+                AnimationsBrowser.EnsureLoaded();
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["AnimationsTab"];
+                status.Text = "Animations: native clips with decoded summaries. A file that is not a clip is named, not skipped.";
+                AnimationsBrowser.Focus();
+            }
+            else if (index == 11)
+            {
+                MoviesBrowser.EnsureLoaded();
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["MoviesTab"];
+                status.Text = "Movies: MODS container, in-app player and MP4 export.";
+                MoviesBrowser.Focus();
+            }
             else
             {
                 EnsureSymbols();
@@ -2031,6 +2046,10 @@ public sealed class DqixTextureViewer : Form
     public DqixPlayerPreviewBrowser PlayerPreviewBrowser { get; private set; }
     public DqixAudioBrowser AudioBrowser { get; private set; }
     public DqixAllFilesBrowser AllFilesBrowser { get; private set; }
+    // The two media sections: clip summaries and the MODS player. Both pages are ordinary tabs, so the
+    // navigation column, the Navigate menu and a click on the tab reach the same page.
+    public AnimationsPage AnimationsBrowser { get; private set; }
+    public MoviesPage MoviesBrowser { get; private set; }
     public DqixFontBrowser FontBrowser { get; private set; }
     public string FontWorkspace { get; set; }
     public string FontManifestSHA256 { get; set; }
@@ -4247,6 +4266,22 @@ public sealed class DqixTextureViewer : Form
             AudioBrowser.LoadFromDirectory(soundRoot);
         }
         tabs.TabPages.Add(audioTab);
+        TabPage animationsTab = new TabPage("Animations") { Name = "AnimationsTab" };
+        AnimationsBrowser = new AnimationsPage();
+        animationsTab.Controls.Add(AnimationsBrowser);
+        tabs.TabPages.Add(animationsTab);
+        TabPage moviesTab = new TabPage("Movies") { Name = "MoviesTab" };
+        MoviesBrowser = new MoviesPage();
+        moviesTab.Controls.Add(MoviesBrowser);
+        tabs.TabPages.Add(moviesTab);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+        {
+            AnimationsBrowser.SetWorkspace(library.ModelOptions.Workspace);
+            MoviesBrowser.SetWorkspace(library.ModelOptions.Workspace);
+        }
+        // A click on the tab itself scans once, exactly like the navigation entry does.
+        animationsTab.Enter += delegate { AnimationsBrowser.EnsureLoaded(); };
+        moviesTab.Enter += delegate { MoviesBrowser.EnsureLoaded(); };
         // P1-03: every prepared-workspace file in one read-only surface.
         TabPage allFilesTab = new TabPage("All Files") { Name = "AllFilesTab" };
         AllFilesBrowser = new DqixAllFilesBrowser();
@@ -4880,6 +4915,9 @@ public sealed class DqixTextureViewer : Form
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
         AddNavFamily("SectionSymbols", "Battle UI", "Palette contexts", "&Battle UI", true, "Symbols");
         AddNavFamily("SectionAudio", "Audio", "Metadata / PCM WAV", "&Audio", true, "Audio");
+        AddNavHeader("Media", "Animation clips and movies");
+        AddNavFamily("SectionAnimations", "Animations", "Native clips", "A&nimations", false, "Animations");
+        AddNavFamily("SectionMovies", "Movies", "MODS player / MP4", "Mo&vies", false, "Movies");
         AddNavHeader("Data and research", "Every file, the text tables and packages");
         AddNavFamily("SectionAllFiles", "All Files", "Searchable catalog", "A&ll files", false, "All Files");
         AddNavFamily("SectionText", "Text", "Strings with evidence", "&Text", false, "Text");
@@ -4949,6 +4987,8 @@ public sealed class DqixTextureViewer : Form
         AddNavigationItem(navigate, "All Files", "");
         AddNavigationItem(navigate, "Text", "");
         AddNavigationItem(navigate, "Gameplay", "");
+        AddNavigationItem(navigate, "Animations", "");
+        AddNavigationItem(navigate, "Movies", "");
         AddNavigationItem(navigate, "Packages", "");
         AddNavigationItem(navigate, "Game fonts", "");
         navigate.DropDownItems.Add(new ToolStripSeparator());

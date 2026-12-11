@@ -4373,7 +4373,7 @@
                   {
                       "Name":  "tests/v1-01/Test-DqixAdopt.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4384,13 +4384,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 against the accepted workspace: checks 20 failed 0. Adoption maps startup-cache, preferences and VIEWER_USER_DATA, a second run changes no byte, and the real prepared workspace was not adopted.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixExtractionBase.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4401,13 +4401,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with the published stage exe: checks 10 failed 0.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixLauncherRecovery.ps1",
                       "Area":  "release",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4418,13 +4418,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with the published launcher (136,742,912 bytes): checks 8 failed 0.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixMovieOneFile.ps1",
                       "Area":  "video",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4435,13 +4435,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with the published launcher: checks 15 failed 0. MP4 6,904,431 bytes, 99.67 s at 12 fps, export and playback 7,000 ms, 45 frames painted; the decoder is the shipped build, byte for byte.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixMovieStaging.ps1",
                       "Area":  "video",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4452,13 +4452,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11: checks 13 failed 0. The probe stub answers the mods/mobiclip capability probe and the movie comes from the accepted workspace; success, cancel, failure and crash all leave no staged file.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixNarcBtp0.ps1",
                       "Area":  "archive",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4469,13 +4469,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with -Unpacked from the accepted build b-251d452f2153: 12 checks, exit 0.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixNoTempExtraction.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4486,13 +4486,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with the published stage exe: checks 3 failed 0; the extraction base stayed inside the workspace.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixRuntimeLayout.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4503,13 +4503,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11: 30 checks, exit 0. Failed first on the model index cache in LocalAppData; the cache now lives in the workspace Cache folder and the same check passes.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixSingleFile.ps1",
                       "Area":  "release",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4520,13 +4520,13 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with the published stage folder: exit 0. Three launches from an empty folder; the extraction base followed the test workspace.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixSingleFileLaunch.ps1",
                       "Area":  "release",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4537,7 +4537,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 with the published launcher: checks 20 failed 0 in 4,492 ms.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {
@@ -4554,7 +4554,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Note":  "Run on csharp-migration 2026-12-11 against the accepted workspace: 51 checks passed, then the settings folder check failed. The contract maps legacy Settings to a workspace-level preferences folder and writes a flat name in workspace.json; the accepted workspace keeps preferences inside VIEWER_USER_DATA, and it was not modified.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   }
               ],
