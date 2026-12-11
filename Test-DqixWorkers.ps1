@@ -88,10 +88,16 @@ $finishedFolder = Join-Path $run 'finished'
 [void][DqixGameplayData]::Export($rows, $finishedFolder, 'gameplay')
 Assert 'a finished export leaves its three files' ((Get-ChildItem -LiteralPath $finishedFolder | Measure-Object).Count -eq 3)
 
-# 5. The panel's own cancel stops its worker and removes the folder it made.
+# 5. The panel's own cancel stops its worker and removes the folder it made. The row set is large
+# enough that the export cannot finish before the cancel lands, so the check is about the cancel and
+# not about how fast this machine writes fifty rows.
 $grid = [DqixGameplayGrid]::new()
 $grid.ShowRows($rows, 400)
 Assert 'the grid shows the rows it was given' ($grid.RowCount -eq 50)
+$many = [Collections.Generic.List[DqixGameplayRow]]::new()
+for ($i = 0; $i -lt 20000; $i++) { $many.Add($rows[$i % $rows.Count]) }
+$grid.ShowRows($many, 400)
+Assert 'the grid takes the large row set' ($grid.RowCount -eq 400)
 $panelFolder = Join-Path $run 'panel-export'
 $grid.ExportAsync($panelFolder, 'gameplay')
 Assert 'the export starts on a worker' ($grid.Worker.IsBusy)
