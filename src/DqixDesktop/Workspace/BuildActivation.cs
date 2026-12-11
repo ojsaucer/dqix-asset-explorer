@@ -21,6 +21,8 @@ namespace Dqix.Working
         public const string RunRecordName = "preparation-run.json";
         public const string IdentityName = "preparation-identity.json";
         public const string ReceiptPrefix = "stage-";
+        /// <summary>Size bound for one build record, in characters. Above this a record is refused and named.</summary>
+        public const int RecordMaxLength = 64 * 1024 * 1024;
 
         /// <summary>complete, incomplete, damaged, unrecorded or invalid.</summary>
         public string State;
@@ -121,7 +123,10 @@ namespace Dqix.Working
             if (!File.Exists(path)) return null;
             try
             {
-                return new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+                // A stage record is a record this build wrote itself, and the texture stage's is more
+                // than ten megabytes: the default two megabyte bound refused a build that was complete.
+                // The bound still exists, at 64 MB, so a runaway record is refused and named.
+                return new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path), RecordMaxLength) as Dictionary<string, object>;
             }
             catch (Exception error)
             {
