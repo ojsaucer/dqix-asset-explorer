@@ -39,8 +39,9 @@ error as the old page, one level down. Now a per-file claim needs a proof count 
 total. A receipt with no number covers nothing. A count smaller than the family leaves the file
 `partially supported`, and its reason states the count ("preview proved on 1,495 of 2,226").
 
-The rule gives a claim only to a family whose proof covers every file. One family has that now: sprite,
-1,526 of 1,526. Every other family keeps `partially supported`, and its reason states the count.
+The rule gives a claim only to a family whose proof covers every file. Two families have that now: sprite,
+1,526 of 1,526, and texture, 2,226 of 2,226. Every other family keeps `partially supported`, and its
+reason states the count.
 
 ## Top line
 
@@ -50,24 +51,25 @@ The rule gives a claim only to a family whose proof covers every file. One famil
 | Resources in the ROM population | 79,123 | **79,123** |
 | Discovered | 79,123 | 79,123 |
 | Identified | 78,826 | 78,826 |
-| Structurally decoded | 37,063 | **61,803** |
-| Meaningfully previewable | 33,181 | **1,535** |
-| Standard-format exportable | 33,181 | **1,526** |
-| Partially supported | 43,042 | **73,902** |
+| Structurally decoded | 37,063 | **62,537** |
+| Meaningfully previewable | 33,181 | **3,761** |
+| Standard-format exportable | 33,181 | **3,752** |
+| Partially supported | 43,042 | **71,676** |
 | Raw-only | 1,339 | 1,339 |
 | Refused | 1,264 | **2,059** |
 | Unidentified | 297 | 297 |
 | Sum of the five resolutions | 79,123 | **79,123** (reconciles) |
 
-The two movements have one cause each.
+The movements have three causes.
 
-- **Decoded 37,063 → 61,803.** The cell, cell-animation and text families now go through
+- **Decoded 37,063 → 62,537.** The cell, cell-animation and text families now go through
   `DqixNitroResource.Read` and `DqixTextTable.Read` instead of a header check that this branch wrote.
   23,214 of the 24,009 text files pass the dialogue reader, 138 of 138 cells and 108 of 108 cell
-  animations pass the Nitro reader, and 1,526 of 1,526 sprites pass the sprite reader.
-- **Preview 33,181 → 1,535 and export 33,181 → 1,526.** The strict coverage rule first cut both to 9
+  animations pass the Nitro reader, 1,526 of 1,526 sprites pass the sprite reader, and 2,226 of 2,226
+  textures pass theirs.
+- **Preview 33,181 → 3,761 and export 33,181 → 3,752.** The strict coverage rule first cut both to 9
   and 0, because a partial run was spread across whole families. The sprite family then earned back
-  1,526 on both columns with a run that covers every one of its files.
+  1,526 on both columns, and the texture family 2,226, each with a run that covers every one of its files.
 
 Excluded, and reported apart from the resources:
 
@@ -107,13 +109,14 @@ count covers every file.
 | sound-defines | 4 | 0 | none | none | 0 | yes | no | no | yes | no |
 | sprite | 1,526 | 1,526 | **1,526 of 1,526** | **1,526 of 1,526** | 0 | yes | yes | **yes** | yes | **yes** |
 | text | 24,009 | 24,009 | not recorded | not recorded | 0 | yes | yes | no | yes | no |
-| texture | 2,226 | 2,226 | 1,495 of 2,226 | 1,495 of 2,226 | 0 | yes | yes | no | yes | no |
+| texture | 2,226 | 2,226 | **2,226 of 2,226** | **2,226 of 2,226** | 0 | yes | yes | **yes** | yes | **yes** |
 | texture-member | 6,157 | 6,157 | not recorded | not recorded | 0 | yes | yes | no | yes | no |
 | unknown | 297 | 0 | none | none | 0 | yes | no | no | yes | no |
 
-One family answers **yes** to all five questions: sprite, 1,526 files, after the wide version-4 layout
-was proved from the bytes and approved for 60 named files. Two more answer yes to four, and both stop
-at "standard format": audio proves a render on 1 of its 3 files and movie proves MP4 on 3 of its 6.
+Two families answer **yes** to all five questions: sprite, 1,526 files, after the wide version-4 layout
+was proved from the bytes and approved for 60 named files; and texture, 2,226 files, after the LZ10
+wrapper was read from the file header. Two more answer yes to four, and both stop at "standard format":
+audio proves a render on 1 of its 3 files and movie proves MP4 on 3 of its 6.
 
 `Original data` is yes for every family because the extract action writes the file's own bytes, and
 that path is the same for every discovered file. It is a copy, not a conversion, so nothing can be
@@ -123,7 +126,7 @@ silently wrong.
 
 | Family | Reader | Structure proof | Preview proof | Export proof | Where |
 | --- | --- | --- | --- | --- | --- |
-| texture | `DqixNsbtx` | 1,495 of 2,226 | 1,495 | 1,495 | `feature-status.md` (sibling NSBTX run) |
+| texture | `DqixNsbtx` | 2,226 of 2,226 | 2,226 | 2,226 | this page (texture run, 2026-12-11); `DqixLzDecompressor` for the 734 packed files |
 | texture-member | `DqixTextureCatalog` | not recorded | not recorded | not recorded | `catalog-notes.md` |
 | sprite | `DqixSpritePreview` | 1,526 of 1,526 | 1,526 | 1,526 | this page (sprite run, 2026-12-11) and `DqixSpriteLayoutApproval` |
 | model | `DqixModelResources` | 2,517 of 13,114 | 2,517 | 205 | `v1-release-audit.md` (blocker 6) |
@@ -319,6 +322,86 @@ The 60 approved files, with the hash the constant holds:
 | `TEXTURE_EXPORT/assets/a006361/export/dqa_12_es.spr` | 49822 | `50608cabac6f56fd` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
 | `TEXTURE_EXPORT/assets/a006361/export/dqa_12_fr.spr` | 49822 | `2c8f050695287fd3` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
 | `TEXTURE_EXPORT/assets/a006361/export/dqa_12_it.spr` | 49822 | `1df2f39383cabf32` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+## Texture family: the full run, 2026-12-11
+
+Every `.nsbtx` file in the prepared workspace went through `DqixNsbtx.Read` and
+`DqixNsbtx.Attach` on this branch, with the workspace read-only. Each texture was decoded with the
+palette its own container lists and written as one PNG. **2,226 of 2,226 files accepted and
+exported, 46,146 PNG files, 0 refused.**
+
+Export format: PNG, one file per texture, plus the original `.nsbtx` bytes. No drawing is invented:
+a texture whose palette index is zero stays transparent, and nothing is guessed from a file name.
+
+| | Count |
+| --- | --- |
+| `.nsbtx` files in the workspace | 2,226 |
+| Accepted by the reader and exported | **2,226** |
+| Refused | **0** |
+| Textures decoded | 46,146 |
+| PNG files written | 46,146 |
+| Files that are a packed BTX0 | 734 |
+| of those, packed with the container header in the clear | 714 |
+| of those, packed with a compressed first group | 20 |
+| Files that are a plain BTX0 | 1,492 |
+
+The earlier 1,495 of 2,226 was not a per-file count of these files. It counted BTX0 members that a
+model run found inside map archives (`feature-status.md`, sibling NSBTX). Measured file by file, the
+family splits in two: 1,492 plain containers and 734 packed ones.
+
+### The causes, with a count each
+
+| Cause | Files | How the bytes show it |
+| --- | --- | --- |
+| The file is an LZ10 container around a whole BTX0 | 734 | First byte 0x10, decoded size in bytes 1..3, "BTX0" and the same size again inside |
+| of those, the first flag byte is not 0x00, so the container header is not in the first 64 bytes | 20 | The wrapper is proved from bytes 0..3; the run that decoded all 2,226 files covers the rest |
+| Anything still refused | 0 | - |
+
+The first run of the exporter refused only those 734, and every one carried the same sentence: the
+first four bytes are not `BTX0`. Nothing was refused for a missing texture, a bad palette, or a
+format the decoder does not know.
+
+The 20 files in the third row are packed the same way, but their first group holds compressed bytes, so
+the `BTX0` header is not among the first 64 bytes the head check reads. For those the head proves the
+wrapper (type, and a decoded size larger than the file), and the exporter run covers the payload: it
+decoded that exact file and wrote its PNGs. Their row says "stored packed", not "decoded from the head".
+
+### The bytes of one of the 734: `B01M05T1.nsbtx`, 17,269 bytes
+
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 0 | `10` | compression type | LZ10 |
+| 1-3 | `cc 87 00` | decoded size | 34,764 |
+| 4 | `00` | first flag group | 8 literal bytes follow, nothing compressed |
+| 5-8 | `42 54 58 30` | payload magic | `BTX0` |
+| 9-10 | `ff fe` | byte order | FEFF |
+| 11-12 | `01 00` | version | 1 |
+| 13 | `00` | second flag group | 8 literal bytes follow |
+| 14-17 | `cc 87 00 00` | BTX0 size word | 34,764 |
+| 18-19 | `10 00` | BTX0 header size | 16 |
+| 20-21 | `01 00` | BTX0 section count | 1 |
+
+The arithmetic is closed by the file length. The wrapper says the payload is 34,764 bytes and the
+file is 17,269 bytes, so the payload cannot be stored as is. The BTX0 size word at 14 holds the same
+34,764, and after decompression the container reports version 1, one section, TEX0 at 20, 19
+textures and 19 palettes. The model run recorded the same 19 textures for this file, from the other
+direction.
+
+The two flag bytes are not luck: all 734 packed files begin with `10 xx xx 00 00 42 54 58 30`, so the
+container header sits in the file's first 22 bytes, in the clear.
+
+### What changed, and why it is not a guess
+
+- The texture head check (`DqixStructureCheck.Check` for the texture family) now reads the payload
+  header inside the wrapper: the magic at 5, the size word at 14 that must equal the wrapper size, the
+  header size at 18 and the section count at 20. A file whose first group is compressed keeps the
+  plain wrapper verdict, because its header is not visible in the head.
+- The exporter decompresses with `DqixLzDecompressor`, then reads the same `BTX0` the plain files
+  carry. Decompression is exact, so no pixel is approximated.
+- No hash constant and no file name is involved. The rule is the file's own header.
+
+The window's texture panel is not part of this branch and does not decompress yet; it still shows a
+packed file as packed.
+
 ## Unidentified remainders
 
 297 files have no family, and every one is a `.bin`. They are listed one row each, with signature and
@@ -355,8 +438,9 @@ plain console host does not.
 
 ## What this page does not claim
 
-- It does not claim a family is complete, with one exception: sprite holds 1,526 of 1,526 on preview and
-  on export. Every other family has a proof smaller than its total, and the table says so per family.
+- It does not claim a family is complete, with two exceptions: sprite holds 1,526 of 1,526 and texture
+  holds 2,226 of 2,226 on preview and on export. Every other family has a proof smaller than its total,
+  and the table says so per family.
 - It does not claim `partially supported` is a failure. It means the reader exists and the proof is
   smaller than the family; the count is in the reason.
 - It does not claim the 474 refused packages are broken. They are packed with a container this tool does

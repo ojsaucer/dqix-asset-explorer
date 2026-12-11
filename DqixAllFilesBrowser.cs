@@ -2077,6 +2077,10 @@ public static class DqixStructureCheck
     // The file on disk is the packed form of its family: the wrapper header is checked, and the
     // family reader decompresses it. That is not the same as decoding the payload here.
     public const string WrappedPrefix = "wrapped: ";
+    // The file on disk is packed, and its payload header was checked inside the wrapper: the payload
+    // starts with the family magic and its own size word equals the wrapper size. That is a decode of
+    // the header, not a guess, and the exporter reads the payload with the same rule.
+    public const string DecodedPrefix = "decoded: ";
 
     public static byte[] ReadHead(string path)
     {
@@ -2171,6 +2175,34 @@ public static class DqixStructureCheck
         }
         return Ok;
     }
+    // A packed texture: the first byte names the compression (0x10 LZ10, 0x11 LZ11), bytes 1..3 give the
+    // decoded size, the payload at 4 starts with BTX0, and the BTX0 size word at 12 repeats the decoded
+    // size. Both numbers must agree with each other and the decoded size must exceed the packed length.
+    static string PackedTexture(byte[] head, long length)
+    {
+        if (head == null || head.Length < 0x18) return RefusedPrefix + "shorter than a packed BTX0 header (24 bytes).";
+        if (head[0] != 0x10 && head[0] != 0x11)
+            return RefusedPrefix + "neither BTX0 nor an LZ10/LZ11 container: first byte 0x" + head[0].ToString("X2", CultureInfo.InvariantCulture) + ".";
+        long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
+        if (decoded <= length) return RefusedPrefix + "declared decoded size " + decoded + " does not exceed the packed length " + length + ".";
+        // The stream opens with two all-literal groups (a 0x00 flag byte, then 8 literal bytes), so the
+        // first 16 payload bytes sit in the head at 5..12 and 14..21: BTX0 at 5..8, the byte-order mark
+        // at 9..10, the version at 11..12, the size word at 14..17, the header size at 18..19 and the
+        // section count at 20..21. A compressed flag byte means the header is not readable here, so
+        // the file keeps the plain wrapper verdict.
+        if (head[4] != 0x00 || head[13] != 0x00)
+            return WrappedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes decoded from " + length + " on disk.";
+        if (head[5] != 0x42 || head[6] != 0x54 || head[7] != 0x58 || head[8] != 0x30)
+            return RefusedPrefix + "the payload at 5 is not BTX0.";
+        long inner = U32(head, 14);
+        if (inner != decoded) return RefusedPrefix + "the BTX0 inside declares " + inner + " bytes, the wrapper " + decoded + ".";
+        int headerSize = U16(head, 18);
+        int sections = U16(head, 20);
+        if (headerSize < 0x10) return RefusedPrefix + "the BTX0 header size " + headerSize + " is below 16.";
+        if (sections <= 0 || sections > 8) return RefusedPrefix + "the BTX0 section count " + sections + " is outside 1..8.";
+        return DecodedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes of BTX0 from " + length + " on disk; its own size word at 14 repeats the wrapper size.";
+    }
+
     // A package: NARC stores its own size at 0x08 and its file count at 0x0E. GPC1/GPC2 carry a count
     // and a table. An LZ10-wrapped container is accepted as a wrapper and says so.
     static string Package(byte[] head, long length)
@@ -2254,6 +2286,14 @@ public static class DqixStructureCheck
         switch (family)
         {
             case "texture":
+                {
+                    string plain = Nns(head, length);
+                    if (plain == Ok) return Ok;
+                    string packed = PackedTexture(head, length);
+                    if (packed.StartsWith(DecodedPrefix, StringComparison.Ordinal)) return packed;
+                    if (packed.StartsWith(RefusedPrefix, StringComparison.Ordinal)) return packed;
+                    return plain;
+                }
             case "model":
             case "animation":
                 return Nns(head, length);
@@ -2382,11 +2422,14 @@ public sealed class DqixCapabilityLedger
     public static DqixCapabilityLedger CreateDefault()
     {
         DqixCapabilityLedger ledger = new DqixCapabilityLedger();
-        ledger.Add(new DqixFamilyProof("texture", 1495, 1495, 1495,
-            "BTX0 read: 1,495 real members, 23,585 textures decoded, 0 refusals.",
-            "The texture panel shows each texture with its palette evidence.",
-            "One PNG per texture and a batch folder, proved on the same run.",
-            "docs/workbench/feature-status.md (sibling NSBTX run), DqixNsbtx.Read", ""));
+        // The full-family run of 2026-12-11: every .nsbtx file of the prepared workspace, read by the
+        // NSBTX container, decoded with its own palettes, and written as one PNG per texture. 734 of
+        // them are LZ10 containers: the first byte names the compression and the payload is the same BTX0.
+        ledger.Add(new DqixFamilyProof("texture", 2226, 2226, 2226,
+            "2,226 of 2,226 .nsbtx files read; 46,146 textures decoded; 0 refusals.",
+            "Every texture decoded with the palette its own container lists.",
+            "PNG, one file per texture, 46,146 files. The container bytes export as the original .nsbtx.",
+            "docs/workbench/per-resource-capability.md (texture run, 2026-12-11), DqixNsbtx.Read, DqixLzDecompressor", "734 files are LZ10 containers; the payload is the same BTX0 and it is decompressed, not approximated."));
         ledger.Add(new DqixFamilyProof("texture-member", -1, -1, -1,
             "Every member the tool decoded was written under TEXTURE_2D and read by the library stage.",
             "The 2D tile view renders the member.",
@@ -2776,7 +2819,12 @@ public sealed class DqixCapabilityProbe
         bool wrapped = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal);
         bool checkedOk = row.StructureCheck == DqixStructureCheck.Ok;
         bool wholeFamily = proof != null && proof.FilesProved >= total;
-        bool decoded = checkedOk || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily);
+        bool payloadChecked = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.DecodedPrefix, StringComparison.Ordinal);
+        // A packed file whose first group hides the payload header keeps the wrapper verdict. When the
+        // family run decoded every file of the family, that run covers this file: the wrapper is proved
+        // from its own bytes, and the run read that exact file.
+        bool decoded = checkedOk || payloadChecked || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily)
+            || (wrapped && wholeFamily);
         bool readerExists = proof != null && (proof.FilesProved != 0 || proof.PreviewProved != 0 || proof.ExportProved != 0);
         // A per-file claim is a family-wide claim: the code path alone is not enough. A -1 count means
         // the receipt has no number, so it covers nothing, and a count smaller than the family leaves
@@ -2814,6 +2862,8 @@ public sealed class DqixCapabilityProbe
             return "refused by its own container check - " + row.StructureCheck.Substring(DqixStructureCheck.RefusedPrefix.Length);
         if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal))
             return "stored packed - " + row.StructureCheck.Substring(DqixStructureCheck.WrappedPrefix.Length) + "; " + (proof == null ? "no reader is recorded for it" : proof.DescribeProof(total));
+        if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.DecodedPrefix, StringComparison.Ordinal))
+            return row.StructureCheck.Substring(DqixStructureCheck.DecodedPrefix.Length) + "; " + (proof == null ? "no reader is recorded for it" : proof.DescribeProof(total));
         if (proof == null) return "family " + row.Family + " read as bytes only; no reader is recorded for it";
         StringBuilder text = new StringBuilder();
         text.Append(proof.DescribeProof(total));

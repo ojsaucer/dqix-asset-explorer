@@ -574,4 +574,22 @@ Assert 'A reviewed quiz sprite hash is approved' ([DqixSpriteLayoutApproval]::Ap
 Assert 'An unrelated hash is not approved' (-not [DqixSpriteLayoutApproval]::Approves('0000000000000000000000000000000000000000000000000000000000000000'))
 Assert 'An empty hash is not approved' (-not [DqixSpriteLayoutApproval]::Approves(''))
 Assert 'A null hash is not approved' (-not [DqixSpriteLayoutApproval]::Approves($null))
+# A packed texture, byte for byte the head of B01M05T1.nsbtx (17,269 bytes on disk): the LZ10 header
+# names 34,764 bytes, the two opening literal groups spell BTX0 and repeat 34,764 as the BTX0 size.
+$lz=New-Object byte[] 24
+$lz[0]=0x10; $lz[1]=0xCC; $lz[2]=0x87; $lz[3]=0x00
+$lz[5]=0x42; $lz[6]=0x54; $lz[7]=0x58; $lz[8]=0x30
+$lz[9]=0xFF; $lz[10]=0xFE
+$lz[11]=0x01
+$lz[14]=0xCC; $lz[15]=0x87
+$lz[18]=0x10; $lz[20]=0x01
+$packed=[DqixStructureCheck]::Check('texture','x.nsbtx',$lz,17269)
+Assert 'A packed BTX0 is read from its wrapper and its own size word' ($packed.StartsWith('decoded: LZ10 wrapper, 34764 bytes of BTX0 from 17269 on disk'))
+$mismatch=$lz.Clone(); $mismatch[15]=0x86
+Assert 'A wrapper whose inner size disagrees is refused' ([DqixStructureCheck]::Check('texture','x.nsbtx',$mismatch,17269) -match 'the BTX0 inside declares 34508 bytes, the wrapper 34764')
+$notBtx=$lz.Clone(); $notBtx[6]=0x55
+Assert 'A wrapper whose payload is not BTX0 is refused' ([DqixStructureCheck]::Check('texture','x.nsbtx',$notBtx,17269) -match 'the payload at 5 is not BTX0')
+Assert 'A packed file longer than its declared size is refused' ([DqixStructureCheck]::Check('texture','x.nsbtx',$lz,40000) -match 'does not exceed the packed length 40000')
+$compressedFlag=$lz.Clone(); $compressedFlag[4]=0xFF
+Assert 'A packed file whose first group is compressed keeps the wrapper verdict' ([DqixStructureCheck]::Check('texture','x.nsbtx',$compressedFlag,17269).StartsWith('wrapped: LZ10 wrapper'))
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"
