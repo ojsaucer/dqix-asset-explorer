@@ -48,7 +48,7 @@ try {
     $split = [Array]::IndexOf($lines, 'Library sections')
     Assert 'the report has a panel table and a section list' ($split -gt 0 -and $split -lt $lines.Count - 1)
     $panelLines = @($lines[0..([Math]::Max(0, $split - 1))])
-    $panels = @('Texture list', 'Texture preview', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
+    $panels = @('Texture list', 'Texture preview', 'Texture zoom', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
     foreach ($panel in $panels) {
         Assert "$panel is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($panel.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
     }
@@ -67,7 +67,7 @@ try {
     Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface \(BMBL\) is not decoded')
     Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision \(BMBL\) is not decoded')
     Assert 'a second map export into the same folder is refused' ($mapLine -match 'already holds')
-    $pictures = @('01-library.png', '02-texture.png', '03-maps.png', '04-audio.png', '05-all-files.png', '06-models.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
+    $pictures = @('01-library.png', '02-texture.png', '02b-texture-zoom2x.png', '03-maps.png', '04-audio.png', '05-all-files.png', '06-models.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
     foreach ($picture in $pictures) {
         $path = Join-Path $shots $picture
         Assert "$picture is saved and not empty" ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -gt 5000)
@@ -75,7 +75,31 @@ try {
     # A picture of a broken window is one flat colour; the saved files must differ from each other.
     $hashes = @($pictures | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $shots $_) -Algorithm SHA256).Hash })
     Assert 'every panel picture is a different drawing' (@($hashes | Sort-Object -Unique).Count -eq $pictures.Count)
-    Write-Host ("UI smoke passed: {0} assertions, {1} panel pictures, report at {2}." -f $script:checks, $pictures.Count, $report)
+    # True size and 2x are two different drawings, so the zoom really redrew the texture.
+    Assert 'the 2x texture picture differs from true size' ((Get-FileHash -LiteralPath (Join-Path $shots '02b-texture-zoom2x.png')).Hash -ne (Get-FileHash -LiteralPath (Join-Path $shots '02-texture.png')).Hash)
+    # Every major workspace is photographed whole, at both acceptance sizes. A picture that is blank,
+    # too small to hold the window, or identical to another workspace at the same size fails here.
+    $families = @('Textures', 'Sprites', 'Maps', 'Models', 'Fonts', 'Symbols', 'Audio', 'Player Preview', 'All Files', 'Text', 'Research')
+    $names = @('textures', 'sprites', 'maps', 'models', 'fonts', 'battle-ui', 'audio', 'player-preview', 'all-files', 'text', 'research')
+    $sizes = @('1920x1080', '1366x768')
+    for ($i = 0; $i -lt $families.Count; $i++) {
+        $label = ('Workspace ' + $families[$i]).PadRight(24)
+        Assert "Workspace $($families[$i]) is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($label) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
+        foreach ($size in $sizes) {
+            $picture = '20-workspace-{0:00}-{1}-{2}.png' -f ($i + 1), $names[$i], $size
+            $path = Join-Path $shots $picture
+            Assert "$picture is saved and holds the whole window" ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -gt 5000)
+        }
+    }
+    foreach ($size in $sizes) {
+        $hashesForSize = @()
+        for ($i = 0; $i -lt $families.Count; $i++) {
+            $picture = '20-workspace-{0:00}-{1}-{2}.png' -f ($i + 1), $names[$i], $size
+            $hashesForSize += (Get-FileHash -LiteralPath (Join-Path $shots $picture) -Algorithm SHA256).Hash
+        }
+        Assert "$size holds a different drawing for every workspace" (@($hashesForSize | Sort-Object -Unique).Count -eq $families.Count)
+    }
+    Write-Host ("UI smoke passed: {0} assertions, {1} panel pictures and {2} workspace pairs, report at {3}." -f $script:checks, $pictures.Count, ($families.Count * $sizes.Count), $report)
 }
 finally {
     $ErrorActionPreference = $previous
