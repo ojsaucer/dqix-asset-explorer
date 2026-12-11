@@ -162,13 +162,21 @@ namespace Dqix
             return !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"));
         }
 
-        /// <summary>True when this process runs from a single file bundle, which has no managed file on disk.</summary>
+        /// <summary>
+        /// True when this process runs from a single file bundle. The test is whether the entry
+        /// assembly's own file exists beside the process: a folder build has it, a bundle loads the
+        /// assembly from its image and does not. Assembly.Location would answer the same, but the
+        /// compiler warns that it is always empty in a bundle; this test asks the disk instead, so no
+        /// warning is suppressed and no pragma is needed.
+        /// </summary>
         static bool IsBundle()
         {
             try
             {
                 System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly();
-                return entry == null || String.IsNullOrEmpty(entry.Location);
+                if (entry == null) return false;
+                string name = entry.ManifestModule.Name;
+                return !File.Exists(Path.Combine(AppContext.BaseDirectory, name));
             }
             catch (Exception) { return false; }
         }

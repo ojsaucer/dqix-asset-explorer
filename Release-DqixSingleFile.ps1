@@ -17,6 +17,7 @@ function Check($name, $ok, $detail) {
 function Line { param($text) Write-Host $text }
 
 $download = Join-Path $OutDir 'DQIXAssetExplorer.exe'
+$receipt = Join-Path $OutDir 'release.txt'
 $licence = Join-Path $OutDir 'FFmpeg-LICENSE.txt'
 $notice = Join-Path $OutDir 'FFmpeg-NOTICE.txt'
 
@@ -104,5 +105,26 @@ Check 'the run wrote nothing outside its workspace' ($outside.Count -eq 0) ($out
 Line ''
 Line ('guard: ' + $run)
 Line ('checks ' + $checks + ' failed ' + $failed + ', ' + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + ' s for the guarded start')
+
+# 4. The receipt. A release without one is a claim, so the numbers and the paths are written down
+#    with the files they describe, and only after the guard has passed.
+if ($failed -eq 0) {
+    # Each line is one expression in parentheses: a bare comma inside @() would split the line.
+    $lines = @(
+        ('DQIX Asset Explorer release'),
+        ('built:       ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz')),
+        ('download:    DQIXAssetExplorer.exe'),
+        ('size:        ' + $size + ' bytes'),
+        ('sha256:      ' + $hash),
+        ('licence:     FFmpeg-LICENSE.txt (' + (Get-Item $licence).Length + ' bytes, sha256 ' + $licenceHash + ')'),
+        ('notice:      FFmpeg-NOTICE.txt (' + (Get-Item $notice).Length + ' bytes, sha256 ' + $noticeHash + ')'),
+        ('guard run:   ' + $run),
+        ('guard work:  ' + $ws),
+        ('guard start: ' + $checks + ' checks, ' + $failed + ' failed, ' + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + ' s'),
+        ('command:     powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Release-DqixSingleFile.ps1')
+    )
+    Set-Content -Path $receipt -Value $lines -Encoding ASCII
+    Line ('receipt: ' + $receipt)
+}
 if ($failed -ne 0) { exit 1 }
 exit 0
