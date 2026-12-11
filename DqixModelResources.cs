@@ -7752,3 +7752,43 @@ public static class DqixGltfExport
         }
     }
 }
+
+// The one place a model's BTP0 pattern clip is attached to a mesh. Both the preview panel and any headless
+// capture call this: the caller supplies a resolver for what only it can do (the panel decodes each frame
+// texture from the native archive and hashes it; a headless run maps names to extracted PNGs), and this
+// method builds the clip, its tracks and its keys.
+public static class DqixModelPatternAttach
+{
+    public static DqixModelPatternKey Key(int frame, string texture, string palette, string path, string sha256, IList<System.Windows.Point> uv)
+    {
+        var key = new DqixModelPatternKey { Frame = frame, Texture = texture, Palette = palette };
+        if (path != null) key.Path = path;
+        if (sha256 != null) key.TextureSHA256 = sha256;
+        if (uv != null && uv.Count > 0) { key.UV.Clear(); foreach (var p in uv) key.UV.Add(p); }
+        return key;
+    }
+
+    // resolve receives the track and one key and returns the key to store. It may return null to keep a key
+    // with no frame texture, which falls back to the base texture.
+    public static int Attach(DqixModelMesh mesh, IList<DqixAreaScenes.Pattern> patterns, Func<DqixAreaScenes.PatternTrack, DqixAreaScenes.PatternKey, DqixModelPatternKey> resolve)
+    {
+        if (mesh == null || patterns == null) return 0;
+        int tracks = 0;
+        foreach (DqixAreaScenes.Pattern pat in patterns)
+        {
+            var clip = new DqixModelPatternClip { Name = pat.Name, Frames = pat.Frames };
+            foreach (DqixAreaScenes.PatternTrack pt in pat.Tracks)
+            {
+                var track = new DqixModelPatternTrack { Material = pt.Material };
+                foreach (DqixAreaScenes.PatternKey k in pt.Keys)
+                {
+                    DqixModelPatternKey key = resolve == null ? Key(k.Frame, k.Texture, k.Palette, null, null, null) : resolve(pt, k);
+                    if (key != null) track.Keys.Add(key);
+                }
+                clip.Tracks.Add(track); tracks++;
+            }
+            mesh.PatternClips.Add(clip);
+        }
+        return tracks;
+    }
+}
