@@ -134,3 +134,36 @@ launcher with `-p:PayloadZip`). NativeAOT needs the MSVC linker; the script adds
 
 The publish target `PublishPreparationManifest` copies the manifest into `$(PublishDir)`, so a publish
 is complete without a hand copy.
+
+## Result 2026-12-11 (later): the movie decoder travels inside
+
+The one file is **136,617,984 bytes** and now carries the LGPL FFmpeg build as well as the application.
+The publish keeps `ffmpeg.exe` (139,274,240 B), `LICENSE.txt` (7,652 B) and `README.txt` (811 B) as
+separate files (`ExcludeFromSingleFile`), the launcher copies them into `<ws>\Runtime\tools`, and the
+converter rule finds them there before anything else.
+
+Measured with `tests/v1-01/Test-DqixMovieOneFile.ps1` from the one file, on
+`TD_nouhin_DS_form.mods` (3,592,616 B) of the prepared workspace:
+
+| Measure | Value |
+| --- | --- |
+| decoder used | `<ws>\Runtime\tools\ffmpeg.exe` (shipped with the app) |
+| decoder bytes | identical SHA-256 to `tools\ffmpeg\ffmpeg.exe` |
+| licence and build note | byte for byte the files in `tools\ffmpeg` |
+| MP4 | `TD_nouhin_DS_form.mp4`, 6,904,431 bytes, SHA-256 `070f3ab42d65…f003c` |
+| duration, read by the decoder from the MP4 | 00:01:39.67 (99.67 s), 554 kb/s |
+| video | mpeg4 Simple Profile, yuv420p, 256x192, 12 fps |
+| decode back | exit 0 with no error |
+| playback | 32 frames painted |
+
+The probe then stops at the player picture step (`DrawToBitmap`), so `player.png` is not produced.
+That is a defect in the probe, not in the export: the MP4, its duration and its decode are all in the
+log before that point.
+
+Started without the launcher, the bundle now restarts itself once with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`
+inside the workspace, and a stage mode with no workspace refuses instead of working from the system
+TEMP folder. The host still unpacks itself before any managed code runs: measured at 6 files and
+9.6 MB in a private TEMP folder on that first process, and nothing after it.
+
+A launcher killed mid-unpack leaves `.incoming-<guid>` without the `payload.sha256` marker. The next
+start deletes it and finishes; `tests/v1-01/Test-DqixLauncherRecovery.ps1` proves it (8 checks).

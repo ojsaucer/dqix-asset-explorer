@@ -51,10 +51,13 @@
     <!-- Movies: the app decodes .mods with its own FFmpeg, beside the executable, so it does not
          depend on whatever ffmpeg happens to be first on PATH. The licence text that build
          carries ships next to it. -->
-    <None Include="..\..\tools\ffmpeg\ffmpeg.exe;..\..\tools\ffmpeg\LICENSE.txt"
+    <!-- The decoder stays a file beside the published exe (ExcludeFromSingleFile), so the launcher can
+         place it in the workspace Runtime\tools folder with its licence and build note. -->
+    <None Include="..\..\tools\ffmpeg\ffmpeg.exe;..\..\tools\ffmpeg\LICENSE.txt;..\..\tools\ffmpeg\README.txt"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true"
           Condition="Exists('..\..\tools\ffmpeg\ffmpeg.exe')" />
   </ItemGroup>
   <ItemGroup>

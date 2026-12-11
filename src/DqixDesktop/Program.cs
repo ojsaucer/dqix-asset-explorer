@@ -22,6 +22,18 @@ namespace Dqix
         [STAThread]
         static int Main(string[] args)
         {
+            // A single file started without its launcher has no extraction base, so the host unpacks
+            // into the system TEMP folder. It starts itself once with the base inside the workspace;
+            // every piece of real work then happens in the child, and the parent only waits.
+            int? restarted = RestartInsideWorkspace(args);
+            if (restarted.HasValue) return restarted.Value;
+            // From one file, with no base and no workspace to redirect the next start, a mode that must
+            // run without a person would work from the host's system TEMP extraction. It stops instead.
+            if (IsBundle() && DqixRuntimeLayout.ExtractionBase() == null && !WorkspaceNamed(args) && HeadlessMode(args))
+            {
+                Console.Error.WriteLine("No workspace was chosen. Pass -Workspace <folder>. This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace.");
+                return 1;
+            }
             // Shift-JIS names appear in GPC archives; register the provider before any decode.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             Application.EnableVisualStyles();
@@ -118,7 +130,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -133,6 +145,67 @@ namespace Dqix
                 }
                 else MessageBox.Show(text, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
+            }
+        }
+
+        /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
+        static bool HeadlessMode(string[] args)
+        {
+            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe");
+        }
+
+        /// <summary>True when the command line or the environment names a workspace folder.</summary>
+        static bool WorkspaceNamed(string[] args)
+        {
+            if (!String.IsNullOrEmpty(Value(args, "-Workspace"))) return true;
+            if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_WORKSPACE"))) return true;
+            return !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"));
+        }
+
+        /// <summary>True when this process runs from a single file bundle, which has no managed file on disk.</summary>
+        static bool IsBundle()
+        {
+            try
+            {
+                System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly();
+                return entry == null || String.IsNullOrEmpty(entry.Location);
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>
+        /// Starts this same build again with DOTNET_BUNDLE_EXTRACT_BASE_DIR inside the workspace and
+        /// returns the child's exit code. Returns null when no restart is needed or possible: a normal
+        /// folder build, an extraction base that is already set, a run the child already made, or no
+        /// workspace to put the base in.
+        /// </summary>
+        static int? RestartInsideWorkspace(string[] args)
+        {
+            if (!IsBundle()) return null;
+            if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(DqixRuntimeLayout.BundleBaseVariable))) return null;
+            if (Environment.GetEnvironmentVariable("DQIX_BOOTSTRAPPED") == "1") return null;
+            string root = Value(args, "-Workspace");
+            if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
+            if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
+            if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
+            root = Path.GetFullPath(root);
+            string bundle = Path.Combine(Path.Combine(root, "Runtime"), "bundle");
+            Directory.CreateDirectory(bundle);
+            StringBuilder line = new StringBuilder();
+            foreach (string arg in args)
+            {
+                if (line.Length > 0) line.Append(' ');
+                line.Append('"').Append(arg.Replace("\"", "\\\"")).Append('"');
+            }
+            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, line.ToString());
+            start.UseShellExecute = false;
+            start.Environment[DqixRuntimeLayout.BundleBaseVariable] = bundle;
+            start.Environment["DQIX_BOOTSTRAPPED"] = "1";
+            start.Environment["DQIX_WORKSPACE"] = root;
+            using (System.Diagnostics.Process child = System.Diagnostics.Process.Start(start))
+            {
+                child.WaitForExit();
+                return child.ExitCode;
             }
         }
 
@@ -224,7 +297,14 @@ namespace Dqix
             if (String.IsNullOrEmpty(root))
             {
                 if (headless)
-                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application never writes to AppData or to the system TEMP folder.");
+                {
+                    // A single file cannot be sure where its host unpacked itself without a workspace to
+                    // redirect the next start, so this mode stops instead of working from system TEMP.
+                    string extra = IsBundle() && DqixRuntimeLayout.ExtractionBase() == null
+                        ? " This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace."
+                        : String.Empty;
+                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application never writes to AppData or to the system TEMP folder." + extra);
+                }
                 using (FolderBrowserDialog pick = new FolderBrowserDialog())
                 {
                     pick.Description = "Choose the folder DQIX Asset Explorer keeps its data in.";

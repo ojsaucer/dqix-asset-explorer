@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
@@ -20,6 +19,8 @@ namespace Dqix.Bootstrap
     {
         const string Payload = "DqixPayload.zip";
         const string AppExe = "DQIXAssetExplorer.exe";
+        // Tools that live in the workspace Runtime\tools folder rather than beside the application.
+        static readonly string[] RuntimeTools = new string[] { "ffmpeg.exe", "LICENSE.txt", "README.txt" };
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool AttachConsole(int processId);
@@ -45,7 +46,68 @@ namespace Dqix.Bootstrap
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int MessageBoxW(IntPtr window, string text, string caption, uint type);
 
+        // A small window with one line of text, so the first start is not five seconds of nothing.
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct WindowClass
+        {
+            public uint Size, Style;
+            public IntPtr Procedure;
+            public int Extra, ExtraWindow;
+            public IntPtr Instance, Icon, Cursor, Background;
+            public string Menu, Name;
+            public IntPtr SmallIcon;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Message
+        {
+            public IntPtr Window;
+            public uint Id;
+            public IntPtr W, L;
+            public uint Time;
+            public int X, Y;
+        }
+
+        delegate IntPtr Procedure(IntPtr window, uint id, IntPtr w, IntPtr l);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr GetModuleHandleW(string name);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern ushort RegisterClassW(ref WindowClass type);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr CreateWindowExW(uint exStyle, string type, string title, uint style,
+            int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr parameter);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr SetWindowTextW(IntPtr window, string text);
+
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr window, int command);
+
+        [DllImport("user32.dll")]
+        static extern bool UpdateWindow(IntPtr window);
+
+        [DllImport("user32.dll")]
+        static extern bool PeekMessageW(out Message message, IntPtr window, uint first, uint last, uint remove);
+
+        [DllImport("user32.dll")]
+        static extern bool TranslateMessage(ref Message message);
+
+        [DllImport("user32.dll")]
+        static extern IntPtr DispatchMessageW(ref Message message);
+
+        [DllImport("user32.dll")]
+        static extern bool DestroyWindow(IntPtr window);
+
+        [DllImport("user32.dll")]
+        static extern bool IsWindowVisible(IntPtr window);
+
         static bool attached;
+        static IntPtr frame, label;
+        static Procedure procedure;
+        static readonly IntPtr Text = new IntPtr(0xFFFFFFFA); // -6, the default GUI font.
 
         static int Main(string[] args)
         {
@@ -86,6 +148,7 @@ namespace Dqix.Bootstrap
             }
             catch (Exception error)
             {
+                CloseProgress();
                 Say("The application could not start: " + error.Message, true);
                 return 1;
             }
@@ -154,9 +217,10 @@ namespace Dqix.Bootstrap
             }
         }
 
-        // The application folder under the workspace Runtime folder, named by the payload's own hash.
-        // A crash in the middle leaves a half folder, never a folder that looks complete: the hash file
-        // is written before the folder moves into place.
+        // The application folder under the workspace Runtime folder, named by the payload's own hash, so
+        // a moved or updated file never reuses another build's folder. A crash in the middle leaves a
+        // half folder, never a folder that looks complete: the hash file is written before the folder
+        // moves into place.
         static string Materialise(string workspace)
         {
             string runtime = Path.Combine(workspace, "Runtime");
@@ -192,12 +256,13 @@ namespace Dqix.Bootstrap
                 if (File.Exists(exe) && File.Exists(stamp) && File.ReadAllText(stamp).Trim() == hash)
                 {
                     File.Delete(zip);
+                    InstallTools(target, workspace);
                     return exe;
                 }
                 string incoming = Path.Combine(apps, ".incoming-" + Guid.NewGuid().ToString("N"));
                 try
                 {
-                    ZipFile.ExtractToDirectory(zip, incoming);
+                    Unpack(zip, incoming);
                     File.WriteAllText(Path.Combine(incoming, "payload.sha256"), hash);
                     if (Directory.Exists(target)) Directory.Delete(target, true);
                     Directory.Move(incoming, target);
@@ -207,7 +272,50 @@ namespace Dqix.Bootstrap
                     if (Directory.Exists(incoming)) { try { Directory.Delete(incoming, true); } catch (Exception) { } }
                     if (File.Exists(zip)) { try { File.Delete(zip); } catch (Exception) { } }
                 }
+                InstallTools(target, workspace);
                 return exe;
+            }
+        }
+
+        // The movie decoder and its licence belong to the workspace, next to apicula, because the
+        // converter rule reads Runtime\tools first.
+        static void InstallTools(string appFolder, string workspace)
+        {
+            string tools = Path.Combine(Path.Combine(workspace, "Runtime"), "tools");
+            Directory.CreateDirectory(tools);
+            foreach (string name in RuntimeTools)
+            {
+                string source = Path.Combine(appFolder, name);
+                if (!File.Exists(source)) continue;
+                string destination = Path.Combine(tools, name);
+                if (File.Exists(destination) && new FileInfo(destination).Length == new FileInfo(source).Length) continue;
+                File.Copy(source, destination, true);
+            }
+        }
+
+        // The zip is read entry by entry so the window can say how far it has got.
+        static void Unpack(string zip, string folder)
+        {
+            Directory.CreateDirectory(folder);
+            using (ZipArchive archive = ZipFile.OpenRead(zip))
+            {
+                long total = 0;
+                foreach (ZipArchiveEntry entry in archive.Entries) total += entry.Length;
+                long done = 0;
+                long reported = -1;
+                OpenProgress();
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    string path = Path.GetFullPath(Path.Combine(folder, entry.FullName));
+                    if (!path.StartsWith(Path.GetFullPath(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("The payload holds a path outside its folder: " + entry.FullName);
+                    if (entry.Name.Length == 0) { Directory.CreateDirectory(path); continue; }
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    entry.ExtractToFile(path, false);
+                    done += entry.Length;
+                    long percent = total == 0 ? 100 : done * 100 / total;
+                    if (percent != reported) { reported = percent; Report(percent); }
+                }
             }
         }
 
@@ -221,6 +329,56 @@ namespace Dqix.Bootstrap
                 {
                     try { Directory.Delete(partial, true); } catch (Exception) { }
                 }
+            }
+        }
+
+        // ---- progress window -------------------------------------------------------------
+
+        static void OpenProgress()
+        {
+            if (attached) return; // a console run prints instead
+            try
+            {
+                procedure = delegate (IntPtr window, uint id, IntPtr w, IntPtr l) { return IntPtr.Zero; };
+                WindowClass type = new WindowClass();
+                type.Size = (uint)Marshal.SizeOf(typeof(WindowClass));
+                type.Name = "DqixBootstrapProgress";
+                type.Procedure = Marshal.GetFunctionPointerForDelegate(procedure);
+                type.Instance = GetModuleHandleW(null);
+                RegisterClassW(ref type);
+                frame = CreateWindowExW(0x00000008, "DqixBootstrapProgress", "DQIX Asset Explorer",
+                    0x00C00000 | 0x80000000 | 0x10000000, 0, 0, 460, 120, IntPtr.Zero, IntPtr.Zero, type.Instance, IntPtr.Zero);
+                if (frame == IntPtr.Zero) return;
+                label = CreateWindowExW(0, "STATIC", "Preparing the application for the first start...", 0x50000000, 22, 30, 410, 40, frame, IntPtr.Zero, type.Instance, IntPtr.Zero);
+                ShowWindow(frame, 4); // SW_SHOWNOACTIVATE: the window shows and does not take focus
+                UpdateWindow(frame);
+                Pump();
+            }
+            catch (Exception) { }
+        }
+
+        static void Report(long percent)
+        {
+            if (attached) { try { Console.Error.WriteLine("launcher: preparing " + percent + "%"); } catch (Exception) { } return; }
+            if (frame == IntPtr.Zero) return;
+            SetWindowTextW(label, "Preparing the application for the first start... " + percent + "%");
+            UpdateWindow(frame);
+            Pump();
+        }
+
+        static void CloseProgress()
+        {
+            if (frame != IntPtr.Zero) { try { DestroyWindow(frame); } catch (Exception) { } }
+            frame = IntPtr.Zero; label = IntPtr.Zero;
+        }
+
+        static void Pump()
+        {
+            Message message;
+            while (PeekMessageW(out message, IntPtr.Zero, 0, 0, 1))
+            {
+                TranslateMessage(ref message);
+                DispatchMessageW(ref message);
             }
         }
 
