@@ -221,11 +221,55 @@ Pass 2, the 14 remaining files where pass 1 could not read a texture (10 files h
 model file). Each model file in that group was converted with apicula: the converter wrote 0 PNGs, so there
 was no frame texture to compare. Pass 2 finds **0** more models that change texture.
 
-Cell animation is not proven. The workspace holds 262 `NCER`/`NANR` files under `TEXTURE_2D/pac`
-(for example `d0000069/entry_00002/inst_obj.NCER` with `entry_00003/inst_obj.NANR`), and
-`DqixNitroCell.cs` already reads cell banks. The 78 `.spr` files in `TEXTURE_EXPORT` contain none of the
-`NCER`/`NANR` magics, so the cell animation must be read from those `NCER`/`NANR` files, not from the
-`.spr` bundles.
+### Cell animation: the same cell at two frames
+
+The workspace holds 246 `NCER`/`NANR` files: 241 under `TEXTURE_2D/pac` and 5 loose ones in
+`UNPACKED/data/data/ani`. The 78 `.spr` files in `TEXTURE_EXPORT` contain none of the `NCER`/`NANR`
+magics, so the cell animation is read from those files, not from the `.spr` bundles.
+
+One named pair proves the path: package `d0006348` holds
+`entry_00002/titleget.NCER` (4 cells), `entry_00003/titleget.NANR` (the sequence),
+`entry_00000/titleget_chara.NCGR` (the tiles) and `entry_00001/titleget_pltt.NCLR` (the palette).
+
+The records that prove it:
+
+| Record | File offset | Bytes | Meaning |
+| --- | --- | --- | --- |
+| ABNK header, sequence count | `0x18` | `01 00` | 1 sequence |
+| ABNK header, frame total | `0x1A` | `06 00` | 6 frames |
+| ABNK header, array offsets | `0x1C` | `18 00 00 00 / 28 00 00 00 / 58 00 00 00` | sequences at 24, frames at 40, properties at 88 |
+| sequence record | `0x30` | `06 00 00 00 / 00 00 / 01 00 / 02 00 00 00 / 00 00 00 00` | 6 frames, type 0 (sequence), cell type 1, loop mode 2 (repeat), first frame at 0 |
+| frame 0 record | `0x40` | `00 00 00 00 / 04 00 / ef be` | properties at 0, 4 ticks, `0xBEEF` |
+| frame 2 record | `0x50` | `04 00 00 00 / 04 00 / ef be` | properties at 4, 4 ticks, `0xBEEF` |
+| frame 4 record | `0x60` | `04 00 00 00 / 04 00 / ef be` | properties at 4 again, 4 ticks, `0xBEEF` |
+| frame properties | `0x70` | `00 00 / 01 00 / 02 00 / 03 00` | cells 0, 1, 2, 3 |
+
+The frame properties give the sequence `0,1,2,3,2,1`. Frame 2 and frame 4 both name cell 2, so the same
+cell is drawn at two frames, and the two PNGs have the same SHA-256
+(`3bc6e26b88cd0fde8d6b68db20545727c73724b962d1ce54c96fd6529e96b2a9`). The picture is a 64x32 sparkle
+that grows and shrinks. `inst_obj` in package `d0000069` is the second case: 6 frames naming cells 0..5,
+each a different 16x16 picture, so the frames change.
+
+The cell bank itself is a table of 8-byte cell records and 6-byte object records, not a tile grid. The
+first word of a cell record is its object count, and the offset steps by 6 bytes per object, which is why
+a `tilesX * tilesY` tile count never matched the remaining bytes. Each object record holds position, shape
+and size, flip flags, a 10-bit tile index and a 4-bit palette bank. All 138 `.ncer` files decode this way
+(2,493 cells); 5 of them hold an entry the reader skips and names.
+
+Corpus, all 138 `.ncer` and 108 `.nanr`: 138 of 138 cell banks decoded, 108 of 108 animation banks decoded,
+122 sequences and 643 frames, no frame with a zero duration, and no frame that names a cell its bank does
+not hold. Every sequence in this corpus is animation type 0 (sequence) and cell type 1 (one cell), so the
+affine and translation frame records are decoded but have no real file in this workspace yet.
+
+The product path is `-FamilyProbe cell -Workspace <root> -Out <folder> [-Limit n] [-CellPackage <text>]`.
+It binds a package only when it holds exactly one `.ncer`, one `.ncgr` and one `.nclr` beside one `.nanr`;
+then it draws every frame through `DqixNitroCellRaster` and writes one PNG per frame, a strip and a JSON
+record. On the first 6 packages it wrote 39 frame PNGs and 5 strips in 6.4 s, and refused 2 packages that
+hold no `.nanr`.
+
+What is left: the panel has no cell view, so the frames are shown through the family probe and the tests,
+not in the window. Multi-cell sequences (cell type 2) are named and not drawn. Frame durations are the
+file's own 60 Hz ticks, not a measured rate.
 ### The bytes of one file: `dqa_01_en.spr`, 49,822 bytes
 
 Header, read as little-endian 16-bit words:

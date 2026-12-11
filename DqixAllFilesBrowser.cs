@@ -2538,16 +2538,18 @@ public sealed class DqixCapabilityLedger
             "2,101 samples and 3 streams decoded, 3,489.6 s of audio.",
             "WAV sequence and WAV sample proved on bgm.sdat; MIDI for a sequence.",
             "docs/workbench/feature-status.md (native audio run), DqixAudioInventory", "SSAR sequence archives are not decoded; 17 of 8,809 notes name no resolvable instrument."));
+        // The cells now decode and draw, but the panel still has no cell view, so the preview and export
+        // counts stay 0: the notes say where the frames are drawn instead.
         ledger.Add(new DqixFamilyProof("cell", 138, 0, 0,
-            "138 of 138 .ncer files pass the full header and block check.",
-            "No preview: the CEBK tile array is not decoded.",
-            "No export.",
-            "research/unidentified/07-nitro-cell.md", "the CEBK cell records are not decoded, so a cell cannot be drawn."));
+            "138 of 138 .ncer files decode their cell table and 6-byte object records: 2,493 cells; 5 files hold an entry the reader skips and names.",
+            "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
+            "No panel export. The same probe writes one PNG per frame, a strip and a JSON record.",
+            "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), DqixNitroCellRaster", "multi-cell sequences are named and not drawn; no retail file here uses a type-1 or type-2 frame record."));
         ledger.Add(new DqixFamilyProof("cell-animation", 108, 0, 0,
-            "108 of 108 .nanr files pass the full header and block check.",
-            "No preview: the ABNK arrays are not decoded.",
-            "No export.",
-            "research/unidentified/07-nitro-cell.md", "the ABNK frame arrays are not decoded."));
+            "108 of 108 .nanr files decode: 122 sequences, 643 frames, no zero duration and no frame naming a cell its bank lacks.",
+            "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
+            "No panel export. The same probe writes the PNG per frame, the strip and the JSON record.",
+            "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), Test-DqixNitroCell.ps1 (336 checks)", "frame durations are the file's own 60 Hz ticks, not a measured rate."));
         ledger.Add(new DqixFamilyProof("minimap", 268, 0, 0,
             "268 of 268 .obg files validate to the DqixObg layout with no slack.",
             "No preview row in the catalog; the tile grid is decoded by DqixObg.",
