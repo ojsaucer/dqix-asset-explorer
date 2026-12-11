@@ -94,3 +94,54 @@ As reported for items, equipment, monsters, alchemy, quests, and now prices and 
 - Quests: `quest_number, name, text_1 ... text_11`.
 - Battle actions: see `docs/specs/battle-action-table.md`; the summary table is
   `action_file, section, record_index, tag, value_count, values, string_pool_offset`.
+## Reader families settled after the first handoff (2026-12-11, second pass)
+
+**Data tables (303).** Not one structure: 70 file families. 167 read, 136 refused (74 with no
+layout; the rest are item and monster files already specced). Two proved framings:
+
+- `bstr` text, 125 files (`data/data/bin/bstr.gp2!bstr<NNN>_<lang>.nat`): 12-byte head, u32 number
+  at +0x04 (matches the member name in 125/125), one NUL-terminated text at +0x0C, zero padding.
+  Example `bstr503_en`: `//Zoma// Why do you struggle to live?<PAGE>`. Spec `docs/specs/bstr-table.md`.
+- id/offset string bank, 42 files: head u32 count in bits 0-11, 8-byte entries `(u32 id, u32
+  offset)`, text base `12 + 8K`, offsets relative to it. Families: ttlname0, ttlname1, actmsg
+  (2,950), itm_mob (1,530), actexp (1,165), article, strbtl, qtutomsg, res, item_fn_div. Spec
+  `docs/specs/string-bank.md`.
+
+No layout yet for: itemexpl, strstd, skl_art, item_tmn, enchab, mon_trv1, mon_trv2, itemplace2,
+itemdrop2, actdt_a/b, actdamage_a/b, actname, itembtlprm, tv, expadj, verinfo, mon_moddata,
+mons_info2.
+
+**Screen layers (38).** Layout proved on 38 of 38 (`LI5\0`, `NDS\0`, header 28, layer count at
++0x18 with 28-byte stride and `0x0C == 28 + 28 x count`, name block `32 x slots`, 16-bit tail).
+9 distinct payloads. Spec `docs/specs/lia-screen-layer.md`. The 28-byte record has no named field
+and the tail is not a layer index. Four questions for Agent 01 are in the spec: stride, name slots,
+tail meaning, and which field is the sprite index.
+
+**Effect tables (102, BEFF).** No layout proved and no second decoder written, by design. All 102
+are `.beff` in `.chr` NARCs, 416 to 580 B, 79 are 456 B. A 32-byte prefix is byte-identical in all
+102 (eight u32 words 36, 52, 100, 108, 132, 136, 144, 156) and a one-key value block starts at
++0x20 (2,667 positions holding 1, each followed by a finite float). No public source describes
+BEFF. Raw members dumped to `%TEMP%\a03-effects\raw\` for A/B testing. Questions for Agent 01 are
+in `docs/specs/beff-effect-table.md`.
+
+**Param blocks (13).** `data/data/tmap/param.pac` (ROM 227,885,568, 31,748 B): 13 members
+`p_500`-`p_508`, `p_511`-`p_514`, each 2,417 B. **99 records x 24 B** per file, 1,287 records total,
+stride proved by a marker word `FF 00 00 00` at record +0x04 in 1,287 of 1,287 records, plus a
+41-byte trailer in all 13. No field is named: no public source describes these blocks. Spec
+`docs/specs/param-blocks.md`.
+
+**Opcode and tag names.** `docs/workbench/opcode-names-2026-12-11.md` and the names table
+`%TEMP%\a03-opcodes\opcode-names.csv`. Event: 646,542 instructions, 24 opcodes, **23 named** with
+game-code evidence and 0 check failures, `0x12` raw. Battle action: 115,107 records, 119 tags,
+**21 named**, 98 raw; 67,634 records pass their shape check, 31 fail and are counted (tag 8 on 26,
+tag 1 on 3, tag 79 on 2). The event-script instruction shape is corrected in
+`docs/specs/event-script.md`: three u32 words per instruction, 736 of 736 files.
+
+**Columns for the viewer, new families:**
+
+- bstr text: `number, text, member_name, source_path`.
+- String bank: `family, id, text, entry_index, offset, source_path`.
+- Screen layer: `file, layer_count, name_slots, name_1, name_2, ..., tail_bytes`.
+- Param block: `file, record_index, raw_0x00, raw_0x04, raw_0x08, raw_0x0A, raw_0x0C, raw_0x0F,
+  raw_0x13, raw_0x17` (all raw; names withheld until the reader function is found).
+- Opcode names: `kind (event opcode or battle tag), code, name, count, evidence, validated`.

@@ -62,3 +62,30 @@ read-only and writes `event-scripts.csv` and `event-scripts-summary.json` to the
 The two refusals are named (`data/data/scenario/title_gyalel.stb`: opcode 0x4b40 claims 76
 arguments at 0xe22c; `data/data/event_lv5/inevent.pac!inevent.stb`: not a GPC2 container). No
 ROM-free suite yet.
+## Correction, 2026-12-11: the instruction shape
+
+A later pass (`tests/readers/opcodes/`, doc `docs/workbench/opcode-names-2026-12-11.md`) walked the
+same 736 files with a different instruction shape and it fits better. Each instruction is **three
+u32 words**: opcode, argument 1, argument 2, with opcode `0x15` followed by a count word and that
+many value words after the instruction.
+
+Measured on the retail ROM, exit 0:
+
+| | Earlier walk (this spec above) | Three-word walk |
+|---|---:|---:|
+| Files walked | 734 of 736 | **736 of 736** |
+| Instructions | 880,471 | **646,542** |
+| Refusals | 2 | **0** |
+| Opcodes | 35 to 111 distinct per file | **24, all 0x01 to 0x1E** |
+| Instruction checks failing | not used | **0 of 646,542** |
+
+The three-word walk lands exactly on the entry table in 736 of 736 files, and 1,939,626 argument
+words account for the code area. 23 opcodes are named from game-code evidence, with checks:
+`0x03` push_constant (384,516), `0x06` add (79,694), `0x15` invoke_engine_function (77,825),
+`0x04` drop, `0x0B` negate, `0x13` call_routine (20,335 calls), and 17 more. `0x12` stays raw
+because its reading is only inferred. Sections 2,489; string arguments 17,382; jumps 4,493;
+compares 3,212.
+
+The earlier walk above is kept as history. Its two refusals were an artefact of the wider shape,
+not a property of the files. The container layout (0x40 header, id/offset table, code) is unchanged
+and is confirmed by the new pass.
