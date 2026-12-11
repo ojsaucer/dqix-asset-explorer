@@ -614,8 +614,28 @@ The BTP0 reader on the two retail samples Agent 01 measured:
 | `stand.nsbtp` | 292 | 1 | `stand` | 18 | 1 | 18 | 3: `r01m01fir01`, `r01m01fir02`, `r01m01fir03` |
 | `eb0420.nsbtp` | 220 | 1 | `eb0420` | 9 | 1 | 8 | 2: `eb0420_21`, `eb0420_22` |
 
-Our counts stand on their own; the comparison with Agent 01's figures is open because their per-file
-counts are not in this branch's records.
+Two independent reads, side by side. `eb0420.nsbtp` is a **proof**: the two readings were measured by
+different code on the same retail file and agree.
+
+| File | Reading | Bytes | Frames | Channels / tracks | Keys | Textures |
+| --- | --- | --- | --- | --- | --- | --- |
+| `eb0420.nsbtp` | Agent 01 (nsbtp spec) | 220 | **9** | 2 channels, target `para_obj2` | - | `eb0420_21`, `eb0420_22` |
+| `eb0420.nsbtp` | this branch (BTP0 reader) | 220 | **9** | 1 track | 8 | `eb0420_21`, `eb0420_22` |
+| `stand.nsbtp` | Agent 01 (nsbtp spec) | 292 | not recorded | `BTP0` / `PAT0` stamps recorded | - | - |
+| `stand.nsbtp` | this branch (BTP0 reader) | 292 | **18** | 1 track | 18 | `r01m01fir01` to `r01m01fir03` |
+
+`stand.nsbtp` is a **single read** today: its frames and textures are ours alone until someone confirms them.
+
+Material and texture animation, read on the two families:
+
+| File | Family | Bytes | Tracks | Frames | Channels | Changing channels | First value |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `stand.nsbma` | BMA0 (colour) | 152 | 1 (`Material24`) | 18 | 5 | 1 | 32767 (alpha full) |
+| `ev004_claw.nsbta` | BTA0 (UV) | 4,628 | 18 (`Material388` onward) | 88 | 5 | 1 | 4096 (scale 1.0) |
+| `ev004_claw.nsbma` | BMA0 (colour) | 2,396 | 18 | 88 | 5 | 1 | 32767 (alpha full) |
+
+The tracks parse. Applying them to a model — one material track and one pattern track drawn on the
+model — is **not done**.
 
 One rendered pose was checked by looking at it: `ev004_claw` (19 shapes, 88 frames) drawn at frames 0,
 20, 44 and 87. The shapes are separate claw ribbons, not one body, and they move between the frames. The
