@@ -101,6 +101,10 @@ namespace Dqix.Preparation
                 ReceiptBefore = receiptBefore
             };
             transaction.TargetPath = Path.Combine(transaction.Build, directory);
+            // A junction, a symbolic link or a mount point under a stage's name is not stage output. It is
+            // refused before the journal is written, so nothing is moved and nothing outside the build is
+            // touched.
+            if (Directory.Exists(transaction.TargetPath)) AtomicFile.Resolve(transaction.TargetPath);
             // The kept-aside name is fixed now, so the journal can name it before the folder is moved.
             transaction.PreviousPath = transaction.TargetPath + ".previous-" + transaction.TransactionId;
             transaction.StagingPath = stagingName;
@@ -219,7 +223,7 @@ namespace Dqix.Preparation
             else if (!Directory.Exists(previous) && !String.IsNullOrEmpty(receiptBefore) && Directory.Exists(target))
             {
                 outcome.Action = "kept-previous-in-place";
-                outcome.Detail = "The older output was never moved aside; it is still the record's output and is kept.";
+                outcome.Detail = "The older output was never moved aside, so it is still here and is kept; the unfinished attempt was dropped.";
                 DeleteFolder(staging);
             }
             else if (!Directory.Exists(previous) && !String.IsNullOrEmpty(receiptBefore))

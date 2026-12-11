@@ -308,6 +308,34 @@ outside any scope, and a static check that no other script references the comman
 It has never been run against the owner's data workspace: the tool deletes run
 directories, which stays an explicit human decision.
 
+## V1.0 changes (2026-12-11, branch `v1/01-infrastructure`)
+
+- **Stage bodies are dependencies.** `StageTable` declares, per stage, the C# file under
+  `src/DqixDesktop/Preparation` that produces its bytes. That file is part of the stage's key in both
+  places: the source tree (`PreparationIdentityCalculator.Compute`) and a shipped build
+  (`StageManifest`). A change to `TwoDStage.cs` moves the `2d` key and its dependents, and nothing
+  upstream. Both paths build the same lines and give the same stage keys and data fingerprint. The
+  application fingerprint still differs, because a shipped build has no source files to hash; it is
+  recorded, not used for reuse.
+- **A missing dependency fails closed.** `StageManifest.Write` refuses to write a manifest when a
+  declared file or body is missing, and `FromShippedManifest` refuses a manifest that omits one.
+- **Every stage is a transaction.** A journal (`preparation-transaction.json`) is written before a
+  stage touches anything; the older output is kept aside; the stage record is written last, in one
+  atomic step. A cancel, a failed stage or a killed process leaves the last valid output in place, and
+  the next run recovers it and writes `recovery-<id>.json`. Receipts, identity and run records, repair
+  receipts and the activation pointer (`prepared-workspace.json`) are written atomically. The
+  checkpoint is written inside the staged folder, so its atomicity is the folder move.
+- **Discovery refuses an unfinished build.** `BuildActivation` reads the marker, the run record, the
+  identity record and one record per stage; `CheckpointLocator` accepts only a build that passes.
+- **One preparation per build.** `.preparation.lock` is held for the whole run; a second process is
+  refused by name.
+- **A moved build reads only its own data.** The recorded manifest folder is used only while it is
+  inside the build; otherwise the same folder name beside the checkpoint. The old location is never a
+  fallback.
+- **A stage records the folder it will occupy.** The 2D stage wrote its temporary folder into
+  `files.csv` and `images.csv`, so every path in them was dangling after the move; the records now
+  name the build's own folder.
+
 ## Next steps
 1. Startup cost floor is now known and split: 2.78 s of helper compilation,
    2.45 s of ROM-bound hash verification and 11.75 s of exhaustive decoding. A
