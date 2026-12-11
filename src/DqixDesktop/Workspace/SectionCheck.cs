@@ -56,6 +56,21 @@ namespace Dqix.Working
                 controls.Error = failure.ToString();
             }
             results.Add(controls);
+            // The texture and sprite viewer keeps the same rule: a control that disappears breaks the
+            // check, and the report names what is there instead of claiming what is not.
+            Result textureControls = new Result { Section = "Textures controls" };
+            try
+            {
+                string report = viewer.TextureControlReport();
+                System.Collections.Generic.List<string> missing = DqixTextureViewer.MissingTextureControls(report);
+                textureControls.Opened = missing.Count == 0;
+                if (!textureControls.Opened) textureControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                textureControls.Error = failure.ToString();
+            }
+            results.Add(textureControls);
             return results;
         }
     }

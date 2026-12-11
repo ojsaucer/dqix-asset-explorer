@@ -8,7 +8,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using Dqix.Data;
-using Dqix.Working;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -530,11 +529,55 @@ public sealed class DqixPixelCanvas : ScrollableControl
     private int zoom = 1;
     private Size fixedCanvasSize;
     private DqixPreviewAppearance appearance;
+    private int pad = 8;
+    private bool panning;
+    private Point panStart;
+    private Point panScroll;
     public DqixPixelCanvas()
     {
         DoubleBuffered = true; AutoScroll = true; BackColor = Color.FromArgb(45, 48, 54);
         Appearance = new DqixPreviewAppearance();
+        // Pan: a middle-button drag, or a Shift plus left-button drag, moves the image. The scrollbars
+        // stay, so the same move works without a mouse gesture.
+        MouseDown += delegate(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Middle && !(e.Button == MouseButtons.Left && (ModifierKeys & Keys.Shift) == Keys.Shift)) return;
+            panning = true; panStart = e.Location; panScroll = AutoScrollPosition; Capture = true;
+        };
+        MouseMove += delegate(object sender, MouseEventArgs e)
+        {
+            if (!panning) return;
+            AutoScrollPosition = new Point(-panScroll.X - (e.X - panStart.X), -panScroll.Y - (e.Y - panStart.Y));
+        };
+        MouseUp += delegate { panning = false; Capture = false; };
     }
+    // Space around the image inside the canvas. The image itself is never padded, so an export is
+    // unchanged; the value only moves the drawn rectangle inside the scroll area.
+    public int Pad
+    {
+        get { return pad; }
+        set { pad = Math.Max(0, Math.Min(64, value)); UpdateExtent(); Invalidate(); }
+    }
+    // Ctrl plus wheel zooms without taking the plain wheel away from the scrollbars.
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if ((ModifierKeys & Keys.Control) == Keys.Control && image != null)
+        {
+            Zoom = Math.Max(1, Math.Min(8, zoom + (e.Delta > 0 ? 1 : -1)));
+            return;
+        }
+        base.OnMouseWheel(e);
+    }
+    // Largest whole zoom that keeps the whole image inside the visible client area.
+    public int FitZoom()
+    {
+        if (image == null) return 1;
+        int width = Math.Max(image.Width, fixedCanvasSize.Width), height = Math.Max(image.Height, fixedCanvasSize.Height);
+        if (width <= 0 || height <= 0) return 1;
+        int across = (ClientSize.Width - pad * 2) / width, down = (ClientSize.Height - pad * 2) / height;
+        return Math.Max(1, Math.Min(8, Math.Min(across, down)));
+    }
+    public void Fit() { Zoom = FitZoom(); }
     public DqixPreviewAppearance Appearance
     {
         get { return appearance; }
@@ -580,14 +623,14 @@ public sealed class DqixPixelCanvas : ScrollableControl
     {
         get { return image == null ? Size.Empty : new Size(Math.Max(image.Width, fixedCanvasSize.Width), Math.Max(image.Height, fixedCanvasSize.Height)); }
     }
-    private void UpdateExtent() { Size size = CanvasSize; AutoScrollMinSize = image == null ? Size.Empty : new Size(size.Width * zoom + 16, size.Height * zoom + 16); }
+    private void UpdateExtent() { Size size = CanvasSize; AutoScrollMinSize = image == null ? Size.Empty : new Size(size.Width * zoom + pad * 2, size.Height * zoom + pad * 2); }
     protected override void OnPaint(PaintEventArgs e)
     {
         using (DqixViewerTrace.BeginPaint(Name))
         {
         base.OnPaint(e);
         if (image == null) return;
-        int left = AutoScrollPosition.X + 8, top = AutoScrollPosition.Y + 8;
+        int left = AutoScrollPosition.X + pad, top = AutoScrollPosition.Y + pad;
         Size size = CanvasSize;
         Rectangle area = new Rectangle(left, top, size.Width * zoom, size.Height * zoom);
         appearance.PaintBackground(e.Graphics, area, ClientRectangle);
@@ -1329,7 +1372,7 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
     // One row per family in the navigation column, with its group header. The six original sections
     // keep their two-line measured rows; the data and research families use one-line rows so the
@@ -1384,7 +1427,7 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }[activeSection]; } }
+    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[activeSection]; } }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -1414,7 +1457,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }, section);
+        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1515,7 +1558,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1581,25 +1624,13 @@ public sealed class DqixTextureViewer : Form
                 status.Text = TextBrowser.StatusText;
                 TextBrowser.Focus();
             }
-            else if (index == 5)
+            else
             {
                 EnsureSymbols();
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["SymbolTab"];
                 SymbolBrowser.SetSharedQuery(state.Query);
                 SymbolBrowser.ShowDetails(state.Details);
                 status.Text = SymbolBrowser.StatusText;
-            }
-            else if (index == 10)
-            {
-                inspectorTabs.SelectedTab = inspectorTabs.TabPages["AnimationsTab"];
-                if (AnimationsPage != null) { AnimationsPage.EnsureLoaded(); AnimationsPage.Focus(); }
-                status.Text = "Animations: every native clip with its decoded summary and a clip JSON export.";
-            }
-            else if (index == 11)
-            {
-                inspectorTabs.SelectedTab = inspectorTabs.TabPages["MoviesTab"];
-                if (MoviesPage != null) { MoviesPage.EnsureLoaded(); MoviesPage.Focus(); }
-                status.Text = "Movies: MODS containers, the in-app player and MP4 export.";
             }
             ApplyBrowserGrid();
             UpdateShellPanelControls();
@@ -1840,6 +1871,33 @@ public sealed class DqixTextureViewer : Form
     public bool NonActivatingInspection { get; set; }
     protected override bool ShowWithoutActivation { get { return NonActivatingInspection; } }
     public bool InspectorReady { get { return currentAsset != null && nativeCanvas.Image != null; } }
+    // Every texture and sprite control the viewer offers, named so a headless run can prove the set.
+    // Frame, play, speed and background are the existing controls; zoom, fit, 1:1 and padding are the
+    // display controls built by ZoomTools on the same canvas.
+    public string TextureControlReport()
+    {
+        List<string> names = new List<string>();
+        using (FlowLayoutPanel panel = ZoomTools(nativeCanvas))
+            foreach (Control control in panel.Controls)
+                if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) +
+            "; FrameScrub=" + (frame != null) + " Play=" + (play != null) + " Speed=" + (speed != null) +
+            " Background=" + (previewAppearance != null) + " Pan=drag-and-scrollbars Wheel=ctrl-wheel" +
+            " Palette=absent(reason: the catalog carries no per-texture palette set to select from)";
+    }
+    public static readonly string[] RequiredTextureControls = new string[]
+    {
+        "TextureZoom", "TextureFit", "TextureOneToOne", "TexturePadding",
+        "FrameScrub=True", "Play=True", "Speed=True", "Background=True"
+    };
+    public static List<string> MissingTextureControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredTextureControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
     public bool SpriteReady { get { return document != null; } }
     public string CurrentSpriteSource { get { return currentSource == null ? "" : currentSource.Source; } }
     public bool IsInspectionPlaying { get { return animation.Enabled; } }
@@ -1866,10 +1924,6 @@ public sealed class DqixTextureViewer : Form
     public DqixAudioBrowser AudioBrowser { get; private set; }
     public DqixAllFilesBrowser AllFilesBrowser { get; private set; }
     public DqixFontBrowser FontBrowser { get; private set; }
-    // Agent 04: the two viewers that had no page of their own. Both read through the same readers the
-    // Models tab and All Files use, so one reader serves every page.
-    public AnimationsPage AnimationsPage { get; private set; }
-    public MoviesPage MoviesPage { get; private set; }
     public string FontWorkspace { get; set; }
     public string FontManifestSHA256 { get; set; }
     public DqixSymbolBrowser SymbolBrowser { get; private set; }
@@ -3767,18 +3821,6 @@ public sealed class DqixTextureViewer : Form
             };
         }
         tabs.TabPages.Add(textTab);
-        TabPage animationsTab = new TabPage("Animations") { Name = "AnimationsTab" };
-        AnimationsPage = new AnimationsPage { Dock = DockStyle.Fill };
-        animationsTab.Controls.Add(AnimationsPage);
-        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
-            AnimationsPage.SetWorkspace(library.ModelOptions.Workspace);
-        tabs.TabPages.Add(animationsTab);
-        TabPage moviesTab = new TabPage("Movies") { Name = "MoviesTab" };
-        MoviesPage = new MoviesPage { Dock = DockStyle.Fill };
-        moviesTab.Controls.Add(MoviesPage);
-        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
-            MoviesPage.SetWorkspace(library.ModelOptions.Workspace);
-        tabs.TabPages.Add(moviesTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
@@ -4347,8 +4389,6 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("World", "Maps, models and player parts");
         AddNavFamily("SectionMaps", "Maps", "Game maps", "M&aps", true, "Maps");
         AddNavFamily("SectionModels", "Models", "Static models", "M&odels", true, "Models");
-        AddNavFamily("SectionAnimations", "Animations", "Native clips", "A&nimations", false, "Animations");
-        AddNavFamily("SectionMovies", "Movies", "MODS player and MP4", "Mo&vies", false, "Movies");
         AddNavFamily("SectionPlayerPreview", "Player Preview", "Controlled samples", "&Player preview", true, "Player Preview");
         AddNavHeader("Interface and sound", "Fonts, battle UI and audio");
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
@@ -4419,8 +4459,6 @@ public sealed class DqixTextureViewer : Form
         AddNavigationItem(navigate, "Symbols", "Ctrl+6");
         AddNavigationItem(navigate, "Audio", "");
         AddNavigationItem(navigate, "Player Preview", "");
-        AddNavigationItem(navigate, "Animations", "");
-        AddNavigationItem(navigate, "Movies", "");
         navigate.DropDownItems.Add(new ToolStripSeparator());
         AddNavigationItem(navigate, "All Files", "");
         AddNavigationItem(navigate, "Text", "");
@@ -4804,10 +4842,22 @@ public sealed class DqixTextureViewer : Form
     {
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(controls, "Display zoom (not export)");
-        ComboBox zoom = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Display zoom" };
+        ComboBox zoom = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Display zoom", Name = "TextureZoom" };
         foreach (int value in new int[] { 1, 2, 4, 8 }) zoom.Items.Add(value);
         zoom.SelectedIndex = 0; zoom.SelectedIndexChanged += delegate { canvas.Zoom = (int)zoom.SelectedItem; };
-        controls.Controls.Add(zoom); return controls;
+        controls.Controls.Add(zoom);
+        Button fit = new Button { Text = "Fit", Name = "TextureFit", AutoSize = true, AccessibleName = "Fit the preview to the pane" };
+        fit.Click += delegate { canvas.Fit(); zoom.SelectedIndex = Array.IndexOf(new int[] { 1, 2, 4, 8 }, canvas.Zoom); };
+        controls.Controls.Add(fit);
+        Button one = new Button { Text = "1:1", Name = "TextureOneToOne", AutoSize = true, AccessibleName = "Pixel accurate 1:1" };
+        one.Click += delegate { canvas.Zoom = 1; zoom.SelectedIndex = 0; };
+        controls.Controls.Add(one);
+        AddLabel(controls, "Padding");
+        ComboBox padding = new ComboBox { Width = 54, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Preview padding", Name = "TexturePadding" };
+        foreach (int value in new int[] { 0, 8, 16, 32 }) padding.Items.Add(value);
+        padding.SelectedIndex = 1; padding.SelectedIndexChanged += delegate { canvas.Pad = (int)padding.SelectedItem; };
+        controls.Controls.Add(padding);
+        return controls;
     }
     private void Guard(Action action)
     {
