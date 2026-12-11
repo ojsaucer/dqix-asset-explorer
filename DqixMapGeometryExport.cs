@@ -76,8 +76,9 @@ public static class DqixMapGeometryExport
             double cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ;
             // A map may name collision resources but decode none of their models. That is written as an
             // empty file with a comment, never replaced by the model geometry.
-            // The collision surface is the BMBL block, which this loader reports but does not decode, so
-            // there is no collision geometry to write. The file says that; it never repeats the models.
+            // The collision surface is the area's .col2 resource, which this loader names but does not
+            // decode, so there is no collision geometry to write. The file says that; it never repeats
+            // the models.
             WriteObj(result.CollisionPath, new List<DqixModelPart>(), token, true, out result.CollisionParts, out result.CollisionVertices, out result.CollisionTriangles, out cMinX, out cMinY, out cMinZ, out cMaxX, out cMaxY, out cMaxZ);
             string json = Report(result, cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ);
             using (FileStream stream = new FileStream(result.ReportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -140,8 +141,8 @@ public static class DqixMapGeometryExport
         if (writtenParts == 0)
         {
             if (!allowEmpty) throw new InvalidDataException("The map decoded no geometry to write (" + parts.Count + " part(s)).");
-            text.Append("# This map decoded no collision model geometry. The collision surface is the BMBL block,\r\n");
-            text.Append("# which this tool does not decode, so nothing is written here and no model geometry is used.\r\n");
+            text.Append("# This map decoded no collision model geometry. Collision is the area's .col2 file,\r\n");
+            text.Append("# which is not decoded yet, so nothing is written here and no model geometry is used.\r\n");
         }
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(false, true));
     }
@@ -175,7 +176,7 @@ public static class DqixMapGeometryExport
         json.Append("  \"MapId\": \"").Append(r.MapId).Append("\",\r\n");
         json.Append("  \"GeometryScope\": \"model-only\",\r\n");
         json.Append("  \"CollisionDecoded\": false,\r\n");
-        json.Append("  \"Note\": \"Model geometry is the placed scene models decoded from the .ambl and .amdj. Collision is the BMBL block, which this tool reports but does not decode; the collision file is empty and says so.\",\r\n");
+        json.Append("  \"Note\": \"Model geometry is the placed scene models decoded from the .ambl and .amdj. The collision surface is the area's .col2 resource, not the BMBL block. BMBL is the area script that names the resources; the geometry is in .col2, as 28-byte triangle records. This tool does not decode it yet, so the collision file is empty and says so.\",\r\n");
         json.Append("  \"TimeOfDay\": ").Append(r.TimeOfDay.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
         json.Append("  \"SourceArchives\": [\r\n");
         Archive(json, r.AmblPath, r.AmblSHA256);

@@ -100,7 +100,7 @@ try {
     else {
         $collisionText = [IO.File]::ReadAllText($collisionObj)
         Assert ($collisionText -match 'no collision model geometry') 'an empty collision file must say so'
-        Write-Host ("Collision geometry: none decoded for {0} ({1} collision resource(s) named). The BMBL collision surface is not decoded by this tool." -f $MapId, $report.Counts.CollisionResources)
+        Write-Host ("Collision geometry: none decoded for {0} ({1} collision resource(s) named). The collision surface is the area's .col2 file, which is not decoded by this tool." -f $MapId, $report.Counts.CollisionResources)
     }
 
     # One destination, no silent overwrite.
