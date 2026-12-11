@@ -110,6 +110,8 @@ public static class DqixCatalogLoad
             entries.Add(entry);
         }
         long walkMs = watch.ElapsedMilliseconds;
+        int gen0Before = GC.CollectionCount(0), gen1Before = GC.CollectionCount(1), gen2Before = GC.CollectionCount(2);
+        long bytesBefore = DqixStructureCheck.HeadBytesRead;
         watch.Restart();
         foreach (DqixAllFileEntry entry in entries)
         {
@@ -119,12 +121,15 @@ public static class DqixCatalogLoad
         }
         long classifyMs = watch.ElapsedMilliseconds;
         long classifyCount = entries.Count;
+        long headBytes = DqixStructureCheck.HeadBytesRead - bytesBefore;
+        int gen0 = GC.CollectionCount(0) - gen0Before, gen1 = GC.CollectionCount(1) - gen1Before, gen2 = GC.CollectionCount(2) - gen2Before;
         watch.Restart();
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
         long sortMs = watch.ElapsedMilliseconds;
         LastStageTable = "walk " + walkMs + " ms for " + seen + " file(s); classify " + classifyCount + " entr(ies) " +
-            classifyMs + " ms; sort " + sortMs + " ms; build total " + (walkMs + classifyMs + sortMs) + " ms; " +
-            DqixResourceCatalog.HeadReadTable();
+            classifyMs + " ms (GC gen0/gen1/gen2 " + gen0 + "/" + gen1 + "/" + gen2 + "); sort " + sortMs + " ms; build total " +
+            (walkMs + classifyMs + sortMs) + " ms; " + DqixResourceCatalog.HeadReadTable() +
+            "; head bytes read " + headBytes + " over " + DqixResourceCatalog.HeadReads + " file(s)";
         return entries;
     }
 }

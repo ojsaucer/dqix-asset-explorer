@@ -2235,6 +2235,8 @@ public sealed class DqixResourceCapability
 public static class DqixStructureCheck
 {
     public const int HeadBytes = 64;
+    // Bytes actually read from disk for head checks, so the cost per file is a number and not a guess.
+    public static long HeadBytesRead;
     public const string Ok = "ok";
     public const string Unchecked = "unchecked";
     public const string RefusedPrefix = "refused: ";
@@ -2257,6 +2259,7 @@ public static class DqixStructureCheck
                     if (step <= 0) break;
                     read += step;
                 }
+                HeadBytesRead += read;
                 if (read == head.Length) return head;
                 byte[] shorter = new byte[read];
                 Array.Copy(head, shorter, read);
