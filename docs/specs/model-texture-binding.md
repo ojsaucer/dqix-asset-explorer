@@ -265,13 +265,68 @@ order has nothing to order. Those models are drawn, if at all, from a chain of s
 build does not name, and that is unknown here. The rule is not extended to them by model file name or
 nearest index, because neither is evidence.
 
+## Container membership: another 1,464 models
+
+Status: **proved** that these models belong to an area, **suggested** only where their bytes are a
+prepared copy of a member.
+
+The 1,608 models with no BMDJ record are not outside the areas. They are **members of
+`<area>.amdj`** itself: the archive stores the file, the dictionary simply holds no `0x6c` record for
+it. Membership therefore names the area with no ranking. Two limits hold it:
+
+1. A model whose label sits in **two** area archives is refused, not ranked (60 labels).
+2. A prepared copy is often stored as `decoded.nsbmd`, so the file stem is not the model name. The name
+   inside the BMD0 (`BMD0` name field) is used for the lookup, and that is what the archive member
+   carries.
+
+The rule is in `DqixZoneBankIndex`: `Scan` records, for each `<area>.amdj` `.nsbmd` member, the area that
+holds it; `Attach` falls back to that area when no record and no load-order chain bound anything, and
+binds by the same order (last loaded bank first, the model's own `TEX0` never replaced).
+
+Named case, `F49` (read from the bytes): `F49.ambl` holds `F49M0000.bmbl` (336), `F49M0000.dat` (64) and
+`F49M00T1.nsbtx` (16,980); `F49.amdj` holds 10 members, among them `F49M0097/0098/0099.nsbmd`; the
+`.bmdj` declares 2 records (keys 0 and 1) and none of them is `F49M0097/0098/0099`. `F49M0098` names
+`f20wtr01`, which `F49M00T1` does **not** carry, so it stays open: membership names the area, not the
+bank.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image (13,162 files) | 11,363 | **12,827** of 12,996 mesh-bearing |
+| Models that gained an image | - | **1,464** |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 1,633 | **169** (145 name in two banks, 24 name in no bank) |
+
+Row by row against the load-order census: 1,464 gained, 0 lost, 0 changed for any other reason.
+`DqixZoneBankIndex` recorded 4,287 bindings from membership and 726 from the load-order path.
+
+**The shared companion (27 of the 1,464).** `O00` and `O01` keep two scene variants (`O00a`, `O00b`,
+`O01a`, `O01b`) beside one AMBL, so a variant has no same-stem `.ambl` and the index's first pass, which
+walks `*.ambl`, never saw those areas. A second pass reads every `*.amdj` whose same-stem `.ambl` is
+absent and takes the companion from `DqixAreaScenes.ResolveAmblPath`, which accepts the shared archive
+only when its BMBL `0x65` group names that variant. `O00M0100` (12 names) and `O00M2500` (10 names)
+bind from `O00M00T1` this way; the index now knows 4,239 member labels in 669 areas.
+
+Where a name a model needs is carried by a bank that the area **does not** store, the model stays open.
+The area's own bank list is the only evidence of which bank the zone loads, so no other bank is
+consulted.
+
+Reproduce: `untexclass -Workspace <prepared build> -Out <csv> -Provenance <review.csv>` prints
+`zone bound: load order N, member M, member known K, member shared S` and
+`open by provenance: ... from .amdj A ... area banks cover all names C, not covered D`.
+
 ## What remains open
 
 - **Files with no material.** 160 accepted models declare no material record, so no texture can apply;
   they are node trees with no mesh.
-- **Models with no placement record.** 1,608 models name textures whose carriers hold different pixels
-  and no BMDJ record in the build declares them, so no zone chain and no load order applies. The build
-  is the only evidence available, and it does not say which zone draws them.
+- **145 models in two banks.** 96 are `.amdj` members: 61 name textures that sit only in a bank the
+  area does not store, and 35 are prepared `decoded.nsbmd` copies whose label a second area archive
+  also holds, so the label is refused instead of ranked. 49 are in no `data\map` archive at all: 12 are
+  `TEXTURE_EXPORT\assets\a006415\export\p_h*.nsbmd` and 37 are `d_h*.nsbmd` hair files, with no
+  provenance row in `review.csv`. No model in this set gained a wrong texture: each one has no image,
+  not a guessed one.
+- **What would settle the 145.** The 96 need a bank in the build that carries their names, or a record
+  in their dictionary that names a bank. The 49 need a zone archive that stores them; the build holds
+  none, so they are closed as **no zone in this build**.
 - **24 models whose one texture name is in no bank.** Each is 346 to 537 bytes, one shape, one
   material, one texture name, and no `TEX0` of its own. No `.nsbtx` in the prepared build carries any of
   the 24 names: `f01sta01` (named by `B01M1601`) occurs in exactly one file of the build, that model

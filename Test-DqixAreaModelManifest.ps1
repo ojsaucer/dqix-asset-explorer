@@ -421,6 +421,11 @@ function Test-Pilot([string]$Area){
     Assert "$Area stored model count matches the raw oracle" ($oracle.Stored -eq $tuples.Stored -and $oracle.Matched -eq $tuples.Matched)
     return $result
 }
+if(!(Test-Path -LiteralPath $mapRoot -PathType Container)){
+    Write-Host "SKIP: the real-area pilots and the generator survey read the repo UNPACKED tree ($mapRoot), which this checkout does not have; only the synthetic fixture layer ran."
+    Write-Host "PASS: $checks synthetic checks."
+    exit 0
+}
 $f02=Test-Pilot 'F02'
 Assert 'F02 group, bank and script pins' ($f02.Groups.Count -eq 1 -and $f02.Groups[0].Name -ceq 'F02M0000' -and $f02.Groups[0].X -eq 0 -and $f02.Banks.Count -eq 1 -and $f02.Banks[0].Name -ceq 'F02M00T1' -and $f02.Banks[0].Member.Name -ceq 'F02M00T1.nsbtx' -and $f02.Banks[0].Member.Signature -ceq 'BTX0' -and $f02.Scripts.Count -eq 1 -and $f02.Scripts[0].Name -ceq 'F02M0000.bmdj' -and ($f02.Scripts[0].MatchedGroups -join ',') -ceq 'F02M0000')
 Assert 'F02 count pins' ($f02.Declarations.Count -eq 28 -and @($f02.Declarations|Where-Object {$_.Kind -ceq 'model'}).Count -eq 27 -and @($f02.Declarations|Where-Object {$_.Kind -ceq 'package'}).Count -eq 0 -and @($f02.Declarations|Where-Object {$_.Kind -ceq 'collision'}).Count -eq 1 -and @($f02.Declarations|ForEach-Object {$_.PlacementKeys.Count}|Measure-Object -Sum).Sum -eq 28 -and $f02.Unattached.Count -eq 0 -and @($f02.Declarations|Where-Object {$null -eq $_.Model -and $_.Kind -cne 'collision'}).Count -eq 0)

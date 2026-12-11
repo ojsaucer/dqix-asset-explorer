@@ -3798,6 +3798,12 @@ public sealed class DqixZoneBankIndex
     public int Areas, Pairs, Declarations, Resolved, Several, Absent;
     // Models whose texels came from the area's bank load order after no record named one.
     public int LoadOrderBound;
+    // Models whose only link to an area is being a member of its model archive (no record names them).
+    public int MemberBound;
+    readonly Dictionary<string, string> memberAreas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> memberShared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public int MemberKnown { get { return memberAreas.Count; } }
+    public int MemberSharedCount { get { return memberShared.Count; } }
     readonly Dictionary<string, Binding> bound = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
     // The banks each area stores, in the archive index order the loader walks. The loader prepends each
     // texture set to the zone chain, so the last one it loads is the first one a later model sees.
@@ -3875,6 +3881,29 @@ public sealed class DqixZoneBankIndex
             string area = Path.GetFileNameWithoutExtension(amblPath);
             string amdjPath = Path.ChangeExtension(amblPath, ".amdj");
             if (!File.Exists(amdjPath)) continue;
+            ScanArea(mapRoot, area, amblPath, amdjPath);
+        }
+        // O00 and O01 keep two scene variants (O00a, O00b, O01a, O01b) beside one AMBL, so a
+        // variant has no same-stem AMBL. ResolveAmblPath accepts the shared archive only when
+        // its BMBL 0x65 group names that variant, so this is association, not a guess.
+        string[] variants = Directory.GetFiles(mapRoot, "*.amdj", SearchOption.TopDirectoryOnly);
+        Array.Sort(variants, StringComparer.Ordinal);
+        foreach (string amdjPath in variants)
+        {
+            if (Areas >= MaxAreas) break;
+            string area = Path.GetFileNameWithoutExtension(amdjPath);
+            if (File.Exists(Path.ChangeExtension(amdjPath, ".ambl"))) continue;
+            string amblPath;
+            try { amblPath = DqixAreaScenes.ResolveAmblPath(mapRoot, area, System.Threading.CancellationToken.None); }
+            catch (InvalidDataException) { continue; }
+            if (String.IsNullOrEmpty(amblPath) || !File.Exists(amblPath)) continue;
+            Areas++;
+            ScanArea(mapRoot, area, amblPath, amdjPath);
+        }
+    }
+
+    void ScanArea(string mapRoot, string area, string amblPath, string amdjPath)
+    {
             try
             {
                 DqixAreaScenes.Archive ambl = DqixAreaScenes.ReadArchive(amblPath, System.Threading.CancellationToken.None);
@@ -3928,11 +3957,25 @@ public sealed class DqixZoneBankIndex
                     if (!String.IsNullOrEmpty(bankName)) orderList.Add(bankName);
                 }
                 areaLoadOrder[area] = orderList;
+                // A model file that sits inside an area's model archive belongs to that area by
+                // container membership. Two areas that hold the same name are refused, not ranked.
+                foreach (KeyValuePair<string, DqixAreaScenes.Member> member in amdj.Members)
+                {
+                    if (!member.Key.EndsWith(".nsbmd", StringComparison.OrdinalIgnoreCase)) continue;
+                    string modelName = Path.GetFileNameWithoutExtension(member.Key);
+                    if (String.IsNullOrEmpty(modelName)) continue;
+                    string known;
+                    if (memberAreas.TryGetValue(modelName, out known))
+                    {
+                        if (!String.Equals(known, area, StringComparison.OrdinalIgnoreCase)) memberShared.Add(modelName);
+                        continue;
+                    }
+                    memberAreas[modelName] = area;
+                }
             }
-            catch (IOException) { continue; }
-            catch (NotSupportedException) { continue; }
-            catch (InvalidDataException) { continue; }
-        }
+            catch (IOException) { }
+            catch (NotSupportedException) { }
+            catch (InvalidDataException) { }
     }
 
     void Record(DqixAreaModelManifest.Declaration declaration, string area, string rule, List<string> candidates, string note)
@@ -3997,6 +4040,20 @@ public sealed class DqixZoneBankIndex
         {
             int byOrder = AttachInLoadOrder(model, modelName, wanted);
             if (byOrder > 0) LoadOrderBound++;
+            else
+            {
+                // A prepared copy is often named decoded.nsbmd, so the file stem is not the model name;
+                // the name inside the BMD0 is, and that is what the area archive member carries.
+                string memberName = modelName;
+                string memberArea = null;
+                if (String.IsNullOrEmpty(memberName) || memberShared.Contains(memberName) || !memberAreas.TryGetValue(memberName, out memberArea))
+                {
+                    memberArea = null;
+                    memberName = model.ModelName;
+                    if (!String.IsNullOrEmpty(memberName) && !memberShared.Contains(memberName)) memberAreas.TryGetValue(memberName, out memberArea);
+                }
+                if (memberArea != null && AttachAreaBanks(model, memberArea, wanted) > 0) MemberBound++;
+            }
             int found = 0;
             foreach (string name in wanted)
             {
@@ -4041,15 +4098,20 @@ public sealed class DqixZoneBankIndex
     {
         Binding refusal = RefusalFor(modelName);
         if (refusal == null || String.IsNullOrEmpty(refusal.Area)) return 0;
+        return AttachAreaBanks(model, refusal.Area, wanted);
+    }
+
+    int AttachAreaBanks(DqixNsbmdModel model, string areaName, List<string> wanted)
+    {
         List<string> order;
-        if (!areaLoadOrder.TryGetValue(refusal.Area, out order) || order.Count == 0) return 0;
+        if (!areaLoadOrder.TryGetValue(areaName, out order) || order.Count == 0) return 0;
         var missing = new List<string>();
         foreach (string name in wanted) if (model.FindTexture(name) == null) missing.Add(name);
         if (missing.Count == 0) return 0;
         int added = 0;
         for (int i = order.Count - 1; i >= 0 && missing.Count > 0; i--)
         {
-            byte[] bytes = AreaBankBytes(refusal.Area, order[i]);
+            byte[] bytes = AreaBankBytes(areaName, order[i]);
             if (bytes == null) continue;
             try
             {

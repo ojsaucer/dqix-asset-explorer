@@ -722,6 +722,29 @@ model no record names binds from those banks last-loaded first.
 
 The 1,608 that remain are not a rule that is missing: no `.ambl`/`.amdj` pair in the build declares them,
 so the zone chain never receives them and the load order has nothing to order.
+
+### Container membership: another 1,464 models
+
+Those 1,608 are **members of an area's `.amdj`**; the dictionary holds no record for them, but the
+archive stores the file, so the container names the area with no ranking. `DqixZoneBankIndex` now
+records the area of every `.nsbmd` member (by file stem, or by the name inside the BMD0 for prepared
+`decoded.nsbmd` copies) and binds from that area's banks in the same proved order. A label held by two
+area archives is refused, not ranked.
+
+A second pass also reads the `*.amdj` variants that have no same-stem `.ambl` (`O00a`, `O00b`, `O01a`,
+`O01b`), taking the shared companion that `ResolveAmblPath` accepts only when its BMBL `0x65` group
+names the variant.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image | 11,363 | **12,827** of 12,996 mesh-bearing |
+| Models that gained an image | - | **1,464** |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 1,633 | **169** (145 name in two banks, 24 name in no bank) |
+
+What would settle the 169: a bank that carries the name (for the 24), a record that names a bank, or a
+zone archive that stores them (for the 49 hair files, which are closed as **no zone in this build**). The
+build holds none of the three, so they stay open with the reason counted.
 ### Animation clips: first inventory, 2026-12-11
 
 Step one of the animation directive (inspect, then play back, then export, then material, texture and
