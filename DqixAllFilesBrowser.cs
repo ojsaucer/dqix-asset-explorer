@@ -3487,12 +3487,17 @@ public static partial class DqixResourceCatalog
     public static long HeadReads, HeadReadMs;
     // Per-entry work counts, so the second pass can be described by what it does and how often.
     public static long ClassifyEntries, NameRuleCalls, ExtensionStrings, IsTableCalls, DictionaryInserts;
+    // Timer per block inside Classify. Timestamps cost a few nanoseconds each, and the totals are
+    // reported so a block can be named instead of guessed.
+    public static long BlockNameTicks, BlockExtensionTicks, BlockHeadTicks, BlockTableTicks;
+    static string Ms(long ticks) { return ((long)(ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency)).ToString(); }
     public static readonly System.Collections.Generic.Dictionary<string, long> HeadReadsByExtension =
         new System.Collections.Generic.Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
     public static void ResetHeadCounters()
     {
         HeadReads = 0; HeadReadMs = 0; HeadReadsByExtension.Clear();
         ClassifyEntries = 0; NameRuleCalls = 0; ExtensionStrings = 0; IsTableCalls = 0; DictionaryInserts = 0;
+        BlockNameTicks = 0; BlockExtensionTicks = 0; BlockHeadTicks = 0; BlockTableTicks = 0;
     }
     public static string HeadReadTable()
     {
@@ -3526,7 +3531,9 @@ public static partial class DqixResourceCatalog
     public static string ClassifyWorkTable()
     {
         return "per entry: name rule calls " + NameRuleCalls + ", extension strings made " + ExtensionStrings +
-            ", head reads " + HeadReads + ", table tests " + IsTableCalls + ", dictionary inserts " + DictionaryInserts;
+            ", head reads " + HeadReads + ", table tests " + IsTableCalls + ", dictionary inserts " + DictionaryInserts +
+            "; blocks ms: name " + Ms(BlockNameTicks) + ", extension " + Ms(BlockExtensionTicks) +
+            ", head read " + Ms(BlockHeadTicks) + ", table test " + Ms(BlockTableTicks);
     }
 
     public static void Classify(DqixAllFileEntry entry)
@@ -3534,25 +3541,33 @@ public static partial class DqixResourceCatalog
         if (entry == null) return;
         ClassifyEntries++;
         NameRuleCalls++;
+        long nameStart = System.Diagnostics.Stopwatch.GetTimestamp();
         entry.Family = FamilyOf(entry.RelativePath);
+        BlockNameTicks += System.Diagnostics.Stopwatch.GetTimestamp() - nameStart;
+        long extensionStart = System.Diagnostics.Stopwatch.GetTimestamp();
         // The extension alone, not a lowered copy of the whole path: that copy was one allocation per
         // entry and 129,369 of them per load.
         string raw = DqixFamilyMap.ExtensionOf(entry.RelativePath);
         ExtensionStrings += raw.Length > 0 ? 1 : 0;
         string extension = IsLower(raw) ? raw : raw.ToLowerInvariant();
         bool ambiguous = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
+        BlockExtensionTicks += System.Diagnostics.Stopwatch.GetTimestamp() - extensionStart;
         if (!ambiguous || CannotBeNamedByContent(extension)) return;
         if (String.IsNullOrEmpty(entry.FullPath)) return;
-        System.Diagnostics.Stopwatch readWatch = System.Diagnostics.Stopwatch.StartNew();
+        long headStart = System.Diagnostics.Stopwatch.GetTimestamp();
         byte[] head = DqixStructureCheck.ReadHead(entry.FullPath);
-        long spent = readWatch.ElapsedMilliseconds;
+        long readTicks = System.Diagnostics.Stopwatch.GetTimestamp() - headStart;
+        BlockHeadTicks += readTicks;
+        long spent = (long)(readTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         HeadReads++; HeadReadMs += spent;
         long count;
         HeadReadsByExtension.TryGetValue(extension, out count);
         HeadReadsByExtension[extension] = count + 1;
         DictionaryInserts++;
         if (head.Length == 0) return;
+        long tableStart = System.Diagnostics.Stopwatch.GetTimestamp();
         entry.Family = FamilyOf(entry.RelativePath, head, entry.Length);
+        BlockTableTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tableStart;
     }
 
     public static string FamilyOf(DqixAllFileEntry entry)

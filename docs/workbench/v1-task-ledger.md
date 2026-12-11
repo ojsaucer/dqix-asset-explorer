@@ -338,6 +338,25 @@ the same name rule, timed alone in the same process, is **183 ms**. So the cost 
 classify pass but outside the work listed above, and the next step is one timer per block inside
 `Classify`, not another theory.
 
+### 5.12 Found it: one file open costs 208 microseconds (2026-12-11 05:20, load 310 processes)
+
+Timer per block inside `Classify`, over two passes of the same entries in one process:
+
+| Block | Count | Time |
+| --- | --- | --- |
+| Name rule | 258,738 calls | 430 ms |
+| Extension | 258,726 strings | 50 ms |
+| **Head read (open + 64 bytes)** | **49,798** | **10,375 ms — 208 µs each** |
+| Table test | 49,420 | 123 ms |
+
+First pass 5,841 ms, the same pass again 5,223 ms: only 10% cheaper, so this is **not** first-touch
+virus scanning. Every open costs about **208 µs**, every time. The earlier `head reads 228 ms` line was
+wrong: it truncated each read to whole milliseconds, so almost every read recorded as 0 ms. The block
+timer is the number to trust.
+
+The consequence is the design change: the load must open **no asset files**. Head-based labels belong
+at selection and preview, cached after they are proved.
+
 ### 5.11 Rule: cross-turn comparison
 
 A wall-clock stage number taken under load is **never compared across turns** unless the process

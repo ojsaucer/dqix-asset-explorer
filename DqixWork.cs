@@ -125,6 +125,12 @@ public static class DqixCatalogLoad
             DqixResourceCatalog.Classify(entry);
         }
         long classifyMs = watch.ElapsedMilliseconds;
+        // The same pass again, in the same process, over entries that are already file-system warm. If
+        // the first pass paid for first touch (virus scan, cold cache), this one is much cheaper.
+        watch.Restart();
+        foreach (DqixAllFileEntry entry in entries) DqixResourceCatalog.Classify(entry);
+        long secondPassMs = watch.ElapsedMilliseconds;
+        watch.Restart();
         TimeSpan cpuAfterClassify = self.TotalProcessorTime;
         long classifyCount = entries.Count;
         long headBytes = DqixStructureCheck.HeadBytesRead - bytesBefore;
@@ -133,7 +139,7 @@ public static class DqixCatalogLoad
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
         long sortMs = watch.ElapsedMilliseconds;
         LastStageTable = "walk " + walkMs + " ms / CPU " + (long)(cpuAfterWalk - cpuAtStart).TotalMilliseconds + " ms for " + seen + " file(s); classify " + classifyCount + " entr(ies) " +
-            classifyMs + " ms / CPU " + (long)(cpuAfterClassify - cpuAfterWalk).TotalMilliseconds + " ms (GC gen0/gen1/gen2 " + gen0 + "/" + gen1 + "/" + gen2 + "); sort " + sortMs + " ms; build total " +
+            classifyMs + " ms / CPU " + (long)(cpuAfterClassify - cpuAfterWalk).TotalMilliseconds + " ms, same pass again " + secondPassMs + " ms (GC gen0/gen1/gen2 " + gen0 + "/" + gen1 + "/" + gen2 + "); sort " + sortMs + " ms; build total " +
             (walkMs + classifyMs + sortMs) + " ms; " + DqixResourceCatalog.HeadReadTable() +
             "; head bytes read " + headBytes + " over " + DqixResourceCatalog.HeadReads + " file(s); " +
             DqixResourceCatalog.ClassifyWorkTable();
