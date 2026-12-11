@@ -15,6 +15,14 @@ Label order, weakest to strongest (directive section 10):
 
 A build is not evidence of a working window. A valid file is not evidence of a faithful preview.
 
+## 0. Owner rules that bind every turn
+
+| Rule | Set by | In force |
+| --- | --- | --- |
+| Never open the Explorer window for the owner, and never leave one open on his desktop. An automated run may start a window only if that run closes it. Open the window only when the owner asks. | Owner, 2026-12-11 | yes |
+| A number taken while the preparation or the gate holds the machine states that load beside the number. | Owner, 2026-12-11 | yes |
+| An empty register cell is a refusal to claim. Fill it from our own run only, never from another project's claim. | Owner, 2026-12-11 | yes |
+
 ## 1. Gate state
 
 | Run | Tree | Result | Note |
