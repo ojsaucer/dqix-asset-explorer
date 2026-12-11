@@ -804,6 +804,22 @@ public sealed class DqixAllFilesBrowser : UserControl
 
     // The first unresolved entries in the whole catalog, so a probe resolves real head cases and not
     // whichever names happen to sit on page one.
+    // Unresolved .bin, .mes and .dat entries first: those are the files whose family needs the head, so
+    // a sample of them shows proved labels instead of unknown ones.
+    public List<DqixAllFileEntry> FirstUnresolvedTables(int count)
+    {
+        List<DqixAllFileEntry> picked = new List<DqixAllFileEntry>();
+        foreach (DqixAllFileEntry entry in entries)
+        {
+            if (!entry.Unresolved) continue;
+            string lower = entry.RelativePath.ToLowerInvariant();
+            if (!lower.EndsWith(".bin") && !lower.EndsWith(".mes") && !lower.EndsWith(".dat")) continue;
+            picked.Add(entry);
+            if (picked.Count >= count) break;
+        }
+        return picked;
+    }
+
     public List<DqixAllFileEntry> FirstUnresolved(int count)
     {
         List<DqixAllFileEntry> picked = new List<DqixAllFileEntry>();

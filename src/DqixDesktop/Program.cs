@@ -520,7 +520,8 @@ namespace Dqix
                 int picked = 0;
                 long worstUncached = 0, worstCached = 0;
                 // Real head cases first: a .bin, .mes or .dat is where the head test decides something.
-                List<DqixAllFileEntry> unresolved = browser.FirstUnresolved(20000);
+                List<DqixAllFileEntry> unresolved = browser.FirstUnresolvedTables(30);
+                if (unresolved.Count < 30) unresolved.AddRange(browser.FirstUnresolved(30));
                 List<DqixAllFileEntry> sample = new List<DqixAllFileEntry>();
                 foreach (DqixAllFileEntry candidate in unresolved)
                 {
