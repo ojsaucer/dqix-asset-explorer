@@ -68,7 +68,8 @@ Assert 'the cancelled load stops' (PumpUntil { !$browser2.LoadIsBusy } 20000)
 Assert 'a cancelled load shows no new rows' ($browser2.CatalogCount -eq 0)
 Assert 'a cancelled load says the list is unchanged' ($browser2.StatusText -match 'unchanged')
 
-# 4. A cancelled export throws and removes its folder; a finished export keeps three files.
+# 4. A cancelled export throws and removes its folder; a finished export delivers its three files
+# plus one basket manifest, and the manifest must name exactly those files.
 function New-Rows {
     $rows = [Collections.Generic.List[DqixGameplayRow]]::new()
     for ($i = 0; $i -lt 50; $i++) {
@@ -86,7 +87,26 @@ Refused 'a cancelled export throws' { [DqixGameplayData]::Export($rows, $cancell
 Assert 'a cancelled export leaves no folder' (-not (Test-Path -LiteralPath $cancelledFolder))
 $finishedFolder = Join-Path $run 'finished'
 [void][DqixGameplayData]::Export($rows, $finishedFolder, 'gameplay')
-Assert 'a finished export leaves its three files' ((Get-ChildItem -LiteralPath $finishedFolder | Measure-Object).Count -eq 3)
+$delivered = @('gameplay.csv', 'gameplay.json', 'gameplay.schema.md')
+foreach ($name in $delivered) {
+    Assert ("a finished export delivers $name") (Test-Path -LiteralPath (Join-Path $finishedFolder $name) -PathType Leaf)
+}
+$entries = @(Get-ChildItem -LiteralPath $finishedFolder -Force | Sort-Object Name)
+Assert 'a finished export holds the delivered files plus one manifest' ($entries.Count -eq 4)
+Assert 'the finished folder holds exactly one basket manifest' (@($entries | Where-Object Name -eq 'basket.json').Count -eq 1)
+$manifest = Get-Content -LiteralPath (Join-Path $finishedFolder 'basket.json') -Raw | ConvertFrom-Json
+Assert 'the manifest names itself as a basket' ($manifest.Kind -eq 'dqix-export-basket')
+Assert 'the manifest names its own destination' ($manifest.Destination -ceq $finishedFolder)
+$named = @($manifest.Files | ForEach-Object { [string]$_ })
+Assert 'the basket names exactly the three delivered files' ($named.Count -eq 3 -and ((@($named | Sort-Object) -join '|') -ceq (@($delivered | Sort-Object) -join '|')))
+foreach ($name in $named) {
+    $path = Join-Path $finishedFolder $name
+    Assert ("the basket names a delivered file that holds bytes: $name") ((Test-Path -LiteralPath $path -PathType Leaf) -and ((Get-Item -LiteralPath $path).Length -gt 0))
+}
+Assert 'the basket names no file twice' (@($named | Sort-Object -Unique).Count -eq $named.Count)
+Assert 'no file sits in the folder that the basket does not name' (@($entries | Where-Object { $_.Name -ne 'basket.json' -and $named -notcontains $_.Name }).Count -eq 0)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($finishedFolder)
+Assert 'the basket reader calls the delivered folder complete' ($state.Complete -and @($state.Files).Count -eq 3 -and @($state.Missing).Count -eq 0)
 
 # 5. The panel's own cancel stops its worker and removes the folder it made. The row set is large
 # enough that the export cannot finish before the cancel lands, so the check is about the cancel and
