@@ -308,7 +308,19 @@ The stage table now uses two passes with one clock each and no clock inside a me
 | Tree and list fill | 342 ms |
 | Whole load | **9,950 ms — above the 5,000 ms target** |
 
-The rule and the head reads are under 500 ms together, so no more work goes into them. The rest of
+The rule and the head reads are under 500 ms together, so no more work goes into them.
+
+### 5.9 What the classify pass is not (2026-12-11 04:30, load 318 processes)
+
+| Candidate cause | Measured |
+| --- | --- |
+| The name rule | **97 ms** for 129,369 paths |
+| Head reads, I/O | **169 ms**, and **1,565,137 bytes over 24,899 files = 62.9 bytes per file** |
+| Garbage collection | 20 gen0, 1 gen1, 0 gen2 collections in the pass |
+
+The open-per-file theory is disproved: an open plus a 64-byte read costs about 7 microseconds here. The
+second pass still takes about 6.5 s in that run, and the remaining time is **not yet named**. `IsTable`
+is the next thing to time alone, over the same heads, before any change to it. The rest of
 the classify pass is the `.bin` table test (`DqixTextTableHead.IsTable`) over 23,675 `.bin` files;
 that is the next thing to measure, and it is **not** the name rule.
 
