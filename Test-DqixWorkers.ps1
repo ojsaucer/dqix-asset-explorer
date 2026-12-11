@@ -97,7 +97,7 @@ Assert 'the finished folder holds exactly one basket manifest' (@($entries | Whe
 $manifest = Get-Content -LiteralPath (Join-Path $finishedFolder 'basket.json') -Raw | ConvertFrom-Json
 Assert 'the manifest names itself as a basket' ($manifest.Kind -eq 'dqix-export-basket')
 Assert 'the manifest names its own destination' ($manifest.Destination -ceq $finishedFolder)
-$named = @($manifest.Files | ForEach-Object { [string]$_ })
+$named = @($manifest.Files | ForEach-Object { [string]$_.Name })
 Assert 'the basket names exactly the three delivered files' ($named.Count -eq 3 -and ((@($named | Sort-Object) -join '|') -ceq (@($delivered | Sort-Object) -join '|')))
 foreach ($name in $named) {
     $path = Join-Path $finishedFolder $name
@@ -105,6 +105,13 @@ foreach ($name in $named) {
 }
 Assert 'the basket names no file twice' (@($named | Sort-Object -Unique).Count -eq $named.Count)
 Assert 'no file sits in the folder that the basket does not name' (@($entries | Where-Object { $_.Name -ne 'basket.json' -and $named -notcontains $_.Name }).Count -eq 0)
+$unpinned = @($manifest.Files | Where-Object {
+    $file = Join-Path $finishedFolder $_.Name
+    ($null -eq $_.Bytes) -or ($null -eq $_.SHA256) -or
+    ([long]$_.Bytes -ne (Get-Item -LiteralPath $file).Length) -or
+    (-not [string]::Equals([string]$_.SHA256, (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash, [StringComparison]::OrdinalIgnoreCase))
+})
+Assert 'the basket pins every named file by its byte length and SHA256' ($manifest.SchemaVersion -eq 2 -and $unpinned.Count -eq 0)
 $state = [DqixExportRules+DqixExportBasket]::Inspect($finishedFolder)
 Assert 'the basket reader calls the delivered folder complete' ($state.Complete -and @($state.Files).Count -eq 3 -and @($state.Missing).Count -eq 0)
 
