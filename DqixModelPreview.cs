@@ -52,6 +52,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     readonly DqixModelResources resources;
 
+    readonly DqixViewerLibrary library;
+
     readonly DqixModelOptions options;
 
     readonly Forms.ListBox choices = new Forms.ListBox();
@@ -400,6 +402,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     public event Action ModelLoaded;
 
+    // Where the model list came from, so the status line and the self-test can say it plainly.
+
+    public string IndexSource { get; private set; }
+
+    public double IndexSeconds { get; private set; }
+
+    public string IndexNote { get; private set; }
+
+    public string IndexCachePath { get; private set; }
+
     public int IndexCount { get { return index == null ? 0 : index.Contexts.Count; } }
 
     public DqixModelIndex Index { get { return index; } }
@@ -570,6 +582,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         resources = new DqixModelResources(library, options);
 
+        this.library = library;
+
         Dock = Forms.DockStyle.Fill; Name = "ModelBrowser";
 
         var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
@@ -597,6 +611,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
         var all = Button("All model files", "AllModels", delegate { selectedOnly.Checked = false; }); filters.Controls.Add(all);
 
         var refresh = Button("Refresh model list", "RefreshModels", delegate { StartIndex(); }); filters.Controls.Add(refresh);
+
+        // A saved index is an artefact, so this action throws it away and builds a new one now.
+
+        filters.Controls.Add(Button("Rebuild index", "RebuildModelIndex", delegate { RebuildIndex(); }));
 
         filters.Controls.Add(Button("Areas / scenes...", "BrowseAreaScenes", delegate {
 
@@ -1056,6 +1074,22 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    // The saved index is an artefact: deleting it by hand, or pressing this, only costs one rebuild.
+
+    public void RebuildIndex()
+
+    {
+
+        if (disposed) return;
+
+        try { DqixModelIndexCache.Delete(options); }
+
+        catch (Exception error) { LastError = error.Message; }
+
+        StartIndex();
+
+    }
+
     public void StartIndex()
 
     {
@@ -1080,9 +1114,23 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             {
 
-                var ready = resources.BuildIndex(source.Token, message => Ui(request, delegate { SetStatus(message); }));
+                DqixModelIndexCache.Note note;
 
-                Ui(request, delegate { index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter(); if (IndexReadyChanged != null) IndexReadyChanged(); });
+                var ready = DqixModelIndexCache.Open(resources, library, options, source.Token,
+
+                    message => Ui(request, delegate { SetStatus(message); }), out note);
+
+                Ui(request, delegate {
+
+                    index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter();
+
+                    IndexSource = note.FromCache ? "cache" : "rebuilt"; IndexSeconds = note.Seconds;
+
+                    IndexCachePath = note.CachePath; IndexNote = note.Detail; SetStatus(note.Detail);
+
+                    if (IndexReadyChanged != null) IndexReadyChanged();
+
+                });
 
             }
 
@@ -4138,3 +4186,584 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
 }
 
+// Saves the model index a workspace produced, so a launch reads a file instead of rebuilding the list.
+
+// The cache is a build artefact, never a source of truth. It is checked against the workspace path and
+
+// against every model file it was built from (relative path, byte length, last write time), it carries
+
+// its own SHA-256, and any doubt means a rebuild. Catalog rows are never stored in it: they are put
+
+// back from the live catalog, so a cached entry cannot show a row that a rebuild would not produce.
+
+public static class DqixModelIndexCache
+
+{
+
+    const string Header = "dqix-model-index 1";
+
+    const string Footer = "sha256 ";
+
+    static readonly System.Text.UTF8Encoding Utf8 = new System.Text.UTF8Encoding(false);
+
+    // What a load did, so the status line and the self-test can say it with the real time.
+
+    public sealed class Note
+
+    {
+
+        public bool FromCache;
+
+        public double Seconds;
+
+        public string CachePath, Detail;
+
+        public int Contexts;
+
+    }
+
+    // Beside the tool's other per-user data, never in the workspace and never in the ROM folder.
+
+    public static string Folder()
+
+    {
+
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DqixTextureViewer", "ModelIndex");
+
+    }
+
+    // One file per workspace root path: a different workspace cannot find, read or overwrite this one.
+
+    public static string PathFor(DqixModelOptions options)
+
+    {
+
+        string workspace = Path.GetFullPath(options.Workspace).TrimEnd('\\').ToLowerInvariant();
+
+        return Path.Combine(Folder(), Digest(System.Text.Encoding.UTF8.GetBytes(workspace)) + ".idx");
+
+    }
+
+    public static void Delete(DqixModelOptions options)
+
+    {
+
+        if (options == null) return;
+
+        string path = PathFor(options);
+
+        if (File.Exists(path)) File.Delete(path);
+
+    }
+
+    // Returns the saved index when it is provably current, otherwise builds one and saves it. The
+
+    // returned index is the same object either way, so callers cannot tell a cache hit from a rebuild
+
+    // except through Note.
+
+    public static DqixModelIndex Open(DqixModelResources resources, DqixViewerLibrary library, DqixModelOptions options,
+
+        CancellationToken token, Action<string> progress, out Note note)
+
+    {
+
+        var clock = Stopwatch.StartNew();
+
+        note = new Note { CachePath = PathFor(options) };
+
+        string reason = "";
+
+        DqixModelIndex cached = null;
+
+        try { cached = Read(note.CachePath, options, library, token, out reason); }
+
+        catch (OperationCanceledException) { throw; }
+
+        catch (Exception error) { reason = error.Message; cached = null; }
+
+        if (cached != null)
+
+        {
+
+            note.FromCache = true; note.Seconds = clock.Elapsed.TotalSeconds; note.Contexts = cached.Contexts.Count;
+
+            note.Detail = "Model list ready: " + Count(note.Contexts) + " from the saved index in " + Seconds(note.Seconds) + ".";
+
+            return cached;
+
+        }
+
+        if (progress != null) progress(reason.Length > 0 ? "Building the model list (" + reason + ")." : "Building the model list.");
+
+        DqixModelIndex index = resources.BuildIndex(token, progress);
+
+        note.FromCache = false; note.Seconds = clock.Elapsed.TotalSeconds; note.Contexts = index.Contexts.Count;
+
+        string saved = " and saved";
+
+        try { Write(note.CachePath, options, index); }
+
+        catch (Exception error) { saved = "; the list could not be saved (" + error.Message + ")"; }
+
+        note.Detail = "Model list ready: " + Count(note.Contexts) + ", index rebuilt in " + Seconds(note.Seconds) + saved + ".";
+
+        return index;
+
+    }
+
+    static string Count(int contexts) { return contexts.ToString(CultureInfo.InvariantCulture) + " context(s)"; }
+
+    static string Seconds(double value) { return value.ToString("0.0", CultureInfo.InvariantCulture) + " s"; }
+
+    static string Digest(byte[] bytes)
+
+    {
+
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+
+            return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+
+    }
+
+    // A path as the catalog states it: relative to the workspace when it is inside it.
+
+    static string Relative(string workspace, string path)
+
+    {
+
+        if (String.IsNullOrEmpty(path)) return "";
+
+        string root = Path.GetFullPath(workspace).TrimEnd('\\');
+
+        string full = Path.GetFullPath(path);
+
+        return full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ? full.Substring(root.Length + 1) : full;
+
+    }
+
+    static string Full(string workspace, string relative)
+
+    {
+
+        string root = Path.GetFullPath(workspace).TrimEnd('\\');
+
+        return Path.IsPathRooted(relative) ? relative : Path.Combine(root, relative);
+
+    }
+
+    // A field that can hold any text: a tab would break the column, a newline the line.
+
+    static string Esc(string value)
+
+    {
+
+        if (value == null) return "";
+
+        return value.Replace("\\", "\\\\").Replace("\t", "\\t").Replace("\n", "\\n").Replace("\r", "\\r");
+
+    }
+
+    static string Unesc(string value)
+
+    {
+
+        if (String.IsNullOrEmpty(value)) return "";
+
+        var text = new System.Text.StringBuilder(value.Length);
+
+        for (int i = 0; i < value.Length; i++)
+
+        {
+
+            char c = value[i];
+
+            if (c != '\\' || i + 1 >= value.Length) { text.Append(c); continue; }
+
+            char next = value[++i];
+
+            if (next == 't') text.Append('\t');
+
+            else if (next == 'n') text.Append('\n');
+
+            else if (next == 'r') text.Append('\r');
+
+            else text.Append(next);
+
+        }
+
+        return text.ToString();
+
+    }
+
+    static string Number(long value) { return value.ToString(CultureInfo.InvariantCulture); }
+
+    static string Flag(bool value) { return value ? "1" : "0"; }
+
+    static void Write(string path, DqixModelOptions options, DqixModelIndex index)
+
+    {
+
+        var text = new System.Text.StringBuilder();
+
+        text.Append(Header).Append('\n');
+
+        text.Append("workspace\t").Append(Esc(Path.GetFullPath(options.Workspace).TrimEnd('\\'))).Append('\n');
+
+        text.Append("count\t").Append(Number(index.AdmittedOccurrenceRows)).Append('\t').Append(Number(index.MetadataRowsResolved))
+
+            .Append('\t').Append(Number(index.InventoryRows)).Append('\n');
+
+        text.Append("inventory\t").Append(Esc(index.InventorySHA256 ?? "")).Append('\n');
+
+        // The files this list was built from: every model source and decoded member, plus the inventory
+
+        // the rows came from. Their relative path, length and write time are the whole invalidation key.
+
+        var files = new List<string>();
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var context in index.Contexts)
+
+        {
+
+            AddFile(files, seen, options.Workspace, context.SourcePath);
+
+            AddFile(files, seen, options.Workspace, context.NativePath);
+
+        }
+
+        AddFile(files, seen, options.Workspace, Path.Combine(options.Workspace, @"TEXTURE_EXPORT\files.csv"));
+
+        files.Sort(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in files)
+
+        {
+
+            string full = Full(options.Workspace, file);
+
+            text.Append("file\t").Append(Esc(file)).Append('\t').Append(Number(new FileInfo(full).Length))
+
+                .Append('\t').Append(Number(File.GetLastWriteTimeUtc(full).Ticks)).Append('\n');
+
+        }
+
+        foreach (var library in index.AnimationLibraries)
+
+        {
+
+            text.Append("lib\t").Append(Esc(library.Parent)).Append('\t').Append(Esc(library.Source)).Append('\n');
+
+            foreach (var member in library.Members) text.Append("cl\t").Append(Member(member)).Append('\n');
+
+        }
+
+        foreach (var context in index.Contexts)
+
+        {
+
+            text.Append("ctx\t").Append(Esc(context.Id)).Append('\t').Append(Esc(context.Source)).Append('\t')
+
+                .Append(Esc(context.OriginalId)).Append('\t').Append(Esc(Relative(options.Workspace, context.SourcePath))).Append('\t')
+
+                .Append(Esc(context.SourceSHA256)).Append('\t').Append(Esc(Relative(options.Workspace, context.NativePath))).Append('\t')
+
+                .Append(Esc(context.NativeSHA256)).Append('\t').Append(Esc(context.WrapperChain)).Append('\t')
+
+                .Append(Esc(context.InventorySHA256)).Append('\t').Append(Esc(context.IndexError)).Append('\t')
+
+                .Append(Esc(context.LastDisposition)).Append('\t').Append(Flag(context.Loose)).Append('\t')
+
+                .Append(Number(context.WithheldAnimations)).Append('\t').Append(Number(context.WithheldModels)).Append('\t')
+
+                .Append(Number(context.WithheldMaterialAnimations)).Append('\t').Append(Number(context.WithheldColourAnimations)).Append('\t')
+
+                .Append(Number(context.WithheldPatternAnimations)).Append('\t').Append(Esc(context.AnimationBinding)).Append('\t')
+
+                .Append(Esc(context.AnimationIndexWarning)).Append('\t').Append(Esc(context.VerifiedSourceRelationship)).Append('\t')
+
+                .Append(context.Records.Count > 0 ? "1" : "0").Append('\n');
+
+            foreach (var asset in context.AssetIds) text.Append("asset\t").Append(Esc(asset)).Append('\n');
+
+            foreach (var member in context.Animations) text.Append("anim\tbca\t").Append(Member(member)).Append('\n');
+
+            foreach (var member in context.MaterialAnimations) text.Append("anim\tbta\t").Append(Member(member)).Append('\n');
+
+            foreach (var member in context.ColourAnimations) text.Append("anim\tbma\t").Append(Member(member)).Append('\n');
+
+            foreach (var member in context.PatternAnimations) text.Append("anim\tbtp\t").Append(Member(member)).Append('\n');
+
+        }
+
+        string body = text.ToString();
+
+        string final = body + Footer + Digest(Utf8.GetBytes(body)) + "\n";
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+
+        string temporary = path + ".tmp";
+
+        File.WriteAllText(temporary, final, Utf8);
+
+        if (File.Exists(path)) File.Delete(path);
+
+        File.Move(temporary, path);
+
+    }
+
+    static void AddFile(List<string> files, HashSet<string> seen, string workspace, string path)
+
+    {
+
+        if (String.IsNullOrEmpty(path)) return;
+
+        string relative = Relative(workspace, path);
+
+        if (seen.Add(relative)) files.Add(relative);
+
+    }
+
+    static string Member(DqixAnimationMember member)
+
+    {
+
+        return Esc(member.Path) + "\t" + Esc(member.SHA256) + "\t" + Esc(member.Name) + "\t" + Esc(member.Identity) + "\t" +
+
+            Esc(member.Ancestry) + "\t" + Esc(member.NativeId) + "\t" + Number(member.Bytes) + "\t" + Esc(member.Kind) + "\t" +
+
+            Number(member.ZoneMask) + "\t" + Number(member.ZoneSlot) + "\t" + Esc(member.SourceSHA256) + "\t" +
+
+            Esc(member.WrapperChain) + "\t" + Esc(member.Source);
+
+    }
+
+    static DqixAnimationMember ReadMember(string[] cells, int start)
+
+    {
+
+        var member = new DqixAnimationMember();
+
+        member.Path = Unesc(cells[start]); member.SHA256 = Unesc(cells[start + 1]); member.Name = Unesc(cells[start + 2]);
+
+        member.Identity = Unesc(cells[start + 3]); member.Ancestry = Unesc(cells[start + 4]); member.NativeId = Unesc(cells[start + 5]);
+
+        member.Bytes = Int64.Parse(Unesc(cells[start + 6]), CultureInfo.InvariantCulture);
+
+        member.Kind = Unesc(cells[start + 7]);
+
+        member.ZoneMask = UInt32.Parse(Unesc(cells[start + 8]), CultureInfo.InvariantCulture);
+
+        member.ZoneSlot = Int32.Parse(Unesc(cells[start + 9]), CultureInfo.InvariantCulture);
+
+        member.SourceSHA256 = Unesc(cells[start + 10]); member.WrapperChain = Unesc(cells[start + 11]); member.Source = Unesc(cells[start + 12]);
+
+        return member;
+
+    }
+
+    // Returns the saved index only when every check passes; otherwise null and a short reason why.
+
+    static DqixModelIndex Read(string path, DqixModelOptions options, DqixViewerLibrary library, CancellationToken token, out string reason)
+
+    {
+
+        reason = "";
+
+        if (!File.Exists(path)) { reason = "no saved index"; return null; }
+
+        string text = File.ReadAllText(path, Utf8);
+
+        int cut = text.LastIndexOf('\n');
+
+        if (cut < 0 || !text.Substring(cut + 1).StartsWith(Footer, StringComparison.Ordinal)) { reason = "the saved index is incomplete"; return null; }
+
+        string body = text.Substring(0, cut + 1);
+
+        string expected = text.Substring(cut + 1 + Footer.Length).Trim();
+
+        if (!String.Equals(expected, Digest(Utf8.GetBytes(body)), StringComparison.OrdinalIgnoreCase)) { reason = "the saved index failed its checksum"; return null; }
+
+        string[] lines = body.Split(new string[] { "\n" }, StringSplitOptions.RemoveEmptyEntries);
+
+        if (lines.Length < 4 || lines[0] != Header) { reason = "the saved index is not a model index"; return null; }
+
+        string[] head = lines[1].Split('\t');
+
+        if (head.Length != 2 || head[0] != "workspace") { reason = "the saved index has no workspace"; return null; }
+
+        if (!String.Equals(Unesc(head[1]), Path.GetFullPath(options.Workspace).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+
+        { reason = "the saved index belongs to another workspace"; return null; }
+
+        var index = new DqixModelIndex();
+
+        var files = new List<string[]>();
+
+        var libraries = new List<DqixAnimationLibrary>();
+
+        DqixAnimationLibrary currentLibrary = null;
+
+        DqixModelContext current = null;
+
+        bool currentHadRecords = false;
+
+        var hadRecords = new List<bool>();
+
+        index.Contexts.Clear();
+
+        for (int i = 2; i < lines.Length; i++)
+
+        {
+
+            token.ThrowIfCancellationRequested();
+
+            string[] cells = lines[i].Split('\t');
+
+            if (cells[0] == "count" && cells.Length == 4)
+
+            {
+
+                index.AdmittedOccurrenceRows = Int32.Parse(cells[1], CultureInfo.InvariantCulture);
+
+                index.MetadataRowsResolved = Int32.Parse(cells[2], CultureInfo.InvariantCulture);
+
+                index.InventoryRows = Int32.Parse(cells[3], CultureInfo.InvariantCulture);
+
+            }
+
+            else if (cells[0] == "inventory" && cells.Length == 2) index.InventorySHA256 = Unesc(cells[1]);
+
+            else if (cells[0] == "file" && cells.Length == 4) files.Add(cells);
+
+            else if (cells[0] == "lib" && cells.Length == 3)
+
+            {
+
+                currentLibrary = new DqixAnimationLibrary { Parent = Unesc(cells[1]), Source = Unesc(cells[2]) };
+
+                libraries.Add(currentLibrary); current = null;
+
+            }
+
+            else if (cells[0] == "cl" && cells.Length == 14 && currentLibrary != null) currentLibrary.Members.Add(ReadMember(cells, 1));
+
+            else if (cells[0] == "ctx" && cells.Length == 22)
+
+            {
+
+                current = new DqixModelContext
+
+                {
+
+                    Id = Unesc(cells[1]), Source = Unesc(cells[2]), OriginalId = Unesc(cells[3]),
+
+                    SourcePath = Full(options.Workspace, Unesc(cells[4])), SourceSHA256 = Unesc(cells[5]),
+
+                    NativePath = Full(options.Workspace, Unesc(cells[6])), NativeSHA256 = Unesc(cells[7]),
+
+                    WrapperChain = Unesc(cells[8]), InventorySHA256 = Unesc(cells[9]), IndexError = Unesc(cells[10]),
+
+                    LastDisposition = Unesc(cells[11]), Loose = Unesc(cells[12]) == "1",
+
+                    WithheldAnimations = Int32.Parse(Unesc(cells[13]), CultureInfo.InvariantCulture),
+
+                    WithheldModels = Int32.Parse(Unesc(cells[14]), CultureInfo.InvariantCulture),
+
+                    WithheldMaterialAnimations = Int32.Parse(Unesc(cells[15]), CultureInfo.InvariantCulture),
+
+                    WithheldColourAnimations = Int32.Parse(Unesc(cells[16]), CultureInfo.InvariantCulture),
+
+                    WithheldPatternAnimations = Int32.Parse(Unesc(cells[17]), CultureInfo.InvariantCulture),
+
+                    AnimationBinding = Unesc(cells[18]), AnimationIndexWarning = Unesc(cells[19])
+
+                };
+
+                current.VerifiedSourceRelationship = Unesc(cells[20]);
+
+                currentHadRecords = Unesc(cells[21]) == "1";
+
+                index.Contexts.Add(current);
+
+                hadRecords.Add(currentHadRecords);
+
+                currentLibrary = null;
+
+            }
+
+            else if (cells[0] == "asset" && cells.Length == 2 && current != null) current.AssetIds.Add(Unesc(cells[1]));
+
+            else if (cells[0] == "anim" && cells.Length == 15 && current != null)
+
+            {
+
+                DqixAnimationMember member = ReadMember(cells, 2);
+
+                if (cells[1] == "bca") current.Animations.Add(member);
+
+                else if (cells[1] == "bta") current.MaterialAnimations.Add(member);
+
+                else if (cells[1] == "bma") current.ColourAnimations.Add(member);
+
+                else if (cells[1] == "btp") current.PatternAnimations.Add(member);
+
+            }
+
+            else { reason = "the saved index has a line this build does not understand"; return null; }
+
+        }
+
+        index.AnimationLibraries.AddRange(libraries);
+
+        // Every file it was built from must still be the same file.
+
+        foreach (var entry in files)
+
+        {
+
+            string name = Unesc(entry[1]);
+
+            string full = Full(options.Workspace, name);
+
+            var info = new FileInfo(full);
+
+            if (!info.Exists) { reason = "a model file it was built from is gone: " + name; return null; }
+
+            if (info.Length != Int64.Parse(entry[2], CultureInfo.InvariantCulture) ||
+
+                info.LastWriteTimeUtc.Ticks != Int64.Parse(entry[3], CultureInfo.InvariantCulture))
+
+            { reason = "a model file it was built from changed: " + name; return null; }
+
+        }
+
+        // The rows come from the live catalog, so a context can only appear with the rows a rebuild gives it.
+
+        Dictionary<string, List<DqixCatalogRow>> groups = DqixModelResources.AdmittedGroups(library.OccurrenceRecords, token);
+
+        for (int i = 0; i < index.Contexts.Count; i++)
+
+        {
+
+            if (!hadRecords[i]) continue;
+
+            var context = index.Contexts[i];
+
+            string key = context.OriginalId + "\0" + context.Source + "\0" + context.SourceSHA256 + "\0" + Relative(options.Workspace, context.SourcePath);
+
+            List<DqixCatalogRow> rows;
+
+            if (!groups.TryGetValue(key, out rows)) { reason = "the catalog no longer matches the saved index"; return null; }
+
+            context.Records.AddRange(rows);
+
+        }
+
+        return index;
+
+    }
+
+}

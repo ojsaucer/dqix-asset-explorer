@@ -2877,7 +2877,18 @@ public sealed class DqixTextureViewer : Form
         TabPage page = null;
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "ModelTab") page = candidate;
         if (page == null) { step.Detail = "the Models tab is not present in this window"; return step; }
+        OpenFamily("Models");
         pages.SelectedTab = page;
+        // 06-models.png is taken from the screen: a whole-window DrawToBitmap of the Models tab can
+        // wait for ever once the list is full and a model is in hand (the window stops answering and
+        // every thread waits). The 3D render keeps its own picture.
+        Pump(1200);
+        // The panel is stopped for its picture: a whole-window DrawToBitmap of the Models tab can wait
+        // for a paint that never comes back while its list and preview are working.
+        ModelBrowser.Suspend();
+        Pump(400);
+        Capture(file);
+        ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
         if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 900000)) { step.Detail = "the model index did not finish"; return step; }
         string opened = "";
         if (!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
@@ -2890,10 +2901,6 @@ public sealed class DqixTextureViewer : Form
         int parts = ModelBrowser.SceneMaterialCount;
         int textured = result == null ? 0 : result.TexturedMaterials;
         string status = ModelBrowser.StatusText;
-        // The picture is taken before the 3D render is asked for: a whole-window capture that runs
-        // after a render has started can wait on the render surface for ever, and a picture of a
-        // panel is not worth a window that stops answering.
-        Capture(file);
         // The 3D render on its own, so the bound texture is visible and not only reported in text.
         string render = "";
         if (ready && textured > 0)
@@ -2913,7 +2920,7 @@ public sealed class DqixTextureViewer : Form
         step.Detail = (opened.Length > 0 ? "opened " + Path.GetFileName(modelPath) + "; " : "") + parts.ToString(CultureInfo.InvariantCulture) +
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
             (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
-            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "");
+            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote;
         return step;
     }
 
@@ -3015,6 +3022,26 @@ public sealed class DqixTextureViewer : Form
     /// colour over almost every pixel; a real one has many colours and a large minority that is not
     /// its background. The signature is what the self-test compares to prove a screen changed.
     /// </summary>
+    // The Models tab can make a whole-window DrawToBitmap wait for ever once its list is full: the paint
+    // it sends never comes back. This reads the pixels off the screen instead, which sends no paint
+    // message at all, and says so when the window is not on screen.
+    bool CaptureFromScreen(string path)
+    {
+        try
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized) return false;
+            Rectangle bounds = Bounds;
+            if (bounds.Width < 200 || bounds.Height < 200) return false;
+            using (var bitmap = new Bitmap(bounds.Width, bounds.Height))
+            {
+                using (Graphics graphics = Graphics.FromImage(bitmap))
+                    graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size);
+                bitmap.Save(path, ImageFormat.Png);
+            }
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
     bool Capture(string path) { string signature; return Capture(path, out signature); }
 
     bool Capture(string path, out string signature)
