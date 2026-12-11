@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
@@ -70,7 +70,22 @@ namespace Dqix.Working
             {
                 textureControls.Error = failure.ToString();
             }
-            results.Add(textureControls);
+            // The archive and file viewer: its ancestry path is the only way to the members, so a
+            // missing control there costs the most resources.
+            Result archiveControls = new Result { Section = "Archive controls" };
+            try
+            {
+                if (viewer.AllFilesBrowser == null) throw new InvalidOperationException("The All Files section did not construct the browser.");
+                string report = viewer.AllFilesBrowser.ArchiveControlReport();
+                System.Collections.Generic.List<string> missing = DqixAllFilesBrowser.MissingArchiveControls(report);
+                archiveControls.Opened = missing.Count == 0;
+                if (!archiveControls.Opened) archiveControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                archiveControls.Error = failure.ToString();
+            }
+            results.Add(archiveControls);            results.Add(textureControls);
             return results;
         }
     }

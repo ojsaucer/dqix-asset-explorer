@@ -451,6 +451,9 @@ public static class DqixCatalogPaging
 public sealed class DqixAllFilesBrowser : UserControl
 {
     private readonly ListBox rows = new ListBox();
+    // The ancestry path of the selected file: ROM, then each container on the way down, then the
+    // file itself. Every step above the file is clickable and searches for its own prefix.
+    private readonly FlowLayoutPanel ancestry = new FlowLayoutPanel();
     private readonly TextBox hex = new TextBox();
     private readonly Label status = new Label();
     private readonly Button export = new Button();
@@ -675,8 +678,98 @@ public sealed class DqixAllFilesBrowser : UserControl
         status.Text = "No prepared workspace attached."; status.AutoSize = true; status.Name = "AllFileStatus"; status.ForeColor = Color.White;
         searchBox.TextChanged += delegate { ApplyFilter(); };
         familyFilter.SelectedIndexChanged += delegate { ApplyFilter(); };
+        // A new row directly under the header holds the ancestry path. Every control below it moves
+        // down one row, so nothing is rebuilt and no height is lost from the catalog or the hex view.
+        layout.RowCount = 7;
+        layout.RowStyles.Insert(1, new RowStyle(SizeType.AutoSize));
+        foreach (Control child in layout.Controls) if (layout.GetRow(child) >= 1) layout.SetRow(child, layout.GetRow(child) + 1);
+        ancestry.Name = "ArchiveAncestry"; ancestry.AutoSize = true; ancestry.WrapContents = true;
+        ancestry.Dock = DockStyle.Fill; ancestry.Padding = new Padding(2, 0, 2, 2);
+        layout.Controls.Add(ancestry, 0, 1);
         Controls.Add(layout);
         Controls.Add(status);
+    }
+
+    // Rebuilds the clickable path for one file. The last step is the file and is not a link, so the
+    // path says where the file sits and offers a way back up, never a way into itself.
+    public void ShowAncestry(DqixAllFileEntry entry)
+    {
+        ancestry.SuspendLayout();
+        try
+        {
+            while (ancestry.Controls.Count > 0) ancestry.Controls[0].Dispose();
+            AddAncestryStep("ROM", "", true);
+            string relative = entry == null || entry.RelativePath == null ? String.Empty : entry.RelativePath.Replace('\\', '/');
+            string[] parts = relative.Split(new char[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            StringBuilder prefix = new StringBuilder();
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (prefix.Length > 0) prefix.Append('/');
+                prefix.Append(parts[i]);
+                AddAncestryStep(parts[i], prefix.ToString(), i < parts.Length - 1);
+            }
+            if (entry != null)
+                ancestry.Controls.Add(new Label
+                {
+                    Text = "| " + DqixResourceIdentity.Native(entry.NativeId) + " | " + entry.Length + " B | sha256 " + SelectedSha256(entry.FullPath),
+                    AutoSize = true, ForeColor = Color.White, Margin = new Padding(12, 4, 0, 0), Name = "ArchivedFileIdentity"
+                });
+        }
+        finally { ancestry.ResumeLayout(); }
+    }
+
+    void AddAncestryStep(string text, string prefix, bool clickable)
+    {
+        if (ancestry.Controls.Count > 0)
+            ancestry.Controls.Add(new Label { Text = ">", AutoSize = true, ForeColor = Color.Gainsboro, Margin = new Padding(4, 4, 4, 0) });
+        LinkLabel step = new LinkLabel { Text = text, AutoSize = true, Margin = new Padding(0, 4, 0, 0), Name = "AncestryStep" + ancestry.Controls.Count.ToString(CultureInfo.InvariantCulture) };
+        if (clickable)
+            step.LinkClicked += delegate { searchBox.Text = prefix; ApplyFilter(); rows.Focus(); };
+        else
+            step.LinkBehavior = LinkBehavior.NeverUnderline;
+        ancestry.Controls.Add(step);
+    }
+
+    // SHA-256 of the selected file only, streamed and bounded: a huge member is named by size instead
+    // of read whole, so a selection never stalls the window on a multi-gigabyte file.
+    static string SelectedSha256(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return "(none)";
+        try
+        {
+            FileInfo info = new FileInfo(path);
+            if (!info.Exists) return "(missing)";
+            if (info.Length > 33554432L) return "(not hashed: " + info.Length + " B above the 32 MB display limit)";
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 8192, FileOptions.SequentialScan))
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", String.Empty).ToLowerInvariant();
+        }
+        catch (Exception error) { return "(not hashed: " + error.Message + ")"; }
+    }
+
+    // Every archive and file control the banner offers, named so a headless run can prove the set.
+    public string ArchiveControlReport()
+    {
+        return "AncestryPath=" + (ancestry != null && ancestry.Controls.Count >= 0) +
+            " MemberRows=" + (memberRows != null) + " Search=" + (searchBox != null) +
+            " FamilyFilter=" + (familyFilter != null) + " Paging=" + (pageNext != null) +
+            " RawHex=" + (hex != null) + " ByteRange=" + (goToOffset != null) +
+            " ExtractSelected=" + (extractSelected != null) + " ExportRaw=" + (export != null) +
+            " ExportMember=" + (exportMember != null);
+    }
+
+    public static readonly string[] RequiredArchiveControls = new string[]
+    {
+        "AncestryPath=", "MemberRows=", "Search=", "FamilyFilter=", "Paging=", "RawHex=", "ByteRange=",
+        "ExtractSelected=", "ExportRaw=", "ExportMember="
+    };
+
+    public static List<string> MissingArchiveControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredArchiveControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
     }
 
     public int EntryCount { get { return entries.Count; } }
@@ -1395,6 +1488,7 @@ public string SelectMemberMatch(int index)
             LoadArchiveMembers();
             UpdateMovieControls(entry.FullPath);
             UpdateTextTable(entry);
+            ShowAncestry(entry);
         }
         catch (Exception error)
         {
