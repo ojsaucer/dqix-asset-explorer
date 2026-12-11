@@ -45,7 +45,7 @@ The census found **47** `BTP0` members in the prepared workspace, and they all l
 
 ## 4. Measured case
 
-Member 4 of member 43 of `data\bin\btarc.nsarc` (a NARC inside a NARC, depth 2):
+Member `eb0420.nsbtp` of `eb0420.chr`, which is a member of `data\bin\btarc.nsarc` (a NARC inside a NARC, depth 2):
 
 | Measure | Value |
 | --- | --- |
@@ -70,7 +70,7 @@ The palette index follows the texture index in this file, which is why the two c
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixNarcCensus.ps1 -DumpBtp0 "$env:TEMP\btp0.bin"
 . .\CompileAll2.ps1
 $b = [IO.File]::ReadAllBytes("$env:TEMP\btp0.bin")
-$c = [DqixAnimationFormats]::Read('nsbtp', $b, 'btarc.nsarc/member43/member4')
+$c = [DqixAnimationFormats]::Read('nsbtp', $b, 'btarc.nsarc/eb0420.chr/eb0420.nsbtp')
 $c.Frames; $c.Channels.Count
 ```
 

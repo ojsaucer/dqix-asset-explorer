@@ -25,6 +25,7 @@ game's files and writes out what it finds. It never writes to the ROM, and it ne
 | Prepared workspace | 15,680 assets, 20,578 occurrences, checkpoint `validated` | the owner's prepared build, `a5bbe96f69256d97\b-7cba6c682658` |
 | Catalog open | under 5 s | the owner's run on that prepared build |
 | Models | 13,108 | catalog count on that prepared build |
+| Members behind NARC containers (not yet in the app) | 24,679 in 4,129 archives: `.chr` 12,201, `.nsarc` 975, other 11,362, `.pac` 141 | the NARC census, `docs/workbench/narc-census.md`; the app still refuses these until the reader lands |
 | Sounds | 1,875 | catalog count on that prepared build |
 
 ## What ships with the download

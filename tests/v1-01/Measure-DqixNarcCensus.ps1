@@ -1,15 +1,17 @@
 # Census of NARC containers in a prepared workspace.
 #
-# Reads the NARC layout from the published references (GBATEK "NitroARC", ndspy, pret/pokediamond
-# filesystem.h): 0x10 header, then BTAF, BTNF, GMIF. No field is guessed; every offset is bounds
-# checked, and a file that does not fit is reported, not "repaired".
+# Layout from the published references (GBATEK "NitroARC", ndspy narc.py/fnt.py, pret/pokediamond
+# include/filesystem.h): 0x10 header, then BTAF, BTNF, GMIF. The name table follows ndspy's fnt.py:
+# a folder table of 8-byte entries at the FNT start (root folder id 0xF000), and per folder an entries
+# table of control byte + Latin-1 name, with a u16 subfolder id after a folder name and a 0x00 end.
+# Every offset is bounds checked; a file that does not fit is refused, never repaired.
 #
-# Reports: containers found (file level, inside GPC2/PAC members, nested in NARC members), the member
-# total, how many members are themselves NARC, and how many BTP0 members the change would reach.
+# A member's identity is its index. The name is carried beside it, and is null when the NARC ships none.
 param(
     [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
     [int]$MaxDepth = 4,
-    [string]$DumpBtp0 = ''
+    [string]$DumpBtp0 = '',
+    [switch]$Quiet
 )
 $ErrorActionPreference = 'Stop'
 
@@ -20,6 +22,7 @@ using System.Text;
 
 public sealed class NarcMember
 {
+    public int Index;
     public string Name;
     public int Start, Length;
     public byte[] Data;
@@ -44,17 +47,9 @@ public static class NarcReader
         if (p < 0 || p + 4 > b.Length) throw new InvalidOperationException("read past " + b.Length + " at " + p);
         return (uint)(b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24));
     }
-    static string Stamp(byte[] b, int p)
-    {
-        return Encoding.ASCII.GetString(b, p, 4);
-    }
-    public static bool IsNarc(byte[] b)
-    {
-        return b != null && b.Length >= 0x20 && Stamp(b, 0) == "NARC";
-    }
+    static string Stamp(byte[] b, int p) { return Encoding.ASCII.GetString(b, p, 4); }
+    public static bool IsNarc(byte[] b) { return b != null && b.Length >= 0x20 && Stamp(b, 0) == "NARC"; }
 
-    // Names are optional in a NARC (Pokemon DP ships none). A name table that does not parse cleanly
-    // leaves the names empty and the caller uses "member<index>" instead of inventing a name.
     public static NarcFile Read(byte[] b)
     {
         NarcFile file = new NarcFile();
@@ -83,9 +78,7 @@ public static class NarcReader
             int data = gmif + 8;
             if (data + gmifSize - 8 > b.Length) throw new InvalidOperationException("GMIF size");
 
-            // Names are optional and their table is a tree that this census does not need: a member is
-            // identified by its index and its bytes. Nothing is guessed from a name.
-            string[] names = null;
+            string[] names = Names(b, fntb + 8, fntb + fntbSize, count);
             for (int i = 0; i < count; i++)
             {
                 int rec = btaf + 0x0C + i * 8;
@@ -96,7 +89,8 @@ public static class NarcReader
                 byte[] copy = new byte[length];
                 Array.Copy(b, data + start, copy, 0, length);
                 NarcMember member = new NarcMember();
-                member.Name = names != null && names[i] != null ? names[i] : "member" + i;
+                member.Index = i;
+                member.Name = names != null ? names[i] : null;
                 member.Start = start;
                 member.Length = length;
                 member.Data = copy;
@@ -108,32 +102,88 @@ public static class NarcReader
         return file;
     }
 
+    // Names are optional. A table that does not parse cleanly returns null, and the caller keeps the
+    // index as the only identity. No name is guessed.
+    static string[] Names(byte[] b, int fnt, int limit, int count)
+    {
+        try
+        {
+            string[] names = new string[count];
+            HashSet<int> seen = new HashSet<int>();
+            Load(b, fnt, limit, 0xF000, "", names, seen, 0);
+            return names;
+        }
+        catch { return null; }
+    }
+
+    static void Load(byte[] b, int fnt, int limit, int folderId, string prefix, string[] names, HashSet<int> seen, int depth)
+    {
+        if (depth > 16 || !seen.Add(folderId)) throw new InvalidOperationException("folder loop " + folderId);
+        int entry = fnt + 8 * (folderId & 0xFFF);
+        if (entry < fnt || entry + 6 > limit) throw new InvalidOperationException("folder table");
+        int table = fnt + (int)U32(b, entry);
+        int fileId = U16(b, entry + 4);
+        if (table < fnt || table >= limit) throw new InvalidOperationException("entries table");
+        int p = table;
+        while (true)
+        {
+            if (p >= limit) throw new InvalidOperationException("entries end");
+            int control = b[p++];
+            if (control == 0) break;
+            int length = control & 0x7F;
+            if (length == 0 || p + length > limit) throw new InvalidOperationException("name range");
+            string name = Encoding.GetEncoding(28591).GetString(b, p, length);
+            p += length;
+            if ((control & 0x80) != 0)
+            {
+                if (p + 2 > limit) throw new InvalidOperationException("subfolder id");
+                int sub = U16(b, p);
+                p += 2;
+                Load(b, fnt, limit, sub, prefix + name + "/", names, seen, depth + 1);
+            }
+            else
+            {
+                if (fileId >= 0 && fileId < names.Length) names[fileId] = prefix + name;
+                fileId++;
+            }
+        }
+    }
 }
 '@
 
-$depth = @{}
-$stats = [ordered]@{
-    narcFiles = 0; memberTotal = 0; memberNarc = 0; memberBtp0 = 0; refused = 0; maxDepthSeen = 0
+$script:stats = [ordered]@{
+    narcFiles = 0; memberTotal = 0; memberNarc = 0; memberBtp0 = 0; refused = 0
+    maxDepthSeen = 0; namedMembers = 0
 }
+$byKind = @{}
+$byKindNarc = @{}
 $btp0Hits = New-Object System.Collections.ArrayList
-$narcMembers = New-Object System.Collections.ArrayList
 
-# Walk one container's members, recursing into members that are NARC files.
+function Add-Kind {
+    param([string]$Kind, [int]$Members, [int]$Narcs)
+    if (-not $byKind.ContainsKey($Kind)) { $byKind[$Kind] = 0; $byKindNarc[$Kind] = 0 }
+    $byKind[$Kind] += $Members
+    $byKindNarc[$Kind] += $Narcs
+}
+
 function Walk-Narc {
-    param([byte[]]$Bytes, [string]$Ancestry, [int]$Level)
+    param([byte[]]$Bytes, [string]$Ancestry, [int]$Level, [string]$Kind)
     if ($Level -gt $script:stats.maxDepthSeen) { $script:stats.maxDepthSeen = $Level }
     $narc = [NarcReader]::Read($Bytes)
     if ($narc.Error) { $script:stats.refused++; return }
     $script:stats.memberTotal += $narc.Count
+    Add-Kind -Kind $Kind -Members $narc.Count -Narcs 1
     foreach ($member in $narc.Members) {
-        $path = if ($Ancestry) { "$Ancestry/$($member.Name)" } else { $member.Name }
+        $label = if ($member.Name) { $member.Name } else { "member$($member.Index)" }
+        if ($member.Name) { $script:stats.namedMembers++ }
+        $path = if ($Ancestry) { "$Ancestry/$label" } else { $label }
         if ($member.Data.Length -ge 24 -and [Text.Encoding]::ASCII.GetString($member.Data, 0, 4) -eq 'BTP0') {
             [void]$btp0Hits.Add([pscustomobject]@{ Path = $path; Length = $member.Length; Data = $member.Data })
         }
         if ([NarcReader]::IsNarc($member.Data)) {
             $script:stats.memberNarc++
             if ($Level -ge $MaxDepth) { continue }
-            Walk-Narc -Bytes $member.Data -Ancestry $path -Level ($Level + 1)
+            Walk-Narc -Bytes $member.Data -Ancestry $path -Level ($Level + 1) -Kind $Kind
         }
     }
 }
@@ -146,18 +196,32 @@ foreach ($file in $files) {
     $stream = [IO.File]::OpenRead($file)
     try { [void]$stream.Read($head, 0, 4) } finally { $stream.Dispose() }
     if ([Text.Encoding]::ASCII.GetString($head) -ne 'NARC') { continue }
-    $stats.narcFiles++
+    $script:stats.narcFiles++
+    $extension = $info.Extension.ToLowerInvariant()
+    $kind = switch ($extension) { '.nsarc' { '.nsarc' } '.chr' { '.chr' } '.pac' { '.pac' } default { 'other' } }
     $bytes = [IO.File]::ReadAllBytes($file)
-    Walk-Narc -Bytes $bytes -Ancestry ([IO.Path]::GetFileName($file)) -Level 1
+    Walk-Narc -Bytes $bytes -Ancestry $info.Name -Level 1 -Kind $kind
 }
 
-Write-Host "NARC files at file level: $($stats.narcFiles)"
-Write-Host "NARC members holding another NARC: $($stats.memberNarc)"
-Write-Host "Members across all NARCs: $($stats.memberTotal)"
-Write-Host "Nested depth seen: $($stats.maxDepthSeen)"
-Write-Host "Refused NARCs: $($stats.refused)"
+Write-Host "NARC files at file level: $($script:stats.narcFiles)"
+Write-Host "NARC members holding another NARC: $($script:stats.memberNarc)"
+Write-Host "Members across all NARCs: $($script:stats.memberTotal)"
+Write-Host "Members with a real name: $($script:stats.namedMembers)"
+Write-Host "Nested depth seen: $($script:stats.maxDepthSeen)"
+Write-Host "Refused NARCs: $($script:stats.refused)"
 Write-Host "BTP0 members reached: $($btp0Hits.Count)"
-$btp0Hits | Select-Object -First 5 | ForEach-Object { Write-Host ("  " + $_.Path + "  " + $_.Length) }
+Write-Host "By container kind:"
+foreach ($kind in @('.nsarc', '.chr', '.pac', 'other')) {
+    if ($byKind.ContainsKey($kind)) {
+        Write-Host ("  {0,-7} {1,6} members in {2,5} NARC(s)" -f $kind, $byKind[$kind], $byKindNarc[$kind])
+    }
+}
+if (-not $Quiet) {
+    foreach ($hit in $btp0Hits) {
+        $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($hit.Data)) -replace '-', ''
+        Write-Host ("  " + $hit.Path + "  " + $hit.Length + "  " + $hash.ToLowerInvariant())
+    }
+}
 if ($DumpBtp0 -and $btp0Hits.Count -gt 0) {
     $first = $btp0Hits[0]
     [IO.File]::WriteAllBytes($DumpBtp0, $first.Data)

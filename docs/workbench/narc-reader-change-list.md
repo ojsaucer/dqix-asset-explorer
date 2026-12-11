@@ -39,11 +39,12 @@ btarc.nsarc/member43/member4
 
 Nested NARCs recurse to the same depth the census uses (4; the ROM needs 3).
 
-## 4. Name table (optional, second step)
+## 4. Name table
 
-The reader does not parse `BTNF`. A `.chr` named `s224a.chr` has members that a name table would label.
-Parsing it is a separate change, because a NARC may ship no names at all (Pokémon DP does not) and the
-fallback must stay `member<index>`.
+The reader parses `BTNF` (folder table at the FNT start, root id `0xF000`, control byte plus Latin-1
+name, u16 subfolder id). All 24,679 members in the prepared workspace carry a name. The index stays the
+identity and the name sits beside it. A NARC that ships no names falls back to `member<index>`; do not
+turn that fallback into a fabricated name.
 
 ## 5. Registry and gate
 
