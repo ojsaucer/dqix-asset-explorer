@@ -1312,6 +1312,11 @@ public sealed class DqixTextureViewer : Form
     private readonly TextBox provenance = new TextBox();
     private readonly DqixPixelCanvas nativeCanvas = new DqixPixelCanvas(), spriteCanvas = new DqixPixelCanvas();
     private readonly ComboBox spriteSource = new ComboBox(), clip = new ComboBox();
+    // The sprite family's Nitro form: a cell bank drawn by its own control. The list is read from the
+    // prepared workspace on first use, and a bank is decoded only when it is chosen.
+    private readonly ComboBox cellBank = new ComboBox { Name = "CellBank", DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, AccessibleName = "Nitro cell bank" };
+    private DqixNitroCellView cellView;
+    private Panel spriteSurface;
     private readonly NumericUpDown frame = new NumericUpDown(), speed = new NumericUpDown();
     private readonly Button slower = new Button(), faster = new Button(), normalSpeed = new Button(), advancedToggle = new Button();
     private readonly TableLayoutPanel advancedAnimation = new TableLayoutPanel();
@@ -3806,10 +3811,17 @@ public sealed class DqixTextureViewer : Form
         sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         spriteSource.Dock = DockStyle.Fill; spriteSource.DropDownStyle = ComboBoxStyle.DropDownList; spriteSource.Name = "SpriteSource";
         sprite.Controls.Add(spriteSource, 0, 0); ConfigureLabel(spriteStatus); sprite.Controls.Add(spriteStatus, 0, 1);
-        sprite.Controls.Add(spriteCanvas, 0, 2); spriteCanvas.Dock = DockStyle.Fill;
+        spriteSurface = new Panel { Dock = DockStyle.Fill, Name = "SpriteSurface" };
+        spriteSurface.Controls.Add(spriteCanvas);
+        sprite.Controls.Add(spriteSurface, 0, 2); spriteCanvas.Dock = DockStyle.Fill;
         FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas); AddLabel(spriteTools, "Animation");
         spriteTools.Controls.Add(exportCurrentSprite);
         spriteTools.Controls.Add(exportAnimatedSprite);
+        AddLabel(spriteTools, "Cell bank");
+        // The 138 cell banks cost a directory walk, so the list is filled when the box is first opened.
+        cellBank.DropDown += delegate { if (cellBank.Items.Count == 0) Guard(LoadCellBanks); };
+        cellBank.SelectedIndexChanged += delegate { Guard(delegate { ShowCellBank(cellBank.SelectedItem as string); }); };
+        spriteTools.Controls.Add(cellBank);
         clip.Width = 160; clip.DropDownStyle = ComboBoxStyle.DropDownList; clip.Name = "Clip"; spriteTools.Controls.Add(clip);
         play.Text = "Play"; play.AutoSize = true; play.Enabled = false; play.Name = "PlayAnimation"; play.AccessibleName = "Play animation"; spriteTools.Controls.Add(play);
         slower.Text = "Slower"; faster.Text = "Faster"; normalSpeed.Text = "Normal";
@@ -5694,6 +5706,8 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.sprite"))
         {
         Pause(); spriteStepTicks = 0; int version = ++spriteVersion; document = null; currentSource = source;
+        if (cellView != null) cellView.Visible = false;
+        spriteCanvas.Visible = true;
         spriteCanvas.SetImage(null); spriteCanvas.FixedCanvasSize = Size.Empty; clip.Items.Clear(); frame.Enabled = false; mapping.Text = ""; animationDetails.Text = ""; selectSpriteParts.Enabled = false; UpdatePlayback();
         if (source == null) return;
         int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
@@ -5733,6 +5747,70 @@ public sealed class DqixTextureViewer : Form
             catch (Exception error) { OnUi(delegate { if (version == spriteVersion) { spriteStatus.Text = "Preview unavailable: " + error.Message; MarkShellEntryState(source.Source, DqixBrowserItemState.Unavailable, error.Message); ShowError(error); } }); }
         });
         }
+    }
+    // Lists the cell banks of the prepared workspace. The walk runs off the UI thread and fills the
+    // box once; no cell is decoded until one is chosen.
+    private void LoadCellBanks()
+    {
+        string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root))
+        { spriteStatus.Text = "No prepared workspace is attached, so there are no cell banks to list."; return; }
+        spriteStatus.Text = "Listing cell banks under the prepared workspace...";
+        ThreadPool.QueueUserWorkItem(delegate {
+            List<string> found = new List<string>();
+            try { found.AddRange(Directory.GetFiles(root, "*.NCER", SearchOption.AllDirectories)); }
+            catch (Exception error) { OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell banks could not be listed: " + error.Message; }); return; }
+            found.Sort(StringComparer.OrdinalIgnoreCase);
+            OnUi(delegate {
+                if (IsDisposed || Disposing) return;
+                cellBank.BeginUpdate();
+                try { foreach (string path in found) cellBank.Items.Add(path); }
+                finally { cellBank.EndUpdate(); }
+                spriteStatus.Text = found.Count + " cell bank(s) found; choose one to draw its first frame.";
+            });
+        });
+    }
+    // Draws one cell bank: its NCER cells, the package's one NCGR tile bank and one NCLR palette, and
+    // the first NANR sequence. One NCGR, one NCLR and one NANR is the naming rule the family probe
+    // proved; a package that holds more is refused instead of paired by guess.
+    private void ShowCellBank(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return;
+        string root = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        if (String.IsNullOrEmpty(root)) { spriteStatus.Text = "No prepared workspace is attached."; return; }
+        string trim = root.TrimEnd('\\');
+        string relative = path.StartsWith(trim + "\\", StringComparison.OrdinalIgnoreCase) ? path.Substring(trim.Length + 1) : path;
+        string package = Path.GetDirectoryName(Path.GetDirectoryName(path));
+        spriteStatus.Text = "Loading - checking the four files beside " + relative + "...";
+        ThreadPool.QueueUserWorkItem(delegate {
+            try
+            {
+                string[] ncgr = Directory.GetFiles(package, "*.NCGR", SearchOption.AllDirectories);
+                string[] nclr = Directory.GetFiles(package, "*.NCLR", SearchOption.AllDirectories);
+                string[] nanr = Directory.GetFiles(package, "*.NANR", SearchOption.AllDirectories);
+                if (ncgr.Length != 1 || nclr.Length != 1 || nanr.Length != 1)
+                    throw new InvalidDataException("The package holds " + ncgr.Length + " NCGR, " + nclr.Length + " NCLR and " + nanr.Length + " NANR, so no single pairing is bound.");
+                DqixNitroResource bank = DqixNitroResource.Read(File.ReadAllBytes(path), path);
+                DqixNitroResource animation = DqixNitroResource.Read(File.ReadAllBytes(nanr[0]), nanr[0]);
+                DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(File.ReadAllBytes(ncgr[0]));
+                DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(File.ReadAllBytes(nclr[0]));
+                DqixNitroSequence sequence = animation.Sequences.Count == 0 ? null : animation.Sequences[0];
+                OnUi(delegate {
+                    if (IsDisposed || Disposing) return;
+                    if (cellView == null)
+                    {
+                        cellView = new DqixNitroCellView { Dock = DockStyle.Fill, Visible = false, Name = "NitroCellView" };
+                        spriteSurface.Controls.Add(cellView);
+                    }
+                    spriteCanvas.Visible = false;
+                    cellView.Visible = true;
+                    cellView.Bind(bank, tiles, palette);
+                    cellView.ShowFrame(sequence, 0);
+                    spriteStatus.Text = relative + ": " + cellView.Status;
+                });
+            }
+            catch (Exception error) { OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell preview unavailable: " + error.Message; }); }
+        });
     }
     private void RenderSpriteFrame(int index)
     {

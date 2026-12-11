@@ -371,6 +371,8 @@ public sealed class DqixModelResources
         // A textureless material resolved to its native diffuse colour: FlatColor=true, Pixels=null and the
         // truthful native Reason is retained. NativeAlpha and DoubleSided record the native polygon attributes.
         public bool FlatColor, DoubleSided;
+        // Set when the pixels came from the opened file's own TEX0, because no admitted library row exists for it.
+        public bool NativeTexture;
         public int FlatR, FlatG, FlatB, NativeAlpha = 31;
         public Addressing Address;
         public Bitmap Pixels;
@@ -1383,6 +1385,30 @@ public sealed class DqixModelResources
                         binding.Reason = pair.Reason;
                         continue;
                     }
+                    // A model opened from outside the library has no admitted source row, so there is no
+                    // library PNG to compare against. Its own TEX0 is the evidence: decode the exactly-one
+                    // texture and palette the material names from the same hash-checked bytes, and bind those
+                    // pixels. This is the file's own texture, not a guess and not a substitute.
+                    if (context.Loose)
+                    {
+                        Check(resource != null, "The opened model's own TEX0 could not be read.");
+                        bool directColour = pair.PaletteNameBytes == null;
+                        var ownTextures = resource.Textures.Where(t => DqixTextureEvidence.RawNameEquals(t.NameBytes, pair.TextureNameBytes)).ToArray();
+                        var ownPalettes = resource.Palettes.Where(p => DqixTextureEvidence.RawNameEquals(p.NameBytes, pair.PaletteNameBytes)).ToArray();
+                        Check(ownTextures.Length == 1 && ownPalettes.Length == (directColour ? 0 : 1), "Ambiguous native raw texture/palette names.");
+                        DqixTextureEvidence.Texture ownTexture = ownTextures[0];
+                        DqixTextureEvidence.Palette ownPalette = directColour ? null : ownPalettes[0];
+                        Check(ownTexture.Width > 0 && ownTexture.Height > 0, "The opened model's own texture has no decodable size.");
+                        ResolveTextureTransform(binding.Address, ownTexture);
+                        using (var decoded = DqixTextureEvidence.Decode(ownTexture, ownPalette))
+                        {
+                            binding.Pixels = CopyPixels(decoded);
+                            binding.Alpha = HasTransparentPixel(decoded);
+                        }
+                        binding.NativeTexture = true;
+                        binding.Reason = "";
+                        continue;
+                    }
                     var candidates = rows.Where(row => {
                         var m = row.Value; if (m == null) return false;
                         if (DqixViewerLibrary.Field(row.Key, "OriginalId") != context.OriginalId ||
@@ -2089,7 +2115,8 @@ public sealed class DqixModelResources
                                     details.Append("Model ").Append(part.ModelIndex).Append(" material ").Append(part.MaterialIndex).Append(" ").Append(part.MaterialName).Append(": ").AppendLine(part.Disposition)
                                         .Append("  Native parameter @").Append(b.Address.Offset + 20).Append(" = 0x").Append(b.Address.Parameters.ToString("X8"))
                                         .Append("; texture bytes ").Append(b.TextureName).Append("; palette bytes ").AppendLine(b.PaletteName)
-                                        .Append("  Canonical asset ").Append(b.AssetId).Append("; PNG SHA256 ").AppendLine(b.PNGHash);
+                                        .Append(b.NativeTexture ? "  Own TEX0 texture; the file's own pixels, no library row."
+                                            : "  Canonical asset " + b.AssetId + "; PNG SHA256 " + b.PNGHash).AppendLine();
                                 }
                             }
                             catch (Exception error) { if (error is OperationCanceledException) throw; part.TexturePath = null; part.Reason = error.Message; part.Disposition = "unsupported-texture-sampling"; }
@@ -2101,7 +2128,7 @@ public sealed class DqixModelResources
                         .GroupBy(m => m.Path + "|" + (String.IsNullOrEmpty(m.WrapperChain) ? m.SHA256 : m.SourceSHA256)).Select(g => g.First()))
                         Check(Same(Hash(LocalPath(workspace, member.Path), token), String.IsNullOrEmpty(member.WrapperChain) ? member.SHA256 : member.SourceSHA256),
                             "Source-bound animation member changed while generating preview: " + member.Name);
-                    foreach (var b in bindings) if (b.Pixels != null) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
+                    foreach (var b in bindings) if (b.Pixels != null && !String.IsNullOrEmpty(b.PNGPath)) Check(Same(Hash(b.PNGPath, token), b.PNGHash), "Canonical texture changed while generating preview.");
                     if (!hit)
                     {
                         var receipt = new Receipt { Key = key, Version = Version, NativeSHA256 = context.NativeSHA256, ConverterSHA256 = ConverterSHA256, Provenance = details.ToString() };

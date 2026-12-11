@@ -156,7 +156,7 @@ function Get-DqixPreparationApplicationFiles {
         'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
         'DqixPreviewExport.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
         'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixExportRules.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
-        'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',
+        'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixNitroCellView.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',
         'DqixPlayerPreview.cs', 'DqixAssetCoverage.cs', 'DqixEquipmentInventoryModel.cs',
         'DqixEquipmentInventoryJson.cs', 'DqixPlayerPreviewSession.cs', 'DqixPlayerCompatibilityReport.cs',
         'DqixPlayerAnimationCapture.cs', 'DqixPlayerPreviewRenderAdapter.cs', 'DqixPlayerPreviewMeshProvider.cs',
