@@ -53,7 +53,18 @@ turn that fallback into a fabricated name.
 - If the reader lands as `DqixNarc.cs`, a new contract suite should cover: a valid NARC, a truncated FAT,
   a size mismatch, and one nested NARC. Name it and register it in the same commit as the reader.
 
-## 6. What the change buys
+## 6. Catalog label: "screen-layer" does not match a family
+
+Agent 03's `docs/workbench/per-file-pass-2026-12-11.md` groups its 1,141 refusals as `animation`,
+`package`, `script` and `sound-defines`. It has no `screen-layer` family and no count of 38.
+The numbers that exist here are: `RCSN` (NSCR) **0** anywhere in the tree, `SCRN` **149** PAC members,
+`CHAR` 96, `PALT` 83, `.lia` **8** files. None is 38.
+
+So the catalog's `screen-layer` label names no file family that can be counted. Ask the master to
+relabel it (likely to `.bnsc`, which is this game's screen file) or to drop it. A family name that no
+file matches is worse than no label.
+
+## 7. What the change buys
 
 24,679 members in 4,129 containers, 52 of them containers, 47 `BTP0` members, all 2,683 `.chr` files and
 all 7 `.nsarc` files, with zero refusals from the reader during the census.

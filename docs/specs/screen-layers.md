@@ -68,12 +68,38 @@ NCGR header, 0x00-0x1F:
 `52 47 43 4e ff fe 01 01 30 06 00 00 10 00 01 00 52 41 48 43 20 06 00 00 ff ff ff ff`.
 The version is `0x0101`, and both dimensions are `0xFFFF`, so the reader derives a 32×2 display grid.
 
-## 6. The absence of NSCR
+## 6. The absence of NSCR, and this game's own screen files
 
 A scan of the whole `UNPACKED` tree found **zero** files or members containing the `RCSN` stamp: not at
-file level, not in 24,679 NARC members, not in `.pac`, not in `.gp2`. So the 38 screen-layer rows the
-catalog reports are `NCGR`/`NCLR`/`NCER`/`NANR` material, not screen maps. A screen in this game is
-composed from cells and cell animations (`ncer.md`, `nanr.md`), which is why no screen map ships.
+file level, not in 24,679 NARC members, not in `.pac`, not in `.gp2`. The game does not use Nitro screen
+maps.
+
+It uses three files of its own, beside the Nitro ones in the same `.pac`:
+
+| File | Stamp | Holds |
+| --- | --- | --- |
+| `.bncg` | `CHAR` | tiles |
+| `.bncl` | `PALT` | 256 colors, BGR555 |
+| `.bnsc` | `SCRN` | a screen of tile entries |
+
+The published rules (DQIX wiki, `Menu-Backgrounds.md`, confirmed there on 690 screens of the European
+release and drawn against screenshots):
+
+| Field | `.bncg` | `.bncl` | `.bnsc` |
+| --- | --- | --- | --- |
+| +0x04 | tile count u16 | unknown u32 | width in tiles u16 |
+| +0x06 | width u16 | — | height in tiles u16 |
+| +0x08 | height u16 | colors' size u32 | unknown u16 |
+| +0x0A | `0x7C00` (4bpp) or `0x7C01` (8bpp) | — | unknown u16 |
+| +0x0C | tiles' size u32 | colors | entries' size u32 |
+| +0x10 | tiles | — | entries, row by row |
+
+A screen entry is the DS text-background entry: tile bits 0-9, horizontal flip bit 10, vertical flip
+bit 11, palette bits 12-15. A 4bpp tile is 32 bytes and its low nibble is the left pixel.
+
+In this workspace the PAC members hold **149 `SCRN`, 96 `CHAR` and 83 `PALT`**. No count here is 38, so
+the catalog's "screen-layer" label does not name this family either; see
+`docs/workbench/narc-reader-change-list.md`.
 
 ## 7. Reproduce
 
@@ -89,8 +115,10 @@ Expected: `48`, `4`, `16`.
 ## 8. Unproved
 
 - NSCR: every rule in §4 is untested against a member, because this ROM has none.
-- The 38 screen-layer rows: the catalog groups four formats there, and this spec does not change that
-  grouping.
+- `.bnsc`: the published rules are not re-verified here beyond counting members; no screen is drawn
+  from a `.bnsc` in this session.
+- Which `.bncg` a `.bnsc` uses when its pack holds two; the published note says every one of its 659
+  screens fits the largest.
 - Sprite composition from NCER cells onto a screen is described in `ncer.md` and is not done by the app.
 
 ## For the port
@@ -101,6 +129,7 @@ decodes all three formats and draws a cell into a bitmap; it composes no full sc
 
 ## What a viewer needs
 
-To draw a layer: the NCGR (tiles), the NCLR (banks), and the NSCR entries with their panel order, plus
-the layer order from the caller. For this game, the layer order instead comes from NCER cells and NANR
-animations, so a viewer needs those two before a screen looks right.
+To draw a layer: the tiles (`.bncg` or NCGR), the palette (`.bncl` or NCLR) and the entries (`.bnsc` or
+NSCR) with their order. For a game screen, the `.lia` layouts would say where each screen sits, and they
+are not read (`lia.md`). A viewer can draw a `.bnsc` whole today from the three files in its pack,
+without LIA.

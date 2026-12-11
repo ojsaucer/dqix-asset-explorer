@@ -49,14 +49,21 @@ The eight screens, with their three section offsets:
 | `lay_rb` | 2,164 | `0x3F0` | `0x800` | `0x840` |
 | `lay_sml` | 1,856 | `0x310` | `0x6D0` | `0x710` |
 
-## 4. What would prove it
+## 4. References consulted, and the outcome
 
-A layout record that can be drawn and is seen to match the game screen: for each layer, a position, a
-size, and the graphic and palette it uses. Until that exists, no field is named.
+- The DQIX wiki (`DQIX/wiki`) documents this game's formats. Its `Menu-Backgrounds.md` says, in its
+  own words, that where a screen sits on the DS screen is what "the `.lia` layouts would say, and they
+  have not been read". It gives no layout for the file.
+- The wiki's `2D-Graphics.md` and the DS documentation describe Nitro files (`NCGR`, `NCLR`, `NCER`,
+  `NSCR`), not this format.
+- No tool in the reference set parses `LI5`.
+
+**Outcome: no reference names the three sections, so they stay undecoded.** The measured facts are the
+header, the shared prefix and the four section offsets in §2 and §3. That is all this spec claims.
 
 ## 5. Unproved
 
-- Every field after the `LI5\0` stamp.
+- Every field after the `LI5\0` stamp, including the contents of all three sections.
 - How a layer points at a texture (`NCGR`) and a palette (`NCLR`).
 - Whether the file holds its own fonts or references the menu font.
 
