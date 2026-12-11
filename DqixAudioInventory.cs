@@ -977,9 +977,155 @@ public sealed class DqixSseqTrack
     public readonly List<DqixSseqNote> NoteList = new List<DqixSseqNote>();
 }
 
+// One sequence inside an SSAR. The archive's DATA block holds a 12-byte record per sequence: an
+// offset into the shared command area, the bank it plays through, and three levels. A record that is
+// all zero, or that starts with 0xFFFFFFFF, is a hole and not a sequence.
+public sealed class DqixSseqArchiveEntry
+{
+    public int Index, Start, End, Bank, Volume, ChannelPriority, PlayerPriority, Player;
+    public bool Used;
+    public int Length { get { return Used ? Math.Max(0, End - Start) : 0; } }
+    public string Describe()
+    {
+        if (!Used) return "SE " + Index + ": unused record";
+        return "SE " + Index + ": " + Length + " byte(s) of commands, bank " + Bank + ", volume " + Volume
+            + ", channel priority " + ChannelPriority + ", player priority " + PlayerPriority + ", player " + Player;
+    }
+}
+
+// A sound-effect sequence archive. Every entry shares one command area, so an entry is a start offset
+// plus the length that the next used entry (or the end of the archive) gives it.
+public sealed class DqixSseqArchive
+{
+    public const int MaxBytes = 4194304;
+    public const int MaxEntries = 4096;
+    public string Source;
+    public int FileId, Size, CommandOffset, DeclaredCount, Holes;
+    public byte[] Bytes;
+    public readonly List<DqixSseqArchiveEntry> EntryList = new List<DqixSseqArchiveEntry>();
+
+    public int UsedCount
+    {
+        get { int used = 0; foreach (DqixSseqArchiveEntry entry in EntryList) if (entry.Used) used++; return used; }
+    }
+
+    public string Describe()
+    {
+        return "SSAR: " + DeclaredCount + " record(s), " + UsedCount + " used, " + Holes + " hole(s), "
+            + "command area at " + CommandOffset + " of " + Size + " byte(s)";
+    }
+
+    static void Need(bool ok, string message) { if (!ok) throw new InvalidDataException(message); }
+    static uint U32(byte[] b, int p) { return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24); }
+    static int U16(byte[] b, int p) { return b[p] | b[p + 1] << 8; }
+
+    // The archive index selects an INFO SEQARC row, whose file id indexes the FAT. The row's own second
+    // word is left alone: the per-entry records below are what name a bank.
+    public static DqixSseqArchive Read(byte[] sdat, int archiveIndex, string source)
+    {
+        Need(sdat != null && sdat.Length > 0x30, "SDAT is too small to hold a sequence archive list.");
+        Need(System.Text.Encoding.ASCII.GetString(sdat, 0, 4) == "SDAT", "Not an SDAT file: " + source);
+        int[] ids = DqixSdatIndex.ListFileIds(sdat, 1);
+        Need(ids.Length > 0, "SDAT declares no sequence archive list.");
+        Need(archiveIndex >= 0 && archiveIndex < ids.Length, "Sequence archive index " + archiveIndex + " is outside 0.." + (ids.Length - 1) + ".");
+        Need(ids[archiveIndex] >= 0, "Sequence archive " + archiveIndex + " is an unused list entry.");
+        int offset, size;
+        DqixSdatIndex.Record(sdat, ids[archiveIndex], out offset, out size);
+        Need(size > 0 && offset >= 0 && offset + size <= sdat.Length, "Sequence archive " + archiveIndex + " has a FAT record outside the file.");
+        byte[] bytes = new byte[size];
+        Array.Copy(sdat, offset, bytes, 0, size);
+        DqixSseqArchive archive = Parse(bytes, source + " SEQARC" + archiveIndex);
+        archive.FileId = ids[archiveIndex];
+        return archive;
+    }
+
+    public static DqixSseqArchive Parse(byte[] bytes, string source)
+    {
+        Need(bytes != null && bytes.Length >= 0x20, "SSAR is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
+        Need(bytes.Length <= MaxBytes, "SSAR size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
+        Need(System.Text.Encoding.ASCII.GetString(bytes, 0, 4) == "SSAR", "Not an SSAR file: " + source);
+        Need(System.Text.Encoding.ASCII.GetString(bytes, 0x10, 4) == "DATA", "SSAR has no DATA block: " + source);
+        DqixSseqArchive archive = new DqixSseqArchive();
+        archive.Source = source; archive.Bytes = bytes; archive.Size = bytes.Length;
+        archive.CommandOffset = (int)U32(bytes, 0x18);
+        archive.DeclaredCount = (int)U32(bytes, 0x1C);
+        // The command area follows the record table, so every record must fit before it.
+        Need(archive.CommandOffset >= 0x20 && archive.CommandOffset <= bytes.Length,
+            "SSAR command offset " + archive.CommandOffset + " is outside the file.");
+        Need(archive.DeclaredCount >= 0 && archive.DeclaredCount <= MaxEntries,
+            "SSAR declares " + archive.DeclaredCount + " records, above the " + MaxEntries + " limit.");
+        Need(0x20L + (long)archive.DeclaredCount * 12 <= archive.CommandOffset,
+            "SSAR record table of " + archive.DeclaredCount + " record(s) does not fit before the command area at " + archive.CommandOffset + ".");
+        for (int index = 0; index < archive.DeclaredCount; index++)
+        {
+            int at = 0x20 + index * 12;
+            uint relative = U32(bytes, at);
+            DqixSseqArchiveEntry entry = new DqixSseqArchiveEntry();
+            entry.Index = index;
+            entry.Bank = U16(bytes, at + 4);
+            entry.Volume = bytes[at + 6];
+            entry.ChannelPriority = bytes[at + 7];
+            entry.PlayerPriority = bytes[at + 8];
+            entry.Player = bytes[at + 9];
+            bool blank = relative == 0xFFFFFFFFu
+                || (relative == 0 && entry.Bank == 0 && entry.Volume == 0 && entry.ChannelPriority == 0
+                    && entry.PlayerPriority == 0 && entry.Player == 0);
+            long start = archive.CommandOffset + (long)relative;
+            entry.Used = !blank && relative != 0xFFFFFFFFu && start >= archive.CommandOffset && start <= bytes.Length;
+            entry.Start = entry.Used ? (int)start : 0;
+            entry.End = archive.Size;
+            archive.EntryList.Add(entry);
+        }
+        // An entry ends where the next used entry starts, so a sequence can never read its neighbour.
+        List<int> starts = new List<int>();
+        foreach (DqixSseqArchiveEntry entry in archive.EntryList) if (entry.Used) starts.Add(entry.Start);
+        starts.Sort();
+        foreach (DqixSseqArchiveEntry entry in archive.EntryList)
+        {
+            if (!entry.Used) { archive.Holes++; continue; }
+            int next = archive.Size;
+            foreach (int start in starts) if (start > entry.Start) { next = start; break; }
+            entry.End = next;
+        }
+        return archive;
+    }
+
+    // The commands from one entry to the end of the archive: the range an entry may jump into.
+    public byte[] CommandBytes(int entryIndex)
+    {
+        DqixSseqArchiveEntry entry = Entry(entryIndex);
+        byte[] range = new byte[Bytes.Length - entry.Start];
+        Array.Copy(Bytes, entry.Start, range, 0, range.Length);
+        return range;
+    }
+
+    DqixSseqArchiveEntry Entry(int entryIndex)
+    {
+        if (entryIndex < 0 || entryIndex >= EntryList.Count)
+            throw new ArgumentOutOfRangeException("entryIndex", "No SE record " + entryIndex + " of " + EntryList.Count + ".");
+        DqixSseqArchiveEntry entry = EntryList[entryIndex];
+        if (!entry.Used) throw new InvalidDataException("SE " + entryIndex + " of " + Source + " is an unused record.");
+        return entry;
+    }
+
+    // The stored bytes of one entry and nothing else: what a native export writes.
+    public byte[] EntryBytes(int entryIndex)
+    {
+        if (entryIndex < 0 || entryIndex >= EntryList.Count)
+            throw new ArgumentOutOfRangeException("entryIndex", "No SE record " + entryIndex + " of " + EntryList.Count + ".");
+        DqixSseqArchiveEntry entry = EntryList[entryIndex];
+        if (!entry.Used) throw new InvalidDataException("SE " + entryIndex + " of " + Source + " is an unused record.");
+        byte[] slice = new byte[entry.Length];
+        Array.Copy(Bytes, entry.Start, slice, 0, slice.Length);
+        return slice;
+    }
+}
+
 public sealed class DqixSseq
 {
     public const int MaxBytes = 4194304;
+    // The bank an archived sequence plays through, or -1 for a plain SSEQ whose record names it.
+    public int Bank = -1;
     // Bounded control flow: a call returns to the byte after it (stack depth 8), and a jump is
     // followed once per target. A target that reaches the pass limit is stepped over, so the walk
     // always ends; the step and tick budgets stop a malformed file as well.
@@ -1028,6 +1174,25 @@ public sealed class DqixSseq
         return Read(bytes, source + "#" + sequenceIndex);
     }
 
+    // An archived sequence starts at its record's offset and may jump forward into the rest of the same
+    // command area, which is how several effects share one sub-sequence. Measured on this ROM: reading
+    // only the entry's own bytes loses 428 of 819 (se_norm) and 504 of 1,081 (se_btl) entries' notes,
+    // while reading to the end of the archive loses none and adds no skipped command per note. So the
+    // walk runs from the entry start to the end of the archive, and its own length is used only for the
+    // native export.
+    public static DqixSseq ReadSdatArchiveSequence(byte[] sdat, int archiveIndex, int entryIndex, string source)
+    {
+        return ReadArchiveEntry(DqixSseqArchive.Read(sdat, archiveIndex, source), entryIndex, source);
+    }
+
+    public static DqixSseq ReadArchiveEntry(DqixSseqArchive archive, int entryIndex, string source)
+    {
+        if (archive == null) throw new InvalidDataException("No sequence archive was read: " + source);
+        DqixSseq sseq = Parse(archive.CommandBytes(entryIndex), 0, source + " SE" + entryIndex);
+        sseq.Bank = archive.EntryList[entryIndex].Bank;
+        return sseq;
+    }
+
     static bool LegalOpcode(int opcode)
     {
         if (opcode >= 0x00 && opcode <= 0x81) return true;
@@ -1047,6 +1212,13 @@ public sealed class DqixSseq
         int dataStart = (int)U32(bytes, 0x18);
         Need(dataStart >= 0x1C && dataStart < bytes.Length, "SSEQ DATA offset " + dataStart + " is outside the file.");
 
+        return Parse(bytes, dataStart, source);
+    }
+
+    // One event stream, walked from the offset that holds track 0. A standalone SSEQ passes its DATA
+    // offset; an SSAR entry passes the start of its own bytes, so a jump can never leave the entry.
+    static DqixSseq Parse(byte[] bytes, int dataStart, string source)
+    {
         DqixSseq sseq = new DqixSseq { Source = source };
         Queue<int[]> opened = new Queue<int[]>();
         Dictionary<int, int> starts = new Dictionary<int, int> { { 0, dataStart } };

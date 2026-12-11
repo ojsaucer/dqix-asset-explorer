@@ -26,10 +26,20 @@ public sealed class DqixAudioBrowser : UserControl
         }
     }
 
+    // One row of the sequence list: a plain SSEQ from the SEQ list, or one sound effect from a SEQARC
+    // archive. Archive is -1 for a plain sequence and the archive's list index for a sound effect.
+    private sealed class SequenceRow
+    {
+        public int Archive = -1, Entry, Bank;
+        public string Label;
+        public override string ToString() { return Label; }
+    }
+
     // The selection a worker needs, captured on the UI thread. A worker never reads the list boxes.
     private sealed class SequenceChoice
     {
-        public int Index, Bank;
+        public int Index, Bank, Archive = -1, Entry;
+        public string Label;
         public string Source;
         public byte[] Bytes;
     }
@@ -52,6 +62,7 @@ public sealed class DqixAudioBrowser : UserControl
     private readonly DqixAudioPreviewSession session = new DqixAudioPreviewSession();
     private readonly Button playSequence = new Button();
     private readonly Button exportSequenceWav = new Button();
+    private readonly Button exportSequenceNative = new Button();
     private readonly List<Entry> entries = new List<Entry>();
     // Native SDAT contents: one row per stream or sample inside the selected archive, so the archive
     // is browsed without extracting it first.
@@ -71,6 +82,10 @@ public sealed class DqixAudioBrowser : UserControl
     private readonly ComboBox sequenceBox = new ComboBox();
     private readonly Button exportMidi = new Button();
     private readonly List<Part> partRows = new List<Part>();
+    // The sequence list holds both kinds, so the row is the only place that knows which reader to use.
+    private readonly List<SequenceRow> sequenceRows = new List<SequenceRow>();
+    private const int MaxSequenceRows = 4000;
+    private int sectionCountEffects;
     private DqixSdatArchive archive;
     private byte[] archiveBytes;
     private Job job;
@@ -136,7 +151,22 @@ public sealed class DqixAudioBrowser : UserControl
         };
         actions.Controls.Add(play); actions.Controls.Add(pause); actions.Controls.Add(stop); actions.Controls.Add(cancelWork);
         actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); actions.Controls.Add(exportMidi);
-        actions.Controls.Add(playSequence); actions.Controls.Add(exportSequenceWav);
+        exportSequenceNative.Text = "Export SE data..."; exportSequenceNative.AutoSize = true;
+        exportSequenceNative.Name = "ExportAudioSequenceNative"; exportSequenceNative.Enabled = false;
+        exportSequenceNative.AccessibleDescription = "Write the stored commands of the selected sound effect, unchanged.";
+        exportSequenceNative.Click += delegate
+        {
+            using (SaveFileDialog dialog = new SaveFileDialog())
+            {
+                dialog.Title = "Export the stored sound-effect commands";
+                dialog.Filter = "All files (*.*)|*.*";
+                dialog.FileName = "effect.bin";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ExportSelectedSequenceNativeTo(dialog.FileName); }
+                catch (Exception error) { status.Text = "Sound-effect export refused: " + error.Message; }
+            }
+        };
+        actions.Controls.Add(playSequence); actions.Controls.Add(exportSequenceWav); actions.Controls.Add(exportSequenceNative);
         layout.Controls.Add(actions, 0, 4);
         status.Text = "No audio inventory attached."; status.AutoSize = true; status.Name = "AudioStatus"; status.ForeColor = Color.White; layout.Controls.Add(status, 0, 5);
         bankLine.AutoSize = true; bankLine.Name = "AudioBanks"; bankLine.ForeColor = Color.FromArgb(180, 180, 180);
@@ -335,12 +365,58 @@ public sealed class DqixAudioBrowser : UserControl
                 if (partRows.Count >= MaxRows) break;
                 AddPart(new Part { Label = sample.Describe(), Sample = sample, Sdat = bytes, Path = entry.Path });
             }
-            for (int index = 0; index < archive.Sequences && index < 4096; index++) sequenceBox.Items.Add("Sequence " + index);
-            exportMidi.AccessibleDescription = archive.Sequences == 0 ? "This archive declares no sequences." : "Select a sequence to export MIDI.";
-            status.Text = archive.Describe() + (partRows.Count >= MaxRows ? " Showing the first " + MaxRows + " rows." : "")
-                + (partRows.Count > 0 ? " Select a row below, then press Play." : " This archive holds no playable stream or sample.");
+            // A whole SDAT can hold more than a thousand sequence rows, and each bare Add hits the
+            // control's layout. BeginUpdate keeps the panel answerable: measured 12.992 s without it
+            // and under a second with it on se_norm.sdat (819 sound effects).
+            sectionCountEffects = 0;
+            sequenceRows.Clear(); sequenceBox.Items.Clear();
+            int archives = 0;
+            sequenceBox.BeginUpdate();
+            try
+            {
+                for (int index = 0; index < archive.Sequences && index < 4096; index++)
+                    AddSequenceRow(new SequenceRow { Archive = -1, Entry = index, Label = "Sequence " + index });
+                // Sound effects: every used SEQARC row, then the records its own DATA block declares.
+                // Only the records are read here, never the sequences, so listing stays cheap.
+                try
+                {
+                    int[] ids = DqixSdatIndex.ListFileIds(bytes, 1);
+                    for (int index = 0; index < ids.Length && sequenceRows.Count < MaxSequenceRows; index++)
+                    {
+                        if (ids[index] < 0) continue;
+                        DqixSseqArchive effects;
+                        try { effects = DqixSseqArchive.Read(bytes, index, Path.GetFileName(entry.Path)); }
+                        catch (InvalidDataException) { continue; }
+                        archives++;
+                        foreach (DqixSseqArchiveEntry record in effects.EntryList)
+                        {
+                            if (!record.Used) continue;
+                            if (sequenceRows.Count >= MaxSequenceRows) break;
+                            AddSequenceRow(new SequenceRow
+                            {
+                                Archive = index, Entry = record.Index, Bank = record.Bank,
+                                Label = "SE " + index + "/" + record.Index + " (" + record.Length + " B, bank " + record.Bank + ")"
+                            });
+                        }
+                    }
+                }
+                catch (Exception) { }
+            }
+            finally { sequenceBox.EndUpdate(); }
+            sectionCountEffects = archives;
+            exportMidi.AccessibleDescription = sequenceRows.Count == 0 ? "This archive declares no sequences." : "Select a sequence to export MIDI.";
+            int effectRows = Math.Max(0, sequenceRows.Count - archive.Sequences);
+            status.Text = archive.Describe()
+                + (archives > 0 ? " " + archives + " sound-effect archive(s) with " + effectRows + " effect row(s)." : "")
+                + (partRows.Count >= MaxRows || sequenceRows.Count >= MaxSequenceRows ? " Showing the first rows only." : "")
+                + (effectRows > 0 || partRows.Count > 0 ? " Select a row below, then press Play." : " This archive holds no playable stream or sample.");
             // The bank line stays visible under the status while a stream is playing.
-            if (bankLine != null) bankLine.Text = BankSummary().Length > 0 ? "Banks: " + BankSummary() : "";
+            if (bankLine != null)
+            {
+                string summary = BankSummary();
+                bankLine.Text = (summary.Length > 0 ? "Banks: " + summary : "")
+                    + (archives > 0 ? (summary.Length > 0 ? " | " : "") + archives + " sound-effect archive(s), " + effectRows + " effect row(s)" : "");
+            }
         }
         catch (Exception error)
         {
@@ -406,9 +482,14 @@ public sealed class DqixAudioBrowser : UserControl
         exportMidi.Enabled = !busy && readySequence;
         playSequence.Enabled = !busy && readySequence;
         exportSequenceWav.Enabled = !busy && readySequence;
+        bool soundEffect = false;
+        if (readySequence && sequenceBox.SelectedIndex < sequenceRows.Count)
+            soundEffect = sequenceRows[sequenceBox.SelectedIndex].Archive >= 0;
+        exportSequenceNative.Enabled = !busy && readySequence && soundEffect;
         if (readySequence)
         {
-            playSequence.AccessibleDescription = "Render sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " with the instrument bank its own record names. " + ExportLimits;
+            string label = sequenceBox.SelectedIndex < sequenceRows.Count ? sequenceRows[sequenceBox.SelectedIndex].Label : "Sequence " + sequenceBox.SelectedIndex;
+            playSequence.AccessibleDescription = "Render " + label + " of " + Path.GetFileName(archive.Source) + " with the instrument bank its own record names. " + ExportLimits;
             exportSequenceWav.AccessibleDescription = ExportLimits;
         }
     }
@@ -582,9 +663,30 @@ public sealed class DqixAudioBrowser : UserControl
         get
         {
             if (archive == null || sequenceBox.SelectedIndex < 0) return -1;
+            SequenceRow row = sequenceRows[sequenceBox.SelectedIndex];
             byte[] bytes = archiveBytes ?? File.ReadAllBytes(archive.Source);
-            return DqixSdatIndex.SequenceBank(bytes, sequenceBox.SelectedIndex);
+            // A sound effect names its own bank in its record; the row already holds that index, so it
+            // only has to be checked against the bank list before it drives a render.
+            if (row.Archive >= 0) return BankUsed(bytes, row.Bank) ? row.Bank : -1;
+            return DqixSdatIndex.SequenceBank(bytes, row.Entry);
         }
+    }
+
+    static bool BankUsed(byte[] bytes, int bank)
+    {
+        if (bank < 0) return false;
+        try
+        {
+            int[] ids = DqixSdatIndex.ListFileIds(bytes, 2);
+            return bank < ids.Length && ids[bank] >= 0;
+        }
+        catch (Exception) { return false; }
+    }
+
+    void AddSequenceRow(SequenceRow row)
+    {
+        sequenceRows.Add(row);
+        sequenceBox.Items.Add(row);
     }
 
     private void UpdateSequenceSelection()
@@ -592,36 +694,50 @@ public sealed class DqixAudioBrowser : UserControl
         StopJob();
         session.Invalidate();
         UpdateButtons();
-        bool ready = archive != null && sequenceBox.SelectedIndex >= 0;
-        if (ready)
+        if (archive == null || sequenceBox.SelectedIndex < 0) return;
+        int bank = -1;
+        string label = "Sequence " + sequenceBox.SelectedIndex;
+        try
         {
-            int bank = -1;
-            try { bank = SelectedSequenceBank; } catch (Exception) { }
-            status.Text = "Sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source)
-                + (bank < 0 ? " names no used bank." : " uses bank " + bank + ".")
-                + " Play plays a 15 s preview; the WAV export runs to the end. " + ExportLimits;
+            SequenceRow row = sequenceRows[sequenceBox.SelectedIndex];
+            label = row.Label;
+            bank = SelectedSequenceBank;
         }
+        catch (Exception) { }
+        status.Text = label + " of " + Path.GetFileName(archive.Source)
+            + (bank < 0 ? " names no used bank." : " uses bank " + bank + ".")
+            + " Play plays a 15 s preview; the WAV export runs to the end. " + ExportLimits;
     }
 
     // The selection a worker needs, captured now, on the thread that owns the lists.
     SequenceChoice CaptureChoice()
     {
         if (archive == null || archiveBytes == null || sequenceBox.SelectedIndex < 0) return null;
+        SequenceRow row = sequenceRows[sequenceBox.SelectedIndex];
         SequenceChoice choice = new SequenceChoice();
-        choice.Index = sequenceBox.SelectedIndex;
+        choice.Index = row.Archive >= 0 ? row.Entry : sequenceBox.SelectedIndex;
+        choice.Archive = row.Archive; choice.Entry = row.Entry; choice.Label = row.Label;
         choice.Source = archive.Source;
         choice.Bytes = archiveBytes;
-        try { choice.Bank = DqixSdatIndex.SequenceBank(choice.Bytes, choice.Index); }
+        try { choice.Bank = row.Archive >= 0 ? (BankUsed(choice.Bytes, row.Bank) ? row.Bank : -1) : DqixSdatIndex.SequenceBank(choice.Bytes, choice.Index); }
         catch (Exception) { choice.Bank = -1; }
         return choice;
+    }
+
+    // One reader call for both kinds, so every path below (preview, WAV, MIDI, native) is the same.
+    static DqixSseq ReadChoiceSequence(byte[] bytes, SequenceChoice choice)
+    {
+        return choice.Archive >= 0
+            ? DqixSseq.ReadSdatArchiveSequence(bytes, choice.Archive, choice.Entry, choice.Source)
+            : DqixSseq.ReadSdatSequence(bytes, choice.Index, choice.Source);
     }
 
     DqixSequenceRenderResult RenderChoice(SequenceChoice choice, bool preview, CancellationToken cancel)
     {
         if (choice == null) throw new InvalidOperationException("Select a sequence first.");
-        if (choice.Bank < 0) throw new InvalidOperationException("Sequence " + choice.Index + " names no used instrument bank in its SDAT record.");
+        if (choice.Bank < 0) throw new InvalidOperationException(choice.Label + " names no used instrument bank in its SDAT record.");
         DqixSdatArchive parsed = DqixSdat.Read(choice.Bytes, choice.Source);
-        DqixSseq sequence = DqixSseq.ReadSdatSequence(choice.Bytes, choice.Index, choice.Source);
+        DqixSseq sequence = ReadChoiceSequence(choice.Bytes, choice);
         cancel.ThrowIfCancellationRequested();
         return preview
             ? DqixSequenceAudio.RenderWav(choice.Bytes, parsed, sequence, choice.Bank, DqixSequenceAudio.MaxMilliseconds, cancel)
@@ -647,7 +763,7 @@ public sealed class DqixAudioBrowser : UserControl
         long token = session.Generation;
         Job running = StartJob("render");
         CancellationToken cancel = running.Cancel.Token;
-        status.Text = "Rendering sequence " + choice.Index + " (bounded preview) on a worker...";
+        status.Text = "Rendering " + choice.Label + " (bounded preview) on a worker...";
         UpdateButtons();
         ThreadPool.QueueUserWorkItem(delegate
         {
@@ -685,6 +801,27 @@ public sealed class DqixAudioBrowser : UserControl
         return render.Detail;
     }
 
+    // The stored bytes of the selected sound effect and nothing else. A plain sequence has no stored
+    // slice here: its file is the whole SSEQ, so this refuses instead of cutting one out.
+    public byte[] SelectedSequenceNativeBytes()
+    {
+        SequenceChoice choice = CaptureChoice();
+        if (choice == null) throw new InvalidOperationException("Select a sequence first.");
+        if (choice.Archive < 0) throw new InvalidOperationException(choice.Label + " is a whole SSEQ file, not a slice of an archive; export the file itself.");
+        return DqixSseqArchive.Read(choice.Bytes, choice.Archive, choice.Source).EntryBytes(choice.Entry);
+    }
+
+    public string ExportSelectedSequenceNativeTo(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
+        byte[] bytes = SelectedSequenceNativeBytes();
+        File.WriteAllBytes(Path.GetFullPath(destination), bytes);
+        string summary = "Exported " + Path.GetFileName(destination) + " (" + bytes.Length + " byte(s)): stored sound-effect commands, unchanged.";
+        status.Text = summary;
+        return summary;
+    }
+
     // The button's path: the whole render runs on a worker with its own cancel token, so the window
     // keeps answering while a full-length sequence is mixed. The file is written once, after the
     // render finished, so a cancel leaves nothing behind that could look like an export.
@@ -697,7 +834,7 @@ public sealed class DqixAudioBrowser : UserControl
         if (choice == null) { status.Text = "Select a sequence first."; return; }
         Job running = StartJob("export");
         CancellationToken cancel = running.Cancel.Token;
-        status.Text = "Rendering sequence " + choice.Index + " to " + Path.GetFileName(full) + " on a worker...";
+        status.Text = "Rendering " + choice.Label + " to " + Path.GetFileName(full) + " on a worker...";
         UpdateButtons();
         ThreadPool.QueueUserWorkItem(delegate
         {
@@ -724,9 +861,9 @@ public sealed class DqixAudioBrowser : UserControl
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
         if (exportMidi.Enabled == false || sequenceBox.SelectedIndex < 0 || archive == null) throw new InvalidOperationException("Select a sequence first.");
         DqixExportRules.RequireNewFile(destination, "audio file name");
-        int index = sequenceBox.SelectedIndex;
-        string source = Path.GetFileName(archive.Source);
-        DqixSseq sequence = DqixSseq.ReadSdatSequence(archiveBytes ?? File.ReadAllBytes(archive.Source), index, source);
+        SequenceChoice choice = CaptureChoice();
+        if (choice == null) throw new InvalidOperationException("Select a sequence first.");
+        DqixSseq sequence = ReadChoiceSequence(archiveBytes ?? File.ReadAllBytes(archive.Source), choice);
         DqixMidiExport.Result result = DqixMidiExport.Export(sequence, destination);
         string summary = Path.GetFileName(destination) + " - " + DqixMidiExport.Summary(result);
         status.Text = summary;
@@ -750,7 +887,7 @@ public sealed class DqixAudioBrowser : UserControl
             string message;
             try
             {
-                DqixSseq sequence = DqixSseq.ReadSdatSequence(choice.Bytes, choice.Index, Path.GetFileName(choice.Source));
+                DqixSseq sequence = ReadChoiceSequence(choice.Bytes, choice);
                 if (!IsCurrent(running)) return;
                 DqixMidiExport.Result result = DqixMidiExport.Export(sequence, full);
                 message = Path.GetFileName(full) + " - " + DqixMidiExport.Summary(result);

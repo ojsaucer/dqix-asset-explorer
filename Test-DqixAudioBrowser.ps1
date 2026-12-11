@@ -463,6 +463,101 @@ try {
     $live.Dispose()
     Write-Output 'PASS: The panel plays a bounded preview and exports the full sequence'
 
+    # Sound effects: one SSAR with two records, where record 1 is the all-ones hole. Record 0 starts at
+    # the command area and holds one C4 note and a track end; the bank and wave archive are the ones the
+    # sequence fixture already proved, so a decoded effect must sound.
+    $fx = New-Object byte[] 0x270
+    Set-Text $fx 0 'SDAT'; Set-U16 $fx 4 0xFEFF; Set-U16 $fx 6 0x0100; Set-U32 $fx 8 0x270
+    Set-U16 $fx 0x0C 0x40; Set-U16 $fx 0x0E 3
+    Set-U32 $fx 0x10 0; Set-U32 $fx 0x14 0
+    Set-U32 $fx 0x18 0x40; Set-U32 $fx 0x1C 0x80
+    Set-U32 $fx 0x20 0xC0; Set-U32 $fx 0x24 0x3C
+    Set-U32 $fx 0x28 0x100; Set-U32 $fx 0x2C 0x170
+    Set-Text $fx 0x40 'INFO'; Set-U32 $fx 0x44 0x80
+    Set-U32 $fx 0x48 0x28; Set-U32 $fx 0x4C 0x30; Set-U32 $fx 0x50 0x38; Set-U32 $fx 0x54 0x40
+    Set-U32 $fx 0x68 0
+    Set-U32 $fx 0x70 1; Set-U32 $fx 0x74 0x48
+    Set-U32 $fx 0x78 1; Set-U32 $fx 0x7C 0x54
+    Set-U32 $fx 0x80 1; Set-U32 $fx 0x84 0x60
+    Set-U16 $fx 0x88 0; Set-U16 $fx 0x8C 0
+    Set-U16 $fx 0x94 1; Set-U16 $fx 0x96 0
+    Set-U16 $fx 0xA0 2
+    Set-Text $fx 0xC0 'FAT '
+    Set-U32 $fx 0xC4 0x3C; Set-U32 $fx 0xC8 3
+    Set-U32 $fx 0xCC 0x100; Set-U32 $fx 0xD0 0x80
+    Set-U32 $fx 0xDC 0x180; Set-U32 $fx 0xE0 0x60
+    Set-U32 $fx 0xEC 0x200; Set-U32 $fx 0xF0 0x70
+    Set-Text $fx 0x100 'SSAR'; Set-U16 $fx 0x104 0xFEFF; Set-U16 $fx 0x106 0x0100
+    Set-U32 $fx 0x108 0x80; Set-U16 $fx 0x10C 0x10; Set-U16 $fx 0x10E 1
+    Set-Text $fx 0x110 'DATA'; Set-U32 $fx 0x114 0x70
+    Set-U32 $fx 0x118 0x38; Set-U32 $fx 0x11C 2
+    Set-U32 $fx 0x120 0; Set-U16 $fx 0x124 0
+    $fx[0x126] = 0x7F; $fx[0x127] = 0x40; $fx[0x128] = 0x0A; $fx[0x129] = 0
+    Set-U32 $fx 0x12C 0xFFFFFFFF
+    $fx[0x138] = 0x3C; $fx[0x139] = 0x7F; $fx[0x13A] = 0x18; $fx[0x13B] = 0xE0
+    [Array]::Copy($seq, 0x180, $fx, 0x180, 0x60)
+    [Array]::Copy($seq, 0x200, $fx, 0x200, 0x70)
+    [IO.File]::WriteAllBytes((Join-Path $dir 'effects.sdat'), $fx)
+
+    $fxSdat = [DqixSdat]::Read($fx, 'effects.sdat')
+    if ($fxSdat.SequenceArchives -ne 1 -or $fxSdat.Sequences -ne 0) { throw "effects fixture: $($fxSdat.Describe())" }
+    $ssar = [DqixSseqArchive]::Read($fx, 0, 'effects.sdat')
+    if ($ssar.DeclaredCount -ne 2 -or $ssar.UsedCount -ne 1 -or $ssar.Holes -ne 1) { throw "SSAR records: $($ssar.Describe())" }
+    if ($ssar.CommandOffset -ne 0x38) { throw "SSAR command area at $($ssar.CommandOffset), expected 0x38 = 0x20 + 2 records" }
+    if ($ssar.EntryList[0].Length -ne 0x48 -or $ssar.EntryList[0].Bank -ne 0 -or $ssar.EntryList[1].Used) {
+        throw "SSAR entries: $($ssar.EntryList[0].Describe()) / $($ssar.EntryList[1].Describe())"
+    }
+    if ($ssar.EntryList[0].Describe() -notmatch 'SE 0: 72 byte') { throw "SSAR row label: $($ssar.EntryList[0].Describe())" }
+    Write-Output 'PASS: An SSAR record table gives each entry its offset, bank, levels and length'
+
+    $effect = [DqixSseq]::ReadSdatArchiveSequence($fx, 0, 0, 'effects.sdat')
+    if ($effect.NotesDecoded -ne 1 -or $effect.TrackList[0].NoteList[0].Key -ne 60 -or $effect.Bank -ne 0) {
+        throw "effect read: $($effect.NotesDecoded) note(s), bank $($effect.Bank)"
+    }
+    $effectRender = [DqixSequenceAudio]::RenderWav($fx, $fxSdat, $effect, 0, 4000)
+    if ($effectRender.Voices -ne 1 -or $effectRender.UnresolvedNotes -ne 0) { throw "effect render: $($effectRender.Detail)" }
+    $effectPeak = 0
+    for ($i = 44; $i -lt $effectRender.Wav.Length; $i += 2) { $v = [Math]::Abs([BitConverter]::ToInt16($effectRender.Wav, $i)); if ($v -gt $effectPeak) { $effectPeak = $v } }
+    if ($effectPeak -lt 1000) { throw "the sound effect rendered silence (peak $effectPeak)" }
+    Write-Output 'PASS: A sound effect renders through the bank its own record names'
+
+    $holeRefused = $null
+    try { [void][DqixSseq]::ReadSdatArchiveSequence($fx, 0, 1, 'effects.sdat') } catch { $holeRefused = $_.Exception.Message }
+    if ($null -eq $holeRefused -or $holeRefused -notmatch 'unused record') { throw "an all-ones record was not refused by name: $holeRefused" }
+    $badSsar = $false
+    try { [void][DqixSseqArchive]::Parse([Text.Encoding]::ASCII.GetBytes('XSAR' + 'not an archive'), 'bad') } catch { $badSsar = $true }
+    if (-not $badSsar) { throw 'a file that is not an SSAR was accepted' }
+    $overlap = $null
+    $crowded = New-Object byte[] 0x40
+    [Array]::Copy($fx, 0x100, $crowded, 0, 0x40)
+    Set-U32 $crowded 0x1C 8
+    try { [void][DqixSseqArchive]::Parse($crowded, 'crowded') } catch { $overlap = $_.Exception.Message }
+    if ($null -eq $overlap -or $overlap -notmatch 'does not fit') { throw "a record table past the command area was not refused: $overlap" }
+    Write-Output 'PASS: An SSAR refuses an unused record, a foreign file and a record table past the command area'
+
+    $fxBrowser = [DqixAudioBrowser]::new()
+    $fxBrowser.LoadFromDirectory($dir)
+    $fxBrowser.SelectEntry('effects.sdat')
+    if ($fxBrowser.SequenceCount -ne 1) { throw "the panel listed $($fxBrowser.SequenceCount) sequence row(s), expected the one used record" }
+    $fxBrowser.SelectSequence(0)
+    if ($fxBrowser.SelectedSequenceBank -ne 0 -or -not $fxBrowser.SequencePlaybackEnabled) { throw "panel effect selection: bank $($fxBrowser.SelectedSequenceBank)" }
+    $panelEffect = $fxBrowser.RenderSelectedSequence()
+    if ((Get-WavParts $panelEffect.Wav).Data -ne (Get-WavParts $effectRender.Wav).Data) { throw 'the panel rendered a different effect than the direct call' }
+    $stored = $fxBrowser.SelectedSequenceNativeBytes()
+    if ($stored.Length -ne 0x48 -or $stored[0] -ne 0x3C -or $stored[3] -ne 0xE0) { throw "native effect bytes: $($stored.Length) byte(s), first $($stored[0]) $($stored[3])" }
+    $effectPath = Join-Path $dir 'effect.bin'
+    [void]$fxBrowser.ExportSelectedSequenceNativeTo($effectPath)
+    if ((Get-Item -LiteralPath $effectPath).Length -ne 0x48) { throw 'native effect export wrote the wrong number of bytes' }
+    $effectWav = Join-Path $dir 'effect.wav'
+    [void]$fxBrowser.ExportSelectedSequenceWavTo($effectWav)
+    if ((Get-WavParts ([IO.File]::ReadAllBytes($effectWav))).Data -ne (Get-WavParts $effectRender.Wav).Data) { throw 'effect WAV export wrote the wrong samples' }
+    $effectMidi = Join-Path $dir 'effect.mid'
+    [void]$fxBrowser.ExportSelectedMidiTo($effectMidi)
+    if ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($effectMidi), 0, 4) -ne 'MThd') { throw 'the effect MIDI export is not a Standard MIDI File' }
+    if ((Get-WavParts $panelEffect.Wav).Info -notmatch 'Bounded preview') { throw 'the effect preview does not state its bound' }
+    $fxBrowser.Dispose()
+    Write-Output 'PASS: The panel lists, previews, and exports a sound effect as WAV, MIDI and its stored bytes'
+
     $bare = [DqixAudioBrowser]::new()
     $bareError = $null
     try { [void]$bare.SelectedWav() } catch { $bareError = $_.Exception.Message }
