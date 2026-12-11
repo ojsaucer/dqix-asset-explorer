@@ -38,6 +38,12 @@
     <!-- The Models and Maps panels convert NSBMD with apicula, and the app looks for it beside its own
          executable. The release bundle ships the converter; this keeps the source-tree build the same,
          so a self-test from either place builds the model index and the map picker. -->
+    <!-- The context stage reads these two reviewed data files from beside the executable, so a
+         published build can prepare without the source tree. -->
+    <None Include="..\..\dqix-context-rules.json;..\..\dqix-language-evidence.json"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\apicula-latest-windows\apicula.exe"
           Link="apicula-latest-windows\apicula.exe"
           CopyToOutputDirectory="PreserveNewest"
