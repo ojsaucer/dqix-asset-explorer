@@ -393,6 +393,19 @@ namespace Dqix
             report.AppendLine("DQIX Asset Explorer self-test");
             report.AppendLine("Time: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
             report.AppendLine("Workspace: " + resolved.Workspace);
+            // A crash must still leave a report and a non-zero exit code. This path once died with
+            // exit 0 and no report, and that silence was read as a pass for three turns.
+            AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs failure)
+            {
+                try
+                {
+                    report.AppendLine("Result: FAIL - " + failure.ExceptionObject);
+                    File.WriteAllText(reportPath, report.ToString());
+                }
+                catch (Exception) { }
+                Console.Error.WriteLine("SELFTEST FAIL: " + failure.ExceptionObject);
+                Environment.Exit(1);
+            };
             if (located == null)
             {
                 report.AppendLine("Result: FAIL - no prepared workspace was found.");
@@ -443,6 +456,12 @@ namespace Dqix
                 report.AppendLine("Rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
                 report.AppendLine("Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")"));
                 File.WriteAllText(reportPath, report.ToString());
+                // A result without its report is not a result: a run that writes no report is a failure.
+                if (!File.Exists(reportPath))
+                {
+                    Console.Error.WriteLine("SELFTEST FAIL: no report was written to " + reportPath);
+                    return 1;
+                }
                 Console.Out.WriteLine("SELFTEST " + (failed == 0 ? "PASS" : "FAIL") + ": " + reportPath);
                 return failed == 0 ? 0 : 1;
             }

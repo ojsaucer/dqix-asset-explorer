@@ -77,6 +77,9 @@ scene/area browser (`DqixAreaBrowser`) and the source-evidence form
   scrollbars and the inactive-selection highlight, ComboBox dropdowns,
   NumericUpDown spinner buttons and TextBox scrollbars. They remain readable but
   are not themed; the synthetic visual probe shows the remaining light islands.
+  The spinner is no longer given a dark theme handle at all (2026-12-11): uxtheme
+  has no dark spin class, and the handle made `UpDownBase.OnPaint` throw
+  `Visual Style handle creation operation did not succeed` on the Models tab.
 - Automated and synthetic-visual evidence only (unit assertions plus the
   empty-workspace render probe above); no owner/manual re-verify of the area
   viewer under the OS dark theme has been run yet.

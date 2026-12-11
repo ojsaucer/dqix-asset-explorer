@@ -159,7 +159,7 @@ Phase C (polish and speed): DPI and layout validation, one presentation standard
 
 | Branch | Head | State | Plan |
 | --- | --- | --- | --- |
-| `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. |
+| `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. This turn also owns `src/DqixDesktop/Program.cs` (self-test crash exit and report guard), `src/DqixDesktop/Shell/DqixWindowTheme.cs` (no dark handle on spinners) and the S03 assertion in `Test-DqixAreaScenes.ps1`. No other branch edits the theme file after the fork; only the S03 assert can collide with a tests-only branch. |
 | `origin/v1/01-infrastructure` | `d9947f3` | in `docs/specs/`, tests only | Script reader rule ported here in `DqixAreaScenes.ReadScript`; no file overlap with `DqixAreaScenes.cs` on that branch, so a plain merge is safe. |
 | `origin/v1/02-catalog` | `d4feb72` | **not merged** | 6 commits ahead. Touches `src/DqixDesktop/DqixTextureViewer.cs` and `DqixModelResources.cs`, which this branch also edits; resolve by taking the catalog side for the model panel. |
 | `origin/v1/03-census` | `718afdd` | **not merged** | 6 commits ahead. Touches `DqixAllFilesBrowser.cs` and `tests/registry.json`, both shared; merge after `v1/02`. |
@@ -587,3 +587,45 @@ Two ways out, for the owner to pick (no further work on this window until then):
    control on an unselected tab is asked to paint into a bitmap.
 2. **Keep `DrawToBitmap`** and skip child controls whose handle is not created in `CaptureControl`,
    and list each skipped control in the step detail, so a skip is reported and never counted as a pass.
+
+### 5.23 The self-test runs to a report; the spinner's dark theme was the crash (2026-12-11 09:10)
+
+Owner picked way 2. Work and measurements on the Release build in
+`C:/Users/johnn/AppData/Local/Temp/dqix-build-check`, accepted workspace (`a5bbe96f69256d97`):
+
+| Change | Result |
+| --- | --- |
+| `-SelfTest` crash leaves a report and exits 1 | measured: `APP_EXIT=1`, `report.txt` written with the exception |
+| Report missing counts as failure | guard added before the success return |
+| `Capture` hides one spinner at a time and names the one that lets the print finish | in place; **no skip occurred** in the run below, so the skip text is unproven |
+| `-SelfTest` full run | **44 pictures**, one report, exit 1; every panel and library section PASS except `Models (texture binding)` |
+
+The stop was **not** in the capture. The Models tab paints its spinner on screen, and the spinner's own
+`OnPaint` threw the theme exception. `DqixWindowTheme.ApplyToControlTree` had put the dark theme handle
+on `NumericUpDown`; uxtheme has no dark spin class, so `OpenThemeData` fails. The spinner is now left
+out of that list and keeps the system colours, which the dark-theme note already recorded as its
+behaviour. `Test-DqixDarkMode.ps1`: **PASS 33 assertions**.
+
+Remaining self-test failure, now visible because the run completes: `Models (texture binding)` reports
+`3 part(s), 0 with a texture, 0 flat` without a `-Model` argument. The step is unchanged; it is not a
+capture problem.
+
+### 5.24 The S03 assertion was wrong, the scene was right (2026-12-11 09:03)
+
+Probe on `UNPACKED/data/data/map/S03.amdj` (this branch, Release helpers): `ColorTracks=1`,
+`UVTracks=5`, 54 states. The one pattern state is `Mat_s03m00fir_` and it carries **no** material
+track; the single nsbma track is on `Mat_s03m00lgt01_` (73 frames) and the nsbta tracks start on
+`Mat_s03m00wtr01_`. The old assertion selected the first pattern state and then required a colour
+track on it, so it could never pass on this data.
+
+Agent 02's single attach path `DqixModelPatternAttach.Attach` (`origin/v1/02-catalog`,
+`DqixModelResources.cs`) attaches pattern clips and their keys to a mesh; it carries no UV or colour
+track, so it is not involved in this failure. Nothing was taken from that branch.
+
+The assertion now checks the counts, the part name that carries each track, the track's display name
+and the nsbma frame count. A 16-byte track name has no terminator, so its display name ends in `-`
+while the part keeps the exact native name; both are asserted. `Test-DqixAreaScenes.ps1`: **PASS 59
+area scene checks**.
+
+`Test-DqixDarkMode.ps1` also had a short helper list and stopped at `NarcReader`; it now binds
+`DqixNarc.cs` and `DqixLzDecompressor.cs`.

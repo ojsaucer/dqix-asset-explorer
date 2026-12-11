@@ -2852,7 +2852,9 @@ public sealed class DqixTextureViewer : Form
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
             (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
             (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "");
-        Capture(file);
+        List<string> skipped = new List<string>();
+        Capture(file, skipped);
+        if (skipped.Count > 0) step.Detail += "; not in the picture: " + String.Join("; ", skipped.ToArray());
         return step;
     }
 
@@ -2944,7 +2946,42 @@ public sealed class DqixTextureViewer : Form
     /// <summary>Saves a picture of the window and says whether it holds more than a flat colour.</summary>
     bool Capture(string path)
     {
+        return Capture(path, null);
+    }
+
+    // A forced paint (WM_PRINTCLIENT) can throw for a spinner whose theme handle will not open. The
+    // picture is tried again with one spinner hidden at a time, and the spinner that lets the print
+    // finish is named in the step detail. A skip is reported and is never counted as a pass.
+    bool Capture(string path, List<string> skipped)
+    {
         if (Width <= 0 || Height <= 0) return false;
+        List<Control> all = new List<Control>();
+        CollectControls(this, all);
+        List<Control> spinners = new List<Control>();
+        foreach (Control control in all)
+            if (control is UpDownBase && control.Visible && control.IsHandleCreated) spinners.Add(control);
+        string failure;
+        try { return DrawWindow(path); }
+        catch (Exception error) { failure = error.GetType().Name + ": " + error.Message; }
+        foreach (Control control in spinners)
+        {
+            control.Visible = false;
+            bool drawn;
+            try { drawn = DrawWindow(path); }
+            catch (Exception) { control.Visible = true; continue; }
+            control.Visible = true;
+            if (skipped != null) skipped.Add(ControlLabel(control) + " (paint failed: " + failure + ")");
+            return drawn;
+        }
+        // A control with no window handle has nothing to print, so it is named rather than hidden.
+        if (skipped != null)
+            foreach (Control control in all)
+                if (control.Visible && !control.IsHandleCreated) skipped.Add(ControlLabel(control) + " (no window handle)");
+        throw new InvalidOperationException("The window picture failed, and hiding each spinner did not help: " + failure);
+    }
+
+    bool DrawWindow(string path)
+    {
         using (Bitmap picture = new Bitmap(Width, Height))
         {
             DrawToBitmap(picture, new Rectangle(0, 0, Width, Height));
@@ -2958,6 +2995,22 @@ public sealed class DqixTextureViewer : Form
                 }
             return colours.Count > 24;
         }
+    }
+
+    static void CollectControls(Control root, List<Control> all)
+    {
+        foreach (Control child in root.Controls)
+        {
+            all.Add(child);
+            CollectControls(child, all);
+        }
+    }
+
+    static string ControlLabel(Control control)
+    {
+        string name = String.IsNullOrEmpty(control.Name) ? control.GetType().Name : control.Name;
+        string text = control.Text == null ? "" : control.Text.Trim();
+        return name + (text.Length > 0 && text.Length <= 40 ? " (\"" + text + "\")" : "");
     }
 
     /// <summary>Saves a picture of one control. A drop-down menu is its own window, so the form's

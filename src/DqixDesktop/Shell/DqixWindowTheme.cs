@@ -74,8 +74,11 @@ public static class DqixWindowTheme
     public static void ApplyToControlTree(Control root, bool dark, int depth = 0)
     {
         if (root == null || depth > 12) return;
+        // A spinner is not in this list on purpose. uxtheme has no dark spin class, so the dark
+        // theme handle makes its own paint throw "Visual Style handle creation operation did not
+        // succeed"; the spinner keeps the system colours instead, as the dark theme note records.
         if (root is ComboBox || root is TextBox || root is ListBox || root is ListView || root is TreeView ||
-            root is DataGridView || root is ScrollBar || root is RichTextBox || root is NumericUpDown)
+            root is DataGridView || root is ScrollBar || root is RichTextBox)
         {
             if (dark) ApplyDarkControl(root); else ApplyLightControl(root);
         }

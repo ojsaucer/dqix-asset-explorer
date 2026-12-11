@@ -97,7 +97,14 @@ if(!$SkipRealAreas){
             if($area -eq 'S03'){
                 $state=@($scene.States|Where-Object {$_.Track})[0]
                 Assert 'S03 pattern first-key boundary holds first image' ($state.Track.Sample(0).Texture -ceq 's03m00fir01' -and $state.Track.Sample(7).Texture -ceq 's03m00fir02')
-                Assert 'S03 combined native material and UV tracks are attached' ($scene.ColorTracks -gt 0 -and $scene.UVTracks -gt 0 -and $state.ColorTrack)
+                # The material (nsbma) and UV (nsbta) tracks belong to their own materials, not to the
+                # pattern material, so each track names the material that carries it. S03 data: one
+                # nsbma on Mat_s03m00lgt01_ (73 frames), five nsbta states, first on Mat_s03m00wtr01_.
+                # A track's 16-byte name has no terminator when it fills 16 bytes, so its display name
+                # ends in '-' while the part keeps the exact native name.
+                $colorState=@($scene.States|Where-Object {$_.ColorTrack})[0]
+                $uvState=@($scene.States|Where-Object {$_.UVTrack})[0]
+                Assert 'S03 combined native material and UV tracks are attached' ($scene.ColorTracks -eq 1 -and $scene.UVTracks -eq 5 -and $colorState.Part.MaterialName -ceq 'Mat_s03m00lgt01_' -and $colorState.ColorTrack.Material -ceq 'Mat_s03m00lgt01-' -and $colorState.ColorTrack.Frames -eq 73 -and $uvState.Part.MaterialName -ceq 'Mat_s03m00wtr01_')
             }
             $scratch=$scene.Directory
         }finally{if($scene){$scene.Dispose()}}
