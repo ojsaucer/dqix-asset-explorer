@@ -53,9 +53,12 @@ run.
 | instructions | 62,089 | **62,188** |
 | refusals | 15 | **9**, all named in `refused-tables.md` |
 
-The current totals are **1,806 files and 64,317 instructions**, with **6 refusals**. The three `.dat`
+The current totals are **2,463 files and 65,642 instructions**, with **6 refusals**. The three `.dat`
 files were removed from the refusal list later: they are Level-5 PACs of 81 scripts
-(`docs\specs\pac.md`, section 5).
+(`docs\specs\pac.md`, section 5). The 657 `.dat` members of the `.ambl` archives are LZ10 scripts and
+are counted too (`docs\specs\script-opcodes.md` §1). Opcode coverage over the 2,463 scripts is 2,156
+scripts with a named or carried opcode; the `0x74` body shapes are in
+`docs\specs\placement-shapes.md`.
 
 ## 4. Acceptance
 

@@ -229,6 +229,12 @@ cases where it carries a string.
 unit and order of the rotations. `O00` and `O01` have no `.amdj`, so 2 of the 667 `.bmbl` are outside
 the resource-key test.
 
+The body shapes are counted in `placement-shapes.md`: 0 arguments 360 records, 1 argument 812, 3
+arguments 113, 4 arguments 45, 5 arguments 3, 6 arguments 22, 7 arguments 239, 8 arguments 2, 9
+arguments 1, 10 arguments 204, 14 arguments 2, 15 arguments 58, 21 arguments 2, 22 arguments 5, 23
+arguments 18, 24 arguments 415. Types come from the tag byte, and the 24-argument body carries the map
+name at slot 4 in 415 of 415 records.
+
 ## 6.1 `0x01` and `0x03`: measured, not named
 
 `Measure-DqixOpcode0103.ps1` groups both opcodes over the 2,463 scripts.
@@ -318,7 +324,8 @@ address: 0`; `with none of the three: 5595`; `distinct dotted addresses: 1` (`10
 all of those only to the level stated. `0x01`, `0x05` and the rest of §3.1 are unnamed.
 - `0x67`: what each of the six fields of the access-point row means, and what the 1-to-81 argument
   shapes select. It is named only as "a data row".
-- `0x74`: the other 7.5% of first arguments, and the meaning of each shape from 1 to 24 arguments.
+- `0x74`: the other 7.5% of first arguments, and the meaning of each shape from 1 to 24 arguments
+  (`placement-shapes.md` §5–§6).
 - `0x03`: where the 282 string arguments that do not resolve go (1,200 minus 918).
 - The `0x65` name "area group" and the `0x6f`/`0x70` names come from the loader, not from a measured
 argument test, so they stay below `proved` in §3.1.
