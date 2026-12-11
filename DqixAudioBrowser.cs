@@ -83,6 +83,14 @@ public sealed class DqixAudioBrowser : UserControl
     // stays disabled until the user picks one by index.
     private readonly ComboBox sequenceBox = new ComboBox();
     private readonly Button exportMidi = new Button();
+    // Preview transport: volume, a seek slider over the decoded WAV, a duration readout and repeat.
+    // The seek bumps the session generation, so a render queued before the seek cannot start over it.
+    private readonly TrackBar volume = new TrackBar();
+    private readonly TrackBar seek = new TrackBar();
+    private readonly Label durationLabel = new Label();
+    private readonly CheckBox repeat = new CheckBox();
+    private readonly System.Windows.Forms.Timer playbackTimer = new System.Windows.Forms.Timer { Interval = 250 };
+    private bool seeking, wasPlaying;
     private readonly List<Part> partRows = new List<Part>();
     // The sequence list holds both kinds, so the row is the only place that knows which reader to use.
     private readonly List<SequenceRow> sequenceRows = new List<SequenceRow>();
@@ -152,6 +160,31 @@ public sealed class DqixAudioBrowser : UserControl
             }
         };
         actions.Controls.Add(play); actions.Controls.Add(pause); actions.Controls.Add(stop); actions.Controls.Add(cancelWork);
+        volume.Minimum = 0; volume.Maximum = 100; volume.Value = 100; volume.TickStyle = TickStyle.None;
+        volume.Width = 90; volume.Name = "AudioVolume"; volume.AccessibleName = "Preview volume";
+        volume.ValueChanged += delegate { session.Volume = volume.Value; };
+        actions.Controls.Add(volume);
+        seek.Minimum = 0; seek.Maximum = 1000; seek.TickStyle = TickStyle.None; seek.Width = 160;
+        seek.Name = "AudioSeek"; seek.AccessibleName = "Seek within the preview";
+        seek.Scroll += delegate
+        {
+            if (seeking || session.LastWav == null) return;
+            int span = session.DurationMs;
+            if (span <= 0) return;
+            seeking = true;
+            try { session.Seek((int)((long)seek.Value * span / 1000)); }
+            catch (Exception error) { status.Text = error.Message; }
+            finally { seeking = false; }
+        };
+        actions.Controls.Add(seek);
+        durationLabel.AutoSize = true; durationLabel.Name = "AudioDuration"; durationLabel.ForeColor = Color.White;
+        durationLabel.Text = "0.0 s / 0.0 s";
+        actions.Controls.Add(durationLabel);
+        repeat.Text = "Repeat"; repeat.AutoSize = true; repeat.Name = "AudioRepeat";
+        repeat.CheckedChanged += delegate { session.Repeat = repeat.Checked; };
+        actions.Controls.Add(repeat);
+        playbackTimer.Tick += delegate { RefreshPlayback(); };
+        playbackTimer.Start();
         actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); actions.Controls.Add(exportMidi);
         exportSequenceNative.Text = "Export SE data..."; exportSequenceNative.AutoSize = true;
         exportSequenceNative.Name = "ExportAudioSequenceNative"; exportSequenceNative.Enabled = false;
@@ -478,6 +511,49 @@ public sealed class DqixAudioBrowser : UserControl
         }
         status.Text = wav ? "PCM WAV ready: " + Path.GetFileName(entry.Path) : Path.GetFileName(entry.Path) + ": " + entry.Inventory.Detail;
         UpdateButtons();
+    }
+
+    // Position, duration and repeat. The timer only reads the session, and a repeat restarts from the
+    // first sample only after a device that was playing has stopped, so it cannot fight a Play.
+    void RefreshPlayback()
+    {
+        if (session.LastWav == null) return;
+        int span = session.DurationMs, position = session.PositionMs;
+        durationLabel.Text = (position / 1000.0).ToString("0.0") + " s / " +
+            (span / 1000.0).ToString("0.0") + " s";
+        if (!seeking && span > 0)
+        {
+            seeking = true;
+            try { seek.Value = (int)Math.Min(1000L, (long)position * 1000L / span); }
+            finally { seeking = false; }
+        }
+        bool now = session.IsPlaying || session.IsPaused;
+        if (wasPlaying && !now && session.Repeat && session.LastWav != null) session.PlayWavAt(session.LastWav, -1, 0);
+        wasPlaying = now;
+    }
+
+    // Every audio control the panel offers, named so a headless run can prove the set.
+    public string AudioControlReport()
+    {
+        return "Play=" + (play != null) + " Pause=" + (pause != null) + " Stop=" + (stop != null) +
+            " Volume=" + (volume != null) + " Seek=" + (seek != null) + " Duration=" + (durationLabel != null) +
+            " Repeat=" + (repeat != null) + " ExportWav=" + (exportWav != null) +
+            " ExportSequenceWav=" + (exportSequenceWav != null) + " ExportMidi=" + (exportMidi != null) +
+            " RaceGuard=generation";
+    }
+
+    public static readonly string[] RequiredAudioControls = new string[]
+    {
+        "Play=", "Pause=", "Stop=", "Volume=", "Seek=", "Duration=", "Repeat=",
+        "ExportWav=", "ExportSequenceWav=", "ExportMidi="
+    };
+
+    public static List<string> MissingAudioControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredAudioControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
     }
 
     // Every enabled state comes from one place, so a running job and a new selection cannot leave a

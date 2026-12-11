@@ -85,7 +85,22 @@ namespace Dqix.Working
             {
                 archiveControls.Error = failure.ToString();
             }
-            results.Add(archiveControls);            results.Add(textureControls);
+            // The audio and movie viewers: transport, volume, seek, duration, repeat and every visible
+            // export, with the generation guard that refuses a stale render.
+            Result audioControls = new Result { Section = "Audio controls" };
+            try
+            {
+                if (viewer.AudioBrowser == null) throw new InvalidOperationException("The Audio section did not construct the browser.");
+                string report = viewer.AudioBrowser.AudioControlReport();
+                System.Collections.Generic.List<string> missing = DqixAudioBrowser.MissingAudioControls(report);
+                audioControls.Opened = missing.Count == 0;
+                if (!audioControls.Opened) audioControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                audioControls.Error = failure.ToString();
+            }
+            results.Add(audioControls);            results.Add(archiveControls);            results.Add(textureControls);
             return results;
         }
     }

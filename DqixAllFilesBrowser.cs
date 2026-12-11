@@ -755,13 +755,15 @@ public sealed class DqixAllFilesBrowser : UserControl
             " FamilyFilter=" + (familyFilter != null) + " Paging=" + (pageNext != null) +
             " RawHex=" + (hex != null) + " ByteRange=" + (goToOffset != null) +
             " ExtractSelected=" + (extractSelected != null) + " ExportRaw=" + (export != null) +
-            " ExportMember=" + (exportMember != null);
+            " ExportMember=" + (exportMember != null) +
+            " MoviePlay=" + (playMovie != null) + " MovieExport=" + (exportMp4 != null) +
+            " MovieSeek=absent(reason: DqixMoviePlayer exposes no position and no volume)";
     }
 
     public static readonly string[] RequiredArchiveControls = new string[]
     {
         "AncestryPath=", "MemberRows=", "Search=", "FamilyFilter=", "Paging=", "RawHex=", "ByteRange=",
-        "ExtractSelected=", "ExportRaw=", "ExportMember="
+        "ExtractSelected=", "ExportRaw=", "ExportMember=", "MoviePlay=", "MovieExport="
     };
 
     public static List<string> MissingArchiveControls(string report)
