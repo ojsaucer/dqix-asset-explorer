@@ -352,6 +352,20 @@ namespace Dqix
                     Console.Out.WriteLine("startup ok (" + phase + ")");
                     return 0;
                 }
+                // An automated or off-screen run must never wait on a dialog: a modal message box on a
+                // window nobody can see is an unkillable hang. The exception is written to the log and
+                // the process exits non-zero.
+                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs failure)
+                {
+                    Console.Error.WriteLine("UNHANDLED UI: " + failure.Exception);
+                    Environment.Exit(10);
+                };
+                AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs failure)
+                {
+                    Console.Error.WriteLine("UNHANDLED: " + failure.ExceptionObject);
+                    Environment.Exit(11);
+                };
                 Application.Run(viewer);
                 return 0;
             }
