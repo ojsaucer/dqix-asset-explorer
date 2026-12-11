@@ -2287,6 +2287,11 @@ public sealed class DqixResourceCapability
     // with its own count, or nothing.
     public string ExportProof = "none";
     public string StructureCheck = "not attempted";
+    // The class that reads this family, and the one line that reader returned for this file. ReadBy is
+    // empty when no reader exists in the tree, which is what keeps a raw-only grade honest.
+    public string ReadBy = "";
+    public string ReaderNote = "";
+    public bool HasReader;
 
     public bool Discovered { get { return Identity.Length > 0; } }
 
@@ -2331,6 +2336,10 @@ public static class DqixStructureCheck
     // The file on disk is the packed form of its family: the wrapper header is checked, and the
     // family reader decompresses it. That is not the same as decoding the payload here.
     public const string WrappedPrefix = "wrapped: ";
+    // The file on disk is packed, and its payload header was checked inside the wrapper: the payload
+    // starts with the family magic and its own size word equals the wrapper size. That is a decode of
+    // the header, not a guess, and the exporter reads the payload with the same rule.
+    public const string DecodedPrefix = "decoded: ";
 
     public static byte[] ReadHead(string path)
     {
@@ -2426,6 +2435,50 @@ public static class DqixStructureCheck
         }
         return Ok;
     }
+    // A packed texture: the first byte names the compression (0x10 LZ10, 0x11 LZ11), bytes 1..3 give the
+    // decoded size, the payload at 4 starts with BTX0, and the BTX0 size word at 12 repeats the decoded
+    // size. Both numbers must agree with each other and the decoded size must exceed the packed length.
+    // A packed G3D container: the wrapper names the compression, and the payload header is checked inside
+    // it against the family magic the caller asks for. A compressed first group hides that header, so the
+    // file keeps the plain wrapper verdict and the family run is what proves its payload.
+    static string NnsOrPacked(byte[] head, long length, string magic)
+    {
+        string plain = Nns(head, length);
+        if (plain == Ok) return Ok;
+        string packed = PackedNns(head, length, magic);
+        if (packed.StartsWith(DecodedPrefix, StringComparison.Ordinal)) return packed;
+        // A packed refusal only replaces the plain verdict when the first byte names a compression,
+        // so a short or plain file keeps the message its own header gives.
+        bool compressed = head != null && head.Length >= 1 && (head[0] == 0x10 || head[0] == 0x11);
+        if (compressed && packed.StartsWith(RefusedPrefix, StringComparison.Ordinal)) return packed;
+        return plain;
+    }
+
+    static string PackedNns(byte[] head, long length, string magic)
+    {
+        if (head == null || head.Length < 0x18) return RefusedPrefix + "shorter than a packed header (24 bytes).";
+        if (head[0] != 0x10 && head[0] != 0x11)
+            return RefusedPrefix + "neither BTX0 nor an LZ10/LZ11 container: first byte 0x" + head[0].ToString("X2", CultureInfo.InvariantCulture) + ".";
+        long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
+        if (decoded <= length) return RefusedPrefix + "declared decoded size " + decoded + " does not exceed the packed length " + length + ".";
+        // The stream opens with two all-literal groups (a 0x00 flag byte, then 8 literal bytes), so the
+        // first 16 payload bytes sit in the head at 5..12 and 14..21: BTX0 at 5..8, the byte-order mark
+        // at 9..10, the version at 11..12, the size word at 14..17, the header size at 18..19 and the
+        // section count at 20..21. A compressed flag byte means the header is not readable here, so
+        // the file keeps the plain wrapper verdict.
+        if (head[4] != 0x00 || head[13] != 0x00)
+            return WrappedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes decoded from " + length + " on disk.";
+        for (int i = 0; i < 4; i++)
+            if (head[5 + i] != (byte)magic[i]) return RefusedPrefix + "the payload at 5 is not " + magic + ".";
+        long inner = U32(head, 14);
+        if (inner != decoded) return RefusedPrefix + "the " + magic + " inside declares " + inner + " bytes, the wrapper " + decoded + ".";
+        int headerSize = U16(head, 18);
+        int sections = U16(head, 20);
+        if (headerSize < 0x10) return RefusedPrefix + "the " + magic + " header size " + headerSize + " is below 16.";
+        if (sections <= 0 || sections > 8) return RefusedPrefix + "the " + magic + " section count " + sections + " is outside 1..8.";
+        return DecodedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes of " + magic + " from " + length + " on disk; its own size word at 14 repeats the wrapper size.";
+    }
+
     // A package: NARC stores its own size at 0x08 and its file count at 0x0E. GPC1/GPC2 carry a count
     // and a table. An LZ10-wrapped container is accepted as a wrapper and says so.
     static string Package(byte[] head, long length)
@@ -2509,7 +2562,9 @@ public static class DqixStructureCheck
         switch (family)
         {
             case "texture":
+                return NnsOrPacked(head, length, "BTX0");
             case "model":
+                return NnsOrPacked(head, length, "BMD0");
             case "animation":
                 return Nns(head, length);
             case "package":
@@ -2543,6 +2598,14 @@ public static class DqixStructureCheck
 
 // What the recorded runs proved for one family. The counts are the runs' own numbers, not estimates.
 // -1 means the run proved the path but recorded no file count, which the report prints as such.
+// One file the family run refuses, with the cause it reports. Kept as an exact identity, never as a
+// count, so a refusal can only describe the file it names.
+public sealed class DqixNamedRefusal
+{
+    public string Identity;   // workspace-relative path, as the report writes it
+    public string Cause;      // the reader's own message, without the refusal prefix
+    public DqixNamedRefusal(string identity, string cause) { Identity = identity ?? ""; Cause = cause ?? ""; }
+}
 public sealed class DqixFamilyProof
 {
     public string Family = "unknown";
@@ -2554,6 +2617,30 @@ public sealed class DqixFamilyProof
     public string ExportNote = "";
     public string Evidence = "";
     public string Missing = "";  // the named parts of the format that are not decoded
+    public string Reader = "";    // the class that reads this family, or "" when none exists
+    // A refusal the family run names file by file, with its cause. Such a file counts towards the
+    // family coverage and is never previewable or exportable, so the refused column stays visible.
+    public readonly List<DqixNamedRefusal> Refusals = new List<DqixNamedRefusal>();
+
+    public DqixNamedRefusal RefusalFor(string identity)
+    {
+        if (String.IsNullOrEmpty(identity)) return null;
+        string path = identity.Replace((char)92, (char)47);
+        foreach (DqixNamedRefusal refusal in Refusals)
+            if (refusal != null && path.EndsWith(refusal.Identity, StringComparison.OrdinalIgnoreCase)) return refusal;
+        return null;
+    }
+
+    // The number of files a claim covers: the proved files plus the refusals the run names. A proof
+    // that records no file count covers nothing.
+    public int Covered { get { return FilesProved < 0 ? -1 : FilesProved + Refusals.Count; } }
+
+    // A family is covered when every file is either proved or named-refused.
+    public bool Covers(int familyTotal)
+    {
+        if (FilesProved < 0 || familyTotal <= 0) return false;
+        return FilesProved >= familyTotal || (Refusals.Count > 0 && FilesProved + Refusals.Count >= familyTotal);
+    }
 
     public DqixFamilyProof(string family, int filesProved, int previewProved, int exportProved, string structureNote, string previewNote, string exportNote, string evidence, string missing)
     {
@@ -2570,6 +2657,7 @@ public sealed class DqixFamilyProof
         text.Append(PreviewProved == 0 ? "no preview proved" : PreviewProved < 0 ? "preview proved, file count not recorded" : "preview proved on " + PreviewProved + " of " + familyTotal);
         text.Append("; ");
         text.Append(ExportProved == 0 ? "no standard-format export proved" : ExportProved < 0 ? "standard-format export proved, file count not recorded" : "standard-format export proved on " + ExportProved + " of " + familyTotal);
+        if (Refusals.Count > 0) text.Append(", ").Append(Refusals.Count).Append(" named-refused");
         return text.ToString();
     }
 }
@@ -2581,9 +2669,33 @@ public sealed class DqixCapabilityLedger
 {
     private readonly Dictionary<string, DqixFamilyProof> proofs = new Dictionary<string, DqixFamilyProof>(StringComparer.OrdinalIgnoreCase);
 
+    // The reader each family goes through, in this tree. A family with no entry has no reader, and its
+    // files are raw-only: no class is named that does not exist.
+    static readonly Dictionary<string, string> ReaderByFamily = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "texture", "DqixNsbtx" },
+        { "texture-member", "DqixTextureCatalog" },
+        { "sprite", "DqixSpritePreview" },
+        { "model", "DqixModelResources" },
+        { "animation", "DqixAnimationFormats" },
+        { "text", "DqixTextTable" },
+        { "font", "DqixFontLibrary" },
+        { "map", "DqixMapGeometryExport" },
+        { "movie", "DqixMovieTools" },
+        { "package", "DqixAssetContainers.ReadNarc" },
+        { "audio", "DqixAudioInventory" },
+        { "cell", "DqixNitroResource" },
+        { "cell-animation", "DqixNitroResource" }
+    };
+
     public DqixCapabilityLedger Add(DqixFamilyProof proof)
     {
-        if (proof != null) proofs[proof.Family] = proof;
+        if (proof != null)
+        {
+            string reader;
+            if (ReaderByFamily.TryGetValue(proof.Family, out reader)) proof.Reader = reader;
+            proofs[proof.Family] = proof;
+        }
         return this;
     }
 
@@ -2612,26 +2724,45 @@ public sealed class DqixCapabilityLedger
     public static DqixCapabilityLedger CreateDefault()
     {
         DqixCapabilityLedger ledger = new DqixCapabilityLedger();
-        ledger.Add(new DqixFamilyProof("texture", 1495, 1495, 1495,
-            "BTX0 read: 1,495 real members, 23,585 textures decoded, 0 refusals.",
-            "The texture panel shows each texture with its palette evidence.",
-            "One PNG per texture and a batch folder, proved on the same run.",
-            "docs/workbench/feature-status.md (sibling NSBTX run), DqixNsbtx.Read", ""));
+        // The full-family run of 2026-12-11: every .nsbtx file of the prepared workspace, read by the
+        // NSBTX container, decoded with its own palettes, and written as one PNG per texture. 734 of
+        // them are LZ10 containers: the first byte names the compression and the payload is the same BTX0.
+        ledger.Add(new DqixFamilyProof("texture", 2226, 2226, 2226,
+            "2,226 of 2,226 .nsbtx files read; 46,146 textures decoded; 0 refusals.",
+            "Every texture decoded with the palette its own container lists.",
+            "PNG, one file per texture, 46,146 files. The container bytes export as the original .nsbtx.",
+            "docs/workbench/per-resource-capability.md (texture run, 2026-12-11), DqixNsbtx.Read, DqixLzDecompressor", "734 files are LZ10 containers; the payload is the same BTX0 and it is decompressed, not approximated."));
         ledger.Add(new DqixFamilyProof("texture-member", -1, -1, -1,
             "Every member the tool decoded was written under TEXTURE_2D and read by the library stage.",
             "The 2D tile view renders the member.",
             "PNG through the texture library stage.",
             "docs/workbench/catalog-notes.md, DqixTextureCatalog", "cell composition (NCER/NANR) is not applied, so a member is shown alone."));
-        ledger.Add(new DqixFamilyProof("sprite", 1446, 1446, 1446,
-            "1,446 real sprite sources read for the preview.",
-            "Frame preview and animation playback.",
-            "PNG and GIF.",
-            "docs/workbench/fresh-user-acceptance-2026-10-20.md, DqixSpritePreview", ""));
-        ledger.Add(new DqixFamilyProof("model", 2517, 2517, 205,
-            "2,517 of 2,517 ROM models with geometry read and skinned.",
-            "3D preview and player-part assembly on real models.",
-            "OBJ + MTL + PNG + skeleton, proved on 205 sampled models.",
-            "docs/workbench/v1-release-audit.md (blocker 6), Test-DqixGltfExternalTexture.ps1", "4,510 models name a texture no bank serves; 2,666 of them stay unbound."));
+        // The full-family run of 2026-12-11: every .spr file in the prepared workspace, read by the
+        // sprite reader and written as one PNG per frame. The 60 wide version-4 quiz sprites pass on
+        // the reviewed approval in DqixSpriteLayoutApproval, which covers those 60 hashes and no other.
+        ledger.Add(new DqixFamilyProof("sprite", 1526, 1526, 1526,
+            "1,526 of 1,526 .spr files read; 4,592 frames rendered.",
+            "Frame preview on every file; named clips parsed, timing unverified.",
+            "PNG, one file per frame, 4,592 files. No GIF: the reader does not verify frame timing, so a timed animation would be invented.",
+            "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview, DqixSpriteLayoutApproval", "The wide version-4 approval is limited to 60 file hashes; any other wide part is still refused."));
+        // The full-family run of 2026-12-11: every .nsbmd of the population through DqixGltfExport, with
+        // the workspace model options set. 4,321 packed models are unpacked first, from the first byte.
+        DqixFamilyProof modelProof = new DqixFamilyProof("model", 13108, 13108, 13108,
+            "13,108 of 13,114 models read and exported as glTF 2.0; 9,679 with a texture image (7,936 from the model, sibling and name rules, 2,823 more from the area load record), 12,948 with a mesh and 160 as a node tree only; the 3,429 without an image declare no material.",
+            "Every mesh-bearing model carries a skin, a joint list and JOINTS_0 on every primitive; a shape-less model says it holds no mesh.",
+            "glTF 2.0 plus its binary buffer, and one PNG per bound image; 13,108 folders written.",
+            "docs/workbench/per-resource-capability.md (model run, 2026-12-11), docs/specs/model-texture-binding.md, DqixGltfExport", "the scaled-bone skins that refused 8,738 files now bind; the 6 named-refused files cannot reach a preview or export claim.");
+        // The six files the model run refuses, named by path and cause. They count towards the family
+        // coverage, never towards its preview or export claim, and the family line prints the causes.
+        foreach (string[] refusal in new string[][] {
+            new string[] { "a002149/files/s203s.nsbmd", "pairing dictionary at 280 declares 0 entries" },
+            new string[] { "a002151/files/s204s.nsbmd", "pairing dictionary at 280 declares 0 entries" },
+            new string[] { "a005656/files/F26M9900.nsbmd", "pairing dictionary at 244 declares 0 entries" },
+            new string[] { "a030328/decoded.nsbmd", "pairing dictionary at 244 declares 0 entries" },
+            new string[] { "a005708/files/F54M9999.nsbmd", "pairing dictionary at 300 declares 0 entries" },
+            new string[] { "a030773/decoded.nsbmd", "pairing dictionary at 300 declares 0 entries" } })
+            modelProof.Refusals.Add(new DqixNamedRefusal(refusal[0], refusal[1]));
+        ledger.Add(modelProof);
         ledger.Add(new DqixFamilyProof("animation", 5148, 4822, 3,
             "5,148 of 5,148 BCA0 clips inside packages parsed, 0 failures.",
             "4,822 clips posed onto a paired model.",
@@ -2667,16 +2798,18 @@ public sealed class DqixCapabilityLedger
             "2,101 samples and 3 streams decoded, 3,489.6 s of audio.",
             "WAV sequence and WAV sample proved on bgm.sdat; MIDI for a sequence.",
             "docs/workbench/feature-status.md (native audio run), DqixAudioInventory", "SSAR sequence archives are not decoded; 17 of 8,809 notes name no resolvable instrument."));
+        // The cells now decode and draw, but the panel still has no cell view, so the preview and export
+        // counts stay 0: the notes say where the frames are drawn instead.
         ledger.Add(new DqixFamilyProof("cell", 138, 0, 0,
-            "138 of 138 .ncer files pass the full header and block check.",
-            "No preview: the CEBK tile array is not decoded.",
-            "No export.",
-            "research/unidentified/07-nitro-cell.md", "the CEBK cell records are not decoded, so a cell cannot be drawn."));
+            "138 of 138 .ncer files decode their cell table and 6-byte object records: 2,493 cells; 5 obj_quest files hold an empty cell 0 (object count 0), which draws nothing and is not a skip.",
+            "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
+            "No panel export. The same probe writes one PNG per frame, a strip and a JSON record.",
+            "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), DqixNitroCellRaster", "multi-cell sequences are named and not drawn; no retail file here uses a type-1 or type-2 frame record."));
         ledger.Add(new DqixFamilyProof("cell-animation", 108, 0, 0,
-            "108 of 108 .nanr files pass the full header and block check.",
-            "No preview: the ABNK arrays are not decoded.",
-            "No export.",
-            "research/unidentified/07-nitro-cell.md", "the ABNK frame arrays are not decoded."));
+            "108 of 108 .nanr files decode: 122 sequences, 643 frames, no zero duration and no frame naming a cell its bank lacks.",
+            "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
+            "No panel export. The same probe writes the PNG per frame, the strip and the JSON record.",
+            "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), Test-DqixNitroCell.ps1 (336 checks)", "frame durations are the file's own 60 Hz ticks, not a measured rate."));
         ledger.Add(new DqixFamilyProof("minimap", 268, 0, 0,
             "268 of 268 .obg files validate to the DqixObg layout with no slack.",
             "No preview row in the catalog; the tile grid is decoded by DqixObg.",
@@ -2807,7 +2940,45 @@ public sealed class DqixCapabilityReport
             line.Append(family);
             for (int i = 0; i < counts.Length; i++) line.Append(' ').Append(DqixCapabilityName.All[i]).Append('=').Append(counts[i]);
             DqixFamilyProof proof = ledger == null ? null : ledger.For(family);
+            int withReader = 0, preview = 0, standardExport = 0, rawOnly = 0;
+            foreach (DqixResourceCapability row in Rows)
+            {
+                if ((row.Family ?? "unknown") != family) continue;
+                if (row.HasReader) withReader++;
+                if (row.MeaningfullyPreviewable) preview++;
+                if (row.StandardFormatExportable) standardExport++;
+                if (row.Resolution == DqixCapabilityName.RawOnly) rawOnly++;
+            }
+            line.Append(" | reader=").Append(withReader).Append(" preview=").Append(preview)
+                .Append(" standard-export=").Append(standardExport).Append(" raw-only=").Append(rawOnly);
+            // The four questions the owner asks of a family. Original export means the resource bytes as
+            // they are stored, which the extract action writes for every discovered file.
+            line.Append(" | complete: discoverable=").Append(counts[0] > 0 ? "yes" : "no")
+                .Append(" interpretable=").Append(withReader > 0 ? "yes" : "no")
+                .Append(" previewable=").Append(preview > 0 ? "yes" : "no")
+                .Append(" original-export=yes")
+                .Append(" standard-export=").Append(standardExport > 0 ? "yes" : "no");
             line.Append(" | proof: ").Append(proof == null ? "none recorded" : proof.DescribeProof(counts[0]));
+            // The refused column, with one cause count per named refusal, so a family line never
+            // reports coverage without saying which files it refuses and why.
+            if (proof != null && proof.Refusals.Count > 0)
+            {
+                Dictionary<string, int> causes = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (DqixNamedRefusal refusal in proof.Refusals)
+                {
+                    string cause = refusal.Cause == null || refusal.Cause.Length == 0 ? "(no cause recorded)" : refusal.Cause;
+                    if (causes.ContainsKey(cause)) causes[cause]++; else causes[cause] = 1;
+                }
+                List<string> keys = new List<string>(causes.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                StringBuilder refusedLine = new StringBuilder(" | named-refused=" + proof.Refusals.Count + ": ");
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    if (i > 0) refusedLine.Append("; ");
+                    refusedLine.Append(causes[keys[i]]).Append(" x ").Append(keys[i]);
+                }
+                line.Append(refusedLine.ToString());
+            }
             lines.Add(line.ToString());
         }
         return lines;
@@ -2892,7 +3063,14 @@ public sealed class DqixCapabilityReport
         foreach (KeyValuePair<string, int> pair in Excluded)
             text.Append(Line("excluded", pair.Key, "", "", pair.Value.ToString(CultureInfo.InvariantCulture), "Left out of the resource population.", "")).Append("\r\n");
         foreach (DqixResourceCapability row in Rows)
+        {
             text.Append(Line("resource", row.Resolution, row.Family, row.Identity, row.Bytes.ToString(CultureInfo.InvariantCulture), row.Reason, row.Evidence)).Append("\r\n");
+            // An unidentified file goes to the research owner with what is known: four bytes, the exact
+            // length and the whole path.
+            if (row.Resolution == DqixCapabilityName.Unidentified)
+                text.Append(Line("unidentified", "unidentified", row.Family, row.Identity, row.Bytes.ToString(CultureInfo.InvariantCulture),
+                    "signature " + row.Signature + ", " + row.Bytes + " byte(s), extension " + (row.Extension.Length == 0 ? "(none)" : row.Extension), row.Ancestry)).Append("\r\n");
+        }
         return text.ToString();
     }
 }
@@ -2918,9 +3096,45 @@ public sealed class DqixCapabilityProbe
         byte[] head = DqixStructureCheck.ReadHead(fullPath);
         row.Signature = DqixStructureCheck.Signature(head);
         row.Family = DqixResourceCatalog.FamilyOf(relativePath, head, length);
-        row.StructureCheck = DqixStructureCheck.Check(row.Family, relativePath, head, length);
+        // The Nitro cell and dialogue table readers are the authority on their families, so the probe
+        // asks them instead of repeating their rules. Every other family keeps the head-level check.
+        if (row.Family == "cell" || row.Family == "cell-animation") row.StructureCheck = NitroReader(fullPath, row);
+        else if (row.Family == "text") row.StructureCheck = TextReader(fullPath, row);
+        else row.StructureCheck = DqixStructureCheck.Check(row.Family, relativePath, head, length);
         row.Identified = row.Family != "unknown";
         return row;
+    }
+
+    static string NitroReader(string fullPath, DqixResourceCapability row)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) return DqixStructureCheck.RefusedPrefix + "the file is not there.";
+            DqixNitroResource resource = DqixNitroResource.Read(File.ReadAllBytes(fullPath), fullPath);
+            row.ReaderNote = resource.Summary();
+            return DqixStructureCheck.Ok;
+        }
+        catch (InvalidDataException error) { return DqixStructureCheck.RefusedPrefix + error.Message; }
+        catch (IOException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        catch (UnauthorizedAccessException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        // A reader that throws anything else is a refusal for this file, never a dead run.
+        catch (Exception error) { return DqixStructureCheck.RefusedPrefix + "reader failed: " + error.Message; }
+    }
+
+    static string TextReader(string fullPath, DqixResourceCapability row)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) return DqixStructureCheck.RefusedPrefix + "the file is not there.";
+            DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(fullPath), fullPath);
+            row.ReaderNote = table.RecordCount + " record(s), " + table.Strings.Count + " string(s), " + table.ConditionalTokens + " conditional token(s)";
+            return DqixStructureCheck.Ok;
+        }
+        catch (InvalidDataException error) { return DqixStructureCheck.RefusedPrefix + error.Message; }
+        catch (IOException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        catch (UnauthorizedAccessException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        // A reader that throws anything else is a refusal for this file, never a dead run.
+        catch (Exception error) { return DqixStructureCheck.RefusedPrefix + "reader failed: " + error.Message; }
     }
 
     // The settlement pass: family totals first, then each row, because a proof can only be compared
@@ -2938,16 +3152,31 @@ public sealed class DqixCapabilityProbe
         if (totals != null && row.Family != null) totals.TryGetValue(row.Family, out total);
         if (total <= 0) total = 1;
         DqixFamilyProof proof = ledger.For(row.Family);
-        bool refused = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal);
+        DqixNamedRefusal named = proof == null ? null : proof.RefusalFor(row.Identity);
+        bool refused = named != null || (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal));
         bool wrapped = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal);
         bool checkedOk = row.StructureCheck == DqixStructureCheck.Ok;
-        bool wholeFamily = proof != null && proof.FilesProved >= total;
-        bool decoded = checkedOk || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily);
+        bool wholeFamily = proof != null && proof.Covers(total);
+        bool payloadChecked = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.DecodedPrefix, StringComparison.Ordinal);
+        // A packed file whose first group hides the payload header keeps the wrapper verdict. When the
+        // family run decoded every file of the family, that run covers this file: the wrapper is proved
+        // from its own bytes, and the run read that exact file.
+        bool decoded = !refused && (checkedOk || payloadChecked || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily)
+            || (wrapped && wholeFamily));
         bool readerExists = proof != null && (proof.FilesProved != 0 || proof.PreviewProved != 0 || proof.ExportProved != 0);
-        bool previewable = decoded && proof != null && proof.PreviewProved != 0;
-        bool exportable = previewable && proof != null && proof.ExportProved != 0;
+        // A per-file claim is a family-wide claim: the code path alone is not enough. A -1 count means
+        // the receipt has no number, so it covers nothing, and a count smaller than the family leaves
+        // the file partially supported with the count named in its reason.
+        // A named refusal is part of the coverage, never of the preview claim: the refused file is
+        // left out, and the rest of the family reaches the claim only if every other file is proved.
+        bool previewCovered = proof != null && (proof.PreviewProved < 0 ? wholeFamily : proof.PreviewProved + proof.Refusals.Count >= total);
+        bool previewable = decoded && previewCovered;
+        bool exportCovered = proof != null && (proof.ExportProved < 0 ? previewCovered : proof.ExportProved + proof.Refusals.Count >= total);
+        bool exportable = previewable && exportCovered;
 
         row.Identified = row.Identified || (proof != null && row.Family != "unknown");
+        row.ReadBy = proof == null ? String.Empty : (proof.Reader ?? String.Empty);
+        row.HasReader = row.ReadBy.Length > 0;
         row.StructurallyDecoded = decoded;
         row.MeaningfullyPreviewable = previewable;
         row.StandardFormatExportable = exportable;
@@ -2969,10 +3198,14 @@ public sealed class DqixCapabilityProbe
 
     static string ReasonFor(DqixResourceCapability row, DqixFamilyProof proof, int total, bool wholeFamily)
     {
+        DqixNamedRefusal namedRefusal = proof == null ? null : proof.RefusalFor(row.Identity);
+        if (namedRefusal != null) return "refused by the family reader - " + namedRefusal.Cause;
         if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal))
             return "refused by its own container check - " + row.StructureCheck.Substring(DqixStructureCheck.RefusedPrefix.Length);
         if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal))
             return "stored packed - " + row.StructureCheck.Substring(DqixStructureCheck.WrappedPrefix.Length) + "; " + (proof == null ? "no reader is recorded for it" : proof.DescribeProof(total));
+        if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.DecodedPrefix, StringComparison.Ordinal))
+            return row.StructureCheck.Substring(DqixStructureCheck.DecodedPrefix.Length) + "; " + (proof == null ? "no reader is recorded for it" : proof.DescribeProof(total));
         if (proof == null) return "family " + row.Family + " read as bytes only; no reader is recorded for it";
         StringBuilder text = new StringBuilder();
         text.Append(proof.DescribeProof(total));
@@ -3719,5 +3952,95 @@ public static partial class DqixResourceCatalog
     {
         if (entry == null) return "unknown";
         return String.IsNullOrEmpty(entry.Family) ? FamilyOf(entry.RelativePath) : entry.Family;
+    }
+}
+
+/// <summary>
+/// The reviewed approval for the wide version-4 sprite layout. It covers 60 files and nothing else.
+/// </summary>
+/// <remarks>
+/// Evidence: each file's part table names part 0 at (0,0) with width 8&lt;&lt;5 = 256 and height 8&lt;&lt;4 = 128,
+/// part 1 at (0,128) with 256x64, the two parts stack to the frame's own 256x192 height, and 32,768 + 16,384
+/// pixel bytes = 49,152 = 256 x 192 x 1 byte fill the space before the 256-colour palette exactly; the record
+/// at the offset a 128-wide part would put it at is no part record at all (Y = 10,536).
+/// 
+/// The 60 files, all under TEXTURE_EXPORT/assets/a006350 to a006361, folder export/:
+///   dqa_01_de.spr, dqa_01_en.spr, dqa_01_es.spr, dqa_01_fr.spr, dqa_01_it.spr
+///   dqa_02_de.spr, dqa_02_en.spr, dqa_02_es.spr, dqa_02_fr.spr, dqa_02_it.spr
+///   dqa_03_de.spr, dqa_03_en.spr, dqa_03_es.spr, dqa_03_fr.spr, dqa_03_it.spr
+///   dqa_04_de.spr, dqa_04_en.spr, dqa_04_es.spr, dqa_04_fr.spr, dqa_04_it.spr
+///   dqa_05_de.spr, dqa_05_en.spr, dqa_05_es.spr, dqa_05_fr.spr, dqa_05_it.spr
+///   dqa_06_de.spr, dqa_06_en.spr, dqa_06_es.spr, dqa_06_fr.spr, dqa_06_it.spr
+///   dqa_07_de.spr, dqa_07_en.spr, dqa_07_es.spr, dqa_07_fr.spr, dqa_07_it.spr
+///   dqa_08_de.spr, dqa_08_en.spr, dqa_08_es.spr, dqa_08_fr.spr, dqa_08_it.spr
+///   dqa_09_de.spr, dqa_09_en.spr, dqa_09_es.spr, dqa_09_fr.spr, dqa_09_it.spr
+///   dqa_10_de.spr, dqa_10_en.spr, dqa_10_es.spr, dqa_10_fr.spr, dqa_10_it.spr
+///   dqa_11_de.spr, dqa_11_en.spr, dqa_11_es.spr, dqa_11_fr.spr, dqa_11_it.spr
+///   dqa_12_de.spr, dqa_12_en.spr, dqa_12_es.spr, dqa_12_fr.spr, dqa_12_it.spr
+/// 
+/// Any other file with a wide part stays refused: its hash is not in this set.
+/// </remarks>
+public static class DqixSpriteLayoutApproval
+{
+    private static readonly HashSet<string> ApprovedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "126caf634337627ba7b1fbf361d2faba05f3b8ae2cefa546fb3d2abd03dad5dc",
+        "13b2a21d2ec03d330981698fc4c0439ae0376fdade505729fbf739a0c222aa0d",
+        "18dd7c2c971423db8d5eb6b655fe6a1c7dcdf805ce83e42b0ae04d6a8a06e428",
+        "1a8bb9a5ad638ec392b211cc57f25fc9459ef29ec3edfe5d5337ca0b171811aa",
+        "1bb2859b2401154b07890a00fb10c57055d80bfe5471592d9b653aa4a34ca908",
+        "1df2f39383cabf325157e707e77e217703d75334d7f180345069477f1d71ab61",
+        "1fd016f693e836d731dda6093c3905dd7e0cc25795bf8ff7d534a4308a23dc06",
+        "2c8f050695287fd36fc09e2c18c2ff0ae068a9d135a17b0759290ca3dfcd6bc5",
+        "2d474b2986865624d2d155d39cdf4220801792d53f774be542fc4c3804a95081",
+        "2f3ee2234f115cfa5e574f70f99d57e7dc11b3b9179ded6f930a65434e62302e",
+        "34993098f01c456b1fa401c8a33e743c87f22e144ca88ee338d4df7569aa31a4",
+        "36e9df402ea2075b3d17d7888b665e8676703320b5adb856ba5bef471a28d02d",
+        "3bf77eee9abcb0ffaf6e374656dedbe89dacf75a583149407f366f9b37f4baf4",
+        "50608cabac6f56fd671f8cd55d566340d5c764e91437b782146ffa97ebfa8dbc",
+        "51e0aa3a503859a5bcdfbbc97e33eb31a3c23af28fb498a021bc1dbab0de52ac",
+        "529d233695cae5e25dcd47fc290550eee87e0d3637850870bd818837f63fa426",
+        "53cd4b719eac4c88ed8771c31c5c1ae6857e57d4d917c48460a1004cb7a6ec73",
+        "54f2c7d86dd1166a2374a062d78f40ceaea35ad1c967faba625cdac963b17731",
+        "5502a0ba1d700c4592b29dc46dce01087e2d06b845202b44c764258b3c914f75",
+        "671a7eefe3b884f8a19caa2e294737ab9f4ff27e8a18455ef33c466933c7d2f1",
+        "6a0ec6fca4763d77c095abb48ba5f9f2e1613f8354627e00395b3990ee702924",
+        "6a3b6c6c80af33767ce4e48c09422b2cc9271bd8f90b26293f079af132acc098",
+        "6df4b74575f340587463a6f5335b276891baebb27f71dbe479c593841ac5f29a",
+        "757b7bef32c0eec72cea4a8ec28c7081b7f7a239d57cbd0d649826d6471661de",
+        "78e60bb1efa64f312eb9035fc455dde29f0e1d02c464086c1654c5e8373fb26c",
+        "797a60ab9b20e41faca2676260efaea1e94c5a98e7f7d4156ecc5c283dabeeb6",
+        "79aa0a444daa49f7b125ce582a9120c65fef9b1bf61c73400a7e5783743ee413",
+        "7f623a42f01c752e6eb937493f20ab4288ae7db776e84c549d0e862c6b3df60e",
+        "80f7fdb5d6a04c8d2cfe50eeffc1ea0a44ffb829fbb50a89cfa325f3434be0e8",
+        "86a3136b2e951363f131af386acfa49e72aa5919f844dc8e8caf33c359a96969",
+        "86b630f098185a2cf101b568578501b8b2b5d4189909be4cea24caf0f5ebe63a",
+        "93c3ccf1b68ed78500eb972db17bbb4d5a9f33bc8fee408d9faa4055005b51de",
+        "941f4f0a7571968b6cb374d5253028fbcf4712b73292f67f99df18abfbe15cb4",
+        "98938f5ae6b286d673fd3fe6272b10ccb946730436c725d51edec76cfffb3fe2",
+        "a6525f976a6fa0da0aceb74f99ab4d904d08794abfbee7087c185ce0cbef1784",
+        "ad14736fed002e3c686f70670d5c12573c5a1f1936f0a4af8556858e3687a7d2",
+        "b21df15a45957b13ebcb5445c194824ee73ec5cafa63e6d23928af7539f8acba",
+        "bb309564249a8e9cadb9ad02199cb09440844938723831661620f71cd6209f05",
+        "c69ab6d28df2b1185a9ccbb36e1726b1065c90630e0402b91334e4b632ca50c2",
+        "c7193e89ff0b69473883a1d68af7728b571f2fcb66c8186605f53ab75fda9be5",
+        "ca10a4202ed328073ec34dd177ad8606bb08438cc7c6d4cd8b9d23af3a6a39dd",
+        "caef10b1c0dee0b035c68484224f49f4e13073df9850e244ee8422dfa1e41e04",
+        "d40b7115a454adc2a2dd2965b6c29117ee2839a631499d51efd562ea12bab2a8",
+        "ed575a1b56c40260213addde17e5d160780b2be1dd7fdb593ce541e2e6d2d59c",
+        "ee23c9409196c32d46cf133bb3fb7b3f13d432e952c887c1afee368c8201c1c9",
+        "f13c635f2f96f19b3dcbe974c15a93d9c5218d45b3281c0b9b19211e128a4199",
+        "f292e0c6d8150fe736d2992295f3af2081f473f39f66a7e05bb41c7f5cca957e",
+        "f8d07d64f6a3d9ed18c717d9e736423bf66b7ed9f2b29ef05bc5e9bd3e9a9435",
+        "fb7d08ed793ecdf10c6a9e9d13eac5e6c29071df3338a4c22bbd2bb9fb9d6a2a",
+    };
+
+    /// <summary>How many distinct files the approval covers. 49 hashes cover the 60 paths.</summary>
+    public static int Count { get { return ApprovedHashes.Count; } }
+
+    /// <summary>True only for the 60 reviewed quiz sprites, matched on the SHA-256 of the whole file.</summary>
+    public static bool Approves(string sha256)
+    {
+        return !String.IsNullOrEmpty(sha256) && ApprovedHashes.Contains(sha256);
     }
 }

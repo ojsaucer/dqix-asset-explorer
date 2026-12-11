@@ -1918,16 +1918,13 @@ public sealed class DqixModelResources
                         byte[] bytes = File.ReadAllBytes(staged);
                         foreach (var pat in DqixAreaScenes.ReadPatterns(bytes))
                         {
-                            var pc = new DqixModelPatternClip { Name = pat.Name, Frames = pat.Frames };
-                            foreach (var pt in pat.Tracks)
+                            Func<DqixAreaScenes.PatternTrack, DqixAreaScenes.PatternKey, DqixModelPatternKey> resolve =
+                                delegate (DqixAreaScenes.PatternTrack pt, DqixAreaScenes.PatternKey k)
                             {
-                                var t = new DqixModelPatternTrack { Material = pt.Material };
                                 // Resolve the native addressing for this material (from bindings) so UV SRT can be computed.
                                 var addr = bindings.FirstOrDefault(b => String.Equals(b.Address != null ? b.Address.MaterialName : null, pt.Material, StringComparison.Ordinal));
                                 DqixModelResources.Addressing address = addr == null ? null : addr.Address;
-                                foreach (var k in pt.Keys)
-                                {
-                                    var patKey = new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette };
+                                var patKey = new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette };
                                     // Resolve the native texture/palette donor and decode to a converted PNG in the cache.
                                     if (nativeResource != null && !String.IsNullOrEmpty(patKey.Texture))
                                     {
@@ -1961,7 +1958,7 @@ public sealed class DqixModelResources
                                                 }
                                                 using (var decoded = DqixTextureEvidence.Decode(tex, pal))
                                                 {
-                                                    string fileName = "pattern-" + pc.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
+                                                    string fileName = "pattern-" + pat.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
                                                     string path = Path.Combine(pending, fileName);
                                                     decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                                                     patKey.Path = path;
@@ -1987,11 +1984,9 @@ public sealed class DqixModelResources
                                         }
                                         catch { /* leave Path null; base texture retained */ }
                                     }
-                                    t.Keys.Add(patKey);
-                                }
-                                pc.Tracks.Add(t);
-                            }
-                            foreach (var parsed in meshes) parsed.PatternClips.Add(pc);
+                                return patKey;
+                            };
+                            foreach (var parsed in meshes) DqixModelPatternAttach.Attach(parsed, new[] { pat }, resolve);
                         }
                     }
                     if (extraInputs.Count > 0)
@@ -3636,6 +3631,32 @@ public sealed class DqixNsbtx
         return added;
     }
 
+    // The name rule, exactly: attach only the textures the caller names, and only when the bank
+    // carries that exact name and its texels decode. A bank can carry hundreds of other textures;
+    // taking them all lets a material resolve against a name no rule chose, which is a guess.
+    public static int AttachNames(byte[] bytes, DqixNsbmdModel model, string source, List<string> names)
+    {
+        Need(model != null, "A model is required to attach textures to.");
+        Need(names != null && names.Count > 0, "At least one texture name is required.");
+        DqixNsbtx texture = Read(bytes, source);
+        DqixNsbmdModel carrier = new DqixNsbmdModel();
+        carrier.Materials.AddRange(model.Materials);
+        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, carrier, source);
+        int added = 0;
+        foreach (string name in names)
+        {
+            DqixNsbmdTexture candidate = carrier.FindTexture(name);
+            if (candidate == null || candidate.Rgba == null) continue;
+            if (model.FindTexture(name) != null) continue;
+            model.Textures.Add(candidate);
+            added++;
+        }
+        if (added == 0) return 0;
+        foreach (int[] palette in carrier.Palettes) model.Palettes.Add(palette);
+        foreach (string paletteName in carrier.PaletteNames) model.PaletteNames.Add(paletteName);
+        return added;
+    }
+
     public static int Attach(byte[] bytes, DqixNsbmdModel model, string source)
     {
         Need(model != null, "A model is required to attach textures to.");
@@ -3752,8 +3773,7 @@ public sealed class DqixNsbtxLibrary
             try
             {
                 byte[] bytes = File.ReadAllBytes(bank.Key);
-                DqixNsbtx.AttachMissing(bytes, model, bank.Key);
-                model.HasEmbeddedTextures = true;
+                if (DqixNsbtx.AttachNames(bytes, model, bank.Key, bank.Value) > 0) model.HasEmbeddedTextures = true;
             }
             catch (IOException) { continue; }
             catch (InvalidDataException) { continue; }
@@ -3764,6 +3784,294 @@ public sealed class DqixNsbtxLibrary
             }
         }
         return resolved;
+    }
+}
+
+// The area loader is the game's own record for which bank a placed model may draw texels from: the
+// AMBL archive of an area stores the banks, and the BMDJ record of a model names banks through its
+// 0x6c mask or, with a zero mask, takes every bank the area stores. This index keeps exactly that
+// relationship by resource name and binds only when the record leaves one candidate bank; two or
+// more candidates are refused with the count, and no candidate is refused as absent.
+public sealed class DqixZoneBankIndex
+{
+    public sealed class Binding
+    {
+        public string Area, Record, Bank, Rule, Note;
+        public int Mask, Candidates, RecordOffset = -1, RecordLength = -1;
+    }
+    public const int MaxAreas = 4096;
+    static readonly object Gate = new object();
+    static readonly Dictionary<string, DqixZoneBankIndex> Cache = new Dictionary<string, DqixZoneBankIndex>(StringComparer.OrdinalIgnoreCase);
+    public string Root;
+    public int Areas, Pairs, Declarations, Resolved, Several, Absent;
+    readonly Dictionary<string, Binding> bound = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Binding> refused = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, byte[]> banks = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+    public Binding BindingFor(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) return null;
+        Binding binding;
+        return bound.TryGetValue(modelName.Trim(), out binding) ? binding : null;
+    }
+
+    // The refusal record, so a caller can print the cause and the candidate count instead of a guess.
+    public Binding RefusalFor(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) return null;
+        Binding binding;
+        return refused.TryGetValue(modelName.Trim(), out binding) ? binding : null;
+    }
+
+    public byte[] BankBytes(Binding binding) { return binding == null ? null : BankBytes(binding.Bank); }
+
+    public byte[] BankBytes(string bank)
+    {
+        if (String.IsNullOrEmpty(bank)) return null;
+        byte[] cached;
+        return banks.TryGetValue(bank, out cached) ? cached : null;
+    }
+
+    public static string MapRootOf(string root)
+    {
+        if (String.IsNullOrEmpty(root)) return null;
+        string text = Path.GetFullPath(root);
+        string direct = Path.Combine(text, Path.Combine("data", "data", "map"));
+        if (Directory.Exists(direct)) return direct;
+        List<string> maps = new List<string>();
+        foreach (string dir in Directory.GetDirectories(text, "map", SearchOption.AllDirectories))
+        {
+            string marker = Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar + "map" + Path.DirectorySeparatorChar;
+            if ((dir.Replace('/', Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0 && Directory.GetFiles(dir, "*.ambl").Length > 0) maps.Add(dir);
+        }
+        maps.Sort(StringComparer.OrdinalIgnoreCase);
+        return maps.Count == 0 ? null : maps[0];
+    }
+
+    public static DqixZoneBankIndex Index(string root)
+    {
+        if (String.IsNullOrEmpty(root)) return null;
+        string full = Path.GetFullPath(root);
+        lock (Gate)
+        {
+            DqixZoneBankIndex cached;
+            if (Cache.TryGetValue(full, out cached)) return cached;
+            string mapRoot = MapRootOf(full);
+            if (mapRoot == null || !Directory.Exists(mapRoot)) return null;
+            DqixZoneBankIndex index = new DqixZoneBankIndex();
+            index.Root = mapRoot;
+            index.Scan(mapRoot);
+            Cache[full] = index;
+            return index;
+        }
+    }
+
+    void Scan(string mapRoot)
+    {
+        string[] files = Directory.GetFiles(mapRoot, "*.ambl", SearchOption.TopDirectoryOnly);
+        Array.Sort(files, StringComparer.Ordinal);
+        foreach (string amblPath in files)
+        {
+            if (Areas >= MaxAreas) break;
+            Areas++;
+            string area = Path.GetFileNameWithoutExtension(amblPath);
+            string amdjPath = Path.ChangeExtension(amblPath, ".amdj");
+            if (!File.Exists(amdjPath)) continue;
+            try
+            {
+                DqixAreaScenes.Archive ambl = DqixAreaScenes.ReadArchive(amblPath, System.Threading.CancellationToken.None);
+                DqixAreaScenes.Archive amdj = DqixAreaScenes.ReadArchive(amdjPath, System.Threading.CancellationToken.None);
+                DqixAreaModelManifest.Result result = DqixAreaModelManifest.Analyze(ambl, amdj, System.Threading.CancellationToken.None);
+                Pairs++;
+                var namesByScript = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                foreach (DqixAreaModelManifest.ScriptRecord script in result.Scripts) namesByScript[script.Name] = script.Names;
+                foreach (DqixAreaModelManifest.Declaration declaration in result.Declarations)
+                {
+                    if (declaration.Kind != "model" || String.IsNullOrEmpty(declaration.Name)) continue;
+                    Declarations++;
+                    string rule = declaration.Mask == 0 ? "zone" : "record";
+                    var candidates = new List<string>();
+                    if (declaration.Unavailable != null) { Record(declaration, area, rule, null, declaration.Unavailable); continue; }
+                    if (declaration.Mask == 0)
+                    {
+                        foreach (DqixAreaModelManifest.BankRecord bank in result.Banks) if (!candidates.Contains(bank.Name)) candidates.Add(bank.Name);
+                    }
+                    else
+                    {
+                        List<string> names;
+                        namesByScript.TryGetValue(declaration.Script == null ? "" : declaration.Script, out names);
+                        string broken = null;
+                        for (int n = 0; n < 8 && broken == null; n++)
+                        {
+                            if ((declaration.Mask & (1 << n)) == 0) continue;
+                            if (names == null || n >= names.Count) { broken = "mask bit has no BMDJ name"; break; }
+                            var matches = result.Banks.FindAll(b => b.Name.Contains(names[n]));
+                            if (matches.Count == 0) { broken = "no stored bank matches " + names[n]; break; }
+                            if (matches.Count > 1) { broken = "several stored banks match " + names[n]; break; }
+                            if (!candidates.Contains(matches[0].Name)) candidates.Add(matches[0].Name);
+                        }
+                        if (broken != null) { Record(declaration, area, rule, null, broken); continue; }
+                    }
+                    Record(declaration, area, rule, candidates, null);
+                }
+                foreach (DqixAreaModelManifest.BankRecord bank in result.Banks)
+                    if (!banks.ContainsKey(bank.Name) && ambl.Members.ContainsKey(bank.Name + ".nsbtx"))
+                        banks[bank.Name] = ambl.Members[bank.Name + ".nsbtx"].Data;
+            }
+            catch (IOException) { continue; }
+            catch (NotSupportedException) { continue; }
+            catch (InvalidDataException) { continue; }
+        }
+    }
+
+    void Record(DqixAreaModelManifest.Declaration declaration, string area, string rule, List<string> candidates, string note)
+    {
+        Binding binding = new Binding();
+        binding.Area = area;
+        binding.Record = declaration.Key.ToString();
+        binding.Rule = rule;
+        binding.Mask = declaration.Mask;
+        binding.Note = note;
+        if (declaration.Model != null) { binding.RecordOffset = declaration.Model.Offset; binding.RecordLength = declaration.Model.StoredLength; }
+        string name = declaration.Name.Trim();
+        if (note == null && candidates != null && candidates.Count == 1)
+        {
+            binding.Bank = candidates[0];
+            Binding existing;
+            if (bound.TryGetValue(name, out existing))
+            {
+                if (String.Equals(existing.Bank, binding.Bank, StringComparison.Ordinal)) return;
+                bound.Remove(name);
+                existing.Bank = null;
+                existing.Candidates = 2;
+                existing.Note = "two areas name different banks";
+                refused[name] = existing;
+                return;
+            }
+            if (refused.ContainsKey(name)) return;
+            bound[name] = binding;
+            Resolved++;
+            return;
+        }
+        binding.Candidates = candidates == null ? 0 : candidates.Count;
+        if (note == null) note = candidates != null && candidates.Count > 1 ? "several candidate banks: " + candidates.Count : "no stored bank in the area";
+        binding.Note = note;
+        binding.Bank = null;
+        if (bound.ContainsKey(name)) return;
+        Binding prior;
+        if (refused.TryGetValue(name, out prior))
+        {
+            if (binding.Candidates > prior.Candidates) { prior.Candidates = binding.Candidates; prior.Area = binding.Area; prior.Record = binding.Record; prior.Note = binding.Note; }
+            return;
+        }
+        if (note.StartsWith("several")) Several++; else Absent++;
+        refused[name] = binding;
+    }
+
+    // Binds the names this model asks for from the one bank its area record allows. Returns how many
+    // requested names now hold decoded texels.
+    public int Attach(DqixNsbmdModel model, string modelName)
+    {
+        if (model == null) return 0;
+        Binding binding = BindingFor(modelName);
+        if (binding == null) return 0;
+        byte[] bytes = BankBytes(binding);
+        if (bytes == null) return 0;
+        var wanted = new List<string>();
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (String.IsNullOrEmpty(material.TextureName)) continue;
+            if (model.FindTexture(material.TextureName) != null || wanted.Contains(material.TextureName)) continue;
+            wanted.Add(material.TextureName);
+        }
+        if (wanted.Count == 0) return 0;
+        try { if (DqixNsbtx.AttachNames(bytes, model, binding.Bank, wanted) > 0) model.HasEmbeddedTextures = true; }
+        catch (InvalidDataException) { return 0; }
+        int resolved = 0;
+        foreach (string name in wanted)
+        {
+            DqixNsbmdTexture texture = model.FindTexture(name);
+            if (texture != null && texture.Rgba != null) resolved++;
+        }
+        return resolved;
+    }
+}
+
+// Material, texture and cell animation for a preview: the game changes what a material samples, not the
+// texel bytes. A pattern track names the texture for a frame, which is a name selection. A UV track is a
+// sampling transform, so it is applied only when the wrap mode is known; until then the values are shown
+// with a line that says the transform needs a wrap rule.
+public static class DqixModelMaterialAnimation
+{
+    public sealed class FrameState
+    {
+        public string Family, Material, Texture, Rule;
+        public int Frame;
+        public bool Applied;
+        // SRT0 channel order: 0 scale S, 1 scale T, 2 rotation (a packed sin/cos word), 3 translate S,
+        // 4 translate T. Reading channel 2 as an offset is what made a rotation flag look like a huge
+        // offset. A value that still carries a metadata flag bit is reported as unknown, never as a value.
+        public int UScale = 4096, VScale = 4096, RotationSin, RotationCos = 4096, UOffset, VOffset, Alpha = 32767;
+        public bool Rotated { get { return RotationSin != 0 || RotationCos != 4096; } }
+    }
+
+    // A negative fixed-point value has its top bits set, so the flag test must look at positive words
+    // only. A positive word at 0x10000000 or above is a metadata flag, not a sampled value.
+    static bool FlagWord(int value) { return value > 0 && (value & unchecked((int)0xF0000000)) != 0; }
+
+    public static bool IsFlagWord(int value) { return FlagWord(value); }
+
+    // A BTP0 pattern track: per frame, the texture and palette names the material switches to.
+    public static FrameState PatternFrame(DqixAreaScenes.Pattern pattern, DqixAreaScenes.PatternTrack track, int frame)
+    {
+        if (pattern == null || track == null) return null;
+        int at = ((frame % pattern.Frames) + pattern.Frames) % pattern.Frames;
+        DqixAreaScenes.PatternKey key = track.Sample(at);
+        FrameState state = new FrameState();
+        state.Family = "BTP0"; state.Material = track.Material; state.Frame = at;
+        state.Texture = key == null ? null : key.Texture;
+        state.Applied = state.Texture != null;
+        state.Rule = state.Applied ? "texture name selected by the pattern key" : "no pattern key at this frame";
+        return state;
+    }
+
+    // A BTA0 (UV) or BMA0 (colour) track. The raw channel values are always reported. The UV transform is
+    // only marked applied when the material's wrap mode is known, which this reader does not decode yet.
+    public static FrameState MaterialFrame(DqixAreaScenes.MaterialTrack track, int frame, bool wrapKnown)
+    {
+        if (track == null) return null;
+        int at = ((frame % track.Frames) + track.Frames) % track.Frames;
+        FrameState state = new FrameState();
+        state.Family = track.UV ? "BTA0" : "BMA0"; state.Material = track.Material; state.Frame = at;
+        if (track.UV)
+        {
+            if (track.Channels.Length > 0 && track.Channels[0] != null) state.UScale = track.Channels[0][at];
+            if (track.Channels.Length > 1 && track.Channels[1] != null) state.VScale = track.Channels[1][at];
+            if (track.Channels.Length > 2 && track.Channels[2] != null)
+            {
+                // SRT0 rotation packs sin in the low 16 bits and cos in the high 16 bits, each 4096 = 1.0,
+                // the same decode DqixModelRaster.ApplyMaterialAnimation uses. 0x10000000 is therefore sin 0,
+                // cos 1.0: no rotation. It is a value, not a flag.
+                int rotation = track.Channels[2][at];
+                int sinRaw = rotation & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+                int cosRaw = (rotation >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+                state.RotationSin = sinRaw;
+                state.RotationCos = cosRaw;
+            }
+            if (track.Channels.Length > 3 && track.Channels[3] != null) state.UOffset = track.Channels[3][at];
+            if (track.Channels.Length > 4 && track.Channels[4] != null) state.VOffset = track.Channels[4][at];
+            state.Applied = wrapKnown;
+            state.Rule = wrapKnown
+                ? "UV transform applied on the sampled image, texels unchanged"
+                : "the transform needs a wrap rule: the wrap mode is not decoded from the material record, so nothing is applied";
+        }
+        else
+        {
+            if (track.Channels.Length > 4 && track.Channels[4] != null) state.Alpha = track.Channels[4][at];
+            state.Applied = true;
+            state.Rule = "colour channel sampled; no texel change";
+        }
+        return state;
     }
 }
 
@@ -3899,6 +4207,14 @@ public static class DqixNsbmd
             }
         }
         if (MissingTextureCount(model) == 0) return model.SiblingTexture;
+        string zoneName = Path.GetFileNameWithoutExtension(path);
+        DqixZoneBankIndex zones = DqixZoneBankIndex.Index(libraryRoot);
+        if (zones != null && zones.Attach(model, zoneName) > 0)
+        {
+            DqixZoneBankIndex.Binding binding = zones.BindingFor(zoneName);
+            model.SiblingTexture = binding == null ? "area bank" : "area bank " + binding.Bank;
+            if (MissingTextureCount(model) == 0) return model.SiblingTexture;
+        }
         DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(libraryRoot);
         if (library == null || library.Attach(model) <= 0) return model.SiblingTexture;
         if (String.IsNullOrEmpty(model.SiblingTexture)) model.SiblingTexture = "workspace texture archives";
@@ -5600,6 +5916,34 @@ public static class DqixModelPoseBuilder
     {
         return skin.Expression == null ? null : skin.Expression.Evaluate(model, world);
     }
+    // One frame's motion against frame 0: what an export of that frame actually shows. The clip-wide
+    // maximum is a different question, and reading it here made a frame-0 export claim motion it does
+    // not have and a moved frame report zero.
+    public static void MeasureAgainst(DqixModelPose baseline, DqixModelPose pose)
+    {
+        if (baseline == null || pose == null) return;
+        pose.MaxMotion = 0; pose.MaxVertexMotion = 0; pose.MostMovedNode = null; pose.MostMovedShape = null;
+        for (int i = 0; i < baseline.Positions.Count && i < pose.Positions.Count; i++)
+        {
+            double dx = pose.Positions[i][0] - baseline.Positions[i][0];
+            double dy = pose.Positions[i][1] - baseline.Positions[i][1];
+            double dz = pose.Positions[i][2] - baseline.Positions[i][2];
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (distance > pose.MaxMotion) { pose.MaxMotion = distance; pose.MostMovedNode = pose.NodeNames[i]; }
+        }
+        for (int s = 0; s < baseline.Shapes.Count && s < pose.Shapes.Count; s++)
+        {
+            DqixModelPoseShape before = baseline.Shapes[s], after = pose.Shapes[s];
+            for (int v = 0; v < before.Positions.Count && v < after.Positions.Count; v++)
+            {
+                double dx = after.Positions[v][0] - before.Positions[v][0];
+                double dy = after.Positions[v][1] - before.Positions[v][1];
+                double dz = after.Positions[v][2] - before.Positions[v][2];
+                float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (distance > pose.MaxVertexMotion) { pose.MaxVertexMotion = distance; pose.MostMovedShape = before.Name; }
+            }
+        }
+    }
     // Motion is measured against frame 0 across the clip so a caller can say whether a clip actually
     // moves anything, instead of only naming it. At most 32 frames are sampled.
     public static DqixModelPose Motion(DqixNsbmdModel model, DqixNsbcaAnimation animation)
@@ -5717,8 +6061,8 @@ public static class DqixModelPoseActions
         DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
         // The export states how far the clip moves this model, so a reader can tell an animated
         // clip from a static one without loading the JSON.
-        DqixModelPose motion = DqixModelPoseBuilder.Motion(model, animation);
-        pose.MaxMotion = motion.MaxMotion; pose.MostMovedNode = motion.MostMovedNode;
+        DqixModelPose baseline = pose.Frame == 0 ? null : DqixModelPoseBuilder.Build(model, animation, 0);
+        if (baseline != null) DqixModelPoseBuilder.MeasureAgainst(baseline, pose);
         Directory.CreateDirectory(destinationDirectory);
         string stem = Stem(modelPath) + "." + Stem(clip.Name) + ".f" + pose.Frame;
         string objPath = Path.Combine(destinationDirectory, stem + ".pose.obj");
@@ -6639,6 +6983,8 @@ public static class DqixGltfExport
         public string GltfPath, BinPath, Summary;
         public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms;
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
+        // True when the file declares no shape: the export is its node tree and no mesh.
+        public bool Meshless;
         public long GltfBytes, BinBytes;
     }
 
@@ -6678,7 +7024,8 @@ public static class DqixGltfExport
             + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
             + ", " + result.Images + " image(s) and " + result.Materials + " material(s), "
             + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"
-            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
+            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary."
+            + (result.Meshless ? " The model holds no mesh; the file exports its node tree only." : String.Empty);
     }
 
     // A new directory is required, as with every other export here: no file is overwritten.
@@ -6690,9 +7037,17 @@ public static class DqixGltfExport
         DqixExportRules.RequireNewFolder(full);
         FileInfo info = new FileInfo(modelPath);
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
-        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        // The game binds a material's texture by exact name against the TEX0 of the model or of a
+        // linked NSBTX (Nitro3D_GetTexturesFromFile picks subfile 1; Nitro3D_AttachTextureImage
+        // resolves each pairing name with Nitro3D_GetNameListEntry). The export therefore reads the
+        // model through the same entry point the viewer uses, so preview and export bind the same
+        // images: embedded TEX0 first, then a sibling bank, then one bank carrying the exact name.
+        // See docs/specs/model-texture-binding.md.
+        string libraryRoot = Options != null ? Options.Workspace : null;
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath, libraryRoot);
         Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
-        Need(model.Shapes.Count > 0, "Model \"" + modelPath + "\" declares no shapes.");
+        // A model that declares no shape has nothing to mesh. It still exports its node tree, and
+        // the builder marks the result meshless so the glTF says the file holds no mesh.
 
         List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
         if (!String.IsNullOrEmpty(clipPath))
@@ -6876,7 +7231,7 @@ public static class DqixGltfExport
                 vertices += shape.Positions.Count;
                 triangles += shape.Triangles.Count / 3;
             }
-            Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
+            Need(meshes.Count > 0 || model.Shapes.Count == 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
 
             // One extra node per written mesh, parented to the bone its skin draws with and carrying
             // mesh and skin, so a reader instantiates the geometry under the skeleton. These nodes are
@@ -6905,6 +7260,7 @@ public static class DqixGltfExport
             result.SubstitutedIbms = singularRest;
             result.Frames = frameTotal;
             result.Meshes = meshes.Count;
+            if (meshes.Count == 0) { skinsJson.Clear(); result.Skins = 0; result.Meshless = true; }
             result.Shapes = meshes.Count;
             result.Vertices = vertices;
             result.Triangles = triangles;
@@ -6951,6 +7307,10 @@ public static class DqixGltfExport
                 into[bone.Bone] = (into.ContainsKey(bone.Bone) ? into[bone.Bone] : 0) + weight;
                 return;
             }
+            // A scaled bone is still that bone: the scale shapes its matrix, not its identity, so the
+            // joint and its whole weight pass through.
+            DqixSkinScaled scaled = expression as DqixSkinScaled;
+            if (scaled != null) { Collect(scaled.Inner, weight, into); return; }
             DqixSkinBlend blend = expression as DqixSkinBlend;
             if (blend == null || blend.Terms == null) return;
             for (int i = 0; i < blend.Terms.Length; i++)
@@ -7343,7 +7703,9 @@ public static class DqixGltfExport
         public string Json(string binName, int binLength)
         {
             StringBuilder json = new StringBuilder();
-            json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"}");
+            json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"");
+            if (meshes.Count == 0) json.Append(",\"extras\":{\"meshless\":true,\"note\":\"This model holds no mesh; the file exports its node tree only.\"}");
+            json.Append('}');
             StringBuilder roots = new StringBuilder();
             for (int i = 0; i < model.Nodes.Count; i++)
             {
@@ -7414,5 +7776,45 @@ public static class DqixGltfExport
             }
             return text.ToString();
         }
+    }
+}
+
+// The one place a model's BTP0 pattern clip is attached to a mesh. Both the preview panel and any headless
+// capture call this: the caller supplies a resolver for what only it can do (the panel decodes each frame
+// texture from the native archive and hashes it; a headless run maps names to extracted PNGs), and this
+// method builds the clip, its tracks and its keys.
+public static class DqixModelPatternAttach
+{
+    public static DqixModelPatternKey Key(int frame, string texture, string palette, string path, string sha256, IList<System.Windows.Point> uv)
+    {
+        var key = new DqixModelPatternKey { Frame = frame, Texture = texture, Palette = palette };
+        if (path != null) key.Path = path;
+        if (sha256 != null) key.TextureSHA256 = sha256;
+        if (uv != null && uv.Count > 0) { key.UV.Clear(); foreach (var p in uv) key.UV.Add(p); }
+        return key;
+    }
+
+    // resolve receives the track and one key and returns the key to store. It may return null to keep a key
+    // with no frame texture, which falls back to the base texture.
+    public static int Attach(DqixModelMesh mesh, IList<DqixAreaScenes.Pattern> patterns, Func<DqixAreaScenes.PatternTrack, DqixAreaScenes.PatternKey, DqixModelPatternKey> resolve)
+    {
+        if (mesh == null || patterns == null) return 0;
+        int tracks = 0;
+        foreach (DqixAreaScenes.Pattern pat in patterns)
+        {
+            var clip = new DqixModelPatternClip { Name = pat.Name, Frames = pat.Frames };
+            foreach (DqixAreaScenes.PatternTrack pt in pat.Tracks)
+            {
+                var track = new DqixModelPatternTrack { Material = pt.Material };
+                foreach (DqixAreaScenes.PatternKey k in pt.Keys)
+                {
+                    DqixModelPatternKey key = resolve == null ? Key(k.Frame, k.Texture, k.Palette, null, null, null) : resolve(pt, k);
+                    if (key != null) track.Keys.Add(key);
+                }
+                clip.Tracks.Add(track); tracks++;
+            }
+            mesh.PatternClips.Add(clip);
+        }
+        return tracks;
     }
 }

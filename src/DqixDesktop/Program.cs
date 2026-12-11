@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -96,7 +97,7 @@ namespace Dqix
             // one CSV row per fact.
             if (HasSwitch(args, "-CoverageProbe")) return CoverageProbe(args);
             // Real files from the prepared workspace through the exports that exist today, one family per
-            // argument: -FamilyProbe animation|package|map|font|movie|audio.
+            // argument: -FamilyProbe animation|package|map|font|movie|audio|cell.
             if (HasSwitch(args, "-FamilyProbe")) return FamilyProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
@@ -682,6 +683,7 @@ namespace Dqix
             if (family == "movie") return MovieFamilyProof(resolved.Workspace, folder, limit);
             if (family == "font") return FontFamilyProof(resolved.Workspace, folder);
             if (family == "audio") return AudioFamilyProof(resolved.Workspace, folder);
+            if (family == "cell") return CellFamilyProof(resolved.Workspace, folder, limit, Value(args, "-CellPackage"));
             Console.Error.WriteLine("No proof path for family " + family + ".");
             return 3;
         }
@@ -722,6 +724,108 @@ namespace Dqix
             }
             Console.Out.WriteLine("animation exported " + exported + " of the first " + (exported + refused) + " tried; refused " + refused);
             return exported > 0 ? 0 : 1;
+        }
+
+        // Cell animation: a cell bank, its character graphic, its palette and its animation bank, bound
+        // only when the package holds exactly one of each. Every frame the animation record names is
+        // composed through the same reader the product uses and written as a PNG, with the record facts
+        // beside it. The link is the NANR frame property: it names the cell index.
+        static int CellFamilyProof(string workspace, string folder, int limit, string packageFilter)
+        {
+            List<string> banks = new List<string>(Directory.GetFiles(workspace, "*.NCER", SearchOption.AllDirectories));
+            banks.Sort(StringComparer.OrdinalIgnoreCase);
+            if (!String.IsNullOrEmpty(packageFilter))
+                banks = banks.FindAll(delegate(string path) { return path.IndexOf(packageFilter, StringComparison.OrdinalIgnoreCase) >= 0; });
+            Console.Out.WriteLine("cell banks in the workspace " + banks.Count
+                + (String.IsNullOrEmpty(packageFilter) ? String.Empty : " (filtered by " + packageFilter + ")"));
+            int proved = 0, refused = 0;
+            foreach (string ncerPath in banks)
+            {
+                if (proved >= limit) break;
+                string name = Path.GetFileName(ncerPath);
+                string package = Path.GetDirectoryName(Path.GetDirectoryName(ncerPath));
+                try
+                {
+                    string[] ncgr = Directory.GetFiles(package, "*.NCGR", SearchOption.AllDirectories);
+                    string[] nclr = Directory.GetFiles(package, "*.NCLR", SearchOption.AllDirectories);
+                    string[] nanr = Directory.GetFiles(package, "*.NANR", SearchOption.AllDirectories);
+                    if (ncgr.Length != 1 || nclr.Length != 1 || nanr.Length != 1)
+                    {
+                        refused++;
+                        Console.Out.WriteLine("refused " + name + ": the package holds " + ncgr.Length + " NCGR, "
+                            + nclr.Length + " NCLR and " + nanr.Length + " NANR, so no single pairing is bound");
+                        continue;
+                    }
+                    DqixNitroResource cells = DqixNitroResource.Read(File.ReadAllBytes(ncerPath), ncerPath);
+                    DqixNitroResource anim = DqixNitroResource.Read(File.ReadAllBytes(nanr[0]), nanr[0]);
+                    DqixGraphics.Tiles tiles = DqixGraphics.ReadNcgr(File.ReadAllBytes(ncgr[0]));
+                    DqixGraphics.NitroPalette palette = DqixGraphics.ReadNclr(File.ReadAllBytes(nclr[0]));
+                    if (!cells.CellsDecoded) throw new InvalidDataException("the cell objects are not decoded: " + cells.LayoutNote);
+                    if (!anim.AnimationDecoded) throw new InvalidDataException("the animation frames are not decoded: " + anim.LayoutNote);
+                    string stem = Path.GetFileNameWithoutExtension(ncerPath) + "-" + HashFile(ncerPath).Substring(0, 8);
+                    Console.Out.WriteLine(name + ": " + cells.Summary());
+                    Console.Out.WriteLine(Path.GetFileName(nanr[0]) + ": " + anim.Summary());
+                    int frames = 0;
+                    List<Bitmap> strip = new List<Bitmap>();
+                    for (int s = 0; s < anim.Sequences.Count; s++)
+                    {
+                        DqixNitroSequence sequence = anim.Sequences[s];
+                        if (!sequence.Valid) { Console.Out.WriteLine("sequence " + s + " refused: " + sequence.Reason); continue; }
+                        if (sequence.CellType != 1)
+                        {
+                            Console.Out.WriteLine("sequence " + s + " names multi cells (cell type 2), so it is not drawn from this cell bank");
+                            continue;
+                        }
+                        Console.Out.WriteLine("sequence " + s + ": " + sequence.FrameCount + " frame(s), " + sequence.AnimationName
+                            + ", cell type " + sequence.CellType + ", " + sequence.LoopName + ", " + sequence.Ticks + " tick(s) at 60 Hz");
+                        for (int f = 0; f < sequence.Frames.Count; f++)
+                        {
+                            DqixNitroFrame frame = sequence.Frames[f];
+                            if (frame.CellIndex < 0 || frame.CellIndex >= cells.Cells.Count)
+                                throw new InvalidDataException("frame " + f + " names cell " + frame.CellIndex + ", which the bank does not hold");
+                            using (Bitmap image = DqixNitroCellRaster.Compose(cells.Cells[frame.CellIndex], tiles, palette))
+                            {
+                                // The sequence index keeps two sequences' frames apart.
+                                string path = Path.Combine(folder, stem + "-s" + s + "-frame" + f.ToString("D2") + "-cell" + frame.CellIndex.ToString("D2") + ".png");
+                                image.Save(path, ImageFormat.Png);
+                                Console.Out.WriteLine("  frame " + f + " duration " + frame.Duration + " shows cell " + frame.CellIndex
+                                    + " at" + (frame.TranslateX == 0 && frame.TranslateY == 0 ? " the cell origin" : " (" + frame.TranslateX + "," + frame.TranslateY + ")")
+                                    + " -> " + Path.GetFileName(path) + " " + image.Width + "x" + image.Height + " sha256 " + HashFile(path));
+                                strip.Add(new Bitmap(image));
+                                frames++;
+                            }
+                        }
+                    }
+                    if (strip.Count > 1)
+                    {
+                        int width = 0, height = 0;
+                        foreach (Bitmap image in strip) { width += image.Width + 4; if (image.Height > height) height = image.Height; }
+                        using (Bitmap sheet = new Bitmap(width, height))
+                        using (Graphics graphics = Graphics.FromImage(sheet))
+                        {
+                            graphics.Clear(Color.FromArgb(255, 40, 40, 40));
+                            int x = 0;
+                            foreach (Bitmap image in strip) { graphics.DrawImageUnscaled(image, x, 0); x += image.Width + 4; }
+                            string path = Path.Combine(folder, stem + "-strip.png");
+                            sheet.Save(path, ImageFormat.Png);
+                            Console.Out.WriteLine("  strip of " + strip.Count + " frame(s) -> " + Path.GetFileName(path) + " " + width + "x" + height);
+                        }
+                    }
+                    foreach (Bitmap image in strip) image.Dispose();
+                    string q = ((char)34).ToString();
+                    string record = "{" + q + "ncer" + q + ":" + q + Path.GetFileName(ncerPath) + q + "," + q + "ncgr" + q + ":" + q + Path.GetFileName(ncgr[0]) + q
+                        + "," + q + "nclr" + q + ":" + q + Path.GetFileName(nclr[0]) + q + "," + q + "nanr" + q + ":" + q + Path.GetFileName(nanr[0]) + q
+                        + "," + q + "cells" + q + ":" + cells.CellCount + "," + q + "frames" + q + ":" + frames
+                        + "," + q + "sequencesDecoded" + q + ":" + (anim.AnimationDecoded ? "true" : "false")
+                        + "," + q + "frameDurationsAre60HzTicks" + q + ":true}";
+                    File.WriteAllText(Path.Combine(folder, stem + ".cell-animation.json"), record, new UTF8Encoding(false));
+                    Console.Out.WriteLine("frames written " + frames + " for " + name);
+                    proved++;
+                }
+                catch (Exception e) { refused++; Console.Out.WriteLine("refused " + name + ": " + e.Message); }
+            }
+            Console.Out.WriteLine("cell banks proved " + proved + "; refused " + refused);
+            return proved > 0 ? 0 : 1;
         }
 
         // Packages: members listed by the NARC reader, then one member written out byte for byte from
