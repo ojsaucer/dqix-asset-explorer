@@ -1,0 +1,170 @@
+# Handoff to the master, 2026-12-11
+
+Five rules in master-owned files refuse resources that the bytes can already support. Each entry
+gives the file, the rule to change, and the test that proves the change. The measurements behind
+them are in `docs/workbench/rule-gaps-2026-12-11.md` (harness `tests/perfile/DqixRuleGaps.cs`,
+run on the retail ROM, exit 0).
+
+These unlock reachable resources, so they go ahead of cosmetic work.
+
+## 1. LZ10 wrapper: 478 animation members
+
+- **File:** `DqixAllFilesBrowser.cs`, `Nns` (around line 2207).
+- **Rule:** remove the refusal "declared decoded size does not exceed the packed length". Accept a
+  decoded size that is positive and bounded (4 MiB was the test bound), then check the decoded
+  bytes carry a valid G3D header (`BTA0`/`BCA0`/`BMA0`, one section, section offsets in range).
+- **Why:** 478 members (467 `.nsbta`, 10 `.nsbca`, 1 `.nsbma`, in 247 `.amdj`) are stored-byte
+  LZ10 streams with no gain: 469 shrink-negative, 9 equal. All 478 decode to a valid G3D header.
+- **Test:** `tests/perfile/Invoke-DqixRuleGaps.ps1` rule 1 reports 478 of 478 decoded and
+  exported, 1,009,348 B. After the change, the app's own structure check must return the same 478.
+  A ROM-free unit test for the new wrapper rule should land with the change.
+
+## 2. PAC names: 342 chains, 1,471 members
+
+- **File:** `DqixGraphics.cs`, `IsPac` and `ReadPac`.
+- **Rule:** accept a NUL-terminated 64-byte name field of printable ASCII **or valid Shift-JIS
+  lead+trail pairs**. Retail PAC names are Shift-JIS. Keep the existing chain checks (80-byte
+  header, aligned step, terminator) and accept zero padding after the terminator.
+- **Why:** 342 PAC chains are refused only by the ASCII test. The chain reads with 3 to 18 members.
+- **Test:** `Invoke-DqixRuleGaps.ps1` rule 2: 342 chains, 1,471 members, 413 distinct payloads,
+  7,484,900 B. The other 2 of the 344 census rows are empty GPC2 headers (28 B, count 0) and are
+  not PAC chains.
+
+## 3. `.bmmp` is minimap data: 283 occurrences
+
+- **File:** `DqixAllFilesBrowser.cs`, `FamilyOf` (around line 3284).
+- **Rule:** label `.bmmp` as `minimap`, not `script`.
+- **Why:** 283 occurrences are minimap tables. 178 fit `count x 16` bytes; the other 105 have no
+  proved layout and keep a named cause.
+- **Test:** `Invoke-DqixRuleGaps.ps1` rule 3: 283 occurrences, before 0 in `minimap`, after 283.
+
+## 4. `.sadl` text: the fourth sound-defines file
+
+- **File:** `DqixAllFilesBrowser.cs`, the `sound-defines` case (around line 2333).
+- **Rule:** accept a text file whose first line starts `#pragma` as well as `#define`.
+- **Why:** `data/data/sound/sound_data.sadl` starts `#pragma once` and includes `bgm.sadl`. It is
+  readable text, refused by a `#def` test.
+- **Test:** `Invoke-DqixRuleGaps.ps1` rule 4: 4 of 4 readable, 0 failing.
+
+## 5. Two proved containers: 7 files
+
+- **File:** `DqixAllFilesBrowser.cs`, `Package` (around lines 2230-2248), plus a case in the
+  structure check.
+- **Rules:**
+  - **count+offset container** (5 `data/data/tmap/param.pac!p_50*.dat`): u32 count 17, then 17
+    ascending offsets from byte 4, payload from byte 72; 85 entries in total. Add the case and a
+    structure-check branch.
+  - **4-byte prefix before a GPC1** (2 files, `ev99_liner.gp1`, `ev99_ship.gp1`): the prefix
+    decodes as method 1 (9,772 B and 10,756 B), then a GPC stream that decodes to `GPC1` with 2
+    members each. Add the case.
+- **Test:** `Invoke-DqixRuleGaps.ps1` rule 5: 5 containers, 85 entries, 2 prefixed GPC1s, all
+  proved. The PAC structure-check case requested earlier is still needed for the 127 `.pac` files.
+
+## Registry and gate request
+
+`tests/audio/Test-DqixSoundEffectAudit.ps1` is ROM-free (13 checks, PASS, exit 0). Please add it to
+`tests/registry.json` as a `rom-free` entry with `Gate: true`, and to
+`Test-DqixPublicReadiness.ps1` with its PASS evidence. It needs no ROM and no workspace.
+
+None of this turn's new scripts is a root `Test-Dqix*.ps1`, so the registry needs no other change.
+The table and reader drivers need the ROM and stay outside the gate:
+
+- `tests/perfile/Invoke-DqixRuleGaps.ps1`, `tests/perfile/Invoke-DqixPerFilePass.ps1`
+- `tests/readers/script/Invoke-DqixScriptShapes.ps1`
+- `tests/readers/battleaction/Invoke-DqixBattleActionTable.ps1`
+- `tests/readers/event/Invoke-DqixEventScript.ps1`
+- `tests/tables/*/Invoke-Dqix*Table.ps1`
+
+## Columns for the viewer
+
+As reported for items, equipment, monsters, alchemy, quests, and now prices and battle actions:
+
+- Items: `item_id, name, plural, grammar, raw_0x10, name_offset, plural_offset, record_index, source_path`.
+- Prices: `item_id, name, category, buy_price, sell_price, record_index, source_path`.
+- Equipment: `category, entry_index, name, attack, defence, block_chance_tenth_pct, evasion_tenth_pct,
+  critical_tenth_pct, deftness, agility, magical_might, weapon_kind, vocations_mask, coup_bonus,
+  male_allowed, female_allowed, raw_word_0, raw_word_1, raw_word_2`.
+- Monsters: `monster_number, name, code, level, family, metal, kind, radius_1024, height_fx32,
+  battle_size_4096, hp, mp, attack, defence, agility, experience, gold, drop_1, drop_2,
+  drop_chance_step_1, drop_chance_step_2, resistances_21`.
+- Alchemy: `recipe_number, result_item_id, result_name, ingredient_1_id, ingredient_1_name,
+  ingredient_1_count, ingredient_2_id, ingredient_2_name, ingredient_2_count, ingredient_3_id,
+  ingredient_3_name, ingredient_3_count, success_percent, result_category, result_subtype,
+  alchemiracle_recipe, fallback_recipe, rank_by_type, rank_by_name`.
+- Quests: `quest_number, name, text_1 ... text_11`.
+- Battle actions: see `docs/specs/battle-action-table.md`; the summary table is
+  `action_file, section, record_index, tag, value_count, values, string_pool_offset`.
+## Reader families settled after the first handoff (2026-12-11, second pass)
+
+**Data tables (303).** Not one structure: 70 file families. 167 read, 136 refused (74 with no
+layout; the rest are item and monster files already specced). Two proved framings:
+
+- `bstr` text, 125 files (`data/data/bin/bstr.gp2!bstr<NNN>_<lang>.nat`): 12-byte head, u32 number
+  at +0x04 (matches the member name in 125/125), one NUL-terminated text at +0x0C, zero padding.
+  Example `bstr503_en`: `//Zoma// Why do you struggle to live?<PAGE>`. Spec `docs/specs/bstr-table.md`.
+- id/offset string bank, 42 files: head u32 count in bits 0-11, 8-byte entries `(u32 id, u32
+  offset)`, text base `12 + 8K`, offsets relative to it. Families: ttlname0, ttlname1, actmsg
+  (2,950), itm_mob (1,530), actexp (1,165), article, strbtl, qtutomsg, res, item_fn_div. Spec
+  `docs/specs/string-bank.md`.
+
+No layout yet for: itemexpl, strstd, skl_art, item_tmn, enchab, mon_trv1, mon_trv2, itemplace2,
+itemdrop2, actdt_a/b, actdamage_a/b, actname, itembtlprm, tv, expadj, verinfo, mon_moddata,
+mons_info2.
+
+**Screen layers (38).** Layout proved on 38 of 38 (`LI5\0`, `NDS\0`, header 28, layer count at
++0x18 with 28-byte stride and `0x0C == 28 + 28 x count`, name block `32 x slots`, 16-bit tail).
+9 distinct payloads. Spec `docs/specs/lia-screen-layer.md`. The 28-byte record has no named field
+and the tail is not a layer index. Four questions for Agent 01 are in the spec: stride, name slots,
+tail meaning, and which field is the sprite index.
+
+**Effect tables (102, BEFF).** No layout proved and no second decoder written, by design. All 102
+are `.beff` in `.chr` NARCs, 416 to 580 B, 79 are 456 B. A 32-byte prefix is byte-identical in all
+102 (eight u32 words 36, 52, 100, 108, 132, 136, 144, 156) and a one-key value block starts at
++0x20 (2,667 positions holding 1, each followed by a finite float). No public source describes
+BEFF. Raw members dumped to `%TEMP%\a03-effects\raw\` for A/B testing. Questions for Agent 01 are
+in `docs/specs/beff-effect-table.md`.
+
+**Param blocks (13).** `data/data/tmap/param.pac` (ROM 227,885,568, 31,748 B): 13 members
+`p_500`-`p_508`, `p_511`-`p_514`, each 2,417 B. **99 records x 24 B** per file, 1,287 records total,
+stride proved by a marker word `FF 00 00 00` at record +0x04 in 1,287 of 1,287 records, plus a
+41-byte trailer in all 13. No field is named: no public source describes these blocks. Spec
+`docs/specs/param-blocks.md`.
+
+**Opcode and tag names.** `docs/workbench/opcode-names-2026-12-11.md` and the names table
+`%TEMP%\a03-opcodes\opcode-names.csv`. Event: 646,542 instructions, 24 opcodes, **23 named** with
+game-code evidence and 0 check failures, `0x12` raw. Battle action: 115,107 records, 119 tags,
+**21 named**, 98 raw; 67,634 records pass their shape check, 31 fail and are counted (tag 8 on 26,
+tag 1 on 3, tag 79 on 2). The event-script instruction shape is corrected in
+`docs/specs/event-script.md`: three u32 words per instruction, 736 of 736 files.
+
+**Columns for the viewer, new families:**
+
+- bstr text: `number, text, member_name, source_path`.
+- String bank: `family, id, text, entry_index, offset, source_path`.
+- Screen layer: `file, layer_count, name_slots, name_1, name_2, ..., tail_bytes`.
+- Param block: `file, record_index, raw_0x00, raw_0x04, raw_0x08, raw_0x0A, raw_0x0C, raw_0x0F,
+  raw_0x13, raw_0x17` (all raw; names withheld until the reader function is found).
+- Opcode names: `kind (event opcode or battle tag), code, name, count, evidence, validated`.
+## Note for Agent 01 (owner of `docs/specs/stub-events.md` on `v1-01`)
+
+I read `docs/specs/stub-events.md` (read-only; I did not edit it). Please update it, because the
+command stream it calls "not decoded" now has a proved shape on the retail USA ROM.
+
+The three-word instruction shape fits **736 of 736** `.stb` files where the older walk fitted 734:
+
+- instruction = three u32 words: opcode, argument 1, argument 2; opcode `0x15` is followed by a
+  count word and that many value words;
+- 2,489 sections, **646,542 instructions**, **0 of 646,542 checks fail**, every opcode `0x01`-`0x1E`;
+- 23 opcodes named from game-code evidence with a check each, `0x12` stays raw;
+- 17,382 string arguments, 20,335 calls, 4,493 jumps, 3,212 compares;
+- tool `tests/readers/opcodes/Invoke-DqixOpcodeNames.ps1` (exit 0), names table
+  `%TEMP%\a03-opcodes\opcode-names.csv`, doc `docs/workbench/opcode-names-2026-12-11.md`.
+
+Your container table (stamp, `0x1500`, entry offset, `0x40` header, id/offset table) is confirmed by
+the new pass. Please keep the old walk as history and carry the three-word shape as the current one,
+the same way `docs/specs/event-script.md` now does.
+
+Also for the LIA work: the name block is `32 x slots`, not a fixed 64 bytes. Exactly the five
+`lay_rrb_<lang>.lia` members carry 128 bytes, and with `32 x slots` all 38 files validate
+(`0x0C == 28 + 28 x count`, layer count at +0x18). Details and four questions are in
+`docs/specs/lia-screen-layer.md`.
