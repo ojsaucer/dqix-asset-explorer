@@ -98,6 +98,9 @@ public static class DqixCatalogLoad
         foreach (DqixAllFileEntry entry in DqixAllFiles.EnumerateLazy(root))
         {
             if (++seen % 256 == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
+            // A .bin dialogue or label table has no name rule to find it, so its own header is read
+            // here, on the worker, once. Every other family is name-only and costs nothing.
+            DqixResourceCatalog.Classify(entry);
             entries.Add(entry);
         }
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });

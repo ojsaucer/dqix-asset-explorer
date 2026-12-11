@@ -484,6 +484,18 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly Button playMovie = new Button();
     private readonly Button exportMp4 = new Button();
     private readonly DqixMoviePlayer moviePlayer = new DqixMoviePlayer();
+    // The dialogue and label table page: one row per record slot and one per unreferenced string,
+    // with every <...> token left exactly as the ROM stores it.
+    private readonly Panel textHost = new Panel();
+    private readonly DataGridView textGrid = new DataGridView();
+    private readonly Label textSummary = new Label();
+    private readonly Button exportTextTable = new Button();
+    private TableLayoutPanel pageLayout;
+    private DqixTextTable shownTable;
+    private string shownTablePath;
+    public string TextTableSummary { get { return textSummary.Text; } }
+    public int TextTableRowCount { get { return textGrid.Rows.Count; } }
+    public bool TextTableVisible { get { return textHost.Visible; } }
     private int currentIndex = -1;
     private int pageIndex;
     private readonly Label pageLabel = new Label();
@@ -503,6 +515,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         hexByteLimit = hexPreviewBytes > 0 ? hexPreviewBytes : 4096;
         Name = "AllFilesBrowser"; Dock = DockStyle.Fill; BackColor = Color.FromArgb(31, 33, 40);
         TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
+        pageLayout = layout;
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
@@ -610,6 +623,34 @@ public sealed class DqixAllFilesBrowser : UserControl
         layout.Controls.Add(moviePlayer, 0, 3);
         actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportArchive); actions.Controls.Add(exportClip); actions.Controls.Add(loadCatalog);
         layout.Controls.Add(actions, 0, 4);
+        // The text table page. It takes no height until the selected file is a table, so the hex view
+        // and the catalog keep their room.
+        layout.RowCount = 6;
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        textHost.Name = "DialogueTableHost"; textHost.Dock = DockStyle.Fill; textHost.Visible = false;
+        textGrid.Name = "DialogueTableRows"; textGrid.Dock = DockStyle.Fill;
+        textGrid.ReadOnly = true; textGrid.AllowUserToAddRows = false; textGrid.RowHeadersVisible = false;
+        textGrid.AllowUserToResizeRows = false; textGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        textGrid.Columns.Add("record", "record");
+        textGrid.Columns.Add("opcode", "opcode");
+        textGrid.Columns.Add("parameter", "parameter");
+        textGrid.Columns.Add("offset", "byte offset");
+        textGrid.Columns.Add("evidence", "evidence");
+        textGrid.Columns.Add("text", "text (tokens kept)");
+        textGrid.Columns[5].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+        textSummary.Name = "DialogueTableSummary"; textSummary.AutoSize = true; textSummary.ForeColor = Color.White;
+        exportTextTable.Name = "ExportDialogueTable"; exportTextTable.Text = "Export UTF-8 + JSON + CSV";
+        exportTextTable.AutoSize = true;
+        exportTextTable.Click += delegate { ExportTextTableDialog(); };
+        FlowLayoutPanel textBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        textBar.Controls.Add(textSummary); textBar.Controls.Add(exportTextTable);
+        TableLayoutPanel textLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        textLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        textLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        textLayout.Controls.Add(textBar, 0, 0);
+        textLayout.Controls.Add(textGrid, 0, 1);
+        textHost.Controls.Add(textLayout);
+        layout.Controls.Add(textHost, 0, 5);
         status.Text = "No prepared workspace attached."; status.AutoSize = true; status.Name = "AllFileStatus"; status.ForeColor = Color.White;
         searchBox.TextChanged += delegate { ApplyFilter(); };
         familyFilter.SelectedIndexChanged += delegate { ApplyFilter(); };
@@ -910,7 +951,9 @@ public sealed class DqixAllFilesBrowser : UserControl
             status.Text = "All Files unavailable: no prepared workspace directory.";
             return;
         }
-        ApplyEntries(DqixAllFiles.Enumerate(root));
+        List<DqixAllFileEntry> loaded = DqixAllFiles.Enumerate(root);
+        foreach (DqixAllFileEntry entry in loaded) DqixResourceCatalog.Classify(entry);
+        ApplyEntries(loaded);
     }
 
     // Starts the same load on a worker thread. The list changes only when the walk finishes: a cancel
@@ -1330,6 +1373,7 @@ public string SelectMemberMatch(int index)
             if (!String.IsNullOrEmpty(archiveSummary)) status.Text += " - " + archiveSummary;
             LoadArchiveMembers();
             UpdateMovieControls(entry.FullPath);
+            UpdateTextTable(entry);
         }
         catch (Exception error)
         {
@@ -1337,6 +1381,96 @@ public string SelectMemberMatch(int index)
             status.Text = "Hex view failed: " + error.Message;
         }
     }
+
+    // The dialogue and label table page: the reader's records and strings, with every <...> token
+    // visible. A conditional branch token is shown in a different colour, and both branches stay:
+    // v1 must not choose a branch, because the branch is party state at run time.
+    void UpdateTextTable(DqixAllFileEntry entry)
+    {
+        shownTable = null; shownTablePath = null;
+        textGrid.Rows.Clear();
+        textSummary.Text = String.Empty;
+        if (entry == null) { HideTextTable(); return; }
+        string family = DqixResourceCatalog.FamilyOf(entry);
+        if (family != "text") { HideTextTable(); return; }
+        try
+        {
+            DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(entry.FullPath), entry.FullPath);
+            shownTable = table; shownTablePath = entry.FullPath;
+            List<int> referenced = new List<int>();
+            foreach (DqixTextTable.TextSlot slot in table.MenuOrder)
+            {
+                referenced.Add(slot.StringIndex);
+                AddTextRow(slot.Instruction, slot.Opcode, "p" + slot.Parameter, slot.ByteOffset.ToString(), slot.Evidence, slot.Text);
+            }
+            for (int i = 0; i < table.Strings.Count; i++)
+            {
+                if (referenced.Contains(i)) continue;
+                string evidence = i < table.RecordEncodings.Count ? table.RecordEncodings[i] : "unknown";
+                AddTextRow(-1, -1, String.Empty, "-1", evidence + "; file order", table.Strings[i]);
+            }
+            textSummary.Text = table.RecordCount + " record(s), " + table.Strings.Count + " string(s), "
+                + table.Tokens.Count + " token(s) (" + table.TokenOccurrences + " place(s), " + table.ConditionalTokens + " conditional"
+                + (table.ConditionalsBalanced ? String.Empty : ", " + table.UnbalancedConditionals + " unbalanced") + "), unknown: "
+                + (table.UnknownTokens.Count == 0 ? "none" : String.Join(" ", table.UnknownTokens.ToArray()))
+                + (table.InstructionsLand ? String.Empty : "; instruction walk does not land, file order")
+                + (table.InstructionsOnly ? "; no string block" : String.Empty);
+            textHost.Visible = true;
+            if (pageLayout != null && pageLayout.RowStyles.Count > 5) pageLayout.RowStyles[5].Height = 190;
+        }
+        catch (Exception error)
+        {
+            HideTextTable();
+            status.Text += " - text table refused: " + error.Message;
+        }
+    }
+
+    void HideTextTable()
+    {
+        shownTable = null; shownTablePath = null;
+        textGrid.Rows.Clear();
+        textSummary.Text = String.Empty;
+        textHost.Visible = false;
+        if (pageLayout != null && pageLayout.RowStyles.Count > 5) pageLayout.RowStyles[5].Height = 0;
+    }
+
+    void AddTextRow(int instruction, int opcode, string parameter, string offset, string evidence, string text)
+    {
+        string value = text ?? String.Empty;
+        int index = textGrid.Rows.Add(instruction < 0 ? String.Empty : instruction.ToString(),
+            opcode < 0 ? String.Empty : opcode.ToString(), parameter, offset, evidence ?? String.Empty, value);
+        if (HasConditional(value)) textGrid.Rows[index].Cells[5].Style.ForeColor = Color.FromArgb(255, 196, 0);
+    }
+
+    // Any branch keyword, typos included, marks the row: the token is shown, not interpreted.
+    static bool HasConditional(string text)
+    {
+        if (String.IsNullOrEmpty(text)) return false;
+        string upper = text.ToUpperInvariant();
+        return upper.IndexOf("<IF_", StringComparison.Ordinal) >= 0 || upper.IndexOf("<ELSE_", StringComparison.Ordinal) >= 0
+            || upper.IndexOf("<ENDIF_", StringComparison.Ordinal) >= 0 || upper.IndexOf("<END_IF_", StringComparison.Ordinal) >= 0;
+    }
+
+    void ExportTextTableDialog()
+    {
+        if (shownTable == null || shownTablePath == null) { status.Text = "Select a text table first."; return; }
+        using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+        {
+            dialog.Description = "Choose a new folder for this table's UTF-8 text, JSON and CSV";
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            ExportTextTable(dialog.SelectedPath);
+        }
+    }
+
+    // The click path and a test call the same method, so the button never does more than the reader.
+    public string ExportTextTable(string destination)
+    {
+        if (shownTable == null || shownTablePath == null) return "Select a text table first.";
+        try { status.Text = DqixTextActions.Export(shownTablePath, destination); }
+        catch (Exception error) { status.Text = "Text export refused: " + error.Message; }
+        return status.Text;
+    }
+
 
     // The movie controls answer for a .mods row only, and say why they are disabled otherwise.
     void UpdateMovieControls(string path)
