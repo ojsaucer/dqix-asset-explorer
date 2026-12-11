@@ -67,6 +67,32 @@ whole strings and must end exactly at the last byte. `C01M0000.MBK` (51,158 byte
 from the same archive as the `.obg` tiles. The first opcode is `0x69` in all 279 decodable files.
 So the placement half of the minimap is a script; what `0x69` does is not decoded.
 
+## `.MBK`/`.MAP` — the second experiment: what the manifest's strings order in
+
+I took the printable runs of both files in byte order and read the bytes between them.
+
+**`C01M0001.MBK` (14,444 bytes), first runs:** `C01M0001.bmdj`, `p\src\`, `\dat`, then `BMD0`,
+`MDL0L`. **`C01M0000.MBK` (51,158 bytes):** ` C01M0`, `.bmdj`, `p\src\`, `\data\`, `&A0010.col`,
+`&TEX02.nsbtx`.
+
+**Result 1: the strings are not a list of whole names.** In `C01M0000.MBK` the name is cut in two
+(`C01M0` then `.bmdj`) and so is the path (`p\src\` then `\data\`); in `C01M0001.MBK` the same name
+appears whole. The bytes at the cut are control bytes of a coded stream, not padding.
+
+**Result 2: the order inside the file is name, then path, then resources.** The hexdump at offset 8
+of `C01M0001.MBK` reads `38 68 00 90 00 00` then `C01M0001.bmdj` `00` `p\src\` `00` `02 30 31` `00`
+`04 78 01 37` `00` `\dat`. So one area's own file name comes first, then the build path in pieces
+with the numeric path elements encoded (`02` `30 31` = "01"), then the area's members (`A0010.col`,
+`TEX02.nsbtx`), then the embedded `BMD0`/`MDL0` fragments.
+
+**Result 3: there is nothing to check that order against.** `catalog-members-1.tsv` holds no
+`minimap.gp2` row, so the archive's own member order is not available here. That is the gap: a
+decoder can be tested for whole names and for landing on the last byte, but not yet for member
+order.
+
+**State: still unexplained, now with a described record shape** (area name, coded path, resource
+names, embedded blocks). It is not a raster, not a `NARC`, not an image, and not a script.
+
 ## Ranking note
 
 This page covers 554 files, but the index's disjoint table counts only 271 here: the 283 `.bmmp` are

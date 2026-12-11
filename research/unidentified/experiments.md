@@ -17,6 +17,18 @@ files the [index](README.md) counts; LZ10 decoding follows `DqixLzDecompressor.D
 | 5b | `.stb`: find an offset table for the string pool | Fails: 0/736 have a count-plus-ascending-offset table at `0x10`; only 166 have any header word that equals a following string offset. | role explained, layout unexplained |
 | 5c | `.nat`: apply the documented `0x3c` prefix and `0x20` slices | Does not generalise: 3 of 303 files fit. 37 files instead use a 12-byte header then a `(key, offset)` table with ascending keys (2,055 pairs), e.g. `strbtl_de.nat`. | class explained, no single layout |
 
+## Pass 2 — settling the last 1,134 files
+
+| # | Experiment | Result | Group state after |
+| ---: | --- | --- | --- |
+| 6 | `.bin`: walk the records from `0x10` with the game's instruction rule and check the arguments against the string block | **My pass-1 walk was wrong.** I used `ceil(params*2/8)` type bytes and forgot the `align4` padding, so every record after the first was misaligned. With `align4` the walk lands on the block offset in **22,769 of 22,770** files, with 190,487 string parameters. | the `.bin` family is the format `DqixTextTable` already reads; the pass-1 "0 arguments in the block" claim is withdrawn |
+| 7 | the 655 "layout only" `.bin` and the 373 "do not match" | The 655 are **not** text-free: 622 pass the string-count rule with short strings (`attnpc_de.bin` = `Aquila`, `Oskar`, `Dr. Flegmer`, `Noah`, `Thekla` in 37 bytes) and 33 hold Shift-JIS text (`presetdt_*.bin`). The 373 are 325 with `word1 == length` and `word2 == 0`, 163 `NARC`, 42 non-tables and 5 tiny, plus 1 count mismatch. | both buckets named; only the 16-byte empty members stay as they were |
+| 8 | the 325 with an empty string block | `word1 == fileLength` and `word2 == 0` in **325 of 325**: the header declares no string block. 80 of them walk exactly with the instruction rule over the whole file. `bm_dama_txt.bin` is 100 records of opcodes `0x64`–`0x67` and no text. | named: instruction-only tables (menu record lists) |
+| 9 | `.beff`: treat the nine offsets as section starts and diff two files of different size | 14 distinct header groups in 103 files, 79 of them with one header. Sections 0–6 sit at fixed offsets in both files; only the last two move (168→164, 180→172). The tail record shape is `(u32 id, float value)`: an id of `1` beside `1.0` (`0x3F800000`). | still unexplained; structure now mapped (52-byte header, 7 tables, id/float tail) |
+| 10 | `.MBK`: what the manifest's strings order in | The names are stored in pieces, not whole (`C01M0` … `.bmdj`, `p\src\` … `\data\`), with coded bytes at the cuts. The order is area name, then coded path, then members (`A0010.col`, `TEX02.nsbtx`), then the `BMD0`/`MDL0` fragments. `catalog-members-1.tsv` has no `minimap.gp2` row, so the archive's own member order cannot be checked. | still unexplained, record shape described |
+| 11 | `.ncer`: is the cell array really an array? | 138/138 agree on `cellArrayOffset = 24`, the entry array fits the block, and 133/138 have monotonic, in-range entries. 2,493 cells in the group. `sum(tilesX*tilesY)` equals the rest of the block in only 1/138, so the entries are a grid but the tile unit is not proven. | named; cell grid proven; tile storage open |
+| 12 | `.nanr`: the animation bank | 108/108 have `arrayA = 24` and `arrayB = 40`, all three offsets inside the block, and `sequenceCount` 1 (94) or 2 (14). No rule reads the arrays. | named; frames not decoded |
+
 ## What the failures mean
 
 Three of the five `explained` claims in the first pass were "the layout is probably X". Two of those

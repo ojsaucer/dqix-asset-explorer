@@ -64,7 +64,47 @@ every float, which is what you would expect of two effect types with identical p
 - Not claimed: that this is an "effect parameter table". It sits beside effect models and holds
   floats, which is consistent with that, and consistency is not proof.
 
-**State: unexplained.** The one experiment left: follow one offset chain to its end and print the
-float block beside the effect model it names. If the nine entries map one-to-one onto the `.chr`
-package's own members, the table is an index; if not, the nine is a fixed parameter slot list and the
-names come from somewhere else.
+### The second experiment: the nine offsets as section starts
+
+I treated the nine offsets as section starts, measured every section, and diffed two files of
+different size.
+
+**Result 1: there are only 14 distinct header groups in 103 files**, and 79 of them share one header
+(`52,100,108,132,136,144,156,168,180 | 456`). So the nine offsets are a fixed layout, not per-effect
+data.
+
+**Result 2: sections 0…6 sit at fixed positions and do not move between files.** In
+`b006020.beff` (456 bytes) and `ev_feather.beff` (416 bytes) the first seven offsets are identical
+(`52, 100, 108, 132, 136, 144, 156`); only the last two move (`168 → 164`, `180 → 172`).
+
+**Result 3: each section has its own shape.** Measured on `b006020.beff`:
+
+| Section | Bytes | Content |
+| --- | ---: | --- |
+| s0 `[52,100)` | 48 | three ascending offsets `200, 208, 216` — into the tail |
+| s1 `[100,108)` | 8 | one offset `272`, then `0x00010001` |
+| s2 `[108,132)` | 24 | offsets `280, 288, 296` |
+| s3 `[132,136)` | 4 | one word, `12850` (`0x3232`) |
+| s4 `[136,144)` | 8 | `40`, then `0x00010000` |
+| s5 `[144,156)` | 12 | `320, 328, 769` |
+| s6 `[156,168)` | 12 | `352, 368, 513` |
+| s7 `[168,180)` | 12 | `0, 400, 2` |
+| s8 `[180,456)` | 276 | offsets `424, 432, 440`, then 8-byte `(u32 id, float value)` pairs |
+
+**Result 4: the tail record shape is `(u32, float)`.** At `180` the bytes read `90 01 00 00`
+(`400`), `98 01 00 00` (`408`), `01 01 01 01`, then `01 00 00 00 | 00 00 80 3f` repeated: an id of
+`1` beside a float `1.0` (`0x3F800000`), then further `1.0`s and zeros. So the tail is a list of id
+and value pairs, and the sections above it hold the offsets that reach them.
+
+**State: unexplained.** The structure is now mapped — 52-byte header, seven fixed tables, a tail of
+`(u32 id, float value)` pairs — but what the ids index is not decoded, and neither is why the layout
+is fixed at nine sections. The one experiment left: read `s8`'s pairs as (parameter id, value) and
+compare them with the `.chr` model beside the file. If the ids match the model's own material or
+bone indices, the ids are a model join; if they are dense from 1, they are a fixed parameter list.
+
+## The one experiment left for `.beff`
+
+The earlier note stands: follow one offset chain to its end and print the float block beside the
+effect model it names. If the nine entries map one-to-one onto the `.chr` package's own members, the
+table is an index; if not, the nine is a fixed parameter slot list and the names come from somewhere
+else.

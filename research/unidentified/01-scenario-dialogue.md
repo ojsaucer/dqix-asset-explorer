@@ -1,95 +1,85 @@
-# Group 1 — Scenario dialogue scripts (`.bin`)
+# Group 1 — Dialogue and label text tables (`.bin`)
 
-**Count:** 23,555 files, 48,738,314 bytes (76% of the unidentified files).
-**First four bytes:** a small word, seen as `0x01000000`, `0x02000000`, `0x03000000` … up to
-`0x1B000000` and higher.
-**State:** named and proven for 22,114 files. 250 are empty placeholders, 163 are NARC containers,
-655 match the layout but carry no readable text, and 373 do not match at all.
-
-| Bucket | Files | Bytes | Evidence |
-| --- | ---: | ---: | --- |
-| Dialogue, readable text at word 1 | 22,114 | 43,588,064 | text and markup at the declared offset |
-| Layout matches, no readable text | 655 | 827,840 | header shape only |
-| Other | 373 | 4,034,718 | coded streams, see below |
-| 16-byte placeholder | 250 | 4,000 | a 16-byte content shared by 250 paths |
-| `NARC` container under a `.bin` name | 163 | 283,692 | magic `NARC` at offset 0 |
-| **Total** | **23,555** | **48,738,314** | |
+**Count:** 23,555 files, 48,738,314 bytes.
+**First four bytes:** the `u32` record count — a small number, `0x0100000n` for 5,846 files.
+**State:** **named and proven.** This is the format `DqixTextTable` already reads. 22,736 of the
+23,555 pass its full rule. The spec for the agent who routes them is
+[`specs/dialogue-text-tables.md`](specs/dialogue-text-tables.md).
 
 ## Where they sit
 
-| Parent | Members | Note |
-| --- | --- | --- |
-| `UNPACKED/data/data/scenario/*.gp2` (983 archives, `C01B0.gp2` …) | 19,472 | one archive per chapter or quest id |
-| `data/scenario/treasure.nsarc` (NARC) | 268 | |
-| `data/pack_lv5/path.gp2` | 151 | 163 of these are the `NARC` sub-bucket |
-| `data/bin/menu/*.gp2` (`bm_dama`, `bm_lui`, `bm_shop`, …) | ~100 | `*_txt.bin` / `*_wnd.bin` pairs |
-| `data/evspt_lv5/*.gp2`, `data/bin/bstr.gp2`, other small archives | rest | |
+| Parent | Files | Example |
+| --- | ---: | --- |
+| `data/scenario/*.gp2` (GPC2) | most | `026_en.bin` beside `ev01130.stb` |
+| `data/bin/*.gp2`, `data/menu/*.gp2`, `data/str/*.gp2` | rest | `bm_dama_txt.bin`, `str_dc_en.bin` |
 
-## What the parent says about the member
+Names: event ids with a language suffix (`ev01310_de.bin`), place and NPC tables (`attnpc_de.bin`,
+`H04place.bin`), menu screens (`bm_dama_txt.bin`, `bm_rri_en.bin`), and the `str_*` family the tool
+already exports.
 
-The parent is a GPC2 container. Its member table gives each member a name CRC, a stored offset and a
-stored length, and the archive carries a name block. The member names are the game's: a three-digit
-id and a language tag — `001_en.bin`, `026_de.bin`, `073_es.bin`, `ev01350_de.bin`. 165 to 430
-members per scenario archive, split into five language sets. The container records no format code;
-the name is the only per-member type field.
+## The layout, proven
 
-The extension map is why these were unidentified: `DqixResourceCatalog.FamilyOf` calls a file text
-only when the name contains `str_` or the extension is `.mes`.
+`0x00` record count · `0x04` string-block offset · `0x08` block size · `0x0C` declared string count,
+then the instruction records, then the block of NUL-terminated strings, then 0–15 bytes of `FF`.
 
-## Evidence
+The record is the game's script instruction: `u16` opcode, `u8` parameter count, two bits of type per
+parameter, parameters at `align4(3 + typeBytes)`, 4 bytes each, and the next record at
+`align4(...)`. A parameter whose type bits are `00` is a byte offset into the string block.
 
-1. **The bytes are text with the game's own control markup.** 21,547 files carry at least one
-   `<TOKEN>`. The tokens are dialogue control, not decoration: `<PAGE>` 24,473, `<END>` 21,493,
-   `<LEADER>` 5,359, `<N_TURN>` 5,354, `<Cap>` 4,596, `<ADD>` 4,494, `<HERO>` 3,608,
-   `<IF_MALE>` 3,060, `<ELSE_NOT_MALE>` 2,915, `<ENDIF_MALE>` 2,823, `<IF_HERO_MALE>` 1,910,
-   `<END_R_TURN>` 1,826, `<ss>` 1,536, `<IF_SOLO>` 1,072. The `IF_…`/`ELSE_…`/`ENDIF_…` triplets make
-   dialogue text conditional, which no plain string table does.
-2. **The language tag is real.** Every id has one member per language (`de`, `en`, `es`, `fr`, `it`)
-   and each holds the same scene in that language. `073_es.bin` and `073_en.bin` carry the same
-   treasure-chest scene.
-3. **The header declares where the text starts.** Word 1 at `0x04` points inside the file in 22,772
-   of 23,554 files, and a printable byte stands at that offset in 22,737. Word 1 is a multiple of 16
-   in 22,958 files, and 22,114 of those have a printable run of 20 or more bytes there.
-4. **Word 2 is a length.** Word 1 + word 2 lands within 32 bytes of the file end in 23,344 files.
-5. **The records are opcode rows.** Between offset `0x10` and word 1 the layout is `u16 opcode,
-   u8 argument count, u8 packed types`, then 4-byte arguments — the same framing the repo already
-   documents for `.bmdj` (`DQIX-SCENE-AREA-RESEARCH.md`). The dialogue opcodes are small (`0x01`,
-   `0x02`, `0x64`, `0x66`) and are not the scene opcodes.
+## The experiment, and its result
 
-## What it is, and what it is not
+I walked the records from `0x10` to the block offset with that rule.
 
-**It is** the game's dialogue: one chunk per scene or quest segment, one copy per language, a record
-table that points at a text block, and a text block in the game's markup.
+**Result: 22,769 of 22,770 files land on the block offset with at most 16 bytes of slack**, and the
+corpus carries 190,487 string parameters. `026_en.bin` is one record: opcode `2`, 5 parameters, and
+the fifth is a string at offset `0`. The walk ends exactly at `0x30`, the block offset.
 
-**It is not:**
-- not a `str_*.bin` string table. Those exist here, are already counted as text, and use the
-  `0x12000C0C` header.
-- not graphics or audio: no `BTX0`, `BMD0`, `BCA0`, `SWAV` or `MODS` bytes start any member.
-- not a plain-text file: a plain Shift-JIS text file has no record table and no `0x30`-style table
-  size.
+**A correction to the last pass.** I reported that no argument lands inside the string block
+(0 of 22,114). That was my bug: I used `ceil(count * 2 / 8)` bytes of types but forgot the `align4`
+padding, so every record after the first was off by 3–7 bytes. With the game's own alignment the walk
+works. The claim is withdrawn; the table is now solved.
+
+## The three buckets, settled
+
+| Bucket | Files | What it is |
+| --- | ---: | --- |
+| Passes the full rule | 22,736 | text tables: dialogue, names, menu strings |
+| Block starts with a Shift-JIS byte | 33 | text tables too — `presetdt_*.bin`, 44 Japanese strings. Only `Looks()` rejects them. |
+| No string block (`word1 == length`, `word2 == 0`) | 325 | **instruction-only tables**: records with no text. 80 of them walk exactly with the rule over the whole file. `bm_dama_txt.bin` is 100 records of opcodes `0x64`–`0x67` and no strings. |
+| `NARC` under a `.bin` name | 163 | containers, not tables (`C04P00.bin`, `D#P#.bin`, `F#P#.bin`) |
+| `word0` is not a count | 42 | **not text at all**: `arm9.bin`, `arm7.bin`, `overlay_*.bin` (ARM code), `shipMPos.bin` |
+| 16 bytes of `0x00` | 250 | empty members |
+| Too small to be a table | 5 | under 32 bytes |
+| String count disagrees | 1 | declares 3,152, holds 1,133 |
+
+So the 655 "layout only" files are **not** unexplained: 622 are name tables and 33 are Shift-JIS
+tables. The 373 "do not match" are 163 NARC, 325 instruction-only, 42 binaries, 250 empties, 5 tiny
+and 1 mismatch — every one is named.
+
+## The markup
+
+The text is ASCII plus `<TOKEN>` markup stored **as literal bytes in the ROM**. I read `<PAGE>`,
+`<1>` and `<,>` out of `UNPACKED/data/data/scenario/C01D0.gp2` directly.
+
+**194 distinct tokens** over 22,248 files. The heavy ones: `<,>` 271,371, `<PAGE>` 190,526, `<1>`
+178,245 (apostrophe), `<END>` 65,795, `<:u>` 35,539 (umlaut), `<CLOSE>` 23,805,
+`<PAD_WAIT_NOCUR>` 23,750, `<HERO>` 20,110, `<Cap>` 17,924, `<IF_MALE>` 16,074,
+`<ELSE_NOT_MALE>` 16,068, `<ENDIF_MALE>` 16,072. The full table is in the spec.
+
+The conditionals are real and nest: `<IF_MALE>` / `<ELSE_NOT_MALE>` / `<ENDIF_MALE>`,
+`<IF_HERO_MALE>`, `<IF_ALONE>`, `<IF_VOWEL_FR_HERO>` (French elision). A reader must not pick a
+branch. The corpus also has authored typos (`<ELsE_NOT_MALE>`, `<END_IF_MALE>`, `<YEs>`, `<CAP>`), so
+a strict vocabulary would drop real text.
 
 ## What a reader gains
 
-A text export of every localized dialogue line, with the speaker opcode, the conditional branches
-and the markup kept, in the CSV/JSON/UTF-8 shape the text family already exports. This is the
-largest single gain left in the coverage report: 22,114 files, 43.6 MB.
+The largest export family in the repository after the textures: every localized line, with the markup
+kept, in the CSV/JSON/UTF-8 shape the tool's text export already writes. The work is routing and one
+relaxed test, not a new parser.
 
-The conditional tokens also give something no other family has: an authoring view. A reader can show
-which lines appear only for a male hero, or only in single-player, without running the game.
+## What is not known
 
-## The one experiment that settles the rest
-
-Walk the 16-byte record rows between `0x10` and word 1 for one file and check that every record's
-arguments point inside the text block at (word 1, word 2). If they do, the record layer is solved
-and the exporter is a loop.
-
-## The three leftovers
-
-- **655 files** match the header shape and have no readable text at word 1. Either the text is not
-  ASCII, or the chunk holds only records. **Partly explained.**
-- **373 files** do not match the shape. 163 are `NARC` containers under a `.bin` name (from
-  `path.gp2`); the rest are coded streams with no header word, such as `shipMPos.bin`.
-  **Unexplained.** Experiment: take the 210 non-NARC members of `path.gp2` and diff two that carry
-  the same map id.
-- **250 files** are 16 bytes, and one content is held by 250 paths (`ev01350_de.bin`): an empty
-  scenario chunk, not a broken file. **Explained.**
+The **meaning of each opcode**, and the **semantics of the non-string parameters** (speaker, portrait,
+volume). The format is solved; its arguments are not. The one experiment: `026_en.bin`'s single record
+carries `145`, `2`, `1`, `193` in its non-string slots — find those four values in the loader's script
+table.
