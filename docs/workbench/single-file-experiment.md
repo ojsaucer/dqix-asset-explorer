@@ -156,9 +156,10 @@ Measured with `tests/v1-01/Test-DqixMovieOneFile.ps1` from the one file, on
 | decode back | exit 0 with no error |
 | playback | 32 frames painted |
 
-The probe then stops at the player picture step (`DrawToBitmap`), so `player.png` is not produced.
-That is a defect in the probe, not in the export: the MP4, its duration and its decode are all in the
-log before that point.
+The probe's GUI playback stage is not reliable here: of seven runs on 2026-12-11, three painted frames
+and saved `player.png` (7,636 and 7,676 bytes, 17 to 37 frames) and four stalled at the picture step
+without finishing. That is a defect in the probe, not in the export: the MP4, its duration and its
+decode are all in the log before that point, and the suite grades those and reports the stall.
 
 Started without the launcher, the bundle now restarts itself once with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`
 inside the workspace, and a stage mode with no workspace refuses instead of working from the system
