@@ -32,11 +32,12 @@ namespace Dqix.Working
             PreparedLocation found = new PreparedLocation { State = "invalid", Reason = "" };
             if (String.IsNullOrEmpty(workspace)) { found.Reason = "No data workspace was supplied."; return found; }
             found.Workspace = Path.GetFullPath(workspace);
-            CheckpointLocator.Located located;
-            try { located = CheckpointLocator.Find(found.Workspace); }
+            CheckpointLocator.Scan scan;
+            try { scan = CheckpointLocator.ScanWorkspace(found.Workspace); }
             catch (Exception error) { found.Reason = error.Message; return found; }
-            if (located == null) { found.Reason = "No prepared checkpoint was found under this data workspace."; return found; }
-            return Locate(found.Workspace, located.Checkpoint);
+            // The scan refuses a build that did not finish; its own words are what the reader needs.
+            if (scan.Located == null) { found.Reason = scan.Reason; return found; }
+            return Locate(found.Workspace, scan.Located.Checkpoint);
         }
 
         public static PreparedLocation Locate(string workspace, string checkpointPath)
@@ -61,7 +62,15 @@ namespace Dqix.Working
             {
                 string beside = Path.Combine(found.Build, Path.GetFileName(found.RecordedManifests.TrimEnd('\\', '/')));
                 if (Directory.Exists(beside)) found.Manifests = Path.GetFullPath(beside);
-                else if (Directory.Exists(found.RecordedManifests)) found.Manifests = Path.GetFullPath(found.RecordedManifests);
+            }
+            // The folder a moved build reads must be its own. Falling back to the recorded old location
+            // would read another build's data and report it as this one's, so it is not done.
+            if (!String.IsNullOrEmpty(found.Manifests) && !WorkspaceLocator.IsInside(found.Manifests, found.Build))
+            {
+                found.Manifests = null;
+                found.State = "damaged";
+                found.Reason = "The manifest folder is not part of this build. A moved build must carry its own prepared data.";
+                return found;
             }
             if (String.IsNullOrEmpty(found.Manifests))
             {

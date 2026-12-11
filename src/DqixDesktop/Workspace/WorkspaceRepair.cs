@@ -60,7 +60,8 @@ namespace Dqix.Working
             checkpoint["ManifestDirectory"] = found.Manifests;
             checkpoint["DataWorkspace"] = found.Data;
             string json = JsonSerializer.Serialize(checkpoint, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(found.Checkpoint, json);
+            // One step: a reader sees the old checkpoint or the repaired one, never a half-written file.
+            Dqix.Preparation.AtomicFile.Write(found.Checkpoint, json);
 
             result.Action = "rewritten";
             result.Manifests = CountManifests(checkpoint);
@@ -97,7 +98,7 @@ namespace Dqix.Working
             receipt["DataNow"] = found.Data;
             receipt["ManifestsChecked"] = result.Manifests;
             receipt["StageOutputsTouched"] = 0;
-            File.WriteAllText(path, JsonSerializer.Serialize(receipt, new JsonSerializerOptions { WriteIndented = true }));
+            Dqix.Preparation.AtomicFile.Write(path, JsonSerializer.Serialize(receipt, new JsonSerializerOptions { WriteIndented = true }));
             return path;
         }
     }
