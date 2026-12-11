@@ -160,7 +160,7 @@ Phase C (polish and speed): DPI and layout validation, one presentation standard
 | Branch | Head | State | Plan |
 | --- | --- | --- | --- |
 | `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. This turn merged `v1/02`, `v1/03`, `v1/04` (already an ancestor), `v1/05-multimedia` and `v1/06` into this branch, and hosts the cell view in the Sprites tab. It also owns `src/DqixDesktop/Program.cs` (self-test crash exit and report guard), `src/DqixDesktop/Shell/DqixWindowTheme.cs` (no dark handle on spinners) and the S03 assertion in `Test-DqixAreaScenes.ps1`. |
-| `origin/v1/01-infrastructure` | `ab51307` | `docs/specs/`, tests only | Both integration items are taken here (see §5.25): the `NARC` row in `ReadPac` and the `.dat`-as-PAC walk in `tests/v1-01/Measure-DqixScriptOpcodeCensus.ps1`. The script file is identical to the branch copy on purpose, so the merge keeps one copy. Script reader rule already ported in `DqixAreaScenes.ReadScript`. The branch is one commit past the copied script; nothing else is taken. |
+| `origin/v1/01-infrastructure` | `ab51307` | specs, tests, runtime layout, single-file build | **Merged** at `173d59b` (see §5.28). It also changes the viewer, `Program.cs`, `DqixModelResources` and `DqixMovieTools`, so it is not docs-only. The merge brought 11 unregistered `tests/v1-01/` suites, a converter-file requirement, and a drift refresh. |
 | `origin/v1/02-catalog` | `99fbe7e` | merged in `b1a609b` | Cell reader, cell view, pattern attach, and the same-pixel carrier rule. Conflicts resolved by union in `CompileAll2.ps1`, `DqixPreparationStages.ps1` and `dqix-release-files.json`; the viewer kept this branch's cell hosting. |
 | `origin/v1/03-census` | `718afdd` | merged in `a8f931d` | No conflicts. |
 | `origin/v1/04-shell` | `e25d5d5` | already an ancestor | The audio transport was in this branch before this turn. |
@@ -773,3 +773,79 @@ Remaining defect from this pass: `dqix-release-files.json` does not list `DqixAr
 `CompileAll2.ps1` and the viewer compile it. The gate does not check that pairing, so a packaged release
 built from that JSON alone would miss the file. This is recorded, not fixed, because the release set is
 the owner's list.
+
+### 5.28 The cell view is driven from the self-test, v1/01 is merged, and the release list is complete (2026-12-11 20:10)
+
+Machine load: 301-303 processes, 2026-12-11 18:54-20:10. Workspace: accepted `a5bbe96f69256d97`
+(`b-251d452f2153`). Build: Release, 10 warnings, 0 errors. Branch: `csharp-migration`.
+
+**1. The cell view in a running window, without a mouse.** `RunSelfTest` now has a `Cell view` step. It
+opens Sprites, calls `LoadCellBanks`, chooses the first combo item whose package holds exactly one
+NCGR/NCLR/NANR, and lets the combo's own `SelectedIndexChanged` call `ShowCellBank`. It waits for frame
+0, reads the control's composed bitmap through its private `picture` field, and compares that bitmap's
+size with the NCER entry it decodes independently. It also counts opaque pixels and saves
+`02c-cell-view.png`. `Test-DqixUiSmoke.ps1` asserts the row's bank name, the composed size and pixel
+count, the saved picture, and that the picture differs from the other panels.
+
+| Run (accepted workspace) | Result |
+| --- | --- |
+| direct `-SelfTest` | `Cell view PASS chose TEXTURE_2D\pac\d0000069\entry_00002\inst_obj.NCER (1 of 138 bank(s)); frame 0 shows cell 0, 16x16 pixel(s), 92 opaque pixel(s) composed in the control's 16x16 picture` |
+| the saved picture, viewed | a yellow cell on the dark surface, with its caption; not a text-only control |
+| `Test-DqixUiSmoke.ps1 -Workspace ws-clean` | **74 assertions**, 10 panel pictures, 22 workspace pairs, **186 s** |
+| `Test-DqixUiSmoke.ps1 ... -Model ev001_kenhikari.nsbmd` | **77 assertions**, exit 0, **176 s**, 13 of 13 parts textured |
+
+**2. The `-Model` branch had a real failure, and its check was wrong.** The first full `-Model` run
+failed `06-models-render.png is saved and not empty`: the render is real but only **2,437 bytes**,
+because a small model on a dark floor compresses below the old 5,000-byte threshold. The check now reads
+the PNG: it must be **256x192** and hold **8 or more** sampled colours. The observed picture is 256x192
+with **27** colours, and the -Model run passes.
+
+**3. `v1/01-infrastructure` merged at `ab51307` (`173d59b`).** The owner's description was "docs and
+tests only"; the branch also carries the runtime layout, the single-file build and model-converter
+resolution. Conflicts: `Program.cs` (kept the self-test exception guard and took `Open(args, true)`),
+`DqixMovieTools.cs` (kept the one-argument and cancel overloads over v1/01's staged-part body; one
+`ExportMp4` overload was duplicated and one name `ffmpeg` was missing), `RELEASE_NOTES.md` (kept this
+branch's current notes plus a single-file section), and the opcode census script (took v1/01's
+233-line version). Suites after the merge:
+
+| Suite | Result |
+| --- | --- |
+| `Test-DqixNarc.ps1` | **15** (1.3 s) |
+| `Test-DqixTextureCoverage.ps1` | **254** (4.9 s) |
+| `Test-DqixUiSmoke.ps1` | **74** (186 s) |
+
+What the merge broke, and the fix:
+
+1. `DqixModelResources` now requires a converter file in its constructor. `Test-DqixDarkMode.ps1` and
+   `Test-DqixThumbnailShutdown.ps1` build model options for theming and thumbnails only, so each now
+   names a placeholder file that no conversion reads. DarkMode **33**, ThumbnailShutdown **63**.
+2. The merged viewer references the player-preview and movie helpers; two thumbnail suites compiled
+   without them. Their lists now carry the canonical helper set (17 + 12 files added).
+3. `Test-DqixTestRegistry.ps1` found **11** `tests/v1-01/Test-Dqix*.ps1` scripts v1/01 shipped without
+   a registry row. They are registered as `unverified` with the blocker that they never ran on this
+   branch. Registry now **2,637 checks, 230 scripts, 130 gate suites, 14 unverified**.
+4. The helper-drift record was stale after the merge and the new cell step: `DqixTextureViewer.cs` is
+   now **2,716 differing line(s) in 141 hunks**, hash `16da6bf2…`; the record is regenerated and
+   `Test-DqixHelperDrift.ps1` passes its **18** checks.
+
+**4. The release-file gap is closed.** `DqixAreaModelManifest.cs` is in `dqix-release-files.json` and
+classified application-only in `DqixPreparationStages.ps1`, because no preparation stage reads it
+(`Test-DqixPreparationIncremental.ps1` **404**). `Test-DqixReleaseSafety.ps1` now asserts the two
+counts: **90** root `.cs` files the desktop project compiles = **80** shipped + **3** `Test-*.cs` + **7**
+analysis-only helpers (`DqixAdditiveCohort`, `DqixContactSheet`, `DqixContextRefinement20261012`,
+`DqixCoverage`, `DqixSymbolNativeAudit`, `DqixTextureGapAnalysis`, `DqixTextureRoundTrip`); any other
+unshipped helper fails the gate. ReleaseSafety **113** checks (6.4 s).
+
+**5. The capture trial-hide case is named and unproven.** `Test-DqixCaptureTrialHide.ps1` checks five
+source facts (the skip list, the visible handled spinners, the one-at-a-time hide, the named skip text,
+the throw when nothing helps) and prints `UNPROVEN`. Its registry row is `unverified`, `Gate: false`,
+with the precondition: `DrawWindow` must throw while printing, with a visible `UpDownBase` spinner. No
+argument or hook produces that throw, and every capture so far painted on the first try.
+
+**Gate after all of it:** `Test-DqixPublicReadiness.ps1` **exit 0**, all **130** ROM-free suites, one
+skip (`Test-DqixObg.ps1` cannot read the research CSV outside the repo).
+
+Branch heads: `csharp-migration` **9fa8023**; `v1/02-catalog` **e8820f6** is **not merged** (Agent 02 is
+still working, by the owner's instruction); `v1/03-census` 718afdd, `v1/04-shell` e25d5d5,
+`v1/05-multimedia` 96d5bb6, `v1/06-desktop` cee818a are merged; `v1/01-infrastructure` ab51307 is now
+merged.

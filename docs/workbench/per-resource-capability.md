@@ -290,6 +290,11 @@ panel.Controls.Add(view);
 The panel draws frame 0 of the first sequence. `Step()` is not yet on a timer, so the other frames are
 not animated in the window; the family probe still writes every frame.
 
+The self-test drives that path without a mouse (2026-12-11): it fills the box, selects the first
+bindable `.NCER` through the combo, waits for frame 0, and checks the control's composed bitmap against
+the NCER entry (16x16, 92 opaque pixels on the accepted workspace). `Test-DqixUiSmoke.ps1` asserts the
+report row and the saved `02c-cell-view.png`.
+
 `ShowFrame` returns false and writes the reason to `Status` when it cannot draw. `Step()` moves to the next
 frame for a host timer, and stops at the last frame for loop modes 1 and 3.
 
