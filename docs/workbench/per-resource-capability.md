@@ -711,7 +711,8 @@ head first, where `Nitro3D_AttachTextureImage` never replaces a name an earlier 
 later-loaded bank wins, and the BMDJ mask only picks the model used to retarget animations.
 
 The rule is in `DqixZoneBankIndex`: each area keeps its `.nsbtx` members in archive index order, and a
-model no record names binds from those banks last-loaded first.
+model binds from those banks last-loaded first. VIS-01 later made that the only selector for every
+model; the section after container membership records it.
 
 | Reading | Before | After |
 | --- | --- | --- |
@@ -745,6 +746,32 @@ names the variant.
 What would settle the 169: a bank that carries the name (for the 24), a record that names a bank, or a
 zone archive that stores them (for the 49 hair files, which are closed as **no zone in this build**). The
 build holds none of the three, so they stay open with the reason counted.
+
+### VIS-01: the chain selects for every model, the mask only retargets
+
+`Attach` still consulted the BMDJ `0x6c` mask first. The loader does not: `func_02014d80` matches the mask
+against a chain node to retarget animations, and textures come from the loop over every chain node.
+`Attach` now resolves the area (placement record or archive membership), walks that area's banks
+last-loaded first, stops for a name at the first bank that carries it, and keeps the model's own `TEX0`
+first. `RetargetFor` exposes the record's bank for animation only.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image | 12,827 | **12,915** of 12,996 mesh-bearing |
+| Models that gained an image | - | **88** |
+| Models that gained more images and already had one | - | 98 files |
+| Models that lost an image or lost a texture | - | **0** |
+| Mesh-bearing models still untextured | 169 | **81** (57 name in two banks, 24 name in no bank) |
+
+Row by row against the membership census: 88 gained, 0 lost, 0 decreased. The extra images come from banks
+later in the chain that the record's bank did not carry. The four scene variants read the shared
+`O00.ambl`/`O01.ambl` through the AMBL path the scan recorded, not `area + ".ambl"`.
+
+The 24 names did not change: `b03m05win02`, `d08m03gds06`, `f01sta01`, `m12m01gds31`, `r01m07lgt07`,
+`s04m00dor01`, `t60stn07`, `x04m09eye01` and `x04m09eye02`. No `.nsbtx` in the build carries one, the raw
+USA ROM holds none of the strings, and the only other container that holds one is another model
+(`R02M0300`, its own `TEX0`). A model may not borrow another model's embedded texture, so these stay open
+with the reason counted.
 ### Animation clips: first inventory, 2026-12-11
 
 Step one of the animation directive (inspect, then play back, then export, then material, texture and

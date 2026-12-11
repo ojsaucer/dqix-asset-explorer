@@ -241,11 +241,12 @@ The BMDJ mask in the record does **not** choose the texture bank. In `func_02014
 `var24->CreateData(var1->unknown_4_, var5, &var8->model_)`, the animation retarget. Textures come from
 the loop over every chain node, which runs before that.
 
-**What the product does.** `DqixZoneBankIndex` keeps each area's `.nsbtx` members in AMBL NARC index
-order. When no record names a bank, `Attach` binds the model's missing names from those banks in
-**reverse** order, the last loaded first, and stops for a name once a bank carries it. A name in the
-model's own `TEX0` is never replaced. The banks are read from the area archive on demand, so the index
-holds no extra bank bytes.
+**What the product does (VIS-01).** `DqixZoneBankIndex` keeps each area's `.nsbtx` members in AMBL NARC
+index order. `Attach` resolves the area from the placement record or from archive membership, then binds
+the model's missing names from those banks in **reverse** order, the last loaded first, and stops for a
+name once a bank carries it. A name in the model's own `TEX0` is never replaced. The record's mask is
+exposed only through `RetargetFor`, for animation retargeting. The banks are read from the area archive
+on demand, and the AMBL path of each area is kept, so the shared `O00`/`O01` companion is read too.
 
 | Reading | Before | After |
 | --- | --- | --- |
@@ -253,6 +254,19 @@ holds no extra bank bytes.
 | Models that gained an image | - | **327** |
 | Models that lost an image | - | **0** |
 | Mesh-bearing models still untextured | 1,960 | **1,633** |
+
+VIS-01, after the chain became the only selector and container membership was added:
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image (13,162 files) | 12,827 | **12,915** of 12,996 mesh-bearing |
+| Models that gained an image | - | **88** |
+| Models that lost an image or lost a texture | - | **0** |
+| Mesh-bearing models still untextured | 169 | **81** (57 name in two banks, 24 name in no bank) |
+
+The 88 are models whose area stores a bank beyond the one the record named; the record's bank did not
+carry the name. `Attach` now stamps each attached texture with its bank (`DqixNsbmdTexture.Bank`), so a
+report names the source per name.
 
 Row by row against the previous census: 327 gained, 0 lost, 0 changed for any other reason. The 327 are
 models whose area record was refused with two or more stored banks (292), with no stored bank (21), with

@@ -13,6 +13,11 @@ section. A bank carries exactly that image name. Four cases:
   - two banks carry the name with different texels: the export writes no image, because the rule
     cannot choose a picture;
   - the model names an image no bank carries: the export writes no image.
+It also proves the area zone chain (VIS-01) with the same builders: a synthetic AMBL archive stores two
+banks in archive index order, both carry the same name with different texels, and a BMDJ record whose
+mask names the first bank must not select it. The model must take the image from the last bank loaded,
+and the record mask must stay available as the animation retarget. A model label that two area archives
+store with no record is refused.
 #>
 [CmdletBinding()]
 param()
@@ -201,6 +206,91 @@ function New-Bank([string]$TextureName, [byte]$Fill = 0x11) {
     return ,$b
 }
 
+# A NARC with one flat named root: BTAF allocation table, BTNF name table, GMIF payload.
+function New-Narc([string[]]$MemberNames, [byte[][]]$Payloads) {
+    $names = [Collections.Generic.List[byte]]::new()
+    foreach ($name in $MemberNames) { $names.Add([byte]$name.Length); foreach ($c in $name.ToCharArray()) { $names.Add([byte][char]$c) } }
+    $names.Add(0)
+    while (($names.Count % 4) -ne 0) { $names.Add(0) }
+    $btaf = 12 + 8 * $MemberNames.Count
+    $btnf = 16 + $names.Count
+    $data = 0
+    foreach ($payload in $Payloads) { $data += $payload.Length }
+    $total = 16 + $btaf + $btnf + 8 + $data
+    $b = New-Object byte[] $total
+    Ascii $b 0 'NARC'
+    U16 $b 4 0xFFFE
+    U16 $b 6 0x100
+    U32 $b 8 $total
+    U16 $b 0x0C 16
+    U16 $b 0x0E 3
+    Ascii $b 16 'BTAF'
+    U32 $b 20 $btaf
+    U16 $b 24 $MemberNames.Count
+    $cursor = 0
+    for ($i = 0; $i -lt $MemberNames.Count; $i++) { U32 $b (28 + $i * 8) $cursor; $cursor += $Payloads[$i].Length; U32 $b (28 + $i * 8 + 4) $cursor }
+    $table = 16 + $btaf
+    Ascii $b $table 'BTNF'
+    U32 $b ($table + 4) $btnf
+    U32 $b ($table + 8) 8
+    U16 $b ($table + 12) 0
+    U16 $b ($table + 14) 1
+    [Array]::Copy($names.ToArray(), 0, $b, $table + 16, $names.Count)
+    $stream = $table + $btnf
+    Ascii $b $stream 'GMIF'
+    U32 $b ($stream + 4) (8 + $data)
+    $at = $stream + 8
+    foreach ($payload in $Payloads) { [Array]::Copy($payload, 0, $b, $at, $payload.Length); $at += $payload.Length }
+    return ,$b
+}
+
+# A BMBL or BMDJ instruction stream: opcode, argument count, tag nibbles, values, then the string block.
+function New-Script([object[]]$Ops) {
+    $strings = [IO.MemoryStream]::new()
+    $blocks = [Collections.Generic.List[byte[]]]::new()
+    foreach ($op in $Ops) {
+        $argc = $op.Args.Count
+        $head = (3 + [int][Math]::Ceiling($argc / 4.0) + 3) -band (-bnot 3)
+        $block = [byte[]]::new($head + $argc * 4)
+        [BitConverter]::GetBytes([uint16]$op.Code).CopyTo($block, 0)
+        $block[2] = [byte]$argc
+        for ($i = 0; $i -lt $argc; $i++) {
+            $arg = $op.Args[$i]
+            $tag = 3 + [int][Math]::Floor($i / 4)
+            $block[$tag] = $block[$tag] -bor ([byte]$arg.Kind -shl (2 * ($i % 4)))
+            if ($arg.Kind -eq 0) {
+                $bytes = [Text.Encoding]::ASCII.GetBytes([string]$arg.Value)
+                $at = [int]$strings.Position
+                $strings.Write($bytes, 0, $bytes.Length)
+                $strings.WriteByte(0)
+                [BitConverter]::GetBytes([int]$at).CopyTo($block, $head + $i * 4)
+            }
+            elseif ($arg.Kind -eq 2) { [BitConverter]::GetBytes([single]$arg.Value).CopyTo($block, $head + $i * 4) }
+            else { [BitConverter]::GetBytes([int]$arg.Value).CopyTo($block, $head + $i * 4) }
+        }
+        $blocks.Add($block)
+    }
+    $body = 0
+    foreach ($block in $blocks) { $body += $block.Length }
+    $all = [IO.MemoryStream]::new()
+    $header = [byte[]]::new(16)
+    [BitConverter]::GetBytes([int]$Ops.Count).CopyTo($header, 0)
+    [BitConverter]::GetBytes([int](16 + $body)).CopyTo($header, 4)
+    [BitConverter]::GetBytes([int]$strings.Length).CopyTo($header, 8)
+    $all.Write($header, 0, 16)
+    foreach ($block in $blocks) { $all.Write($block, 0, $block.Length) }
+    $text = $strings.ToArray()
+    $all.Write($text, 0, $text.Length)
+    return ,$all.ToArray()
+}
+function New-IntArg([int]$Value) { return [pscustomobject]@{ Kind = 1; Value = $Value } }
+function New-TextArg([string]$Value) { return [pscustomobject]@{ Kind = 0; Value = $Value } }
+function New-RealArg([double]$Value) { return [pscustomobject]@{ Kind = 2; Value = $Value } }
+function New-Group([string]$Name) { return [pscustomobject]@{ Code = 0x65; Args = @((New-IntArg 0), (New-RealArg 0), (New-RealArg 0), (New-RealArg 0), (New-TextArg $Name)) } }
+function New-BankName([string]$Name) { return [pscustomobject]@{ Code = 0x6c; Args = @((New-IntArg 0), (New-TextArg $Name)) } }
+function New-Record([int]$Key, [string]$Name, [int]$Mask) { return [pscustomobject]@{ Code = 0x6c; Args = @((New-IntArg $Key), (New-TextArg $Name), (New-IntArg 0), (New-IntArg $Mask)) } }
+function New-Name([string]$Name) { return [pscustomobject]@{ Code = 0x70; Args = @((New-TextArg $Name)) } }
+
 $run = Join-Path ([IO.Path]::GetTempPath()) ('dqix-gltf-external-' + [Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($run) | Out-Null
 try {
@@ -254,7 +344,43 @@ try {
     $missing = [DqixGltfExport]::Export($missingPath, $null, (Join-Path $run 'missing'))
     Assert 'A name no bank carries writes no image' ($missing.Images -eq 0 -and $missing.TexturedMeshes -eq 0)
 
-    Write-Host "PASS: glTF external texture resolution; $checks check(s)."
+    # VIS-01: the zone chain decides the texels. The AMBL stores two banks, both carry the name
+    # "shared" with different texels, and the BMDJ record's mask names the first bank. If the mask
+    # selected texels, the first bank would win; the game loads banks in archive index order and
+    # prepends each, so the last one loaded is the head and must win.
+    $zoneRoot = Join-Path $run 'zone'
+    $map = Join-Path $zoneRoot 'data\data\map'
+    [IO.Directory]::CreateDirectory($map) | Out-Null
+    $bankA = New-Bank 'shared' 0x11
+    $bankB = New-Bank 'shared' 0x22
+    $unit = New-Model 'shared'
+    $ambl = New-Narc @('TST.bmbl', 'BANKA.nsbtx', 'BANKB.nsbtx') @((New-Script @((New-Group 'TST'), (New-BankName 'BANKA'), (New-BankName 'BANKB'))), $bankA, $bankB)
+    $amdj = New-Narc @('TST.bmdj', 'TST0000.nsbmd') @((New-Script @((New-Name 'BANKA'), (New-Record 0 'TST0000' 1))), $unit)
+    [IO.File]::WriteAllBytes((Join-Path $map 'TST.ambl'), $ambl)
+    [IO.File]::WriteAllBytes((Join-Path $map 'TST.amdj'), $amdj)
+
+    $zones = [DqixZoneBankIndex]::Index($zoneRoot)
+    Assert 'The zone chain keeps the AMBL archive index order' (($zones.LoadOrder('TST') -join ',') -ceq 'BANKA,BANKB')
+    $chained = [DqixNsbmd]::Read($unit, 'TST0000.nsbmd')
+    $taken = $zones.Attach($chained, 'TST0000')
+    Assert 'A model takes its image from the last bank the area loads' ($taken -eq 1 -and $null -ne $chained.FindTexture('shared') -and $chained.FindTexture('shared').Bank -ceq 'BANKB')
+    Assert 'The record mask stays the retarget selector and names the first bank' ($null -ne $zones.RetargetFor('TST0000') -and $zones.RetargetFor('TST0000').Bank -ceq 'BANKA')
+    Assert 'The other bank also carries the name, so both banks were real candidates' ($null -ne $chained.FindTexture('shared').Rgba)
+
+    # Two area archives store the same model label and no record places it: refused, not ranked.
+    $twice = Join-Path $run 'zone-two'
+    $map2 = Join-Path $twice 'data\data\map'
+    [IO.Directory]::CreateDirectory($map2) | Out-Null
+    $other = New-Bank 'shared' 0x33
+    [IO.File]::WriteAllBytes((Join-Path $map2 'TST.ambl'), (New-Narc @('TST.bmbl', 'BANKA.nsbtx') @((New-Script @((New-Group 'TST'), (New-BankName 'BANKA'))), $bankA)))
+    [IO.File]::WriteAllBytes((Join-Path $map2 'TST.amdj'), (New-Narc @('TST.bmdj', 'TST0000.nsbmd') @((New-Script @((New-Name 'BANKA'))), $unit)))
+    [IO.File]::WriteAllBytes((Join-Path $map2 'OTH.ambl'), (New-Narc @('OTH.bmbl', 'BANKA.nsbtx') @((New-Script @((New-Group 'OTH'), (New-BankName 'BANKA'))), $other)))
+    [IO.File]::WriteAllBytes((Join-Path $map2 'OTH.amdj'), (New-Narc @('TST0000.nsbmd') @(, $unit)))
+    $two = [DqixZoneBankIndex]::Index($twice)
+    $twiceModel = [DqixNsbmd]::Read($unit, 'TST0000.nsbmd')
+    Assert 'A label two area archives store with no record is refused' ($null -eq $two.ChainAreaFor('TST0000') -and $two.Attach($twiceModel, 'TST0000') -eq 0 -and $two.AreaConflict -eq 0)
+
+    Write-Host "PASS: glTF external texture resolution and zone-chain selection; $checks check(s)."
 }
 finally {
     [DqixGltfExport]::Options = $null

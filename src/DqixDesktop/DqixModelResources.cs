@@ -3475,6 +3475,9 @@ public sealed class DqixNsbmdTexture
     // The palette the material asked for (PLTT_BASE) and how many the file offers. A texture with
     // several palettes is one image reused with different colours, so both are kept.
     public int PaletteIndex, PaletteCount;
+    // Provenance of the texels: the container that supplied this image, empty when the model's
+    // own TEX0 carried it. Kept on the texture so a report can name the bank per name.
+    public string Bank;
 }
 
 public sealed class DqixNsbmdModel
@@ -3596,6 +3599,7 @@ public sealed class DqixNsbtx
         foreach (DqixNsbmdTexture candidate in carrier.Textures)
         {
             if (model.FindTexture(candidate.Name) != null) continue;
+            candidate.Bank = source;
             model.Textures.Add(candidate);
             added++;
         }
@@ -3621,6 +3625,7 @@ public sealed class DqixNsbtx
             DqixNsbmdTexture candidate = carrier.FindTexture(name);
             if (candidate == null || candidate.Rgba == null) continue;
             if (model.FindTexture(name) != null) continue;
+            candidate.Bank = source;
             model.Textures.Add(candidate);
             added++;
         }
@@ -3636,6 +3641,7 @@ public sealed class DqixNsbtx
         DqixNsbtx texture = Read(bytes, source);
         int before = model.Textures.Count;
         DqixNsbmd.ReadTex0(bytes, texture.TexOffset, model, source);
+        for (int i = before; i < model.Textures.Count; i++) model.Textures[i].Bank = source;
         return model.Textures.Count - before;
     }
 }
@@ -3779,11 +3785,11 @@ public sealed class DqixNsbtxLibrary
     }
 }
 
-// The area loader is the game's own record for which bank a placed model may draw texels from: the
-// AMBL archive of an area stores the banks, and the BMDJ record of a model names banks through its
-// 0x6c mask or, with a zero mask, takes every bank the area stores. This index keeps exactly that
-// relationship by resource name and binds only when the record leaves one candidate bank; two or
-// more candidates are refused with the count, and no candidate is refused as absent.
+// The area loader is the game's own rule for which texels a placed model draws. Two independent
+// facts link a model to an area: the BMDJ 0x6c record that places it, and membership of the area's
+// model archive. From that area the game builds a zone chain of every bank the AMBL stores, in archive
+// index order, and the last bank loaded is the head. Attach walks that chain. The record's mask is an
+// animation retarget selector and never chooses texels.
 public sealed class DqixZoneBankIndex
 {
     public sealed class Binding
@@ -3796,10 +3802,10 @@ public sealed class DqixZoneBankIndex
     static readonly Dictionary<string, DqixZoneBankIndex> Cache = new Dictionary<string, DqixZoneBankIndex>(StringComparer.OrdinalIgnoreCase);
     public string Root;
     public int Areas, Pairs, Declarations, Resolved, Several, Absent;
-    // Models whose texels came from the area's bank load order after no record named one.
-    public int LoadOrderBound;
-    // Models whose only link to an area is being a member of its model archive (no record names them).
-    public int MemberBound;
+    // Models whose texels came from the area's zone chain (VIS-01), split by which fact named the area:
+    // the placement record or the model archive membership. AreaConflict counts models the chain
+    // refused because two pieces of evidence named different areas.
+    public int ChainBound, ChainFromRecord, ChainFromMembership, AreaConflict;
     readonly Dictionary<string, string> memberAreas = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> memberShared = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public int MemberKnown { get { return memberAreas.Count; } }
@@ -3808,6 +3814,8 @@ public sealed class DqixZoneBankIndex
     // The banks each area stores, in the archive index order the loader walks. The loader prepends each
     // texture set to the zone chain, so the last one it loads is the first one a later model sees.
     readonly Dictionary<string, List<string>> areaLoadOrder = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+    // The AMBL each area's chain comes from. O00a/O00b share O00.ambl, so area + ".ambl" is not a path.
+    readonly Dictionary<string, string> areaAmblPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, byte[]> areaBankBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Binding> refused = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, byte[]> banks = new Dictionary<string, byte[]>(StringComparer.Ordinal);
@@ -3957,6 +3965,7 @@ public sealed class DqixZoneBankIndex
                     if (!String.IsNullOrEmpty(bankName)) orderList.Add(bankName);
                 }
                 areaLoadOrder[area] = orderList;
+                areaAmblPath[area] = amblPath;
                 // A model file that sits inside an area's model archive belongs to that area by
                 // container membership. Two areas that hold the same name are refused, not ranked.
                 foreach (KeyValuePair<string, DqixAreaScenes.Member> member in amdj.Members)
@@ -4022,8 +4031,11 @@ public sealed class DqixZoneBankIndex
         refused[name] = binding;
     }
 
-    // Binds the names this model asks for from the one bank its area record allows. Returns how many
-    // requested names now hold decoded texels.
+    // VIS-01: the game selects texels by the zone chain, not by the BMDJ record. The AMBL loads every
+    // bank it stores in archive index order and prepends each to the chain, so the last loaded bank is
+    // the head; a placed model asks the head first and the first bank that carries a name keeps it.
+    // The 0x6c mask names the chain node whose model data gets the animation retarget; it selects no
+    // texels. A name the model's own TEX0 already carries is never replaced.
     public int Attach(DqixNsbmdModel model, string modelName)
     {
         if (model == null) return 0;
@@ -4035,47 +4047,15 @@ public sealed class DqixZoneBankIndex
             wanted.Add(material.TextureName);
         }
         if (wanted.Count == 0) return 0;
-        Binding binding = BindingFor(modelName);
-        if (binding == null)
+        string area = ChainAreaFor(model, modelName);
+        if (area == null) return 0;
+        int added = AttachAreaBanks(model, area, wanted);
+        if (added > 0)
         {
-            int byOrder = AttachInLoadOrder(model, modelName, wanted);
-            if (byOrder > 0) LoadOrderBound++;
-            else
-            {
-                // A prepared copy is often named decoded.nsbmd, so the file stem is not the model name;
-                // the name inside the BMD0 is, and that is what the area archive member carries.
-                string memberName = modelName;
-                string memberArea = null;
-                if (String.IsNullOrEmpty(memberName) || memberShared.Contains(memberName) || !memberAreas.TryGetValue(memberName, out memberArea))
-                {
-                    memberArea = null;
-                    memberName = model.ModelName;
-                    if (!String.IsNullOrEmpty(memberName) && !memberShared.Contains(memberName)) memberAreas.TryGetValue(memberName, out memberArea);
-                }
-                if (memberArea != null && AttachAreaBanks(model, memberArea, wanted) > 0) MemberBound++;
-            }
-            int found = 0;
-            foreach (string name in wanted)
-            {
-                DqixNsbmdTexture texture = model.FindTexture(name);
-                if (texture != null && texture.Rgba != null) found++;
-            }
-            return found;
+            ChainBound++;
+            if (HasRecordArea(model, modelName)) ChainFromRecord++; else ChainFromMembership++;
         }
-        byte[] bytes = BankBytes(binding);
-        if (bytes == null) return 0;
-        try { if (DqixNsbtx.AttachNames(bytes, model, binding.Bank, wanted) > 0) model.HasEmbeddedTextures = true; }
-        catch (InvalidDataException) { return 0; }
         int resolved = 0;
-        foreach (string name in wanted)
-        {
-            DqixNsbmdTexture texture = model.FindTexture(name);
-            if (texture != null && texture.Rgba != null) resolved++;
-        }
-        if (MissingNames(model, wanted) == 0) return resolved;
-        int fromLoadOrder = AttachInLoadOrder(model, modelName, wanted);
-        if (fromLoadOrder > 0) LoadOrderBound++;
-        resolved = 0;
         foreach (string name in wanted)
         {
             DqixNsbmdTexture texture = model.FindTexture(name);
@@ -4084,21 +4064,90 @@ public sealed class DqixZoneBankIndex
         return resolved;
     }
 
-    static int MissingNames(DqixNsbmdModel model, List<string> wanted)
+    bool HasRecordArea(DqixNsbmdModel model, string modelName)
     {
-        int missing = 0;
-        foreach (string name in wanted) if (model.FindTexture(name) == null) missing++;
-        return missing;
+        foreach (string name in LabelsOf(model, modelName)) if (RecordAreaOf(name) != null) return true;
+        return false;
     }
 
-    // No record named a bank, so the loader's own order decides: every bank the area stores is a texture
-    // set in the zone chain, each added in front of the last, so the last one read is the first one the
-    // model sees. A name the model's own TEX0 holds was already attached and is never replaced.
-    int AttachInLoadOrder(DqixNsbmdModel model, string modelName, List<string> wanted)
+    // Where the model's texels come from: the area whose zone chain the game builds around it. Two
+    // labels are tried, the file stem and then the BMD0 name, because a prepared copy is often stored
+    // as decoded.nsbmd. Two areas that disagree are refused, not ranked.
+    public string ChainAreaFor(DqixNsbmdModel model, string modelName)
     {
-        Binding refusal = RefusalFor(modelName);
-        if (refusal == null || String.IsNullOrEmpty(refusal.Area)) return 0;
-        return AttachAreaBanks(model, refusal.Area, wanted);
+        string area = null;
+        foreach (string name in LabelsOf(model, modelName))
+        {
+            string candidate = ChainAreaFor(name);
+            if (candidate == null) continue;
+            if (area == null) area = candidate;
+            else if (!String.Equals(area, candidate, StringComparison.OrdinalIgnoreCase)) { AreaConflict++; return null; }
+        }
+        return area;
+    }
+
+    // The area a label belongs to. The record that places the model and the archive that stores its
+    // file are independent evidence; when both name an area and the areas differ, this returns null.
+    // A label stored in two archives with no record is refused for the same reason.
+    public string ChainAreaFor(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) return null;
+        string name = modelName.Trim();
+        string recordArea = RecordAreaOf(name);
+        string memberArea;
+        bool shared = memberShared.Contains(name);
+        memberAreas.TryGetValue(name, out memberArea);
+        if (recordArea != null)
+        {
+            if (!shared && memberArea != null && !String.Equals(memberArea, recordArea, StringComparison.OrdinalIgnoreCase)) return null;
+            return recordArea;
+        }
+        return shared ? null : memberArea;
+    }
+
+    string RecordAreaOf(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) return null;
+        Binding binding;
+        if (bound.TryGetValue(modelName.Trim(), out binding) && !String.IsNullOrEmpty(binding.Area)) return binding.Area;
+        if (refused.TryGetValue(modelName.Trim(), out binding) && !String.IsNullOrEmpty(binding.Area)) return binding.Area;
+        return null;
+    }
+
+    static List<string> LabelsOf(DqixNsbmdModel model, string modelName)
+    {
+        var labels = new List<string>();
+        if (!String.IsNullOrEmpty(modelName)) labels.Add(modelName.Trim());
+        if (model != null && !String.IsNullOrEmpty(model.ModelName) && !labels.Contains(model.ModelName.Trim())) labels.Add(model.ModelName.Trim());
+        return labels;
+    }
+
+    // Animation retargeting only: the 0x6c mask names the chain node whose model data the loaded clips
+    // are applied to. It never selects texels; Attach walks the chain instead.
+    public Binding RetargetFor(string modelName) { return BindingFor(modelName); }
+
+    // The banks an area loads, in archive index order (the order the loader walks).
+    public List<string> LoadOrder(string area)
+    {
+        List<string> order;
+        if (String.IsNullOrEmpty(area) || !areaLoadOrder.TryGetValue(area, out order)) return new List<string>();
+        return new List<string>(order);
+    }
+
+    // What supplied the texels, read back from each attached texture's own bank stamp. This is
+    // provenance, not a selection.
+    public static string BankSourceOf(DqixNsbmdModel model)
+    {
+        if (model == null) return null;
+        var names = new List<string>();
+        foreach (DqixNsbmdTexture texture in model.Textures)
+        {
+            if (String.IsNullOrEmpty(texture.Bank)) continue;
+            string name = Path.GetFileNameWithoutExtension(texture.Bank);
+            if (name.Length > 0 && !names.Contains(name)) names.Add(name);
+        }
+        if (names.Count == 0) return null;
+        return "area bank " + names[0] + (names.Count > 1 ? " (+" + (names.Count - 1) + " more)" : "");
     }
 
     int AttachAreaBanks(DqixNsbmdModel model, string areaName, List<string> wanted)
@@ -4135,7 +4184,8 @@ public sealed class DqixZoneBankIndex
         byte[] bytes = null;
         try
         {
-            string path = Path.Combine(Root, area + ".ambl");
+            string path;
+            if (!areaAmblPath.TryGetValue(area, out path)) path = Path.Combine(Root, area + ".ambl");
             if (File.Exists(path))
             {
                 DqixAreaScenes.Archive archive = DqixAreaScenes.ReadArchive(path, System.Threading.CancellationToken.None);
@@ -4364,8 +4414,8 @@ public static class DqixNsbmd
         DqixZoneBankIndex zones = DqixZoneBankIndex.Index(libraryRoot);
         if (zones != null && zones.Attach(model, zoneName) > 0)
         {
-            DqixZoneBankIndex.Binding binding = zones.BindingFor(zoneName);
-            model.SiblingTexture = binding == null ? "area bank" : "area bank " + binding.Bank;
+            string source = DqixZoneBankIndex.BankSourceOf(model);
+            model.SiblingTexture = String.IsNullOrEmpty(source) ? "area bank chain" : source;
             if (MissingTextureCount(model) == 0) return model.SiblingTexture;
         }
         DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(libraryRoot);
