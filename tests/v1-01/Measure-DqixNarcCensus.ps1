@@ -11,6 +11,9 @@ param(
     [string]$Root = 'C:\Users\johnn\Desktop\dqix-ws-nops2\a5bbe96f69256d97\b-7cba6c682658\UNPACKED',
     [int]$MaxDepth = 4,
     [string]$DumpBtp0 = '',
+    [string]$FindStamps = '',
+    [string]$ListArchive = '',
+    [string]$ExtractMember = '',
     [switch]$Quiet
 )
 $ErrorActionPreference = 'Stop'
@@ -158,6 +161,9 @@ $script:stats = [ordered]@{
 $byKind = @{}
 $byKindNarc = @{}
 $btp0Hits = New-Object System.Collections.ArrayList
+$wanted = @()
+if ($FindStamps) { $wanted = $FindStamps.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ } }
+$stampHits = @{}
 
 function Add-Kind {
     param([string]$Kind, [int]$Members, [int]$Narcs)
@@ -177,6 +183,15 @@ function Walk-Narc {
         $label = if ($member.Name) { $member.Name } else { "member$($member.Index)" }
         if ($member.Name) { $script:stats.namedMembers++ }
         $path = if ($Ancestry) { "$Ancestry/$label" } else { $label }
+        if ($wanted.Count -gt 0 -and $member.Data.Length -ge 16) {
+            $stamp = [Text.Encoding]::ASCII.GetString($member.Data, 0, 4)
+            if ($wanted -contains $stamp) {
+                if (-not $stampHits.ContainsKey($stamp)) { $stampHits[$stamp] = New-Object System.Collections.ArrayList }
+                if ($stampHits[$stamp].Count -lt 3) {
+                    [void]$stampHits[$stamp].Add([pscustomobject]@{ Path = $path; Length = $member.Length })
+                }
+            }
+        }
         if ($member.Data.Length -ge 24 -and [Text.Encoding]::ASCII.GetString($member.Data, 0, 4) -eq 'BTP0') {
             [void]$btp0Hits.Add([pscustomobject]@{ Path = $path; Length = $member.Length; Data = $member.Data })
         }
@@ -186,6 +201,34 @@ function Walk-Narc {
             Walk-Narc -Bytes $member.Data -Ancestry $path -Level ($Level + 1) -Kind $Kind
         }
     }
+}
+
+if ($ExtractMember) {
+    $parts = $ExtractMember.Split('|')
+    $archive = [NarcReader]::Read([IO.File]::ReadAllBytes($parts[0]))
+    if ($archive.Error) { Write-Host ("refused: " + $archive.Error); return }
+    $found = $archive.Members | Where-Object { $_.Name -eq $parts[1] }
+    if (-not $found) { Write-Host ("no member " + $parts[1]); return }
+    $bytes = $found[0].Data
+    [IO.File]::WriteAllBytes($parts[2], $bytes)
+    $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)) -replace '-', ''
+    Write-Host ("extracted " + $parts[1] + " " + $bytes.Length + " bytes sha256 " + $hash.ToLowerInvariant())
+    $width = [Math]::Min(64, $bytes.Length)
+    Write-Host ("head " + (([BitConverter]::ToString($bytes[0..($width-1)]) -replace '-', ' ').ToLowerInvariant()))
+    return
+}
+
+if ($ListArchive) {
+    $listing = [NarcReader]::Read([IO.File]::ReadAllBytes($ListArchive))
+    if ($listing.Error) { Write-Host ("refused: " + $listing.Error); return }
+    Write-Host ("$ListArchive : $($listing.Count) members")
+    foreach ($member in $listing.Members) {
+        $stamp = if ($member.Data.Length -ge 4) { [Text.Encoding]::ASCII.GetString($member.Data, 0, 4) } else { '' }
+        $clean = ($stamp -replace '[^\x20-\x7E]', '.')
+        $label = if ($member.Name) { $member.Name } else { '<none>' }
+        Write-Host ("  #{0} {1,-28} {2,7} {3}" -f $member.Index, $label, $member.Length, $clean)
+    }
+    return
 }
 
 $files = [IO.Directory]::EnumerateFiles($Root, '*', [IO.SearchOption]::AllDirectories)
@@ -210,6 +253,13 @@ Write-Host "Members with a real name: $($script:stats.namedMembers)"
 Write-Host "Nested depth seen: $($script:stats.maxDepthSeen)"
 Write-Host "Refused NARCs: $($script:stats.refused)"
 Write-Host "BTP0 members reached: $($btp0Hits.Count)"
+if ($wanted.Count -gt 0) {
+    Write-Host "Stamp hits:"
+    foreach ($stamp in $wanted) {
+        if (-not $stampHits.ContainsKey($stamp)) { Write-Host ("  $stamp none"); continue }
+        foreach ($hit in $stampHits[$stamp]) { Write-Host ("  $stamp $($hit.Path) $($hit.Length)") }
+    }
+}
 Write-Host "By container kind:"
 foreach ($kind in @('.nsarc', '.chr', '.pac', 'other')) {
     if ($byKind.ContainsKey($kind)) {
