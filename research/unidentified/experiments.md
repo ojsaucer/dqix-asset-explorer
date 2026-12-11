@@ -29,6 +29,21 @@ files the [index](README.md) counts; LZ10 decoding follows `DqixLzDecompressor.D
 | 11 | `.ncer`: is the cell array really an array? | 138/138 agree on `cellArrayOffset = 24`, the entry array fits the block, and 133/138 have monotonic, in-range entries. 2,493 cells in the group. `sum(tilesX*tilesY)` equals the rest of the block in only 1/138, so the entries are a grid but the tile unit is not proven. | named; cell grid proven; tile storage open |
 | 12 | `.nanr`: the animation bank | 108/108 have `arrayA = 24` and `arrayB = 40`, all three offsets inside the block, and `sequenceCount` 1 (94) or 2 (14). No rule reads the arrays. | named; frames not decoded |
 
+## Pass 3 — the `.col2` record layout
+
+The earlier pass measured this group and concluded that section 1 is "not a vertex triple stream". I
+took that as the start and did not repeat it. Scripts: one LZ10 decoder, one pass over all 1,178 files,
+then one PNG per file drawn from the bytes.
+
+| # | Experiment | Result | Group state after |
+| ---: | --- | --- | --- |
+| 13 | `.col2`: re-check the given facts (LZ10, word `3`, `0x24` = 60, ascending offsets, the 206/1,178 six-byte figure) | All confirmed. The boundaries `60 <= w(0x28) <= w(0x2C) <= w(0x30) <= w(0x38) <= length` hold in **1,178/1,178**; section 1 is divisible by 6 in **206/1,178**, the same number as before. | start point holds |
+| 14 | `.col2`: the divisor test — is each section `headerWord * stride`? | Section 1: `w(0x14) * 28` in **1,178/1,178**. Last block: `w(0x34) * 8` in **1,178/1,178**. Sections 2, 3, 4: best 543, 532 and 520 of 1,178 (46%, 45%, 44%) — under half, so no layout. | section 1 and section 5 proven; 2–4 open |
+| 15 | `.col2`: is the fourth triple of the 28-byte record a face normal? | Unit length in **108,471 of 109,122** records (99.40%), and in those same records the cross product of the three vertices agrees with it: 108,471 agree, **0 disagree**. The other 651 are zero-area triangles with a zero normal. | the record is a triangle with winding and normal — a plane/quad list is refuted |
+| 16 | `.col2`: draw one file and look at it | `C01A0000.col2` (433 triangles) draws a coherent area footprint in the `xz` plane; `F05A0000.col2` (973 triangles) draws a different coherent one. Vertices are 1/256 fixed point: the extremes `-32768` and `27136` are exactly `-128.0` and `106.0`. | the numbers are geometry, not a coincidence |
+| 17 | `.col2`: a 2-byte or 4-byte counter before each of sections 2–4 | 2-byte counter: **0/1,178** for every stride 2…16. 4-byte counter: 0 for sections 2 and 4; section 3's 379 "hits" are files whose section 3 is four zero bytes, not a count. | counters refuted |
+| 18 | `.col2`: 32-bit words as 16-bit magnitude pairs, and a plane list | Section 4 read as 3,398 `u16` pairs: first ≤ second in 61.1%, and the values reach 32767 with a median maximum near 8192 — not index ranges. The plane list is already refuted by experiment 15. | all five candidate layouts for 2–4 fail |
+
 ## What the failures mean
 
 Three of the five `explained` claims in the first pass were "the layout is probably X". Two of those
