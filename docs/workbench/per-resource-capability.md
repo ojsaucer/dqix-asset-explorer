@@ -628,7 +628,8 @@ The export read a model without its texture set, so only a model that carries it
 images. It now reads the model through the same entry point the viewer uses. The rule is written down
 in `docs/specs/model-texture-binding.md`: the model's own `TEX0` first, then a bank in the same archive
 folder, then the one bank in the workspace that carries the exact 16-byte name. A name that two banks
-carry is ambiguous and stays unbound, and only the named textures are attached.
+carry is ambiguous and stays unbound, unless the carriers hold the same decoded texels: that is one
+image under several paths and binds. Only the named textures are attached.
 
 | Reading | Before | Now |
 | --- | --- | --- |
@@ -636,6 +637,7 @@ carry is ambiguous and stays unbound, and only the named textures are attached.
 | PNG images written | 9,162 | **41,684** |
 | Models that lost an image | - | **0** |
 | Texture names refused as ambiguous | not counted | 5,181 of 11,019 |
+| Models with a texture image, after the copy rule | 9,679 | **10,988** of 12,948 |
 
 2,456 models carry fewer images than a whole-bank attach gave them. Those extra images came from a
 bank that was chosen for other names, so no rule picked them. No model lost a texture it had, and no
@@ -663,10 +665,44 @@ The gain is real because the names in play are ambiguous across the workspace: `
 `f03sky01` and `f03sta01`, both carried by two or more banks, so the name rule refused them; the area
 stores one bank, `B01M05T1`, and both texels decode from it.
 
-Of the 3,429 models that still have no image, 160 declare no material record at all (node trees with no
-mesh), and 3,269 declare materials whose texture names are only ambiguous: 14,552 distinct names sit in
-two or more workspace banks, 24 in none, and 0 in exactly one. Their area record does not settle a bank,
-so they stay refused until the two-bank loader is decompiled.
+Of the 3,429 models that still had no image before the copy rule, 160 declare no material record at all
+(node trees with no mesh), and 3,269 declare materials whose texture names are only ambiguous: 14,552
+distinct names sit in two or more workspace banks, 24 in none, and 0 in exactly one. Their area record
+does not settle a bank, so they stay refused until the two-bank loader is decompiled.
+
+### The 3,269 by reason, one reason per model
+
+A read-only pass over the prepared build with the product entry point (`DqixNsbmd.ReadWithTextures`),
+so every count is the shipped rule: 13,162 `.nsbmd` files, 6 refused (the pairing-dictionary stubs),
+160 node trees, 12,996 mesh-bearing, 9,727 with an image before the fix below.
+
+| Reason | Models |
+| --- | --- |
+| No texture name in the material record | **0** of the 3,269; the 160 files with no material record are node trees with no mesh |
+| A name that resolves to no texture in the ROM | **24** |
+| A texture that exists but no UV set in the mesh | **0**; every shape of every mesh-bearing model carries a UV set |
+| A name carried by two banks and no rule picks one | **3,245** |
+| Sum | **3,269** |
+
+Inside the last row, 204 models name only textures whose copies in the workspace are identical, and 3,041
+name at least one texture whose carriers hold different pixels.
+
+### The copy rule: 1,309 models gained an image
+
+`DqixNsbtxLibrary` compared paths, so a bank stored twice (a packed copy beside its decoded copy) made
+the name ambiguous even though both paths hold the same picture. It now compares the format, size and
+decoded RGBA of the texture and binds when every carrier agrees; carriers that disagree still bind
+nothing, and the first path in ordinal order is read so a run repeats.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image | 9,727 | **11,036** of 12,996 mesh-bearing |
+| Models that gained an image | - | **1,309** (204 of them now fully textured) |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 3,269 | **1,960** (24 with no bank, 1,936 needing the two-bank loader) |
+
+The 1,936 that remain are the loader change: their texels sit in two or more banks with different
+pixels, and the game's own choice between them is not decompiled.
 ### Animation clips: first inventory, 2026-12-11
 
 Step one of the animation directive (inspect, then play back, then export, then material, texture and

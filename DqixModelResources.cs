@@ -3693,7 +3693,10 @@ public sealed class DqixNsbtx
 // another NSBTX in the same prepared build. Measured on the USA retail build, 4,498 of 4,510 such
 // models name only textures that some archive holds. This index binds them by exact name, and only
 // when the texels decode, so a name that no archive carries (12 models, 58 names) stays missing.
-// A name that two banks carry is ambiguous and is never bound: a wrong texture is worse than none.
+// A name that two banks carry with different texels is ambiguous and is never bound: a wrong texture
+// is worse than none. A name that two banks carry with the same texels is one image under two paths,
+// so it binds neither by luck nor by order: the paths are interchangeable and the first by ordinal
+// path is used so the run repeats.
 public sealed class DqixNsbtxLibrary
 {
     public const int MaxBanks = 20000;
@@ -3701,7 +3704,11 @@ public sealed class DqixNsbtxLibrary
     static readonly Dictionary<string, DqixNsbtxLibrary> Cache = new Dictionary<string, DqixNsbtxLibrary>(StringComparer.OrdinalIgnoreCase);
     public string Root;
     public int Banks, Names, Ambiguous;
+    // Names carried by more than one bank whose texels are identical, so the refusal would be about
+    // the path and not about the image.
+    public int SameTexels;
     readonly Dictionary<string, string> byName = new Dictionary<string, string>(StringComparer.Ordinal);
+    readonly Dictionary<string, string> texelStamp = new Dictionary<string, string>(StringComparer.Ordinal);
     readonly HashSet<string> ambiguous = new HashSet<string>(StringComparer.Ordinal);
 
     public string BankFor(string name)
@@ -3755,16 +3762,33 @@ public sealed class DqixNsbtxLibrary
                     string other;
                     if (library.byName.TryGetValue(key, out other))
                     {
-                        if (!String.Equals(other, file, StringComparison.OrdinalIgnoreCase) && library.ambiguous.Add(key)) library.Ambiguous++;
+                        if (String.Equals(other, file, StringComparison.OrdinalIgnoreCase)) continue;
+                        string stamp = TexelStamp(texture);
+                        string prior;
+                        if (stamp != null && library.texelStamp.TryGetValue(key, out prior) && String.Equals(prior, stamp, StringComparison.Ordinal))
+                        {
+                            library.SameTexels++;
+                            continue;
+                        }
+                        if (library.ambiguous.Add(key)) library.Ambiguous++;
                         continue;
                     }
                     library.byName[key] = file;
+                    library.texelStamp[key] = TexelStamp(texture);
                     library.Names++;
                 }
             }
             Cache[full] = library;
             return library;
         }
+    }
+
+    // What a player can tell apart: the decoded texels, their size and format. Two banks that hold
+    // the same pixels for a name draw the same image, so they are one candidate, not two.
+    static string TexelStamp(DqixNsbmdTexture texture)
+    {
+        if (texture == null || texture.Rgba == null) return null;
+        return texture.Format + "x" + texture.Width + "x" + texture.Height + ":" + DqixAssetContainers.Hash(texture.Rgba);
     }
 
     // Binds the textures this model names from the banks that carry them. Returns how many of the
