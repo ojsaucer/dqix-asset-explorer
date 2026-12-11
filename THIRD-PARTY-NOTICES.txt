@@ -35,17 +35,17 @@ Narchive, DQIXDecompress, DQIXCompress, NitroPaint, Python installations, and ot
 local research utilities are NOT included in public bundles. The ROM preparation
 pipeline uses managed NARC/GPC readers and managed Nitro decompression instead.
 
-FFmpeg (optional, NOT bundled, supplied by the user)
-This project does not contain FFmpeg and does not download it. The movie features
-look for a user-supplied FFmpeg 4.4 or newer in tools/ffmpeg, then on PATH, and say
-so in the panel when it is missing. FFmpeg is used only for its MODS demuxer and
-its MobiClip decoder: reading .mods containers and turning them into frames for
-the movie preview and the MP4 export. Everything else works without it.
+FFmpeg (bundled with the application)
+The published application ships `ffmpeg.exe` beside `DQIXAssetExplorer.exe`, with
+`LICENSE.txt` (GNU LGPL version 3) next to it. The binary is
+`ffmpeg version N-129650-g2b5f17425f-20261208`, configured with `--enable-version3`
+and with `--disable-libx264 --disable-libx265 --disable-libxvid`, so the build is
+LGPL version 3, not GPL. The source for that build is the FFmpeg release tree at
+commit `2b5f17425f` plus its configure flags, available from
+https://git.ffmpeg.org/ffmpeg.git and from the build page named in
+`tools/ffmpeg/README.txt`. Keep `LICENSE.txt` with the binary.
 
-Licence: FFmpeg is LGPL 2.1 or later, or GPL 2 or later depending on how the build
-was configured. The duties fall on whoever installs the build, not on this project:
-keep the licence text that ships with that build, make the corresponding source for
-the binaries used available as that licence requires, and do not redistribute a
-build under terms it does not carry (for example, shipping a GPL build inside an
-LGPL-only product). Installing FFmpeg for personal use creates no duty here,
-because no FFmpeg binary is redistributed with this project.
+The app looks for its own `ffmpeg.exe` before anything on PATH, and a failure names
+the binary it ran and the reason. FFmpeg is used only for its MODS demuxer and its
+MobiClip decoder: reading .mods containers and turning them into frames for the
+movie preview and the MP4 export. Everything else works without it.

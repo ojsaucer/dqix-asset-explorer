@@ -18,22 +18,25 @@ this pinned executable, not the entire local tool directory. Source-only bundles
 omit it; install that exact binary at `apicula-latest-windows/apicula.exe` before
 preparing a ROM. Arbitrary downloaded executables are not accepted.
 
-## Optional: FFmpeg, supplied by the user
+## FFmpeg, shipped with the application
 
-The movie features need **FFmpeg 4.4 or newer**, which this project does not bundle
-and does not download. `DqixMovieTools.Locate()` looks for `ffmpeg.exe` in
-`tools/ffmpeg`, then on `PATH`, and reports what to install when it is absent.
+The movie features need **FFmpeg 4.4 or newer**. The repository carries that build
+at `tools/ffmpeg/ffmpeg.exe` with its licence at `tools/ffmpeg/LICENSE.txt`, and the
+build copies both beside `DQIXAssetExplorer.exe`. `DqixMovieTools.Locate()` looks
+for `ffmpeg.exe` beside the executable first, then in `tools/ffmpeg`, and only then
+on `PATH`, so a shipped app never depends on an unrelated converter that happens to
+come first on the machine. A failure message names the binary it ran and quotes the
+decoder's own reason.
+
+The build is `N-129650-g2b5f17425f-20261208`, configured with `--enable-version3`
+and `--disable-libx264 --disable-libx265 --disable-libxvid`: LGPL version 3, not
+GPL. The source is FFmpeg commit `2b5f17425f` with those configure flags
+(https://git.ffmpeg.org/ffmpeg.git). Redistributing the binary keeps
+`LICENSE.txt` beside it and the source offer above.
 
 FFmpeg is used for two jobs only: its MODS demuxer reads the `.mods` container, and
 its MobiClip decoder turns that stream into frames the viewer can show and the MP4
-export can write. Every other section of the tool works without it; without FFmpeg
-the movie buttons state the requirement instead of failing.
-
-FFmpeg is licensed under the LGPL 2.1 or later, or GPL 2 or later depending on the
-build. Whoever installs it takes on the licence duties for that build: keeping the
-licence text, offering the corresponding source for the binaries used, and using a
-build that matches the licence they redistribute. Installing FFmpeg for personal
-use needs none of that, because nothing is redistributed with this project.
+export can write. Every other section of the tool works without it.
 
 NARC/GPC extraction and Nitro LZ10/LZ11 decompression use managed readers in this
 repository. Narchive, DQIXDecompress, DQIXCompress, and NitroPaint are not public

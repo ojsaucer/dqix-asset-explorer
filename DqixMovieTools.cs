@@ -13,8 +13,12 @@ using System.Windows.Forms;
 // missing instead of failing later.
 public static class DqixMovieTools
 {
+    // The application's own folder first: the published build ships ffmpeg.exe beside the
+    // executable with its licence. PATH is the fallback for a source-tree run, and the source
+    // of the binary is reported so a failure names the build that ran.
     static readonly string[] RelativeCandidates = new string[]
     {
+        @"ffmpeg.exe",
         @"tools\ffmpeg\ffmpeg.exe",
         @"tools\ffmpeg\bin\ffmpeg.exe",
     };
@@ -24,6 +28,7 @@ public static class DqixMovieTools
 
     // Found once and reused. Null means the binary was not found; MissingReason says why.
     static string located;
+    static bool shipped;
     static bool searched;
 
     public static string Locate()
@@ -39,7 +44,7 @@ public static class DqixMovieTools
             foreach (string relative in RelativeCandidates)
             {
                 string candidate = Path.Combine(root, relative);
-                if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); return located; }
+                if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = true; return located; }
             }
         }
         string path = Environment.GetEnvironmentVariable("PATH");
@@ -48,12 +53,23 @@ public static class DqixMovieTools
             {
                 if (String.IsNullOrEmpty(folder)) continue;
                 string candidate = Path.Combine(folder.Trim(), "ffmpeg.exe");
-                if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); return located; }
+                if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = false; return located; }
             }
         return null;
     }
 
-    public static void Forget() { located = null; searched = false; }
+    // The binary that will run, and where it came from, in one sentence a failure can quote.
+    public static string Source
+    {
+        get
+        {
+            string found = Locate();
+            if (found == null) return null;
+            return found + (shipped ? " (shipped with the app)" : " (found on PATH, not shipped with the app)");
+        }
+    }
+
+    public static void Forget() { located = null; shipped = false; searched = false; }
 
     public static string MissingReason
     {
@@ -94,13 +110,14 @@ public static class DqixMovieTools
             string error = process.StandardError.ReadToEnd();
             process.WaitForExit();
             if (process.ExitCode != 0 || !File.Exists(full))
-                throw new InvalidDataException("FFmpeg refused the export (exit " + process.ExitCode + "): " + Trim(error));
+                throw new InvalidDataException("FFmpeg refused the export: " + ffmpeg + " exited " + process.ExitCode
+                    + " and wrote no usable file. " + Trim(error));
         }
         long bytes = new FileInfo(full).Length;
         return "Exported " + Path.GetFileName(full) + " (" + bytes + " bytes, " + movie.Width + "x" + movie.Height + " at " + rate + " fps).";
     }
 
-    static string Trim(string text)
+    public static string Trim(string text)
     {
         if (String.IsNullOrEmpty(text)) return "no message";
         text = text.Trim();
@@ -118,6 +135,9 @@ public sealed class DqixMoviePlayer : Control
     Thread reader;
     volatile bool stopped;
     volatile Bitmap frame;
+    int frames;
+    public int FramesShown { get { return frames; } }
+    public Bitmap CurrentFrame { get { return frame; } }
     int width, height;
     float fps;
     public string StatusText { get; private set; }
@@ -141,7 +161,8 @@ public sealed class DqixMoviePlayer : Control
         ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -nostdin -i \"" + moviePath + "\" -f rawvideo -pix_fmt yuv420p -");
         info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
         process = Process.Start(info);
-        stopped = false;
+        string source = DqixMovieTools.Source;
+        stopped = false; frames = 0;
         int frameBytes = width * height * 3 / 2;
         Thread thread = new Thread(delegate ()
         {
@@ -161,6 +182,7 @@ public sealed class DqixMoviePlayer : Control
                     Bitmap next = Convert(buffer, width, height);
                     Bitmap previous = frame;
                     frame = next;
+                    frames++;
                     if (previous != null) previous.Dispose();
                 }
             }
@@ -170,7 +192,25 @@ public sealed class DqixMoviePlayer : Control
         thread.Start();
         timer.Interval = Math.Max(10, (int)(1000 / fps));
         timer.Start();
-        StatusText = "Playing " + Path.GetFileName(moviePath) + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps.";
+        StatusText = "Playing " + Path.GetFileName(moviePath) + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + ".";
+        // A binary that starts but writes no frames must say so, and name itself.
+        thread = new Thread(delegate ()
+        {
+            try
+            {
+                Thread.Sleep(100);
+                while (!stopped && frames == 0 && !process.HasExited) Thread.Sleep(50);
+                if (frames == 0)
+                {
+                    string error = "";
+                    try { error = process.StandardError.ReadToEnd(); } catch (Exception) { }
+                    if (!stopped) StatusText = "FFmpeg wrote no frames: " + source + ". " + DqixMovieTools.Trim(error);
+                }
+            }
+            catch (Exception) { }
+        });
+        thread.IsBackground = true;
+        thread.Start();
         return StatusText;
     }
 

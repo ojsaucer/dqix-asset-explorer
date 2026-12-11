@@ -115,7 +115,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -131,6 +131,66 @@ namespace Dqix
                 else MessageBox.Show(text, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
+        }
+
+        // One fact per line, so a log alone shows which binary ran, what it wrote, and how many
+        // frames the player painted.
+        static int MovieProbe(string[] args, string moviePath)
+        {
+            string outDir = Value(args, "-Out");
+            if (String.IsNullOrEmpty(outDir)) throw new ArgumentException("-Out <folder> is required with -MovieProbe.");
+            outDir = Path.GetFullPath(outDir);
+            Directory.CreateDirectory(outDir);
+            string source = DqixMovieTools.Source;
+            if (source == null) { Console.Error.WriteLine(DqixMovieTools.Requirement); return 2; }
+            Console.Out.WriteLine("binary: " + source);
+            moviePath = Path.GetFullPath(moviePath);
+            string mp4 = Path.Combine(outDir, Path.GetFileNameWithoutExtension(moviePath) + ".mp4");
+            Console.Out.WriteLine(DqixMovieTools.ExportMp4(moviePath, mp4));
+            // Decode the written file back, so the claim "the MP4 plays" rests on a decoder, not a size.
+            string ffmpeg = DqixMovieTools.Locate();
+            System.Diagnostics.ProcessStartInfo check = new System.Diagnostics.ProcessStartInfo(ffmpeg,
+                "-v error -nostdin -i \"" + mp4 + "\" -f null -");
+            check.UseShellExecute = false; check.CreateNoWindow = true; check.RedirectStandardError = true;
+            using (System.Diagnostics.Process readBack = System.Diagnostics.Process.Start(check))
+            {
+                string error = readBack.StandardError.ReadToEnd();
+                readBack.WaitForExit();
+                Console.Out.WriteLine("mp4 decode: exit " + readBack.ExitCode.ToString(CultureInfo.InvariantCulture)
+                    + (String.IsNullOrEmpty(error.Trim()) ? " with no error" : ": " + error.Trim()));
+                if (readBack.ExitCode != 0) return 3;
+            }
+            using (Form host = new Form())
+            {
+                host.Width = 300; host.Height = 240; host.ShowInTaskbar = false;
+                host.StartPosition = FormStartPosition.Manual; host.Location = new Point(-4000, -4000);
+                DqixMoviePlayer player = new DqixMoviePlayer();
+                player.Dock = DockStyle.Fill;
+                host.Controls.Add(player);
+                host.Show();
+                Application.DoEvents();
+                Console.Out.WriteLine(player.Play(moviePath));
+                int waited = 0;
+                while (player.FramesShown < 12 && waited < 30000) { Application.DoEvents(); System.Threading.Thread.Sleep(20); waited += 20; }
+                player.Invalidate();
+                Application.DoEvents();
+                host.Refresh();
+                Application.DoEvents();
+                int shown = player.FramesShown;
+                Console.Out.WriteLine("frames shown: " + shown.ToString(CultureInfo.InvariantCulture));
+                string png = Path.Combine(outDir, "player.png");
+                using (Bitmap shot = new Bitmap(Math.Max(1, player.Width), Math.Max(1, player.Height)))
+                {
+                    player.DrawToBitmap(shot, new Rectangle(0, 0, player.Width, player.Height));
+                    shot.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                Console.Out.WriteLine("player picture: " + png + " (" + new FileInfo(png).Length.ToString(CultureInfo.InvariantCulture) + " bytes)");
+                string status = player.StatusText;
+                player.Stop();
+                Console.Out.WriteLine("status: " + status);
+                if (shown < 12) return 4;
+            }
+            return 0;
         }
 
         static int Run(string[] args, bool validateOnly, bool selfCheck)
@@ -157,6 +217,10 @@ namespace Dqix
                 Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
                 return 0;
             }
+            // Headless movie proof: the binary the app resolves exports an MP4, the MP4 is decoded
+            // back, and the same file is painted on the in-app player control.
+            string movieProbe = Value(args, "-MovieProbe");
+            if (!String.IsNullOrEmpty(movieProbe)) return MovieProbe(args, movieProbe);
             // The repair path from the window, headless: open the real dialog off screen, press its repair
             // button, save the picture it shows, and report what it wrote.
             string repairShot = Value(args, "-RepairShot");

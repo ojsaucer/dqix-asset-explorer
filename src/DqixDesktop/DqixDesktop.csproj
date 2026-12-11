@@ -48,6 +48,14 @@
           Link="apicula-latest-windows\apicula.exe"
           CopyToOutputDirectory="PreserveNewest"
           Condition="Exists('..\..\apicula-latest-windows\apicula.exe')" />
+    <!-- Movies: the app decodes .mods with its own FFmpeg, beside the executable, so it does not
+         depend on whatever ffmpeg happens to be first on PATH. The licence text that build
+         carries ships next to it. -->
+    <None Include="..\..\tools\ffmpeg\ffmpeg.exe;..\..\tools\ffmpeg\LICENSE.txt"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
+          Condition="Exists('..\..\tools\ffmpeg\ffmpeg.exe')" />
   </ItemGroup>
   <ItemGroup>
     <!-- The area and model decoders bind the loose helper sources at startup, so the files must ship
@@ -86,9 +94,17 @@
     <Compile Include="Workspace\*.cs" />
     <Compile Include="Shell\*.cs" />
   </ItemGroup>
+  <!-- A published app without its FFmpeg would fall back to whatever converter PATH offers, which is
+       the failure this bundle exists to avoid. Say so at build time instead of at play time. -->
+  <Target Name="WarnMovieConverter" BeforeTargets="PrepareForPublish"
+          Condition="'$(Configuration)' == 'Release' AND !Exists('..\..\tools\ffmpeg\ffmpeg.exe')">
+    <Warning Text="tools\ffmpeg\ffmpeg.exe is missing: this publish carries no movie decoder and will fall back to PATH. See tools/ffmpeg/README.txt." />
+  </Target>
   <!-- The preparation manifest ships beside the executable, so a shipped build computes stage keys
        from its own data. It is written from the stage table, so it cannot fall behind the code. -->
   <Target Name="WritePreparationManifest" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
-    <Exec Command="&quot;$(TargetPath)&quot; -WritePreparationManifest &quot;$(OutDir).&quot; -SourceRoot &quot;$(MSBuildProjectDirectory)\..\..&quot;" ContinueOnError="true" />
+    <!-- Run through the dotnet host: the build output is a dll, and starting a dll directly loads
+         the .NET Framework loader instead, which stops on System.Runtime 10.0.0.0. -->
+    <Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(TargetPath)&quot; -WritePreparationManifest &quot;$(OutDir).&quot; -SourceRoot &quot;$(MSBuildProjectDirectory)\..\..&quot;" ContinueOnError="true" />
   </Target>
 </Project>

@@ -18,6 +18,14 @@
 !/.gitignore
 !/.gitattributes
 !/LICENSE
+# The FFmpeg binary is a 139 MB build input like apicula and stays ignored; the licence and the
+# build note for it are authored text, so they are tracked and ship beside the published app.
+!/tools/
+/tools/*
+!/tools/ffmpeg/
+/tools/ffmpeg/*
+!/tools/ffmpeg/LICENSE.txt
+!/tools/ffmpeg/README.txt
 !/THIRD-PARTY-NOTICES.txt
 !/.github/
 /.github/*
