@@ -48,7 +48,7 @@ try {
     $split = [Array]::IndexOf($lines, 'Library sections')
     Assert 'the report has a panel table and a section list' ($split -gt 0 -and $split -lt $lines.Count - 1)
     $panelLines = @($lines[0..([Math]::Max(0, $split - 1))])
-    $panels = @('Texture list', 'Texture preview', 'Texture zoom', 'Selection change', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
+    $panels = @('Texture list', 'Texture preview', 'Texture zoom', 'Selection change', 'Cell view', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
     # Without -Model the Models step is a named skip, so it is checked below and not in this pass list.
     if ([String]::IsNullOrEmpty($Model)) { $panels = @($panels | Where-Object { $_ -ne 'Models (texture binding)' }) }
     foreach ($panel in $panels) {
@@ -73,13 +73,33 @@ try {
         Assert 'the Models tab draws a model with a texture' ($textured.Success -and [int]$textured.Groups[1].Value -gt 0)
         # The render picture exists only when a model was opened and bound a texture.
         $renderShot = Join-Path $shots '06-models-render.png'
-        Assert '06-models-render.png is saved and not empty' ((Test-Path -LiteralPath $renderShot -PathType Leaf) -and (Get-Item -LiteralPath $renderShot).Length -gt 5000)
+        # The file length is a poor test: a small model on the panel's floor compresses to a few KB. The
+        # picture must instead have the panel's render size and hold more than a flat colour.
+        Assert '06-models-render.png is saved' (Test-Path -LiteralPath $renderShot -PathType Leaf)
+        Add-Type -AssemblyName System.Drawing
+        $render = [System.Drawing.Bitmap]::FromFile($renderShot)
+        try {
+            $renderSize = "$($render.Width)x$($render.Height)"
+            $colours = [Collections.Generic.HashSet[int]]::new()
+            for ($y = 0; $y -lt $render.Height; $y += 4) {
+                for ($x = 0; $x -lt $render.Width; $x += 4) { [void]$colours.Add($render.GetPixel($x, $y).ToArgb()) }
+            }
+            $colourCount = $colours.Count
+        } finally { $render.Dispose() }
+        Assert "06-models-render.png is the panel's 256x192 render (it is $renderSize)" ($renderSize -eq '256x192')
+        Assert '06-models-render.png holds a drawn model, not a flat colour' ($colourCount -ge 8)
     }
+    # The cell view is driven by the self-test without a mouse: it chooses a bank in the combo and the
+    # report must name the bank and the composed picture, not only that the combo exists.
+    $cellLine = @($lines | Where-Object { $_.StartsWith('Cell view'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
+    Assert 'the cell view row names the bank it chose' ($cellLine -match '\.NCER')
+    Assert 'the cell view row gives the composed picture size and pixel count' ($cellLine -match 'cell \d+, \d+x\d+ pixel\(s\), \d+ opaque pixel\(s\) composed')
+    Assert 'the cell view row says the control picture was saved' ($cellLine -match 'picture: 02c-cell-view\.png')
     $mapLine = @($lines | Where-Object { $_.StartsWith('Map geometry export'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
     Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface is the area''s \.col2 file, which is not decoded yet')
     Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision is the area''s \.col2 file, which is not decoded yet')
     Assert 'a second map export into the same folder is refused' ($mapLine -match 'already holds')
-    $pictures = @('01-library.png', '02-texture.png', '02b-texture-zoom2x.png', '03-maps.png', '04-audio.png', '05-all-files.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
+    $pictures = @('01-library.png', '02-texture.png', '02b-texture-zoom2x.png', '02c-cell-view.png', '03-maps.png', '04-audio.png', '05-all-files.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
     foreach ($picture in $pictures) {
         $path = Join-Path $shots $picture
         Assert "$picture is saved and not empty" ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -gt 5000)

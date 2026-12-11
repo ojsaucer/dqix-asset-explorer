@@ -2548,6 +2548,8 @@ public sealed class DqixTextureViewer : Form
         }
         steps.Add(selectionStep);
 
+        steps.Add(CellViewStep(Path.Combine(screenshotDirectory, "02c-cell-view.png")));
+
         steps.Add(PanelStep("Maps (derived preview)", "MapTab", Path.Combine(screenshotDirectory, "03-maps.png")));
         steps.Add(AudioStep(Path.Combine(screenshotDirectory, "04-audio.png")));
         steps.Add(PanelStep("All Files", "AllFilesTab", Path.Combine(screenshotDirectory, "05-all-files.png")));
@@ -2556,6 +2558,96 @@ public sealed class DqixTextureViewer : Form
         steps.Add(WindowLayoutStep(screenshotDirectory));
         steps.AddRange(ShellWorkspaceSteps(screenshotDirectory));
         return steps;
+    }
+
+    // Drives the cell view the way the window drives it: open Sprites, choose a bank in the cell box,
+    // wait for the decode, and measure the control's own picture. No mouse is needed. The expected size
+    // is read from the NCER entry the bank holds, not from the control's caption, so a control that
+    // draws only text cannot pass.
+    SelfTestStep CellViewStep(string picturePath)
+    {
+        SelfTestStep step = new SelfTestStep { Panel = "Cell view" };
+        try
+        {
+            OpenFamily("Sprites");
+            Pump(900);
+            if (cellBank == null) throw new InvalidOperationException("the Sprite panel has no cell bank box");
+            if (cellBank.Items.Count == 0) LoadCellBanks();
+            PumpUntil(delegate { return cellBank.Items.Count > 0; }, 60000);
+            int total = cellBank.Items.Count;
+            string chosen = null;
+            int chosenIndex = -1;
+            List<string> refusals = new List<string>();
+            for (int i = 0; i < total && chosen == null; i++)
+            {
+                string candidate = cellBank.Items[i] as string;
+                if (String.IsNullOrEmpty(candidate)) continue;
+                cellBank.SelectedIndex = i;
+                bool bound = false;
+                try
+                {
+                    bound = PumpUntil(delegate
+                    {
+                        return cellView != null && cellView.Visible && cellView.FrameIndex == 0 &&
+                            (cellView.Status ?? "").IndexOf("shows cell", StringComparison.Ordinal) >= 0;
+                    }, 30000);
+                }
+                catch (TimeoutException) { bound = false; }
+                if (bound) { chosen = candidate; chosenIndex = i; }
+                else
+                {
+                    string why = spriteStatus == null ? "no reason was written" : spriteStatus.Text;
+                    if (refusals.Count < 3) refusals.Add(Path.GetFileName(candidate) + ": " + why);
+                }
+            }
+            if (chosen == null)
+            {
+                step.Skipped = true;
+                step.Detail = "no cell bank of the " + total + " listed could be bound on this workspace" +
+                    (refusals.Count == 0 ? "" : ": " + String.Join(" | ", refusals.ToArray())) +
+                    "; the combo was driven, but no cell picture was drawn";
+                return step;
+            }
+            DqixNitroResource bank = DqixNitroResource.Read(File.ReadAllBytes(chosen), chosen);
+            int cellIndex = cellView.CellIndex;
+            if (cellIndex < 0 || cellIndex >= bank.Cells.Count)
+                throw new InvalidDataException("the shown cell " + cellIndex + " is not in the chosen bank");
+            DqixNitroCellEntry cell = bank.Cells[cellIndex];
+            // The control keeps its composed bitmap in a private field. The self-test reads it so the
+            // picture's size comes from the control, not from the caption it prints under it.
+            Bitmap drawn = null;
+            System.Reflection.FieldInfo pictureField = typeof(DqixNitroCellView).GetField("picture",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (pictureField != null) drawn = pictureField.GetValue(cellView) as Bitmap;
+            if (drawn == null) throw new InvalidDataException("the control holds no composed picture for frame 0");
+            int opaque = 0;
+            for (int y = 0; y < drawn.Height; y++)
+                for (int x = 0; x < drawn.Width; x++)
+                    if (drawn.GetPixel(x, y).A != 0) opaque++;
+            string expected = cell.Width + "x" + cell.Height + " pixel(s)";
+            bool sizeSaid = (cellView.Status ?? "").IndexOf(expected, StringComparison.Ordinal) >= 0;
+            bool captured = CaptureControl(cellView, picturePath);
+            string root = library.ModelOptions == null ? "" : (library.ModelOptions.Workspace ?? "").TrimEnd('\\');
+            string relative = chosen.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ? chosen.Substring(root.Length + 1) : chosen;
+            step.Passed = captured && sizeSaid && opaque > 0 &&
+                drawn.Width == cell.Width && drawn.Height == cell.Height &&
+                cellView.Width >= cell.Width && cellView.Height >= cell.Height;
+            step.Detail = "chose " + relative + " (" + (chosenIndex + 1).ToString(CultureInfo.InvariantCulture) +
+                " of " + total.ToString(CultureInfo.InvariantCulture) + " bank(s)); frame 0 shows cell " +
+                cellIndex.ToString(CultureInfo.InvariantCulture) + ", " + expected + ", " +
+                opaque.ToString(CultureInfo.InvariantCulture) + " opaque pixel(s) composed in the control's " +
+                drawn.Width.ToString(CultureInfo.InvariantCulture) + "x" + drawn.Height.ToString(CultureInfo.InvariantCulture) +
+                " picture" + (sizeSaid ? "" : "; the status does not state that size") +
+                (captured ? "" : "; the control picture could not be saved") +
+                (refusals.Count == 0 ? "" : "; " + refusals.Count.ToString(CultureInfo.InvariantCulture) + " bank(s) refused first") +
+                "; picture: " + Path.GetFileName(picturePath);
+        }
+        catch (Exception error)
+        {
+            step.Passed = false;
+            step.Detail = "the cell view could not be driven: " + error.Message;
+        }
+        return step;
     }
 
     // The whole window, once per major workspace, then at 1920x1080 in both themes, at 1366x768, and at
