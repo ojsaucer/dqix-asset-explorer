@@ -41,8 +41,9 @@ Between the last instruction and the pool offset there can be **padding**: 0, 4,
 Both the instruction end and the pool offset are 4-byte aligned.
 
 **No map name id is in the header.** A scan of every u16 and every u32 at every 2-byte offset of the
-16 header bytes against the 461 ids of `mapname.bin` finds only the four known words: 225 hits on the
-string count, 86 on the pool offset, 3 on the pool length, and **0 of any id of 19,999 or above**. The
+16 header bytes against the 461 ids of `mapname.bin` finds 314 u16 positions, and every one of them is
+inside a known word: 225 on the string count, 86 on the pool offset, 3 on the pool length (the same 314
+positions give the same result as u32). **No id of 19,999 or above is ever hit.** The
 same scan on the 587 padding regions finds **0** hits, and the pool strings find **0** strings equal to
 a `mapname.bin` text. Section 6 of `mapname.md` closes that question.
 
