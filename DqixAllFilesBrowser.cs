@@ -2392,11 +2392,14 @@ public sealed class DqixCapabilityLedger
             "The 2D tile view renders the member.",
             "PNG through the texture library stage.",
             "docs/workbench/catalog-notes.md, DqixTextureCatalog", "cell composition (NCER/NANR) is not applied, so a member is shown alone."));
-        ledger.Add(new DqixFamilyProof("sprite", 1446, 1446, 1446,
-            "1,446 real sprite sources read for the preview.",
-            "Frame preview and animation playback.",
-            "PNG and GIF.",
-            "docs/workbench/fresh-user-acceptance-2026-10-20.md, DqixSpritePreview", ""));
+        // The full-family run of 2026-12-11: every .spr file in the prepared workspace, read by the
+        // sprite reader and written as one PNG per frame. 60 version-4 quiz sprites name a part
+        // wider than 128, which the reader refuses without an approval for that exact source.
+        ledger.Add(new DqixFamilyProof("sprite", 1466, 1466, 1466,
+            "1,466 of 1,526 .spr files read; 4,532 frames rendered.",
+            "Frame preview on every accepted file; named clips parsed, timing unverified.",
+            "PNG, one file per frame, 4,532 files. No GIF: the reader does not verify frame timing, so a timed animation would be invented.",
+            "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview", "60 version-4 sprites with a part wider than 128 wait for an exact-source layout approval."));
         ledger.Add(new DqixFamilyProof("model", 2517, 2517, 205,
             "2,517 of 2,517 ROM models with geometry read and skinned.",
             "3D preview and player-part assembly on real models.",
