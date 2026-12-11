@@ -297,7 +297,15 @@ public sealed class DqixNitroResource
             cell.Unknown1 = bytes[entry + 3];
             cell.ObjectOffset = I32(bytes, entry + 4);
             int at = objectStart + cell.ObjectOffset;
-            if (cell.ObjectCount < 1 || cell.ObjectCount > 128) { cell.Reason = "object count " + cell.ObjectCount + " is outside 1..128"; }
+            if (cell.ObjectCount == 0)
+            {
+                // A cell with no objects draws nothing. Five retail cell banks use it as cell 0: the
+                // entry is all zeros, so it is an empty frame, not a broken record.
+                cell.Valid = true;
+                Cells.Add(cell);
+                continue;
+            }
+            if (cell.ObjectCount > 128) { cell.Reason = "object count " + cell.ObjectCount + " is outside 0..128"; }
             else if (cell.ObjectOffset < 0 || at > end || at + cell.ObjectCount * 6 > end) { cell.Reason = "object offset " + cell.ObjectOffset + " with " + cell.ObjectCount + " record(s) is outside the block's " + ObjectArrayBytes + " object byte(s)"; }
             if (cell.Reason != null)
             {

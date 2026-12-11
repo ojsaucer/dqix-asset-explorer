@@ -253,8 +253,10 @@ each a different 16x16 picture, so the frames change.
 The cell bank itself is a table of 8-byte cell records and 6-byte object records, not a tile grid. The
 first word of a cell record is its object count, and the offset steps by 6 bytes per object, which is why
 a `tilesX * tilesY` tile count never matched the remaining bytes. Each object record holds position, shape
-and size, flip flags, a 10-bit tile index and a 4-bit palette bank. All 138 `.ncer` files decode this way
-(2,493 cells); 5 of them hold an entry the reader skips and names.
+and size, flip flags, a 10-bit tile index and a 4-bit palette bank. All 138 `.ncer` files decode this way (2,493 cells). Five cell banks hold an empty cell at index 0:
+`obj_quest.NCER` in `TEXTURE_2D/pac/d0007652`, `d0007653`, `d0007654`, `d0007655` and `d0007656`, each
+`entry_00002`. Its entry is all zeros: object count 0, unknown 0, object offset 0. It draws nothing, so it
+is read as an empty frame and not skipped. No entry in the 138 files is skipped now.
 
 Corpus, all 138 `.ncer` and 108 `.nanr`: 138 of 138 cell banks decoded, 108 of 108 animation banks decoded,
 122 sequences and 643 frames, no frame with a zero duration, and no frame that names a cell its bank does
@@ -267,9 +269,30 @@ then it draws every frame through `DqixNitroCellRaster` and writes one PNG per f
 record. On the first 6 packages it wrote 39 frame PNGs and 5 strips in 6.4 s, and refused 2 packages that
 hold no `.nanr`.
 
-What is left: the panel has no cell view, so the frames are shown through the family probe and the tests,
-not in the window. Multi-cell sequences (cell type 2) are named and not drawn. Frame durations are the
-file's own 60 Hz ticks, not a measured rate.
+### The preview control, and what it does not do
+
+`DqixNitroCellView.cs` is a WinForms control that draws one frame and nothing else. It takes the decoded
+cell bank, its NCGR tiles and its NCLR palette through `Bind`, then a sequence and a frame index through
+`ShowFrame`. It has no panel wiring, so the panel can host it with one call.
+
+The panel call (master, once `DqixTextureViewer.cs` is free):
+
+```csharp
+DqixNitroCellView view = new DqixNitroCellView();
+view.Dock = DockStyle.Fill;
+view.Bind(cellBank, tiles, palette);              // DqixNitroResource, DqixGraphics.Tiles, DqixGraphics.NitroPalette
+view.ShowFrame(animation.Sequences[0], 0);        // the decoded NANR bank's sequence, then the frame index
+panel.Controls.Add(view);
+```
+
+`ShowFrame` returns false and writes the reason to `Status` when it cannot draw. `Step()` moves to the next
+frame for a host timer, and stops at the last frame for loop modes 1 and 3.
+
+Multi-cell sequences (cell type 2) are refused with that reason. They need an NMCR multi-cell bank, and
+this ROM has none: the workspace holds no `.nmcr` file and no file carries the `RCMN` magic, so no retail
+file here can exercise a type-2 frame. The refusal is named, not drawn as a guess.
+
+Frame durations are the file's own 60 Hz ticks, not a measured rate.
 ### The bytes of one file: `dqa_01_en.spr`, 49,822 bytes
 
 Header, read as little-endian 16-bit words:

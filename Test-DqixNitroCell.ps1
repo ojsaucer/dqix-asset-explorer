@@ -5,8 +5,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-# DqixGraphics supplies the NCGR tiles and NCLR palette the cell raster draws from.
-Add-Type -Path @("$PSScriptRoot\DqixGraphics.cs", "$PSScriptRoot\DqixNitroCell.cs") -ReferencedAssemblies System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
+# DqixGraphics supplies the NCGR tiles and NCLR palette the cell raster draws from; the view is the
+# control the panel will host.
+Add-Type -Path @("$PSScriptRoot\DqixGraphics.cs", "$PSScriptRoot\DqixNitroCell.cs", "$PSScriptRoot\DqixNitroCellView.cs") -ReferencedAssemblies System.Drawing, System.Windows.Forms
 
 $script:checks = 0
 function Assert([bool]$Ok, [string]$Message) {
@@ -168,6 +170,32 @@ if ($titleNcer -and $titleNanr) {
         finally {
             $first.Dispose(); $second.Dispose(); $other.Dispose()
         }
+        # The preview control takes the cell bank, the sequence and a frame index, and draws it.
+        $view = New-Object DqixNitroCellView
+        try {
+            $view.Size = New-Object Drawing.Size(160, 120)
+            $view.Bind($cells, $tiles, $palette)
+            Assert ($view.ShowFrame($bank.Sequences[0], 2)) 'The view does not draw a decoded frame.'
+            Assert ($view.CellIndex -eq 2) "The view names cell $($view.CellIndex), expected 2."
+            Assert ($view.Status -like 'Frame 2 of 6*cell 2*64x32*') "The view says '$($view.Status)'."
+            $shot = New-Object Drawing.Bitmap(160, 120)
+            $view.DrawToBitmap($shot, (New-Object Drawing.Rectangle(0, 0, 160, 120)))
+            $gold = 0
+            for ($y = 0; $y -lt 120; $y++) { for ($x = 0; $x -lt 160; $x++) { $p = $shot.GetPixel($x, $y); if ($p.R -gt 150 -and $p.R -gt $p.B + 40) { $gold++ } } }
+            Assert ($gold -gt 100) "The control painted $gold sparkle pixel(s)."
+            Assert (-not $view.ShowFrame($bank.Sequences[0], 9)) 'The view drew a frame outside the sequence.'
+            Assert ($view.Failed -and $view.Status -like '*outside the 6 frame*') "The refusal says '$($view.Status)'."
+            $shot.Dispose()
+            # A multi-cell sequence needs an NMCR bank, which this ROM does not hold.
+            $multi = Read-Nitro ([IO.File]::ReadAllBytes($titleNanr)) $titleNanr
+            $multi.Sequences[0].CellType = 2
+            Assert (-not $view.ShowFrame($multi.Sequences[0], 0)) 'The view drew a multi-cell sequence.'
+            Assert ($view.Status -like '*NMCR*') "The multi-cell refusal says '$($view.Status)'."
+            Assert ($view.Failed) 'The multi-cell refusal did not mark the view failed.'
+        }
+        finally {
+            $view.Dispose()
+        }
     }
     else {
         Write-Output 'titleget NCGR/NCLR missing: the raster check is skipped, the record check ran.'
@@ -207,12 +235,26 @@ $bad = [byte[]]$base.Clone(); $bad[0x1C] = 28
 $r = Read-Nitro $bad 'rule 7 fixture'
 Assert ($r.LayoutUnexpected -and $r.LayoutNote -like '*cellArrayOffset is 28*') 'Rule 7 must accept the file and say cellArrayOffset is off.'
 
-# The entry array starts at body+24 = 48 (0x30); zeroing the first entry's object count skips it.
-$bad = [byte[]]$base.Clone(); $bad[0x30] = 0; $bad[0x31] = 0
+# The entry array starts at body+24 = 48 (0x30); an object count of 200 is outside 0..128, so that
+# entry is skipped and named. A count of 0 is an empty cell and is not a skip.
+$bad = [byte[]]$base.Clone(); $bad[0x30] = 200; $bad[0x31] = 0
 $r = Read-Nitro $bad 'rule 8 fixture'
 Assert ($r.SkippedEntries -eq 1) "Rule 8 skips $($r.SkippedEntries) entry(ies), expected 1."
 Assert ($r.Cells.Count -eq 44) 'Rule 8 must still list every entry.'
+Assert ($r.Cells[0].Reason -like '*object count 200*') "Rule 8 reason is '$($r.Cells[0].Reason)'."
 Assert ($r.State() -like '*1 cell entry skipped*') "Rule 8 state is '$($r.State())'."
+
+# An empty cell: obj_quest cell 0 names no objects, so it draws nothing and is not a skip.
+$quest = Resolve-Spec 'TEXTURE_2D/pac/d0007652/entry_00002/obj_quest.NCER'
+if ($quest) {
+    $q = Read-Nitro ([IO.File]::ReadAllBytes($quest)) $quest
+    Assert ($q.CellCount -eq 3) "obj_quest.NCER has $($q.CellCount) cells, expected 3."
+    Assert ($q.Cells[0].ObjectCount -eq 0 -and $q.Cells[0].Valid) 'obj_quest.NCER cell 0 is not an accepted empty cell.'
+    Assert ($q.Cells[0].Width -eq 0 -and $q.Cells[0].Height -eq 0) 'obj_quest.NCER cell 0 is not empty (0x0).'
+    Assert ($q.SkippedEntries -eq 0) "obj_quest.NCER skips $($q.SkippedEntries) cell(s), expected 0."
+    Assert ($q.Cells[1].ObjectCount -eq 9) "obj_quest.NCER cell 1 holds $($q.Cells[1].ObjectCount) object(s), expected 9."
+    Assert ($q.Summary() -like '*3 cell(s) with 15 object(s)*') "obj_quest.NCER summary is '$($q.Summary())'."
+}
 
 # The ABNK body starts at 24; arrayA is the word at body+4, which is 0x1C here.
 $bank = [IO.File]::ReadAllBytes($anim)

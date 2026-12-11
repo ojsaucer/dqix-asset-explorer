@@ -2541,7 +2541,7 @@ public sealed class DqixCapabilityLedger
         // The cells now decode and draw, but the panel still has no cell view, so the preview and export
         // counts stay 0: the notes say where the frames are drawn instead.
         ledger.Add(new DqixFamilyProof("cell", 138, 0, 0,
-            "138 of 138 .ncer files decode their cell table and 6-byte object records: 2,493 cells; 5 files hold an entry the reader skips and names.",
+            "138 of 138 .ncer files decode their cell table and 6-byte object records: 2,493 cells; 5 obj_quest files hold an empty cell 0 (object count 0), which draws nothing and is not a skip.",
             "No preview in the window. Frames render through -FamilyProbe cell on 6 packages (2026-12-11).",
             "No panel export. The same probe writes one PNG per frame, a strip and a JSON record.",
             "docs/workbench/per-resource-capability.md (Cell animation, 2026-12-11), DqixNitroCellRaster", "multi-cell sequences are named and not drawn; no retail file here uses a type-1 or type-2 frame record."));
