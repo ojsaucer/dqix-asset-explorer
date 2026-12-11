@@ -12,6 +12,8 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Add-Type -Path @(
     (Join-Path $root 'tests\perfile\DqixPerFilePass.cs'),
     (Join-Path $root 'tests\readers\datatables\DqixDataTables.cs'),
+    (Join-Path $root 'DqixExportRules.cs'),
+    (Join-Path $root 'DqixGpcVerifier.cs'),
     (Join-Path $root 'tests\readers\refused\DqixRefusedFamilies.cs'),
     (Join-Path $root 'tests\readers\refused\DqixItemIds.cs'),
     (Join-Path $PSScriptRoot 'DqixTextExport.cs')

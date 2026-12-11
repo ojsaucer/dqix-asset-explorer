@@ -1,5 +1,6 @@
-# Read-only stride proof for actdt_a, actdt_b, mon_trv1 and mon_trv2. It compiles the frozen GPC
-# member decoder and the proof, then runs it. Exit 0 means every member closed on its length.
+# Read-only framing proof for the refused data-table families. It compiles the product GPC decoder
+# and LZ10 decompressor, the frozen GPC member reader and the proof, then runs it. Exit 0 means every
+# member of every named family closed on its length.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$RomPath,
@@ -7,7 +8,11 @@ param(
     [string]$Out = (Join-Path $env:TEMP 'a03-stride')
 )
 $ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Add-Type -Path @(
+    (Join-Path $root 'DqixExportRules.cs'),
+    (Join-Path $root 'DqixGpcVerifier.cs'),
+    (Join-Path $root 'DqixLzDecompressor.cs'),
     (Join-Path $PSScriptRoot 'DqixRefusedFamilies.cs'),
     (Join-Path $PSScriptRoot 'DqixStrideProof.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop

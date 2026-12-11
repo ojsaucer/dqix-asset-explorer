@@ -9,6 +9,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -Path @(
+    (Join-Path $PSScriptRoot '..\..\..\DqixExportRules.cs'),
+    (Join-Path $PSScriptRoot '..\..\..\DqixGpcVerifier.cs'),
     (Join-Path $PSScriptRoot 'DqixRefusedFamilies.cs'),
     (Join-Path $PSScriptRoot 'DqixRefusedProbe.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop

@@ -253,3 +253,70 @@ check, **31 fail** (tag 8 on 26, tag 1 on 3, tag 79 on 2). This pass did not tou
 - itemplace2 / itemdrop2: `family, record, item_id, raw_value, raw_id_word, language, source_path`.
 - actdt_a / actdt_b: `record, raw_hex_60, language, source_path`.
 - mon_trv1 / mon_trv2: `record, word0, word1, text_at_offset, language, source_path`.
+## Third pass, later on 2026-12-11: GPC method 3, nine more families, the battle shape
+
+Branch `v1/03-census`. Nothing ROM-derived is committed.
+
+### GPC2 method 3 is proved, through the product reader
+
+`iteminfo_en.gp2` was refused as a whole because **one member**, `itm_mob_en.nat`, is a Huffman
+stream (method 3). The container metadata is method 0 (table) and method 1 (names); the header,
+prefixes, decoded sizes and the body walk are in `docs/specs/gpc-method-3.md`. The Huffman walk
+consumes exactly the 4,220 stored bytes and leaves 0.
+
+**One product path:** `DqixRefusedFamilies.GpcDecode` no longer has its own decoder. It calls
+`DqixGpcVerifier.Decode`, the viewer's reader (methods 0-4). The test drivers now compile
+`DqixExportRules.cs` and `DqixGpcVerifier.cs` with the readers, so the workspace holds one decoder.
+
+Effect: the side export writes **5,050 rows** (was 4,040), **+1,010 English rows**, 0 failures, and
+the 1,010 English rows agree with the German rows on every cell: **0 disagreements**.
+
+### Nine more families proved, three still refused
+
+`tests/readers/refused/Invoke-DqixStrideProof.ps1` now applies one rule to every family: count in
+head bits 0-11, text size in head bits 12-31, `4 + count x stride + textSize == member length`, text
+area of NUL-terminated strings to the member end. Where the stride was unknown it searched 2..64 and
+required exactly one closing stride.
+
+| Family | Stride | Count | Records | Spec |
+|---|---:|---:|---:|---|
+| skl_art | 16 B | 154 | 770 | `docs/specs/skl-art-table.md` |
+| strstd | 8 B | 81 | 405 | `docs/specs/strstd-table.md` |
+| tv | 32 B | 1,302 | 1,302 | `docs/specs/tv-table.md` |
+| actdamage_a | 8 B | 17 | 17 | `docs/specs/actdamage-a-table.md` |
+| actdamage_b | 8 B | 107 | 107 | `docs/specs/actdamage-b-table.md` |
+| expadj | 4 B | 3 | 3 | `docs/specs/expadj-table.md` |
+| actname | 8 B | 682 | 682 | `docs/specs/actname-table.md` |
+| itembtlprm | 44 B | 1,423 | 1,423 | `docs/specs/itembtlprm-table.md` |
+| mon_moddata | 64 B | 438 | 438 | `docs/specs/mon-moddata-table.md` |
+
+37 of 44 members close, 12,002 record rows, 4,643 with a text. **17 families proved, 73 of 81 ranked
+occurrences. 8 occurrences in 3 families remain: `enchab` (6), `verinfo` (1), `mons_info2` (1)**, each
+with the measurement that would settle it in `docs/workbench/refused-families-2026-12-11.md`.
+
+Two notes for you:
+
+- `actdamage_a` begins `0x11`, which is also the LZ11 prefix. It is the count 17, not a stream: the
+  LZ11 decode fails its back-reference bounds and the raw bytes close the frame.
+- The count field of `itemname_<lang>.nat` is not the u16 at `+0x00` outside English (50,330 or
+  17,562); the id column at `+0x0C` walks 1,178 ids in every language. The correction is appended to
+  `docs/specs/items-table.md`.
+
+### The 31 battle records are a shape, and the check now allows it
+
+Looked at the records themselves (`tests/readers/opcodes/Invoke-DqixBattleTagProbe.ps1`): tag 1 with
+3-5 integer values in `default.bact`, tag 8 with a second word beside the wait, tag 79 with three
+integers in `sp578.bact`/`sp779.bact` (identical in both). The check is widened to exactly those
+shapes and keeps the wait bound (60,000 ms) and the formation bound (6). **67,665 records, 67,665
+pass, 0 fail.** Details in `docs/workbench/opcode-names-2026-12-11.md`.
+
+### Tests to register
+
+New drivers, all of which read the ROM:
+
+- `tests/readers/refused/Invoke-DqixGpcMethod3.ps1`
+- `tests/readers/refused/Invoke-DqixLooseFamilyProbe.ps1`
+- `tests/readers/opcodes/Invoke-DqixBattleTagProbe.ps1`
+
+The earlier request still stands: register `tests/audio/Test-DqixSoundEffectAudit.ps1` as `rom-free`
+with `Gate: true`.

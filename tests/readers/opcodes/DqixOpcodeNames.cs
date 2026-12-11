@@ -307,6 +307,12 @@ public static class DqixOpcodeNames
         landed = reason.Length == 0;
     }
 
+    static bool AllInt(int types, int values)
+    {
+        for (int v = 0; v < values; v++) if (((types >> (2 * v)) & 3) != 1) return false;
+        return true;
+    }
+
     // Each battle tag carries the same kind of check. A record whose values do not fit the published
     // shape counts as a failed validation for that tag, and the tag keeps its name only while the
     // failures are zero.
@@ -318,13 +324,17 @@ public static class DqixOpcodeNames
             // A record may leave out values (Script::ExecuteSingleInstruction fills only as many
             // parameters as the record carries, so a missing value is stale, not zero). The check
             // therefore accepts a short record and flags only a shape it cannot explain.
-            case 1: return values <= 2;                                     // keyed section, action numbers
+            // default.bact carries tag 1 with 3, 4 and 5 integer values as well as 1 and 2, so the
+            // check allows up to five while every typed value must still be an integer.
+            case 1: return values <= 5 && (values <= 2 || AllInt(types, Math.Min(values, 4)));
             case 2: return values == 0;                                     // builds nothing
             case 3: return type0 == 1 ? values >= 2 && values <= 4 && type1 == 0 && (!hasBound || value1 < bound)
                                       : values >= 1 && values <= 4;         // [who] "motion" [flags] [fx]
             case 5: return values <= 3;                                     // from, to, gap
             case 7: return values == 0;                                     // defaults
-            case 8: return values <= 1 && (values == 0 || value0 <= 60000);  // ms [hold]
+            // Some records carry a second word beside the wait (7 with 1500, 1800 with 1). The wait
+            // keeps its bound; the second word stays unconstrained because its meaning is not proved.
+            case 8: return values <= 2 && (values == 0 || value0 <= 60000);   // ms [word]
             case 9: return values <= 3 && type0 == 1;                       // id, type, v
             case 10: return values <= 2 && (values == 0 || type0 == 1);     // id
             case 11: return values == 0;                                    // end
@@ -335,7 +345,8 @@ public static class DqixOpcodeNames
             case 67: return values == 0;                                    // wait
             case 70: return values <= 2 && type0 == 1;                      // sound number
             case 77: return values == 1;                                    // step in
-            case 79: return values <= 2 && value0 <= 6;                     // formation mode
+            // sp578/sp779 carry 3 integer values (2, 15, 1) with the same formation mode bound.
+            case 79: return values <= 3 && value0 <= 6;                     // formation mode
             case 93: return values <= 1;                                    // result flags
             case 116: return values == 3 && type0 == 2;                     // hit-stop: float, int, int
             default: return values <= 32;

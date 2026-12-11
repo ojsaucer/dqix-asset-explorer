@@ -8,7 +8,11 @@ param(
     [string]$Out = (Join-Path $env:TEMP 'a03-refused')
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -Path (Join-Path $PSScriptRoot 'DqixRefusedFamilies.cs') -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
+Add-Type -Path @(
+    (Join-Path $PSScriptRoot '..\..\..\DqixExportRules.cs'),
+    (Join-Path $PSScriptRoot '..\..\..\DqixGpcVerifier.cs'),
+    (Join-Path $PSScriptRoot 'DqixRefusedFamilies.cs')
+) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 $romPath = (Resolve-Path $Rom).Path
 $censusPath = (Resolve-Path $Census).Path
 $summary = [DqixRefusedFamilies]::Run($romPath, $censusPath, $Out)

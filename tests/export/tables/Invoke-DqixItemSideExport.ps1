@@ -10,6 +10,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 Add-Type -Path @(
+    (Join-Path $root 'DqixExportRules.cs'),
+    (Join-Path $root 'DqixGpcVerifier.cs'),
     (Join-Path $root 'tests\readers\refused\DqixRefusedFamilies.cs'),
     (Join-Path $root 'tests\readers\refused\DqixItemIds.cs'),
     (Join-Path $PSScriptRoot 'DqixItemSideExport.cs')

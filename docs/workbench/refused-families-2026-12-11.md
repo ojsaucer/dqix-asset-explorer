@@ -155,3 +155,65 @@ and `skl_art`, all at 6.
 The tool that produced this pass is `tests/readers/refused/Invoke-DqixRefusedProbe.ps1`
 (`refused-probe.txt`), which measured the head, the text start, the string count and every even
 stride division before the proof was written. Its output is in `%TEMP%\a03-probe\`.
+## Third pass, later the same day: the 12 families left, worst first
+
+Run again with `tests/readers/refused/Invoke-DqixStrideProof.ps1` (exit 0 for the proved families;
+the three still refused are named below). The tool now applies one rule to all of them: head u32
+holds the count in bits 0-11 and the text size in bits 12-31, `4 + count x stride + textSize` must
+equal the member length, and the text area must be NUL-terminated strings that end on the member end.
+Where the stride was not known the tool searched 2..64 and required exactly one closing stride.
+
+**Nine of the twelve are proved.** 37 of 44 members close, 12,002 record rows are exported, 4,643 of
+them carry a text.
+
+| Family | Occurrences | Stride | Count | Members | Records | Proof |
+|---|---:|---:|---:|---:|---:|---|
+| skl_art | 6 | 16 B | 154 | 5 | 770 | `docs/specs/skl-art-table.md` |
+| strstd | 6 | 8 B | 81 | 5 | 405 | `docs/specs/strstd-table.md` |
+| tv | 2 | 32 B | 1,302 | 1 | 1,302 | `docs/specs/tv-table.md` |
+| actdamage_a | 1 | 8 B | 17 | 1 | 17 | `docs/specs/actdamage-a-table.md` |
+| actdamage_b | 1 | 8 B | 107 | 1 | 107 | `docs/specs/actdamage-b-table.md` |
+| expadj | 1 | 4 B | 3 | 1 | 3 | `docs/specs/expadj-table.md` |
+| actname | 1 | 8 B | 682 | 1 | 682 | `docs/specs/actname-table.md` |
+| itembtlprm | 1 | 44 B | 1,423 | 1 | 1,423 | `docs/specs/itembtlprm-table.md` |
+| mon_moddata | 1 | 64 B | 438 | 1 | 438 | `docs/specs/mon-moddata-table.md` |
+
+`actdamage_a` and `actdamage_b` sit inside `actdt_a.gp2` and `actdt_b.gp2`, not in packages of
+their own. `actdamage_a` starts with `0x11`, which looks like an LZ11 prefix: it is the count 17, and
+the stream decode fails its back-reference bounds, so the raw bytes close the frame.
+
+### Still refused, with the measurement that would settle it
+
+| Family | Occurrences | Member size | Why it does not close | What would settle it |
+|---|---:|---:|---|---|
+| enchab | 6 | 7,105-7,339 B | head reads count 307 with an upper field of 10,384, larger than any member, so the count/text split does not apply; the text starts at 6,334 and 6,330 / 307 = 20.6, so no stride 2..64 closes | a second count field, or a text base that equals `4 + count x stride` in all five members |
+| mons_info2 | 1 | 32,588 B | head reads count 438 with an upper field of 45,216, larger than the file; the text starts at 32,301 | the same measurement as `enchab` |
+| verinfo | 1 | 1,232 B | head reads 27 and text size 0, but `4 + 27 x stride` never equals 1,232 for stride 2..64 (1,228 / 27 = 45.48); the text starts at 164, which is `4 + 8 x 20` or `4 + 16 x 10` | which of 20 or 10 is the count; a second member of the same family would show it |
+
+### New ranking
+
+| Rank | Family | Occurrences | Outcome |
+|---:|---|---:|---|
+| 1 | itemexpl | 11 | proved |
+| 2 | actdt_a | 7 | proved |
+| 3 | actdt_b | 7 | proved |
+| 4 | item_tmn | 6 | proved |
+| 5 | mon_trv2 | 6 | proved |
+| 6 | mon_trv1 | 6 | proved |
+| 7 | enchab | 6 | **refused**, measured reason above |
+| 8 | strstd | 6 | **proved** (81 x 8 B) |
+| 9 | skl_art | 6 | **proved** (154 x 16 B) |
+| 10 | itemdrop2 | 5 | proved |
+| 11 | itemplace2 | 5 | proved |
+| 12 | tv | 2 | **proved** (1,302 x 32 B) |
+| 13 | actdamage_a | 1 | **proved** (17 x 8 B) |
+| 14 | actdamage_b | 1 | **proved** (107 x 8 B) |
+| 15 | expadj | 1 | **proved** (3 x 4 B) |
+| 16 | verinfo | 1 | **refused**, measured reason above |
+| 17 | itembtlprm | 1 | **proved** (1,423 x 44 B) |
+| 18 | mon_moddata | 1 | **proved** (438 x 64 B) |
+| 19 | actname | 1 | **proved** (682 x 8 B) |
+| 20 | mons_info2 | 1 | **refused**, measured reason above |
+
+**Seventeen families are proved, covering 73 of the 81 ranked occurrences. 8 occurrences in 3
+families stay refused: `enchab` (6), `verinfo` (1), `mons_info2` (1).**

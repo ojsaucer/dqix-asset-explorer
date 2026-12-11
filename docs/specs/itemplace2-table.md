@@ -57,3 +57,14 @@ Correcting one line above: **the English package does hold `itemplace2`**, and i
 (`e37cd8c3…`) is identical to the German one. It is not read because `iteminfo_en.gp2` uses a GPC2
 decode method (3) that the frozen member reader does not decode, so the exporter reports the
 container as refused. No row is copied between languages.
+## Third pass, later on 2026-12-11: the English member is read
+
+The English container was refused because one of its members (`itm_mob_en.nat`) uses GPC2 method 3
+(Huffman). The method is now proved (`docs/specs/gpc-method-3.md`) and the reader decodes it through
+the product reader `DqixGpcVerifier.Decode`. `tests/export/tables/Invoke-DqixItemSideExport.ps1`
+now writes **747 English rows** as well: 5,050 rows in total, all in range and in their own language
+column, 0 failures.
+
+The English `itemplace2` bytes are identical to the German ones (SHA-256 `e37cd8c3…`), and the 747
+English rows match the 747 German rows on `item_id`, `raw_value` and `raw_id_word`: **0
+disagreements**.
