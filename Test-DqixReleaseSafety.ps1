@@ -24,6 +24,16 @@ $alias=Join-Path $run 'alias';$null=New-Item -ItemType Junction -Path $alias -Ta
 Reject {Assert-DqixFreshOutput (Join-Path $alias 'output')} 'Reparse'
 $bundle=& "$PSScriptRoot\Build-DqixRelease.ps1" -OutputPath (Join-Path $run 'bundle') -SourceOnly -Zip
 $spec=Get-Content -LiteralPath "$PSScriptRoot\dqix-release-files.json" -Raw | ConvertFrom-Json
+# The desktop project compiles every root .cs. Each one must ship, or be named here as an analysis
+# helper that only its own Measure-/Test- script runs. The counts are checked on both sides, so a new
+# helper cannot slip out of the bundle unseen.
+$analysisOnly=@('DqixAdditiveCohort.cs','DqixContactSheet.cs','DqixContextRefinement20261012.cs','DqixCoverage.cs','DqixSymbolNativeAudit.cs','DqixTextureGapAnalysis.cs','DqixTextureRoundTrip.cs')
+$rootCs=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
+$shippedCs=@($spec.Files | Where-Object { $_ -like '*.cs' })
+$testOnly=@($rootCs | Where-Object { $_ -like 'Test-*.cs' })
+$unaccounted=@($rootCs | Where-Object { $shippedCs -notcontains $_ -and $testOnly -notcontains $_ -and $analysisOnly -notcontains $_ })
+Assert ($unaccounted.Count -eq 0) ('A root .cs is neither in dqix-release-files.json nor named as analysis-only: ' + ($unaccounted -join ', '))
+Assert (($shippedCs.Count + $testOnly.Count + $analysisOnly.Count) -eq $rootCs.Count) ('The release set and its exclusions do not add up: ' + $shippedCs.Count + ' shipped + ' + $testOnly.Count + ' test-only + ' + $analysisOnly.Count + ' analysis-only != ' + $rootCs.Count + ' root .cs')
 $files=@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Recurse -File)
 Assert ($files.Count -eq @($spec.Files).Count+1) 'Public bundle has unexpected files.'
 Assert (@(Get-ChildItem -LiteralPath $bundle.OutputDirectory -Directory).Count -eq 0) 'Source-only bundle copied a private/tool directory.'

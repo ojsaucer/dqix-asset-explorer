@@ -8,7 +8,7 @@
     "DqixTextureViewer.cs", "DqixBrowserAdapter.cs", "DqixPreviewTiming.cs", "DqixSavedSelections.cs",
     "DqixViewerStartup.cs", "DqixTextureEvidence.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixNarc.cs",
     "DqixGp2Extractor.cs", "DqixRuntimeResourceRoles.cs", "DqixRawMaterialContext.cs",
-    "DqixModelGeometry.cs", "DqixModelResources.cs", "DqixModelPreview.cs", "DqixModelRaster.cs", "DqixPlayerAnimationSampler.cs",
+    "DqixModelGeometry.cs", "DqixModelResources.cs", "DqixAreaModelManifest.cs", "DqixModelPreview.cs", "DqixModelRaster.cs", "DqixPlayerAnimationSampler.cs",
     "DqixPreviewExport.cs", "DqixAnimatedExport.cs", "DqixRomImport.cs", "DqixFonts.cs",
     "DqixSymbols.cs", "DqixPaletteContexts.cs", "DqixAssetLinks.cs", "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs",
     "DqixArchiveExtraction.cs", "DqixLzDecompressor.cs", "DqixPreparationFiles.cs",
