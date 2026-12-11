@@ -103,3 +103,24 @@ framing. The names of the 98 raw tags are unknown; they stay numeric.
 - The battle tag check uses the values the battle-action reader exported; the 31 failures are
   reported as shape exceptions, not as proof that those names are wrong.
 - No UI was viewed.
+## Correction, later on 2026-12-11: the 31 failures are a shape, and the check now allows it
+
+I looked at the 31 records themselves (`tests/readers/opcodes/Invoke-DqixBattleTagProbe.ps1`, output
+`%TEMP%\a03-battletag\battle-tag-failures.csv`). They are not damaged: the values are small, in
+order, and the same record shape appears twice in two files.
+
+| Tag | Records | Shape found | Where |
+|---|---:|---|---|
+| 1 | 3 | 3, 4 and 5 integer values (`503 221 220 366 502`; `221 222 916`; `936 938 900 901`) | `actdef.nsarc!default.bact` |
+| 8 | 26 | two integer values: the wait and a second word (`7` with `1500`, `1800` with `1`) | `enemy.gp2` monster scripts |
+| 79 | 2 | three integer values (`2 15 1`), identical in both files | `actspl.nsarc!sp578.bact` and `!sp779.bact` |
+
+The check is extended to the observed shape and keeps every bound that carried meaning:
+
+- tag 1: up to five values, and every typed value must still be an integer;
+- tag 8: up to two values, and the wait must still be at most 60,000 ms (the second word is not
+  named because its meaning is not proved);
+- tag 79: up to three values, and the formation mode must still be at most 6.
+
+New counts on the retail ROM: **67,665 records, 67,665 pass, 0 fail.** The 31 records are no longer
+counted as failures; they are the evidence for the widened shape. Nothing else was relaxed.

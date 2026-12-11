@@ -12,7 +12,7 @@ using System.Web.Script.Serialization;
 public static class DqixRefusedFamilies
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-    static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+    static readonly JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength = Int32.MaxValue };
     static readonly string[] Unproved = new string[] { "itemexpl", "actdt_b", "actdt_a", "strstd", "skl_art", "mon_trv2", "mon_trv1", "item_tmn", "enchab", "itemplace2", "itemdrop2", "tv", "verinfo", "mons_info2", "mon_moddata", "itembtlprm", "expadj", "actname", "actdamage_b", "actdamage_a" };
 
     sealed class Occurrence
@@ -35,33 +35,13 @@ public static class DqixRefusedFamilies
     static uint G32(byte[] b, int at) { Bounds(b, at, 4); return (uint)(b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)); }
     static byte[] Slice(byte[] b, int at, int length) { Bounds(b, at, length); byte[] r = new byte[length]; Array.Copy(b, at, r, 0, length); return r; }
 
+    // One product path: the viewer's own GPC reader decodes every method it supports (0 stored,
+    // 1 LZ10, 2 and 3 Huffman, 4 RLE), so this reader carries no second decoder.
     static byte[] GpcDecode(byte[] bytes)
     {
-        uint prefix = G32(bytes, 0);
-        int method = (int)(prefix & 7), length = (int)(prefix >> 3);
-        Need(method <= 1, "Only GPC methods 0 and 1 are read here, saw " + method + ".");
-        Need(length >= 0 && length <= 64 * 1024 * 1024, "GPC decoded length is out of bounds.");
-        byte[] output = new byte[length];
-        if (method == 0) { Need(length == bytes.Length - 4, "Method 0 length does not match the stored size."); Array.Copy(bytes, 4, output, 0, length); return output; }
-        int flags = 0, mask = 0, written = 0, at = 4;
-        while (written < length)
-        {
-            if (mask == 0) { Bounds(bytes, at, 1); flags = bytes[at++]; mask = 0x80; }
-            if ((flags & mask) != 0)
-            {
-                Bounds(bytes, at, 2);
-                int distance = (bytes[at] << 8) | bytes[at + 1];
-                at += 2;
-                int count = (distance >> 12) + 3;
-                distance &= 0xFFF;
-                Need(distance < written, "GPC back-reference points before the start.");
-                for (int i = 0; i < count && written < length; i++) { output[written] = output[written - distance - 1]; written++; }
-            }
-            else { Bounds(bytes, at, 1); output[written++] = bytes[at++]; }
-            mask >>= 1;
-        }
-        return output;
+        return DqixGpcVerifier.Decode(bytes).Data;
     }
+
 
     sealed class Member { public string Name; public byte[] Data; }
 
@@ -102,6 +82,15 @@ public static class DqixRefusedFamilies
             nameAt = end + 1;
         }
         return result;
+    }
+
+    // Public view of the frozen GPC member decoder, so the exporters and the probe reuse this one
+    // decoder instead of writing another.
+    public static List<KeyValuePair<string, byte[]>> ReadMembers(byte[] container, string source)
+    {
+        List<KeyValuePair<string, byte[]>> list = new List<KeyValuePair<string, byte[]>>();
+        foreach (Member m in GpcMembers(container, source)) list.Add(new KeyValuePair<string, byte[]>(m.Name, m.Data));
+        return list;
     }
 
     static string Text(byte[] d, int at)

@@ -20,7 +20,7 @@ $summary = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json
 
 Write-Host ("summary: " + $json)
 Write-Host ("rom: " + $summary.Rom.GameCode + " " + $summary.Rom.SHA256 + " " + $summary.Rom.Bytes + " bytes")
-Write-Host ("fat entries: " + $summary.Population.Occurrences + " named " + $summary.Population.NamedByFnt + " overlays " + $summary.Population.NamedByOverlayTable + " unnamed " + $summary.Population.Unnamed)
+Write-Host ("fat entries: " + $summary.RomFileSystem.FatEntries + " named " + $summary.Population.NamedByFnt + " overlays " + $summary.Population.NamedByOverlayTable + " unnamed " + $summary.Population.Unnamed)
 Write-Host ("unique contents: " + $summary.Population.UniqueContents + " duplicates hidden: " + $summary.Population.DuplicateOccurrencesHidden)
 Write-Host ("bytes: " + $summary.Population.Bytes + " unique bytes: " + $summary.Population.UniqueBytes + " empty: " + $summary.Population.EmptyOccurrences)
 Write-Host ("elapsed: " + $summary.ElapsedSeconds + " s, " + $summary.OccurrencesPerSecond + " entries/s, " + $summary.BytesPerSecond + " bytes/s")
@@ -30,6 +30,10 @@ Write-Host 'families (occurrences, unique, bytes, reader, preview, export):'
 foreach ($family in $summary.Families) {
     Write-Host ("  " + $family.Family + ": " + $family.Occurrences + " / " + $family.UniqueContents + " / " + $family.Bytes + " / " + $family.NativeReader + " / " + $family.Preview + " / " + $family.ConvertedExport)
 }
+$part = $summary.Partition
+Write-Host ("partition: rom " + $part.RomBytes + " fat-entry " + $part.FatEntryBytes + " non-fat " + $part.NonFatBytes + " gap " + $part.GapBytes + " overlap " + $part.OverlapBytes + " matches " + $part.Matches)
+Write-Host ("recursion: containers " + $summary.Recursion.ContainersVisited + " max member depth " + $summary.Recursion.MaxMemberDepth + " cycle stops " + $summary.Recursion.CycleStops)
+foreach ($state in $summary.CapabilityStates) { Write-Host ("state " + $state.State + ": " + $state.Occurrences + " / " + $state.UniqueContents + " (" + $state.Basis + ")") }
 if ($summary.Members) {
     Write-Host ("members: archives " + $summary.Members.ArchivesOpened + " refused " + $summary.Members.ArchivesRefused + " members " + $summary.Members.Members + " unique " + $summary.Members.UniqueContents + " bytes " + $summary.Members.Bytes)
 }

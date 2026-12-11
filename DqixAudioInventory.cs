@@ -1306,7 +1306,7 @@ public sealed class DqixSseq
     {
         if (archive == null) throw new InvalidDataException("No sequence archive was read: " + source);
         DqixSseqArchiveEntry entry = archive.EntryList[entryIndex];
-        DqixSseq sseq = Parse(archive.CommandBytes(entryIndex), 0, entry.Length, source + " SE" + entryIndex);
+        DqixSseq sseq = Parse(archive.Bytes, entry.Start, archive.CommandOffset, entry.End, source + " SE" + entryIndex);
         sseq.Bank = archive.EntryList[entryIndex].Bank;
         return sseq;
     }
@@ -1330,12 +1330,12 @@ public sealed class DqixSseq
         int dataStart = (int)U32(bytes, 0x18);
         Need(dataStart >= 0x1C && dataStart < bytes.Length, "SSEQ DATA offset " + dataStart + " is outside the file.");
 
-        return Parse(bytes, dataStart, bytes.Length, source);
+        return Parse(bytes, dataStart, dataStart, bytes.Length, source);
     }
 
     static DqixSseq Parse(byte[] bytes, int dataStart, string source)
     {
-        return Parse(bytes, dataStart, bytes.Length, source);
+        return Parse(bytes, dataStart, dataStart, bytes.Length, source);
     }
 
     // One event stream, walked from the offset that holds track 0. A standalone SSEQ passes its DATA
@@ -1346,9 +1346,17 @@ public sealed class DqixSseq
     // no lost shared sub-sequence.
     static DqixSseq Parse(byte[] bytes, int dataStart, int end, string source)
     {
+        return Parse(bytes, dataStart, dataStart, end, source);
+    }
+
+    // startBase is where track 0 begins. dataBase is where a track, jump or call offset counts from.
+    // A standalone SSEQ has one DATA section, so both are its DATA offset. An SSAR entry begins at its
+    // own record but its offsets count from the shared command area, so the two differ.
+    static DqixSseq Parse(byte[] bytes, int startBase, int dataBase, int end, string source)
+    {
         DqixSseq sseq = new DqixSseq { Source = source };
         Queue<int[]> opened = new Queue<int[]>();
-        Dictionary<int, int> starts = new Dictionary<int, int> { { 0, dataStart } };
+        Dictionary<int, int> starts = new Dictionary<int, int> { { 0, startBase } };
         int guard = 0;
         while (starts.Count > 0 && guard++ < 64)
         {
@@ -1356,7 +1364,7 @@ public sealed class DqixSseq
             foreach (KeyValuePair<int, int> pair in starts) { index = pair.Key; start = pair.Value; break; }
             starts.Remove(index);
             DqixSseqTrack track = new DqixSseqTrack { Index = index, OpenedAt = start };
-            DecodeTrack(bytes, dataStart, start, end, track, opened, sseq);
+            DecodeTrack(bytes, dataBase, start, end, track, opened, sseq);
             sseq.TrackList.Add(track);
             sseq.TickRange = Math.Max(sseq.TickRange, track.EndTick);
             sseq.NotesDecoded += track.Notes;
@@ -1378,9 +1386,9 @@ public sealed class DqixSseq
         while (at < end)
         {
             int b = bytes[at++];
-            value = value << 8 | b;
+            value = (value << 7) | (b & 0x7F);
             if ((b & 0x80) == 0) return value;
-            value &= 0x7F | 0xFF00 | 0xFF0000;
+            if (value > 0x0FFFFFFF) throw new InvalidDataException("SSEQ variable-length operand exceeds four bytes.");
         }
         throw new InvalidDataException("SSEQ variable-length operand leaves the track.");
     }

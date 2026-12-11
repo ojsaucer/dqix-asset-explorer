@@ -88,3 +88,85 @@ Spot checks a reader can repeat: `ttlname0` Italian id 3 = `Eroe supremo`; `bstr
 - The unindexed leading text in `qtutomsg` (recorded as unindexed in `docs/specs/string-bank.md`).
 - Any translation: the five language copies are exported side by side, each as stored.
 - No UI was viewed. This is a file export only.
+## Second pass, later the same day: the two item text tables are in
+
+`itemexpl` and `item_tmn` were refused by the two framings above, so the exporter now also carries
+the two item framings (same columns, same exact-string rule). Run again on the retail ROM, exit 0.
+
+| | |
+|---|---:|
+| `data-table` occurrences walked | 303 |
+| Files read | **177** (167 with the old framings, 10 with the item framings) |
+| Files refused | 126 |
+| Rows in `texts.csv` | **16,888** |
+| UTF-8 text bytes | 837,215 |
+
+| Family | Rows |
+|---|---:|
+| the ten families of the first pass | 10,643 |
+| `itemexpl` | **5,890** (1,178 in each of five languages) |
+| `item_tmn` | **355** text rows (71 names in each of five members) |
+
+### How the rows are keyed
+
+- `itemexpl`: `text_id` is the **item id** the record carries (the join key), `text` the description,
+  `language` from the member name.
+- `item_tmn`: `text_id` is `tail:<n>`, the name's position in the tail, because the record-to-name
+  order is not proved. The member holds **70 records but 71 names**, so no name is claimed by a
+  record.
+
+### Checks
+
+- **Join to the item ids, by count:** every `itemexpl` row's `text_id` was looked up in the
+  item-name id column of the same language (`tests/readers/refused/DqixItemIds.cs`, 1,178 ids per
+  language). **5,890 of 5,890 rows joined**, 1,178 in each language. The `item_tmn` records carry
+  **350 of 350** ids inside that column.
+- **Re-read from the ROM bytes:** each of the 10 item members was sliced from the ROM again by its
+  census span, decoded again, and every row compared byte for byte. **6,245 of 6,245 rows matched**
+  over 10 members.
+- The spread sample of the older rows still runs: 39 rows checked, 39 matched (the step is larger
+  now that the file holds more rows).
+
+### Item-name count, corrected
+
+`docs/specs/items-table.md` gives the u16 at `+0x00` as the record count. That is true for the
+English member (1,178) only: German, French and Italian read **50,330**, Spanish **17,562**. The id
+column at `+0x0C` still walks **1,178** ids in every language before the ids leave the item range,
+and every tail holds at least one name per id, so the id column is used and the head word is not.
+The correction is appended to `docs/specs/items-table.md`.
+## Re-run on the v4 census (2026-12-11, second cycle)
+
+Same tool and ROM, census `%TEMP%\a03-census-v4\census.csv`. Exit 0. The 303 text-bearing
+occurrences were walked again; the earlier note's numbers were for the first pass and the
+item framings were added after it.
+
+| Measure | Value |
+|---|---:|
+| Text-bearing occurrences walked | 303 |
+| Files read (a framing closed the byte range) | 177 |
+| Files refused, each with a cause | 126 |
+| Rows in `texts.csv` | 16,888 |
+| Rows in `texts.json` | 16,888 |
+| Distinct texts | 15,187 |
+| Rows that repeat a text | 1,701 |
+| Text bytes | 837,215 |
+| Longest text | 1,176 bytes |
+| Rows with a native `<...>` marker | 2,017 |
+| Rows with a raw control byte | 0 |
+| CSV size | 2,950,842 bytes |
+| JSON size | 4,919,143 bytes |
+| Verification checks | 39 of 39 matched |
+| Item rows re-read from the ROM | 6,245 of 6,245 |
+| Item explanation joins | 5,890 of 5,890 |
+
+Languages: en 3,343; fr 3,369; de 3,373; es 3,344; it 3,427; no language 32.
+
+Rows exported against rows found: **16,888 strings from the 177 files whose framing closed**.
+The 126 refused files are counted, not exported; their causes are in the summary and are
+the two framing rules' own messages (no id/offset table and no bstr head, shorter than a
+string-table header, or bytes after the bstr text).
+
+Every row keeps `source_path`, `member`, `offset` and `bytes`, so a string navigates to its
+resource. The CSV and JSON are complete and searchable as plain text. The encoding is the
+stored bytes presented as UTF-8 CSV/JSON; a `language` column comes from the member name
+or the file path, and the control markers stay as written (`<1>`, `<...>`), not expanded.

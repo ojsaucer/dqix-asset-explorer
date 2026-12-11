@@ -270,21 +270,35 @@ public static class DqixEventScript
         byte[] rom = File.ReadAllBytes(romPath);
         Dictionary<string, int[]> romFiles = new Dictionary<string, int[]>(StringComparer.Ordinal);
         List<string[]> rows = new List<string[]>();
-        bool header = true;
+        // Columns are read by header name, so the census can add a column without breaking this reader.
+        Dictionary<string, int> col = null;
+        int layerAt = -1, pathAt = -1, indexAt = -1, offsetAt = -1, sizeAt = -1, familyAt = -1;
         foreach (string line in File.ReadLines(censusPath))
         {
-            if (header) { header = false; continue; }
             string[] f = line.Split(',');
-            if (f.Length < 11) continue;
-            if (f[0] == "rom" && !f[1].Contains("!")) romFiles[f[1]] = new int[] { int.Parse(f[5], Inv), int.Parse(f[6], Inv) };
-            if (f[9] == "event-script") rows.Add(f);
+            if (col == null)
+            {
+                col = new Dictionary<string, int>(StringComparer.Ordinal);
+                for (int i = 0; i < f.Length; i++) col[f[i]] = i;
+                if (!col.TryGetValue("layer", out layerAt) || !col.TryGetValue("path", out pathAt)
+                    || !col.TryGetValue("member_index", out indexAt) || !col.TryGetValue("offset", out offsetAt)
+                    || !col.TryGetValue("size", out sizeAt) || !col.TryGetValue("family", out familyAt))
+                { Console.Error.WriteLine("census header lacks a required column"); return null; }
+                continue;
+            }
+            int widest = Math.Max(familyAt, Math.Max(sizeAt, Math.Max(offsetAt, Math.Max(indexAt, pathAt))));
+            if (f.Length <= widest) continue;
+            if (f[layerAt] == "rom" && !f[pathAt].Contains("!"))
+                romFiles[f[pathAt]] = new int[] { int.Parse(f[offsetAt], Inv), int.Parse(f[sizeAt], Inv) };
+            if (f[familyAt] == "event-script") rows.Add(f);
         }
+        if (col == null) { Console.Error.WriteLine("census is empty"); return null; }
         List<DqixSb2Row> results = new List<DqixSb2Row>();
         Dictionary<string, int> reasons = new Dictionary<string, int>(StringComparer.Ordinal);
         long instructions = 0, args = 0, refs = 0, nulls = 0, unresolved = 0, typeBad = 0;
         foreach (string[] f in rows)
         {
-            string path = f[1];
+            string path = f[pathAt];
             string outer = path.Contains("!") ? path.Substring(0, path.IndexOf('!')) : path;
             string tail = path.Contains("!") ? path.Substring(path.LastIndexOf('!') + 1) : "";
             DqixSb2Row row;
@@ -300,7 +314,7 @@ public static class DqixEventScript
                     foreach (GpcMember m in members) if (m.Name == tail) { found = m; break; }
                     if (found == null)
                     {
-                        int index = int.Parse(f[4], Inv);
+                        int index = int.Parse(f[indexAt], Inv);
                         Need(index >= 0 && index < members.Count, "member " + tail + " is not named and index " + index + " is out of range");
                         found = members[index];
                     }
