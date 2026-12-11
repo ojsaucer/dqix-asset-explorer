@@ -1,4 +1,4 @@
-﻿{
+{
     "SchemaVersion":  1,
     "Kind":  "dqix-test-registry",
     "Generated":  "2026-12-08",
@@ -2847,8 +2847,10 @@
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixReleaseSafety.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08"
-                                   }
+                                       "Date":  "2026-12-11",
+                                       "DurationSeconds":  6
+                                   },
+                      "Note":  "Refuses an existing output folder, a junction, and a clean-room run over an existing workspace. Builds a synthetic source bundle and checks that it holds the JSON files plus one, that it copies no private directory, and that every root .cs the desktop project compiles is either shipped or named as a test-only or analysis-only helper, with both counts asserted. 113 checks, measured 2026-12-11 from the source tree."
                   },
                   {
                       "Name":  "Test-DqixRelocationSimulation.ps1",
@@ -3579,6 +3581,23 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixCaptureTrialHide.ps1",
+                      "Area":  "shell",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "the desktop viewer source"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Names the window-capture trial-hide case and its precondition, and reports it as unproven. A forced paint (WM_PRINTCLIENT) can throw for a spinner whose theme handle will not open; the capture then hides one visible spinner at a time, retries the picture, and names the spinner that let the print finish. No run has reached that branch: every capture painted on the first try. The script checks five source facts (the skip list, the visible handled spinners, the one-at-a-time hide, the named skip text, the throw when nothing helps) and prints UNPROVEN. It never claims a pass and is not in the ROM-free gate.",
+                      "Blocker":  "Precondition not produced: DrawWindow must throw while printing the window, with a visible UpDownBase spinner whose window handle exists. No argument or test hook makes that throw happen."
+                  },
+                  {
                       "Name":  "Test-DqixUiSmoke.ps1",
                       "Area":  "shell",
                       "Classification":  "real-checkpoint",
@@ -3596,10 +3615,10 @@
                       "Evidence":  {
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 -Workspace <prepared> -Model <model.nsbmd> \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-10",
-                                       "DurationSeconds":  620
+                                       "Date":  "2026-12-11",
+                                       "DurationSeconds":  176
                                    },
-                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode, which opens the real window off screen, picks the first texture, waits for the preview, walks the Maps, Audio and All Files panels, opens the Models tab (with -Model it opens that model), reads the map panel's standing line, exports map geometry twice into one folder and photographs each state. It writes a one-page report and a picture of each panel and checks the exit code, the report lines, that every picture is saved and different from the others, that the Models panel reports a textured part, and that the map line holds the collision standing line, the \"Model geometry only\" wording and the \"already holds\" refusal. -Workspace and -Model are optional; without them the suite uses DQIX_DATA and the first model context. 30 assertions and 9 pictures, measured 2026-12-10 from the source tree.",
+                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode, which opens the real window off screen, picks the first texture, waits for the preview, drives the Sprite panel's cell bank box through ShowCellBank (the first bindable .NCER, frame 0 of its first sequence) and checks that the composed cell picture has the cell's own pixel size and opaque pixels, walks the Maps, Audio and All Files panels, opens the Models tab (with -Model it opens that model), reads the map panel's standing line, exports map geometry twice into one folder and photographs each state. It writes a one-page report and a picture of each panel and checks the exit code, the report lines, that every picture is saved and different from the others, that the Models panel reports a textured part, that 06-models-render.png is a 256x192 drawing rather than a flat colour, and that the map line holds the collision standing line, the \"Model geometry only\" wording and the \"already holds\" refusal. -Workspace and -Model are optional; without them the suite uses DQIX_DATA and the first model context. 74 assertions and 10 pictures without -Model, 77 with it, measured 2026-12-11 from the source tree.",
                       "Blocker":  ""
                   },
                   {
@@ -4350,6 +4369,193 @@
                                        "DurationSeconds":  10.7
                                    },
                       "Note":  "One-command bundle run: nine steps in unlock-map order, stopping at the first refusal with the step, question and reason printed. Gate mode builds three synthetic bundles and runs all nine steps against them; -BundlePath is the real-checkpoint use and writes the readiness receipt."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixAdopt.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixExtractionBase.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixLauncherRecovery.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixMovieOneFile.ps1",
+                      "Area":  "video",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixMovieStaging.ps1",
+                      "Area":  "video",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixNarcBtp0.ps1",
+                      "Area":  "archive",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixNoTempExtraction.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixRuntimeLayout.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixSingleFile.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixSingleFileLaunch.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixWorkspaceContract.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Came in with the v1/01 branch merge. It is registered so the registry agrees with the tree; it has not been run on csharp-migration yet.",
+                      "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   }
               ],
     "AuditDate":  "2026-12-08"
