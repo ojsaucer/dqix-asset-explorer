@@ -1892,16 +1892,13 @@ public sealed class DqixModelResources
                         byte[] bytes = File.ReadAllBytes(staged);
                         foreach (var pat in DqixAreaScenes.ReadPatterns(bytes))
                         {
-                            var pc = new DqixModelPatternClip { Name = pat.Name, Frames = pat.Frames };
-                            foreach (var pt in pat.Tracks)
+                            Func<DqixAreaScenes.PatternTrack, DqixAreaScenes.PatternKey, DqixModelPatternKey> resolve =
+                                delegate (DqixAreaScenes.PatternTrack pt, DqixAreaScenes.PatternKey k)
                             {
-                                var t = new DqixModelPatternTrack { Material = pt.Material };
                                 // Resolve the native addressing for this material (from bindings) so UV SRT can be computed.
                                 var addr = bindings.FirstOrDefault(b => String.Equals(b.Address != null ? b.Address.MaterialName : null, pt.Material, StringComparison.Ordinal));
                                 DqixModelResources.Addressing address = addr == null ? null : addr.Address;
-                                foreach (var k in pt.Keys)
-                                {
-                                    var patKey = new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette };
+                                var patKey = new DqixModelPatternKey { Frame = k.Frame, Texture = k.Texture, Palette = k.Palette };
                                     // Resolve the native texture/palette donor and decode to a converted PNG in the cache.
                                     if (nativeResource != null && !String.IsNullOrEmpty(patKey.Texture))
                                     {
@@ -1935,7 +1932,7 @@ public sealed class DqixModelResources
                                                 }
                                                 using (var decoded = DqixTextureEvidence.Decode(tex, pal))
                                                 {
-                                                    string fileName = "pattern-" + pc.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
+                                                    string fileName = "pattern-" + pat.Name + "-" + pt.Material + "-" + patKey.Frame + ".png";
                                                     string path = Path.Combine(pending, fileName);
                                                     decoded.Save(path, System.Drawing.Imaging.ImageFormat.Png);
                                                     patKey.Path = path;
@@ -1961,11 +1958,9 @@ public sealed class DqixModelResources
                                         }
                                         catch { /* leave Path null; base texture retained */ }
                                     }
-                                    t.Keys.Add(patKey);
-                                }
-                                pc.Tracks.Add(t);
-                            }
-                            foreach (var parsed in meshes) parsed.PatternClips.Add(pc);
+                                return patKey;
+                            };
+                            foreach (var parsed in meshes) DqixModelPatternAttach.Attach(parsed, new[] { pat }, resolve);
                         }
                     }
                     if (extraInputs.Count > 0)

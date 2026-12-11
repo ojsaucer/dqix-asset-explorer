@@ -674,6 +674,18 @@ nearest texel at the rest UVs; no UV transform is applied.
 | 3 (extra) | `eb0420_21` | 1,778 | `frame3_eb0420_21.png` |
 | 4 | `eb0420_22` | 2,260 | `frame4_eb0420_22.png` |
 
+One attach path. `DqixModelPatternAttach.Attach` builds the pattern clip, its tracks and its keys from the
+BTP0 read, and both the panel loader and the headless capture call it. The panel's loader does more than
+attach, and that stays in the panel: it decodes each frame texture from the native archive into the pending
+cache, hashes that PNG, and computes the per-key UV from the resolved native transform. The headless run
+passes a resolver that maps a texture name to an extracted PNG and leaves `Path` null when the PNG is absent.
+
+Headless run through that single path, `eb0420`, 9 frames: frame 0 selects `eb0420_21` and draws 2,141
+pixels, frame 2 selects `eb0420_22` and draws 2,920, frame 3 returns to `eb0420_21` with 2,141, and frame 4
+selects `eb0420_22` with 2,920. The alternation matches the harness run exactly; the pixel counts differ
+because the product camera is the panel's perspective orbit camera and the harness drew orthographically
+with a flat background.
+
 The product path already carries this: `DqixModelPreview` calls `DqixModelSkin.ApplyMaterialAnimation` and then
 `DqixModelRasterizer.Render` for every frame it draws, so the panel swaps the texture at the frame the
 pattern names. `DqixModelMaterialCapture.Render` adds one headless entry point with those same two calls, so
