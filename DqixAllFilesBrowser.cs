@@ -483,6 +483,10 @@ public sealed class DqixAllFilesBrowser : UserControl
     // Movie preview and MP4 export go through the external FFmpeg binary; see DqixMovieTools.
     private readonly Button playMovie = new Button();
     private readonly Button exportMp4 = new Button();
+    // The MP4 conversion runs on the shared worker, so a long movie does not hold the window and the
+    // Cancel button can stop the converter with the token the worker hands it.
+    private readonly Button cancelMovie = new Button();
+    private readonly DqixWorker movieExport = new DqixWorker();
     private readonly DqixMoviePlayer moviePlayer = new DqixMoviePlayer();
     // The dialogue and label table page: one row per record slot and one per unreferenced string,
     // with every <...> token left exactly as the ROM stores it.
@@ -618,7 +622,24 @@ public sealed class DqixAllFilesBrowser : UserControl
         exportMp4.Text = "Export MP4..."; exportMp4.AutoSize = true; exportMp4.Name = "ExportMovieMp4"; exportMp4.Enabled = false;
         exportMp4.AccessibleDescription = "Select a .mods movie to export it as MP4.";
         exportMp4.Click += delegate { ExportSelectedMovieMp4(); };
-        actions.Controls.Add(playMovie); actions.Controls.Add(exportMp4);
+        cancelMovie.Text = "Cancel MP4"; cancelMovie.AutoSize = true; cancelMovie.Name = "CancelMovieExport"; cancelMovie.Enabled = false;
+        cancelMovie.AccessibleDescription = "Stop the MP4 conversion that is running; the part file is deleted.";
+        cancelMovie.Click += delegate { CancelMovieExport(); };
+        movieExport.Report = delegate(string message)
+        {
+            if (!IsHandleCreated) { status.Text = message; cancelMovie.Enabled = movieExport.IsBusy; exportMp4.Enabled = !movieExport.IsBusy; return; }
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    status.Text = message;
+                    cancelMovie.Enabled = movieExport.IsBusy;
+                    exportMp4.Enabled = !movieExport.IsBusy && currentIndex >= 0 && currentIndex < entries.Count && DqixMovieTools.IsMovie(entries[currentIndex].FullPath) && DqixMovieTools.MissingReason == null;
+                });
+            }
+            catch (InvalidOperationException) { }
+        };
+        actions.Controls.Add(playMovie); actions.Controls.Add(exportMp4); actions.Controls.Add(cancelMovie);
         moviePlayer.Dock = DockStyle.Fill;
         layout.Controls.Add(moviePlayer, 0, 3);
         actions.Controls.Add(export); actions.Controls.Add(extractSelected); actions.Controls.Add(exportMember); actions.Controls.Add(exportArchive); actions.Controls.Add(exportClip); actions.Controls.Add(loadCatalog);
@@ -1479,7 +1500,8 @@ public string SelectMemberMatch(int index)
         string reason = DqixMovieTools.MissingReason;
         bool ready = movie && reason == null;
         playMovie.Enabled = ready;
-        exportMp4.Enabled = ready;
+        exportMp4.Enabled = ready && !movieExport.IsBusy;
+        cancelMovie.Enabled = movieExport.IsBusy;
         playMovie.AccessibleDescription = ready ? "Play " + Path.GetFileName(path) + "." : (movie ? reason : "Select a .mods movie to play it.");
         exportMp4.AccessibleDescription = ready ? "Export " + Path.GetFileName(path) + " as MP4." : (movie ? reason : "Select a .mods movie to export it as MP4.");
         if (movie && reason != null) status.Text += " - " + reason;
@@ -1499,15 +1521,53 @@ public string SelectMemberMatch(int index)
         if (currentIndex < 0 || currentIndex >= entries.Count) return;
         string path = entries[currentIndex].FullPath;
         if (!DqixMovieTools.IsMovie(path)) return;
+        if (movieExport.IsBusy) { status.Text = "An MP4 conversion is already running; press Cancel MP4 first."; return; }
         using (SaveFileDialog dialog = new SaveFileDialog())
         {
             dialog.Title = "Export this movie as MP4";
             dialog.Filter = "MP4 (*.mp4)|*.mp4";
             dialog.FileName = Path.GetFileNameWithoutExtension(path) + ".mp4";
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
-            try { status.Text = DqixMovieTools.ExportMp4(path, dialog.FileName); }
-            catch (Exception error) { status.Text = "Movie export refused: " + error.Message; }
+            StartMovieExport(path, dialog.FileName);
         }
+    }
+
+    // The conversion itself. The destination is checked before the worker starts, and the converter
+    // writes a part file in the temp folder, so a cancel leaves no MP4 that could look finished.
+    public void StartMovieExport(string moviePath, string destination)
+    {
+        if (movieExport.IsBusy) throw new InvalidOperationException("An MP4 conversion is already running.");
+        try { DqixExportRules.RequireNewFile(destination, "MP4 file name"); }
+        catch (Exception error) { status.Text = "Movie export refused: " + error.Message; return; }
+        string movie = moviePath;
+        string target = Path.GetFullPath(destination);
+        exportMp4.Enabled = false;
+        cancelMovie.Enabled = true;
+        movieExport.Start("Export " + Path.GetFileName(movie) + " to MP4", delegate(CancellationToken cancel)
+        {
+            DqixMovieTools.ExportMp4(movie, target, cancel);
+        });
+    }
+
+    public void CancelMovieExport()
+    {
+        if (!movieExport.IsBusy) { status.Text = "No MP4 conversion is running."; return; }
+        movieExport.Cancel();
+    }
+
+    public bool MovieExportBusy { get { return movieExport.IsBusy; } }
+
+    // A conversion or a preview still running is stopped and waited for here, so closing the window
+    // leaves no FFmpeg child and no half-written part file behind.
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            movieExport.Cancel();
+            movieExport.Wait(5000);
+            moviePlayer.Stop();
+        }
+        base.Dispose(disposing);
     }
 
     public bool MovieControlsEnabled { get { return playMovie.Enabled && exportMp4.Enabled; } }
