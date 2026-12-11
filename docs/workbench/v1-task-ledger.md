@@ -849,3 +849,61 @@ Branch heads: `csharp-migration` **9fa8023**; `v1/02-catalog` **e8820f6** is **n
 still working, by the owner's instruction); `v1/03-census` 718afdd, `v1/04-shell` e25d5d5,
 `v1/05-multimedia` 96d5bb6, `v1/06-desktop` cee818a are merged; `v1/01-infrastructure` ab51307 is now
 merged.
+
+### 5.29 v1/02 is merged, the two media sections are reachable, and the model index cache was lying (2026-12-11 23:40)
+
+**1. `v1/02-catalog` `08e5bfb` is merged** (`c81f81a`), without its `DqixTextureViewer.cs` or
+`DqixNitroCellView.cs` (Agent 02 says both are stale there). The helper-list conflict kept this side's
+superset. Loose own-TEX0 binding and area-archive binding both survive. After the merge: NARC **15**
+(0.9 s), TextureCoverage **254** (3.6 s), UI smoke pass (183 s), gate **exit 0** with 130 suites,
+**2,637** registry checks and one named skip (`Test-DqixObg.ps1`).
+
+**2. The 11 `v1/01` suites got their first real run.** Ten now pass with receipts; one stays
+`unverified`:
+
+| Suite | Result |
+| --- | --- |
+| `Test-DqixAdopt.ps1` | checks 20 failed 0; the real workspace was not adopted |
+| `Test-DqixExtractionBase.ps1` | checks 10 failed 0 |
+| `Test-DqixLauncherRecovery.ps1` | checks 8 failed 0 |
+| `Test-DqixMovieOneFile.ps1` | checks 15 failed 0; MP4 6,904,431 B, 99.67 s, export+playback 7,000 ms, 45 frames painted |
+| `Test-DqixMovieStaging.ps1` | checks 13 failed 0 (stub answers the capability probe; real `.mods`) |
+| `Test-DqixNarcBtp0.ps1` | 12 checks, exit 0, `-Unpacked` from `b-251d452f2153` |
+| `Test-DqixNoTempExtraction.ps1` | checks 3 failed 0 |
+| `Test-DqixRuntimeLayout.ps1` | 30 checks, exit 0 (failed first on the LocalAppData cache) |
+| `Test-DqixSingleFile.ps1` | exit 0, three launches from an empty folder |
+| `Test-DqixSingleFileLaunch.ps1` | checks 20 failed 0 in 4,492 ms |
+| `Test-DqixWorkspaceContract.ps1` | **unverified**: 51 checks passed, then the settings folder check failed |
+
+The single-file suites run against `artifacts\DQIXAssetExplorer.exe` (136,742,912 bytes), built by
+`Build-DqixSingleFile.ps1` on this tree. `Test-DqixMovieStaging.ps1` and `Test-DqixMovieOneFile.ps1`
+now take the movie path as a parameter and find it under the accepted workspace; their hard-coded
+`dqix-ws-nops2` path does not exist on this machine.
+
+**3. Two real defects were found by the runs and fixed.**
+
+- `DqixModelIndexCache` wrote the model index to `LocalAppData`, which `Test-DqixRuntimeLayout.ps1`
+  has forbidden since v1/01. It now writes to `<workspace>\Cache\ModelIndex`.
+- The index footer ended the file with a newline, but `Read` looked for the footer after the **last**
+  newline, so the footer was always empty and every run rejected the cache and rebuilt it. Measured on
+  the integrated tree: **39.1 s** rebuild (run 1) and **32.6 s** again (run 2, cached file present,
+  8,789 contexts). After the fix: **1.4 s from the saved index**; the whole self-test fell from 178 s
+  and 144 s to **111 s**, 47 passed / 0 failed / 0 skipped, 13 of 13 parts textured.
+
+**4. Animations and Movies are reachable.** `Shell/AnimationsPage.cs` and `Shell/MoviesPage.cs` were in
+the tree since v1/04 but no tab, nav entry or menu item hosted them. They are now ordinary tabs
+(`AnimationsTab`, `MoviesTab`), nav rows under a **Media** family, and Navigate menu items. A tab click
+scans once. `SectionCheck` fails a media name whose page is not in its tab, and the self-test now
+reports all **12** sections PASS; UI smoke adds one assertion per media section.
+
+**5. Still open.** `Test-DqixWorkspaceContract.ps1` cannot pass on the accepted workspace: the contract
+maps legacy `Settings` to a workspace-level `preferences` folder and writes a flat name, but the
+accepted workspace keeps `preferences` inside `VIEWER_USER_DATA`. A nested map is not expressible and
+the read-only workspace was not changed. Collision has no panel of its own; the Maps geometry export
+writes the area `.col2` as a separate OBJ and its line says the surface is not decoded.
+
+**Next cycles.** GUI-02–04: cross-link identity between Maps/Models/Animations (an area's model and
+clip in one view), Sprites cell bank browsing beyond one bank, Movies page still needs a real FFmpeg
+probe line in the status. PERF-02: the index build itself is still 33–39 s on a cold workspace; the
+file list is 8,790 sources and a narrower first pass (area archives first) would cut it. QA-01:
+machine-load noise, repeat timings. QA-02: reuse the accepted workspace; one unverified suite above.
