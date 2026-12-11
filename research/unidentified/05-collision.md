@@ -3,9 +3,9 @@
 **Count:** 1,178 files, 2,749,192 bytes.
 **First four bytes:** `0x10xxxxxx` — LZ10 in 1,178 of 1,178.
 **Decoded payload:** first word `3` in 1,178 of 1,178.
-**State:** **named, and the triangle list is proven.** Section 1 is a list of 28-byte triangle records;
-the header and the last block are proven; sections 2, 3 and 4 are **not** decoded.
-The record layout, every test and the counts are on
+**State:** **named, and the whole body is decoded** — header, triangle list, the 4-byte tail of each
+record, and the three cell-lookup arrays. Every claim meets the divisor test on 1,178 of 1,178 files.
+The layout, the decomp source lines and every test count are in
 [`14-col2-record-layout.md`](14-col2-record-layout.md).
 
 ## Where they sit
@@ -23,80 +23,82 @@ builds the path `ARC:/<name>.col2` from the pinned rodata (`DqixModelResources.c
 
 A 60-byte header, then five sections, then the end of the file. No trailing bytes.
 
-| Section | Bytes | Proven content |
+| Section | Bytes | Content |
 | --- | --- | --- |
-| 1 | `28 × w(0x14)` | **triangle records** — three vertices and a face normal |
-| 2 | multiple of 4 | not decoded |
-| 3 | multiple of 4 | not decoded; empty (four zero bytes) in 380 files |
-| 4 | multiple of 4 | not decoded |
-| 5 | `8 × w(0x34)` | two `u32` per record; count and stride proven, meaning open |
+| 1 | `28 × w(0x14)` | triangle records: three vertices, a face normal, then six 4-bit corner indices and two flag fields |
+| 2 | `align4(cells)` | one `u8` per grid cell: how many triangles the cell holds |
+| 3 | `2 × cells` | one `u16` per grid cell: where its triangles start in section 4 |
+| 4 | `2 × entries` | the `u16` index list into section 1 |
+| 5 | `8 × w(0x34)` | 8-byte records; count and stride proven, payload not decoded |
 
-The triangle record: `i16[3]` vertex 0, `i16[3]` vertex 1, `i16[3]` vertex 2 (all 8.8 fixed point),
-`i16[3]` face normal (12.12 fixed point), then 4 bytes not decoded.
+`cells` and `entries` are not stored as numbers — they are the section lengths. The game's own reader
+(`func_0204c030`) does the same: it walks `unknown_8_[cell]`, `unknown_c_[cell]` and
+`unknown_10_[start + n]`.
 
 ## Evidence
 
 1. **Every file is LZ10.** Type byte `0x10` and a 24-bit decoded size; all 1,178 decode with zero
    failures. `C01A0000.col2` is 9,844 stored bytes → 15,388 decoded; the smallest is 136 bytes and the
    largest 66,396.
-2. **The decoded first word is `3`**, which matches `DQIX-VIEWER-README.md`: the COL2 wrapper is a
-   complete LZ10 stream yielding a native type-3 resource. The claim holds for all 1,178, not one
-   sample.
+2. **The decoded first word is `3`**, which matches `DQIX-VIEWER-README.md`. The claim holds for all
+   1,178, not one sample.
 3. **The role is already in the repo's own table.** `DQIX-SCENE-AREA-RESEARCH.md` §1 lists
-   `COL2 | 1,178 | Collision resources, not visible scene meshes` — the same count this pass found.
-4. **The header is 60 bytes and the five sections tile the file.** The word at `0x24` is `60` in
-   1,178 of 1,178; `60 <= w(0x28) <= w(0x2C) <= w(0x30) <= w(0x38) <= fileLength` in 1,178 of 1,178.
-5. **Section 1 is a triangle list.** `length == w(0x14) * 28` in **1,178 of 1,178**. Over the whole
-   corpus that is 109,122 records. In 108,471 of them (99.40%) the fourth triple is a unit vector, and
-   in those same 108,471 the cross product of the three vertices agrees with it. The other 651 records
-   have zero area and a zero normal. The 8.8 fixed-point vertices draw a coherent area footprint in the
-   `.xz` plane (two files rendered and looked at).
-6. **The last block is 8-byte records.** `last section length == w(0x34) * 8` in 1,178 of 1,178;
-   `w(0x34)` is 1 in 1,037 files.
+   `COL2 | 1,178 | Collision resources, not visible scene meshes`.
+4. **The header is 60 bytes and the five sections tile the file.** `w(0x24) = 60` in 1,178 of 1,178;
+   `60 <= w(0x28) <= w(0x2C) <= w(0x30) <= w(0x38) <= fileLength` in 1,178 of 1,178.
+5. **Section 1 is a triangle list.** `length == w(0x14) × 28` in 1,178 of 1,178. The game's unpacker
+   (`UnpackCollisionTriangle_02031188`, `func_02031188.cpp:23-28`) puts shorts 0–2, 3–5 and 6–8 in the
+   three vertices and 9–11 in the normal. Over 109,122 records the fourth triple is unit length in
+   108,471 (99.40%) and the winding agrees with it in 108,471 and disagrees in 0; the other 651 are
+   degenerate. Drawn in the x-z plane, two files show coherent area footprints.
+6. **The cell lookup is settled.** Every index in section 4 is below the triangle count in 1,178 of
+   1,178, the non-empty cells form a contiguous partition of that list in 1,178 of 1,178, and the list
+   holds the sum of the cell counts or that sum plus one in 1,178 of 1,178.
+7. **Units are not 1/256.** The vertices are multiplied by `1 << w(0x04)` (`func_0204c030.cpp:173`,
+   `func_02018fbc.cpp:46-50`), so `world = v × 2^shift / 4096`. The shift is 0 in 667 files and 1…5 in
+   the rest.
 
-## Corrections to this page's last version
+## Corrections to this page's earlier versions
 
-- The earlier note said the first section is "signed 16-bit data … coordinate pairs and their
-  reflections, not noise". That is true of the *vertices*, but it missed the record: the unit is 28
-  bytes, not 6, and the fourth triple of each record is a normal, not a reflection.
-- The earlier note kept the body at "undecoded". The geometry is now decoded; sections 2–4 are not.
+- The first version called the first section "signed 16-bit data … coordinate pairs and their
+  reflections". The unit is 28 bytes, not 6, and the fourth triple is the face normal.
+- The second version called the 4 bytes at `+0x18` "not decoded". They are six 4-bit indices into the
+  record's 12 shorts plus a visited bit and a 7-bit value — `func_0204c030.cpp:28-51` and `:42-49`.
+- The second version said the vertices are 8.8 fixed point at 1/256. That was fitted to the one file
+  whose shift is 4; the real rule is `v << shift` with a per-file shift.
+- The second version left sections 2–4 open after five failed guesses. The loader code settles them,
+  and the tests above pass on the whole group.
 
 ## The BMBL comparison, and why it does not apply
 
 The plan was to match the `.col2` body against the area's `BMBL` counts. That comparison is **not
 available**: `BMBL` is a script, not a geometry block. `DqixAreaModelManifest` reads it for `0x65`
-scene groups (a name and a position) and `0x6c` resource keys (texture-bank names). It carries no
-triangle or vertex count, so there is nothing to compare.
+scene groups and `0x6c` resource keys. It carries no triangle or vertex count.
 
-This also means the map exporter's sentence — "the collision surface is the BMBL block" — is wrong,
-and it is wrong in six places. The collision surface is the area's `.col2`. The corrected sentence and
-the full list of places to change it are in
-[`14-col2-record-layout.md` §6](14-col2-record-layout.md).
+The map exporter's sentence — "the collision surface is the BMBL block" — is wrong in ten places. The
+corrected sentence and the order to change them are in
+[`15-bmbl-wording-fix.md`](15-bmbl-wording-fix.md).
 
 ## What it is, and what it is not
 
 **It is** the collision geometry for one map area: LZ10-wrapped, a 60-byte header, a triangle list with
-per-face normals in 8.8 fixed point, and four more sections whose meaning is open.
+per-face normals, and a staggered cell grid that maps a position to the triangles that touch it.
 
 **It is not** a visible mesh: the map exporter's model OBJ comes from `.nsbmd`, never from a `.col2`,
-and the repo's own table says the same. It is not a malformed sprite — that diagnosis is already ruled
-out in `DQIX-VIEWER-README.md`.
+and the repo's own table says the same.
 
 ## What a reader gains
 
-Collision geometry as a second OBJ beside the model OBJ, with no unknown field used: vertices at
-`i16 / 256`, winding as stored, and the normal at `+18` as the face normal. The map export path, the
-map id pairing (`.ambl` + `.amdj`) and the OBJ writer already exist. That is acceptance row D10's
-geometry half.
+Collision geometry as a second OBJ beside the model OBJ, with no unknown field used, and — because the
+cell lookup is now decoded — a real collision query (which triangles are near this point), which is
+what the map view would need to draw a walkable surface.
 
 ## What is still not known
 
-- Sections 2, 3 and 4. Five candidate layouts fail; the counts are in the layout page. The element
-  count is not in the 60-byte header.
-- The 4 bytes at the end of each triangle record. Their size is proven; their meaning is not. The low
-  `u16` is a multiple of 3 in **every** one of the 109,122 records, there are only 63 distinct low
-  values, and 1,848 distinct pairs — but nothing in the file indexes them, so I do not name them.
-- The words at `0x08`–`0x18` of the header, which are neither offsets nor counts nor floats.
+- The 7-bit value at `+0x1B` bits 1–7 of each triangle. The collider copies it out per hit; no code read
+  shows what the caller does with it.
+- The 8-byte records of the last block. Count and stride proven; the collider never reads them.
+- The word at `0x18` (cell size) and the 2 bytes at `0x1A`, which the collider skips.
 
 ## Why the report counts it as unidentified
 

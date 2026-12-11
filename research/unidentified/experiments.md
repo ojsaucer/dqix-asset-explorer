@@ -44,6 +44,18 @@ then one PNG per file drawn from the bytes.
 | 17 | `.col2`: a 2-byte or 4-byte counter before each of sections 2–4 | 2-byte counter: **0/1,178** for every stride 2…16. 4-byte counter: 0 for sections 2 and 4; section 3's 379 "hits" are files whose section 3 is four zero bytes, not a count. | counters refuted |
 | 18 | `.col2`: 32-bit words as 16-bit magnitude pairs, and a plane list | Section 4 read as 3,398 `u16` pairs: first ≤ second in 61.1%, and the values reach 32767 with a median maximum near 8192 — not index ranges. The plane list is already refuted by experiment 15. | all five candidate layouts for 2–4 fail |
 
+## Pass 4 — the `.col2` sections, from the loader code
+
+The cheap route named first was the loader code. The decomp is public (`ZevyaDev/dqix-decomp`, branch
+`decomp-matching`), so this pass read it instead of guessing at the bytes.
+
+| # | Experiment | Result | Group state after |
+| ---: | --- | --- | --- |
+| 19 | `.col2`: find the code that reads the collision resource | `GetCollisionTriangles_02017d90` (`func_02017d90.cpp:26`) takes the pointer from the zone resource; `func_0204c030` (`func_0204c030.cpp:85`) is the reader; `UnpackCollisionTriangle_02031188` (`func_02031188.cpp:23-28`) expands one triangle | the reader is `func_0204c030` |
+| 20 | `.col2`: read that reader's own structures | The header struct at `func_0204c030.cpp:16-27` matches the file at `0x00`, `0x04`, `0x08`, `0x18`, `0x1C` and `0x20`. The entry struct at `:28-51` shows 24 bytes of geometry plus six 4-bit corner indices and two flag fields. The runtime struct at `:58-67` has one pointer each for counts (`u8`), starts (`u16`), index list (`u16`) and triangles | header confirmed; the 4-byte tail decoded |
+| 21 | `.col2`: does that structure pass the divisor test on the whole group? | Every index in section 4 is below the triangle count **1,178/1,178**; the non-empty cells are a contiguous partition of the list **1,178/1,178**; the list holds the sum of counts or that sum plus one **1,178/1,178**; `section2 == align4(cells)` **1,178/1,178**; every vertex lies inside the header box **1,178/1,178** (0 of 327,366 outside) | sections 2, 3 and 4 **settled** |
+| 22 | `.col2`: check the unit against the code | `func_0204c030.cpp:173` sets the scale to `1 << w(0x04)` and `func_02018fbc.cpp:46-50` multiplies the vertices by it, so world is `v << shift` in 1/4096 | the pass-3 claim of 1/256 is **withdrawn**; it was one file whose shift is 4 |
+
 ## What the failures mean
 
 Three of the five `explained` claims in the first pass were "the layout is probably X". Two of those

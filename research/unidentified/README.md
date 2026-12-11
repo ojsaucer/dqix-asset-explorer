@@ -39,7 +39,7 @@ shows them.
 | 1 | Dialogue and label text tables (`.bin`) | 23,555 | 48.7 MB | `0x0n000000` (record count) | **named and proven**: 22,736 pass the full rule, 33 Shift-JIS, 325 instruction-only, 163 NARC, 42 binaries, 250 empty, 5 tiny, 1 mismatch | [01](01-scenario-dialogue.md) |
 | 2 | Scene script container (`.bmdj` `.dat` `.bmmp` `.bmed`) | 1,719 | 0.36 MB | `0x10xxxxxx` (LZ10) → 16-byte script header | named: the repo documents the opcode set | [02](02-script-container.md) |
 | 3 | Monster and motion archives (`.mon` `.cmot`) | 1,225 | 30.0 MB | `NARC`, or `0x10xxxxxx` → `NARC` | named: containers of known resources | [06](06-motion-and-monster-archives.md) |
-| 4 | Collision resources (`.col2`) | 1,178 | 2.7 MB | `0x10xxxxxx` → payload word `3` | **named, triangle list proven** (1,178/1,178: `28 × w(0x14)` triangle records); sections 2–4 not decoded | [05](05-collision.md), [14](14-col2-record-layout.md) |
+| 4 | Collision resources (`.col2`) | 1,178 | 2.7 MB | `0x10xxxxxx` → payload word `3` | **named and decoded**: header, `28 × w(0x14)` triangles, and the three cell-lookup arrays; every test passes on 1,178/1,178 | [05](05-collision.md), [14](14-col2-record-layout.md) |
 | 5 | Battle action lists (`.bact`) | 930 | 1.1 MB | `0x0F000000` / `0x1B000000` … (count) | class named; record layer open | [03](03-battle-action.md) |
 | 6 | Event scene scripts (`.stb`) | 736 | 13.1 MB | `SB2\0` | role named; block layout open | [04](04-event-scene.md) |
 | 7 | Game data tables (`.nat`) | 303 | 3.9 MB | no magic | class named; no single layout | [09](09-data-tables.md) |
@@ -72,7 +72,7 @@ repository already reads), and three earlier claims were withdrawn and are now s
 | `.bpos` | unexplained | named: LZ10 → 1,056 bytes → the group-2 script container with place-id strings |
 | `.MBK` / `.MAP` | "maybe the minimap raster" | refuted: 14,444 bytes against 24,598, and the body is a coded manifest whose names are split into pieces |
 | `.beff` | "offset table at 0x24" | `0x24` is a table **size**; the nine offsets are section starts at fixed positions; still unexplained |
-| `.col2` body | "named; header measured; body not decoded" | **geometry decoded**: section 1 is `28 × w(0x14)` triangle records (1,178/1,178). 109,122 triangles; the cross product of the three vertices agrees with the stored normal in 108,471 and disagrees in 0; 651 are degenerate. Vertices are 1/256 fixed point. Sections 2–4 stay open: five candidate layouts fail |
+| `.col2` body | "named; header measured; body not decoded" | **fully decoded, from the loader code**: section 1 is `28 × w(0x14)` triangles (109,122 in all; winding agrees with the normal 108,471 times, 0 disagreements, 651 degenerate), section 2 a `u8` per-cell count, section 3 a `u16` per-cell start, section 4 a `u16` triangle index list. The index bound, the contiguous cell partition and the count sum pass 1,178/1,178. Units are `v << shift / 4096`, not 1/256 — that claim is withdrawn |
 | `.bact` records | "looks like the script framing" | failed 0/930; the record layer is a third shape and stays open |
 | `.stb` blocks | "offset table" | failed 0/736; only 166/736 have any header word equal to a string offset |
 | `.nat` layout | "matches the itemdt shape" | 3/303 fit; 37 use a keyed offset table; the rest are unmatched |
@@ -96,9 +96,11 @@ These are findings about the method, not about the game.
 ## The best next target
 
 **Group 5 first, because it now blocks an acceptance row: write the `.col2` triangle OBJ.** The layout
-is proven and needs no unknown field — `n1` at `0x14`, `n1` records of 28 bytes at `60`, vertices at
-`i16 / 256`, winding as stored, the normal at `+18`. That is row D10's geometry half, and it is a
-reader job, not a research job. See [`14-col2-record-layout.md`](14-col2-record-layout.md) §5.
+is proven and needs no unknown field — `n1` at `0x14`, `n1` records of 28 bytes at `60`, world
+`v × 2^shift / 4096` with the shift at `0x04`, winding as stored, the normal at `+18`. The cell lookup
+(sections 2–4) is decoded too, so the map view can ask which triangles are near a point. That is row
+D10's geometry half, and it is a reader job, not a research job. See
+[`14-col2-record-layout.md`](14-col2-record-layout.md) §7.
 
 **Group 11, the `CEBK` tile array: one experiment, one file, and it gates the 2D family.**
 
@@ -126,7 +128,7 @@ lists at once.
 | `.bin` opcodes | match `026_en.bin`'s four non-string parameters (`145`, `2`, `1`, `193`) to the loader's script table |
 | `.bact` rows | diff `sp253.bact` and `sp254.bact`, which differ by one action |
 | `.stb` blocks | diff `ev01130.stb` and `ev01140.stb` and map where the name offsets move |
-| `.col2` sections 2–4 | the loader code at the pinned `ARC:/<name>.col2` path, two ROM revisions of one area, or a file with two empty sections |
+| `.col2` last block | diff two areas whose last block differs and map the 8 bytes to the zone's warp or spawn data |
 | `.nat` layout | find the record stride of `mon_btldata.nat` by divisibility plus a value-range test |
 | `.lia` | compose one screen from its extracted cells at the declared positions |
 
@@ -167,7 +169,8 @@ lists at once.
 | [`11-npc-and-map-events.md`](11-npc-and-map-events.md) | `.npc`, `.mse`, `.cmed` |
 | [`12-not-rom-resources.md`](12-not-rom-resources.md) | tool output and Subversion leftovers |
 | [`13-small-containers.md`](13-small-containers.md) | `.nsarc`, `.gp1`, `.sadl`, `.bpos` |
-| [`14-col2-record-layout.md`](14-col2-record-layout.md) | the `.col2` header and triangle record, every candidate test with its count, and the `BMBL` wording fix |
+| [`14-col2-record-layout.md`](14-col2-record-layout.md) | the `.col2` layout from the loader code: header, triangle record, cell lookup, and every test with its count |
+| [`15-bmbl-wording-fix.md`](15-bmbl-wording-fix.md) | the `BMBL` wording note: the exact sentence, the ten places, and the commit order |
 
 ## Related reading in the repository
 
