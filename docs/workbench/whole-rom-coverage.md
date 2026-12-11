@@ -1,5 +1,10 @@
 # Whole-ROM coverage report
 
+> **Superseded as a method, 2026-12-11.** The buckets on this page grade a whole family from the files
+> a probe touched, so a family with three proved files reads as "fully supported". Use
+> `per-resource-capability.md` for coverage. This page stays for the family proofs and the file counts
+> it recorded; its "fully supported" column is not a coverage record.
+
 Date: 2026-12-10. Machine-readable form: `whole-rom-coverage.csv` beside this page (summary, one row
 per family, one row per file signature, and the 40 content identities held by the most paths).
 
@@ -110,8 +115,8 @@ already holds files.
 | `B01M06` | 382,017 B | 13 / 10,007 / 689 | 284 B | 1,383 B |
 | `B01M07` | 721,326 B | 20 / 18,362 / 713 | 284 B | 1,383 B |
 
-3 maps proved, 0 refused. The collision file is empty with a comment, because the BMBL block is not
-decoded; that limit is unchanged and named.
+3 maps proved, 0 refused. The collision file is empty with a comment, because the area's `.col2`
+collision file is not decoded yet; that limit is unchanged and named.
 
 Movie (6) is now proved: `-FamilyProbe movie` exported three real `.mods` files to MP4 on
 2026-12-10, at 256x192.

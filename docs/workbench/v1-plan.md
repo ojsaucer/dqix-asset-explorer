@@ -97,10 +97,11 @@ the map models from `.amdj` at their transforms, and export the visible geometry
 plus a PNG thumbnail.
 Level: maps 3 -> 5 for the basic view; layout fidelity stays deferred.
 
-### Documented limitation: the map archives carry no collision mesh
+### Documented limitation: the collision mesh is not decoded yet
 
-Map geometry export is **model geometry only**. The collision surface is not in the map archives of
-this ROM, so the collision file is empty and says so; model geometry is never substituted for it.
+Map geometry export is **model geometry only**. The collision surface is in the map archives: one
+`.col2` per area. The exporter does not decode it yet, so the collision file is empty and says so;
+model geometry is never substituted for it.
 
 Evidence, measured on the prepared USA build on 2026-12-10 with the LZ10-decoded members printed:
 

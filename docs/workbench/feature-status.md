@@ -308,9 +308,10 @@ bounds and the refusal-free bookkeeping). The destination must not already hold 
 headless form is `-MapGeometry <id> -Workspace <prepared root> -Out <folder>`, and
 `Test-DqixMapGeometryExport.ps1` exports `B01M05` and re-reads the files: 16 parts, 12,114
 vertices, 636 triangles, bounds `-140 -4.8516 -138.1328 / 140 60.625 138.1328` (24 checks).
-Collision geometry is not decoded: the collision surface is the `BMBL` block, this loader reports
-its resource count and does not parse its geometry, so the collision file states that instead of
-substituting model geometry.
+Collision geometry is not decoded: the collision surface is the area's `.col2` resource, not the
+`BMBL` block. `BMBL` is the area script that names the resources; the geometry is in `.col2`, as
+28-byte triangle records. This loader reports the resource count and does not parse the geometry, so
+the collision file states that instead of substituting model geometry.
 
 ### What was deliberately not done
 

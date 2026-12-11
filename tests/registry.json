@@ -164,6 +164,23 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixCollision.ps1",
+                      "Area":  "maps",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace with the area .col2 collision files"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Reads the proven .col2 layout: 60-byte header, 28-byte triangles with their nibble box, cell counts, cell starts and the index list, world position v * 2^shift / 4096. Two files checked against the research note's world bounds, six corruption cases refused with the rule named, then every .col2 in the workspace. 48 assertions, PASS 2026-12-11: 1,178 of 1,178 files, 109,122 triangles, 158,412 cells.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixPackageView.ps1",
                       "Area":  "archive",
                       "Classification":  "real-checkpoint",
@@ -1522,7 +1539,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  25
                                    },
-                      "Note":  "Prints SKIP without -Workspace and -Exe. Exports one map through -MapGeometry, then reads the written OBJ files and checks that their vertex and triangle counts and bounds equal the JSON record, that the record names the map id and both source archives with full SHA256 values, and that a second export into the same folder is refused. Measured 2026-12-10 on B01M05: 16 parts, 12,114 vertices, 636 triangles, bounds -140 -4.8516 -138.1328 / 140 60.625 138.1328, 24 assertions. Collision: that map names no collision resource; the collision surface is BMBL, which this tool does not decode, so the collision file says so instead of guessing.",
+                      "Note":  "Prints SKIP without -Workspace and -Exe. Exports one map through -MapGeometry, then reads the written OBJ files and checks that their vertex and triangle counts and bounds equal the JSON record, that the record names the map id and both source archives with full SHA256 values, and that a second export into the same folder is refused. Measured 2026-12-10 on B01M05: 16 parts, 12,114 vertices, 636 triangles, bounds -140 -4.8516 -138.1328 / 140 60.625 138.1328, 24 assertions. Collision: that map names no collision resource; the collision surface is the area's .col2 file, which this tool does not decode, so the collision file says so instead of guessing.",
                       "Blocker":  ""
                   },
                   {
