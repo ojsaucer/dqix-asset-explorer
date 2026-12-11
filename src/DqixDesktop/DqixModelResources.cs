@@ -3970,6 +3970,63 @@ public sealed class DqixZoneBankIndex
     }
 }
 
+// Material, texture and cell animation for a preview: the game changes what a material samples, not the
+// texel bytes. A pattern track names the texture for a frame, which is a name selection. A UV track is a
+// sampling transform, so it is applied only when the wrap mode is known; until then the values are shown
+// with a line that says the transform needs a wrap rule.
+public static class DqixModelMaterialAnimation
+{
+    public sealed class FrameState
+    {
+        public string Family, Material, Texture, Rule;
+        public int Frame;
+        public bool Applied;
+        public int UScale = 4096, VScale = 4096, UOffset, VOffset, Alpha = 32767;
+    }
+
+    // A BTP0 pattern track: per frame, the texture and palette names the material switches to.
+    public static FrameState PatternFrame(DqixAreaScenes.Pattern pattern, DqixAreaScenes.PatternTrack track, int frame)
+    {
+        if (pattern == null || track == null) return null;
+        int at = ((frame % pattern.Frames) + pattern.Frames) % pattern.Frames;
+        DqixAreaScenes.PatternKey key = track.Sample(at);
+        FrameState state = new FrameState();
+        state.Family = "BTP0"; state.Material = track.Material; state.Frame = at;
+        state.Texture = key == null ? null : key.Texture;
+        state.Applied = state.Texture != null;
+        state.Rule = state.Applied ? "texture name selected by the pattern key" : "no pattern key at this frame";
+        return state;
+    }
+
+    // A BTA0 (UV) or BMA0 (colour) track. The raw channel values are always reported. The UV transform is
+    // only marked applied when the material's wrap mode is known, which this reader does not decode yet.
+    public static FrameState MaterialFrame(DqixAreaScenes.MaterialTrack track, int frame, bool wrapKnown)
+    {
+        if (track == null) return null;
+        int at = ((frame % track.Frames) + track.Frames) % track.Frames;
+        FrameState state = new FrameState();
+        state.Family = track.UV ? "BTA0" : "BMA0"; state.Material = track.Material; state.Frame = at;
+        if (track.UV)
+        {
+            if (track.Channels.Length > 0 && track.Channels[0] != null) state.UScale = track.Channels[0][at];
+            if (track.Channels.Length > 1 && track.Channels[1] != null) state.VScale = track.Channels[1][at];
+            if (track.Channels.Length > 2 && track.Channels[2] != null) state.UOffset = track.Channels[2][at];
+            if (track.Channels.Length > 3 && track.Channels[3] != null) state.VOffset = track.Channels[3][at];
+            state.Applied = wrapKnown;
+            state.Rule = wrapKnown
+                ? "UV transform applied on the sampled image, texels unchanged"
+                : "the transform needs a wrap rule: the wrap mode is not decoded from the material record, so nothing is applied";
+        }
+        else
+        {
+            if (track.Channels.Length > 4 && track.Channels[4] != null) state.Alpha = track.Channels[4][at];
+            state.Applied = true;
+            state.Rule = "colour channel sampled; no texel change";
+        }
+        return state;
+    }
+}
+
 public static class DqixNsbmd
 {
     public const int MaxBytes = 16777216;

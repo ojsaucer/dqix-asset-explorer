@@ -634,8 +634,20 @@ Material and texture animation, read on the two families:
 | `ev004_claw.nsbta` | BTA0 (UV) | 4,628 | 18 (`Material388` onward) | 88 | 5 | 1 | 4096 (scale 1.0) |
 | `ev004_claw.nsbma` | BMA0 (colour) | 2,396 | 18 | 88 | 5 | 1 | 32767 (alpha full) |
 
-The tracks parse. Applying them to a model — one material track and one pattern track drawn on the
-model — is **not done**.
+The tracks parse. `DqixModelMaterialAnimation` samples them per frame under the owner's rule: a pattern
+track selects a texture name (a sampling choice, no texel change), and a UV track reports its values but
+applies nothing while the wrap mode is unknown.
+
+| Sample | Frames 0 to 8 | Result |
+| --- | --- | --- |
+| `eb0420.nsbtp`, material `para_obj2` | `eb0420_21`, `eb0420_21`, `eb0420_22`, `eb0420_21`, `eb0420_22`, `eb0420_21`, `eb0420_22`, `eb0420_21`, `eb0420_22` | a texture name is selected every frame |
+| `ev004_claw.nsbta`, `Material388` | uScale 4096, vScale 2048, uOffset 268435456, vOffset 0 at frames 0, 44 and 87 | values do not change in this track, and nothing is applied: the wrap mode is not decoded, so the line says the transform needs a wrap rule |
+
+Two limits are recorded here rather than hidden. First, the off-screen renderer used for captures
+(`DqixModelPoseActions.RenderBitmap`) draws every shape as a flat colour, so a texture or UV change cannot
+show in a picture from it; the picture proof needs the textured panel path. Second, the UV track of
+`ev004_claw` reports a constant 268,435,456 (0x10000000) in its offset channel, which looks like a metadata
+flag reaching the value array rather than a real offset.
 
 One rendered pose was checked by looking at it: `ev004_claw` (19 shapes, 88 frames) drawn at frames 0,
 20, 44 and 87. The shapes are separate claw ribbons, not one body, and they move between the frames. The
