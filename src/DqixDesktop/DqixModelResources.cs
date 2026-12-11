@@ -3796,7 +3796,13 @@ public sealed class DqixZoneBankIndex
     static readonly Dictionary<string, DqixZoneBankIndex> Cache = new Dictionary<string, DqixZoneBankIndex>(StringComparer.OrdinalIgnoreCase);
     public string Root;
     public int Areas, Pairs, Declarations, Resolved, Several, Absent;
+    // Models whose texels came from the area's bank load order after no record named one.
+    public int LoadOrderBound;
     readonly Dictionary<string, Binding> bound = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
+    // The banks each area stores, in the archive index order the loader walks. The loader prepends each
+    // texture set to the zone chain, so the last one it loads is the first one a later model sees.
+    readonly Dictionary<string, List<string>> areaLoadOrder = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, byte[]> areaBankBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Binding> refused = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, byte[]> banks = new Dictionary<string, byte[]>(StringComparer.Ordinal);
 
@@ -3909,6 +3915,19 @@ public sealed class DqixZoneBankIndex
                 foreach (DqixAreaModelManifest.BankRecord bank in result.Banks)
                     if (!banks.ContainsKey(bank.Name) && ambl.Members.ContainsKey(bank.Name + ".nsbtx"))
                         banks[bank.Name] = ambl.Members[bank.Name + ".nsbtx"].Data;
+                // The loader reads the AMBL members by archive index and loads each .nsbtx as a texture
+                // set, so that order is data, not a guess. See docs/specs/model-texture-binding.md.
+                var stored = new List<DqixAreaScenes.Member>();
+                foreach (KeyValuePair<string, DqixAreaScenes.Member> member in ambl.Members)
+                    if (member.Key.EndsWith(".nsbtx", StringComparison.OrdinalIgnoreCase)) stored.Add(member.Value);
+                stored.Sort(delegate(DqixAreaScenes.Member left, DqixAreaScenes.Member right) { return left.Index.CompareTo(right.Index); });
+                var orderList = new List<string>();
+                foreach (DqixAreaScenes.Member member in stored)
+                {
+                    string bankName = member.Name == null ? null : Path.GetFileNameWithoutExtension(member.Name);
+                    if (!String.IsNullOrEmpty(bankName)) orderList.Add(bankName);
+                }
+                areaLoadOrder[area] = orderList;
             }
             catch (IOException) { continue; }
             catch (NotSupportedException) { continue; }
@@ -3965,10 +3984,6 @@ public sealed class DqixZoneBankIndex
     public int Attach(DqixNsbmdModel model, string modelName)
     {
         if (model == null) return 0;
-        Binding binding = BindingFor(modelName);
-        if (binding == null) return 0;
-        byte[] bytes = BankBytes(binding);
-        if (bytes == null) return 0;
         var wanted = new List<string>();
         foreach (DqixNsbmdMaterial material in model.Materials)
         {
@@ -3977,6 +3992,21 @@ public sealed class DqixZoneBankIndex
             wanted.Add(material.TextureName);
         }
         if (wanted.Count == 0) return 0;
+        Binding binding = BindingFor(modelName);
+        if (binding == null)
+        {
+            int byOrder = AttachInLoadOrder(model, modelName, wanted);
+            if (byOrder > 0) LoadOrderBound++;
+            int found = 0;
+            foreach (string name in wanted)
+            {
+                DqixNsbmdTexture texture = model.FindTexture(name);
+                if (texture != null && texture.Rgba != null) found++;
+            }
+            return found;
+        }
+        byte[] bytes = BankBytes(binding);
+        if (bytes == null) return 0;
         try { if (DqixNsbtx.AttachNames(bytes, model, binding.Bank, wanted) > 0) model.HasEmbeddedTextures = true; }
         catch (InvalidDataException) { return 0; }
         int resolved = 0;
@@ -3985,7 +4015,76 @@ public sealed class DqixZoneBankIndex
             DqixNsbmdTexture texture = model.FindTexture(name);
             if (texture != null && texture.Rgba != null) resolved++;
         }
+        if (MissingNames(model, wanted) == 0) return resolved;
+        int fromLoadOrder = AttachInLoadOrder(model, modelName, wanted);
+        if (fromLoadOrder > 0) LoadOrderBound++;
+        resolved = 0;
+        foreach (string name in wanted)
+        {
+            DqixNsbmdTexture texture = model.FindTexture(name);
+            if (texture != null && texture.Rgba != null) resolved++;
+        }
         return resolved;
+    }
+
+    static int MissingNames(DqixNsbmdModel model, List<string> wanted)
+    {
+        int missing = 0;
+        foreach (string name in wanted) if (model.FindTexture(name) == null) missing++;
+        return missing;
+    }
+
+    // No record named a bank, so the loader's own order decides: every bank the area stores is a texture
+    // set in the zone chain, each added in front of the last, so the last one read is the first one the
+    // model sees. A name the model's own TEX0 holds was already attached and is never replaced.
+    int AttachInLoadOrder(DqixNsbmdModel model, string modelName, List<string> wanted)
+    {
+        Binding refusal = RefusalFor(modelName);
+        if (refusal == null || String.IsNullOrEmpty(refusal.Area)) return 0;
+        List<string> order;
+        if (!areaLoadOrder.TryGetValue(refusal.Area, out order) || order.Count == 0) return 0;
+        var missing = new List<string>();
+        foreach (string name in wanted) if (model.FindTexture(name) == null) missing.Add(name);
+        if (missing.Count == 0) return 0;
+        int added = 0;
+        for (int i = order.Count - 1; i >= 0 && missing.Count > 0; i--)
+        {
+            byte[] bytes = AreaBankBytes(refusal.Area, order[i]);
+            if (bytes == null) continue;
+            try
+            {
+                added += DqixNsbtx.AttachNames(bytes, model, order[i], missing);
+                model.HasEmbeddedTextures = model.HasEmbeddedTextures || added > 0;
+            }
+            catch (InvalidDataException) { continue; }
+            missing.Clear();
+            foreach (string name in wanted) if (model.FindTexture(name) == null) missing.Add(name);
+        }
+        return added;
+    }
+
+    // Reads one bank out of the area archive on demand, so the index holds no bank bytes for areas
+    // that never need them.
+    byte[] AreaBankBytes(string area, string bank)
+    {
+        string key = area + "|" + bank;
+        byte[] cached;
+        if (areaBankBytes.TryGetValue(key, out cached)) return cached;
+        byte[] bytes = null;
+        try
+        {
+            string path = Path.Combine(Root, area + ".ambl");
+            if (File.Exists(path))
+            {
+                DqixAreaScenes.Archive archive = DqixAreaScenes.ReadArchive(path, System.Threading.CancellationToken.None);
+                DqixAreaScenes.Member member;
+                if (archive.Members.TryGetValue(bank + ".nsbtx", out member)) bytes = member.Data;
+            }
+        }
+        catch (IOException) { }
+        catch (InvalidDataException) { }
+        areaBankBytes[key] = bytes;
+        return bytes;
     }
 }
 

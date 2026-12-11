@@ -699,10 +699,29 @@ nothing, and the first path in ordinal order is read so a run repeats.
 | Models with a texture image | 9,727 | **11,036** of 12,996 mesh-bearing |
 | Models that gained an image | - | **1,309** (204 of them now fully textured) |
 | Models that lost an image | - | **0** |
-| Mesh-bearing models still untextured | 3,269 | **1,960** (24 with no bank, 1,936 needing the two-bank loader) |
+| Mesh-bearing models still untextured | 3,269 | **1,960** (24 with no bank, 1,936 in two banks), then **1,633** after the load order below |
 
-The 1,936 that remain are the loader change: their texels sit in two or more banks with different
-pixels, and the game's own choice between them is not decompiled.
+### The bank load order: another 327 models
+
+The game's choice between two stored banks was found in the byte-matched decompilation
+(`ZevyaDev/dqix-decomp`, `decomp-matching`): `FinishZoneAMBLLoad_02014108` loads every `.nsbtx` member of
+the area archive in NARC index order through `LoadZoneTextureSet_0201445c`, that function puts each bank
+at the **front** of the zone chain (`firstModel_418_`), and `func_02014d80` links textures from the chain
+head first, where `Nitro3D_AttachTextureImage` never replaces a name an earlier bank supplied. So the
+later-loaded bank wins, and the BMDJ mask only picks the model used to retarget animations.
+
+The rule is in `DqixZoneBankIndex`: each area keeps its `.nsbtx` members in archive index order, and a
+model no record names binds from those banks last-loaded first.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image | 11,036 | **11,363** of 12,996 mesh-bearing |
+| Models that gained an image | - | **327** |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 1,960 | **1,633** (24 with no bank, 1,608 with no placement record, 1 other) |
+
+The 1,608 that remain are not a rule that is missing: no `.ambl`/`.amdj` pair in the build declares them,
+so the zone chain never receives them and the load order has nothing to order.
 ### Animation clips: first inventory, 2026-12-11
 
 Step one of the animation directive (inspect, then play back, then export, then material, texture and
