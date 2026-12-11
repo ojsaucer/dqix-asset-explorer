@@ -88,8 +88,9 @@ The sample is the first instruction of that opcode the census met.
 | `pack_lv5\fd_*.bin`, `fi_*.bin` | a table that starts with the text `1.1` |
 | `prm\mons_dmy.bin` | a `u16` array: `0x01B6`, then `1, 2, 3, ...` |
 
-So they are readable data of other kinds, not scripts. A name list and a `u16` array are the natural
-next formats for these four; they are not refused silently, each one is named above.
+So they are readable data of other kinds, not scripts. `refused-tables.md` carries what each one holds:
+a `u16` array with a count that matches the monster table, a Shift-JIS name table with no proved id
+link, and three `.dat` files whose guessed NUL list was tested and **failed**.
 
 ## 5. `0x6c` in BMBL: a texture bank name, proved
 
