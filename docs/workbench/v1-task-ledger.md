@@ -294,6 +294,39 @@ and after**.
 
 ### 5.6 No workspace index
 
+### 5.7 Clean phases, and where the classify time really goes (2026-12-11 04:05, load 316 processes)
+
+The stage table now uses two passes with one clock each and no clock inside a measured span.
+
+| Stage | Value |
+| --- | --- |
+| Walk (directory read, 129,369 files) | 4,610 ms |
+| Classify (second pass) | **4,883 ms** |
+| Name rule alone, timed outside the load | **104 ms** |
+| Head reads | 24,899 costing 257 ms |
+| Sort | 108 ms |
+| Tree and list fill | 342 ms |
+| Whole load | **9,950 ms — above the 5,000 ms target** |
+
+The rule and the head reads are under 500 ms together, so no more work goes into them. The rest of
+the classify pass is the `.bin` table test (`DqixTextTableHead.IsTable`) over 23,675 `.bin` files;
+that is the next thing to measure, and it is **not** the name rule.
+
+### 5.8 Startup open: hashing against reading (2026-12-11 04:10)
+
+The startup manifests are **158,351,597 bytes** of JSON. Measured with the same files and the same
+SHA-256:
+
+| Work | Value |
+| --- | --- |
+| Reading all manifests | 555 ms |
+| Hashing all manifests | **1,780 ms** |
+| Startup open total | 2,595 ms |
+
+So about **two thirds of the open is hashing**, and the big records (`stage-textures.json`,
+`stage-library.json`, `stage-2d.json`) are hashed **whole** on every start. The identity is accepted
+as it stands this turn; a cheaper identity that still catches a real change is open for discussion.
+
 A saved index was considered and rejected. After the walk fix, a full directory read yields path,
 size, time and attributes of 129,369 files in **4.1 s**, so validating an index costs about what the
 walk costs, and a check of folder write times alone cannot see a file that was touched in place. Do

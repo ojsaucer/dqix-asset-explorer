@@ -97,28 +97,33 @@ public static class DqixCatalogLoad
     public static List<DqixAllFileEntry> Build(string root, Func<bool> cancelled)
     {
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return new List<DqixAllFileEntry>();
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        // Two clean phases, each with its own clock and no clock inside the other: one pass reads the
+        // directory, one pass decides families. The old table measured every entry and put its own
+        // stopwatch inside the span it measured, which made the classify line untrustworthy.
         DqixResourceCatalog.ResetHeadCounters();
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
         int seen = 0;
-        long classifyMs = 0, walkMs = 0, classifyCount = 0;
         foreach (DqixAllFileEntry entry in DqixAllFiles.EnumerateLazy(root))
         {
             if (++seen % 256 == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
-            // A .bin dialogue or label table has no name rule to find it, so its own header is read
-            // here, on the worker, once. Every other family is name-only and costs nothing.
-            long before = watch.ElapsedMilliseconds;
-            DqixResourceCatalog.Classify(entry);
-            long spent = watch.ElapsedMilliseconds - before;
-            classifyMs += spent; classifyCount++;
             entries.Add(entry);
         }
-        walkMs = watch.ElapsedMilliseconds - classifyMs;
-        long sortStart = watch.ElapsedMilliseconds;
+        long walkMs = watch.ElapsedMilliseconds;
+        watch.Restart();
+        foreach (DqixAllFileEntry entry in entries)
+        {
+            // A .bin dialogue or label table has no name rule to find it, so its own header is read
+            // here, on the worker, once. Every other family is name-only and costs nothing.
+            DqixResourceCatalog.Classify(entry);
+        }
+        long classifyMs = watch.ElapsedMilliseconds;
+        long classifyCount = entries.Count;
+        watch.Restart();
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
-        long sortMs = watch.ElapsedMilliseconds - sortStart;
+        long sortMs = watch.ElapsedMilliseconds;
         LastStageTable = "walk " + walkMs + " ms for " + seen + " file(s); classify " + classifyCount + " entr(ies) " +
-            classifyMs + " ms; sort " + sortMs + " ms; build total " + watch.ElapsedMilliseconds + " ms; " +
+            classifyMs + " ms; sort " + sortMs + " ms; build total " + (walkMs + classifyMs + sortMs) + " ms; " +
             DqixResourceCatalog.HeadReadTable();
         return entries;
     }

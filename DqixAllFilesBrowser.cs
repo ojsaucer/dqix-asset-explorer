@@ -3369,12 +3369,14 @@ public static class DqixFamilyMap
 {
     // The extension alone, without lowering the whole path: 129,369 paths of about eighty characters
     // each made that a fresh string per entry.
+    private static readonly char[] Separators = new char[] { '/', '\\' };
     public static string ExtensionOf(string relativePath)
     {
         string path = relativePath ?? String.Empty;
         int dot = path.LastIndexOf('.');
-        int separator = path.LastIndexOfAny(new char[] { '/', '\\' });
-        return dot > separator && dot >= 0 ? path.Substring(dot) : String.Empty;
+        if (dot < 0) return String.Empty;
+        int separator = path.LastIndexOfAny(Separators);
+        return dot > separator ? path.Substring(dot) : String.Empty;
     }
 
     public static string ByName(string relativePath)
@@ -3498,6 +3500,13 @@ public static partial class DqixResourceCatalog
     // only, so a head read on these returns null and costs time for nothing. Measured before the rule
     // existed: 74,580 head reads, 49,162 of them PNG, log, JS or JSON files. Skipping them cannot change
     // a family, because the read could never have returned one.
+    // Most extensions are already lowercase, so the lower copy is one string per entry saved.
+    private static bool IsLower(string text)
+    {
+        for (int i = 0; i < text.Length; i++) if (text[i] >= 'A' && text[i] <= 'Z') return false;
+        return true;
+    }
+
     public static bool CannotBeNamedByContent(string extension)
     {
         return extension == ".png" || extension == ".log" || extension == ".js" || extension == ".json"
@@ -3511,7 +3520,8 @@ public static partial class DqixResourceCatalog
         entry.Family = FamilyOf(entry.RelativePath);
         // The extension alone, not a lowered copy of the whole path: that copy was one allocation per
         // entry and 129,369 of them per load.
-        string extension = DqixFamilyMap.ExtensionOf(entry.RelativePath).ToLowerInvariant();
+        string raw = DqixFamilyMap.ExtensionOf(entry.RelativePath);
+        string extension = IsLower(raw) ? raw : raw.ToLowerInvariant();
         bool ambiguous = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
         if (!ambiguous || CannotBeNamedByContent(extension)) return;
         if (String.IsNullOrEmpty(entry.FullPath)) return;
