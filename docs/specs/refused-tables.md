@@ -57,16 +57,17 @@ bytes), some by three (`03 00 08 00 14 00` + 20 bytes), and the length word matc
 count in some records (12, 20) but is 2 short in others (14 against 16 bytes of text, where the text
 ends in an ASCII space and `N`).
 
-**First rule tried, and rejected.** `u16 count`, then `u16 id, u16 length, length bytes`
-(`Probe-DqixMapNameRule.ps1`). It reads record 0 as `id=8, length=14, デバッグフロア …`, then stops at
-offset 32: the 2-byte-short length has already moved the next record start, and the bytes read there
-are not a record (`id=25987, length=22659`). One rule that cannot walk the file is worse than none.
+**Rule proved: `u16 id, u16 8, u16 length, text`, read from byte 0.** It walks the whole file to
+8,771 in **463 records**, with no header, no terminator, no padding and no special case
+(`mapname.md`). The earlier reading failed because it started at byte 2 and took a trailing `u16` that
+belongs to the next record.
 
 The same name string also sits in the pool of `bin\debugstr.bin`, a 464-byte script with 20
 instructions, so the names are real game text. But the byte that would link a name to a map id is not
 identified.
 
-**Verdict: a name table, not yet a map-id table. The id-to-name link is unproved, so no id is claimed.**
+**Verdict: 463 records of `u16 id, u16 8, u16 length, text`, walked to the last byte. The id is not a
+map-file id: 0 of 463 names and 0 of 62 high ids were found in any `.ambl` script. See `mapname.md`.**
 
 ## 3. `mons_dmy.bin`: a `u16` array, and one value that matches
 
@@ -91,10 +92,21 @@ The count splits the array exactly: **1 + 438 + 219 = 658**. The two blocks beha
 
 The first block is 438 distinct values in ascending order, so it reads as a sorted id list. The second
 block repeats 38 values across 219 slots, so it does not read as ids. Why 219, and what the second block
-holds, is not proved. The file may be `count`, then one value per monster, then a second table of 219.
+holds, is not proved.
+
+**Three tests on the second block, all measured** (`Probe-DqixMonsDmyBlocks.ps1`):
+
+| Test | Result |
+| --- | --- |
+| Can a block-2 value index block 1 (0- or 1-based)? | **0 of 219** — no value is below 2,056 |
+| Is block 2 the same kind of number as block 1? | **no** — 0 of 219 values fall in the block-1 range 1..900 |
+| Is it one value per second monster? | **not proved** — the split fits 219 = 438 / 2, but block 1 has 220 even values, not 219, and only 22 of 109 neighbouring block-2 pairs are equal |
+
+All 38 distinct block-2 values are multiples of 4, from 2,056 to 10,280. That reads as a byte offset or
+flag set, not an id. The index idea is rejected by range, so the second block stays unproved.
 
 **Verdict: `u16` array of 658 elements in two blocks after the count; 438 matches the monster count; the
-meaning of either block is unread.**
+second block is not an index and not the same id space; its meaning is unread.**
 
 ## 4. `pack_lv5\fd_*.bin`, `fi_*.bin`: a text header, then numbers
 
@@ -118,7 +130,7 @@ $b = [IO.File]::ReadAllBytes('<ws>\...\bin\spell.dat')
 ## 6. Unproved
 
 - The template text after the record name in the three `.dat` files (`pac.md`, section 5).
-- The id field in `mapname.bin`, and every record boundary.
+- What the `id` in `mapname.bin` selects, and why 47 texts carry more than one id.
 - What the 438 values and the 219 values after the count in `mons_dmy.bin` mean.
 - The two high flag bits, the `u16` key and the `+3` byte of the `fi` tables (`font-banks.md`, section 6).
 

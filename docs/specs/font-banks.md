@@ -101,6 +101,15 @@ first. The bit is `1` where the glyph is filled. The `fd` file stores no colour.
 - Whether the sheet width is also its display width. The sheet is read one row of `widthBits`
   pixels at a time; no other geometry is claimed.
 
+## Where the app reads them
+
+All four are read by the app, not only by tests. The preparation stage `fonts` runs
+`DqixFontMaskExtractor.Extract` on `fi_s7.bin`, `fi_me.bin`, `fd_s7.bin`, `fd_me.bin` and
+`font_lv5.gp2`, and writes `FONT_MASK_LIBRARY` (`src\DqixDesktop\Preparation\ResourceStages.cs`,
+`RunFonts`). The viewer then has a `Fonts` section (`src\DqixDesktop\DqixTextureViewer.cs`, around line
+1386) whose browser reads that package through `DqixFonts.cs`. This is a code path, not a run: the app
+was not started for this note.
+
 ## For the port
 
 Do not treat these files as scripts or as text. Read the two headers with the rules in section 4 and
