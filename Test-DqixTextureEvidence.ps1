@@ -2,7 +2,7 @@ param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
 $script:assertions = 0
 function Assert([bool]$Condition, [string]$Message) {

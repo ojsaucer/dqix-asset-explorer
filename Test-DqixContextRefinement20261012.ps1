@@ -11,7 +11,7 @@ if(!$EvidenceDirectory){$EvidenceDirectory=(Join-Path $PSScriptRoot 'TEXTURE_LIB
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixContextRefinement20261012.cs")
-Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 $inputRoot=(Resolve-Path -LiteralPath $InputDirectory).Path
 $outputRoot=(Resolve-Path -LiteralPath $OutputDirectory).Path
 $summary=Get-Content -LiteralPath "$outputRoot\summary.json" -Raw | ConvertFrom-Json

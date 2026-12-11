@@ -23,7 +23,7 @@ $inputs=@("$base\assets.csv","$base\occurrences.csv","$base\candidates.csv","$ba
     "$PSScriptRoot\dqix-language-evidence.json","$PSScriptRoot\dqix-context-rules.json",
     "$PSScriptRoot\dqix-sprite-layout-evidence.json")
 $helpers=@('Get-DqixTextureCandidates.ps1','Set-DqixCandidateContext.ps1','Add-DqixReplacementMetadata.ps1',
-    'Merge-DqixPrivateCohort.ps1','DqixGraphics.cs','DqixGraphicsAdmission.ps1','DqixTextureCatalog.cs',
+    'Merge-DqixPrivateCohort.ps1','DqixGraphics.cs','DqixNarc.cs','DqixGraphicsAdmission.ps1','DqixTextureCatalog.cs',
     'Build-DqixTextureLibrary.ps1','Initialize-DqixViewerCheckpoint.ps1')
 $before=@{}
 foreach($path in $inputs){$before[$path]=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}

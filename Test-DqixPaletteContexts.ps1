@@ -22,7 +22,7 @@ function Protect([string]$Path){
     if(!$protected.ContainsKey($Path)){$protected[$Path]=(Get-FileHash $Path -Algorithm SHA256).Hash}
 }
 foreach($file in (Get-ChildItem $evidenceRoot -File -Recurse)){Protect $file.FullName}
-foreach($file in @('DqixGraphics.cs','DqixGpcVerifier.cs','DqixPaletteContexts.cs','Test-DqixPaletteContexts.ps1')){
+foreach($file in @('DqixGraphics.cs','DqixNarc.cs','DqixGpcVerifier.cs','DqixPaletteContexts.cs','Test-DqixPaletteContexts.ps1')){
     Protect (Join-Path $Workspace $file)
 }
 function Assert($Value,[string]$Reason){$script:assertions++;if(!$Value){throw $Reason}}

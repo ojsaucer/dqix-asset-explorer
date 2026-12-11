@@ -1,4 +1,4 @@
-﻿# Synthetic model viewport resize and scene-thumbnail cache-boundary regression.
+# Synthetic model viewport resize and scene-thumbnail cache-boundary regression.
 # No prepared ROM, native asset, existing cache or export is modified. Runs in a fresh
 # Windows PowerShell 5.1 STA process and uses a new short task root.
 [CmdletBinding()]
@@ -61,7 +61,7 @@ public static class DqixViewportProbe {
 $workspace=Join-Path $run 'ws';$cache=Join-Path $workspace 'cache'
 [IO.Directory]::CreateDirectory($cache)|Out-Null
 $options=[DqixModelOptions]::new();$options.Workspace=$workspace;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory='cache'
-foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelResources.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs')){
+foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs')){
     $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash)
 }
 $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$workspace,[string[]]@())

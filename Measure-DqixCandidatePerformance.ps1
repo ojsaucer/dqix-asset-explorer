@@ -594,7 +594,7 @@ if ($DataWorkspace) {
     }
 }
 $packageFiles = [ordered]@{}
-foreach ($name in @('release-manifest.json','DqixTextureViewer.cs','DqixAllFilesBrowser.cs','DqixExportRules.cs','DqixResearchPanel.cs','DqixViewerStartup.cs','Initialize-DqixViewerStartup.ps1','Start-DqixTextureViewer.ps1')) {
+foreach ($name in @('release-manifest.json','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixExportRules.cs','DqixResearchPanel.cs','DqixViewerStartup.cs','Initialize-DqixViewerStartup.ps1','Start-DqixTextureViewer.ps1')) {
     $packageFiles[$name] = Hash (Join-Path $app $name)
 }
 $run = [ordered]@{

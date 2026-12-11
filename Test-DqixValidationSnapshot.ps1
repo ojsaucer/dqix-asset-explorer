@@ -72,7 +72,7 @@ if($SnapshotManifest){
     Text (Join-Path $run 'DqixA.cs') 'public class DqixA {}'
     $library=[DqixViewerLibrary]::new([Management.Automation.PSObject[]]@(),[Management.Automation.PSObject[]]@(),$run,[string[]]@())
     $options=[DqixModelOptions]::new();$options.Workspace=$run;$options.CacheDirectory=Join-Path $run 'cache';$options.CodeDirectory=$code
-    foreach($name in @($helpers)+@('DqixModelResources.cs','DqixExportRules.cs')){$options.HelperHashes.Add($name,(Hash (Join-Path $code $name)))}
+    foreach($name in @($helpers)+@('DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs')){$options.HelperHashes.Add($name,(Hash (Join-Path $code $name)))}
     $isolated=[DqixModelResources]::new($library,$options)
     $verify=[DqixModelResources].GetMethod('VerifyCode',[Reflection.BindingFlags]'Instance,NonPublic')
     $null=$verify.Invoke($isolated,[object[]]@($none))

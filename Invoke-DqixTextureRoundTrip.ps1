@@ -33,7 +33,7 @@ if (!('DqixTextureRoundTrip' -as [type]) -and (('DqixGraphics' -as [type]) -or (
 }
 Add-Type -AssemblyName System.Drawing
 if (!('DqixTextureRoundTrip' -as [type])) {
-    Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixTextureEvidence.cs","$PSScriptRoot\DqixTextureRoundTrip.cs" -ReferencedAssemblies System.Drawing
+    Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs","$PSScriptRoot\DqixTextureEvidence.cs","$PSScriptRoot\DqixTextureRoundTrip.cs" -ReferencedAssemblies System.Drawing
 }
 $metadata=switch($Kind) {
     'nitro-texture' { [DqixTextureRoundTrip]::Nitro($SourcePath,$TextureIndex,$PaletteIndex) }

@@ -50,7 +50,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixGraphics' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot 'DqixGraphics.cs') -ReferencedAssemblies System.Drawing
+    Add-Type -Path (Join-Path $PSScriptRoot 'DqixGraphics.cs'),(Join-Path $PSScriptRoot 'DqixNarc.cs') -ReferencedAssemblies System.Drawing
 }
 
 $output = [IO.Path]::GetFullPath($OutputDirectory)

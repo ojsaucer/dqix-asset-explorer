@@ -26,7 +26,7 @@ $protected=@{}
 foreach($folder in @('VIEWER_USER_DATA','SYMBOL_LIBRARY_MAIN_CONTEXT_RESOLVER_20261014_D','FONT_MASK_LIBRARY')){
     foreach($file in Get-ChildItem -LiteralPath (Join-Path $root $folder) -File -Recurse){$protected[$file.FullName]=(Get-FileHash -LiteralPath $file.FullName).Hash}
 }
-foreach($name in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1','DqixSymbols.cs','DqixFonts.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixModelPreview.cs')){$protected[(Join-Path $root $name)]=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash}
+foreach($name in @('Open-DqixTextureViewer.cmd','Start-DqixTextureViewer.ps1','DqixSymbols.cs','DqixFonts.cs','DqixExportRules.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixModelPreview.cs')){$protected[(Join-Path $root $name)]=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash}
 $protected[[IO.Path]::GetFullPath($CheckpointPath)]=(Get-FileHash -LiteralPath $CheckpointPath).Hash
 $textures=$null;$viewer=$null
 try {

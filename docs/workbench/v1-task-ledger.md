@@ -732,3 +732,44 @@ Remaining defects: the cell view shows frame 0 only and its combo was not clicke
 trial-hide path is still unproven (no skip occurred in any run); the `-Model` smoke run was stopped by the
 295 s command bound, so only the `-Model` self-test covers that branch. `v1/01-infrastructure` is at
 `ab51307` (one commit past the copied census script); it carries docs and tests only and is not merged.
+
+### 5.27 The ROM-free release gate found three defects the merge left behind (2026-12-11 18:54)
+
+Machine load: 301-302 processes, 2026-12-11 12:00-18:54. Workspace: accepted `a5bbe96f69256d97`
+(`b-251d452f2153`). Build: Release, 10 warnings, 0 errors.
+
+The gate was run on the merged tree for the first time, and it failed three times before it passed.
+
+**1. `DqixGameplayGrid.ShowRows(rows, cap)` ignored `cap`.** The hard limit was 20,000, so a 20,000-row
+request with `cap` 400 showed 20,000 rows and `Test-DqixWorkers.ps1` failed on "the grid takes the large
+row set". The cap is now stored beside the loaded rows (`viewCap`, clamped to 20,000) so the family and
+search rebuilds keep it. `Test-DqixWorkers.ps1` **PASS 32**.
+
+**2. 25 scripts compile `DqixGraphics.cs` without `DqixNarc.cs`.** `DqixGraphics` now calls `NarcReader`
+in `IsNarc`/`Read`, so every one of those lists failed to compile; `Test-DqixGraphicsAdmission.ps1` failed
+on the first. `DqixNarc.cs` was added to each list (single-path calls became two paths).
+
+**3. Lists that compile `DqixModelResources.cs` missed `DqixAreaModelManifest.cs`, `DqixLzDecompressor.cs`,
+and the lists with the viewer or the browser missed `DqixNitroCell.cs` and `DqixNitroCellView.cs`.**
+`DqixModelResources` references the manifest type and the decompressor, and `DqixAllFilesBrowser` reads
+`DqixNitroResource`. The missing files were added to the helper lists the suites use, and to
+`Initialize-DqixSymbolsHelpers.ps1` / `Initialize-DqixViewerStartup.ps1`. A blanket insertion into the
+application-only list in `DqixPreparationStages.ps1` was reverted: that list may only name
+release-allowlisted files, and `DqixAreaModelManifest.cs` is not in `dqix-release-files.json`.
+
+| Run (accepted workspace where a workspace is read) | Result |
+| --- | --- |
+| `Test-DqixPublicReadiness.ps1` before the fixes | failed at GraphicsAdmission, then PreviewBackground, then PreparationIncremental |
+| `Test-DqixPreparationIncremental.ps1` after the revert | **PASS 403** |
+| `Test-DqixFonts.ps1` | **PASS 566** |
+| `Test-DqixPreviewBackground.ps1` | **PASS 92** |
+| `Test-DqixWorkers.ps1` | **PASS 32** |
+| `Test-DqixGraphicsAdmission.ps1` | **PASS 17** |
+| `Test-DqixPublicReadiness.ps1` final | **exit 0, all 130 ROM-free suites**; registry report **2,541 checks (218 scripts, 130 gate suites, 2 unverified)**; 1 skip: `Test-DqixObg.ps1` cannot read the research CSV outside the repo |
+| final-tree `Test-DqixNarc.ps1` / `Test-DqixTextureCoverage.ps1` / `Test-DqixUiSmoke.ps1 -Workspace ws-clean` | **15 / 254 / 69** |
+| `Test-DqixHelperDrift.ps1` | **PASS 18**, record unchanged (2,615 line(s) in 139 hunks for the viewer) |
+
+Remaining defect from this pass: `dqix-release-files.json` does not list `DqixAreaModelManifest.cs`, yet
+`CompileAll2.ps1` and the viewer compile it. The gate does not check that pairing, so a packaged release
+built from that JSON alone would miss the file. This is recorded, not fixed, because the release set is
+the owner's list.

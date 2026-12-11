@@ -12,7 +12,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (!('DqixAssetContainers' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixAssetContainers.cs" }
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 $output=[IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Choose a fresh recovery directory: $output" }
 [IO.Directory]::CreateDirectory("$output\decoded") | Out-Null

@@ -77,7 +77,7 @@ foreach($source in $TwoDimensionalSources){$null=$twoSourceFilter.Add($source)}
 $twoRoot=(Resolve-Path -LiteralPath $TwoDimensionalDirectory).Path.TrimEnd('\')
 $twoNamespace=[IO.Path]::GetFileName($twoRoot)
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
 $output = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $output) { throw "Choose a new candidate directory: $output" }

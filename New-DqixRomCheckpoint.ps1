@@ -46,7 +46,7 @@ $integrity = Assert-DqixCatalogIntegrity $manifests $source $CancellationToken
 $mapIndex = Join-Path $manifests 'obg-sources.csv'
 if (Test-Path -LiteralPath $mapIndex) {
     if (!$explicitSourceRoot) { throw 'Map rows require an explicit prepared data SourceRoot.' }
-    if (!('DqixObg' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+    if (!('DqixObg' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
     $maps = @(Import-Csv -LiteralPath $mapIndex)
     if ($maps.Count -ne 268) { throw 'OBG index must contain 268-source inventory rows.' }
     $mapKeys = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

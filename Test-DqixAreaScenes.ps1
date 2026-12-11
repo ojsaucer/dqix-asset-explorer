@@ -32,7 +32,7 @@ if(!$SkipRealAreas){
     if(Test-Path -LiteralPath $output){throw 'Use a fresh test output directory.'}
     [void][IO.Directory]::CreateDirectory($output)
     $options=[DqixModelOptions]::new();$options.Workspace=$PSScriptRoot;$options.CacheDirectory=Join-Path $output 'cache'
-    foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelResources.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
+    foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
         $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash)
     }
     $areas=[DqixAreaScenes]::Discover($PSScriptRoot)

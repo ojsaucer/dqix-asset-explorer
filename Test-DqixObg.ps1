@@ -22,7 +22,7 @@ if (-not ('DqixObg' -as [type])) {
     if ('DqixGraphics' -as [type]) {
         throw 'Run this script in a fresh PowerShell process to load the updated DqixGraphics.cs.'
     }
-    Add-Type -Path (Join-Path $PSScriptRoot 'DqixGraphics.cs') -ReferencedAssemblies System.Drawing
+    Add-Type -Path (Join-Path $PSScriptRoot 'DqixGraphics.cs'),(Join-Path $PSScriptRoot 'DqixNarc.cs') -ReferencedAssemblies System.Drawing
 }
 $script:assertions = 0
 $script:rejections = 0

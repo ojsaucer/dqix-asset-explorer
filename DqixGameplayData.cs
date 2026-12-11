@@ -40,6 +40,9 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     private readonly System.Windows.Forms.Label familyNote = new System.Windows.Forms.Label();
     private readonly DqixWorker worker = new DqixWorker();
     private List<DqixGameplayRow> loaded = new List<DqixGameplayRow>();
+    // The row cap the caller asked for. ApplyView is re-run by the family and search controls, so the
+    // cap has to live beside the loaded rows or a rebuild would forget it.
+    private int viewCap = 20000;
 
     public DqixGameplayGrid()
     {
@@ -188,7 +191,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
             string meaning = String.IsNullOrEmpty(row.ParameterMeaning) ? "names not proved" : row.ParameterMeaning;
             grid.Rows.Add(row.Table, row.Instruction, row.Opcode, row.Parameter, meaning, row.ByteOffset, row.StringIndex, row.TextEncoding, row.Text, row.Evidence);
             shown++;
-            if (shown >= 20000) break;
+            if (shown >= viewCap) break;
         }
         grid.ResumeLayout();
         summary.Text = "Gameplay rows: " + shown + " of " + loaded.Count + " loaded" +
@@ -232,6 +235,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     {
         if (rows == null) throw new InvalidDataException("Rows are required.");
         loaded = rows;
+        viewCap = cap <= 0 ? 20000 : Math.Min(cap, 20000);
         int unknown = 0;
         foreach (DqixGameplayRow row in rows) if (row.ParameterMeaning != null && row.ParameterMeaning.StartsWith("unknown", StringComparison.Ordinal)) unknown++;
         FillFamilies();

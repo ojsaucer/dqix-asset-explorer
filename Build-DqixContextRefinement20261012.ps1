@@ -17,7 +17,7 @@ function Assert-Time { if ([datetime]::UtcNow -ge $DeadlineUtc.ToUniversalTime()
 Assert-Time
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a fresh manifest output directory.' }
 Add-Type -Path @("$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixContextRefinement20261012.cs")
-Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing
+Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing
 $inputRoot=(Resolve-Path -LiteralPath $InputDirectory).Path
 $outputRoot=[IO.Path]::GetFullPath($OutputDirectory)
 $config=Get-Content -LiteralPath $RulesPath -Raw | ConvertFrom-Json

@@ -108,9 +108,9 @@ if(Test-Path -LiteralPath $OutputDirectory){
     Json $marker ([pscustomobject]@{Kind='dqix-monster-animation-sweep';SchemaVersion=1;NativeWriteback=$false;CreatedUtc=[DateTime]::UtcNow.ToString('o')})
 }
 foreach($name in @('items','frames','logs')){[void][IO.Directory]::CreateDirectory((Join-Path $OutputDirectory $name))}
-$sourceNames=@('DqixGraphics.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixAllFilesBrowser.cs','DqixExportRules.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs',
+$sourceNames=@('DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixExportRules.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs',
-    'DqixModelGeometry.cs','DqixModelResources.cs','DqixModelRaster.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1',
+    'DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelRaster.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1',
     'dqix-language-evidence.json','dqix-sprite-layout-evidence.json','Test-DqixMonsterSweepChecks.cs','apicula-latest-windows\apicula.exe')
 $sourceNames += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 if($snapshotState){$sourceNames=@($snapshotState.Files|Where-Object {$_.Path.StartsWith('code\',[StringComparison]::OrdinalIgnoreCase)}|ForEach-Object {$_.Path.Substring(5)})}
@@ -214,7 +214,7 @@ if($Worker){
         [DqixViewerStartup]::PrivateDirectory($options.CacheDirectory)
         # The browser and export/import implementations are not exercised by this headless sweep.
         if(!$snapshotState){foreach($key in @('DqixModelPreview.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){$null=$options.HelperHashes.Remove($key)}}
-        foreach($key in @('DqixGraphics.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs','DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')){$options.HelperHashes[$key]=$sourceHashes[$key]}
+        foreach($key in @('DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs','DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')){$options.HelperHashes[$key]=$sourceHashes[$key]}
         $resources=[DqixModelResources]::new($library,$options)
         $index=$resources.BuildIndex([Threading.CancellationToken]::None,[Action[string]]{param($message) Write-Host $message})
         $targets=@($index.Contexts|Where-Object {$_.Source -like 'data\pack_lv5\enemy.gp2 > *'}|Sort-Object Source,Id)

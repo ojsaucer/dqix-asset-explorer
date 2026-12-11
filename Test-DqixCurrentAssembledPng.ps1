@@ -179,7 +179,7 @@ try {
     $viewer.NavigateTo('Symbols')
     Check 'Symbols auto-preview and custom picks survive SPR export/section navigation' ($browser.CurrentContextId -eq 'main-topmenu-vocation-cursor42-loaded' -and $browser.SelectionCount -eq 1 -and $null -ne $browser.Canvas.Image)
     foreach($path in $protected.Keys){if((Get-FileHash -LiteralPath $path).Hash -ine $protected[$path]){throw "Protected input changed: $path"}}
-    $hashes=@{};foreach($name in @('DqixSymbols.cs','DqixTextureViewer.cs','DqixTextureExport.cs','Test-DqixCurrentAssembledPng.ps1','DQIX-VIEWER-README.md')){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash}
+    $hashes=@{};foreach($name in @('DqixSymbols.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixTextureExport.cs','Test-DqixCurrentAssembledPng.ps1','DQIX-VIEWER-README.md')){$hashes[$name]=(Get-FileHash -LiteralPath (Join-Path $root $name)).Hash}
     $map=ConvertTo-DqixProtectedInputMap $root $protected
     $validation=Confirm-DqixSerializedProtectedInputs $root $map $protected
     $receipt=@{Status='passed-current-native-assembled-png-exports';Assertions=$checks.Count;Checks=$checks.ToArray();SymbolContextsExported=21;SymbolPixelComparisons=$symbolPixels;SymbolTransparentPixels=$transparent;RealSpriteFramesExported=3;IndependentRawSpritePixelComparisons=$spritePixels;Exports=$exports.ToArray();CodeHashes=$hashes;ProtectedInputs=$map;ProtectedValidation=$validation;PackageRelative=$SymbolPackageRelative;ManifestSHA256=$SymbolManifestSHA256;VisibleUiLaunched=$false;OwnerRestarted=$false;PaletteAdmissionsChanged=$false;NativeTracingPerformed=$false}
