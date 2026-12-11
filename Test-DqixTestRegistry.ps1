@@ -36,7 +36,10 @@ foreach($entry in $entries){
     if($entry.Gate){
         Assert ($entry.Classification -ceq 'rom-free') "Gate entry $($entry.Name) is classified $($entry.Classification), not rom-free."
         Assert ($null -ne $entry.PSObject.Properties['Evidence'] -and $null -ne $entry.Evidence) "Gate entry $($entry.Name) has no evidence record."
-        Assert ($entry.Evidence.Result -ceq 'PASS') "Gate entry $($entry.Name) claims no PASS result."
+        # Evidence is an object with a Result. A string here is a malformed row, and it must fail with a
+        # clear message instead of a strict-mode property error that hides which row is wrong.
+        $evidenceResult = if ($null -ne $entry.PSObject.Properties['Evidence'] -and $entry.Evidence -isnot [string] -and $null -ne $entry.Evidence.PSObject.Properties['Result']) { $entry.Evidence.Result } else { $null }
+        Assert ($evidenceResult -ceq 'PASS') "Gate entry $($entry.Name) claims no PASS result; its Evidence must be an object with Result = PASS."
         Assert (![string]::IsNullOrWhiteSpace($entry.Evidence.Command) -and ![string]::IsNullOrWhiteSpace($entry.Evidence.Date)) "Gate entry $($entry.Name) has incomplete evidence."
         # Re-derive ROM-freedom from the script itself so a registry claim cannot
         # override what the file actually requires.

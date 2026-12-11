@@ -46,7 +46,12 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Evidence":  "PASS: 15 NARC contract checks, run locally 2026-12-11."
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNarc.ps1 < /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-11"
+                                   },
+                      "Note":  "Reads in-memory NARCs: a valid container lists every member with its FAT offset and index name, member bytes and SHA-256 match the source, a truncated FAT and a size mismatch are refused by name with no partial list, and a nested NARC keeps its ancestry. Measured 2026-12-11: 15 checks."
                   },
                   {
                       "Name":  "Test-DqixExportDestination.ps1",

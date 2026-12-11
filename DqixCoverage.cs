@@ -783,7 +783,9 @@ public static class DqixCoverage
                     Require(name != "" && !Path.IsPathRooted(name) && !name.Split('\\').Any(x => x == ".." || x == "."),
                         "Unsafe archive member name.");
                     // Prefer an exact filename; numbered NARCs can be joined by payload hash only when unique.
-                    string childSource = n.Source + " > " + name;
+                    // A NARC ancestry uses '/' so the tree and the catalogue reader agree on the same
+                    // path for the same member: container/member, not container > member.
+                    string childSource = (n.Format == "NARC" ? n.Source + "/" + name : n.Source + " > " + name);
                     if (name.StartsWith("#"))
                     {
                         List<Node> matches;
