@@ -2281,6 +2281,12 @@ public static class DqixSequenceAudio
 
     // A program is either in the bank or it is not. There is no fallback instrument: a missing one is
     // reported by the caller, never guessed.
+    //
+    // Programs 124 and 126 are real in this ROM. Measured on se_btl.sdat: 383 effects name a program 120
+    // or above in their own bytes, and 346 resolve fully because their bank holds a drum set (type 16)
+    // at that number; banks 206, 208, 231, 254, 280 and 288 each have 127 slots with 124 and 126 in use.
+    // The notes that still fail name 124 while their own bank has two slots, so the bank cannot serve
+    // them: that is the game data, not a parse fault, and the counters say so per note.
     static DqixSbnkInstrument Find(List<DqixSbnkInstrument> instruments, int program)
     {
         foreach (DqixSbnkInstrument instrument in instruments) if (instrument.Program == program) return instrument;
