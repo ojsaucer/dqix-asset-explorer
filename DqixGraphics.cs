@@ -552,9 +552,15 @@ public static class DqixGraphics
             {
                 PacEntry narcEntry = new PacEntry();
                 narcEntry.Name = member.Name;
+                narcEntry.NameBytes = member.NameBytes;
                 narcEntry.Data = member.Data;
                 narcEntry.Index = entries.Count;
-                narcEntry.DataOffset = member.Start;
+                // The same columns a PAC row carries, so a caller needs no format branch: the record
+                // is the FAT entry, the data offset is absolute, and a NARC has no per-member padding.
+                narcEntry.RecordOffset = member.RecordOffset;
+                narcEntry.DataOffset = member.Offset;
+                narcEntry.Stride = member.Length;
+                narcEntry.Unknown = 0;
                 entries.Add(narcEntry);
             }
             return entries;
@@ -573,7 +579,7 @@ public static class DqixGraphics
                 Require(offset + 80 == data.Length, "PAC data follows end marker.");
                 return entries;
             }
-            Require(header == 80, "Unsupported PAC header (tdata packs and NARC require another decoder).");
+            Require(header == 80, "Unsupported PAC header (a tdata pack needs another decoder).");
             int nul = Array.IndexOf<byte>(data, 0, offset, 64);
             Require(nul >= offset, "PAC filename lacks NUL terminator.");
             PacEntry entry = new PacEntry();

@@ -49,6 +49,8 @@ try {
     Assert 'the report has a panel table and a section list' ($split -gt 0 -and $split -lt $lines.Count - 1)
     $panelLines = @($lines[0..([Math]::Max(0, $split - 1))])
     $panels = @('Texture list', 'Texture preview', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
+    # Without -Model the Models step is a named skip, so it is checked below and not in this pass list.
+    if ([String]::IsNullOrEmpty($Model)) { $panels = @($panels | Where-Object { $_ -ne 'Models (texture binding)' }) }
     foreach ($panel in $panels) {
         Assert "$panel is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($panel.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
     }
@@ -59,10 +61,17 @@ try {
     Assert 'the audio panel decodes a playable WAV' ($audioLine -match 'decoded PCM WAV ready')
     Assert 'a selection change leaves no preview playing' ($audioLine -match 'no preview playing after a selection change')
     # The Models tab must bind a texture through its own path, not only the helper API, and the map
-    # export must say collision is not decoded and refuse a second write into the same folder.
-    $modelLine = @($lines | Where-Object { $_.StartsWith('Models (texture binding)'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
-    $textured = [regex]::Match($modelLine, '(\d+) with a texture')
-    Assert 'the Models tab draws a model with a texture' ($textured.Success -and [int]$textured.Groups[1].Value -gt 0)
+    # export must say collision is not decoded and refuse a second write into the same folder. Without
+    # -Model the step is skipped, and the report must say so by name instead of passing.
+    if ([String]::IsNullOrEmpty($Model)) {
+        $skipLine = @($lines | Where-Object { $_.Length -ge 28 -and $_.StartsWith('Models (texture binding)'.PadRight(24)) -and $_.Substring(24, 4) -eq 'SKIP' })[0]
+        Assert 'the Models step is skipped and named when no model is given' ($null -ne $skipLine -and $skipLine -match 'no -Model argument')
+        Assert 'the report lists the skipped step by name' (@($lines | Where-Object { $_ -eq 'Models (texture binding)' }).Count -eq 1)
+    } else {
+        $modelLine = @($lines | Where-Object { $_.Length -ge 28 -and $_.StartsWith('Models (texture binding)'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
+        $textured = [regex]::Match($modelLine, '(\d+) with a texture')
+        Assert 'the Models tab draws a model with a texture' ($textured.Success -and [int]$textured.Groups[1].Value -gt 0)
+    }
     $mapLine = @($lines | Where-Object { $_.StartsWith('Map geometry export'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
     Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface is the area''s \.col2 file, which is not decoded yet')
     Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision is the area''s \.col2 file, which is not decoded yet')

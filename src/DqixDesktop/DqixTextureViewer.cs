@@ -2319,6 +2319,9 @@ public sealed class DqixTextureViewer : Form
     {
         public string Panel, Detail;
         public bool Passed;
+        // A step that did not run. It is named with its reason, and it is never counted as a pass or
+        // as a failure.
+        public bool Skipped;
     }
 
     /// <summary>
@@ -2805,9 +2808,25 @@ public sealed class DqixTextureViewer : Form
         return step;
     }
 
+    // Without -Model there is nothing to open, so the step is named as skipped with its reason. A bare
+    // run is a serviceable run, but the model path is not proven by it.
+    SelfTestStep ModelStep(string file, string modelPath)
+    {
+        SelfTestStep step = ModelStepBody(file, modelPath);
+        if (String.IsNullOrEmpty(modelPath) || !File.Exists(modelPath))
+        {
+            step.Skipped = true;
+            step.Passed = false;
+            step.Detail = (String.IsNullOrEmpty(modelPath)
+                ? "not run: no -Model argument was given, so the tab opened no model"
+                : "not run: -Model file not found: " + modelPath) + "; " + step.Detail;
+        }
+        return step;
+    }
+
     // The Models tab, and the texture binding it got: parts drawn, parts with a texture, and the panel's own
     // status line. Passing here means the tab path bound a texture, not only the helper API.
-    SelfTestStep ModelStep(string file, string modelPath)
+    SelfTestStep ModelStepBody(string file, string modelPath)
     {
         SelfTestStep step = new SelfTestStep { Panel = "Models (texture binding)" };
         if (ModelBrowser == null) { try { EnsureModels(); } catch (Exception error) { step.Detail = "the model panel did not start: " + error.Message; return step; } }

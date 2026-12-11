@@ -9,9 +9,14 @@ using System.Text;
 public sealed class NarcMember
 {
     public string Name;
+    // The stored name bytes, so a reader can keep the name's identity instead of rebuilding it. A name
+    // inside a subdirectory is joined with '/' by this reader, and the bytes follow that spelling.
+    public byte[] NameBytes;
     // Start is relative to the GMIF image; Offset is absolute in the file. Coverage needs the absolute
     // value because it copies the member straight out of the archive bytes.
     public int Start, Offset, Length;
+    // The FAT record this member came from, so the row reports a record offset like a PAC row does.
+    public int RecordOffset;
     public byte[] Data;
 }
 
@@ -134,9 +139,11 @@ public static class NarcReader
                 Array.Copy(b, data + start, copy, 0, length);
                 NarcMember member = new NarcMember();
                 member.Name = names != null && names[i] != null ? names[i] : "member" + i;
+                member.NameBytes = Encoding.ASCII.GetBytes(member.Name);
                 member.Start = start;
                 member.Offset = data + start;
                 member.Length = length;
+                member.RecordOffset = rec;
                 member.Data = copy;
                 file.Members.Add(member);
             }

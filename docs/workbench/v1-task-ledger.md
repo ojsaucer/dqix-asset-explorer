@@ -160,7 +160,7 @@ Phase C (polish and speed): DPI and layout validation, one presentation standard
 | Branch | Head | State | Plan |
 | --- | --- | --- | --- |
 | `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. This turn also owns `src/DqixDesktop/Program.cs` (self-test crash exit and report guard), `src/DqixDesktop/Shell/DqixWindowTheme.cs` (no dark handle on spinners) and the S03 assertion in `Test-DqixAreaScenes.ps1`. No other branch edits the theme file after the fork; only the S03 assert can collide with a tests-only branch. |
-| `origin/v1/01-infrastructure` | `d9947f3` | in `docs/specs/`, tests only | Script reader rule ported here in `DqixAreaScenes.ReadScript`; no file overlap with `DqixAreaScenes.cs` on that branch, so a plain merge is safe. |
+| `origin/v1/01-infrastructure` | `dc8747f` | in `docs/specs/`, tests only | Both integration items are taken here (see §5.25): the `NARC` row in `ReadPac` and the `.dat`-as-PAC walk in `tests/v1-01/Measure-DqixScriptOpcodeCensus.ps1`. The script file is identical to the branch copy on purpose, so the merge keeps one copy. Script reader rule already ported in `DqixAreaScenes.ReadScript`. |
 | `origin/v1/02-catalog` | `d4feb72` | **not merged** | 6 commits ahead. Touches `src/DqixDesktop/DqixTextureViewer.cs` and `DqixModelResources.cs`, which this branch also edits; resolve by taking the catalog side for the model panel. |
 | `origin/v1/03-census` | `718afdd` | **not merged** | 6 commits ahead. Touches `DqixAllFilesBrowser.cs` and `tests/registry.json`, both shared; merge after `v1/02`. |
 | `origin/v1/04-shell` | `e25d5d5` | **not merged** | Adds `Shell/AnimationsPage.cs`, `Shell/MoviesPage.cs` and navigation rows to `DqixTextureViewer.cs`. |
@@ -629,3 +629,42 @@ area scene checks**.
 
 `Test-DqixDarkMode.ps1` also had a short helper list and stopped at `NarcReader`; it now binds
 `DqixNarc.cs` and `DqixLzDecompressor.cs`.
+
+### 5.25 A skip is named, not a pass; the NARC stamp branch and the `.dat` walk landed (2026-12-11 09:43)
+
+Machine load at every number below: 302 processes, 2026-12-11 09:43–09:54. Build: Release, 9 warnings,
+0 errors. Workspace: accepted `a5bbe96f69256d97` (`b-251d452f2153`).
+
+| Run | Result |
+| --- | --- |
+| `-SelfTest` bare (no `-Model`) | exit 0, **43 pictures**, one report; `Models (texture binding)` row is `SKIP` and reads `not run: no -Model argument was given, so the tab opened no model`; `Skipped steps` lists that one name; `Result: PASS - 43 passed, 0 failed, 1 skipped` |
+| `-SelfTest -Model ev001_kenhikari.nsbmd` | exit 1, `Result: FAIL (1) - 43 passed, 1 failed, 0 skipped`; the model step ran (`opened ev001_kenhikari.nsbmd; 13 part(s), 0 with a texture`) |
+| `Test-DqixUiSmoke.ps1` bare, on the Release build | **PASS 30**; the suite now checks the `SKIP` row, its reason and the skipped-steps list instead of a Models pass, and leaves the Models pass check to the `-Model` branch |
+| `Test-DqixNarc.ps1` | **PASS 15** |
+| `Test-DqixAssetContainers.ps1` | **PASS 28** (the helper list now binds `DqixNarc.cs`; `ReadPac` needs it) |
+| `Test-DqixHelperDrift.ps1` | **PASS 18**, record refreshed (`DqixTextureViewer.cs` 2,137 lines in 91 hunks, `ef6d8d0b…`) |
+
+A step now carries `Skipped` beside `Passed`. It is counted on its own, printed as `SKIP`, never as
+`PASS`, and its name appears under `Skipped steps`. The bare run is a serviceable run, but the model
+path is not proven by it, and the report says so in one line.
+
+Agent 01's two items are now in this tree:
+
+1. **`NARC` stamp branch.** `DqixGraphics.ReadPac` already sent a NARC-stamped file to `NarcReader`; this
+   turn completes the row. `NarcMember` now carries `NameBytes` and `RecordOffset`, and the `ReadPac` row
+   fills `NameBytes`, absolute `DataOffset`, `Stride` and `Unknown` like a PAC row. `DqixCoverage` writes
+   `RawNameBytesBase64` at the name's own length, never padded to 64. Probe over every `.pac` in the
+   accepted workspace: **126 files, 682 members, 0 refusals**; the three NARCs are `event_lv5\inevent.pac`
+   2, `scenario\flditem.pac` 126 and `tmap\param.pac` 13 — **141 members**. The three `.dat` archives read
+   with no change: 14, 14 and 53 records.
+2. **The script walk.** `tests/v1-01/Measure-DqixScriptOpcodeCensus.ps1` is taken from
+   `v1/01-infrastructure` `e1d9b56`. A `.dat` is tried as a PAC first and each member is read as a script.
+   Measured here: `.bin split: total 161, script 155, text 0, opaque 6`; `.dat split: containers 3,
+   member scripts 81`; `script files parsed: 1806, instructions: 64317`; `refusals by name: 6` (the six
+   named tables: `mapname.bin`, `fd_me.bin`, `fd_s7.bin`, `fi_me.bin`, `fi_s7.bin`, `mons_dmy.bin`).
+
+The `-Model` run still fails, and the cause is in the opened-file path, not in the capture: a file opened
+with `-Model` is registered as a loose context, and `RegisterLooseModel` attaches no clips and no
+textures ("its siblings are only linked when the catalog has them"). So `TexturedMaterials` is 0 for any
+`-Model` file, and the step's `textured > 0` condition cannot pass that way. That is the remaining
+defect; no guess was made to turn it green.

@@ -426,35 +426,47 @@ namespace Dqix
                 if (Directory.Exists(unpacked)) viewer.AttachPackages(unpacked);
                 viewer.AttachGameFonts(resolved.Workspace);
                 List<DqixTextureViewer.SelfTestStep> steps = viewer.RunSelfTest(pictures, Value(args, "-Model"));
-                int failed = 0;
+                // A skipped step is counted on its own. It is never a pass and never a failure, and the
+                // report names it so nobody has to read a zero as a proven path.
+                int passed = 0, failed = 0, skipped = 0;
+                List<string> skippedNames = new List<string>();
                 report.AppendLine();
                 report.AppendLine("Panel                    Result  Detail");
                 foreach (DqixTextureViewer.SelfTestStep step in steps)
                 {
-                    if (!step.Passed) failed++;
-                    report.AppendLine(step.Panel.PadRight(24) + (step.Passed ? "PASS    " : "FAIL    ") + step.Detail);
+                    if (step.Skipped) { skipped++; skippedNames.Add(step.Panel); }
+                    else if (step.Passed) passed++;
+                    else failed++;
+                    report.AppendLine(step.Panel.PadRight(24) +
+                        (step.Skipped ? "SKIP    " : step.Passed ? "PASS    " : "FAIL    ") + step.Detail);
                 }
                 report.AppendLine();
                 report.AppendLine("Library sections");
                 foreach (Dqix.Working.SectionCheck.Result section in Dqix.Working.SectionCheck.Run(viewer))
                 {
-                    if (!section.Opened) failed++;
+                    if (section.Opened) passed++; else failed++;
                     report.AppendLine(section.Section.PadRight(24) + (section.Opened ? "PASS" : "FAIL    " + section.Error));
                 }
                 report.AppendLine();
                 report.AppendLine("Workspace repair");
                 DqixTextureViewer.SelfTestStep repairStep = WorkspaceStep(pictures, resolved.Workspace);
-                if (!repairStep.Passed) failed++;
+                if (repairStep.Passed) passed++; else failed++;
                 report.AppendLine(repairStep.Panel.PadRight(24) + (repairStep.Passed ? "PASS    " : "FAIL    ") + repairStep.Detail);
                 report.AppendLine();
                 report.AppendLine("First launch");
                 DqixTextureViewer.SelfTestStep first = FirstLaunchStep(pictures);
-                if (!first.Passed) failed++;
+                if (first.Passed) passed++; else failed++;
                 report.AppendLine(first.Panel.PadRight(24) + (first.Passed ? "PASS    " : "FAIL    ") + first.Detail);
+                report.AppendLine();
+                report.AppendLine("Skipped steps");
+                report.AppendLine(skipped == 0 ? "(none)" : String.Join(", ", skippedNames.ToArray()));
                 report.AppendLine();
                 report.AppendLine("Pictures: " + Path.GetFullPath(pictures));
                 report.AppendLine("Rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
-                report.AppendLine("Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")"));
+                report.AppendLine("Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")") +
+                    " - " + passed.ToString(CultureInfo.InvariantCulture) + " passed, " +
+                    failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
+                    skipped.ToString(CultureInfo.InvariantCulture) + " skipped");
                 File.WriteAllText(reportPath, report.ToString());
                 // A result without its report is not a result: a run that writes no report is a failure.
                 if (!File.Exists(reportPath))

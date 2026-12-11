@@ -620,8 +620,14 @@ public static class DqixCoverage
         foreach (NarcMember member in file.Members)
         {
             Bounds(b, member.Offset, member.Length);
+            // A NARC row reports the same columns a PAC row does. The name is as long as it is: padding
+            // it to the 64-byte PAC field would invent bytes.
             members.Add(new Member { Index = members.Count, Name = member.Name,
-                Offset = member.Offset, Length = member.Length });
+                Offset = member.Offset, Length = member.Length,
+                Metadata = "{\"Format\":\"NARC\",\"NameEncoding\":\"ASCII\",\"Index\":" + members.Count +
+                    ",\"RecordOffset\":" + member.RecordOffset + ",\"DataOffset\":" + member.Offset +
+                    ",\"Stride\":" + member.Length +
+                    ",\"RawNameBytesBase64\":" + Json(Convert.ToBase64String(member.NameBytes)) + "}" });
         }
         return members;
     }

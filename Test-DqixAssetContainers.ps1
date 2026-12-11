@@ -2,7 +2,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 if (!('DqixAssetContainers' -as [type])) { Add-Type -Path @("$PSScriptRoot\DqixLzDecompressor.cs","$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixGp2Extractor.cs","$PSScriptRoot\DqixGpcVerifier.cs","$PSScriptRoot\DqixAssetContainers.cs") }
 Add-Type -AssemblyName System.Drawing
-if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+# ReadPac has a NARC branch, so the NARC reader must compile beside it.
+if (!('DqixGraphics' -as [type])) { Add-Type -Path @("$PSScriptRoot\DqixNarc.cs","$PSScriptRoot\DqixGraphics.cs") -ReferencedAssemblies System.Drawing }
 $assertions=0
 function Assert([bool]$Condition,[string]$Message) {
     if (!$Condition) { throw $Message }; $script:assertions++
