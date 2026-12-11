@@ -178,8 +178,14 @@ and read each file's material list.
 - **Refused area records.** 589 model records sit in areas that store two banks with a zero mask, 88 sit
   in areas that store none, 24 name a bank the archive does not load, and 7 model names are named with
   different banks by two areas. All stay refused with the cause and the candidate count.
-- **The area loader that chooses between two stored banks is not decompiled** at the reference commit,
-  so a zero-mask model in such an area stays refused rather than guessed.
+- **The area loader that chooses between two stored banks is not decompiled.** The file exists at the
+  reference commit (`DQIX/dqix-decomp` `6bc290369117830e839bd363ca1536858c89d98b`,
+  `src/World/Zone3D.cpp`), but it holds only `Zone3D::SwitchZone`: it queued the map list and reset the
+  texture arena, and the functions that read `<area>.ambl` and `<area>.amdj` are not written yet. The
+  string table beside it names the work: `"%s/%s.ambl"`, `".nsbtx"`, `".bmbl"`, `".bmdj"`, and the
+  record names `Z0%dM0100` to `Z0%dM0103`. So the missing rule belongs in `src/World/Zone3D.cpp` in the
+  AMBL and AMDJ load handlers, and until it is there a zero-mask model in a two-bank area stays refused
+  rather than guessed.
 - The game's attach is all-or-nothing for a model (it returns false when one name is missing). This
   explorer binds the names it can and reports the rest. That is a deliberate difference, and it never
   invents a texture.
