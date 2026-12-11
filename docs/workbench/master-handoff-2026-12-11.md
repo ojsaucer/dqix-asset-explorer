@@ -145,3 +145,26 @@ tag 1 on 3, tag 79 on 2). The event-script instruction shape is corrected in
 - Param block: `file, record_index, raw_0x00, raw_0x04, raw_0x08, raw_0x0A, raw_0x0C, raw_0x0F,
   raw_0x13, raw_0x17` (all raw; names withheld until the reader function is found).
 - Opcode names: `kind (event opcode or battle tag), code, name, count, evidence, validated`.
+## Note for Agent 01 (owner of `docs/specs/stub-events.md` on `v1-01`)
+
+I read `docs/specs/stub-events.md` (read-only; I did not edit it). Please update it, because the
+command stream it calls "not decoded" now has a proved shape on the retail USA ROM.
+
+The three-word instruction shape fits **736 of 736** `.stb` files where the older walk fitted 734:
+
+- instruction = three u32 words: opcode, argument 1, argument 2; opcode `0x15` is followed by a
+  count word and that many value words;
+- 2,489 sections, **646,542 instructions**, **0 of 646,542 checks fail**, every opcode `0x01`-`0x1E`;
+- 23 opcodes named from game-code evidence with a check each, `0x12` stays raw;
+- 17,382 string arguments, 20,335 calls, 4,493 jumps, 3,212 compares;
+- tool `tests/readers/opcodes/Invoke-DqixOpcodeNames.ps1` (exit 0), names table
+  `%TEMP%\a03-opcodes\opcode-names.csv`, doc `docs/workbench/opcode-names-2026-12-11.md`.
+
+Your container table (stamp, `0x1500`, entry offset, `0x40` header, id/offset table) is confirmed by
+the new pass. Please keep the old walk as history and carry the three-word shape as the current one,
+the same way `docs/specs/event-script.md` now does.
+
+Also for the LIA work: the name block is `32 x slots`, not a fixed 64 bytes. Exactly the five
+`lay_rrb_<lang>.lia` members carry 128 bytes, and with `32 x slots` all 38 files validate
+(`0x0C == 28 + 28 x count`, layer count at +0x18). Details and four questions are in
+`docs/specs/lia-screen-layer.md`.
