@@ -6608,6 +6608,8 @@ public static class DqixGltfExport
         public string GltfPath, BinPath, Summary;
         public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms;
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
+        // True when the file declares no shape: the export is its node tree and no mesh.
+        public bool Meshless;
         public long GltfBytes, BinBytes;
     }
 
@@ -6647,7 +6649,8 @@ public static class DqixGltfExport
             + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
             + ", " + result.Images + " image(s) and " + result.Materials + " material(s), "
             + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"
-            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
+            + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary."
+            + (result.Meshless ? " The model holds no mesh; the file exports its node tree only." : String.Empty);
     }
 
     // A new directory is required, as with every other export here: no file is overwritten.
@@ -6661,7 +6664,8 @@ public static class DqixGltfExport
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
         DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
         Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
-        Need(model.Shapes.Count > 0, "Model \"" + modelPath + "\" declares no shapes.");
+        // A model that declares no shape has nothing to mesh. It still exports its node tree, and
+        // the builder marks the result meshless so the glTF says the file holds no mesh.
 
         List<DqixNsbcaAnimation> animations = new List<DqixNsbcaAnimation>();
         if (!String.IsNullOrEmpty(clipPath))
@@ -6845,7 +6849,7 @@ public static class DqixGltfExport
                 vertices += shape.Positions.Count;
                 triangles += shape.Triangles.Count / 3;
             }
-            Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
+            Need(meshes.Count > 0 || model.Shapes.Count == 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
 
             // One extra node per written mesh, parented to the bone its skin draws with and carrying
             // mesh and skin, so a reader instantiates the geometry under the skeleton. These nodes are
@@ -6874,6 +6878,7 @@ public static class DqixGltfExport
             result.SubstitutedIbms = singularRest;
             result.Frames = frameTotal;
             result.Meshes = meshes.Count;
+            if (meshes.Count == 0) { skinsJson.Clear(); result.Skins = 0; result.Meshless = true; }
             result.Shapes = meshes.Count;
             result.Vertices = vertices;
             result.Triangles = triangles;
@@ -6920,6 +6925,10 @@ public static class DqixGltfExport
                 into[bone.Bone] = (into.ContainsKey(bone.Bone) ? into[bone.Bone] : 0) + weight;
                 return;
             }
+            // A scaled bone is still that bone: the scale shapes its matrix, not its identity, so the
+            // joint and its whole weight pass through.
+            DqixSkinScaled scaled = expression as DqixSkinScaled;
+            if (scaled != null) { Collect(scaled.Inner, weight, into); return; }
             DqixSkinBlend blend = expression as DqixSkinBlend;
             if (blend == null || blend.Terms == null) return;
             for (int i = 0; i < blend.Terms.Length; i++)
@@ -7312,7 +7321,9 @@ public static class DqixGltfExport
         public string Json(string binName, int binLength)
         {
             StringBuilder json = new StringBuilder();
-            json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"}");
+            json.Append("{\"asset\":{\"version\":\"2.0\",\"generator\":\"DQIX asset explorer, native NSBMD/NSBCA reader\"");
+            if (meshes.Count == 0) json.Append(",\"extras\":{\"meshless\":true,\"note\":\"This model holds no mesh; the file exports its node tree only.\"}");
+            json.Append('}');
             StringBuilder roots = new StringBuilder();
             for (int i = 0; i < model.Nodes.Count; i++)
             {

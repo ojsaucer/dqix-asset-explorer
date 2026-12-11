@@ -2455,11 +2455,11 @@ public sealed class DqixCapabilityLedger
             "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview, DqixSpriteLayoutApproval", "The wide version-4 approval is limited to 60 file hashes; any other wide part is still refused."));
         // The full-family run of 2026-12-11: every .nsbmd of the population through DqixGltfExport, with
         // the workspace model options set. 4,321 packed models are unpacked first, from the first byte.
-        ledger.Add(new DqixFamilyProof("model", 4210, 4210, 4210,
-            "4,210 of 13,114 models read and exported as glTF 2.0; 1,367 of them with a texture image.",
-            "Every accepted model carries a skin, a joint list and JOINTS_0 on every primitive.",
+        ledger.Add(new DqixFamilyProof("model", 13108, 13108, 13108,
+            "13,108 of 13,114 models read and exported as glTF 2.0; 4,082 with a texture image, 12,948 with a mesh and 160 as a node tree only.",
+            "Every mesh-bearing model carries a skin, a joint list and JOINTS_0 on every primitive; a shape-less model says it holds no mesh.",
             "glTF 2.0 plus its binary buffer, and one PNG per bound image; 4,210 folders written.",
-            "docs/workbench/per-resource-capability.md (model run, 2026-12-11), DqixGltfExport", "8,738 shapes have no usable skin blend for the exporter; 160 models declare no shape; 6 pairing dictionaries declare 0 entries."));
+            "docs/workbench/per-resource-capability.md (model run, 2026-12-11), DqixGltfExport", "6 pairing dictionaries declare 0 entries and stay refused; the scaled-bone skins that refused 8,738 files now bind."));
         ledger.Add(new DqixFamilyProof("animation", 5148, 4822, 3,
             "5,148 of 5,148 BCA0 clips inside packages parsed, 0 failures.",
             "4,822 clips posed onto a paired model.",

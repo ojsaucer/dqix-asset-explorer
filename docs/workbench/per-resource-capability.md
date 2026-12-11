@@ -101,7 +101,7 @@ count covers every file.
 | map | 664 | 664 | 3 of 664 | 3 of 664 | 0 | yes | yes | no | yes | no |
 | minimap | 268 | 0 | none | none | 0 | yes | no | no | yes | no |
 | minimap-manifest | 3 | 0 | none | none | 3 | yes | no | no | yes | no |
-| model | 13,114 | 13,114 | 4,210 of 13,114 | 4,210 of 13,114 | 0 | yes | yes | no | yes | no |
+| model | 13,114 | 13,114 | 13,108 of 13,114 | 13,108 of 13,114 | 0 | yes | yes | no | yes | no |
 | movie | 6 | 6 | 6 of 6 | 3 of 6 | 0 | yes | yes | **yes** | yes | no |
 | package | 8,996 | 8,996 | 4,480 of 8,996 | 27 of 8,996 | 0 | yes | yes | no | yes | no |
 | screen-layer | 38 | 0 | none | none | 0 | yes | no | no | yes | no |
@@ -129,7 +129,7 @@ silently wrong.
 | texture | `DqixNsbtx` | 2,226 of 2,226 | 2,226 | 2,226 | this page (texture run, 2026-12-11); `DqixLzDecompressor` for the 734 packed files |
 | texture-member | `DqixTextureCatalog` | not recorded | not recorded | not recorded | `catalog-notes.md` |
 | sprite | `DqixSpritePreview` | 1,526 of 1,526 | 1,526 | 1,526 | this page (sprite run, 2026-12-11) and `DqixSpriteLayoutApproval` |
-| model | `DqixGltfExport` | 4,210 of 13,114 | 4,210 | 4,210 | this page (model run, 2026-12-11); `v1-release-audit.md` (blocker 6) before it |
+| model | `DqixGltfExport` | 13,108 of 13,114 | 13,108 | 13,108 | this page (model run, 2026-12-11); `v1-release-audit.md` (blocker 6) before it |
 | animation | `DqixAnimationFormats` | 5,148 of 16,567 | 4,822 | 3 | `feature-status.md` (skeletal run) |
 | text | `DqixTextTable` | 22,736 of 24,009 | not recorded | not recorded | `research/unidentified/01-scenario-dialogue.md`, this run's 23,129 accepted files |
 | font | `DqixFontLibrary` | 3 of 25 | 3 | 3 | `-FamilyProbe font`, `Test-DqixFontSealedExport.ps1` |
@@ -411,113 +411,145 @@ library the window uses. The run is read-only on the workspace and writes one fo
 | | Count |
 | --- | --- |
 | Models in the population | 13,114 |
-| Accepted and exported | **4,210** |
-| Refused | **8,904** |
-| of the accepted, packed in LZ10 and unpacked first | 4,321 files read this way |
-| Accepted with a texture image | 1,367 |
-| Accepted with a skeleton and skin weights | 4,210 |
-| Accepted with animation channels | 0 |
+| Accepted and exported | **13,108** |
+| of those, with a mesh | **12,948** |
+| of those, node-only (the file declares no shape) | **160** |
+| Refused | **6** |
+| Packed in LZ10 and unpacked first | 4,321 files |
+| With a texture image | **4,082** |
+| With a skeleton and skin weights | **12,948** |
+| With animation | **0** |
 
 Export format: glTF 2.0 plus its binary buffer, and one PNG per bound image in `images/`.
 
-### The causes, with a count each
+### Defect 1, fixed: the scaled bone skin, 8,738 files
 
-| Cause | Files | The bytes that prove it |
+The first run of this family accepted 4,210 of 13,114. 8,738 files were refused with `Shape 0 has no
+usable skin blend, so JOINTS_0 cannot be written.` The files were not broken. The exporter was.
+
+**The byte proof, on three of the 8,738 files.** `ev_i_star.nsbmd` (15,780 bytes) has a sound header:
+`42 4d 44 30`, size `a4 3d 00 00` = 15,780 = the file length, header size 16, two sections, `MDL0` at
+24 and `TEX0` at 9,104. Inside `MDL0`, the model 0 record starts at 72:
+
+| Field | Offset | Value |
 | --- | --- | --- |
-| The shape has no usable skin blend, so `JOINTS_0` cannot be written | 8,738 | The model has skins, but the exporter reads no blend for the shape |
-| The model declares no shapes | 160 | A header with nodes and an empty shape table |
-| The pairing dictionary declares 0 entries | 6 | A material table whose pair count is 0 |
-| Anything refused for a bad container | 0 | - |
+| model size | 72 | 9,032, and 72 + 9,032 = 9,104, the `TEX0` start |
+| render command (SBC) offset | 76 | 560, so the script starts at 632 |
+| inverse bind offset | 88 | 9,032 (none: this model has no inverse bind matrix) |
+| up scale | 100 | 16,384, and 16,384 / 4096 = **4.0** |
+| down scale | 104 | 1,024, and 1,024 / 4096 = **0.25** |
+| declared vertices | 108 | 522 |
+| nodes / materials / shapes | 95 / 96 / 97 | 13 / 11 / 13 |
 
-### Cause 1: `ev_i_star.nsbmd`, 15,780 bytes
+The render script at 632, walked byte by byte with the reader's own rules:
 
-| Offset | Bytes | Field | Value |
+| Offset | Bytes | Command | Result |
 | --- | --- | --- | --- |
-| 0-3 | `42 4d 44 30` | magic | `BMD0` |
-| 4-5 | `ff fe` | byte order | FEFF |
-| 6-7 | `02 00` | version | 2 |
-| 8-11 | `a4 3d 00 00` | declared size | 15,780 |
-| 12-13 | `10 00` | header size | 16 |
-| 14-15 | `02 00` | section count | 2 |
-| 16-19 | `18 00 00 00` | section 0 offset | 24 (`MDL0`) |
-| 20-23 | `90 23 00 00` | section 1 offset | 9,104 (`TEX0`) |
+| 632 | `26 00 00 00 00` | 0x26: bone 0, parent 0, store slot 0 | current = bone 0 |
+| 637 | `06 01 00 00` | 0x06: bone 1, parent 0 | current = bone 1 |
+| 646 | `0b` | 0x0b: scale by up | current = **bone 1 x 4.0** |
+| 647 | `04` `05` | 0x04: material 4, 0x05: draw shape 0 | skin record: mesh 0, expression bone 1 x 4 |
+| 651 | `2b` | 0x2b: scale by down | current = bone 1 x 4 x 0.25 |
+| 652 | `66 02 00 00 01` | bone 2, parent 0, store slot 1 | current = bone 2 |
+| 663 | `0b` | scale by up | bone 2 x 4.0 |
+| 666 | `05 02` | draw shape 2 | skin record: mesh 2, bone 2 x 4 |
+| 670 | `05 01` | draw shape 1 | skin record: mesh 1, bone 2 x 4 |
 
-The declared size equals the file length, so the header is sound. The reader returns 13 nodes, 13
-shapes, 11 materials, 6 textures, 6 palettes and 13 skins, and the first shape holds 96 vertices and
-64 triangles. The skins are there. The exporter still writes no `JOINTS_0`, because the blend it
-needs is read from the skin's node expression, and that expression is empty for these files.
+So the 13 skins are real, and the binding is a **single bone with a scale**, not a blend. The format
+has no per-vertex weight table for this case: one bone holds every vertex of the shape, so its weight
+is 1.0. The arithmetic closes: the model declares 522 vertices and the export writes 522 vertices
+over 13 primitives, each with one `JOINTS_0` element per vertex - 522 weight entries in total.
 
-So this is not an unrigged model and not a broken one. It is a model whose vertex weights the
-exporter cannot attribute to a joint yet. It stays refused; a fix belongs in the model reader and
-needs a reviewed design, so this branch does not guess one.
+The same shape on the other two files checked:
 
-### Cause 2: `ev004_stone2.nsbmd`, 252 bytes
+| File | Bytes | Nodes / shapes | up / down | First skin, as the reader resolves it |
+| --- | --- | --- | --- | --- |
+| `ev_i_star.nsbmd` | 15,780 | 13 / 13 | 16,384 / 1,024 | bone 1 x 4.0 |
+| `ev001_kenhikari.nsbmd` | 8,688 | 14 / 13 | 8,192 / 2,048 | bone 1 x 2.0 |
+| `ev004_claw.nsbmd` | 14,212 | 19 / 18 | 32,768 / 512 | bone 2 x 8.0 |
 
-| Offset | Bytes | Field | Value |
-| --- | --- | --- | --- |
-| 0-3 | `42 4d 44 30` | magic | `BMD0` |
-| 8-11 | `fc 00 00 00` | declared size | 252 |
-| 12-13 | `10 00` | header size | 16 |
-| 14-15 | `01 00` | section count | 1 |
-| 16-19 | `14 00 00 00` | section 0 offset | 20 (`MDL0`) |
-| 24-27 | `e8 00 00 00` | `MDL0` length | 232, and 20 + 232 = 252, the file length |
+**The defect.** The exporter's `Collect` turned a skin expression into joint/weight pairs. It knew a
+bone and it knew a blend, and it let a **scaled** bone fall through as "no weights". The reader had
+resolved the expression correctly all along (`DqixSkinScaled` around `DqixSkinBone`).
 
-The reader returns one node and zero shapes. The file is a placeholder: a named node and no mesh.
-Nothing can be written as a mesh, so the refusal is correct and stays.
+**The fix, from the bytes only.** A scaled bone is still that bone: the scale shapes its matrix, not
+its identity, so the joint and its whole weight pass through. `Collect` now unwraps
+`DqixSkinScaled` and recurses. No name, no hash, no guess.
 
-### Cause 3: `s203s.nsbmd`, 592 bytes
+This raised the accepted count from 4,210 to 12,948 mesh-bearing models.
 
-| Offset | Bytes | Field | Value |
-| --- | --- | --- | --- |
-| 0-3 | `42 4d 44 30` | magic | `BMD0` |
-| 8-11 | `50 02 00 00` | declared size | 592 |
-| 14-15 | `01 00` | section count | 1 |
-| 16-19 | `14 00 00 00` | section 0 offset | 20 (`MDL0`) |
-| 24-27 | `3c 02 00 00` | `MDL0` length | 572, and 20 + 572 = 592, the file length |
+### Defect 2, fixed: the empty model exports its node tree, 160 files
 
-The pairing dictionary inside `MDL0` starts at 280 and its count word there is 0. The reader treats a
-zero count as a broken table and refuses the whole model. Six files are like this. They stay refused
-until the reader decides what a zero-entry table means.
+160 models declare nodes and no shape. `ev004_stone2.nsbmd`, 252 bytes: `BMD0`, size `fc 00 00 00`
+= 252 = the file length, header 16, one section `MDL0` at 20 with length 232, and 20 + 232 = 252. The
+reader returns 1 node and 0 shapes.
 
-### The fix this turn: the LZ10 wrapper, 4,321 files
+The exporter refused them. It now writes the node tree and no mesh, and says so in both places:
 
-`B01M11T1.nsbmd`, 2,726 bytes, one of the 4,321:
+- in the glTF, at `asset.extras`: `{"meshless":true,"note":"This model holds no mesh; the file exports its node tree only."}`, with `"meshes":[]` and `"skins":[]`;
+- in the CSV, a `meshless` column set to 1, and the summary line splits `with a mesh` from `meshless`.
 
-| Offset | Bytes | Field | Value |
-| --- | --- | --- | --- |
-| 0 | `10` | compression | LZ10 |
-| 1-3 | `2c 1c 00` | decoded size | 7,212 |
-| 4 | `00` | first flag group | 8 literal bytes |
-| 5-8 | `42 4d 44 30` | payload magic | `BMD0` |
-| 9-10 | `ff fe` | byte order | FEFF |
-| 13 | `00` | second flag group | 8 literal bytes |
-| 14-17 | `2c 1c 00 00` | BMD0 size word | 7,212, the same number the wrapper gave |
-| 18-19 | `10 00` | header size | 16 |
-| 20-21 | `01 00` | section count | 1 |
+No mesh is invented, and these 160 files are counted apart from the 12,948 that hold one.
 
-7,212 is larger than the 2,726 bytes on disk, so the payload cannot be stored as is, and the BMD0
-size word repeats it. The head check for the model family now reads that payload header inside the
-wrapper (the same rule the texture family uses), and the exporter unpacks the file before it reads
-it. Before this rule the run accepted 2,925 models; after it, 4,210.
+### Limit, kept: the pairing dictionary with 0 entries, 6 files
 
-28 of the 4,321 pack their first group, so their `BMD0` header is not inside the first 64 bytes the head
-check reads. For those the head proves the wrapper and the run covers the payload, exactly as with the
-20 packed texture files.
+`s203s.nsbmd`, 592 bytes: `BMD0`, size `50 02 00 00` = 592 = the file length, one section `MDL0` at 20
+with length 572, and 20 + 572 = 592. The pairing dictionary inside `MDL0` starts at 280 and its count
+word there is 0. The reader treats a zero count as a broken table and refuses the model.
+
+The owner decided to keep this refusal and to name it as a limit. No reader change was made. The six
+files, with the evidence read from each one:
+
+| File | Bytes | Dictionary offset | The 16 bytes at that offset | Count byte |
+| --- | --- | --- | --- | --- |
+| `a002149/files/s203s.nsbmd` | 592 | 280 | `00 00 10 00 08 00 0c 00 7f 00 00 00 04 00 04 00` | 0 |
+| `a002151/files/s204s.nsbmd` | 532 | 280 | `00 00 10 00 08 00 0c 00 7f 00 00 00 04 00 04 00` | 0 |
+| `a005656/files/F26M9900.nsbmd` | 323, packed | 244 in the LZ10 unpack (468 bytes) | `00 00 10 00 08 00 0c 00 7f 00 00 00 04 00 04 00` | 0 |
+| `a030328/decoded.nsbmd` | 468 | 244 | `00 00 10 00 08 00 0c 00 7f 00 00 00 04 00 04 00` | 0 |
+| `a005708/files/F54M9999.nsbmd` | 371, packed | 300 in the LZ10 unpack (524 bytes) | `00 00 10 00 08 00 0c 00 7f 00 00 00 04 00 04 00` | 0 |
+| `a030773/decoded.nsbmd` | 524 | 300 | `00 00 10 00 08 00 0c 00 7f 00 00 00 04 00 04 00` | 0 |
+
+All six carry the same stub there. The reader reads the count as the byte after the first
+(`U8(b, at + 1)`), and it is 0 in all six. Just before the stub sits a material name table
+(`Scene_Material`, `..._2`), so this is the inverted texture/palette-to-material dictionary of a file
+that names its material list and then declares no pairs. All six are small placeholder battle and
+scene models; the two packed files and the two decoded ones are the same content at two locations.
+
+A model that declares no material pair still cannot say which texture belongs to which material, so
+an export would carry a mesh with no material and no image. The refusal stands, and this page names
+it as an owner-approved limit rather than an open defect.
 
 ### What the export gives, per family reading
 
 | Reading | Count | What it means |
 | --- | --- | --- |
-| Exports with textures | 1,367 | At least one image was written and at least one mesh binds it |
-| Exports with a skeleton and skin weights | 4,210 | One skin, a joint list and `JOINTS_0` on every primitive |
-| Exports with animation | 0 | The exporter writes the rest pose; a clip needs a separate `.nsbca`, and no clip sits beside these files |
+| Exports with textures | **4,082** | At least one image was written and at least one mesh binds it |
+| Exports with a skeleton and skin weights | **12,948** | One skin, a joint list and `JOINTS_0` on every primitive |
+| Exports with animation | **0** | The exporter writes the rest pose; a clip needs a separate `.nsbca`, and no clip sits beside these files |
 
-Five files opened and checked by reading the glTF JSON and its buffer back: `T00GDS01.nsbmd`,
-`T00GDS02.nsbmd`, `ev031600300.nsbmd`, `B01M11T1.nsbmd` and `B01M4201.nsbmd`. All five are glTF 2.0,
-every primitive carries `JOINTS_0`, one skin each, and the buffer file named by the JSON exists with
-the byte count the JSON declares. Two of them are packed models, so the unwrap path is in that set.
+Five files opened and checked by reading the glTF JSON and its buffer back:
+
+| File | glTF | Nodes | Meshes | Skin | Joints | Primitives with `JOINTS_0` | Images | Meshless |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `ev_i_star.nsbmd` | 2.0 | 26 | 13 | 1 | 13 | 13 of 13 | 6 | no |
+| `ev004_claw.nsbmd` | 2.0 | 37 | 18 | 1 | 19 | 18 of 18 | 1 | no |
+| `T00GDS01.nsbmd` | 2.0 | 3 | 2 | 1 | 1 | 2 of 2 | 2 | no |
+| `B01M11T1.nsbmd` | 2.0 | 36 | 32 | 1 | 4 | 32 of 32 | 1 | no |
+| `ev004_stone2.nsbmd` | 2.0 | 1 | 0 | 0 | 0 | 0 of 0 | 1 | **yes** |
+
+All five parse as glTF 2.0, and each buffer file exists with the byte count the JSON declares. Two of
+them (`B01M11T1`, `ev004_stone2`) are packed models or meshless, so both new paths are in this set.
 
 No Blender import was run. That is a later check on the owner's machine.
+
+### Files changed for this family
+
+| File | Owner | Change |
+| --- | --- | --- |
+| `DqixAllFilesBrowser.cs` | shared; the master owns the merge | the model family proof line and the packed-header rule |
+| `DqixModelResources.cs` | shared | `Collect` unwraps `DqixSkinScaled`; a shape-less model exports node-only; `Result.Meshless`; the `asset.extras` note |
+| `src/DqixDesktop/DqixModelResources.cs` | shared | the same change, kept in step with the copy the tests compile |
+
 
 ## Unidentified remainders
 
