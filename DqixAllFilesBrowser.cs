@@ -3474,7 +3474,10 @@ public static partial class DqixResourceCatalog
         if (byContent != null) return byContent;
         string extension = Path.GetExtension((relativePath ?? String.Empty).ToLowerInvariant());
         if (extension == ".bin" || extension == ".mes" || extension == ".dat")
+        {
+            IsTableCalls++;
             return DqixTextTableHead.IsTable(head, length) ? "text" : FamilyOf(relativePath);
+        }
         return FamilyOf(relativePath);
     }
 
@@ -3482,11 +3485,14 @@ public static partial class DqixResourceCatalog
     // three kinds pay one head read, once, on the worker. Every other family is name-only.
     // Measurement only: how many head reads the classify rule pays for, per extension, and their cost.
     public static long HeadReads, HeadReadMs;
+    // Per-entry work counts, so the second pass can be described by what it does and how often.
+    public static long ClassifyEntries, NameRuleCalls, ExtensionStrings, IsTableCalls, DictionaryInserts;
     public static readonly System.Collections.Generic.Dictionary<string, long> HeadReadsByExtension =
         new System.Collections.Generic.Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
     public static void ResetHeadCounters()
     {
         HeadReads = 0; HeadReadMs = 0; HeadReadsByExtension.Clear();
+        ClassifyEntries = 0; NameRuleCalls = 0; ExtensionStrings = 0; IsTableCalls = 0; DictionaryInserts = 0;
     }
     public static string HeadReadTable()
     {
@@ -3517,13 +3523,22 @@ public static partial class DqixResourceCatalog
             || extension == ".md" || extension == ".jpg" || extension == ".bmp" || extension == ".gif";
     }
 
+    public static string ClassifyWorkTable()
+    {
+        return "per entry: name rule calls " + NameRuleCalls + ", extension strings made " + ExtensionStrings +
+            ", head reads " + HeadReads + ", table tests " + IsTableCalls + ", dictionary inserts " + DictionaryInserts;
+    }
+
     public static void Classify(DqixAllFileEntry entry)
     {
         if (entry == null) return;
+        ClassifyEntries++;
+        NameRuleCalls++;
         entry.Family = FamilyOf(entry.RelativePath);
         // The extension alone, not a lowered copy of the whole path: that copy was one allocation per
         // entry and 129,369 of them per load.
         string raw = DqixFamilyMap.ExtensionOf(entry.RelativePath);
+        ExtensionStrings += raw.Length > 0 ? 1 : 0;
         string extension = IsLower(raw) ? raw : raw.ToLowerInvariant();
         bool ambiguous = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
         if (!ambiguous || CannotBeNamedByContent(extension)) return;
@@ -3535,6 +3550,7 @@ public static partial class DqixResourceCatalog
         long count;
         HeadReadsByExtension.TryGetValue(extension, out count);
         HeadReadsByExtension[extension] = count + 1;
+        DictionaryInserts++;
         if (head.Length == 0) return;
         entry.Family = FamilyOf(entry.RelativePath, head, entry.Length);
     }

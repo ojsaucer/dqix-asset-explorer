@@ -101,6 +101,10 @@ public static class DqixCatalogLoad
         // directory, one pass decides families. The old table measured every entry and put its own
         // stopwatch inside the span it measured, which made the classify line untrustworthy.
         DqixResourceCatalog.ResetHeadCounters();
+        // CPU time beside wall time: under a heavy load wall time mostly measures the queue this process
+        // waits in, while CPU time says how much work the pass really did.
+        System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess();
+        TimeSpan cpuAtStart = self.TotalProcessorTime;
         System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
         int seen = 0;
@@ -110,6 +114,7 @@ public static class DqixCatalogLoad
             entries.Add(entry);
         }
         long walkMs = watch.ElapsedMilliseconds;
+        TimeSpan cpuAfterWalk = self.TotalProcessorTime;
         int gen0Before = GC.CollectionCount(0), gen1Before = GC.CollectionCount(1), gen2Before = GC.CollectionCount(2);
         long bytesBefore = DqixStructureCheck.HeadBytesRead;
         watch.Restart();
@@ -120,16 +125,18 @@ public static class DqixCatalogLoad
             DqixResourceCatalog.Classify(entry);
         }
         long classifyMs = watch.ElapsedMilliseconds;
+        TimeSpan cpuAfterClassify = self.TotalProcessorTime;
         long classifyCount = entries.Count;
         long headBytes = DqixStructureCheck.HeadBytesRead - bytesBefore;
         int gen0 = GC.CollectionCount(0) - gen0Before, gen1 = GC.CollectionCount(1) - gen1Before, gen2 = GC.CollectionCount(2) - gen2Before;
         watch.Restart();
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
         long sortMs = watch.ElapsedMilliseconds;
-        LastStageTable = "walk " + walkMs + " ms for " + seen + " file(s); classify " + classifyCount + " entr(ies) " +
-            classifyMs + " ms (GC gen0/gen1/gen2 " + gen0 + "/" + gen1 + "/" + gen2 + "); sort " + sortMs + " ms; build total " +
+        LastStageTable = "walk " + walkMs + " ms / CPU " + (long)(cpuAfterWalk - cpuAtStart).TotalMilliseconds + " ms for " + seen + " file(s); classify " + classifyCount + " entr(ies) " +
+            classifyMs + " ms / CPU " + (long)(cpuAfterClassify - cpuAfterWalk).TotalMilliseconds + " ms (GC gen0/gen1/gen2 " + gen0 + "/" + gen1 + "/" + gen2 + "); sort " + sortMs + " ms; build total " +
             (walkMs + classifyMs + sortMs) + " ms; " + DqixResourceCatalog.HeadReadTable() +
-            "; head bytes read " + headBytes + " over " + DqixResourceCatalog.HeadReads + " file(s)";
+            "; head bytes read " + headBytes + " over " + DqixResourceCatalog.HeadReads + " file(s); " +
+            DqixResourceCatalog.ClassifyWorkTable();
         return entries;
     }
 }

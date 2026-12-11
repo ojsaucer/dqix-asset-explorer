@@ -318,9 +318,31 @@ The rule and the head reads are under 500 ms together, so no more work goes into
 | Head reads, I/O | **169 ms**, and **1,565,137 bytes over 24,899 files = 62.9 bytes per file** |
 | Garbage collection | 20 gen0, 1 gen1, 0 gen2 collections in the pass |
 
-The open-per-file theory is disproved: an open plus a 64-byte read costs about 7 microseconds here. The
-second pass still takes about 6.5 s in that run, and the remaining time is **not yet named**. `IsTable`
-is the next thing to time alone, over the same heads, before any change to it. The rest of
+The open-per-file theory is disproved: an open plus a 64-byte read costs about 7 microseconds here.
+
+### 5.10 CPU time beside wall time (2026-12-11 04:55, load 311-312 processes)
+
+Two runs in the same shape. CPU time is `Process.TotalProcessorTime` at each phase boundary.
+
+| Stage | Run A wall / CPU | Run B wall / CPU |
+| --- | --- | --- |
+| Walk, 129,369 files | 5,165 / **5,375 ms** | 6,199 / **6,265 ms** |
+| Classify, second pass | 5,802 / **5,828 ms** | 7,747 / **7,406 ms** |
+| Sort | 223 ms | 501 ms |
+| Tree and list fill | 520 ms | 1,064 ms |
+
+CPU time is close to wall time in every stage, so the process is **running**, not waiting in a queue;
+the load inflates both. The per-entry work is counted exactly as expected: **name rule calls 129,369,
+extension strings 129,363, head reads 24,899, table tests 24,710, dictionary inserts 24,899** — and
+the same name rule, timed alone in the same process, is **183 ms**. So the cost is inside the
+classify pass but outside the work listed above, and the next step is one timer per block inside
+`Classify`, not another theory.
+
+### 5.11 Rule: cross-turn comparison
+
+A wall-clock stage number taken under load is **never compared across turns** unless the process
+count is within ten. The 9,950 ms and 12,719 ms catalog loads were taken at 316 and 318 processes but
+with different work in flight, and are not trended together. The rest of
 the classify pass is the `.bin` table test (`DqixTextTableHead.IsTable`) over 23,675 `.bin` files;
 that is the next thing to measure, and it is **not** the name rule.
 
