@@ -15,6 +15,9 @@ public static class DqixExportRules
     // Places no export may write into. Registered once at startup from the paths the app already knows,
     // so every exporter shares one containment rule.
     static readonly List<string> Protected = new List<string>();
+    // Folders under a protected root that are still for the user's exports. The workspace is
+    // protected as a whole, but its Exports folder is the one place an export may go.
+    static readonly List<string> Allowed = new List<string>();
     // Off unless a caller turns it on. No window offers it yet, so in the shipped application an
     // existing file is always refused.
     static bool overwriteAllowed;
@@ -34,20 +37,37 @@ public static class DqixExportRules
         if (!Protected.Contains(full)) Protected.Add(full);
     }
 
+    // A folder inside a protected root that is still a legal export destination, such as the
+    // workspace's own Exports folder. A path under it is accepted before the protected roots are
+    // checked; every other folder of the workspace stays protected.
+    public static void AllowFolder(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return;
+        string full = Path.GetFullPath(path).TrimEnd('\\', '/');
+        if (!Allowed.Contains(full)) Allowed.Add(full);
+    }
+
     public static void AllowOverwrite(bool value) { overwriteAllowed = value; }
 
     public static IList<string> ProtectedRoots() { return Protected.AsReadOnly(); }
 
-    public static void Reset() { Protected.Clear(); overwriteAllowed = false; }
+    public static IList<string> AllowedRoots() { return Allowed.AsReadOnly(); }
+
+    public static void Reset() { Protected.Clear(); Allowed.Clear(); overwriteAllowed = false; }
+
+    static bool Inside(string full, string root)
+    {
+        return String.Equals(full, root, StringComparison.OrdinalIgnoreCase) ||
+            (full.Length > root.Length && full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) ||
+            (full.Length > root.Length && full.StartsWith(root + "/", StringComparison.OrdinalIgnoreCase));
+    }
 
     static void EnsureAllowed(string full, string what)
     {
+        foreach (string allow in Allowed) if (Inside(full, allow)) return;
         foreach (string guard in Protected)
         {
-            bool inside = String.Equals(full, guard, StringComparison.OrdinalIgnoreCase) ||
-                (full.Length > guard.Length && full.StartsWith(guard + "\\", StringComparison.OrdinalIgnoreCase)) ||
-                (full.Length > guard.Length && full.StartsWith(guard + "/", StringComparison.OrdinalIgnoreCase));
-            if (!inside) continue;
+            if (!Inside(full, guard)) continue;
             throw new IOException("Export refused: the " + what + " \"" + full + "\" is inside a protected location \"" + guard +
                 "\". Choose a destination outside the ROM, the data workspace, the application folder and any prepared build.");
         }
@@ -57,7 +77,27 @@ public static class DqixExportRules
     public static void AssertAllowed(string path, string what)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A " + what + " is required.");
-        EnsureAllowed(Path.GetFullPath(path), what);
+        EnsureAllowed(Local(path), what);
+    }
+
+    // A local destination with no reparse point in any existing part. A junction, a symbolic link
+    // or a mount point would make a path look inside a folder it does not belong to, so a write is
+    // refused before it starts. A part that does not exist yet has no link to follow.
+    static string Local(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (full.StartsWith("\\\\", StringComparison.Ordinal)) throw new IOException("Export refused: a normal local drive path is required: " + full);
+        for (string current = full; !String.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+        {
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Export refused: the destination passes through a reparse point (junction, symbolic link or mount point): " + current);
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return full;
     }
 
     // A validated export name: non-empty, bounded, no separator and no reserved character.
@@ -74,7 +114,7 @@ public static class DqixExportRules
     public static void RequireNewFolder(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A destination folder is required.");
-        string full = Path.GetFullPath(path);
+        string full = Local(path);
         EnsureAllowed(full, "destination folder");
         if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
         if (!overwriteAllowed && Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length > 0)
@@ -112,7 +152,7 @@ public static class DqixExportRules
         public static DqixExportBasket Create(string destination)
         {
             if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination folder is required.");
-            string full = Path.GetFullPath(destination);
+            string full = Local(destination);
             // Containment first, so a protected location keeps its own message; then the destination
             // itself, so a basket that is already there is named as a basket.
             AssertAllowed(full, "destination folder");
@@ -516,7 +556,7 @@ public static class DqixExportRules
     public static string RequireNewFile(string path, string what)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A destination file is required.");
-        string full = Path.GetFullPath(path);
+        string full = Local(path);
         string name = Path.GetFileName(full);
         Name(name, what);
         EnsureAllowed(full, what);

@@ -20,7 +20,15 @@ namespace Dqix.Bootstrap
         const string Payload = "DqixPayload.zip";
         const string AppExe = "DQIXAssetExplorer.exe";
         // Tools that live in the workspace Runtime\tools folder rather than beside the application.
-        static readonly string[] RuntimeTools = new string[] { "ffmpeg.exe", "LICENSE.txt", "README.txt" };
+        static readonly string[] RuntimeTools = new string[]
+        {
+            "ffmpeg.exe", "LICENSE.txt", "README.txt",
+            "apicula-latest-windows\\apicula.exe",
+            "apicula-latest-windows\\LICENSE.txt",
+            "apicula-latest-windows\\SOURCE.txt",
+            "dotnet\\LICENSE.txt",
+            "dotnet\\ThirdPartyNotices.txt"
+        };
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool AttachConsole(int processId);
@@ -288,9 +296,31 @@ namespace Dqix.Bootstrap
                 string source = Path.Combine(appFolder, name);
                 if (!File.Exists(source)) continue;
                 string destination = Path.Combine(tools, name);
-                if (File.Exists(destination) && new FileInfo(destination).Length == new FileInfo(source).Length) continue;
-                File.Copy(source, destination, true);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                // The copy is verified, not assumed: a file of the same length is not the same tool.
+                if (File.Exists(destination) && SameFile(source, destination)) continue;
+                // A kill in the middle leaves a .incoming file, never a half-written tool at the
+                // name the converter rule reads. The next start overwrites the incoming copy.
+                string incoming = destination + ".incoming";
+                if (File.Exists(incoming)) File.Delete(incoming);
+                File.Copy(source, incoming, true);
+                if (File.Exists(destination)) File.Delete(destination);
+                File.Move(incoming, destination);
             }
+        }
+
+        static bool SameFile(string left, string right)
+        {
+            try
+            {
+                FileInfo a = new FileInfo(left), b = new FileInfo(right);
+                if (a.Length != b.Length) return false;
+                using (SHA256 sha = SHA256.Create())
+                using (FileStream first = File.OpenRead(left))
+                using (FileStream second = File.OpenRead(right))
+                    return BitConverter.ToString(sha.ComputeHash(first)) == BitConverter.ToString(sha.ComputeHash(second));
+            }
+            catch (Exception) { return false; }
         }
 
         // The zip is read entry by entry so the window can say how far it has got.

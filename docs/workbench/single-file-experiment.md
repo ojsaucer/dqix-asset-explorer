@@ -170,6 +170,16 @@ TEMP folder. The host still unpacks itself before any managed code runs: measure
 A launcher killed mid-unpack leaves `.incoming-<guid>` without the `payload.sha256` marker. The next
 start deletes it and finishes; `tests/v1-01/Test-DqixLauncherRecovery.ps1` proves it (8 checks).
 
+## Result 2026-12-11 (INF-01): notices and verified tool copies
+
+The one file is **136,623,616 bytes** and carries the 0BSD Apicula licence and source note as well as
+the FFmpeg LGPL licence and notice. The launcher copies Apicula into `Runtime\tools` beside FFmpeg,
+checks each tool's SHA-256 instead of only its length, and writes through `.incoming` so a kill cannot
+leave a half tool. `Release-DqixSingleFile.ps1 -SkipBuild` passes **19 checks**, including both
+Apicula notice files in the workspace. The runtime write audit (`Test-DqixRuntimeWrites.ps1`, 12
+checks) ran a real movie export and found all 33 written files under the workspace; private TEMP,
+LOCALAPPDATA, the download folder, the install folder and the working directory stayed empty.
+
 ## Result 2026-12-11 (last): nothing in TEMP at all, and no stall
 
 The publish no longer packs the native libraries inside the single file
@@ -183,3 +193,23 @@ The window stall is fixed at its cause: a frame bitmap was disposed under the pa
 and WinForms opened an invisible error dialog inside the `WM_PRINT` dispatch. See
 `docs/workbench/movie-paint-stall.md` for the stack. After the fix: **six runs, six finished,
 `player.png` written every time**, each with the same 99.67 s MP4.
+
+## Result 2026-12-11 (final): .NET notices, the census and the subprocess proofs
+
+The download is **136,647,680 bytes**, SHA-256
+`09ccb4b24187a43c99ada09bb0d98c15a806fd0ef1cacc5dec74721246a782b6`. `DotNet-LICENSE.txt`
+(9,519 B) and `DotNet-THIRD-PARTY-NOTICES.txt` (94,576 B) ship beside it and are installed into
+`Runtime\tools\dotnet` with the runtime copy. `Release-DqixSingleFile.ps1 -SkipBuild` passes **23
+checks, 0 failed**, guarded start 4.4 s, including both .NET notice files in the download folder and
+in the workspace.
+
+`Test-DqixApiculaWrites.ps1` converts one real `s224a.nsbmd` through the one-file app with private
+TEMP, TMP and LOCALAPPDATA: **12 checks, 0 failed**, 19 output files (131,872 B) under
+`<ws>\Staging\apicula\<id>`, and every private root, the install folder, APPDATA and the profile
+unchanged. `Test-DqixRuntimeWrites.ps1` still passes (12 checks, 33 workspace files).
+
+The current build and every suite are recorded in `docs/workbench/inf-portability-status.md`. That
+file is the current truth; the sizes above are the dated measurements that led to it. The build is
+testable but still **not certified**: the fresh-machine/offline pass in
+`docs/workbench/release-checklist.md` is an owner test that has not run yet, and Windows 10, a
+network trace and a machine with TEMP redirected by policy are still unproved.

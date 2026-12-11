@@ -57,5 +57,12 @@ Copy-Item $one (Join-Path $OutDir 'DQIXAssetExplorer.exe') -Force
 # The LGPL notice ships beside the download, where a user can find it without opening the package.
 Copy-Item (Join-Path $PSScriptRoot 'tools\ffmpeg\LICENSE.txt') (Join-Path $OutDir 'FFmpeg-LICENSE.txt') -Force
 Copy-Item (Join-Path $PSScriptRoot 'tools\ffmpeg\README.txt') (Join-Path $OutDir 'FFmpeg-NOTICE.txt') -Force
+# Apicula is 0BSD. Its licence and source note ship beside the download and are installed
+# into the workspace tools folder with the converter.
+Copy-Item (Join-Path $PSScriptRoot 'apicula-latest-windows\LICENSE.txt') (Join-Path $OutDir 'Apicula-LICENSE.txt') -Force
+Copy-Item (Join-Path $PSScriptRoot 'apicula-latest-windows\SOURCE.txt') (Join-Path $OutDir 'Apicula-SOURCE.txt') -Force
+# The embedded .NET runtime's licence and third-party notices.
+Copy-Item (Join-Path $PSScriptRoot 'tools\dotnet\LICENSE.txt') (Join-Path $OutDir 'DotNet-LICENSE.txt') -Force
+Copy-Item (Join-Path $PSScriptRoot 'tools\dotnet\ThirdPartyNotices.txt') (Join-Path $OutDir 'DotNet-THIRD-PARTY-NOTICES.txt') -Force
 Write-Host ("one file: " + (Join-Path $OutDir 'DQIXAssetExplorer.exe') + " (" + (Get-Item (Join-Path $OutDir 'DQIXAssetExplorer.exe')).Length + " bytes)")
-Write-Host ("notices: " + (Join-Path $OutDir 'FFmpeg-LICENSE.txt') + ", " + (Join-Path $OutDir 'FFmpeg-NOTICE.txt'))
+Write-Host ("notices: " + (Join-Path $OutDir 'FFmpeg-LICENSE.txt') + ", " + (Join-Path $OutDir 'FFmpeg-NOTICE.txt') + ", " + (Join-Path $OutDir 'Apicula-LICENSE.txt') + ", " + (Join-Path $OutDir 'Apicula-SOURCE.txt') + ", " + (Join-Path $OutDir 'DotNet-LICENSE.txt') + ", " + (Join-Path $OutDir 'DotNet-THIRD-PARTY-NOTICES.txt'))

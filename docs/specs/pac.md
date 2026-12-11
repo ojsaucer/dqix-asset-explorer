@@ -169,3 +169,12 @@ the payload, `step` is the walk. Use `step` to advance and refuse when it does n
 A `.pac` node lists its members by stored name with the length. A member with a `CHAR`/`PALT`/`SCRN`
 stamp can be drawn with the screen spec; a member that is itself a NARC recurses. The fourth word is not
 needed to list or to draw anything.
+
+## Reader dispatch in the app (2026-12-11)
+
+`DqixArchiveView.Read` in `src/DqixDesktop/DqixModelResources.cs` now dispatches on the bytes:
+NARC, GPC1/GPC2, Level-5 PAC (including a `.dat` that stores this shape), a nameless count+offset
+container, and a GPC1/GPC2/NARC behind a measured 4-byte compression prefix. The PAC branch calls
+`DqixGraphics.ReadPac`, so the record, name and terminator rules above are the only PAC rules the app
+uses. `tests\v1-01\Test-DqixArchiveReaders.ps1` proves each branch on retail files, plus a
+synthetic PAC with a Shift-JIS name (28 checks).

@@ -20,6 +20,10 @@ $download = Join-Path $OutDir 'DQIXAssetExplorer.exe'
 $receipt = Join-Path $OutDir 'release.txt'
 $licence = Join-Path $OutDir 'FFmpeg-LICENSE.txt'
 $notice = Join-Path $OutDir 'FFmpeg-NOTICE.txt'
+$apiculaLicence = Join-Path $OutDir 'Apicula-LICENSE.txt'
+$apiculaSource = Join-Path $OutDir 'Apicula-SOURCE.txt'
+$dotnetLicence = Join-Path $OutDir 'DotNet-LICENSE.txt'
+$dotnetNotices = Join-Path $OutDir 'DotNet-THIRD-PARTY-NOTICES.txt'
 
 # 1. The build.
 if (-not $SkipBuild) {
@@ -32,17 +36,29 @@ if (-not $SkipBuild) {
 Check 'the download is there' (Test-Path $download) $download
 Check 'the FFmpeg licence is beside it' (Test-Path $licence) $licence
 Check 'the FFmpeg notice is beside it' (Test-Path $notice) $notice
+Check 'the Apicula licence is beside it' (Test-Path $apiculaLicence) $apiculaLicence
+Check 'the Apicula source note is beside it' (Test-Path $apiculaSource) $apiculaSource
+Check 'the .NET licence is beside it' (Test-Path $dotnetLicence) $dotnetLicence
+Check 'the .NET third-party notices are beside it' (Test-Path $dotnetNotices) $dotnetNotices
 if ($failed -ne 0) { exit 1 }
 $size = (Get-Item $download).Length
 $hash = (Get-FileHash $download -Algorithm SHA256).Hash.ToLowerInvariant()
 $licenceHash = (Get-FileHash $licence -Algorithm SHA256).Hash.ToLowerInvariant()
 $noticeHash = (Get-FileHash $notice -Algorithm SHA256).Hash.ToLowerInvariant()
+$apiculaLicenceHash = (Get-FileHash $apiculaLicence -Algorithm SHA256).Hash.ToLowerInvariant()
+$apiculaSourceHash = (Get-FileHash $apiculaSource -Algorithm SHA256).Hash.ToLowerInvariant()
+$dotnetLicenceHash = (Get-FileHash $dotnetLicence -Algorithm SHA256).Hash.ToLowerInvariant()
+$dotnetNoticesHash = (Get-FileHash $dotnetNotices -Algorithm SHA256).Hash.ToLowerInvariant()
 Line ''
 Line ('download: ' + $download)
 Line ('size:     ' + $size + ' bytes')
 Line ('sha256:   ' + $hash)
 Line ('licence:  ' + $licence + ' (' + (Get-Item $licence).Length + ' bytes, ' + $licenceHash + ')')
 Line ('notice:   ' + $notice + ' (' + (Get-Item $notice).Length + ' bytes, ' + $noticeHash + ')')
+Line ('apicula licence: ' + $apiculaLicence + ' (' + (Get-Item $apiculaLicence).Length + ' bytes, ' + $apiculaLicenceHash + ')')
+Line ('apicula source:  ' + $apiculaSource + ' (' + (Get-Item $apiculaSource).Length + ' bytes, ' + $apiculaSourceHash + ')')
+Line ('dotnet licence:  ' + $dotnetLicence + ' (' + (Get-Item $dotnetLicence).Length + ' bytes, ' + $dotnetLicenceHash + ')')
+Line ('dotnet notices:  ' + $dotnetNotices + ' (' + (Get-Item $dotnetNotices).Length + ' bytes, ' + $dotnetNoticesHash + ')')
 Line ''
 
 # 3. The guard: one start in a clean folder with empty private TEMP and LOCALAPPDATA, then look at
@@ -81,6 +97,10 @@ Check 'nothing was written to the private local application data folder' ((@(Get
 Check 'the application is inside the workspace' (Test-Path (Join-Path $ws 'Runtime\app')) 'no Runtime\app'
 Check 'the movie decoder is in the workspace tools' (Test-Path (Join-Path $ws 'Runtime\tools\ffmpeg.exe')) 'no ffmpeg'
 Check 'the licence travels with the decoder' (Test-Path (Join-Path $ws 'Runtime\tools\LICENSE.txt')) 'no licence'
+Check 'the Apicula licence travels with the converter' (Test-Path (Join-Path $ws 'Runtime\tools\apicula-latest-windows\LICENSE.txt')) 'no Apicula licence'
+Check 'the Apicula source note travels with the converter' (Test-Path (Join-Path $ws 'Runtime\tools\apicula-latest-windows\SOURCE.txt')) 'no Apicula source note'
+Check 'the .NET licence travels with the app' (Test-Path (Join-Path $ws 'Runtime\tools\dotnet\LICENSE.txt')) 'no .NET licence'
+Check 'the .NET third-party notices travel with the app' (Test-Path (Join-Path $ws 'Runtime\tools\dotnet\ThirdPartyNotices.txt')) 'no .NET notices'
 $appDataAfter = @(Get-ChildItem $env:APPDATA -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
 $profileAfter = @(Get-ChildItem $env:USERPROFILE -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } | Sort-Object)
 Check 'nothing new in the roaming application data folder' (@($appDataAfter | Where-Object { $appDataBefore -notcontains $_ }).Count -eq 0) 'a new folder appeared'
@@ -118,6 +138,10 @@ if ($failed -eq 0) {
         ('sha256:      ' + $hash),
         ('licence:     FFmpeg-LICENSE.txt (' + (Get-Item $licence).Length + ' bytes, sha256 ' + $licenceHash + ')'),
         ('notice:      FFmpeg-NOTICE.txt (' + (Get-Item $notice).Length + ' bytes, sha256 ' + $noticeHash + ')'),
+        ('apicula:     Apicula-LICENSE.txt (' + (Get-Item $apiculaLicence).Length + ' bytes, sha256 ' + $apiculaLicenceHash + ')'),
+        ('apicula:     Apicula-SOURCE.txt (' + (Get-Item $apiculaSource).Length + ' bytes, sha256 ' + $apiculaSourceHash + ')'),
+        ('dotnet:      DotNet-LICENSE.txt (' + (Get-Item $dotnetLicence).Length + ' bytes, sha256 ' + $dotnetLicenceHash + ')'),
+        ('dotnet:      DotNet-THIRD-PARTY-NOTICES.txt (' + (Get-Item $dotnetNotices).Length + ' bytes, sha256 ' + $dotnetNoticesHash + ')'),
         ('guard run:   ' + $run),
         ('guard work:  ' + $ws),
         ('guard start: ' + $checks + ' checks, ' + $failed + ' failed, ' + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + ' s'),
