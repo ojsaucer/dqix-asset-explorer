@@ -1,8 +1,7 @@
 # NSBTP (BTP0) texture pattern animation
 
 Format spec for a texture flipbook: which texture and palette a material uses at each frame. Status:
-rules are implemented and the reader accepts retail files, but **no member was measured this session**,
-so the numbers below are structural, not from a counted run.
+measured on a retail member (2026-12-11), reached through a NARC inside a NARC.
 
 ## 1. Container
 
@@ -40,24 +39,47 @@ expands each track to one value per frame before export.
 
 ## 3. Where the members live
 
-`BTP0` is not at file level and not inside `.pac` or `.gp2`. A byte scan of `UNPACKED` found the stamp
-in `data\bin\btarc.nsarc` and in `.chr` character archives (`data\chara_sub\s224a.chr`,
-`data\effect\b018010.chr`). Those are `NARC` containers (`4E 41 52 43`, version `0x0100`), and the app
-does not open NARC at file level yet. That is why this spec has no measured member.
+`BTP0` is not at file level and not inside `.pac` or `.gp2`. It sits inside `NARC` containers: the
+seven `.nsarc` files in `data\bin` and the 2,683 `.chr` files in `data\chara` and `data\chara_sub`.
+The census found **47** `BTP0` members in the prepared workspace, and they all live in NARCs.
 
-## 4. Reproduce (when a member is available)
+## 4. Measured case
+
+Member 4 of member 43 of `data\bin\btarc.nsarc` (a NARC inside a NARC, depth 2):
+
+| Measure | Value |
+| --- | --- |
+| decoded size | 220 bytes |
+| SHA-256 | `230134b5ee8f015d3b6a4d5667e871eb545ad425ab5ec47c94519ba38a4b4913` |
+| header 0x00-0x1F | `42 54 50 30 ff fe 01 00 dc 00 00 00 10 00 01 00 14 00 00 00 50 41 54 30 c8 00 00 00 00 01 28 00` |
+| magic / order / version | `BTP0` / `0xFEFF` / 1 |
+| declared size | 220 = real length |
+| header size / sections | 16 / 1 |
+| `PAT0` offset / size | 20 / 200 |
+| frames | 9 |
+| channels | 2 (texture and palette index) |
+| target | `para_obj2` |
+| texture names | `eb0420_21`, `eb0420_22` |
+| texture index per frame | 0, 0, 1, 0, 1, 0, 1, 0, ... |
+
+The palette index follows the texture index in this file, which is why the two channels look the same.
+
+## 5. Reproduce
 
 ```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixNarcCensus.ps1 -DumpBtp0 "$env:TEMP\btp0.bin"
 . .\CompileAll2.ps1
-$c = [DqixAnimationFormats]::Read('nsbtp', [IO.File]::ReadAllBytes('<path>\x.nsbtp'), 'x.nsbtp')
+$b = [IO.File]::ReadAllBytes("$env:TEMP\btp0.bin")
+$c = [DqixAnimationFormats]::Read('nsbtp', $b, 'btarc.nsarc/member43/member4')
 $c.Frames; $c.Channels.Count
 ```
 
-## 5. Unproved
+Expected: `9`, `2`.
 
-- No retail member was decoded this session. The reader's checks are the only evidence, and they come
-  from files it accepted, not from a counted run in this report.
+## 6. Unproved
+
 - The two unused bytes in a track entry are not explained.
+- Only one member was measured. 46 more exist, and none is decoded into a picture here.
 - Frame rate and playback are not in the file.
 
 ## For the port
