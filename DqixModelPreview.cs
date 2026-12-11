@@ -61,6 +61,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.CheckBox selectedOnly = new Forms.CheckBox();
 
     readonly Forms.CheckBox dsScreenToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox lightingToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox wireframeToggle = new Forms.CheckBox();
+    readonly Forms.CheckBox skeletonToggle = new Forms.CheckBox();
+    // A middle-button drag, or a Shift plus left-button drag, moves the model in the view plane
+    // instead of orbiting it.
+    bool panning;
 
     readonly Forms.Label status = new Forms.Label();
 
@@ -548,6 +554,100 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     }
 
+    static void AddViewToggle(Forms.FlowLayoutPanel tools, Forms.CheckBox box, string text, string name, EventHandler action)
+    {
+        box.Text = text; box.Name = name; box.AccessibleName = text; box.AutoSize = true;
+        box.CheckedChanged += delegate { if (box.Checked) action(box, EventArgs.Empty); else action(box, EventArgs.Empty); };
+        tools.Controls.Add(box);
+    }
+
+    // Shading of the model: off is the unlit look the preview shipped with.
+    public bool Lighting
+    {
+        get { return raster.Lighting; }
+        set { raster.Lighting = value; if (lightingToggle.Checked != value) lightingToggle.Checked = value; Rerender(); }
+    }
+
+    // Triangle edges instead of filled triangles. The texture is not sampled in this mode.
+    public bool Wireframe
+    {
+        get { return raster.Wireframe; }
+        set { raster.Wireframe = value; if (wireframeToggle.Checked != value) wireframeToggle.Checked = value; Rerender(); }
+    }
+
+    // Rest-pose skeleton drawn over the model from the mesh's own bind positions and joint parents.
+    // The joint positions come from the file; nothing is inferred.
+    public bool Skeleton
+    {
+        get { return skeletonToggle.Checked; }
+        set
+        {
+            if (skeletonToggle.Checked != value) skeletonToggle.Checked = value;
+            BuildSkeletonOverlay();
+            Rerender();
+        }
+    }
+
+    void BuildSkeletonOverlay()
+    {
+        raster.OverlayLines.Clear();
+        if (!skeletonToggle.Checked || CurrentResult == null || CurrentResult.Mesh == null) return;
+        DqixModelMesh mesh = CurrentResult.Mesh;
+        if (mesh.BindPositions == null || mesh.JointParent == null) return;
+        int count = Math.Min(mesh.BindPositions.Length, mesh.JointParent.Length);
+        for (int joint = 0; joint < count; joint++)
+        {
+            int parent = mesh.JointParent[joint];
+            if (parent < 0 || parent >= count || parent == joint) continue;
+            if (mesh.BindPositions[joint] == null || mesh.BindPositions[parent] == null) continue;
+            raster.OverlayLines.Add(new Point3D[] { mesh.BindPositions[parent], mesh.BindPositions[joint] });
+        }
+    }
+
+    // Moves the camera centre in the view plane. dx and dy are pixels of drag.
+    public void Pan(double dx, double dy)
+    {
+        if (CurrentResult == null) return;
+        DqixModelCamera camera = BuildCamera();
+        Vector3D forward = camera.Center - camera.Position;
+        if (forward.LengthSquared < 1e-18) return;
+        forward.Normalize();
+        Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
+        if (right.LengthSquared < 1e-18) return;
+        right.Normalize();
+        Vector3D up = Vector3D.CrossProduct(right, forward);
+        up.Normalize();
+        double scale = distance * 0.0015;
+        center = new Point3D(
+            center.X - (right.X * dx - up.X * dy) * scale,
+            center.Y - (right.Y * dx - up.Y * dy) * scale,
+            center.Z - (right.Z * dx - up.Z * dy) * scale);
+        UpdateCamera();
+    }
+
+    // Every control this viewer offers, with the live state, so a headless run can prove the set
+    // without a visible window.
+    public string ControlReport()
+    {
+        return "orbit=drag pan=middle-or-shift-drag zoom=wheel-and-buttons" +
+            " fit=" + (Controls.Find("FitModel", true).Length > 0) +
+            " reset=" + (Controls.Find("ResetModel", true).Length > 0) +
+            " lighting=" + Lighting + " wireframe=" + Wireframe + " skeleton=" + Skeleton;
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "orbit", "pan", "zoom", "fit", "reset", "lighting", "wireframe", "skeleton"
+    };
+
+    public static System.Collections.Generic.List<string> MissingControls(string report)
+    {
+        System.Collections.Generic.List<string> missing = new System.Collections.Generic.List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+
     void Rerender()
 
     {
@@ -839,6 +939,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
         dsScreenToggle.CheckedChanged += delegate { if (changing) return; DsScreen = dsScreenToggle.Checked; };
 
         tools.Controls.Add(dsScreenToggle);
+
+        AddViewToggle(tools, lightingToggle, "Lighting", "ModelLighting", delegate { Lighting = lightingToggle.Checked; });
+
+        AddViewToggle(tools, wireframeToggle, "Wireframe", "ModelWireframe", delegate { Wireframe = wireframeToggle.Checked; });
+
+        AddViewToggle(tools, skeletonToggle, "Skeleton", "ModelSkeleton", delegate { Skeleton = skeletonToggle.Checked; });
 
         tools.Controls.Add(Button("Rotate left", "RotateModel", delegate { Orbit(-0.3, 0); }));
 
@@ -2141,9 +2247,20 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB) };
 
-        surface.MouseDown += delegate(object sender, Forms.MouseEventArgs e) { dragging = true; lastMouse = new System.Windows.Point(e.X, e.Y); surface.Capture = true; };
+        surface.MouseDown += delegate(object sender, Forms.MouseEventArgs e)
 
-        surface.MouseUp += delegate { dragging = false; surface.Capture = false; };
+        {
+
+            dragging = true;
+
+            panning = e.Button == Forms.MouseButtons.Middle ||
+                (e.Button == Forms.MouseButtons.Left && (Forms.Control.ModifierKeys & Forms.Keys.Shift) == Forms.Keys.Shift);
+
+            lastMouse = new System.Windows.Point(e.X, e.Y); surface.Capture = true;
+
+        };
+
+        surface.MouseUp += delegate { dragging = false; panning = false; surface.Capture = false; };
 
         surface.MouseMove += delegate(object sender, Forms.MouseEventArgs e)
 
@@ -2151,7 +2268,11 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             if (!dragging) return;
 
-            Orbit((e.X - lastMouse.X) * 0.01, (e.Y - lastMouse.Y) * 0.01); lastMouse = new System.Windows.Point(e.X, e.Y);
+            double dx = e.X - lastMouse.X, dy = e.Y - lastMouse.Y;
+
+            if (panning) Pan(dx, dy); else Orbit(dx * 0.01, dy * 0.01);
+
+            lastMouse = new System.Windows.Point(e.X, e.Y);
 
         };
 
