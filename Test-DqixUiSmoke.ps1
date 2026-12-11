@@ -67,11 +67,16 @@ try {
     Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface \(BMBL\) is not decoded')
     Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision \(BMBL\) is not decoded')
     Assert 'a second map export into the same folder is refused' ($mapLine -match 'already holds')
-    $pictures = @('01-library.png', '02-texture.png', '02b-texture-zoom2x.png', '03-maps.png', '04-audio.png', '05-all-files.png', '06-models.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
+    $pictures = @('01-library.png', '02-texture.png', '02b-texture-zoom2x.png', '03-maps.png', '04-audio.png', '05-all-files.png', '06-models-render.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
     foreach ($picture in $pictures) {
         $path = Join-Path $shots $picture
         Assert "$picture is saved and not empty" ((Test-Path -LiteralPath $path -PathType Leaf) -and (Get-Item -LiteralPath $path).Length -gt 5000)
     }
+
+    # The Models window picture is skipped on purpose: a whole-window capture of that tab can hang.
+    # The row must say so, so the gap can never go quiet.
+    $modelRow = @(Get-Content -LiteralPath $report | Where-Object { $_ -match "^Models \(texture binding\)" })[0]
+    Assert 'the Models row says the window picture was skipped and why' ($modelRow -match 'picture: skipped - a whole-window picture of the Models tab can hang the run')
     # A picture of a broken window is one flat colour; the saved files must differ from each other.
     $hashes = @($pictures | ForEach-Object { (Get-FileHash -LiteralPath (Join-Path $shots $_) -Algorithm SHA256).Hash })
     Assert 'every panel picture is a different drawing' (@($hashes | Sort-Object -Unique).Count -eq $pictures.Count)

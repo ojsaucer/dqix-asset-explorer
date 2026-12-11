@@ -3573,6 +3573,13 @@ public sealed class DqixNsbtx
 
     public static DqixNsbtx Read(byte[] bytes, string source)
     {
+        // 734 texture banks sit inside an LZ10 wrapper. Unpack first, then read the BTX0 with the same
+        // code a plain file uses; a wrapper that will not unpack keeps a named refusal.
+        if (bytes != null && bytes.Length > 0 && bytes[0] == 0x10)
+        {
+            try { bytes = DqixLzDecompressor.Decompress(bytes); }
+            catch (InvalidDataException error) { throw new InvalidDataException("Packed texture bank could not be unpacked: " + error.Message + " (" + source + ")."); }
+        }
         Need(bytes != null && bytes.Length >= 0x14, "NSBTX is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
         Need(bytes.Length <= MaxBytes, "NSBTX size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
         string stamp = Encoding.ASCII.GetString(bytes, 0, 4);

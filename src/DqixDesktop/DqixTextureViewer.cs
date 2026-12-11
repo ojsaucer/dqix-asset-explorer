@@ -2883,12 +2883,10 @@ public sealed class DqixTextureViewer : Form
         // wait for ever once the list is full and a model is in hand (the window stops answering and
         // every thread waits). The 3D render keeps its own picture.
         Pump(1200);
-        // The panel is stopped for its picture: a whole-window DrawToBitmap of the Models tab can wait
-        // for a paint that never comes back while its list and preview are working.
-        ModelBrowser.Suspend();
-        Pump(400);
-        Capture(file);
-        ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
+        // No whole-window picture of the Models tab: three runs stopped on one, waiting for a paint
+        // that never came back. The picture is skipped and the row below says so, because a hung run
+        // is worse than a missing picture and the Models workspace is photographed on its own later.
+        string pictureSkip = "picture: skipped - a whole-window picture of the Models tab can hang the run";
         if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 900000)) { step.Detail = "the model index did not finish"; return step; }
         string opened = "";
         if (!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
@@ -2920,7 +2918,7 @@ public sealed class DqixTextureViewer : Form
         step.Detail = (opened.Length > 0 ? "opened " + Path.GetFileName(modelPath) + "; " : "") + parts.ToString(CultureInfo.InvariantCulture) +
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
             (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
-            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote;
+            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote + "; " + pictureSkip;
         return step;
     }
 
