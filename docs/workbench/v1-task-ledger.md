@@ -357,6 +357,22 @@ timer is the number to trust.
 The consequence is the design change: the load must open **no asset files**. Head-based labels belong
 at selection and preview, cached after they are proved.
 
+### 5.13 The Models capture hang, from a managed stack (2026-12-11 03:18)
+
+Reproduced with `-SelfTest -Models`, then `dotnet-stack report` on the stuck Windows process. Stack
+kept at `C:\Users\johnn\Desktop\dqix-release-out\model-stack.txt`.
+
+- **Main thread (0x37A4):** `Thread.Sleep` inside `DqixTextureViewer.PumpUntil`, called from
+  `DqixTextureViewer.ModelStep` and `RunSelfTest`. The bounded wait never releases.
+- **Worker thread (0x47D8), burning CPU:** `DqixNsbmd.DecodeTexels` → `DqixNsbmd.ReadTex0` →
+  `DqixNsbtxLibrary.Index` → `DqixModelResources.TryExternalTexture` → `ResolveBindings` →
+  `LoadCore`.
+- **No dialog, no paint lock, no GDI frame on the stack.** The dialog fix is not what this path needed.
+
+The cause is a wait whose condition never arrives, because the load worker is still inside texture
+decoding and library indexing. Two changes follow: `Index` must be built once per library rather than
+once per binding, and `PumpUntil` must fail out with a clear error instead of waiting without end.
+
 ### 5.11 Rule: cross-turn comparison
 
 A wall-clock stage number taken under load is **never compared across turns** unless the process
