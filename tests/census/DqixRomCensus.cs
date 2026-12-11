@@ -516,7 +516,7 @@ public static class DqixRomCensus
         string csv = Path.Combine(outDir, "census.csv");
         using (StreamWriter writer = new StreamWriter(csv, false, new UTF8Encoding(false)))
         {
-            writer.WriteLine("layer,occurrence_id,path,container,member_name,member_index,depth,offset,size,sha256,signature,family,structure,note");
+            writer.WriteLine("layer,occurrence_id,path,container,member_name,member_index,depth,offset,size,sha256,signature,family,structure,structure_detail,note");
             foreach (DqixCensusEntry e in romRows) WriteRow(writer, e);
             foreach (DqixCensusEntry e in memberRows) WriteRow(writer, e);
         }
@@ -1306,7 +1306,7 @@ public static class DqixRomCensus
         writer.WriteLine(String.Join(",", new string[] {
             Csv(e.Layer), Csv(e.OccurrenceId), Csv(e.Path), Csv(e.Container), Csv(e.MemberName),
             e.MemberIndex.ToString(Inv), e.Depth.ToString(Inv), e.Offset.ToString(Inv), e.Size.ToString(Inv),
-            Csv(e.SHA256), Csv(e.Signature), Csv(e.Family), Csv(StructureKey(e.Structure)), Csv(e.Note) }));
+            Csv(e.SHA256), Csv(e.Signature), Csv(e.Family), Csv(StructureKey(e.Structure)), Csv(e.Structure), Csv(e.Note) }));
     }
 
     static string Csv(string value)

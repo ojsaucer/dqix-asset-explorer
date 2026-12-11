@@ -134,3 +134,39 @@ English member (1,178) only: German, French and Italian read **50,330**, Spanish
 column at `+0x0C` still walks **1,178** ids in every language before the ids leave the item range,
 and every tail holds at least one name per id, so the id column is used and the head word is not.
 The correction is appended to `docs/specs/items-table.md`.
+## Re-run on the v4 census (2026-12-11, second cycle)
+
+Same tool and ROM, census `%TEMP%\a03-census-v4\census.csv`. Exit 0. The 303 text-bearing
+occurrences were walked again; the earlier note's numbers were for the first pass and the
+item framings were added after it.
+
+| Measure | Value |
+|---|---:|
+| Text-bearing occurrences walked | 303 |
+| Files read (a framing closed the byte range) | 177 |
+| Files refused, each with a cause | 126 |
+| Rows in `texts.csv` | 16,888 |
+| Rows in `texts.json` | 16,888 |
+| Distinct texts | 15,187 |
+| Rows that repeat a text | 1,701 |
+| Text bytes | 837,215 |
+| Longest text | 1,176 bytes |
+| Rows with a native `<...>` marker | 2,017 |
+| Rows with a raw control byte | 0 |
+| CSV size | 2,950,842 bytes |
+| JSON size | 4,919,143 bytes |
+| Verification checks | 39 of 39 matched |
+| Item rows re-read from the ROM | 6,245 of 6,245 |
+| Item explanation joins | 5,890 of 5,890 |
+
+Languages: en 3,343; fr 3,369; de 3,373; es 3,344; it 3,427; no language 32.
+
+Rows exported against rows found: **16,888 strings from the 177 files whose framing closed**.
+The 126 refused files are counted, not exported; their causes are in the summary and are
+the two framing rules' own messages (no id/offset table and no bstr head, shorter than a
+string-table header, or bytes after the bstr text).
+
+Every row keeps `source_path`, `member`, `offset` and `bytes`, so a string navigates to its
+resource. The CSV and JSON are complete and searchable as plain text. The encoding is the
+stored bytes presented as UTF-8 CSV/JSON; a `language` column comes from the member name
+or the file path, and the control markers stay as written (`<1>`, `<...>`), not expanded.

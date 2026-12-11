@@ -363,3 +363,37 @@ committed.
   `Invoke-DqixBattleTagProbe.ps1`, `Invoke-DqixRomCensus.ps1`).
 - `Test-DqixSseqRender.ps1` changed: the synthetic long wait now uses the documented 7-bit
   encoding. 40/40 checks pass; master should keep this change with the reader fix.
+## Second cycle: COV-05, COV-06, COV-02, COV-03 (2026-12-11)
+
+Branch `v1/03-census`, built on `e8bfb70`. The ROM stayed read-only; no ROM-derived data
+was committed.
+
+- **COV-05.** Script and placement viewers re-run on the v4 census. 1,724 script
+  occurrences resolved with 0 unresolved; SB2 bank 736 files, 734 parsed, 2 refused with
+  cause, 1,125,728 instructions and 1,531 string references; opcode walk 646,542
+  instructions, 0 invalid operands; battle actions 930 occurrences, 26,556 records, 21
+  named tags; screen layers 38 occurrences, 115,107 records, 0 refused. Placement
+  coordinates and NPC relationships stay open with the exact dependency. See
+  `docs/workbench/script-placement-2026-12-11.md`.
+- **COV-06.** Text export re-run: 16,888 rows from 177 of 303 occurrences, 126 refused
+  with cause, 15,187 distinct texts, 2,017 rows with native markers, 0 raw control bytes,
+  CSV and JSON complete, 39/39 verification and 6,245/6,245 re-reads. See the append in
+  `docs/workbench/text-export-2026-12-11.md`.
+- **COV-02.** New proof driver `tests/census/DqixCensusExportProof.cs`: 70,211/70,211
+  occurrences have bytes, identity, ancestry and a SHA-256; 7,516 FAT rows were re-read
+  from the ROM and all match; 1,141 refusals all carry a cause; 0 problem rows. See
+  `docs/workbench/export-proof-2026-12-11.md`.
+- **COV-03.** Links that resolve: 1,315 drop->item, 3,735 placement->item, 5,890
+  description->item, 470 recipe results and their ingredients, all against the 1,178-item
+  name column, 0 failures. Spell and skill tables exist but have no proved layout, and no
+  quest item/monster/map id is decoded, so those links stay unclaimed. See
+  `docs/workbench/gameplay-links-2026-12-11.md`.
+
+### Master-owned items added this cycle
+
+- Register `tests/census/Invoke-DqixCensusExportProof.ps1` as a ROM-reading driver in
+  `tests/registry.json` (same class as the other census drivers).
+- Keep the `DqixEventScript.cs` change that reads the census by header name; it was needed
+  because the census gained `occurrence_id`, `depth` and `structure_detail` columns.
+- The census CSV gained `occurrence_id`, `depth` and `structure_detail`. Readers use header
+  names; the string-export and item-side drivers were re-run against it.

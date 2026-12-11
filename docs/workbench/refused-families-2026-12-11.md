@@ -271,3 +271,13 @@ nor 10 appears in the head. What would settle it: a second member of the family,
 constant fields can be separated from the variable ones.
 
 These three stay in every denominator. They are not claimed as read.
+## Owner decision (2026-12-11): permanent counted refusal
+
+The owner accepted the counted refusal for `enchab` (6 occurrences), `verinfo` (1) and
+`mons_info2` (1). No layout is invented for them. They keep their head bytes and their
+measured cause in the section above, they stay in every denominator, and they are removed
+from the unread list. If a second copy of a family or an ARM9 caller turns up later, the
+family reopens then.
+
+Unread count after this decision: **0**. Refused with a counted cause: **8 occurrences in
+3 families**. Refused containers: 10, each with its cause.
