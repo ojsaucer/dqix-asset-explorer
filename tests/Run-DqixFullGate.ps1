@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
 Runs the suites listed in Test-DqixPublicReadiness.ps1, one child process per suite, and logs
-each suite's real process exit code.
+each suite's real process exit code. Each child shares this console (-NoNewWindow), because a new
+console window takes the activation that the focus tests need, and reads an empty standard input.
 
 .DESCRIPTION
 The exit code is read as a number from the child process object. A code of 0 is a pass; any
@@ -36,7 +37,7 @@ $suites = New-Object System.Collections.ArrayList
 foreach ($m in $found) {
     $argText = $m.Groups[2].Value.Trim()
     $argList = @()
-    if ($argText) { $argList = @($argText -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+    if ($argText) { $argList = @($argText -split ',' | ForEach-Object { $_.Trim().Trim("'") } | Where-Object { $_ }) }
     [void]$suites.Add([pscustomobject]@{
         File = $m.Groups[1].Value
         Args = $argList
@@ -64,6 +65,10 @@ if ($suites.Count -eq 0) { throw 'No suites to run.' }
 
 $outDir = Join-Path $env:TEMP 'dqix-gate-output'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+# Every suite gets an empty, valid standard input. A closed or hidden console made some suites
+# read an invalid handle ("The handle is invalid."); an empty file ends such a read at once.
+$stdin = Join-Path $outDir 'gate-stdin.txt'
+Set-Content -LiteralPath $stdin -Value '' -NoNewline
 "FULL GATE start of $($suites.Count) suites at $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" |
     Out-File -LiteralPath $Log -Encoding utf8
 
@@ -84,7 +89,7 @@ foreach ($suite in $suites) {
     try {
         $child = Start-Process -FilePath 'powershell.exe' -ArgumentList $argText `
             -WorkingDirectory $Root -RedirectStandardOutput $out -RedirectStandardError $err `
-            -PassThru -WindowStyle Hidden -Wait -ErrorAction Stop
+            -RedirectStandardInput $stdin -PassThru -NoNewWindow -Wait -ErrorAction Stop
     } catch {
         $child = $null
     }
