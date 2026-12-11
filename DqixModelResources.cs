@@ -3649,14 +3649,19 @@ public sealed class DqixNsbtxLibrary
 
     // Scans the prepared build once per root and keeps the name table. The scan reads the TEX0 name
     // dictionary of each bank and does not decode texels, so it is cheap and cannot fail a caller.
+    // How many times the index is asked for and how often the cached one answers. One model preview must
+    // ask once and hit after that; the stack that named the hang showed the scan running under a binding.
+    public static int IndexCalls, IndexHits;
+
     public static DqixNsbtxLibrary Index(string root)
     {
+        IndexCalls++;
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
         string full = Path.GetFullPath(root).TrimEnd('\\');
         lock (Gate)
         {
             DqixNsbtxLibrary cached;
-            if (Cache.TryGetValue(full, out cached)) return cached;
+            if (Cache.TryGetValue(full, out cached)) { IndexHits++; return cached; }
             DqixNsbtxLibrary library = new DqixNsbtxLibrary();
             library.Root = full;
             string[] files = Directory.GetFiles(full, "*.nsbtx", SearchOption.AllDirectories);

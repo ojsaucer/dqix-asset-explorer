@@ -3,9 +3,9 @@
     "Pairs":  [
                   {
                       "File":  "DqixModelResources.cs",
-                      "ChangedLines":  7,
-                      "Hunks":  3,
-                      "DiffSHA256":  "6f0270881c41aed35d0dac54315a00142c497d6a469f77d09ff2728608059d28"
+                      "ChangedLines":  0,
+                      "Hunks":  0,
+                      "DiffSHA256":  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
                   },
                   {
                       "File":  "DqixTextureCatalog.cs",
