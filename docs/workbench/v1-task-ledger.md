@@ -1,0 +1,143 @@
+# V1.0 central task ledger
+
+Held by Agent 04 (master: shell, performance, acceptance, merges).
+Directive: `dqix-v1-definitive-2026-12-11.md`, issued by the owner 2026-12-11.
+Branch: `csharp-migration`. Last integration commit: `9992341` (basket schema 2 in, Workers suite 32 checks).
+
+This is the one page that lists every open requirement. One row per requirement: what it is, who owns
+it, its evidence label, and what is still missing. A row moves only when new evidence exists; the old
+line is kept and marked superseded, never deleted.
+
+Label order, weakest to strongest (directive section 10):
+
+`unrun` < `skipped` < `failed` < `implemented` < `synthetic-test verified` < `real-resource verified` <
+`complete-corpus verified` < `compiled-GUI verified` < `external-consumer verified`.
+
+A build is not evidence of a working window. A valid file is not evidence of a faithful preview.
+
+## 1. Gate state
+
+| Run | Tree | Result | Note |
+| --- | --- | --- | --- |
+| `gate-full3.log` | `b04afd4` | `SLICE SUMMARY suites=129 pass=128 fail=1 skip=0 no-code=0` | Only `Test-DqixWorkers.ps1` failed: it expected 3 delivered files, the export basket delivers 4 with `basket.json`. |
+| `gate-full2.log` | `1f3c196` | `suites=129 pass=118 fail=11 skip=0 no-code=0` | All 11 causes fixed; see commit `afeeff8` and the 11-suite rerun (`gate-retest.log`, 10 pass 1 fail). |
+| `gate-full4.log` | `4b7bf0d` | **no summary** | The machine went offline at 00:16:48 after 40 of 129 suites, all `exit 0`. A dead run gives no verdict. |
+| `gate-full5.log` | `9992341` | **running** | Started 2026-12-11 01:10:29. Not finished when this page was written; the summary line goes here when it ends. |
+| `Test-DqixWorkers.ps1` alone | `9992341` | `exit 0`, 32 checks | Includes the new schema-2 pin check. A scratch copy with one extra byte in `gameplay.json` exits 1. |
+
+Rule kept: a suite passes only on its own exit code 0. A skip is counted as a skip, never a pass.
+
+## 2. Claims in older documents that this ledger supersedes
+
+The history stays where it is. The line below is the current reading.
+
+| Document | Old claim | Current reading |
+| --- | --- | --- |
+| `v1-acceptance-dossier.md` D20 | "Full gate run … PASS, all 129 … 0 failures" (written before real exit codes existed) | Superseded. The first run with real codes was 118/129; the best real run is 128/129; the green run is still unproven. |
+| `whole-rom-coverage.md` | The family buckets grade a whole family from the files a probe touched | Superseded as a method by its own header. The page is kept for its file counts and its family proofs. |
+| `whole-rom-coverage.md` audio rows | "sequence-1.wav 39,321,644 B, 600,000 ms, 8,809 notes, 6,233 voices"; "SSAR not decoded" | Superseded by the real render: 88,931,982 B, 1,356,990 ms, 8,792 voices, 17 unresolved notes; the export ceiling is 1,800,000 ms and it refuses instead of truncating; SSAR is decoded (819 records used in `se_norm`, 1,081 in `se_btl`, 812 and 2,513 unused; no `SSBR` in the retail SDATs). |
+| `whole-rom-coverage.md` maps | "Collision not decoded" | Superseded by D10: all 1,178 `.col2` decode, 109,122 triangles, 158,412 cells. The `.col2` surface is still not hosted in the Maps panel. |
+| `feature-status.md` header | "Nothing in this repository is in this state [real-data verified] yet" | Stale. Many rows below it carry real-run numbers (5,148 BCA0 clips, 2,101 samples, 1,495 NSBTX). The table, not the header, is current. |
+| `docs/workbench/per-resource-capability.md` | Cited by the directive and by `whole-rom-coverage.md` as the coverage source | **The file does not exist in this tree** (checked 2026-12-11). Coverage has no per-resource page yet; Agent 03 owes it. |
+| `gui-pass-checklist.md` | Describes the legacy PowerShell launcher window | Not the product. The product is `DQIXAssetExplorer.exe` (`src/DqixDesktop`). The checklist is still usable as a manual probe list. |
+
+## 3. Open requirements
+
+Owner: 01 = infrastructure and safety, 02 = visual assets, 03 = coverage and game data, 04 = master/shell.
+
+| # | Requirement | Owner | State | Evidence | Still missing |
+| --- | --- | --- | --- | --- | --- |
+| L1 | One user-defined workspace; no AppData, LocalAppData or system TEMP writes | 01 | implemented | `WorkspaceLocator`, `Get-DqixUserDataRoot`, directive section 4A list of known violations | Move the model index cache out of LocalAppData (Agent 04 takes it when 01 lands the contract); movie conversion `Path.GetTempPath`; archive-member temp dirs; GUI self-test output in TEMP; diagnostic probes beside the exe. Filesystem trace on a clean machine: unrun. |
+| L2 | One self-contained executable, no install, no PowerShell, no loose sources | 01 | implemented | `dotnet publish` output used for D1 (exe, dll, deps, runtimeconfig, 9 helper `.cs`, ffmpeg + licence) | Single-file `PublishSingleFile` + native bootstrap, embedded dependencies, extraction only inside the workspace, licence and source-availability records. No single-file build has been made. |
+| L3 | Transactional preparation and recovery | 01 | synthetic-test verified | `Test-DqixPreparationContracts.ps1`, `Test-DqixPreparationIncremental.ps1`, `Test-DqixPreparationTransaction.ps1` (all exit 0) | Interrupt test on a real preparation; measured reuse on a real build. |
+| L4 | One export safety contract with verified baskets | 01 | synthetic-test verified | `DqixExportRules` schema 2 (Bytes + SHA256, damaged report names file and field); `tests/v1-01/Test-DqixExportBasket.ps1` 82 checks (reported by Agent 01, 2026-12-11); `Test-DqixWorkers.ps1` 32 checks | User-facing refusal text review in the running window; intentional export inside `Exports` allowed (contract says so; not exercised in the app). |
+| L5 | 100% discovery of ROM files with stable identities and ancestry | 03 | real-resource verified (one corpus) | 79,695 files in the population, 63,051 unique contents, 6,107 contents on several paths (2026-12-10 probe) | Reconciled denominator: 30,993 files (21,734 unique) have no family. Per-resource census from the real ROM filesystem, not from workspace files. |
+| L6 | Every extracted resource browsable and natively exportable | 03 | real-resource verified in part | `All Files` indexes 7,522 files and 74,511 members (`Test-DqixAllFilesBrowser.ps1` 143 checks); package member export; batch extract | Unreadable archives reported with reasons; pagination beyond the current bound; a per-resource report that proves each file, not a family. |
+| L7 | Per-resource capability outcomes instead of family buckets | 03 | unrun | No page exists | Write `per-resource-capability.md`: identity, format, bytes available, native export, structural decode, preview, converted export, limit, evidence, failure reason. |
+| L8 | Textures and sprites complete | 02 | complete-corpus verified | 2,226 banks → 46,146 PNGs; 1,526 sprite files → 4,592 frames; packed banks and wide v4 sprites accepted | NCER/NANR beyond block offsets; screen-layer and effect resources; transparency and 2D composition review in the window. |
+| L9 | Models: static, rigid and skeletal export, no refusals dumped into static geometry | 02 | real-resource verified in part | 13,114 model occurrences, 4,210 glTF exports, 1,367 with textures, 8,738 refused from unresolved skin blends, 160 with no shapes, 6 zero-entry pairing dictionaries | Resolve skin blends from command and decomp evidence; zero-entry dictionaries; 4,510 models with no material record (named waiver, owner must approve); Blender import of the new exports. |
+| L10 | Animations: inspect, play, export every native kind | 02 | real-resource verified | 5,148/5,148 BCA0 parsed; clip JSON for BCA0/BMA0/BTA0/BTP0; `Test-DqixNsbcaClipExport.ps1` 27 checks | A dedicated Animations viewer; timeline scrubbing; unsupported channels surfaced; playback speed. |
+| L11 | Maps: textured preview, placement, real collision, navigation | 02 | real-resource verified in part | 3 real map exports (B01M05/06/07); 1,178 `.col2` decoded (109,122 triangles, 158,412 cells) | `.col2` not connected to the ordinary map viewer and exporter; collision OBJ is still a 284 B comment file; minimap toggle; textured OBJ/MTL for maps. |
+| L12 | Fonts and interface resources | 02 | real-resource verified | Sealed package bound; three glyph PNGs; `Test-DqixFontSealedExport.ps1` 25 checks; 28 font files | Verified vs inferred glyph mapping shown; batch export; interface assets beyond the three banks; one prepared workspace (`dqix-ws-nops2`) refuses its rebuilt package (named). |
+| L13 | Dialogue text complete | 03 | real-resource verified in part | 23,214 of 23,675 BIN candidates read; instruction-only records visible; UTF-8/JSON/CSV export; 80 assertions | Every refusal separated into dialogue, container, binary or empty; language filter; cross-language navigation in the window. |
+| L14 | Gameplay databases with real records | 03 | implemented | `Typed rows` page; 4,839 string parameters over 96 tables; `Test-DqixGameplayData.ps1` 37 checks | Items, equipment, monsters, drops, skills, spells, recipes, vocations from decomp structures. Today the rows are script parameters. |
+| L15 | Audio and video complete | 03 | real-resource verified | 82 sequences, 82 banks, 59 wave archives, 723 samples; sequence 1: 8,809 notes, 8,792 voices, 88,931,982 B, 1,356,990 ms; `Test-DqixSseqRender.ps1` 40 checks, `Test-DqixSdatSampleDecode.ps1` 14 checks; 6 movies → MP4 | About 1,900 sound-effect sequence entries and shared sequence pools not yet exercised; 17 unresolved notes; MIDI fidelity; external processes must use Agent 01's runtime paths. |
+| L16 | Remaining formats: NAT, BACT, STB, BMDJ, BEFF, LIA, MBK/MAP, NPC/placement, compression variants | 03 | unrun | Not started | Every named family needs structural inspection, references and export, or an owner-approved limitation. |
+| L17 | Coverage accounting that reconciles | 03 | failed as a claim | 48,702 "fully supported" from a sample-based bucket | Replace with per-resource outcomes and a reconciled denominator. A 100% claim needs both. |
+| L18 | Unified interface: every viewer reachable by normal navigation | 04 | implemented | Tabs in `src/DqixDesktop/DqixTextureViewer.cs`: Textures (with Sprites), Maps, Models, Fonts, Symbols, Audio, Player Preview, All Files, Text, Strings, Typed rows, Research | Animations and Movies are not their own pages; collision is not in the Maps panel; nothing is `compiled-GUI verified`. |
+| L19 | Viewer controls audited one by one | 04 | implemented in part | Section 4 of this page | The gaps listed per viewer. |
+| L20 | Performance measured on a reference machine | 04 | real numbers, incomplete | D15: catalog 27,774 ms, text 5,300 ms, export 180 ms, startup 2,563 ms, 0 UI-thread ticks; D3: 7,522 files + 74,511 members indexed, cache load 116 ms, member search 48 ms | Shell interactive within 3 s, catalog within 5 s (27.8 s catalog load is above target), cached search 150 ms, cached preview 250 ms, uncached 2 s, 30 FPS 3D, cancel ack 250 ms. Record cold preparation, cold indexing, warm startup separately. |
+| L21 | Models-window render and capture stall | 04 | failed | Previous agent proved a spawned process outside the interactive session cannot paint | Fix with a scheduled task `/IT` picture run, or another interactive-session method; record the method and result. |
+| L22 | Layout, themes, DPI, error text, help | 04 | implemented in part | Dark mode toggle, resizable panes, status lines, tooltips | Validate 1920x1080 and 1366x768 at 100/125/150%; no clipped controls; one presentation standard; visible focus; layout settings kept in the workspace. |
+| L23 | Acceptance tests through real navigation | 04 | synthetic-test verified in part | `Test-DqixResearchGuidance.ps1` 75 checks, `Test-DqixKeyboardEditing.ps1` 22 checks, `Test-DqixUiSmoke.ps1` unverified | One automated interaction test per viewer, plus full-window screenshots reviewed for real content. |
+| L24 | Clean-room run from a clean ROM, every section opened | 01/04 | unrun | D21 open | Needs the ROM and the owner's approval. |
+| L25 | Release documentation describes real function | 04 | implemented in part | Dossier rows, this ledger | `RELEASE_NOTES.md` and `README.md` review against real function; no copied copyrighted assets. |
+
+## 4. Viewer capability contract
+
+Read from source on 2026-12-11 (`src/DqixDesktop/DqixTextureViewer.cs` and the viewer classes it hosts).
+"Present" means a control exists in the compiled shell's source. No window has been watched, so every
+row is at most `implemented`; nothing here is `compiled-GUI verified`.
+
+### 4.1 Viewers that exist
+
+| Viewer | Where it lives today | Present controls (source evidence) | Missing against the directive | Not applicable, and why |
+| --- | --- | --- | --- | --- |
+| Textures | section 1, main tab | search, filters (hide sprite/model/map users), selection column, thumbnail column, palette column, grid layout toggle, dark mode, PNG export, batch select | zoom, pan, fit, pixel-accurate 1:1, transparency background choice | frame selection and playback speed (a texture has one image) |
+| Sprites / composed 2D | Textures tab, `browseMode` = Sprites | frame list, preview, play, pause, slower, faster, normal, PNG, animated GIF, "select images used by this sprite", "show related sprite" | scrubbing slider, transparency background, frame stepping | palette selection is inherited from the texture page |
+| Models | section 4, "3D models" | model list, counts (nodes/shapes/materials), skinned render, pose clip list, play pose, OBJ/glTF export, clip JSON export, thumbnails | orbit, pan, zoom, reset, fit, lighting toggle, wireframe, skeleton display, animation timeline scrub, playback speed, missing-material report | none |
+| Animations | no page of its own; inside Models and Player Preview | clip list, play/pause of a pose | dedicated page, timeline, speed, channel inspection table, export controls in one place | none |
+| Maps and collision | section 3, "Maps (derived preview)" | map search, map list, tile number, "show original tile", "open matching 3D area", area-variant choice, minimap evidence opening | minimap panel inside the viewer, model visibility toggle, collision visibility toggle, placement inspection, geometry export from the panel | collision simulation is out of scope (directive 12); drawing and export are in scope and missing |
+| Audio | "Audio" tab | archive list, row list (codec, duration), play, pause, stop, WAV export, native member export | seek, timeline, volume, repeat, per-row filter, playback position | none |
+| Movies | no page; All Files row plus export | description (frames, size, rate, codec), keyframe slice export, frame-table JSON, MP4 export | in-app player page with play/pause/seek/duration/volume; full-window playback review | none |
+| Fonts and interface | "Fonts", "Game fonts", "Battle UI" tabs | bank list, glyph sheet, single glyph PNG export | searchable glyph grid, magnification, glyph information, mapping confidence, batch export | none |
+| Text / dialogue | "Text" tab | table list, search, typed rows, encoding evidence, UTF-8/JSON/CSV export | language filter, cross-language navigation, original-markup display | none |
+| Gameplay databases | "Strings" and "Typed rows" pages | string table list, search, typed row grid, CSV/JSON export | real record tables (L14) | none |
+| All Files, archives, packages | "All Files" tab | catalog list, member list, hex view, batch extract, member export, package summary, family filter | sortable columns, back/forward history, open-in-specialist-viewer link, export progress for big batches | none |
+| Player preview | "Player Preview" tab | controlled sample list, render, play | equipment and assembly controls (post-V1.0 by owner decision) | character customisation is post-V1.0 (directive 12) |
+| Research | "Research" tab | proposals, review, import/export, source investigation | none required by V1.0 | none |
+
+### 4.2 Present everywhere, or not
+
+| Shared control | State |
+| --- | --- |
+| Search and filter | present in Textures, Maps, Text, All Files, Audio, Research |
+| Sorting | present only where a grid supplies it; not audited per viewer |
+| Selection counts | present in Textures ("Selected images: N") |
+| Back and forward | present inside Research only; not in the asset pages |
+| Keyboard navigation | Ctrl+1..6 switch Textures..Symbols; Ctrl+Backspace in text fields; no page-wide list navigation |
+| Loading and cancellation states | present (worker status lines, cancel buttons, cancel ack text) |
+| Understandable errors | present (named failure text per preview) |
+| Persistent preferences | dark mode and grid layout; kept where is not yet verified (must be the workspace, L1/L22) |
+| Consistent export confirmation | present (status line names the written files) |
+
+### 4.3 Order this list drives
+
+Phase B (function): collision in the Maps viewer, Animations page, Movies page, model orbit/zoom/lighting/wireframe/skeleton, glyph grid, real gameplay tables, remaining formats.
+Phase C (polish and speed): DPI and layout validation, one presentation standard, back/forward, sorting, measured targets in L20, the Models stall in L21.
+
+## 5. Branch and merge state
+
+| Branch | Head | State | Plan |
+| --- | --- | --- | --- |
+| `csharp-migration` | `9992341` | integration branch, pushed | — |
+| `origin/v1/01-infrastructure` | `9f48c21` | merged in `7d73e05` | — |
+| `origin/v1/05-audio-port` | `a832ea0` | merged in `b04afd4` | — |
+| `origin/v1/06-desktop` | `cee818a` | **not merged**; 7 commits ahead of HEAD (models picture skip, model index disk cache, per-preview cancel token, back action, newest-selection picture, self-test navigation, texture-bank unpack) | Merge after `gate-full5` ends, then move the model index cache into the workspace contract. |
+| `origin/v1/02-catalog` | open | Agent 02 working | Merge on request; `DqixTextureViewer.cs` and `DqixModelResources.cs` are shared with 04. |
+| `origin/v1/03-coverage` (name to confirm) | open | Agent 03 working | Merge on request; `DqixAllFilesBrowser.cs` and the registry are shared with 04. |
+
+Merge rule: one tree per gate run. No merge while a gate is running.
+
+## 6. Owner decisions needed
+
+1. Approve or reject the 4,510-model no-material waiver (L9) and the 30,993 unidentified files (L5/L7) as V1.0 limits.
+2. Approve the about 1,900 sound-effect sequence entries as a V1.0 limit, or keep them as a blocker (L15).
+3. Name the reference machine for the performance targets (L20).
+4. Approve the clean-room run with the ROM when the tree is green (L24).
+
+## 7. How this page is updated
+
+Every agent adds a row or updates a state with its evidence date and the command or file that proves it.
+A state may go up only with new evidence. When a claim in an older document changes, add a line to
+section 2 and leave the old text in place.

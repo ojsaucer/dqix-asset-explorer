@@ -2,6 +2,10 @@
 
 Date: 2026-12-10. Branch `csharp-migration`, head `20c9e3c`.
 
+**The central task ledger is `v1-task-ledger.md`.** It holds the current reading of every open
+requirement, the viewer capability contract, and the claims on this page that newer evidence
+supersedes. When the two disagree, the ledger and the newest run win; this page keeps its history.
+
 This page takes each requirement of the V1.0 release candidate directive and the functional completion
 directive, states it in plain words, and puts the proof beside it. Three states are used:
 
