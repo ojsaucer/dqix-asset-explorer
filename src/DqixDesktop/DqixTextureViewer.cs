@@ -3616,6 +3616,14 @@ public sealed class DqixTextureViewer : Form
     public DqixTextureViewer(DqixViewerLibrary library, DqixSavedSelections savedSelectionStore)
     {
         this.library = library; selection = new DqixViewerSelection(library);
+        // Segment marks, so the constructor's cost has names when DQIX_VIEWER_PROFILE=1. Each mark
+        // records the time since the previous one under its own scope name.
+        System.Diagnostics.Stopwatch ctorWatch = System.Diagnostics.Stopwatch.StartNew();
+        Action<string> mark = delegate(string segment)
+        {
+            if (DqixViewerTrace.Enabled) DqixViewerTrace.Counter("viewer." + segment, 0, 0, ctorWatch.ElapsedTicks);
+            ctorWatch.Restart();
+        };
         nativeCanvas.Appearance = spriteCanvas.Appearance = previewAppearance;
         if (savedSelectionStore == null) throw new ArgumentNullException("savedSelectionStore");
         savedSelections = savedSelectionStore;
@@ -3698,6 +3706,7 @@ public sealed class DqixTextureViewer : Form
         split.Panel1.Controls.Add(tileGallery);
         split.Panel1.Controls.Add(assembledGrid);
         split.Panel1.Controls.Add(grid);
+        mark("filters-and-grids");
         TabControl tabs = new DqixThemedTabs { Dock = DockStyle.Fill, Name = "InspectorTabs", SizeMode = TabSizeMode.Fixed, ItemSize = new Size(1, 1) };
         inspectorTabs = tabs;
         tabs.TabStop = false;
@@ -3973,6 +3982,7 @@ public sealed class DqixTextureViewer : Form
         // never useful, so it is prevented rather than shown.
         navigation.Layout += delegate { FitNavigationRows(); };
         ApplySectionNavigationMetrics();
+        mark("navigation-column");
         shell.Controls.Add(navigation, 0, 0); shell.Controls.Add(layout, 1, 0);
         inspectorVisible = !shellLayout.InspectorCollapsed;
         previewExpanded = shellLayout.PreviewExpanded;
@@ -3980,8 +3990,11 @@ public sealed class DqixTextureViewer : Form
         // The window is one frame: menu, toolbar, the working area, then one status and task area.
         // Nothing else is docked at the form level, so no panel competes with the asset navigation.
         mainMenu = BuildMainMenu();
+        mark("menu");
         mainToolbar = BuildToolbar();
+        mark("toolbar");
         statusStrip = BuildStatusStrip();
+        mark("status-strip");
         TableLayoutPanel shellFrame = new TableLayoutPanel { Dock = DockStyle.Fill, Name = "ShellFrame", ColumnCount = 1, RowCount = 4 };
         shellFrame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shellFrame.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -3994,6 +4007,7 @@ public sealed class DqixTextureViewer : Form
         shellFrame.Controls.Add(statusStrip, 0, 3);
         MainMenuStrip = mainMenu;
         Controls.Add(shellFrame);
+        mark("shell-frame");
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
         headingTools.Controls.Add(sectionHeading);
