@@ -1883,6 +1883,13 @@ namespace Dqix
                 Console.Error.WriteLine("Stage cancelled: " + stageName);
                 return 1;
             }
+            catch (IOException failure)
+            {
+                // A stage refused before it changed anything reports one sentence. Its message is the
+                // whole report, so the switch prints that line and not a stack trace.
+                Console.Error.WriteLine("Stage refused: " + stageName + ": " + failure.Message);
+                return 1;
+            }
             Console.Out.WriteLine("STAGE " + stageName + " " + status);
             return 0;
         }

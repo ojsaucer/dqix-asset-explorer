@@ -41,6 +41,7 @@ namespace Dqix.Preparation
             "DqixAssetCapabilityAdapter.cs",
             "DqixAudioInventory.cs",
             "DqixMovieTools.cs",
+            "DqixNitroCell.cs",
             "DqixMobiclip.cs",
             "DqixPlayerAssemblyEvidence.cs",
             "DqixPlayerPreview.cs",
