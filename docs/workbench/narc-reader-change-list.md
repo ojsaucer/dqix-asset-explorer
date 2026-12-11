@@ -27,6 +27,11 @@ if (NarcReader.IsNarc(data)) -> members with names "member<index>", ancestry "<f
 
 Do not remove the refusal for other formats. Only NARC gets a branch.
 
+Measured reach of that one branch (`docs\specs\pac.md`, section 4): three `.pac` files are NARCs —
+`event_lv5\inevent.pac` (2 members), `scenario\flditem.pac` (126) and `tmap\param.pac` (13). That is
+**141 members** the direct-open path refuses today, including the first `.dat` members that a container
+index can reach (`p_500.dat` … `p_514.dat`).
+
 ## 3. Structure check
 
 `DqixCoverage` already labels a container `NARC` at the magic check (around line 765), but it does not

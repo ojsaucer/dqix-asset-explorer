@@ -85,7 +85,7 @@ The sample is the first instruction of that opcode the census met.
 | --- | --- |
 | `spell.dat`, `spell2.dat`, `battleaction.dat` | NUL-separated resource paths (`sp0100.bact`, `resource\act\...`) |
 | `mapname.bin` | a Shift-JIS name table: `01 00` count, then a `u16` field, a `u16` length and the text (`デバッグフロア N`) |
-| `pack_lv5\fd_*.bin`, `fi_*.bin` | a table that starts with the text `1.1` |
+| `pack_lv5\fd_*.bin`, `fi_*.bin` | a font pair: version string, counts, then a glyph table (`font-banks.md`) |
 | `prm\mons_dmy.bin` | a `u16` array: `0x01B6`, then `1, 2, 3, ...` |
 
 So they are readable data of other kinds, not scripts. `refused-tables.md` carries what each one holds:

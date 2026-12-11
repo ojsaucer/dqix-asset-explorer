@@ -19,12 +19,22 @@ of `spell.dat` read `sp0100.bact\0resource\act\spex\x01 7\0ut\sp0133.bact\0#$%&'
 from byte 72 the bytes are small little-endian numbers and opcode-like pairs (`01 00 00 ff 1d 00 01 01
 41 42 0f 00 ...`).
 
-Membership cannot be checked either: **one** `.bact` file exists loose in the workspace
-(`bin\defaultaction.bact`). Every other `.bact` lives inside a `.pac` archive, so "does the path exist"
-needs the `.pac` reader, not this file.
+Membership is now measured, over 35,418 distinct member names from 123 `.pac` files, 4,129 NARCs and
+1,671 GPC2 archives (`Measure-DqixBactResolution.ps1`):
 
-**Verdict: no layout found. Not a name list, and not a script. Do not guess.** The two files are the
-same size and the same shape, which suggests one format, but nothing in the bytes says which.
+| File | Distinct `.bact` names | Resolve | Where |
+| --- | --- | --- | --- |
+| `bin\battleaction.dat` | 55 | **49** | `data\skill\actspl.nsarc` (`sp009.bact` … `sp912.bact`, 84 members) |
+| `bin\spell.dat` | 16 | 0 | nowhere |
+| `bin\spell2.dat` | 16 | 0 | nowhere |
+
+`.bact` does not live in `.pac` at all: **0** `.bact` members in 123 Level-5 PAC files
+(`pac.md`, section 5). The names in `battleaction.dat` are real and the NARC reader reaches them. The
+names in `spell.dat` and `spell2.dat` (`sp0100.bact` and so on) are not this ROM's member names.
+
+**Verdict: no layout found. Not a name list, and not a script. Do not guess.** The two `spell` files are
+the same size and the same shape, which suggests one format, but nothing in the bytes says which. What
+is proved is only that some of the names they contain are real member names, and some are not.
 
 ## 2. `mapname.bin`: names are there, the mapping is not
 
@@ -61,11 +71,11 @@ The values after it are **not** an ascending list: they climb briefly and then j
 
 ## 4. `pack_lv5\fd_*.bin`, `fi_*.bin`: a text header, then numbers
 
-All four start with the ASCII text `1.1` and a NUL, then `u32` words: `f2 00 00 00 69 00 00 00
-18 00 00 00` in `fi_me.bin`. That is a version string and a small header. It is not a script and it is
-not text.
+All four start with a version string and a NUL, then fixed-point `u32` words (or `u16` pairs in `fd`).
+They are now specified in `font-banks.md`, with both headers, every offset, the glyph record and the
+sheet rule read from the shipped decoder and checked on all four files.
 
-**Verdict: header only, no structure claimed.**
+**Verdict: two headers, one glyph set. Read them with `font-banks.md`; do not read them as scripts.**
 
 ## 5. Reproduce
 
@@ -77,10 +87,10 @@ $b = [IO.File]::ReadAllBytes('<ws>\...\bin\spell.dat')
 
 ## 6. Unproved
 
-- The layout of the three `.dat` files.
+- The layout of the three `.dat` files. Some of their names are real member names; the layout is not.
 - The id field in `mapname.bin`, and every record boundary.
 - What the 657 values after 438 in `mons_dmy.bin` mean.
-- The meaning of the `pack_lv5` header words.
+- The two high flag bits, the `u16` key and the `+3` byte of the `fi` tables (`font-banks.md`, section 6).
 
 ## For the port
 
