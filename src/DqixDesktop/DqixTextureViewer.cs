@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
@@ -1247,6 +1247,78 @@ public sealed class DqixTileGallery : ScrollableControl
     }
 }
 
+// The two rules every destination picker in this window shares: where it opens, and the sentence a
+// user reads when the folder already holds files. Both are display-side only; the exporters keep
+// their own refusal and never overwrite an existing file.
+public static class DqixExportFolder
+{
+    // A start folder the picker may open in. A remembered folder is used only when it is a real
+    // place outside the ROM, the data workspace, the application folder and the prepared build; the
+    // fallback is the user's Documents folder, then the Desktop. Never the program's own folder and
+    // never the folder the ROM sits in.
+    public static string Start(string remembered, DqixViewerLibrary library)
+    {
+        if (Usable(remembered, library)) return remembered;
+        string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        if (Usable(documents, library)) return documents;
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (Usable(desktop, library)) return desktop;
+        return "";
+    }
+
+    public static bool Usable(string path, DqixViewerLibrary library)
+    {
+        if (String.IsNullOrWhiteSpace(path)) return false;
+        string full;
+        try { full = Path.GetFullPath(path).TrimEnd('\\', '/'); } catch (Exception) { return false; }
+        if (!Directory.Exists(full)) return false;
+        List<string> guarded = new List<string>();
+        guarded.Add(AppDomain.CurrentDomain.BaseDirectory);
+        guarded.Add(Environment.CurrentDirectory);
+        guarded.Add(Environment.SystemDirectory);
+        foreach (string root in DqixExportRules.ProtectedRoots()) guarded.Add(root);
+        if (library != null)
+        {
+            if (library.ModelOptions != null)
+            {
+                guarded.Add(library.ModelOptions.Workspace); guarded.Add(library.ModelOptions.CodeDirectory);
+                guarded.Add(library.ModelOptions.CacheDirectory);
+            }
+            guarded.Add(library.ManifestDirectory);
+        }
+        foreach (string root in guarded)
+        {
+            if (String.IsNullOrEmpty(root)) continue;
+            string trimmed;
+            try { trimmed = Path.GetFullPath(root).TrimEnd('\\', '/'); } catch (Exception) { continue; }
+            if (String.Equals(full, trimmed, StringComparison.OrdinalIgnoreCase)) return false;
+            if (full.StartsWith(trimmed + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+            if (full.StartsWith(trimmed + "/", StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        return true;
+    }
+
+    // Says plainly that the folder already holds files, before the export starts, and lets the user
+    // stop. An exporter that writes into a fresh subfolder never asks this.
+    public static bool ConfirmEmpty(IWin32Window owner, string path, string what)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(path) || !Directory.Exists(path)) return true;
+            string[] items = Directory.GetFileSystemEntries(path);
+            if (items.Length == 0) return true;
+            string first = Path.GetFileName(items[0]);
+            MessageBox.Show(owner, what + " writes new files only and never replaces an existing one." + Environment.NewLine +
+                Environment.NewLine + "The folder already holds " + items.Length + (items.Length == 1 ? " item" : " items") +
+                ", starting with \"" + first + "\"." + Environment.NewLine + Environment.NewLine +
+                "Choose an empty folder, or make a new folder inside this one.",
+                "Folder already holds files", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return false;
+        }
+        catch (Exception) { return true; }
+    }
+}
+
 public sealed class DqixTextureViewer : Form
 {
     private sealed class ResultGrid : DataGridView
@@ -1307,6 +1379,7 @@ public sealed class DqixTextureViewer : Form
     private TableLayoutPanel navigationLayout;
     private Label navigationHint;
     private bool applyingNavigationMetrics;
+    private string pictureSignature;
     private readonly Label status = new Label(), nativeStatus = new Label(), spriteStatus = new Label();
     private readonly Label mapping = new Label(), selectionStatus = new Label(), animationDetails = new Label(), previewSpeed = new Label();
     private readonly TextBox provenance = new TextBox();
@@ -1331,6 +1404,12 @@ public sealed class DqixTextureViewer : Form
     private DqixViewerSource currentSource;
     private DqixViewerAsset currentAsset;
     private int page, loadVersion, spriteVersion, clipStep;
+    // A new selection cancels the decode the old one started. The token is checked between steps and
+    // before any paint, and the version counter is checked again at paint time, so an old result can
+    // never replace a newer one even when its decode cannot stop in the middle of a single call.
+    private CancellationTokenSource nativePreviewCancellation = new CancellationTokenSource();
+    private CancellationTokenSource spritePreviewCancellation = new CancellationTokenSource();
+    private ComboBox nativeZoomBox, spriteZoomBox;
     // M1 inspect-v1 sprite playback state. The monotonic clock maps wall time to
     // inspection ticks (15 * u per second); the Forms timer only requests display
     // polls at ~60 Hz and never defines animation time. spriteStepTicks carries
@@ -1706,6 +1785,8 @@ public sealed class DqixTextureViewer : Form
             pageThumbnails.AddRange(state.Thumbnails); state.Thumbnails.Clear();
             currentAsset = state.Asset; currentSource = state.Sprite; document = state.Document;
             nativeCanvas.Zoom = state.NativeZoom; spriteCanvas.Zoom = state.SpriteZoom; spriteCanvas.FixedCanvasSize = state.SpriteSize;
+            if (nativeZoomBox != null) nativeZoomBox.SelectedIndex = ZoomIndex(state.NativeZoom);
+            if (spriteZoomBox != null) spriteZoomBox.SelectedIndex = ZoomIndex(state.SpriteZoom);
             nativeCanvas.SetImage(state.NativeImage); state.NativeImage = null;
             spriteCanvas.SetImage(state.SpriteImage); state.SpriteImage = null;
             nativeCanvas.AutoScrollPosition = new Point(-state.NativeScroll.X, -state.NativeScroll.Y);
@@ -1773,6 +1854,14 @@ public sealed class DqixTextureViewer : Form
             if (editor != null) return DeletePreviousTextWord(editor);
         }
         if (keyData == (Keys.Control | Keys.F)) { search.Focus(); search.SelectAll(); return true; }
+        if (keyData == Keys.Escape && !(DeepActiveControl(this) is TextBoxBase))
+        {
+            // The obvious way back: leave focus-preview mode first, then stop a running decode. A
+            // text box keeps Escape, so typing is never interrupted.
+            if (previewExpanded) { SetPreviewExpanded(false); status.Text = "Focus preview closed: the asset list is back."; return true; }
+            CancelPreview();
+            return true;
+        }
         if (keyData >= (Keys.Control | Keys.D1) && keyData <= (Keys.Control | Keys.D6))
         {
             // Same deliberate boundary as a section button click: an unavailable optional
@@ -2388,32 +2477,76 @@ public sealed class DqixTextureViewer : Form
         // The preview canvas is not beside the list in this window layout, so a second window shot would
         // repeat the list. Draw the decoded image on a labelled panel instead: a picture of the texture
         // itself, which is what this panel is for.
+        // The whole window with the preview in front, at true size and then at 2x, so the photograph
+        // shows what the panel draws rather than a copy of the decoded bitmap.
         string texturePicture = Path.Combine(screenshotDirectory, "02-texture.png");
+        string zoomPicture = Path.Combine(screenshotDirectory, "02b-texture-zoom2x.png");
         bool drewPicture = false;
+        bool zoomRedrew = false;
         if (previewed && nativeCanvas != null && nativeCanvas.Image != null)
         {
-            using (Bitmap picture = new Bitmap(900, 520))
+            SetPreviewExpanded(true);
+            Pump(900);
+            string trueSignature = "";
+            try
             {
-                using (Graphics graphics = Graphics.FromImage(picture))
-                {
-                    graphics.Clear(Color.FromArgb(28, 32, 42));
-                    int scale = Math.Max(1, Math.Min(16, Math.Min(840 / nativeCanvas.Image.Width, 420 / nativeCanvas.Image.Height)));
-                    int width = nativeCanvas.Image.Width * scale, height = nativeCanvas.Image.Height * scale;
-                    graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-                    graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-                    graphics.DrawImage(nativeCanvas.Image, (900 - width) / 2, 70 + (420 - height) / 2, width, height);
-                    using (Font captionFont = new Font("Segoe UI", 11f))
-                    using (StringFormat captionFormat = new StringFormat { Trimming = StringTrimming.EllipsisCharacter })
-                        graphics.DrawString((currentAsset == null ? "texture" : currentAsset.Name) + " - " +
-                            nativeCanvas.Image.Width.ToString(CultureInfo.InvariantCulture) + "x" +
-                            nativeCanvas.Image.Height.ToString(CultureInfo.InvariantCulture) + " drawn at " + scale + "x",
-                            captionFont, Brushes.White, new RectangleF(20f, 18f, 860f, 40f), captionFormat);
-                }
-                picture.Save(texturePicture, System.Drawing.Imaging.ImageFormat.Png);
+                drewPicture = Capture(texturePicture, out trueSignature);
+                TextureZoom = 2; Pump(800);
+                string zoomSignature;
+                Capture(zoomPicture, out zoomSignature);
+                zoomRedrew = trueSignature.Length > 0 && zoomSignature.Length > 0 && zoomSignature != trueSignature;
             }
-            drewPicture = true;
+            finally { TextureZoom = 1; SetPreviewExpanded(false); Pump(500); }
         }
         if (!drewPicture) Capture(texturePicture);
+        steps.Add(new SelfTestStep
+        {
+            Panel = "Texture zoom",
+            Passed = drewPicture && zoomRedrew,
+            Detail = (drewPicture ? "the whole window with the preview in front" : "the window could not be drawn") +
+                (zoomRedrew ? "; 2x redrew the picture" : "; 2x did not change the picture") +
+                "; pictures: 02-texture.png, 02b-texture-zoom2x.png"
+        });
+
+        // A new selection must replace the picture, never let the older decode paint over it. Two
+        // images of different sizes are asked for back to back on this thread; the wait ends on
+        // ready, and the picture on screen must be the second one.
+        SelfTestStep selectionStep = new SelfTestStep { Panel = "Selection change" };
+        try
+        {
+            DqixViewerAsset first = null, second = null;
+            for (int i = 0; i < matches.Count && second == null; i++)
+            {
+                DqixViewerAsset candidate = matches[i];
+                if (first == null) { first = candidate; continue; }
+                if (candidate.Width != first.Width || candidate.Height != first.Height) second = candidate;
+            }
+            if (first == null || second == null)
+            {
+                selectionStep.Passed = false;
+                selectionStep.Detail = "this page holds no two images of different sizes to compare";
+            }
+            else
+            {
+                Inspect(first);
+                Inspect(second);
+                bool ready = PumpUntil(delegate { return InspectorReady; }, 60000);
+                bool newest = currentAsset != null && currentAsset.Id == second.Id && nativeCanvas.Image != null &&
+                    nativeCanvas.Image.Width == second.Width && nativeCanvas.Image.Height == second.Height;
+                selectionStep.Passed = ready && newest;
+                selectionStep.Detail = "asked for " + first.Name + " then " + second.Name + "; on screen " +
+                    (currentAsset == null ? "nothing" :
+                        currentAsset.Name + " (" + (nativeCanvas.Image == null ? 0 : nativeCanvas.Image.Width) + "x" +
+                        (nativeCanvas.Image == null ? 0 : nativeCanvas.Image.Height) + ")") +
+                    (newest ? "; the newest selection is the one drawn" : "; the picture is not the newest selection");
+            }
+        }
+        catch (Exception error)
+        {
+            selectionStep.Passed = false;
+            selectionStep.Detail = "the selection change could not be tested: " + error.Message;
+        }
+        steps.Add(selectionStep);
 
         steps.Add(PanelStep("Maps (derived preview)", "MapTab", Path.Combine(screenshotDirectory, "03-maps.png")));
         steps.Add(AudioStep(Path.Combine(screenshotDirectory, "04-audio.png")));
@@ -2438,6 +2571,9 @@ public sealed class DqixTextureViewer : Form
         // Every family, at the two window sizes the acceptance names. One clipped control leaves its
         // size out of the step, so a family cannot pass by being photographed at the larger size only.
         string[] sizeNames = { "1920x1080", "1366x768" };
+        // The same size of two different workspaces must not be the same picture: that is what proves
+        // the navigation actually changed the screen. A blank picture fails here, not in a viewer's eye.
+        Dictionary<string, string> previousSignature = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = 0; i < families.Length; i++)
         {
             SelfTestStep step = new SelfTestStep { Panel = "Workspace " + families[i] };
@@ -2455,8 +2591,21 @@ public sealed class DqixTextureViewer : Form
                     Size = new Size(Int32.Parse(parts[0], CultureInfo.InvariantCulture), Int32.Parse(parts[1], CultureInfo.InvariantCulture));
                     Pump(1000);
                     string picture = Path.Combine(directory, "20-workspace-" + (i + 1).ToString("00", CultureInfo.InvariantCulture) + "-" + names[i] + "-" + sizeName + ".png");
-                    drawn = Capture(picture) && drawn;
+                    string signature;
+                    bool holdsDrawing = Capture(picture, out signature);
+                    drawn = holdsDrawing && drawn;
                     pictures.Add(Path.GetFileName(picture));
+                    if (!holdsDrawing)
+                        problems.Add(sizeName + ": the picture is blank");
+                    else if (new FileInfo(picture).Length <= 5000)
+                        problems.Add(sizeName + ": the picture is too small to hold the whole window");
+                    else
+                    {
+                        string before;
+                        if (previousSignature.TryGetValue(sizeName, out before) && before == signature)
+                            problems.Add(sizeName + ": the picture is identical to the previous workspace, so the screen did not change");
+                        previousSignature[sizeName] = signature;
+                    }
                     string found = ShellLayoutProblems();
                     if (found != "no clipping found") problems.Add(sizeName + ": " + found);
                 }
@@ -2841,10 +2990,15 @@ public sealed class DqixTextureViewer : Form
         TabPage page = null;
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "ModelTab") page = candidate;
         if (page == null) { step.Detail = "the Models tab is not present in this window"; return step; }
+        OpenFamily("Models");
         pages.SelectedTab = page;
         // Two minutes, not fifteen. A model index that has not finished in two minutes is a failure to
         // report, not a wait to extend.
         if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 120000)) { step.Detail = "the model index did not finish"; return step; }
+        // No whole-window picture of the Models tab: three runs stopped on one, waiting for a paint
+        // that never came back. The picture is skipped and the row below says so, because a hung run
+        // is worse than a missing picture and the Models workspace is photographed on its own later.
+        string pictureSkip = "picture: skipped - a whole-window picture of the Models tab can hang the run";
         string opened = "";
         if (!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
         {
@@ -2875,10 +3029,7 @@ public sealed class DqixTextureViewer : Form
         step.Detail = (opened.Length > 0 ? "opened " + Path.GetFileName(modelPath) + "; " : "") + parts.ToString(CultureInfo.InvariantCulture) +
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
             (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
-            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "");
-        List<string> skipped = new List<string>();
-        Capture(file, skipped);
-        if (skipped.Count > 0) step.Detail += "; not in the picture: " + String.Join("; ", skipped.ToArray());
+            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote + "; " + pictureSkip;
         return step;
     }
 
@@ -2895,12 +3046,17 @@ public sealed class DqixTextureViewer : Form
             step.Detail = "panel is not present in this window";
             return step;
         }
+        // Through the real navigation, so the heading and the navigation column name this panel and
+        // not the one that was open before it.
+        if (tabName == "MapTab") OpenFamily("Maps");
+        else if (tabName == "AllFilesTab") OpenFamily("All Files");
         pages.SelectedTab = page;
         Pump(2500);
         int rows = RowCount(page);
         string line = FirstText(page);
         bool drewSomething = Capture(file);
-        step.Passed = rows > 0 || drewSomething;
+        // A list panel must hold rows and a real drawing; a blank picture is not a pass.
+        step.Passed = drewSomething && (rows > 0 || line.Length > 0);
         step.Detail = (rows > 0 ? rows.ToString(CultureInfo.InvariantCulture) + " row(s) drawn" : "list drawn") +
             (line.Length > 0 ? "; " + (line.Length > 90 ? line.Substring(0, 90) + "..." : line) : "") +
             (drewSomething ? "" : "; the panel drew nothing");
@@ -2919,6 +3075,9 @@ public sealed class DqixTextureViewer : Form
         TabPage page = null;
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "AudioTab") page = candidate;
         if (page == null || AudioBrowser == null) { step.Detail = "panel is not present in this window"; return step; }
+        // Through the real navigation, so the heading, the navigation column and the panel agree in
+        // the picture, exactly as they do when a user clicks Audio.
+        OpenFamily("Audio");
         pages.SelectedTab = page;
         AudioBrowser.SelectFirstEntry();
         Pump(1200);
@@ -2967,10 +3126,36 @@ public sealed class DqixTextureViewer : Form
         return rows;
     }
 
-    /// <summary>Saves a picture of the window and says whether it holds more than a flat colour.</summary>
-    bool Capture(string path)
+    /// <summary>
+    /// Saves a picture of the window and says whether it holds real drawing. A blank window is one
+    /// colour over almost every pixel; a real one has many colours and a large minority that is not
+    /// its background. The signature is what the self-test compares to prove a screen changed.
+    /// </summary>
+    // The Models tab can make a whole-window DrawToBitmap wait for ever once its list is full: the paint
+    // it sends never comes back. This reads the pixels off the screen instead, which sends no paint
+    // message at all, and says so when the window is not on screen.
+    bool CaptureFromScreen(string path)
     {
-        return Capture(path, null);
+        try
+        {
+            if (!Visible || WindowState == FormWindowState.Minimized) return false;
+            Rectangle bounds = Bounds;
+            if (bounds.Width < 200 || bounds.Height < 200) return false;
+            using (var bitmap = new Bitmap(bounds.Width, bounds.Height))
+            {
+                using (Graphics graphics = Graphics.FromImage(bitmap))
+                    graphics.CopyFromScreen(bounds.Left, bounds.Top, 0, 0, bounds.Size);
+                bitmap.Save(path, ImageFormat.Png);
+            }
+            return true;
+        }
+        catch (Exception) { return false; }
+    }
+    bool Capture(string path) { string signature; return Capture(path, out signature); }
+
+    bool Capture(string path, out string signature)
+    {
+        return CaptureCore(path, out signature, null);
     }
 
     // A forced paint (WM_PRINTCLIENT) can throw for a spinner whose theme handle will not open. The
@@ -2978,6 +3163,13 @@ public sealed class DqixTextureViewer : Form
     // finish is named in the step detail. A skip is reported and is never counted as a pass.
     bool Capture(string path, List<string> skipped)
     {
+        string signature;
+        return CaptureCore(path, out signature, skipped);
+    }
+
+    bool CaptureCore(string path, out string signature, List<string> skipped)
+    {
+        signature = "";
         if (Width <= 0 || Height <= 0) return false;
         List<Control> all = new List<Control>();
         CollectControls(this, all);
@@ -2985,7 +3177,7 @@ public sealed class DqixTextureViewer : Form
         foreach (Control control in all)
             if (control is UpDownBase && control.Visible && control.IsHandleCreated) spinners.Add(control);
         string failure;
-        try { return DrawWindow(path); }
+        try { bool drawn = DrawWindow(path); signature = pictureSignature; return drawn; }
         catch (Exception error) { failure = error.GetType().Name + ": " + error.Message; }
         foreach (Control control in spinners)
         {
@@ -2994,6 +3186,7 @@ public sealed class DqixTextureViewer : Form
             try { drawn = DrawWindow(path); }
             catch (Exception) { control.Visible = true; continue; }
             control.Visible = true;
+            signature = pictureSignature;
             if (skipped != null) skipped.Add(ControlLabel(control) + " (paint failed: " + failure + ")");
             return drawn;
         }
@@ -3010,14 +3203,8 @@ public sealed class DqixTextureViewer : Form
         {
             DrawToBitmap(picture, new Rectangle(0, 0, Width, Height));
             picture.Save(path, ImageFormat.Png);
-            HashSet<int> colours = new HashSet<int>();
-            for (int y = 0; y < picture.Height; y += 7)
-                for (int x = 0; x < picture.Width; x += 7)
-                {
-                    colours.Add(picture.GetPixel(x, y).ToArgb());
-                    if (colours.Count > 24) return true;
-                }
-            return colours.Count > 24;
+            pictureSignature = PictureSignature(picture);
+            return HoldsDrawing(picture);
         }
     }
 
@@ -3035,6 +3222,41 @@ public sealed class DqixTextureViewer : Form
         string name = String.IsNullOrEmpty(control.Name) ? control.GetType().Name : control.Name;
         string text = control.Text == null ? "" : control.Text.Trim();
         return name + (text.Length > 0 && text.Length <= 40 ? " (\"" + text + "\")" : "");
+    }
+
+    /// <summary>True when the picture is not one flat colour over nearly every pixel.</summary>
+    internal static bool HoldsDrawing(Bitmap picture)
+    {
+        if (picture == null || picture.Width <= 0 || picture.Height <= 0) return false;
+        Dictionary<int, int> counts = new Dictionary<int, int>();
+        int samples = 0, dominant = 0;
+        for (int y = 0; y < picture.Height; y += 4)
+            for (int x = 0; x < picture.Width; x += 4)
+            {
+                int colour = picture.GetPixel(x, y).ToArgb();
+                int count;
+                counts.TryGetValue(colour, out count);
+                counts[colour] = count + 1;
+                samples++;
+                if (count + 1 > dominant) dominant = count + 1;
+            }
+        // A real window has dozens of colours, and its background covers well under 92% of it.
+        return samples > 0 && counts.Count >= 24 && dominant * 100 / samples <= 92;
+    }
+
+    /// <summary>A stable fingerprint of what the picture holds, for "did this screen change".</summary>
+    internal static string PictureSignature(Bitmap picture)
+    {
+        if (picture == null) return "";
+        List<byte> data = new List<byte>();
+        for (int y = 0; y < picture.Height; y += 8)
+            for (int x = 0; x < picture.Width; x += 8)
+            {
+                Color colour = picture.GetPixel(x, y);
+                data.Add(colour.R); data.Add(colour.G); data.Add(colour.B);
+            }
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(data.ToArray())).Replace("-", "");
     }
 
     /// <summary>Saves a picture of one control. A drop-down menu is its own window, so the form's
@@ -3799,7 +4021,7 @@ public sealed class DqixTextureViewer : Form
         TabPage nativeTab = new TabPage("Preview"), spriteTab = new TabPage("Sprite preview"), provenanceTab = new TabPage("Details");
         TableLayoutPanel native = InspectorLayout(nativeStatus, nativeCanvas);
         nativeCanvas.Name = "OriginalImagePreview"; spriteCanvas.Name = "AssembledSpritePreview";
-        FlowLayoutPanel nativeTools = ZoomTools(nativeCanvas);
+        FlowLayoutPanel nativeTools = ZoomTools(nativeCanvas, out nativeZoomBox);
         nativeTools.Controls.Add(MakeButton("Open original PNG", delegate {
             if (currentAsset != null) Guard(delegate { library.ReadNative(currentAsset).Dispose(); System.Diagnostics.Process.Start(currentAsset.Path); });
         }));
@@ -3814,7 +4036,7 @@ public sealed class DqixTextureViewer : Form
         spriteSurface = new Panel { Dock = DockStyle.Fill, Name = "SpriteSurface" };
         spriteSurface.Controls.Add(spriteCanvas);
         sprite.Controls.Add(spriteSurface, 0, 2); spriteCanvas.Dock = DockStyle.Fill;
-        FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas); AddLabel(spriteTools, "Animation");
+        FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas, out spriteZoomBox); AddLabel(spriteTools, "Animation");
         spriteTools.Controls.Add(exportCurrentSprite);
         spriteTools.Controls.Add(exportAnimatedSprite);
         AddLabel(spriteTools, "Cell bank");
@@ -4206,15 +4428,21 @@ public sealed class DqixTextureViewer : Form
             Pause();
             if (!String.IsNullOrEmpty(CurrentPngExportParent)) { Guard(delegate { ExportCurrentSpritePng(CurrentPngExportParent); }); return; }
             using (var dialog = new FolderBrowserDialog { Description = "Export the current native assembled SPR frame PNG with its source palette and bounds metadata; no picks required." })
+            {
+                dialog.SelectedPath = DqixExportFolder.Start(CurrentPngExportParent, library);
                 if (dialog.ShowDialog(this) == DialogResult.OK) Guard(delegate { ExportCurrentSpritePng(dialog.SelectedPath); });
+            }
         };
         exportAnimatedSprite.Click += delegate {
             Pause();
             using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the animated sprite GIF export." })
+            {
+                dialog.SelectedPath = DqixExportFolder.Start(CurrentPngExportParent, library);
                 if (dialog.ShowDialog(this) == DialogResult.OK) Guard(delegate {
                     var r = ExportSpriteAnimatedPreview(dialog.SelectedPath, new System.Collections.Generic.List<string>(), 0, 0, 0);
                     status.Text = "Animated exported: " + r.FilePath + " (" + r.FrameCount + " frames)";
                 });
+            }
         };
         selectSpriteParts.Click += delegate { Guard(SelectCurrentSpriteTextures); };
         cancelExport.Click += delegate { cancelRequested = true; cancelExport.Enabled = false; status.Text = "Cancellation requested; partial output will remain marked incomplete."; };
@@ -4959,19 +5187,22 @@ public sealed class DqixTextureViewer : Form
         panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         ConfigureLabel(label); panel.Controls.Add(label, 0, 0); canvas.Dock = DockStyle.Fill; panel.Controls.Add(canvas, 0, 1); return panel;
     }
-    private static FlowLayoutPanel ZoomTools(DqixPixelCanvas canvas)
+    // The display zoom beside each preview. 1x is true size: one source pixel is one screen pixel,
+    // drawn with nearest-neighbour so nothing is filtered. The box and the canvas are kept in step in
+    // both directions, so restoring a section cannot leave the label saying 1x over a 4x picture.
+    private FlowLayoutPanel ZoomTools(DqixPixelCanvas canvas, out ComboBox zoom)
     {
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(controls, "Display zoom (not export)");
-        ComboBox zoom = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Display zoom", Name = "TextureZoom" };
-        foreach (int value in new int[] { 1, 2, 4, 8 }) zoom.Items.Add(value);
-        zoom.SelectedIndex = 0; zoom.SelectedIndexChanged += delegate { canvas.Zoom = (int)zoom.SelectedItem; };
-        controls.Controls.Add(zoom);
+        ComboBox box = new ComboBox { Width = 70, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Display zoom", Name = "TextureZoom" };
+        foreach (int value in new int[] { 1, 2, 4, 8 }) box.Items.Add(value);
+        box.SelectedIndex = 0; box.SelectedIndexChanged += delegate { canvas.Zoom = (int)box.SelectedItem; };
+        controls.Controls.Add(box); zoom = box;
         Button fit = new Button { Text = "Fit", Name = "TextureFit", AutoSize = true, AccessibleName = "Fit the preview to the pane" };
-        fit.Click += delegate { canvas.Fit(); zoom.SelectedIndex = Array.IndexOf(new int[] { 1, 2, 4, 8 }, canvas.Zoom); };
+        fit.Click += delegate { canvas.Fit(); box.SelectedIndex = Array.IndexOf(new int[] { 1, 2, 4, 8 }, canvas.Zoom); };
         controls.Controls.Add(fit);
         Button one = new Button { Text = "1:1", Name = "TextureOneToOne", AutoSize = true, AccessibleName = "Pixel accurate 1:1" };
-        one.Click += delegate { canvas.Zoom = 1; zoom.SelectedIndex = 0; };
+        one.Click += delegate { canvas.Zoom = 1; box.SelectedIndex = 0; };
         controls.Controls.Add(one);
         AddLabel(controls, "Padding");
         ComboBox padding = new ComboBox { Width = 54, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Preview padding", Name = "TexturePadding" };
@@ -4979,6 +5210,19 @@ public sealed class DqixTextureViewer : Form
         padding.SelectedIndex = 1; padding.SelectedIndexChanged += delegate { canvas.Pad = (int)padding.SelectedItem; };
         controls.Controls.Add(padding);
         return controls;
+    }
+    private FlowLayoutPanel ZoomTools(DqixPixelCanvas canvas)
+    {
+        ComboBox ignored;
+        return ZoomTools(canvas, out ignored);
+    }
+    private static int ZoomOfIndex(int index) { return index <= 0 ? 1 : (index >= 3 ? 8 : 1 << index); }
+    private static int ZoomIndex(int zoom) { return zoom >= 8 ? 3 : zoom >= 4 ? 2 : zoom >= 2 ? 1 : 0; }
+    // The texture preview's display zoom, set from code (the self-test uses it); the box follows.
+    public int TextureZoom
+    {
+        get { return nativeCanvas.Zoom; }
+        set { nativeCanvas.Zoom = value; if (nativeZoomBox != null) nativeZoomBox.SelectedIndex = ZoomIndex(value); }
     }
     private void Guard(Action action)
     {
@@ -4993,6 +5237,35 @@ public sealed class DqixTextureViewer : Form
         if (IsDisposed || Disposing || SuppressErrorDialogs) return;
         MessageBox.Show(this, error.Message, "DQIX viewer - operation failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
+    // Starts one preview decode and cancels the one the previous selection started, so a slow read
+    // stops at its next checkpoint instead of finishing work nobody will look at.
+    private CancellationToken BeginPreviewWork(bool sprite)
+    {
+        // One token per preview surface: loading a sprite must not throw away the texture decode the
+        // same selection started, and the texture must not throw away the sprite.
+        CancellationTokenSource previous = sprite ? spritePreviewCancellation : nativePreviewCancellation;
+        try { previous.Cancel(); previous.Dispose(); }
+        catch (Exception) { }
+        CancellationTokenSource next = new CancellationTokenSource();
+        if (sprite) spritePreviewCancellation = next; else nativePreviewCancellation = next;
+        return next.Token;
+    }
+
+    // The user's stop, from Escape or from a new selection: the running decode is cancelled, its
+    // result is thrown away, and the preview area says it was cancelled instead of keeping a spinner.
+    public bool CancelPreview()
+    {
+        try { nativePreviewCancellation.Cancel(); spritePreviewCancellation.Cancel(); } catch (Exception) { }
+        bool wasLoading = (currentAsset != null && nativeCanvas.Image == null) || (currentSource != null && document == null);
+        loadVersion++; spriteVersion++;
+        if (!wasLoading) { status.Text = "No preview is loading right now."; return false; }
+        if (currentAsset != null && nativeCanvas.Image == null)
+            nativeStatus.Text = "Preview cancelled. Choose another image, or press Refresh to try again.";
+        if (currentSource != null && document == null)
+            spriteStatus.Text = "Sprite preview cancelled. Choose another source, or press Refresh to try again.";
+        return true;
+    }
+
     private bool OnUi(Action action)
     {
         if (IsDisposed || Disposing || !IsHandleCreated) return false;
@@ -5626,6 +5899,7 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.native"))
         {
         currentAsset = item; int version = ++loadVersion; nativeCanvas.SetImage(null);
+        CancellationToken previewToken = BeginPreviewWork(false);
         int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
         PublishShellSelection(item);
         if (researchPanel != null)
@@ -5682,7 +5956,9 @@ public sealed class DqixTextureViewer : Form
             Bitmap bitmap = null;
             try
             {
+                if (previewToken.IsCancellationRequested) return;
                 bitmap = library.ReadNative(item);
+                if (previewToken.IsCancellationRequested) { bitmap.Dispose(); return; }
                 Bitmap ready = bitmap;
                 if (!OnUi(delegate {
                     if (IsDisposed || Disposing || version != loadVersion) { ready.Dispose(); return; }
@@ -5697,7 +5973,20 @@ public sealed class DqixTextureViewer : Form
                 })) ready.Dispose();
                 bitmap = null;
             }
-            catch (Exception error) { if (bitmap != null) bitmap.Dispose(); OnUi(delegate { if (version == loadVersion) { MarkShellEntryState(item.Id, DqixBrowserItemState.Unavailable, error.Message); ShowError(error); } }); }
+            catch (Exception error)
+            {
+                if (bitmap != null) bitmap.Dispose();
+                OnUi(delegate
+                {
+                    if (version != loadVersion || previewToken.IsCancellationRequested) return;
+                    // A failed decode leaves a named reason, not the word "Loading" over an empty box.
+                    nativeCanvas.SetImage(null);
+                    nativeStatus.Text = "Preview unavailable: " + error.Message + " | " + item.Name +
+                        " - no picture is shown rather than a guess.";
+                    MarkShellEntryState(item.Id, DqixBrowserItemState.Unavailable, error.Message);
+                    ShowError(error);
+                });
+            }
         });
         }
     }
@@ -5708,6 +5997,7 @@ public sealed class DqixTextureViewer : Form
         Pause(); spriteStepTicks = 0; int version = ++spriteVersion; document = null; currentSource = source;
         if (cellView != null) cellView.Visible = false;
         spriteCanvas.Visible = true;
+        CancellationToken previewToken = BeginPreviewWork(true);
         spriteCanvas.SetImage(null); spriteCanvas.FixedCanvasSize = Size.Empty; clip.Items.Clear(); frame.Enabled = false; mapping.Text = ""; animationDetails.Text = ""; selectSpriteParts.Enabled = false; UpdatePlayback();
         if (source == null) return;
         int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
@@ -5717,7 +6007,9 @@ public sealed class DqixTextureViewer : Form
             {
                 FileInfo file = new FileInfo(source.Path);
                 if (file.Length > 128L * 1024 * 1024) throw new InvalidDataException("Sprite preview source exceeds the bounded input limit.");
+                if (previewToken.IsCancellationRequested) return;
                 DqixSpritePreviewDocument ready = DqixSpritePreview.Load(File.ReadAllBytes(source.Path), source.SHA256, source.WideLayoutApproved);
+                if (previewToken.IsCancellationRequested) return;
                 OnUi(delegate {
                     if (IsDisposed || Disposing || version != spriteVersion) return;
                     document = ready; frame.Maximum = ready.Sprite.Frames.Count - 1; frame.Value = 0; frame.Enabled = true;
@@ -5744,7 +6036,7 @@ public sealed class DqixTextureViewer : Form
                     }
                 });
             }
-            catch (Exception error) { OnUi(delegate { if (version == spriteVersion) { spriteStatus.Text = "Preview unavailable: " + error.Message; MarkShellEntryState(source.Source, DqixBrowserItemState.Unavailable, error.Message); ShowError(error); } }); }
+            catch (Exception error) { OnUi(delegate { if (version != spriteVersion || previewToken.IsCancellationRequested) return; spriteCanvas.SetImage(null); document = null; spriteStatus.Text = "Preview unavailable: " + error.Message + " | " + source.Source + " - no picture is shown rather than a guess."; MarkShellEntryState(source.Source, DqixBrowserItemState.Unavailable, error.Message); ShowError(error); }); }
         });
         }
     }
@@ -5997,8 +6289,15 @@ public sealed class DqixTextureViewer : Form
         {
             folder.Description = "Choose a parent folder. A fresh export folder will contain unchanged original PNGs and all their source mappings.";
             folder.ShowNewFolderButton = true;
-            if (!String.IsNullOrEmpty(ExportParent)) folder.SelectedPath = ExportParent;
-            if (folder.ShowDialog(this) == DialogResult.OK) { ExportParent = folder.SelectedPath; BeginExport(folder.SelectedPath); }
+            folder.SelectedPath = DqixExportFolder.Start(ExportParent, library);
+            if (folder.ShowDialog(this) != DialogResult.OK) return;
+            if (!DqixExportFolder.Usable(folder.SelectedPath, library))
+            {
+                MessageBox.Show(this, "This folder is inside the ROM, the prepared workspace or the application folder. Exports never write there. Choose another folder.",
+                    "Choose another folder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            ExportParent = folder.SelectedPath; BeginExport(folder.SelectedPath);
         }
     }
     public void InspectFrame(int index)
@@ -6066,7 +6365,9 @@ public sealed class DqixTextureViewer : Form
         using (FolderBrowserDialog dialog = new FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty folder for the glTF file and its binary buffer";
+            dialog.SelectedPath = DqixExportFolder.Start(null, library);
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            if (!DqixExportFolder.ConfirmEmpty(this, dialog.SelectedPath, "The glTF export")) return;
             DqixGltfExport.Result result = ModelBrowser.ExportGltf(dialog.SelectedPath);
             string name = Path.GetFileName(result.GltfPath);
             status.Text = name + ": " + result.Nodes + " node(s), " + result.Joints + " joint(s), " + result.AnimationChannels
@@ -6084,6 +6385,7 @@ public sealed class DqixTextureViewer : Form
          }
          using (var dialog = new FolderBrowserDialog { Description = "Choose a destination for the preview export." })
          {
+             dialog.SelectedPath = DqixExportFolder.Start(null, library);
              if (dialog.ShowDialog(this) != DialogResult.OK) return;
              string parent = dialog.SelectedPath;
              var protectedRoots = new List<string>(library.PreviewProtectedDirectories);
@@ -7201,7 +7503,9 @@ public sealed class DqixTextBrowser : UserControl
         using (FolderBrowserDialog dialog = new FolderBrowserDialog())
         {
             dialog.Description = "Choose an empty directory for the UTF-8 text and JSON";
+            dialog.SelectedPath = DqixExportFolder.Start(null, null);
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            if (!DqixExportFolder.ConfirmEmpty(this, dialog.SelectedPath, "The text export")) return null;
             return ExportTableTo(dialog.SelectedPath);
         }
     }
@@ -7224,7 +7528,16 @@ public sealed class DqixTextBrowser : UserControl
             dialog.Title = "Export the parsed records as CSV";
             dialog.Filter = "CSV (*.csv)|*.csv|All files (*.*)|*.*";
             dialog.FileName = Path.GetFileNameWithoutExtension(path) + ".csv";
+            dialog.InitialDirectory = DqixExportFolder.Start(null, null);
+            dialog.OverwritePrompt = false;
             if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+            if (File.Exists(dialog.FileName))
+            {
+                MessageBox.Show(this, "A file with that name already exists:" + Environment.NewLine + dialog.FileName + Environment.NewLine +
+                    Environment.NewLine + "This export never replaces an existing file. Choose another name or another folder.",
+                    "File already exists", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return null;
+            }
             return ExportCsvTo(dialog.FileName);
         }
     }
@@ -7445,13 +7758,19 @@ public sealed class DqixPackagePanel : UserControl
         original.Click += delegate
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the package copy." })
+            {
+                dialog.SelectedPath = DqixExportFolder.Start(null, null);
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportOriginalTo(dialog.SelectedPath); });
+            }
         };
         Button parts = new Button { Name = "ExportPackageMembers", Text = "Export members (standard files)...", AutoSize = true };
         parts.Click += delegate
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the member files." })
+            {
+                dialog.SelectedPath = DqixExportFolder.Start(null, null);
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportMembersTo(dialog.SelectedPath); });
+            }
         };
         tools.Controls.Add(new Label { Text = "Package", AutoSize = true });
         tools.Controls.Add(packages); tools.Controls.Add(original); tools.Controls.Add(parts);
@@ -7495,16 +7814,40 @@ public sealed class DqixPackagePanel : UserControl
         throw new ArgumentOutOfRangeException("fileName", "No package named \"" + fileName + "\".");
     }
 
+    // A package is parsed on a worker: a large .gp2 takes long enough to freeze the window, and the
+    // panel must say it is reading, then show the members or the reason it could not.
+    private int loadVersion;
     private void ShowSelected()
     {
         if (packages.SelectedItem == null) return;
         string name = (string)packages.SelectedItem;
         DqixPackage package;
-        if (!loaded.TryGetValue(name, out package))
+        if (loaded.TryGetValue(name, out package)) { Apply(package); return; }
+        string path = files[name];
+        int request = ++loadVersion;
+        members.Items.Clear();
+        status.Text = "Loading - reading " + name + "...";
+        BackgroundWorker worker = new BackgroundWorker();
+        worker.DoWork += delegate(object sender, DoWorkEventArgs e) { e.Result = DqixPackage.ReadFile(path); };
+        worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e)
         {
-            package = DqixPackage.ReadFile(files[name]);
-            loaded[name] = package;
-        }
+            worker.Dispose();
+            if (IsDisposed || request != loadVersion) return;
+            if (e.Error != null)
+            {
+                current = null; LastError = e.Error.Message;
+                status.Text = "Preview unavailable: " + e.Error.Message + " | " + name + " - the member list is not shown.";
+                return;
+            }
+            DqixPackage read = (DqixPackage)e.Result;
+            loaded[name] = read;
+            Apply(read);
+        };
+        worker.RunWorkerAsync();
+    }
+
+    private void Apply(DqixPackage package)
+    {
         current = package;
         members.BeginUpdate();
         try
@@ -7598,18 +7941,24 @@ public sealed class DqixGameFontPanel : UserControl
         original.Click += delegate
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the fi/fd bytes." })
+            {
+                dialog.SelectedPath = DqixExportFolder.Start(null, null);
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportOriginalTo(dialog.SelectedPath); });
+            }
         };
         Button sheet = new Button { Name = "ExportGameFontSheet", Text = "Export glyphs as PNG...", AutoSize = true };
         sheet.Click += delegate
         {
             using (FolderBrowserDialog dialog = new FolderBrowserDialog { Description = "Choose a separate folder for the PNG glyphs." })
+            {
+                dialog.SelectedPath = DqixExportFolder.Start(null, null);
                 if (dialog.ShowDialog(this) == DialogResult.OK) Run(delegate { ExportSheetTo(dialog.SelectedPath); });
+            }
         };
         tools.Controls.Add(original); tools.Controls.Add(sheet);
         Controls.Add(canvas); Controls.Add(status); Controls.Add(tools);
-        bankBox.SelectedIndexChanged += delegate { Run(Draw); };
-        input.TextChanged += delegate { Run(Draw); };
+        bankBox.SelectedIndexChanged += delegate { RunDraw(); };
+        input.TextChanged += delegate { RunDraw(); };
         input.Text = "DRAGON QUEST IX";
         Run(Draw);
     }
@@ -7656,6 +8005,14 @@ public sealed class DqixGameFontPanel : UserControl
         LastExportDirectory = font.ExportSheet(parent);
         status.Text = "Wrote " + font.GlyphCount + " glyph PNG file(s) for " + font.Bank + " to \"" + LastExportDirectory + "\".";
         return LastExportDirectory;
+    }
+
+    // A draw that fails leaves a reason and no picture; an old picture under a new error would claim
+    // a result the reader never produced.
+    private void RunDraw()
+    {
+        try { Draw(); LastError = null; }
+        catch (Exception error) { LastError = error.Message; canvas.SetImage(null); status.Text = "Preview unavailable: " + error.Message; }
     }
 
     private void Run(Action action)

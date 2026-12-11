@@ -828,6 +828,20 @@ public sealed class DqixModelResources
         }
         return groups;
     }
+    // The index cache stores what BuildIndex derived and puts the catalog rows back afterwards, so it
+
+    // needs the same grouping pass. That pass is one streaming read of the occurrence projection (about
+
+    // 50 ms on the prepared workspace); the expensive work stays in the cache.
+
+    public static Dictionary<string, List<DqixCatalogRow>> AdmittedGroups(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token)
+
+    {
+
+        return OccurrenceGroups(occurrences, token, null);
+
+    }
+
     // Add-DqixReplacementMetadata records the decoded resource behind every candidate. The Models
     // section treats a source group as a 3D model when that decoded member is an NSBMD. The same
     // bounded check - without the full Metadata parse, converter verification or native inventory -
@@ -3582,6 +3596,13 @@ public sealed class DqixNsbtx
 
     public static DqixNsbtx Read(byte[] bytes, string source)
     {
+        // 734 texture banks sit inside an LZ10 wrapper. Unpack first, then read the BTX0 with the same
+        // code a plain file uses; a wrapper that will not unpack keeps a named refusal.
+        if (bytes != null && bytes.Length > 0 && bytes[0] == 0x10)
+        {
+            try { bytes = DqixLzDecompressor.Decompress(bytes); }
+            catch (InvalidDataException error) { throw new InvalidDataException("Packed texture bank could not be unpacked: " + error.Message + " (" + source + ")."); }
+        }
         Need(bytes != null && bytes.Length >= 0x14, "NSBTX is too small: " + (bytes == null ? 0 : bytes.Length) + " bytes.");
         Need(bytes.Length <= MaxBytes, "NSBTX size " + bytes.Length + " exceeds " + MaxBytes + " bytes.");
         string stamp = Encoding.ASCII.GetString(bytes, 0, 4);
