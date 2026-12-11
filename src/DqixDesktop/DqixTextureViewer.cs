@@ -2927,6 +2927,10 @@ public sealed class DqixTextureViewer : Form
             step.Detail = "panel is not present in this window";
             return step;
         }
+        // Through the real navigation, so the heading and the navigation column name this panel and
+        // not the one that was open before it.
+        if (tabName == "MapTab") OpenFamily("Maps");
+        else if (tabName == "AllFilesTab") OpenFamily("All Files");
         pages.SelectedTab = page;
         Pump(2500);
         int rows = RowCount(page);
@@ -2952,6 +2956,9 @@ public sealed class DqixTextureViewer : Form
         TabPage page = null;
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "AudioTab") page = candidate;
         if (page == null || AudioBrowser == null) { step.Detail = "panel is not present in this window"; return step; }
+        // Through the real navigation, so the heading, the navigation column and the panel agree in
+        // the picture, exactly as they do when a user clicks Audio.
+        OpenFamily("Audio");
         pages.SelectedTab = page;
         AudioBrowser.SelectFirstEntry();
         Pump(1200);
