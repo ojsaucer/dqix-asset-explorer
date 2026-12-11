@@ -8,6 +8,20 @@ New-Item -ItemType Directory -Path $dir -Force | Out-Null
 function Set-U16([byte[]]$Buffer, [int]$At, [int]$Value) { $Buffer[$At] = [byte]($Value -band 0xFF); $Buffer[$At + 1] = [byte](($Value -shr 8) -band 0xFF) }
 function Set-U32([byte[]]$Buffer, [int]$At, [long]$Value) { for ($i = 0; $i -lt 4; $i++) { $Buffer[$At + $i] = [byte](($Value -shr (8 * $i)) -band 0xFF) } }
 function Set-Text([byte[]]$Buffer, [int]$At, [string]$Text) { for ($i = 0; $i -lt $Text.Length; $i++) { $Buffer[$At + $i] = [byte][char]$Text[$i] } }
+# A sequence WAV states its own length and limit in a LIST/INFO chunk after the samples, so the tests
+# read the data chunk and the statement separately instead of comparing whole files.
+function Get-WavParts([byte[]]$Wav) {
+    $at = 12; $data = -1; $info = ''
+    while ($at + 8 -le $Wav.Length) {
+        $id = [Text.Encoding]::ASCII.GetString($Wav, $at, 4)
+        $size = [BitConverter]::ToInt32($Wav, $at + 4)
+        if ($size -lt 0 -or $at + 8 + $size -gt $Wav.Length) { break }
+        if ($id -eq 'data') { $data = $size }
+        elseif ($id -eq 'LIST') { $info = [Text.Encoding]::ASCII.GetString($Wav, $at + 8, $size) }
+        $at += 8 + $size + ($size -band 1)
+    }
+    return [pscustomobject]@{ Data = $data; Info = $info }
+}
 
 # A synthetic SDAT laid out the way the retail files are: header block table, INFO lists that point
 # at small entry records, a FAT of absolute offsets, and a FILE block holding one SWAR (PCM8, PCM16,
@@ -264,10 +278,11 @@ try {
     $browser.SelectSequence(0)
     if (-not $browser.SequencePlaybackEnabled) { throw 'sequence playback stayed disabled after a sequence was selected' }
     $panelRender = $browser.RenderSelectedSequence()
-    if ($panelRender.Voices -ne 1 -or $panelRender.Wav.Length -ne $render.Wav.Length) { throw 'the panel render differs from the direct render' }
+    if ($panelRender.Voices -ne 1 -or (Get-WavParts $panelRender.Wav).Data -ne (Get-WavParts $render.Wav).Data) { throw 'the panel render differs from the direct render' }
     $seqWav = Join-Path $dir 'sequence-out.wav'
     [void]$browser.ExportSelectedSequenceWavTo($seqWav)
-    if (-not (Test-Path -LiteralPath $seqWav) -or (Get-Item -LiteralPath $seqWav).Length -ne $render.Wav.Length) { throw 'sequence WAV export wrote the wrong bytes' }
+    if (-not (Test-Path -LiteralPath $seqWav)) { throw 'sequence WAV export wrote no file' }
+    if ((Get-WavParts ([IO.File]::ReadAllBytes($seqWav))).Data -ne (Get-WavParts $render.Wav).Data) { throw 'sequence WAV export wrote the wrong samples' }
     $seqRefused = $null
     try { [void]$browser.ExportSelectedSequenceWavTo($seqWav) } catch { $seqRefused = $_.Exception.Message }
     if ($null -eq $seqRefused) { throw 'sequence WAV export overwrote an existing file' }
@@ -398,8 +413,8 @@ try {
         throw "full export length: $($fbFull.Preview) $($fbFull.Milliseconds) ms for $($fbFull.SequenceTicks) tick(s)"
     }
     # The cap is the recorded length, not a claim: 15,000 ms at 32,768 Hz is exactly 491,520 frames.
-    if ($fbPreview.Milliseconds -ne 15000 -or $fbPreview.Wav.Length -ne 44 + 491520 * 2) {
-        throw "preview length: $($fbPreview.Milliseconds) ms, $($fbPreview.Wav.Length) byte(s)"
+    if ($fbPreview.Milliseconds -ne 15000 -or (Get-WavParts $fbPreview.Wav).Data -ne 491520 * 2) {
+        throw "preview length: $($fbPreview.Milliseconds) ms, $((Get-WavParts $fbPreview.Wav).Data) data byte(s)"
     }
     Write-Output "PASS: A bounded preview stops at 15 s ($($fbPreview.Milliseconds) ms, 10 notes skipped) while the full export runs to the sequence end ($($fbFull.Milliseconds) ms)"
 
@@ -437,7 +452,14 @@ try {
     $panelFullPath = Join-Path $dir 'sequence-b-full.wav'
     [void]$live.ExportSelectedSequenceWavTo($panelFullPath)
     if (-not $panelPreview.Preview -or $panelPreview.Milliseconds -gt 15000) { throw 'the panel preview is not bounded' }
-    if ((Get-Item -LiteralPath $panelFullPath).Length -le $panelPreview.Wav.Length) { throw 'the panel export is not full length' }
+    if ((Get-WavParts ([IO.File]::ReadAllBytes($panelFullPath))).Data -le (Get-WavParts $panelPreview.Wav).Data) { throw 'the panel export is not full length' }
+    $previewInfo = (Get-WavParts $panelPreview.Wav).Info
+    if ($previewInfo -notmatch 'Bounded preview' -or $previewInfo -notmatch 'never truncated') { throw "the preview WAV does not state its bound: $previewInfo" }
+    $exportInfo = (Get-WavParts ([IO.File]::ReadAllBytes($panelFullPath))).Info
+    if ($exportInfo -notmatch 'Full sequence' -or $exportInfo -notmatch 'nothing truncated' -or $exportInfo -notmatch 'Export ceiling') { throw "the exported WAV does not state its own length and limit: $exportInfo" }
+    Write-Output 'PASS: Each sequence WAV states in its own bytes what it is and which limit applied'
+    $live.CancelAudioWork()
+    if ($live.WorkRunning) { throw 'cancel left a render running' }
     $live.Dispose()
     Write-Output 'PASS: The panel plays a bounded preview and exports the full sequence'
 
