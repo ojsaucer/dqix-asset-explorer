@@ -437,6 +437,14 @@ public static class DqixRomCensus
             e.Signature = DqixCensusRules.Signature(head);
             e.Family = DqixCensusRules.FamilyOf(key, head, size);
             e.Structure = DqixCensusRules.Check(e.Family, head, size);
+            // A PAC is a container the browser's structure check does not know. The application's own
+            // DqixGraphics.ReadPac is the reader; IsPac is its header rule.
+            if (size >= 160 && String.Equals(e.Family, "package", StringComparison.OrdinalIgnoreCase)
+                && e.Structure.StartsWith("refused", StringComparison.Ordinal))
+            {
+                byte[] pacBytes = Slice(rom, (int)off, (int)size);
+                if (IsPac(pacBytes)) e.Structure = "ok (PAC)";
+            }
             if (size == 0) { empty++; e.Note = "empty"; }
 
             romRows.Add(e);
@@ -538,17 +546,46 @@ public static class DqixRomCensus
             familyRows.Add(row);
         }
 
-        // Occurrence totals per capability, both layers, from the frozen proof table.
-        int readOcc = 0, readUnique = 0, previewOcc = 0, previewUnique = 0, exportOcc = 0, exportUnique = 0;
-        CountCapability(families, proofTable, ref readOcc, ref readUnique, ref previewOcc, ref previewUnique, ref exportOcc, ref exportUnique);
-        CountCapability(memberFamilies, proofTable, ref readOcc, ref readUnique, ref previewOcc, ref previewUnique, ref exportOcc, ref exportUnique);
+        // Per-occurrence capability, both layers. Each row inherits its family's proven path (the
+        // frozen ledger) and is counted on its own; a row whose own structure check refused is counted
+        // in RefusedStructure. Two denominators are printed: every occurrence, and every occurrence
+        // without the 35 ARM9 overlays and the .svn-base leftovers.
+        List<DqixCensusEntry> allRows = new List<DqixCensusEntry>(romRows);
+        allRows.AddRange(memberRows);
+        int allOcc = 0, adjustedOcc = 0, excludedOcc = 0;
+        int readAll = 0, readAdj = 0, previewAll = 0, previewAdj = 0, exportAll = 0, exportAdj = 0;
+        int refusedAll = 0, refusedAdj = 0, noReaderAll = 0, noReaderAdj = 0;
+        foreach (DqixCensusEntry row in allRows)
+        {
+            bool excluded = IsCode(row.Path)
+                || (row.Note != null && row.Note.IndexOf("version-control", StringComparison.Ordinal) >= 0);
+            allOcc++;
+            if (excluded) excludedOcc++; else adjustedOcc++;
+            bool refusedHere = row.Structure != null && row.Structure.StartsWith("refused", StringComparison.Ordinal);
+            if (refusedHere) { refusedAll++; if (!excluded) refusedAdj++; }
+            DqixCensusProof proof;
+            if (!proofTable.TryGetValue(row.Family, out proof) || proof == null) { noReaderAll++; if (!excluded) noReaderAdj++; continue; }
+            if (proof.FilesProved != 0) { readAll++; if (!excluded) readAdj++; }
+            else { noReaderAll++; if (!excluded) noReaderAdj++; }
+            if (proof.PreviewProved != 0) { previewAll++; if (!excluded) previewAdj++; }
+            if (proof.ExportProved != 0) { exportAll++; if (!excluded) exportAdj++; }
+        }
         Dictionary<string, object> capability = new Dictionary<string, object>();
-        capability["Occurrences"] = fileCount + memberCount;
-        capability["NativeReader"] = readOcc;
-        capability["Preview"] = previewOcc;
-        capability["ConvertedExport"] = exportOcc;
-        capability["RawExportAll"] = fileCount + memberCount;
-        capability["NoNativeReader"] = fileCount + memberCount - readOcc;
+        capability["Occurrences"] = allOcc;
+        capability["ExcludedOccurrences"] = excludedOcc;
+        capability["AdjustedOccurrences"] = adjustedOcc;
+        capability["RawExportAll"] = allOcc;
+        capability["RawExportAdjusted"] = adjustedOcc;
+        capability["NativeReader"] = readAll;
+        capability["NativeReaderAdjusted"] = readAdj;
+        capability["Preview"] = previewAll;
+        capability["PreviewAdjusted"] = previewAdj;
+        capability["ConvertedExport"] = exportAll;
+        capability["ConvertedExportAdjusted"] = exportAdj;
+        capability["NoNativeReader"] = noReaderAll;
+        capability["NoNativeReaderAdjusted"] = noReaderAdj;
+        capability["RefusedStructure"] = refusedAll;
+        capability["RefusedStructureAdjusted"] = refusedAdj;
 
         Dictionary<string, object> population = new Dictionary<string, object>();
         population["Occurrences"] = fileCount;
@@ -668,6 +705,8 @@ public static class DqixRomCensus
             e.Family = DqixCensusRules.FamilyOf(key, head, data.Length);
             e.Structure = DqixCensusRules.Check(e.Family, head, data.Length);
             if (data.Length == 0) { memberEmpty++; e.Note = "empty"; }
+            if (key.ToLowerInvariant().IndexOf(".svn", StringComparison.Ordinal) >= 0)
+                e.Note = "not a game resource: version-control leftover";
             if (member.Compressed) { compressedMembers++; e.Note = "stored compressed, type " + member.CompressionType; }
             rows.Add(e);
             memberCount++;
@@ -698,6 +737,7 @@ public static class DqixRomCensus
     static List<Member> PackageMembers(byte[] payload)
     {
         List<Member> result = new List<Member>();
+        if (IsPac(payload)) return PacRead(payload);
         if (IsNarc(payload))
         {
             List<Member> members = NarcRead(payload);
@@ -1054,20 +1094,6 @@ public static class DqixRomCensus
         return output;
     }
 
-    static void CountCapability(Dictionary<string, Agg> families, Dictionary<string, DqixCensusProof> proofs,
-        ref int readOcc, ref int readUnique, ref int previewOcc, ref int previewUnique,
-        ref int exportOcc, ref int exportUnique)
-    {
-        foreach (KeyValuePair<string, Agg> pair in families)
-        {
-            DqixCensusProof proof;
-            if (!proofs.TryGetValue(pair.Key, out proof) || proof == null) continue;
-            if (proof.FilesProved != 0) { readOcc += pair.Value.Occ; readUnique += pair.Value.Unique.Count; }
-            if (proof.PreviewProved != 0) { previewOcc += pair.Value.Occ; previewUnique += pair.Value.Unique.Count; }
-            if (proof.ExportProved != 0) { exportOcc += pair.Value.Occ; exportUnique += pair.Value.Unique.Count; }
-        }
-    }
-
     static long SumUnique(Dictionary<string, long> map, HashSet<string> keys)
     {
         long total = 0;
@@ -1165,7 +1191,54 @@ public static class DqixRomCensus
         return b.Length >= 16 && b[0] == 'N' && b[1] == 'A' && b[2] == 'R' && b[3] == 'C';
     }
 
-    static bool IsPackage(byte[] b) { return IsNarc(b) || IsGpc(b); }
+    static bool IsPackage(byte[] b) { return IsNarc(b) || IsGpc(b) || IsPac(b); }
+
+    // The PAC named-entry chain, read with the same header rule as DqixGraphics.ReadPac: a 64-byte
+    // name field, header size 80 at +64, data size at +68, next-entry distance at +72, data at +80.
+    // The chain ends with an 80-byte zero record or size=step=0xFFFFFFFF.
+    static bool IsPac(byte[] b)
+    {
+        if (b.Length < 160) return false;
+        int nul = -1;
+        for (int i = 0; i < 64; i++) if (b[i] == 0) { nul = i; break; }
+        if (nul < 1) return false;
+        for (int i = 0; i < nul; i++) { byte c = b[i]; if (c < 0x20 || c > 0x7E) return false; }
+        if (G32(b, 64) != 80) return false;
+        long size = G32(b, 68), step = G32(b, 72);
+        return step == ((80 + size + 15) & ~15L) && size < Int32.MaxValue;
+    }
+
+    static List<Member> PacRead(byte[] b)
+    {
+        List<Member> result = new List<Member>();
+        int offset = 0;
+        while (true)
+        {
+            Require(offset + 80 <= b.Length, "PAC record is truncated.");
+            bool zero = true;
+            for (int i = 0; i < 80; i++) if (b[offset + i] != 0) { zero = false; break; }
+            if (zero)
+            {
+                // The terminator is an 80-byte zero record. Real PACs pad the file with zeros after it;
+                // bg_btl3.pac ends with 1,392 zero bytes after its terminator.
+                for (int p = offset + 80; p < b.Length; p++) Require(b[p] == 0, "PAC data follows the end marker.");
+                return result;
+            }
+            int nul = -1;
+            for (int i = 0; i < 64; i++) if (b[offset + i] == 0) { nul = i; break; }
+            Require(nul >= 1, "PAC filename lacks a NUL terminator.");
+            Require(G32(b, offset + 64) == 80, "Unsupported PAC header.");
+            long size = G32(b, offset + 68), step = G32(b, offset + 72);
+            Require(step == ((80 + size + 15) & ~15L) && size <= Int32.MaxValue, "PAC next-entry distance mismatch.");
+            Member member = new Member();
+            member.Index = result.Count; member.Offset = offset + 80; member.Length = (int)size;
+            member.Data = Slice(b, member.Offset, member.Length);
+            member.Name = Encoding.ASCII.GetString(b, offset, nul);
+            result.Add(member);
+            Require(result.Count <= 100000, "PAC entry limit exceeded.");
+            offset += (int)step;
+        }
+    }
 
     // NARC filename table (BTNF), walked the same way DqixArchiveExtraction walks it. A failed walk
     // returns no names, and the members keep their numeric identities.

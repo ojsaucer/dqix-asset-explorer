@@ -24,6 +24,8 @@ Write-Host ("fat entries: " + $summary.Population.Occurrences + " named " + $sum
 Write-Host ("unique contents: " + $summary.Population.UniqueContents + " duplicates hidden: " + $summary.Population.DuplicateOccurrencesHidden)
 Write-Host ("bytes: " + $summary.Population.Bytes + " unique bytes: " + $summary.Population.UniqueBytes + " empty: " + $summary.Population.EmptyOccurrences)
 Write-Host ("elapsed: " + $summary.ElapsedSeconds + " s, " + $summary.OccurrencesPerSecond + " entries/s, " + $summary.BytesPerSecond + " bytes/s")
+Write-Host ("capability: all " + $summary.Capability.Occurrences + " raw " + $summary.Capability.RawExportAll + " reader " + $summary.Capability.NativeReader + " preview " + $summary.Capability.Preview + " export " + $summary.Capability.ConvertedExport + " no-reader " + $summary.Capability.NoNativeReader + " refused-structure " + $summary.Capability.RefusedStructure)
+Write-Host ("capability without code and .svn-base: " + $summary.Capability.AdjustedOccurrences + " raw " + $summary.Capability.RawExportAdjusted + " reader " + $summary.Capability.NativeReaderAdjusted + " preview " + $summary.Capability.PreviewAdjusted + " export " + $summary.Capability.ConvertedExportAdjusted + " no-reader " + $summary.Capability.NoNativeReaderAdjusted + " refused-structure " + $summary.Capability.RefusedStructureAdjusted + " excluded " + $summary.Capability.ExcludedOccurrences)
 Write-Host 'families (occurrences, unique, bytes, reader, preview, export):'
 foreach ($family in $summary.Families) {
     Write-Host ("  " + $family.Family + ": " + $family.Occurrences + " / " + $family.UniqueContents + " / " + $family.Bytes + " / " + $family.NativeReader + " / " + $family.Preview + " / " + $family.ConvertedExport)
