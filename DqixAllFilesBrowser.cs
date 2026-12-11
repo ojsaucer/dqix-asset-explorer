@@ -2734,6 +2734,8 @@ public sealed class DqixCapabilityProbe
         catch (InvalidDataException error) { return DqixStructureCheck.RefusedPrefix + error.Message; }
         catch (IOException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
         catch (UnauthorizedAccessException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        // A reader that throws anything else is a refusal for this file, never a dead run.
+        catch (Exception error) { return DqixStructureCheck.RefusedPrefix + "reader failed: " + error.Message; }
     }
 
     static string TextReader(string fullPath, DqixResourceCapability row)
@@ -2748,6 +2750,8 @@ public sealed class DqixCapabilityProbe
         catch (InvalidDataException error) { return DqixStructureCheck.RefusedPrefix + error.Message; }
         catch (IOException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
         catch (UnauthorizedAccessException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        // A reader that throws anything else is a refusal for this file, never a dead run.
+        catch (Exception error) { return DqixStructureCheck.RefusedPrefix + "reader failed: " + error.Message; }
     }
 
     // The settlement pass: family totals first, then each row, because a proof can only be compared
@@ -2771,8 +2775,13 @@ public sealed class DqixCapabilityProbe
         bool wholeFamily = proof != null && proof.FilesProved >= total;
         bool decoded = checkedOk || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily);
         bool readerExists = proof != null && (proof.FilesProved != 0 || proof.PreviewProved != 0 || proof.ExportProved != 0);
-        bool previewable = decoded && proof != null && proof.PreviewProved != 0;
-        bool exportable = previewable && proof != null && proof.ExportProved != 0;
+        // A per-file claim is a family-wide claim: the code path alone is not enough. A -1 count means
+        // the receipt has no number, so it covers nothing, and a count smaller than the family leaves
+        // the file partially supported with the count named in its reason.
+        bool previewCovered = proof != null && (proof.PreviewProved < 0 ? wholeFamily : proof.PreviewProved >= total);
+        bool previewable = decoded && previewCovered;
+        bool exportCovered = proof != null && (proof.ExportProved < 0 ? previewCovered : proof.ExportProved >= total);
+        bool exportable = previewable && exportCovered;
 
         row.Identified = row.Identified || (proof != null && row.Family != "unknown");
         row.ReadBy = proof == null ? String.Empty : (proof.Reader ?? String.Empty);
