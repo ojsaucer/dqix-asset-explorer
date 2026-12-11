@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Text;
 
 // One rule for every export destination. The caller names the place, the exported name must be a
 // plain file name, an existing file or a folder that already holds files is refused, and a destination
@@ -50,6 +52,13 @@ public static class DqixExportRules
         }
     }
 
+    // The containment rule alone, for a caller that has its own message for the destination.
+    public static void AssertAllowed(string path, string what)
+    {
+        if (String.IsNullOrEmpty(path)) throw new ArgumentException("A " + what + " is required.");
+        EnsureAllowed(Path.GetFullPath(path), what);
+    }
+
     // A validated export name: non-empty, bounded, no separator and no reserved character.
     public static string Name(string value, string what)
     {
@@ -69,6 +78,150 @@ public static class DqixExportRules
         if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
         if (!overwriteAllowed && Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length > 0)
             throw new IOException("Export refused: \"" + full + "\" already holds files; choose an empty folder.");
+    }
+
+    // A basket is a folder of exported files that appears complete or not at all. The files are written
+    // into "<destination>.partial-<id>" beside the destination, a manifest is written last, and the
+    // folder is then moved into place in one step. A process that dies before the move leaves only the
+    // partial folder, which the next export for the same destination removes. Nothing is ever written
+    // into the destination itself, so a half-written basket cannot look finished.
+    public sealed class DqixExportBasket : IDisposable
+    {
+        public const string ManifestName = "basket.json";
+        public const string PartialJournal = "basket.partial.txt";
+        public const string PartialSuffix = ".partial-";
+
+        public string Destination;
+        public string Folder;
+        bool committed;
+        bool keep;
+
+        /// <summary>Starts a basket for a destination that holds nothing yet.</summary>
+        public static DqixExportBasket Create(string destination)
+        {
+            if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination folder is required.");
+            string full = Path.GetFullPath(destination);
+            // Containment first, so a protected location keeps its own message; then the destination
+            // itself, so a basket that is already there is named as a basket.
+            AssertAllowed(full, "destination folder");
+            if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
+            if (Directory.Exists(full))
+                throw new IOException("Export refused: \"" + full + "\" already holds a basket or other files; a basket is written into a new folder. Choose a new name.");
+            Recover(full);
+            DqixExportBasket basket = new DqixExportBasket();
+            basket.Destination = full;
+            basket.Folder = full + PartialSuffix + Guid.NewGuid().ToString("N").Substring(0, 8);
+            Directory.CreateDirectory(basket.Folder);
+            WriteText(Path.Combine(basket.Folder, PartialJournal),
+                "destination=" + full + "\r\nstarted=" + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + "\r\n");
+            return basket;
+        }
+
+        /// <summary>
+        /// Removes the unfinished attempts for this destination and returns what it removed. An attempt
+        /// that names another destination, or that has no journal, is left alone: it is not ours.
+        /// </summary>
+        public static IList<string> Recover(string destination)
+        {
+            List<string> removed = new List<string>();
+            if (String.IsNullOrEmpty(destination)) return removed;
+            string full = Path.GetFullPath(destination);
+            string parent = Path.GetDirectoryName(full);
+            if (String.IsNullOrEmpty(parent) || !Directory.Exists(parent)) return removed;
+            string prefix = Path.GetFileName(full) + PartialSuffix;
+            foreach (string folder in Directory.GetDirectories(parent, prefix + "*"))
+            {
+                string name = Path.GetFileName(folder);
+                if (name.Length <= prefix.Length || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                string journal = Path.Combine(folder, PartialJournal);
+                if (!File.Exists(journal)) continue;
+                if (!String.Equals(ReadDestination(journal), full, StringComparison.OrdinalIgnoreCase)) continue;
+                try
+                {
+                    Directory.Delete(folder, true);
+                    removed.Add(folder);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            return removed;
+        }
+
+        /// <summary>Writes the manifest and moves the folder into place in one step.</summary>
+        public void Commit()
+        {
+            if (committed) return;
+            List<string> names = new List<string>();
+            foreach (string file in Directory.GetFiles(Folder))
+            {
+                string name = Path.GetFileName(file);
+                if (!String.Equals(name, PartialJournal, StringComparison.OrdinalIgnoreCase)) names.Add(name);
+            }
+            names.Sort(StringComparer.Ordinal);
+            WriteText(Path.Combine(Folder, ManifestName), Manifest(names));
+            File.Delete(Path.Combine(Folder, PartialJournal));
+            if (Directory.Exists(Destination))
+            {
+                if (Directory.GetFileSystemEntries(Destination).Length > 0)
+                {
+                    // Something took the name while the basket was written. The basket is kept, so no
+                    // work is lost, and the caller is told where it is.
+                    keep = true;
+                    throw new IOException("Export refused: \"" + Destination + "\" appeared while the basket was written; the basket is kept at \"" + Folder + "\".");
+                }
+                Directory.Delete(Destination);
+            }
+            Directory.Move(Folder, Destination);
+            committed = true;
+        }
+
+        /// <summary>A basket that was not committed removes its own temporary folder.</summary>
+        public void Dispose()
+        {
+            if (committed || keep) return;
+            try { if (Directory.Exists(Folder)) Directory.Delete(Folder, true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        static string ReadDestination(string journal)
+        {
+            try
+            {
+                foreach (string line in File.ReadAllLines(journal))
+                    if (line.StartsWith("destination=", StringComparison.Ordinal)) return line.Substring("destination=".Length);
+            }
+            catch (IOException) { }
+            return null;
+        }
+
+        string Manifest(List<string> names)
+        {
+            StringBuilder text = new StringBuilder();
+            text.Append("{\r\n  \"SchemaVersion\": 1,\r\n  \"Kind\": \"dqix-export-basket\",\r\n  \"Destination\": \"").Append(Quote(Destination)).Append("\",\r\n  \"Files\": [");
+            for (int i = 0; i < names.Count; i++)
+            {
+                if (i > 0) text.Append(", ");
+                text.Append('"').Append(Quote(names[i])).Append('"');
+            }
+            text.Append("],\r\n  \"CreatedUtc\": \"").Append(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)).Append("\"\r\n}\r\n");
+            return text.ToString();
+        }
+
+        static string Quote(string value)
+        {
+            return (value ?? String.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
+        }
+
+        static void WriteText(string path, string text)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                byte[] bytes = new UTF8Encoding(false, true).GetBytes(text);
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(true);
+            }
+        }
     }
 
     // A destination file that does not exist yet.

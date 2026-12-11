@@ -365,36 +365,35 @@ public static class DqixGameplayData
         if (rows == null) throw new InvalidDataException("Rows are required.");
         if (String.IsNullOrEmpty(destination)) throw new InvalidDataException("A destination directory is required.");
         string full = Path.GetFullPath(destination);
-        DqixExportRules.RequireNewFolder(full);
-        Directory.CreateDirectory(full);
-        try
+        // The basket is the transaction: the three files go into a temporary folder beside the
+        // destination, the manifest is written last, and the folder is moved into place in one step. A
+        // cancel or a killed process leaves the destination absent, never half written, and the next
+        // export for the same destination removes the unfinished attempt.
+        using (DqixExportRules.DqixExportBasket basket = DqixExportRules.DqixExportBasket.Create(full))
         {
-        string csvPath = Path.Combine(full, stem + ".csv");
-        string jsonPath = Path.Combine(full, stem + ".json");
-        string notePath = Path.Combine(full, stem + ".schema.md");
-        Check(cancelled);
-        File.WriteAllText(csvPath, ToCsv(rows), new UTF8Encoding(false));
-        Check(cancelled);
-        string json = ToJson(rows);
-        File.WriteAllText(jsonPath, json, new UTF8Encoding(false));
-        Check(cancelled);
-        File.WriteAllText(notePath, SchemaNote(), new UTF8Encoding(false));
-        Check(cancelled);
-        List<DqixGameplayRow> readBack = ReadCsv(File.ReadAllText(csvPath));
-        string difference = Compare(rows, readBack);
-        if (difference != null) throw new InvalidDataException("The CSV does not read back as written: " + difference);
-        string again = ToJson(readBack);
-        if (!String.Equals(again, json, StringComparison.Ordinal))
-            throw new InvalidDataException("The JSON built from the CSV differs from the written JSON.");
-        // A cancel that arrived while the last file was being written still removes everything, so a
-        // cancelled export never leaves a complete-looking folder behind.
-        Check(cancelled);
-        return rows.Count + " row(s); CSV reads back identical field by field; JSON rebuilt from the CSV is byte-identical.";
-        }
-        catch (OperationCanceledException)
-        {
-            try { Directory.Delete(full, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-            throw;
+            string folder = basket.Folder;
+            string csvPath = Path.Combine(folder, stem + ".csv");
+            string jsonPath = Path.Combine(folder, stem + ".json");
+            string notePath = Path.Combine(folder, stem + ".schema.md");
+            Check(cancelled);
+            File.WriteAllText(csvPath, ToCsv(rows), new UTF8Encoding(false));
+            Check(cancelled);
+            string json = ToJson(rows);
+            File.WriteAllText(jsonPath, json, new UTF8Encoding(false));
+            Check(cancelled);
+            File.WriteAllText(notePath, SchemaNote(), new UTF8Encoding(false));
+            Check(cancelled);
+            List<DqixGameplayRow> readBack = ReadCsv(File.ReadAllText(csvPath));
+            string difference = Compare(rows, readBack);
+            if (difference != null) throw new InvalidDataException("The CSV does not read back as written: " + difference);
+            string again = ToJson(readBack);
+            if (!String.Equals(again, json, StringComparison.Ordinal))
+                throw new InvalidDataException("The JSON built from the CSV differs from the written JSON.");
+            // A cancel that arrived while the last file was being written still removes everything, so a
+            // cancelled export never leaves a complete-looking folder behind.
+            Check(cancelled);
+            basket.Commit();
+            return rows.Count + " row(s); CSV reads back identical field by field; JSON rebuilt from the CSV is byte-identical.";
         }
     }
 
