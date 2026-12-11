@@ -200,6 +200,11 @@ namespace Dqix.Preparation
             foreach (IssueRow issue in context.Issues) { if (issue.Status == "failed") failed.Add(issue); else unresolved.Add(issue); }
             WriteReport(context, "failed.csv", failed, IssueColumns);
             WriteReport(context, "unresolved.csv", unresolved, IssueColumns);
+            // A staged body writes into a temporary folder and is moved into place afterwards, so the
+            // records must name the folder the stage will occupy. Otherwise every path in them points at
+            // a temporary folder that does not exist once the move has happened.
+            if (!String.IsNullOrEmpty(declaredOutput) && !String.Equals(Path.GetFullPath(declaredOutput), output, StringComparison.OrdinalIgnoreCase))
+                RewriteRecordedRoot(context.Output, output, Path.GetFullPath(declaredOutput), new string[] { "files.csv", "images.csv", "failed.csv", "unresolved.csv" });
 
             Summary summary = new Summary
             {
@@ -714,6 +719,19 @@ namespace Dqix.Preparation
             text.Append("                    ]\r\n");
             text.Append("}\r\n");
             File.WriteAllText(Path.Combine(context.Output, "summary.json"), text.ToString(), new UTF8Encoding(true));
+        }
+
+        /// <summary>Replaces the temporary folder in a record's text with the folder the stage will occupy.</summary>
+        static void RewriteRecordedRoot(string folder, string built, string declared, string[] names)
+        {
+            foreach (string name in names)
+            {
+                string path = Path.Combine(folder, name);
+                if (!File.Exists(path)) continue;
+                string text = File.ReadAllText(path);
+                if (text.IndexOf(built, StringComparison.Ordinal) < 0) continue;
+                File.WriteAllText(path, text.Replace(built, declared), new UTF8Encoding(true));
+            }
         }
 
         static string JsonEscape(string value)

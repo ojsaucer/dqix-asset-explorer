@@ -33,7 +33,7 @@ namespace Dqix.Preparation
     public static class PreparationIdentityCalculator
     {
         public const string DataPrefix = "dqix-data-fingerprint-2";
-        public const string StagePrefix = "dqix-stage-key-1";
+        public const string StagePrefix = StageKeyBuilder.StagePrefix;
         // Must reproduce the script's Sort-Object order exactly or the build name changes. Windows
         // PowerShell sorts with the NLS tables, which give the hyphen no weight: "dqix-asset-links.json"
         // sorts after "DqixArchiveExtraction.cs". A culture comparer from .NET 5 (ICU) sorts them the
@@ -122,29 +122,48 @@ namespace Dqix.Preparation
                 if (!File.Exists(path)) throw new FileNotFoundException("The pinned converter is missing.", path);
                 hashes[toolPath] = HashFile(path);
             }
+            // The C# body that produces each stage's bytes is a declared dependency of that stage, so a
+            // change to a body moves its stage's key and nothing upstream of it. A body that is missing
+            // fails here, before a build folder is created, instead of leaving a stage unbound.
+            foreach (StageDefinition stage in stages)
+            {
+                foreach (string body in stage.Bodies)
+                {
+                    string path = Path.Combine(root, body);
+                    if (!File.Exists(path))
+                        throw new FileNotFoundException("Stage " + stage.Name + " declares a body that is missing; the identity cannot be computed.", path);
+                    if (!hashes.ContainsKey(body)) hashes[body] = HashFile(path);
+                }
+            }
 
             PreparationIdentity identity = new PreparationIdentity { RomSHA256 = romSha256, ToolSHA256 = String.IsNullOrEmpty(toolPath) ? null : hashes[toolPath] };
             foreach (StageDefinition stage in stages) identity.Stages[stage.Name] = stage;
 
             List<string> dataNames = new List<string>();
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-            Dictionary<string, List<string>> dependencies = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            Dictionary<string, List<KeyValuePair<string, string>>> dependencies = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.Ordinal);
             foreach (StageDefinition stage in stages)
             {
-                List<string> own = new List<string>();
+                List<KeyValuePair<string, string>> own = new List<KeyValuePair<string, string>>();
                 foreach (string name in stage.Files)
                 {
                     if (!allow.Contains(name)) throw new InvalidDataException("Stage " + stage.Name + " depends on a file that is not release-allowlisted: " + name);
                     if (application.Contains(name)) throw new InvalidDataException("Stage " + stage.Name + " depends on an application-only file: " + name);
                     if (!hashes.ContainsKey(name)) throw new InvalidDataException("Stage " + stage.Name + " dependency has no verified hash: " + name);
-                    own.Add(name);
+                    own.Add(new KeyValuePair<string, string>(name, hashes[name]));
                     if (seen.Add(name)) dataNames.Add(name);
                 }
                 foreach (string name in LegacySources.ForStage(stage.Name))
                 {
                     if (!hashes.ContainsKey(name)) throw new InvalidDataException("Stage " + stage.Name + " declares an unknown retired source: " + name);
-                    own.Add(name);
+                    own.Add(new KeyValuePair<string, string>(name, hashes[name]));
                     if (seen.Add(name)) dataNames.Add(name);
+                }
+                foreach (string body in stage.Bodies)
+                {
+                    if (!hashes.ContainsKey(body)) throw new InvalidDataException("Stage " + stage.Name + " body has no verified hash: " + body);
+                    own.Add(new KeyValuePair<string, string>(body, hashes[body]));
+                    if (seen.Add(body)) dataNames.Add(body);
                 }
                 dependencies[stage.Name] = own;
             }
@@ -171,31 +190,7 @@ namespace Dqix.Preparation
             identity.ApplicationLines = applicationLines;
             identity.ApplicationFingerprint = CanonicalHash(String.Join("\n", applicationLines));
 
-            // Stage keys follow the declared order, after all upstream keys exist.
-            List<StageDefinition> pending = new List<StageDefinition>(stages);
-            int guard = 0;
-            while (pending.Count > 0)
-            {
-                if (guard++ > 64) throw new InvalidDataException("Preparation stage dependency graph does not converge.");
-                foreach (StageDefinition stage in pending.ToArray())
-                {
-                    bool ready = true;
-                    foreach (string upstream in stage.Upstream) if (!identity.StageKeys.ContainsKey(upstream)) ready = false;
-                    if (!ready) continue;
-                    List<string> lines = new List<string>();
-                    lines.Add(StagePrefix);
-                    lines.Add(stage.Name);
-                    lines.Add(romSha256);
-                    List<KeyValuePair<string, string>> dependencyPairs = new List<KeyValuePair<string, string>>();
-                    foreach (string name in dependencies[stage.Name]) dependencyPairs.Add(new KeyValuePair<string, string>(name, hashes[name]));
-                    foreach (KeyValuePair<string, string> pair in SortByPath(dependencyPairs)) lines.Add(pair.Key + ":" + pair.Value);
-                    List<string> upstreamSorted = new List<string>(stage.Upstream);
-                    upstreamSorted.Sort(SortOrder);
-                    foreach (string upstream in upstreamSorted) lines.Add("upstream:" + upstream + ":" + identity.StageKeys[upstream]);
-                    identity.StageKeys[stage.Name] = CanonicalHash(String.Join("\n", lines));
-                    pending.Remove(stage);
-                }
-            }
+            identity.StageKeys = StageKeyBuilder.Compute(stages, dependencies, romSha256);
 
             identity.Build = BuildFor(romSha256);
             return identity;
@@ -211,28 +206,68 @@ namespace Dqix.Preparation
             return "b-" + CanonicalHash("dqix-build-1\n" + romSha256).Substring(0, 12);
         }
 
+        /// <summary>
+        /// The same identity from a shipped build's own manifest instead of a source tree. The manifest
+        /// records, per stage, the same declared files and the same body files with their hashes, so this
+        /// path builds the same lines as <see cref="Compute"/> and yields the same stage keys. A manifest
+        /// that omits a declared dependency is refused: a key that ignores a file would reuse output that
+        /// file can change.
+        /// </summary>
         static PreparationIdentity FromShippedManifest(string romSha256)
         {
             StageManifest manifest = StageManifest.Load(AppDomain.CurrentDomain.BaseDirectory);
             PreparationIdentity identity = new PreparationIdentity { RomSHA256 = romSha256, ApplicationFingerprint = manifest.ApplicationSHA256, Build = BuildFor(romSha256) };
-            foreach (StageDefinition stage in StageTable.All()) identity.Stages[stage.Name] = stage;
-            List<string> lines = new List<string>();
-            List<string> names = new List<string>();
-            foreach (StageManifest.Entry entry in manifest.Stages)
+            StageDefinition[] stages = StageTable.All();
+            foreach (StageDefinition stage in stages) identity.Stages[stage.Name] = stage;
+
+            Dictionary<string, StageManifest.Entry> entries = new Dictionary<string, StageManifest.Entry>(StringComparer.Ordinal);
+            foreach (StageManifest.Entry entry in manifest.Stages) entries[entry.Name] = entry;
+
+            Dictionary<string, string> hashes = new Dictionary<string, string>(StringComparer.Ordinal);
+            Dictionary<string, List<KeyValuePair<string, string>>> dependencies = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.Ordinal);
+            foreach (StageDefinition stage in stages)
             {
-                names.Add(entry.Name + ":" + entry.ImplementationSHA256);
-                foreach (string file in entry.Files) identity.DependencyHashes[file] = entry.ImplementationSHA256;
+                StageManifest.Entry entry;
+                if (!entries.TryGetValue(stage.Name, out entry)) throw new InvalidDataException("The preparation manifest names no stage: " + stage.Name);
+                if (entry.Files.Count != entry.FileHashes.Count) throw new InvalidDataException("The preparation manifest has an unpaired file hash for stage " + stage.Name);
+                List<KeyValuePair<string, string>> pairs = new List<KeyValuePair<string, string>>();
+                for (int index = 0; index < entry.Files.Count; index++)
+                {
+                    string name = entry.Files[index];
+                    string hash = entry.FileHashes[index];
+                    if (String.IsNullOrEmpty(name) || String.IsNullOrEmpty(hash)) throw new InvalidDataException("The preparation manifest has an empty file entry for stage " + stage.Name);
+                    string existing;
+                    if (hashes.TryGetValue(name, out existing) && !String.Equals(existing, hash, StringComparison.Ordinal))
+                        throw new InvalidDataException("The preparation manifest gives two hashes for " + name + ".");
+                    hashes[name] = hash;
+                    identity.DependencyHashes[name] = hash;
+                    pairs.Add(new KeyValuePair<string, string>(name, hash));
+                }
+                // Every file the stage table declares must be in the manifest, or the stage key would be
+                // computed from less than the files that produce this stage's bytes.
+                List<string> declared = new List<string>(stage.Files);
+                declared.AddRange(stage.Bodies);
+                foreach (string name in declared)
+                    if (!hashes.ContainsKey(name)) throw new InvalidDataException("The preparation manifest omits stage " + stage.Name + " dependency: " + name);
+                // The retired scripts carry one fixed value in both places, so a build keeps the keys it
+                // had when the release still shipped them.
+                foreach (string name in LegacySources.ForStage(stage.Name))
+                {
+                    hashes[name] = LegacySources.RecordedValue;
+                    identity.DependencyHashes[name] = LegacySources.RecordedValue;
+                    pairs.Add(new KeyValuePair<string, string>(name, LegacySources.RecordedValue));
+                }
+                dependencies[stage.Name] = pairs;
             }
-            names.Sort(SortOrder);
-            lines.AddRange(names);
+
+            List<string> dataNames = new List<string>(hashes.Keys);
+            dataNames.Sort(SortOrder);
+            identity.DataFiles = dataNames;
+            List<string> lines = new List<string>();
+            foreach (string name in dataNames) lines.Add(name + ":" + hashes[name]);
             identity.DataLines = lines;
-            identity.DataFiles = new List<string>();
-            foreach (StageManifest.Entry entry in manifest.Stages)
-                foreach (string file in entry.Files)
-                    if (!identity.DataFiles.Contains(file)) identity.DataFiles.Add(file);
-            identity.DataFiles.Sort(SortOrder);
             identity.DataFingerprint = CanonicalHash(DataPrefix + "\n" + romSha256 + "\n" + String.Join("\n", lines));
-            foreach (KeyValuePair<string, string> pair in manifest.StageKeys(romSha256)) identity.StageKeys[pair.Key] = pair.Value;
+            identity.StageKeys = StageKeyBuilder.Compute(stages, dependencies, romSha256);
             return identity;
         }
 
@@ -275,6 +310,53 @@ namespace Dqix.Preparation
             List<object> list = new List<object>();
             foreach (object item in items) list.Add(item);
             return list;
+        }
+    }
+
+    /// <summary>
+    /// The one stage-key algorithm. The source tree and a shipped build's manifest both call it with the
+    /// same stage table, the same dependency names and the same hashes, so a build computes the same keys
+    /// from either place and a stage is reused exactly when the files that produce it are unchanged.
+    /// </summary>
+    public static class StageKeyBuilder
+    {
+        public const string StagePrefix = "dqix-stage-key-1";
+
+        public static Dictionary<string, string> Compute(StageDefinition[] stages, Dictionary<string, List<KeyValuePair<string, string>>> dependencies, string romSha256)
+        {
+            if (String.IsNullOrEmpty(romSha256) || romSha256.Length != 64) throw new ArgumentException("A full ROM SHA256 is required for a stage key.");
+            Dictionary<string, string> keys = new Dictionary<string, string>(StringComparer.Ordinal);
+            List<StageDefinition> pending = new List<StageDefinition>(stages);
+            int guard = 0;
+            while (pending.Count > 0)
+            {
+                if (guard++ > 64) throw new InvalidDataException("Preparation stage dependency graph does not converge.");
+                bool progressed = false;
+                foreach (StageDefinition stage in pending.ToArray())
+                {
+                    bool ready = true;
+                    foreach (string upstream in stage.Upstream) if (!keys.ContainsKey(upstream)) ready = false;
+                    if (!ready) continue;
+                    List<KeyValuePair<string, string>> pairs = new List<KeyValuePair<string, string>>(dependencies[stage.Name]);
+                    pairs.Sort(delegate(KeyValuePair<string, string> left, KeyValuePair<string, string> right)
+                    {
+                        return PreparationIdentityCalculator.SortOrder.Compare(left.Key, right.Key);
+                    });
+                    List<string> lines = new List<string>();
+                    lines.Add(StagePrefix);
+                    lines.Add(stage.Name);
+                    lines.Add(romSha256);
+                    foreach (KeyValuePair<string, string> pair in pairs) lines.Add(pair.Key + ":" + pair.Value);
+                    List<string> upstreamSorted = new List<string>(stage.Upstream);
+                    upstreamSorted.Sort(PreparationIdentityCalculator.SortOrder);
+                    foreach (string upstream in upstreamSorted) lines.Add("upstream:" + upstream + ":" + keys[upstream]);
+                    keys[stage.Name] = PreparationIdentityCalculator.CanonicalHash(String.Join("\n", lines));
+                    pending.Remove(stage);
+                    progressed = true;
+                }
+                if (!progressed) throw new InvalidDataException("Preparation stage dependency graph names an upstream stage that is not in the table.");
+            }
+            return keys;
         }
     }
 }

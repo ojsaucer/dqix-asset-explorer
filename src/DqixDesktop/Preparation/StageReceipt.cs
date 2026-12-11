@@ -113,7 +113,9 @@ namespace Dqix.Preparation
                 TotalMilliseconds = totalMilliseconds
             };
             foreach (string upstream in stage.Upstream) receipt.UpstreamKeys[upstream] = identity.StageKeys[upstream];
-            foreach (string name in stage.Files)
+            List<string> declared = new List<string>(stage.Files);
+            declared.AddRange(stage.Bodies);
+            foreach (string name in declared)
             {
                 string hash;
                 identity.DependencyHashes.TryGetValue(name, out hash);
@@ -187,7 +189,9 @@ namespace Dqix.Preparation
             }
             root["Files"] = files;
             string json = JsonSerializer.Serialize(root, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 });
-            File.WriteAllText(PathFor(buildDirectory, receipt.Stage), json);
+            // One step: a reader sees the previous record or this one, never a half-written file. The
+            // record is written after the stage's output is complete, so it is the commit point.
+            AtomicFile.Write(PathFor(buildDirectory, receipt.Stage), json);
         }
 
         static string Text(Dictionary<string, object> row, string name)

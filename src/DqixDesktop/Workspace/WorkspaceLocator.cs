@@ -78,11 +78,16 @@ namespace Dqix.Working
             };
         }
 
+        /// <summary>
+        /// True when the path is the root or below it. Both paths are compared as the operating system
+        /// will really use them, so a junction, a symbolic link or a mount point cannot make a path look
+        /// as if it were inside a folder it does not belong to.
+        /// </summary>
         public static bool IsInside(string path, string root)
         {
             if (String.IsNullOrEmpty(path) || String.IsNullOrEmpty(root)) return false;
-            string inner = Path.GetFullPath(path).TrimEnd('\\', '/') + "\\";
-            string outer = Path.GetFullPath(root).TrimEnd('\\', '/') + "\\";
+            string inner = Dqix.Preparation.AtomicFile.Canonical(path).TrimEnd('\\', '/') + "\\";
+            string outer = Dqix.Preparation.AtomicFile.Canonical(root).TrimEnd('\\', '/') + "\\";
             return inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase);
         }
 

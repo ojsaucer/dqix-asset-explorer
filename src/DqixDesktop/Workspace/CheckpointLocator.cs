@@ -4,10 +4,16 @@ using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
 using Dqix.Data;
+using Dqix.Preparation;
 
 namespace Dqix.Working
 {
-    /// <summary>Finds the prepared checkpoint the same way the launcher script does.</summary>
+    /// <summary>
+    /// Finds the prepared checkpoint the same way the launcher script does, and refuses a build that did
+    /// not finish: every candidate is screened by <see cref="BuildActivation"/> before it is accepted, so
+    /// an interrupted or corrupted stage can never be opened or activated. The activation pointer is
+    /// followed only when it stays inside its own ROM scope and names the checkpoint it is paired with.
+    /// </summary>
     public static class CheckpointLocator
     {
         public const string CheckpointName = "viewer-checkpoint.json";
@@ -18,10 +24,34 @@ namespace Dqix.Working
             public string Checkpoint;
             public string Pointer;
             public string RomScope;
+            /// <summary>complete or unrecorded: the state the build was accepted in.</summary>
+            public string Activation;
+        }
+
+        /// <summary>What discovery found, and why it refused what it refused.</summary>
+        public sealed class Scan
+        {
+            public Located Located;
+            public List<string> Rejected = new List<string>();
+
+            public string Reason
+            {
+                get
+                {
+                    if (Rejected.Count == 0) return "No prepared checkpoint was found under this data workspace.";
+                    return "No prepared checkpoint was found under this data workspace. " + String.Join(" ", Rejected.ToArray());
+                }
+            }
         }
 
         public static Located Find(string workspace)
         {
+            return ScanWorkspace(workspace).Located;
+        }
+
+        public static Scan ScanWorkspace(string workspace)
+        {
+            Scan scan = new Scan();
             string root = Path.GetFullPath(workspace);
             string[] direct = new string[]
             {
@@ -29,14 +59,19 @@ namespace Dqix.Working
                 Path.Combine(root, "checkpoint", CheckpointName),
                 Path.Combine(root, "cohort", "checkpoint", CheckpointName)
             };
-            List<string> found = new List<string>();
-            foreach (string candidate in direct) if (File.Exists(candidate)) found.Add(candidate);
+            List<Located> found = new List<Located>();
+            foreach (string candidate in direct)
+            {
+                if (!File.Exists(candidate)) continue;
+                Located accepted = Accept(candidate, null, root, scan);
+                if (accepted != null) found.Add(accepted);
+            }
             if (found.Count > 1) throw new InvalidOperationException("Multiple checkpoints found; select an explicit -CheckpointPath.");
-            if (found.Count == 1) return new Located { Checkpoint = found[0] };
+            if (found.Count == 1) { scan.Located = found[0]; return scan; }
 
-            Located pointed = FromPointer(root);
-            if (pointed != null) return pointed;
-            if (!Directory.Exists(root)) return null;
+            Located pointed = FromPointer(root, root, scan);
+            if (pointed != null) { scan.Located = pointed; return scan; }
+            if (!Directory.Exists(root)) return scan;
 
             List<string> scopes = new List<string>();
             foreach (string scope in Directory.GetDirectories(root))
@@ -48,8 +83,8 @@ namespace Dqix.Working
             if (scopes.Count > 1) throw new InvalidOperationException("Multiple prepared ROMs found; select a ROM or an explicit checkpoint.");
             if (scopes.Count == 1)
             {
-                Located scopePointed = FromPointer(scopes[0]);
-                if (scopePointed != null) return scopePointed;
+                Located scopePointed = FromPointer(scopes[0], root, scan);
+                if (scopePointed != null) { scan.Located = scopePointed; return scan; }
             }
 
             // Development workspaces may keep the checkpoint inside a build folder without a pointer.
@@ -61,25 +96,76 @@ namespace Dqix.Working
                 foreach (string build in Directory.GetDirectories(scope))
                 {
                     string nested = Path.Combine(build, "checkpoint", CheckpointName);
-                    if (File.Exists(nested)) return new Located { Checkpoint = nested, RomScope = scope };
-                    nested = Path.Combine(build, CheckpointName);
-                    if (File.Exists(nested)) return new Located { Checkpoint = nested, RomScope = scope };
+                    if (!File.Exists(nested)) nested = Path.Combine(build, CheckpointName);
+                    if (!File.Exists(nested)) continue;
+                    Located accepted = Accept(nested, null, scope, scan);
+                    if (accepted == null) continue;
+                    scan.Located = accepted;
+                    return scan;
                 }
             }
-            return null;
+            return scan;
         }
 
-        static Located FromPointer(string root)
+        /// <summary>
+        /// Accepts a checkpoint only when its build may be used. Nothing is written or deleted here:
+        /// discovery reports a refusal and moves on.
+        /// </summary>
+        static Located Accept(string checkpoint, string pointer, string scope, Scan scan)
         {
-            string path = Path.Combine(root, PointerName);
+            // Every candidate passes this screen, whichever route found it: a checkpoint reached through
+            // a junction or a link is not read, because the build it names may not be the one here.
+            if (!Screened(checkpoint, scan)) return null;
+            string build = BuildActivation.BuildOf(checkpoint);
+            BuildActivation activation = BuildActivation.Evaluate(build);
+            if (!activation.Usable)
+            {
+                scan.Rejected.Add("Build " + (build == null ? "?" : Path.GetFileName(build)) + " is " + activation.State + ": " + activation.Reason);
+                return null;
+            }
+            return new Located { Checkpoint = Path.GetFullPath(checkpoint), Pointer = pointer, RomScope = scope, Activation = activation.State };
+        }
+
+        static Located FromPointer(string scope, string workspace, Scan scan)
+        {
+            string path = Path.Combine(scope, PointerName);
             if (!File.Exists(path)) return null;
             Dictionary<string, object> pointer = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
             if (pointer == null) return null;
             string relative = Text(pointer, "Checkpoint");
             if (String.IsNullOrEmpty(relative)) return null;
-            string resolved = Path.IsPathRooted(relative) ? relative : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), relative));
+            string resolved = Path.IsPathRooted(relative) ? Path.GetFullPath(relative) : Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path), relative));
+            // A pointer names a checkpoint inside its own ROM scope. A copied or edited pointer that
+            // reaches outside it is not followed: the build here would otherwise open another build's data.
+            if (!WorkspaceLocator.IsInside(resolved, scope))
+            {
+                scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " names a checkpoint outside its own ROM scope.");
+                return null;
+            }
             if (!File.Exists(resolved)) return null;
-            return new Located { Checkpoint = resolved, Pointer = path, RomScope = root };
+            string recorded = Text(pointer, "CheckpointSHA256");
+            if (!String.IsNullOrEmpty(recorded) && !String.Equals(StartupService.Identity(resolved).SHA256, recorded.ToLowerInvariant(), StringComparison.Ordinal))
+            {
+                scan.Rejected.Add("The pointer in " + Path.GetFileName(scope) + " does not match the checkpoint it names.");
+                return null;
+            }
+            Located accepted = Accept(resolved, path, scope, scan);
+            return accepted;
+        }
+
+        /// <summary>True when the path has no junction, symbolic link or mount point in it.</summary>
+        static bool Screened(string checkpoint, Scan scan)
+        {
+            try
+            {
+                AtomicFile.Resolve(checkpoint);
+                return true;
+            }
+            catch (IOException error)
+            {
+                scan.Rejected.Add("Checkpoint " + checkpoint + " is refused: " + error.Message);
+                return false;
+            }
         }
 
         static string Text(Dictionary<string, object> row, string name)

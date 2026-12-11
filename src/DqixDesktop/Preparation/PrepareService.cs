@@ -36,6 +36,12 @@ namespace Dqix.Preparation
     /// Prepares a workspace from a ROM in C#. Stages that have a C# body run here; every other stage is
     /// recorded as script-only and is not run, so the build keeps its INCOMPLETE marker and cannot be
     /// mistaken for a finished workspace.
+    ///
+    /// Every stage runs inside a transaction: a journal is written before anything is touched, the older
+    /// output is kept aside, the new output is complete before it takes the older one's place, and the
+    /// stage's record is written last in one atomic step. A cancelled run, a failed stage and a killed
+    /// process all leave the build at its last valid state, and the next run puts back anything an
+    /// interrupted process left behind.
     /// </summary>
     public static class PrepareService
     {
@@ -57,12 +63,23 @@ namespace Dqix.Preparation
 
             string data = Path.Combine(scope, identity.Build);
             Directory.CreateDirectory(data);
+            // One preparation at a time per build: a second process is refused, so two runs cannot write
+            // into the same stage folders. Everything an interrupted process left is put back first.
+            using (PreparationLock held = PreparationLock.Acquire(data))
+            {
+                ReportRecovery(PreparationTransaction.Recover(data, token), progress);
+                return RunStages(data, scope, identity, rom, sourceRoot, token, progress);
+            }
+        }
+
+        static PreparationRun RunStages(string data, string scope, PreparationIdentity identity, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress)
+        {
             string marker = Path.Combine(data, IncompleteMarker);
-            if (!File.Exists(marker)) File.WriteAllText(marker, IncompleteText);
+            if (!File.Exists(marker)) AtomicFile.Write(marker, IncompleteText);
 
             PreparationRun run = new PreparationRun
             {
-                RomPath = Path.GetFullPath(romPath),
+                RomPath = Path.GetFullPath(rom.Path),
                 RomSHA256 = rom.SHA256,
                 ScopeDirectory = scope,
                 BuildDirectory = data,
@@ -91,7 +108,29 @@ namespace Dqix.Preparation
             run.RunPath = WriteRunRecord(data, run);
             // The marker means "not ready yet". A complete run drops it, as the preparation script does.
             if (run.Complete && File.Exists(marker)) File.Delete(marker);
+            // The activation pointer is written last, in one step, and names this build's own checkpoint.
+            // Discovery reads it, so a build is either pointed at or not, never half-pointed.
+            if (run.Complete) Activate(scope, data, identity, progress);
             return run;
+        }
+
+        static void Activate(string scope, string data, PreparationIdentity identity, Action<string> progress)
+        {
+            string checkpoint = Path.Combine(data, StageTable.CheckpointDirectory, PreparationTransaction.CheckpointName);
+            if (!File.Exists(checkpoint))
+            {
+                progress("The build finished but has no checkpoint; it is not activated.");
+                return;
+            }
+            string pointer = PreparationTransaction.Activate(scope, data, identity.RomSHA256, PreparationIdentityCalculator.HashFile(checkpoint));
+            progress("Activated build " + Path.GetFileName(data) + " at " + pointer);
+        }
+
+        static void ReportRecovery(RecoveryOutcome recovered, Action<string> progress)
+        {
+            if (recovered == null) return;
+            progress("Recovered the interrupted " + recovered.Stage + " attempt: " + recovered.Action + " - " + recovered.Detail);
+            if (!String.IsNullOrEmpty(recovered.RecordPath)) progress("Recovery record: " + recovered.RecordPath);
         }
 
         static string Short(string key)
@@ -99,8 +138,8 @@ namespace Dqix.Preparation
             return String.IsNullOrEmpty(key) ? "none" : key.Substring(0, Math.Min(16, key.Length));
         }
 
-        // Stages whose body can write into a temporary folder. The others still write in place until
-        // their port gives them the same option.
+        // Stages whose body can write into a temporary folder. The others write straight into the build;
+        // for them the older output is moved aside for the length of the attempt and put back on failure.
         static bool Staged(string stage)
         {
             return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" ||
@@ -118,10 +157,29 @@ namespace Dqix.Preparation
             StageDefinition stage;
             if (!identity.Stages.TryGetValue(stageName, out stage)) throw new ArgumentException("Unknown preparation stage: " + stageName);
             if (!StageTable.IsImplemented(stageName)) throw new NotSupportedException("No C# body for stage: " + stageName);
-            StageOutcome outcome = new StageOutcome { Name = stageName };
-            outcome.Status = RunStage(Path.GetFullPath(buildDirectory), identity, stage, null, sourceRoot, token, progress, outcome);
-            progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
-            return outcome.Status;
+            string data = Path.GetFullPath(buildDirectory);
+            // The same transaction path a full preparation takes: what an interrupted process left is put
+            // back, then this build is held for this run.
+            using (PreparationLock held = Refused(() => PreparationLock.Acquire(data), stageName))
+            {
+                RecoveryOutcome recovered = Refused(() => PreparationTransaction.Recover(data, token), stageName);
+                ReportRecovery(recovered, progress);
+                StageOutcome outcome = new StageOutcome { Name = stageName };
+                outcome.Status = RunStage(data, identity, stage, null, sourceRoot, token, progress, outcome);
+                progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
+                return outcome.Status;
+            }
+        }
+
+        /// <summary>
+        /// A refusal before the stage changed anything is reported as one sentence, not as a crash: the
+        /// single-stage switch runs outside the program's handler, so the message is the whole report.
+        /// </summary>
+        static T Refused<T>(Func<T> action, string stageName)
+        {
+            try { return action(); }
+            catch (PreparationRefusedException) { throw; }
+            catch (IOException error) { throw new PreparationRefusedException("Stage " + stageName + " refused: " + error.Message, error); }
         }
 
         static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)
@@ -159,34 +217,34 @@ namespace Dqix.Preparation
                     progress("Stage record does not match its output (" + problem + "); redoing " + stage.Name);
                 }
             }
-            else if (Directory.Exists(target)) throw new InvalidDataException("Incomplete stage " + stage.Name + " retained at " + target + ". Use a fresh build; no data is deleted.");
-
-            // A marker means the previous attempt at this stage died before it wrote a record. Its
-            // half-written output is dropped here, so a retry starts from the state before that
-            // attempt instead of inheriting it.
-            string partialMarker = Path.Combine(data, "." + stage.Name + ".partial");
-            bool stagedBody = Staged(stage.Name);
-            if (File.Exists(partialMarker))
-            {
-                foreach (string leftover in Directory.GetDirectories(data, "." + stage.Name + ".staging-*")) Directory.Delete(leftover, true);
-                if (Directory.Exists(target)) Directory.Delete(target, true);
-                File.Delete(partialMarker);
-                progress("Dropped the unfinished " + stage.Name + " attempt");
-            }
+            // An output folder with no record is the remains of an attempt that never finished. It is kept
+            // aside for this attempt and dropped by the recovery below if this one fails.
 
             progress("Preparing: " + stage.Name);
             Stopwatch clock = Stopwatch.StartNew();
             List<string> stageLog = new List<string>();
             Action<string> logger = delegate(string message) { stageLog.Add(message); progress(message); };
-            // A staged body builds into a temporary folder beside the build. Only a complete stage is
-            // moved into place, so a failure leaves the current build exactly as it was.
-            string staging = Staged(stage.Name) ? Path.Combine(data, "." + stage.Name + ".staging-" + Guid.NewGuid().ToString("N")) : null;
-            // From here until the record is written, this stage's output is an unfinished attempt.
-            File.WriteAllText(partialMarker, stagedBody ? "staged" : "direct");
+            bool stagedBody = Staged(stage.Name);
+            string staging = stagedBody ? Path.Combine(data, "." + stage.Name + ".staging-" + Guid.NewGuid().ToString("N")) : null;
+            // The journal is written before any folder is touched, so a process that ends here leaves a
+            // record of what it was doing. The next run reads that record and puts the build back.
+            string receiptBefore = File.Exists(receiptPath) ? PreparationIdentityCalculator.HashFile(receiptPath) : null;
+            PreparationTransaction transaction = PreparationTransaction.Begin(data, stage.Name, stage.Directory, stagedBody,
+                Directory.Exists(target), receiptBefore, staging == null ? null : Path.GetFileName(staging), progress);
+            string partialMarker = transaction.PartialMarker;
+            bool targetIsOurs = false;
             string summary;
-            bool receiptDone = false;
             try
             {
+                // From here until the record is written, this stage's output is an unfinished attempt.
+                AtomicFile.Write(partialMarker, stagedBody ? "staged" : "direct");
+                // A body that writes straight into the build needs an empty folder. The folder that is
+                // there now is the last valid output, so it is kept aside and put back on any failure.
+                if (!stagedBody)
+                {
+                    transaction.KeepPrevious();
+                    targetIsOurs = true;
+                }
                 if (stage.Name == "extraction")
                 {
                     int files = DqixRomImport.ExtractRom(rom, rom.Path, data, token, progress);
@@ -238,61 +296,44 @@ namespace Dqix.Preparation
                 if (staging != null)
                 {
                     if (!Directory.Exists(staging)) throw new InvalidDataException("Stage wrote no output: " + stage.Name);
-                    // Keep a redo's previous output until the new one is in place and recorded. The record
-                    // is written first, so a failure after the move puts the previous output back.
-                    string stale = null;
-                    if (Directory.Exists(target))
-                    {
-                        stale = target + ".stale-" + Guid.NewGuid().ToString("N");
-                        Directory.Move(target, stale);
-                    }
-                    try
-                    {
-                        Directory.Move(staging, target);
-                        token.ThrowIfCancellationRequested();
-                        progress("Hashing completed stage: " + stage.Name);
-                        StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token);
-                        if (stale != null) Directory.Delete(stale, true);
-                    }
-                    catch
-                    {
-                        // Roll the move-in back completely, then let the caller see the failure.
-                        if (Directory.Exists(target)) Directory.Delete(target, true);
-                        if (stale != null && Directory.Exists(stale)) Directory.Move(stale, target);
-                        throw;
-                    }
-                    receiptDone = true;
+                    // The finished new output takes the place of the older one only now, in one move. The
+                    // older one is kept aside until the record below is written.
+                    transaction.KeepPrevious();
+                    token.ThrowIfCancellationRequested();
+                    Directory.Move(staging, target);
+                    targetIsOurs = true;
                 }
+                // The record is written last and in one step. It is the point where the output counts: a
+                // reader sees either the older record or this one, never a half-written file.
+                token.ThrowIfCancellationRequested();
+                progress("Hashing completed stage: " + stage.Name);
+                StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token);
             }
             catch
             {
                 // Leave no partial tree and no temporary folder behind: the workspace goes back to the
                 // state it had before this attempt.
-                if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true);
-                else if (!stagedBody && Directory.Exists(target)) Directory.Delete(target, true);
-                if (File.Exists(partialMarker)) File.Delete(partialMarker);
-                throw;
-            }
-            // The script keeps a child-console log for these two stages; keep the same file names.
-            if (stageLog.Count > 0) File.WriteAllText(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");
-            if (!receiptDone)
-            {
-                // A stage that writes straight into the build has no previous output to keep: a stop
-                // here drops what this attempt wrote.
                 try
                 {
-                    token.ThrowIfCancellationRequested();
-                    progress("Hashing completed stage: " + stage.Name);
-                    StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token);
-                }
-                catch
-                {
-                    if (!stagedBody && Directory.Exists(target)) Directory.Delete(target, true);
+                    if (staging != null && Directory.Exists(staging)) Directory.Delete(staging, true);
+                    if (targetIsOurs && Directory.Exists(target)) Directory.Delete(target, true);
+                    if (Directory.Exists(transaction.PreviousPath)) Directory.Move(transaction.PreviousPath, target);
                     if (File.Exists(partialMarker)) File.Delete(partialMarker);
-                    throw;
                 }
+                finally { transaction.Abort(); }
+                throw;
             }
-            if (File.Exists(partialMarker)) File.Delete(partialMarker);
+            try
+            {
+                // The output and its record are in place; only the bookkeeping is left.
+                transaction.Complete();
+            }
+            catch (Exception error)
+            {
+                progress("Stage " + stage.Name + " completed, but its transaction record could not be closed: " + error.Message);
+            }
+            // The script keeps a child-console log for these two stages; keep the same file names.
+            if (stageLog.Count > 0) AtomicFile.Write(Path.Combine(data, stage.Name + "-generation.log"), String.Join("\r\n", stageLog) + "\r\n");
             outcome.Milliseconds = clock.Elapsed.TotalMilliseconds;
             outcome.Detail = summary;
             progress("Completed stage: " + stage.Name + " (" + clock.Elapsed.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s)");
@@ -325,7 +366,7 @@ namespace Dqix.Preparation
             record["SchemaVersion"] = 1;
             record["Kind"] = "dqix-rom-scope";
             record["RomSHA256"] = romSha256;
-            File.WriteAllText(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true }));
+            AtomicFile.Write(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true }));
         }
 
         static string WriteIdentityRecord(string data, PreparationIdentity identity)
@@ -339,7 +380,9 @@ namespace Dqix.Preparation
                 entry["Upstream"] = stage.Upstream;
                 entry["StageKey"] = identity.StageKeys[stage.Name];
                 List<object> dependencies = new List<object>();
-                foreach (string name in stage.Files)
+                List<string> declared = new List<string>(stage.Files);
+                declared.AddRange(stage.Bodies);
+                foreach (string name in declared)
                 {
                     Dictionary<string, object> dependency = new Dictionary<string, object>(StringComparer.Ordinal);
                     dependency["Path"] = name;
@@ -360,7 +403,7 @@ namespace Dqix.Preparation
             record["Build"] = identity.Build;
             record["Stages"] = stages;
             string path = Path.Combine(data, "preparation-identity.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 }));
+            AtomicFile.Write(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 }));
             return path;
         }
 
@@ -386,7 +429,7 @@ namespace Dqix.Preparation
             record["IncompleteMarker"] = Path.Combine(run.BuildDirectory, IncompleteMarker);
             record["Stages"] = stages;
             string path = Path.Combine(data, "preparation-run.json");
-            File.WriteAllText(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 }));
+            AtomicFile.Write(path, JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true, MaxDepth = 8 }));
             return path;
         }
     }

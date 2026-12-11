@@ -79,6 +79,7 @@ namespace Dqix.Preparation
         /// </summary>
         public static StageManifest Write(string outputFolder, string codeFolder, string preparationFolder)
         {
+            if (String.IsNullOrEmpty(codeFolder)) throw new ArgumentException("A source root is required to write the preparation manifest.");
             StageManifest manifest = new StageManifest { GeneratedFrom = "DqixDesktop build" };
             byte[] application = new byte[0];
             foreach (string name in new string[] { "DQIXAssetExplorer.dll", "DQIXAssetExplorer.exe" })
@@ -91,81 +92,67 @@ namespace Dqix.Preparation
             {
                 Entry entry = new Entry { Name = stage.Name, Directory = stage.Directory };
                 entry.Upstream.AddRange(stage.Upstream);
+                // The declared files and the C# body that produces the stage, under the same names the
+                // source-tree identity uses, so both places compute one key from one file list.
+                List<string> declared = new List<string>(stage.Files);
+                declared.AddRange(stage.Bodies);
                 List<string> parts = new List<string>();
-                foreach (string name in stage.Files)
+                foreach (string name in declared)
                 {
-                    string file = Path.Combine(codeFolder, name);
-                    if (!File.Exists(file)) file = Path.Combine(preparationFolder, name);
-                    if (!File.Exists(file)) continue;
+                    string file = Locate(codeFolder, preparationFolder, name);
+                    // A manifest that skipped a missing file would give this stage a key that ignores it,
+                    // so a shipped build could reuse output that file changes.
+                    if (file == null)
+                        throw new FileNotFoundException("The preparation manifest cannot be written: stage " + stage.Name + " depends on a file that is missing.", name);
                     string hash = PreparationIdentityCalculator.HashFile(file);
                     entry.Files.Add(name);
                     entry.FileHashes.Add(hash);
                     parts.Add(name + ":" + hash);
-                }
-                // The C# body of the stage, in the preparation folder, is part of the same identity.
-                string body = Path.Combine(preparationFolder, BodyFile(stage.Name));
-                if (File.Exists(body))
-                {
-                    string hash = PreparationIdentityCalculator.HashFile(body);
-                    entry.Files.Add(BodyFile(stage.Name));
-                    entry.FileHashes.Add(hash);
-                    parts.Add(BodyFile(stage.Name) + ":" + hash);
                 }
                 parts.Sort(StringComparer.Ordinal);
                 entry.ImplementationSHA256 = PreparationIdentityCalculator.CanonicalHash(stage.Name + "\n" + String.Join("\n", parts));
                 manifest.Stages.Add(entry);
             }
             Directory.CreateDirectory(outputFolder);
-            File.WriteAllText(PathIn(outputFolder), JsonSerializer.Serialize(ToJson(manifest), new JsonSerializerOptions { WriteIndented = true }));
+            AtomicFile.Write(PathIn(outputFolder), JsonSerializer.Serialize(ToJson(manifest), new JsonSerializerOptions { WriteIndented = true }));
             return manifest;
         }
 
-        static string BodyFile(string stage)
+        /// <summary>Finds a declared file: at its recorded path under the source root, else beside the build.</summary>
+        static string Locate(string codeFolder, string preparationFolder, string name)
         {
-            switch (stage)
+            string file = Path.Combine(codeFolder, name);
+            if (File.Exists(file)) return file;
+            if (!String.IsNullOrEmpty(preparationFolder))
             {
-                case "extraction": return "PrepareService.cs";
-                case "fonts": return "ResourceStages.cs";
-                case "symbols": return "ResourceStages.cs";
-                case "textures": return "TextureStage.cs";
-                case "2d": return "TwoDStage.cs";
-                case "maps": return "MapStage.cs";
-                case "candidates": return "CandidateStage.cs";
-                case "context": return "ContextStage.cs";
-                case "metadata": return "MetadataStage.cs";
-                case "library": return "LibraryStage.cs";
-                case "checkpoint": return "CheckpointStage.cs";
-                default: return stage + ".cs";
+                string beside = Path.Combine(preparationFolder, Path.GetFileName(name));
+                if (File.Exists(beside)) return beside;
             }
+            return null;
         }
 
-        /// <summary>The per-stage keys, made the same way the source-tree identity makes them.</summary>
+        /// <summary>
+        /// The per-stage keys from this manifest's own file hashes, through the same builder the source
+        /// tree uses. Two places, one algorithm.
+        /// </summary>
         public Dictionary<string, string> StageKeys(string romSha256)
         {
-            Dictionary<string, string> keys = new Dictionary<string, string>(StringComparer.Ordinal);
-            List<Entry> pending = new List<Entry>(Stages);
-            int guard = 0;
-            while (pending.Count > 0)
+            Dictionary<string, StageDefinition> table = new Dictionary<string, StageDefinition>(StringComparer.Ordinal);
+            foreach (StageDefinition stage in StageTable.All()) table[stage.Name] = stage;
+            Dictionary<string, List<KeyValuePair<string, string>>> dependencies = new Dictionary<string, List<KeyValuePair<string, string>>>(StringComparer.Ordinal);
+            List<StageDefinition> ordered = new List<StageDefinition>();
+            foreach (Entry entry in Stages)
             {
-                if (guard++ > 64) throw new InvalidDataException("Preparation stage dependency graph does not converge.");
-                foreach (Entry entry in pending.ToArray())
-                {
-                    bool ready = true;
-                    foreach (string upstream in entry.Upstream) if (!keys.ContainsKey(upstream)) ready = false;
-                    if (!ready) continue;
-                    StringBuilder text = new StringBuilder();
-                    text.Append("dqix-stage-key-2\n");
-                    text.Append(entry.Name + "\n");
-                    text.Append(romSha256 + "\n");
-                    text.Append("implementation:" + entry.ImplementationSHA256 + "\n");
-                    List<string> upstreamSorted = new List<string>(entry.Upstream);
-                    upstreamSorted.Sort(StringComparer.Ordinal);
-                    foreach (string upstream in upstreamSorted) text.Append("upstream:" + upstream + ":" + keys[upstream] + "\n");
-                    keys[entry.Name] = PreparationIdentityCalculator.CanonicalHash(text.ToString());
-                    pending.Remove(entry);
-                }
+                StageDefinition stage;
+                if (!table.TryGetValue(entry.Name, out stage)) throw new InvalidDataException("The preparation manifest names an unknown stage: " + entry.Name);
+                if (entry.Files.Count != entry.FileHashes.Count) throw new InvalidDataException("The preparation manifest has an unpaired file hash for stage " + entry.Name);
+                List<KeyValuePair<string, string>> pairs = new List<KeyValuePair<string, string>>();
+                for (int index = 0; index < entry.Files.Count; index++)
+                    pairs.Add(new KeyValuePair<string, string>(entry.Files[index], entry.FileHashes[index]));
+                dependencies[entry.Name] = pairs;
+                ordered.Add(stage);
             }
-            return keys;
+            return StageKeyBuilder.Compute(ordered.ToArray(), dependencies, romSha256);
         }
 
         static Dictionary<string, object> ToJson(StageManifest manifest)
