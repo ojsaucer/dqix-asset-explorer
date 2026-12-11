@@ -5812,6 +5812,34 @@ public static class DqixModelPoseBuilder
     {
         return skin.Expression == null ? null : skin.Expression.Evaluate(model, world);
     }
+    // One frame's motion against frame 0: what an export of that frame actually shows. The clip-wide
+    // maximum is a different question, and reading it here made a frame-0 export claim motion it does
+    // not have and a moved frame report zero.
+    public static void MeasureAgainst(DqixModelPose baseline, DqixModelPose pose)
+    {
+        if (baseline == null || pose == null) return;
+        pose.MaxMotion = 0; pose.MaxVertexMotion = 0; pose.MostMovedNode = null; pose.MostMovedShape = null;
+        for (int i = 0; i < baseline.Positions.Count && i < pose.Positions.Count; i++)
+        {
+            double dx = pose.Positions[i][0] - baseline.Positions[i][0];
+            double dy = pose.Positions[i][1] - baseline.Positions[i][1];
+            double dz = pose.Positions[i][2] - baseline.Positions[i][2];
+            float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (distance > pose.MaxMotion) { pose.MaxMotion = distance; pose.MostMovedNode = pose.NodeNames[i]; }
+        }
+        for (int s = 0; s < baseline.Shapes.Count && s < pose.Shapes.Count; s++)
+        {
+            DqixModelPoseShape before = baseline.Shapes[s], after = pose.Shapes[s];
+            for (int v = 0; v < before.Positions.Count && v < after.Positions.Count; v++)
+            {
+                double dx = after.Positions[v][0] - before.Positions[v][0];
+                double dy = after.Positions[v][1] - before.Positions[v][1];
+                double dz = after.Positions[v][2] - before.Positions[v][2];
+                float distance = (float)Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                if (distance > pose.MaxVertexMotion) { pose.MaxVertexMotion = distance; pose.MostMovedShape = before.Name; }
+            }
+        }
+    }
     // Motion is measured against frame 0 across the clip so a caller can say whether a clip actually
     // moves anything, instead of only naming it. At most 32 frames are sampled.
     public static DqixModelPose Motion(DqixNsbmdModel model, DqixNsbcaAnimation animation)
@@ -5929,8 +5957,8 @@ public static class DqixModelPoseActions
         DqixModelPose pose = DqixModelPoseBuilder.Build(model, animation, frame);
         // The export states how far the clip moves this model, so a reader can tell an animated
         // clip from a static one without loading the JSON.
-        DqixModelPose motion = DqixModelPoseBuilder.Motion(model, animation);
-        pose.MaxMotion = motion.MaxMotion; pose.MostMovedNode = motion.MostMovedNode;
+        DqixModelPose baseline = pose.Frame == 0 ? null : DqixModelPoseBuilder.Build(model, animation, 0);
+        if (baseline != null) DqixModelPoseBuilder.MeasureAgainst(baseline, pose);
         Directory.CreateDirectory(destinationDirectory);
         string stem = Stem(modelPath) + "." + Stem(clip.Name) + ".f" + pose.Frame;
         string objPath = Path.Combine(destinationDirectory, stem + ".pose.obj");

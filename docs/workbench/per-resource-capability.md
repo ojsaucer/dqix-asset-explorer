@@ -588,6 +588,13 @@ carry sampled keys.
 | Tracks | 155,333, of which 135,360 carry sampled keys |
 | Clips with no track | 0 |
 
+The posed export measured the wrong thing: it read the clip-wide maximum, then copied only the joint
+fields, so a moving model printed "max vertex motion 0 unit(s)" and a frame-0 export printed motion it
+does not have. It now measures the exported frame against frame 0. For `ev004_claw` on its model: frame 0
+gives 0 joint and 0 vertex motion, frame 20 the same (the frame-0 and frame-20 OBJ vertices are identical),
+frame 44 gives 10.048 units of joint motion and 261.077 of vertex motion, and frame 87 gives 13.747 and
+340.288. The frame rate is still an assumption.
+
 One rendered pose was checked by looking at it: `ev004_claw` (19 shapes, 88 frames) drawn at frames 0,
 20, 44 and 87. The shapes are separate claw ribbons, not one body, and they move between the frames. The
 frame rate is still an assumption and no claim here depends on it.
