@@ -99,15 +99,15 @@ binds nothing.
 
 | Reading | Before | After |
 | --- | --- | --- |
-| Models with a texture image (13,162 files, 6 refused, 160 node trees) | 9,727 | **11,036** of 12,996 mesh-bearing |
-| Models that gained an image | - | **1,309** |
+| Models with a texture image (13,162 files, 6 refused, 160 node trees) | 9,727 | **11,363** of 12,996 mesh-bearing |
+| Models that gained an image | - | **1,636** (1,309 by the copy rule, 327 by the load order below) |
 | Models that lost an image | - | **0** |
-| Mesh-bearing models still untextured | 3,269 | **1,960** |
+| Mesh-bearing models still untextured | 3,269 | **1,633** |
 
 Scale note: the export CSV this page quoted before holds 13,108 accepted rows, 48 fewer than the
 `.nsbmd` files read here, and both readings have 160 node trees. The untextured counts are therefore
-the same in both sets (3,269 mesh-bearing before the copy rule, 1,960 after), and the 1,309 gained are
-the same models, so the CSV terms read 9,679 to 10,988 with an image of 12,948.
+the same in both sets (3,269 mesh-bearing before the two fixes, 1,633 after), and the 1,636 gained are
+the same models, so the CSV terms read 9,679 to 11,315 with an image of 12,948.
 
 No model gained a texture from a name that two banks carry. No model lost an image it had before.
 
@@ -126,11 +126,9 @@ bank names come from the BMDJ name list. `DqixAreaScenes.ReadArchive` and
 | refused | two or more candidate banks, or no stored bank | refused, with the candidate count |
 
 The zero-mask case is the archive relationship, not a heuristic: the area archive that declares the
-model stores one bank, so exactly one candidate exists and no ranking is possible or needed. This is a
-**reading of the loader, not a decompiled fact**: the loader that would pick between two stored banks is
-not in the reference commit. It applies only where the area stores exactly one bank; an area with two or
-more banks stays refused until that loader is decompiled, and the explorer never counts textures or
-picks the first.
+model stores one bank, so exactly one candidate exists and no ranking is possible or needed. The case of
+two stored banks used to be refused here; it is now settled by the game's own bank load order, proved in
+the next section.
 
 Measured over the 681 `.ambl` files of the prepared build (665 have an `.amdj`; the other 16 are refused
 as unpaired): 5,280 declarations, 4,037 of them models. 573 areas store one bank, 66 store two or more.
@@ -152,12 +150,15 @@ the area record can pick the right bank.
 names one bank; `B01M11T1.nsbtx` is stored at 264 of `B01M11.ambl` (30,595 stored) and the model member
 at AMDJ offset 560 (13,434 stored). The model exports 19 images with 19 of 19 meshes textured.
 
-**`C01`, refused, two candidates.** `C01.ambl` stores two banks and record 0 of `C01M00D1` has mask 0,
-so two candidates remain and the model stays refused with the count 2.
+**`C01`, two stored banks, settled by load order.** `C01.ambl` stores two banks and record 0 of
+`C01M00D1` has mask 0, so the record names none. The area's banks are loaded in archive index order and
+the later one is in front of the zone chain, so `C01M00D1` binds from the bank the AMBL lists last, and
+from the earlier bank only for the names that one lacks. See "The bank load order" below.
 
 **`B01M08`, refused, bank not stored.** Record 1 of `B01M0800.bmdj` names `B01M0801` with mask 1, but
-that bank is not a member of `B01M08.ambl` ("BMDJ texture bank is not loaded by AMBL"), so the model
-stays refused instead of taking the area's bank.
+that bank is not a member of `B01M08.ambl`. The two banks the area does store (`B01M08T1` and the other
+member) are still loaded into the zone chain, so the model binds from them by load order, not from the
+name in the record.
 
 ### Corpus result of the area rule
 
@@ -167,7 +168,7 @@ stays refused instead of taking the area's bank.
 | PNG images written | 24,514 | **41,684** |
 | Models that gained at least one image | - | **2,823** |
 | Models that lost an image | - | **0** |
-| Models still untextured | 5,012 | **3,429** |
+| Models still untextured | 5,012 | **3,429** at the time, **1,633** after the copy rule and the load order |
 
 The whole re-run: models 13,114, accepted 13,108, refused 6 (the pairing-dictionary stubs), with a mesh
 12,948, meshless 160. All 2,823 models that gained an image have an area record; 3,377 accepted models
@@ -207,27 +208,132 @@ counts are the shipped behaviour and not a second rule.
 The last row splits by what the carriers hold: 204 models name only textures whose copies are identical
 (every shape fully textured once the copy rule binds them), and 3,041 name at least one texture whose
 carriers hold different pixels. The copy rule fixed the first part and 1,309 models overall, because a
-model that binds one of its names draws an image. The 1,936 mesh-bearing models that remain (3,269
-minus 1,309) need the game's own choice between banks, which is a loader change.
+model that binds one of its names draws an image. Of the 1,936 that remained, the bank load order fixed
+327 and 1,609 stay open; both are counted in "The bank load order" below.
+
+## The bank load order: the game's own rule for two stored banks
+
+Status: **proved** from byte-matched decompilation, then applied in `DqixZoneBankIndex`. Every quote
+below is from `ZevyaDev/dqix-decomp`, branch `decomp-matching`, which byte-matches the USA, JPN and EUR
+ROMs; the function names are the ones `DQIX/dqix-decomp` uses.
+
+1. **The AMBL loads every bank it stores, in archive index order.**
+   `FinishZoneAMBLLoad_02014108` (`src/Combat/Main/func_02014108.cpp`) walks the AMBL NARC in two
+   passes. Pass 0, for every member whose extension is `.nsbtx`, calls
+   `LoadZoneTextureSet_0201445c(zone, entryData, entrySize, filePath)`.
+2. **Each bank becomes a zone-chain node in front of the last.** `LoadZoneTextureSet_0201445c`
+   (`src/Combat/Main/func_0201445c.cpp`) copies the bank path into `node->filename_`, then
+   `node->pNext_ = zone->firstModel_418_; zone->firstModel_418_ = node;`, and gives the node the bank's
+   own texture set with `model->SetTEX0(...)`. Prepending means the **last** bank loaded is the chain
+   head.
+3. **A placed model takes textures from the chain head first.** `func_02014d80` loads the model file
+   (its own `TEX0` first), then walks the chain from the head:
+   `for (var17 = arg0->firstModel_418_; var17; var17 = var17->pNext_) { ApplyTexturesFromModel(...);
+   SetTEX0(...); }`.
+4. **The first source that carries a name wins.** `Nitro3D_AttachTextureImage`
+   (`src/NitroSDK/Graphics3D/Texture.cpp`) attaches only `if (!(pairing->flags & 1))`, and attaching
+   sets that bit. A later bank cannot replace a name an earlier one supplied. `SetTEX0` then names the
+   texture set the draw reads, which is the same bank the last successful attach came from.
+
+The BMDJ mask in the record does **not** choose the texture bank. In `func_02014d80` the mask loop
+(`for (var20 = 0; var20 < 8; var20++) if (var2->unknown_3_ & (1 << var20))`) matches a chain node's
+`filename_` against the BMDJ name list and stores it in `var8`, and `var8` is used only by
+`var24->CreateData(var1->unknown_4_, var5, &var8->model_)`, the animation retarget. Textures come from
+the loop over every chain node, which runs before that.
+
+**What the product does.** `DqixZoneBankIndex` keeps each area's `.nsbtx` members in AMBL NARC index
+order. When no record names a bank, `Attach` binds the model's missing names from those banks in
+**reverse** order, the last loaded first, and stops for a name once a bank carries it. A name in the
+model's own `TEX0` is never replaced. The banks are read from the area archive on demand, so the index
+holds no extra bank bytes.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image (13,162 files) | 11,036 | **11,363** of 12,996 mesh-bearing |
+| Models that gained an image | - | **327** |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 1,960 | **1,633** |
+
+Row by row against the previous census: 327 gained, 0 lost, 0 changed for any other reason. The 327 are
+models whose area record was refused with two or more stored banks (292), with no stored bank (21), with
+a bank the AMBL does not load (3), or named with different banks by two areas (11); one more bound by
+record but its names sit in a bank that does not carry them.
+
+**What it cannot decide, and why.** 1,608 of the 1,936 models of that bucket have **no BMDJ record at
+all**: no area archive in the build declares them, so the zone chain never receives them and the load
+order has nothing to order. Those models are drawn, if at all, from a chain of some other zone that the
+build does not name, and that is unknown here. The rule is not extended to them by model file name or
+nearest index, because neither is evidence.
+
+## Container membership: another 1,464 models
+
+Status: **proved** that these models belong to an area, **suggested** only where their bytes are a
+prepared copy of a member.
+
+The 1,608 models with no BMDJ record are not outside the areas. They are **members of
+`<area>.amdj`** itself: the archive stores the file, the dictionary simply holds no `0x6c` record for
+it. Membership therefore names the area with no ranking. Two limits hold it:
+
+1. A model whose label sits in **two** area archives is refused, not ranked (60 labels).
+2. A prepared copy is often stored as `decoded.nsbmd`, so the file stem is not the model name. The name
+   inside the BMD0 (`BMD0` name field) is used for the lookup, and that is what the archive member
+   carries.
+
+The rule is in `DqixZoneBankIndex`: `Scan` records, for each `<area>.amdj` `.nsbmd` member, the area that
+holds it; `Attach` falls back to that area when no record and no load-order chain bound anything, and
+binds by the same order (last loaded bank first, the model's own `TEX0` never replaced).
+
+Named case, `F49` (read from the bytes): `F49.ambl` holds `F49M0000.bmbl` (336), `F49M0000.dat` (64) and
+`F49M00T1.nsbtx` (16,980); `F49.amdj` holds 10 members, among them `F49M0097/0098/0099.nsbmd`; the
+`.bmdj` declares 2 records (keys 0 and 1) and none of them is `F49M0097/0098/0099`. `F49M0098` names
+`f20wtr01`, which `F49M00T1` does **not** carry, so it stays open: membership names the area, not the
+bank.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image (13,162 files) | 11,363 | **12,827** of 12,996 mesh-bearing |
+| Models that gained an image | - | **1,464** |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 1,633 | **169** (145 name in two banks, 24 name in no bank) |
+
+Row by row against the load-order census: 1,464 gained, 0 lost, 0 changed for any other reason.
+`DqixZoneBankIndex` recorded 4,287 bindings from membership and 726 from the load-order path.
+
+**The shared companion (27 of the 1,464).** `O00` and `O01` keep two scene variants (`O00a`, `O00b`,
+`O01a`, `O01b`) beside one AMBL, so a variant has no same-stem `.ambl` and the index's first pass, which
+walks `*.ambl`, never saw those areas. A second pass reads every `*.amdj` whose same-stem `.ambl` is
+absent and takes the companion from `DqixAreaScenes.ResolveAmblPath`, which accepts the shared archive
+only when its BMBL `0x65` group names that variant. `O00M0100` (12 names) and `O00M2500` (10 names)
+bind from `O00M00T1` this way; the index now knows 4,239 member labels in 669 areas.
+
+Where a name a model needs is carried by a bank that the area **does not** store, the model stays open.
+The area's own bank list is the only evidence of which bank the zone loads, so no other bank is
+consulted.
+
+Reproduce: `untexclass -Workspace <prepared build> -Out <csv> -Provenance <review.csv>` prints
+`zone bound: load order N, member M, member known K, member shared S` and
+`open by provenance: ... from .amdj A ... area banks cover all names C, not covered D`.
 
 ## What remains open
 
 - **Files with no material.** 160 accepted models declare no material record, so no texture can apply;
   they are node trees with no mesh.
-- **Ambiguous names with no settling record.** 1,936 models name at least one texture whose carriers
-  hold different pixels, and their area record is refused or absent, so no rule picks a bank. 1,309
-  more were fixed by the copy rule above.
-- **Refused area records.** 589 model records sit in areas that store two banks with a zero mask, 88 sit
-  in areas that store none, 24 name a bank the archive does not load, and 7 model names are named with
-  different banks by two areas. All stay refused with the cause and the candidate count.
-- **The area loader that chooses between two stored banks is not decompiled.** The file exists at the
-  reference commit (`DQIX/dqix-decomp` `6bc290369117830e839bd363ca1536858c89d98b`,
-  `src/World/Zone3D.cpp`), but it holds only `Zone3D::SwitchZone`: it queued the map list and reset the
-  texture arena, and the functions that read `<area>.ambl` and `<area>.amdj` are not written yet. The
-  string table beside it names the work: `"%s/%s.ambl"`, `".nsbtx"`, `".bmbl"`, `".bmdj"`, and the
-  record names `Z0%dM0100` to `Z0%dM0103`. So the missing rule belongs in `src/World/Zone3D.cpp` in the
-  AMBL and AMDJ load handlers, and until it is there a zero-mask model in a two-bank area stays refused
-  rather than guessed.
+- **145 models in two banks.** 96 are `.amdj` members: 61 name textures that sit only in a bank the
+  area does not store, and 35 are prepared `decoded.nsbmd` copies whose label a second area archive
+  also holds, so the label is refused instead of ranked. 49 are in no `data\map` archive at all: 12 are
+  `TEXTURE_EXPORT\assets\a006415\export\p_h*.nsbmd` and 37 are `d_h*.nsbmd` hair files, with no
+  provenance row in `review.csv`. No model in this set gained a wrong texture: each one has no image,
+  not a guessed one.
+- **What would settle the 145.** The 96 need a bank in the build that carries their names, or a record
+  in their dictionary that names a bank. The 49 need a zone archive that stores them; the build holds
+  none, so they are closed as **no zone in this build**.
+- **24 models whose one texture name is in no bank.** Each is 346 to 537 bytes, one shape, one
+  material, one texture name, and no `TEX0` of its own. No `.nsbtx` in the prepared build carries any of
+  the 24 names: `f01sta01` (named by `B01M1601`) occurs in exactly one file of the build, that model
+  inside `a025530/decoded.nsbmd`, and the bank of its area (`F01M00T1`) is present without the name.
+  **Suggested**, not proved: they are placeholders for a texture that this build never holds, like the
+  six pairing-dictionary stubs. What would prove it is a bank in the ROM that carries one of the names,
+  or game code that loads a bank the preparation does not split out.
 - The game's attach is all-or-nothing for a model (it returns false when one name is missing). This
   explorer binds the names it can and reports the rest. That is a deliberate difference, and it never
   invents a texture.
