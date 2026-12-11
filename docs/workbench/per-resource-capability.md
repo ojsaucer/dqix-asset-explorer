@@ -689,8 +689,11 @@ The wide walk is 2,555 NSBTA files and 6,599 tracks, over every `.nsbta` in the 
 file-level count of 695 is superseded: it covered only the files outside archives, and it is not carried as
 a row here.
 
-The rotation word stays unknown. 6,089 tracks carry a positive 0x10000000 word in channel 2; no reference
-in this branch names its encoding, so the block needs a rule before any rotated material is claimed.
+The rotation word is decoded, not unknown. SRT0 packs sin in the low 16 bits and cos in the high 16 bits
+at 4096 = 1.0, the same decode the product rasterizer already uses. The 0x10000000 word is sin 0 and cos
+1.0, that is no rotation, so it is a value and not a flag. Over the corpus, 0 of 6,599 tracks rotate at
+their first frame and 0 change their rotation over their frames: every retail NSBTA sample here is
+unrotated. No rotated material is claimed, because no rotated sample exists in these files.
 
 One limit is recorded here rather than hidden: the off-screen renderer used for captures
 (`DqixModelPoseActions.RenderBitmap`) draws every shape as a flat colour, so a texture or UV change cannot

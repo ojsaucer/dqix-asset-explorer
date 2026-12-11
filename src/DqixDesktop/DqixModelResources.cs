@@ -3984,8 +3984,8 @@ public static class DqixModelMaterialAnimation
         // SRT0 channel order: 0 scale S, 1 scale T, 2 rotation (a packed sin/cos word), 3 translate S,
         // 4 translate T. Reading channel 2 as an offset is what made a rotation flag look like a huge
         // offset. A value that still carries a metadata flag bit is reported as unknown, never as a value.
-        public int UScale = 4096, VScale = 4096, Rotation, UOffset, VOffset, Alpha = 32767;
-        public bool RotationKnown = true;
+        public int UScale = 4096, VScale = 4096, RotationSin, RotationCos = 4096, UOffset, VOffset, Alpha = 32767;
+        public bool Rotated { get { return RotationSin != 0 || RotationCos != 4096; } }
     }
 
     // A negative fixed-point value has its top bits set, so the flag test must look at positive words
@@ -4022,9 +4022,14 @@ public static class DqixModelMaterialAnimation
             if (track.Channels.Length > 1 && track.Channels[1] != null) state.VScale = track.Channels[1][at];
             if (track.Channels.Length > 2 && track.Channels[2] != null)
             {
+                // SRT0 rotation packs sin in the low 16 bits and cos in the high 16 bits, each 4096 = 1.0,
+                // the same decode DqixModelRaster.ApplyMaterialAnimation uses. 0x10000000 is therefore sin 0,
+                // cos 1.0: no rotation. It is a value, not a flag.
                 int rotation = track.Channels[2][at];
-                if (FlagWord(rotation)) state.RotationKnown = false;
-                else state.Rotation = rotation;
+                int sinRaw = rotation & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+                int cosRaw = (rotation >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+                state.RotationSin = sinRaw;
+                state.RotationCos = cosRaw;
             }
             if (track.Channels.Length > 3 && track.Channels[3] != null) state.UOffset = track.Channels[3][at];
             if (track.Channels.Length > 4 && track.Channels[4] != null) state.VOffset = track.Channels[4][at];
