@@ -13,15 +13,17 @@ Eight files under `data\data\ani`: `lay_dama`, `lay_eq`, `lay_glist`, `lay_iie`,
 | Offset | Size | Meaning |
 | --- | --- | --- |
 | 0x00 | 4 | `LI5\0`. |
-| 0x04 | 4 | Word, `0x1C` in the measured file. |
+| 0x04 | 4 | Word, `0x1C` in all eight files. |
 | 0x08 | 4 | Bytes `NDS\0`. |
-| 0x0C | 4 | Word, `0x24C` in the measured file. |
-| 0x10 | 4 | Word, `0x4CC`. |
-| 0x14 | 4 | Word, `0x50C`. |
-| 0x18 | 4 | Word, `0x14`. |
+| 0x0C | 4 | First section offset, relative to 0. |
+| 0x10 | 4 | Second section offset. |
+| 0x14 | 4 | Third section offset. |
+| 0x18 | 4 | Word, `0x14` in all eight files. |
 
-The three words at 0x0C, 0x10 and 0x14 look like section offsets in a file that is only 1,324 bytes
-long, and the word at 0x18 is a small count. No field is named here, because nothing decodes them yet.
+All eight files share the first nine bytes and the word at 0x18. The three offsets ascend and fit a
+file that ends at most a few bytes after the third one, so the file is four sections: the header, then
+three sections. For `lay_dama.lia` they are `0x1C`, `0x24C`, `0x4CC`, `0x50C`, and the file ends at
+`0x52C` (1,324). The contents of the three sections are not decoded.
 
 ## 3. Measured case
 
@@ -32,6 +34,20 @@ long, and the word at 0x18 is a small count. No field is named here, because not
 | size | 1,324 bytes |
 | SHA-256 | `6ba8a7dddaad42aa06644d76b0d38f999755e473c41e90ebdefd53c95aa48e68` |
 | header 0x00-0x3F | `4c 49 35 00 1c 00 00 00 4e 44 53 00 4c 02 00 00 cc 04 00 00 0c 05 00 00 14 00 00 00`, then zeros |
+| section starts | `0x1C`, `0x24C`, `0x4CC`, `0x50C` |
+
+The eight screens, with their three section offsets:
+
+| File | Size | 1st | 2nd | 3rd |
+| --- | --- | --- | --- | --- |
+| `lay_dama` | 1,324 | `0x24C` | `0x4CC` | `0x50C` |
+| `lay_eq` | 1,282 | `0x24C` | `0x4A4` | `0x4E4` |
+| `lay_glist` | 1,492 | `0x24C` | `0x56C` | `0x5AC` |
+| `lay_iie` | 3,452 | `0x658` | `0xCE8` | `0xD28` |
+| `lay_iiu` | 1,450 | `0x2A0` | `0x548` | `0x588` |
+| `lay_mm` | 834 | `0x188` | `0x2F0` | `0x330` |
+| `lay_rb` | 2,164 | `0x3F0` | `0x800` | `0x840` |
+| `lay_sml` | 1,856 | `0x310` | `0x6D0` | `0x710` |
 
 ## 4. What would prove it
 
