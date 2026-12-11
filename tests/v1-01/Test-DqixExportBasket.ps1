@@ -1,5 +1,6 @@
 # V1.0 task 01 proof: an export basket appears complete or not at all. A process is killed at the move
-# boundary, and the next export recovers the unfinished attempt. Real runs only.
+# boundary, and the next export recovers the unfinished attempt. The manifest pins each delivered file
+# by length and SHA256, and a reader verifies those pins. Real runs only.
 param(
     [string]$SourceRoot = $env:DQIX_V1_SOURCE
 )
@@ -197,5 +198,88 @@ $removed = [DqixExportRules+DqixExportBasket]::Recover($incomplete)
 Assert 'recovery removes the unfinished attempt' (@($removed).Count -eq 1)
 $state = [DqixExportRules+DqixExportBasket]::Inspect($incomplete)
 Assert 'the destination reports nothing after recovery' ($state.State -eq 'missing')
+
+Write-Host '--- step 11: the manifest pins every delivered file by length and hash'
+$manifest = Get-Content -LiteralPath (Join-Path $destination 'basket.json') -Raw | ConvertFrom-Json
+Assert 'the manifest is schema 2' ($manifest.SchemaVersion -eq 2)
+Assert 'the manifest still names itself a basket' ($manifest.Kind -eq 'dqix-export-basket')
+Assert 'the manifest still names its destination' ($manifest.Destination -eq $destination)
+$shaped = 0
+foreach ($entry in $manifest.Files) {
+    $names = @($entry.PSObject.Properties.Name)
+    if (($names -contains 'Name') -and ($names -contains 'Bytes') -and ($names -contains 'SHA256')) { $shaped++ }
+}
+Assert 'every entry is an object with Name, Bytes and SHA256' ($shaped -eq 3)
+$listed = @($manifest.Files | ForEach-Object { $_.Name })
+Assert 'the manifest names the three delivered files' (((($listed | Sort-Object) -join ',')) -eq 'gameplay.csv,gameplay.json,gameplay.schema.md')
+$bytesWrong = @()
+$hashWrong = @()
+foreach ($entry in $manifest.Files) {
+    $file = Join-Path $destination $entry.Name
+    if ((Get-Item -LiteralPath $file).Length -ne $entry.Bytes) { $bytesWrong += $entry.Name }
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.SHA256) { $hashWrong += $entry.Name }
+}
+Assert 'every pinned length matches the file on disk' ($bytesWrong.Count -eq 0)
+Assert 'every pinned hash matches the file on disk' ($hashWrong.Count -eq 0)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Write-Host $state.Reason
+Assert 'a pinned basket is reported verified' ($state.Verified)
+Assert 'a verified basket is reported complete' ($state.State -eq 'complete')
+Assert 'the verified report says each file matches its Bytes and SHA256' ($state.Reason -match 'matches its Bytes and SHA256')
+
+Write-Host '--- step 12: a file whose bytes changed after delivery is damaged and names the SHA256 field'
+$target = Join-Path $destination 'gameplay.csv'
+$original = [IO.File]::ReadAllBytes($target)
+$changed = [byte[]]$original.Clone()
+$changed[$changed.Length - 1] = [byte](($original[$original.Length - 1] + 1) % 256)
+Assert 'the changed file kept its length' ($changed.Length -eq $original.Length)
+[IO.File]::WriteAllBytes($target, $changed)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Write-Host $state.Reason
+Assert 'a file whose bytes changed is damaged' ($state.State -eq 'damaged')
+Assert 'the changed file is not verified' (-not $state.Verified)
+Assert 'the damage names the file that changed' ($state.Reason -match '"gameplay\.csv"')
+Assert 'the damage names the SHA256 field' ($state.Reason -match 'failed its SHA256 check')
+[IO.File]::WriteAllBytes($target, $original)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Assert 'the restored file is verified again' ($state.Verified -and $state.State -eq 'complete')
+
+Write-Host '--- step 13: a file whose length changed after delivery fails the Bytes check'
+$target = Join-Path $destination 'gameplay.json'
+$original = [IO.File]::ReadAllBytes($target)
+$grown = New-Object byte[] ($original.Length + 1)
+[Array]::Copy($original, $grown, $original.Length)
+$grown[$original.Length] = 0x20
+[IO.File]::WriteAllBytes($target, $grown)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Write-Host $state.Reason
+Assert 'a file whose length changed is damaged' ($state.State -eq 'damaged')
+Assert 'the length damage names the file that changed' ($state.Reason -match '"gameplay\.json"')
+Assert 'the length damage names the Bytes field' ($state.Reason -match 'failed its Bytes check')
+Assert 'the length damage is not verified' (-not $state.Verified)
+[IO.File]::WriteAllBytes($target, $original)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Assert 'the restored basket is verified again' ($state.Verified -and $state.State -eq 'complete')
+
+Write-Host '--- step 14: an old bare-name manifest reads but is unpinned and never verified'
+$legacy = Join-Path $run 'legacy'
+[void][IO.Directory]::CreateDirectory($legacy)
+[IO.File]::WriteAllText((Join-Path $legacy 'old.csv'), 'old,file')
+$legacyJson = '{' + "`r`n" +
+    '  "SchemaVersion": 1,' + "`r`n" +
+    '  "Kind": "dqix-export-basket",' + "`r`n" +
+    '  "Destination": "' + $legacy.Replace('\', '\\') + '",' + "`r`n" +
+    '  "Files": ["old.csv"],' + "`r`n" +
+    '  "CreatedUtc": "2026-12-01T00:00:00.0000000Z"' + "`r`n" + '}' + "`r`n"
+[IO.File]::WriteAllText((Join-Path $legacy 'basket.json'), $legacyJson)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($legacy)
+Write-Host $state.Reason
+Assert 'a bare-name manifest still reads' ($state.State -ne 'missing' -and $state.State -ne 'damaged')
+Assert 'a bare-name manifest lists the file it names' (@($state.Files).Count -eq 1 -and $state.Files[0] -eq 'old.csv')
+Assert 'a bare-name manifest is reported unpinned' ($state.State -eq 'unpinned')
+Assert 'a bare-name manifest is not reported complete' (-not $state.Complete)
+Assert 'a bare-name manifest is not verified' (-not $state.Verified)
+Assert 'the unpinned report says the manifest is unpinned' ($state.Reason -match 'unpinned')
+Assert 'the unpinned report says which file was not verified' ($state.Reason -match 'old\.csv was not verified')
 
 Write-Host "PASS: $($script:checks) export basket checks. Evidence: $run"

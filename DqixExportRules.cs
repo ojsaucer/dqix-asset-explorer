@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 
 // One rule for every export destination. The caller names the place, the exported name must be a
@@ -90,6 +91,17 @@ public static class DqixExportRules
         public const string ManifestName = "basket.json";
         public const string PartialJournal = "basket.partial.txt";
         public const string PartialSuffix = ".partial-";
+        // Schema 2 gives each entry a length and a hash of the delivered bytes. Schema 1 named the
+        // files only, so a reader can still list one but cannot verify it.
+        public const int ManifestSchemaVersion = 2;
+
+        // One delivered file, as the manifest records it.
+        sealed class ManifestEntry
+        {
+            public string Name;
+            public long? Bytes;
+            public string SHA256;
+        }
 
         public string Destination;
         public string Folder;
@@ -158,7 +170,15 @@ public static class DqixExportRules
                 if (!String.Equals(name, PartialJournal, StringComparison.OrdinalIgnoreCase)) names.Add(name);
             }
             names.Sort(StringComparer.Ordinal);
-            WriteText(Path.Combine(Folder, ManifestName), Manifest(names));
+            List<ManifestEntry> entries = new List<ManifestEntry>();
+            foreach (string name in names)
+            {
+                // The length and hash are read back from the file this basket wrote, never from the
+                // source the exporter copied. The folder is then renamed into the destination, so these
+                // are the bytes the destination holds.
+                entries.Add(Measure(name, Path.Combine(Folder, name)));
+            }
+            WriteText(Path.Combine(Folder, ManifestName), Manifest(entries));
             File.Delete(Path.Combine(Folder, PartialJournal));
             if (Directory.Exists(Destination) || File.Exists(Destination))
             {
@@ -190,6 +210,11 @@ public static class DqixExportRules
             public string Reason;
             public List<string> Files = new List<string>();
             public List<string> Missing = new List<string>();
+            /// <summary>Files whose entry names no length or hash, so their bytes were not checked.</summary>
+            public List<string> Unpinned = new List<string>();
+            /// <summary>True only when every file was read back and matched its Bytes and SHA256.</summary>
+            public bool Verified;
+            public int SchemaVersion;
             public bool Complete { get { return State == "complete"; } }
         }
 
@@ -233,17 +258,66 @@ public static class DqixExportRules
                 state.Reason = "The basket manifest does not name a dqix-export-basket.";
                 return state;
             }
-            state.Files = ManifestFiles(text);
-            foreach (string name in state.Files)
-                if (!File.Exists(Path.Combine(full, name))) state.Missing.Add(name);
+            state.SchemaVersion = SchemaVersionOf(text);
+            List<ManifestEntry> entries = ManifestEntries(text);
+            if (entries.Count == 0)
+            {
+                state.State = "damaged";
+                state.Reason = "The basket manifest names no files, so it is not a basket this tool wrote.";
+                return state;
+            }
+            foreach (ManifestEntry entry in entries)
+            {
+                state.Files.Add(entry.Name);
+                if (!File.Exists(Path.Combine(full, entry.Name))) state.Missing.Add(entry.Name);
+            }
             if (state.Missing.Count > 0)
             {
                 state.State = "damaged";
                 state.Reason = "The basket is missing " + state.Missing.Count + " file(s) it names: " + String.Join(", ", state.Missing.ToArray()) + ".";
                 return state;
             }
+            foreach (ManifestEntry entry in entries)
+            {
+                if (entry.Bytes == null || String.IsNullOrEmpty(entry.SHA256))
+                {
+                    state.Unpinned.Add(entry.Name);
+                    continue;
+                }
+                string path = Path.Combine(full, entry.Name);
+                long length = new FileInfo(path).Length;
+                if (length != entry.Bytes.Value)
+                {
+                    state.State = "damaged";
+                    state.Reason = "The basket is damaged: \"" + entry.Name + "\" failed its Bytes check; the manifest says " +
+                        entry.Bytes.Value.ToString(CultureInfo.InvariantCulture) + " bytes and the file holds " +
+                        length.ToString(CultureInfo.InvariantCulture) + ".";
+                    return state;
+                }
+                string hash;
+                try { hash = HashFile(path); }
+                catch (IOException error) { state.State = "damaged"; state.Reason = "The basket is damaged: \"" + entry.Name + "\" could not be read for its SHA256 check: " + error.Message; return state; }
+                catch (UnauthorizedAccessException error) { state.State = "damaged"; state.Reason = "The basket is damaged: \"" + entry.Name + "\" could not be read for its SHA256 check: " + error.Message; return state; }
+                if (!String.Equals(hash, entry.SHA256, StringComparison.OrdinalIgnoreCase))
+                {
+                    state.State = "damaged";
+                    state.Reason = "The basket is damaged: \"" + entry.Name + "\" failed its SHA256 check; the manifest says " +
+                        entry.SHA256 + " and the file hashes to " + hash + ".";
+                    return state;
+                }
+            }
+            if (state.Unpinned.Count > 0)
+            {
+                state.State = "unpinned";
+                state.Verified = false;
+                state.Reason = "The basket holds every file it names (" + entries.Count.ToString(CultureInfo.InvariantCulture) +
+                    ") but the manifest is unpinned: schema " + state.SchemaVersion.ToString(CultureInfo.InvariantCulture) +
+                    " names files without Bytes and SHA256, so " + String.Join(", ", state.Unpinned.ToArray()) + " was not verified.";
+                return state;
+            }
+            state.Verified = true;
             state.State = "complete";
-            state.Reason = "The basket holds every file it names (" + state.Files.Count + ").";
+            state.Reason = "The basket holds every file it names (" + entries.Count.ToString(CultureInfo.InvariantCulture) + ") and each matches its Bytes and SHA256.";
             return state;
         }
 
@@ -268,32 +342,131 @@ public static class DqixExportRules
             return found;
         }
 
-        // The file names the manifest lists, read back from our own writer: a plain JSON array of
-        // quoted names. A name never holds a quote, so a quoted-string scan is enough.
-        static List<string> ManifestFiles(string text)
+        // The entries the manifest lists, read back from our own writer. Schema 2 writes an object per
+        // file; schema 1 wrote a bare quoted name, which reads as an entry with no length and no hash.
+        static List<ManifestEntry> ManifestEntries(string text)
         {
-            List<string> names = new List<string>();
+            List<ManifestEntry> entries = new List<ManifestEntry>();
             int start = text.IndexOf("\"Files\": [", StringComparison.Ordinal);
-            if (start < 0) return names;
+            if (start < 0) return entries;
             int index = start + "\"Files\": [".Length;
             while (index < text.Length)
             {
-                if (text[index] == ']') break;
-                if (text[index] == '"')
+                char current = text[index];
+                if (current == ']') break;
+                if (current == '"')
                 {
-                    StringBuilder name = new StringBuilder();
-                    index++;
-                    while (index < text.Length && text[index] != '"')
-                    {
-                        if (text[index] == '\\' && index + 1 < text.Length) { index++; name.Append(text[index]); }
-                        else name.Append(text[index]);
-                        index++;
-                    }
-                    names.Add(name.ToString());
+                    entries.Add(new ManifestEntry { Name = ReadQuoted(text, ref index) });
+                    continue;
+                }
+                if (current == '{')
+                {
+                    int end = ClosingBrace(text, index);
+                    if (end < 0) break;
+                    string body = text.Substring(index + 1, end - index - 1);
+                    ManifestEntry entry = new ManifestEntry();
+                    entry.Name = Field(body, "Name");
+                    entry.SHA256 = Field(body, "SHA256");
+                    string bytes = Field(body, "Bytes");
+                    long length;
+                    if (bytes != null && Int64.TryParse(bytes, NumberStyles.Integer, CultureInfo.InvariantCulture, out length)) entry.Bytes = length;
+                    entries.Add(entry);
+                    index = end + 1;
+                    continue;
                 }
                 index++;
             }
-            return names;
+            return entries;
+        }
+
+        // A JSON string that starts at the quote under index; index ends just after the closing quote.
+        static string ReadQuoted(string text, ref int index)
+        {
+            StringBuilder value = new StringBuilder();
+            index++;
+            while (index < text.Length && text[index] != '"')
+            {
+                if (text[index] == '\\' && index + 1 < text.Length) { index++; value.Append(text[index]); }
+                else value.Append(text[index]);
+                index++;
+            }
+            index++;
+            return value.ToString();
+        }
+
+        static int ClosingBrace(string text, int start)
+        {
+            int depth = 0;
+            bool quoted = false;
+            for (int index = start; index < text.Length; index++)
+            {
+                char current = text[index];
+                if (quoted)
+                {
+                    if (current == '\\') { index++; continue; }
+                    if (current == '"') quoted = false;
+                    continue;
+                }
+                if (current == '"') { quoted = true; continue; }
+                if (current == '{') depth++;
+                else if (current == '}')
+                {
+                    depth--;
+                    if (depth == 0) return index;
+                }
+            }
+            return -1;
+        }
+
+        // A quoted or bare value of one field, such as Bytes (a number) or SHA256 (a string).
+        static string Field(string body, string name)
+        {
+            int at = body.IndexOf("\"" + name + "\":", StringComparison.Ordinal);
+            if (at < 0) return null;
+            int index = at + name.Length + 3;
+            while (index < body.Length && Char.IsWhiteSpace(body[index])) index++;
+            if (index >= body.Length) return null;
+            if (body[index] == '"') return ReadQuoted(body, ref index);
+            int stop = index;
+            while (stop < body.Length && body[stop] != ',' && body[stop] != '}') stop++;
+            return body.Substring(index, stop - index).Trim();
+        }
+
+        static int SchemaVersionOf(string text)
+        {
+            int at = text.IndexOf("\"SchemaVersion\":", StringComparison.Ordinal);
+            if (at < 0) return 0;
+            int index = at + "\"SchemaVersion\":".Length;
+            while (index < text.Length && !Char.IsDigit(text[index])) index++;
+            int stop = index;
+            while (stop < text.Length && Char.IsDigit(text[stop])) stop++;
+            int version;
+            return Int32.TryParse(text.Substring(index, stop - index), NumberStyles.Integer, CultureInfo.InvariantCulture, out version) ? version : 0;
+        }
+
+        // Length and hash of a file as it now sits on disk.
+        static ManifestEntry Measure(string name, string path)
+        {
+            ManifestEntry entry = new ManifestEntry { Name = name };
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                entry.Bytes = stream.Length;
+                using (SHA256 sha = SHA256.Create()) entry.SHA256 = Hex(sha.ComputeHash(stream));
+            }
+            return entry;
+        }
+
+        static string HashFile(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (SHA256 sha = SHA256.Create()) return Hex(sha.ComputeHash(stream));
+        }
+
+        static string Hex(byte[] bytes)
+        {
+            StringBuilder text = new StringBuilder(bytes.Length * 2);
+            foreach (byte value in bytes) text.Append(value.ToString("x2", CultureInfo.InvariantCulture));
+            return text.ToString();
         }
 
         static string ReadDestination(string journal)
@@ -307,16 +480,19 @@ public static class DqixExportRules
             return null;
         }
 
-        string Manifest(List<string> names)
+        string Manifest(List<ManifestEntry> entries)
         {
             StringBuilder text = new StringBuilder();
-            text.Append("{\r\n  \"SchemaVersion\": 1,\r\n  \"Kind\": \"dqix-export-basket\",\r\n  \"Destination\": \"").Append(Quote(Destination)).Append("\",\r\n  \"Files\": [");
-            for (int i = 0; i < names.Count; i++)
+            text.Append("{\r\n  \"SchemaVersion\": ").Append(ManifestSchemaVersion.ToString(CultureInfo.InvariantCulture));
+            text.Append(",\r\n  \"Kind\": \"dqix-export-basket\",\r\n  \"Destination\": \"").Append(Quote(Destination)).Append("\",\r\n  \"Files\": [");
+            for (int i = 0; i < entries.Count; i++)
             {
-                if (i > 0) text.Append(", ");
-                text.Append('"').Append(Quote(names[i])).Append('"');
+                text.Append(i > 0 ? ",\r\n" : "\r\n");
+                text.Append("    { \"Name\": \"").Append(Quote(entries[i].Name)).Append("\", \"Bytes\": ")
+                    .Append(entries[i].Bytes.Value.ToString(CultureInfo.InvariantCulture))
+                    .Append(", \"SHA256\": \"").Append(entries[i].SHA256).Append("\" }");
             }
-            text.Append("],\r\n  \"CreatedUtc\": \"").Append(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)).Append("\"\r\n}\r\n");
+            text.Append("\r\n  ],\r\n  \"CreatedUtc\": \"").Append(DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)).Append("\"\r\n}\r\n");
             return text.ToString();
         }
 
