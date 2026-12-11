@@ -274,4 +274,27 @@ target, and classify is now the largest stage.
 | Sum of the steps | **7,117 ms** | **yes** |
 
 The 9.6 s warm startup is therefore not one slow loop: it is 2.6 s of startup open, 1.9 s of window
-construction and 2.2 s to the first paint.
+construction and 2.2 s to the first paint. Diagnosis, before any change:
+- **Startup open (2,595 ms):** reads the checkpoint, then verifies every catalog input by SHA-256.
+  The cost is hashing the manifest files, and hashing is this tool's identity guard. Not changed.
+- **Window created (1,856 ms):** the constructor builds every tab and control up front.
+- **First paint (2,178 ms):** the first section draws, and it waits for its own content first. That is
+  the "window that waits for the catalog before painting" case, and it is the one to attack.
+
+### 5.5 Classify: the rule is not the cost (2026-12-11 03:35, load 303-315 processes)
+
+`-CatalogProbe` now runs the same 129,369 paths through the name rule alone, with no entry objects:
+**156 ms**. Head reads: **36 ms**. So the family decision costs about 0.2 s of a 7.9 s load, and the
+`classify` line in the stage table is **not** the rule: it is per-entry bookkeeping, including the
+stopwatch this instrumentation itself added per entry. That line is therefore not trustworthy until
+it is measured cleanly, and no further work goes into the rule.
+
+The name rule no longer lowers the whole path; it takes the extension alone. Rows: **129,369 before
+and after**.
+
+### 5.6 No workspace index
+
+A saved index was considered and rejected. After the walk fix, a full directory read yields path,
+size, time and attributes of 129,369 files in **4.1 s**, so validating an index costs about what the
+walk costs, and a check of folder write times alone cannot see a file that was touched in place. Do
+not add an index without beating these numbers.

@@ -3367,10 +3367,20 @@ public static class DqixMemberIndex
 // just because its extension is not listed - the method mistake the coverage report made.
 public static class DqixFamilyMap
 {
+    // The extension alone, without lowering the whole path: 129,369 paths of about eighty characters
+    // each made that a fresh string per entry.
+    public static string ExtensionOf(string relativePath)
+    {
+        string path = relativePath ?? String.Empty;
+        int dot = path.LastIndexOf('.');
+        int separator = path.LastIndexOfAny(new char[] { '/', '\\' });
+        return dot > separator && dot >= 0 ? path.Substring(dot) : String.Empty;
+    }
+
     public static string ByName(string relativePath)
     {
-        string name = (relativePath ?? String.Empty).ToLowerInvariant();
-        string extension = Path.GetExtension(name);
+        string name = relativePath ?? String.Empty;
+        string extension = ExtensionOf(name).ToLowerInvariant();
         if (extension == ".mods") return "movie";
         if (extension == ".nsbtx" || extension == ".btx" || extension == ".btx0") return "texture";
         if (extension == ".nsbmd" || extension == ".bmd") return "model";
@@ -3379,8 +3389,8 @@ public static class DqixFamilyMap
         if (extension == ".sdat" || extension == ".swar" || extension == ".strm") return "audio";
         if (IsArchiveExtension(extension)) return "package";
         if (extension == ".ambl" || extension == ".amdj" || extension == ".bmbl" || extension == ".mapt") return "map";
-        if (extension == ".nftr" || name.IndexOf("font", StringComparison.Ordinal) >= 0) return "font";
-        if (name.IndexOf("str_", StringComparison.Ordinal) >= 0 || extension == ".mes") return "text";
+        if (extension == ".nftr" || name.IndexOf("font", StringComparison.OrdinalIgnoreCase) >= 0) return "font";
+        if (name.IndexOf("str_", StringComparison.OrdinalIgnoreCase) >= 0 || extension == ".mes") return "text";
         if (extension == ".bncg" || extension == ".bncl" || extension == ".bnsc" || extension == ".nclr"
             || extension == ".ncgr" || extension == ".bcfg" || extension == ".cchr") return "texture-member";
         if (extension == ".spr") return "sprite";
@@ -3499,7 +3509,9 @@ public static partial class DqixResourceCatalog
     {
         if (entry == null) return;
         entry.Family = FamilyOf(entry.RelativePath);
-        string extension = Path.GetExtension((entry.RelativePath ?? String.Empty).ToLowerInvariant());
+        // The extension alone, not a lowered copy of the whole path: that copy was one allocation per
+        // entry and 129,369 of them per load.
+        string extension = DqixFamilyMap.ExtensionOf(entry.RelativePath).ToLowerInvariant();
         bool ambiguous = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
         if (!ambiguous || CannotBeNamedByContent(extension)) return;
         if (String.IsNullOrEmpty(entry.FullPath)) return;

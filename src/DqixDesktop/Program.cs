@@ -469,6 +469,12 @@ namespace Dqix
                 Application.DoEvents();
                 Console.Out.WriteLine("stage load with first page " + probeWatch.ElapsedMilliseconds + " ms");
                 Console.Out.WriteLine("stages " + browser.StageTable);
+                // The same 129,369 paths through the name rule alone, with no entry objects made. This
+                // separates the cost of deciding a family from the cost of building the rows.
+                string[] identities = browser.Identities;
+                System.Diagnostics.Stopwatch nameWatch = System.Diagnostics.Stopwatch.StartNew();
+                for (int i = 0; i < identities.Length; i++) DqixResourceCatalog.FamilyOf(identities[i]);
+                Console.Out.WriteLine("classify name rule alone " + nameWatch.ElapsedMilliseconds + " ms over " + identities.Length + " path(s)");
                 Console.Out.WriteLine("load: this probe only; " + System.Diagnostics.Process.GetProcesses().Length + " process(es) on this machine, workspace " + resolved.Workspace);
                 Console.Out.WriteLine("catalog " + browser.VisibleCount + " row(s); " + browser.PageText);
                 browser.NextPage();
