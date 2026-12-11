@@ -1,74 +1,100 @@
-# `.spr` sprite files
+# `.spr` sprite sheets
 
-Format note for the game's own sprite files: **1,300** of them in the workspace (the great majority
-under `data\data\ani`), the largest family with no reader. Status: **header and size measured on four
-files; the record layout is not decoded.**
+Sprite sheets: villagers, monsters on the field, pots and barrels, and every item icon. Status:
+**decoded and drawn** (2026-12-11). The layout follows the DQIX wiki `Sprites.md`, confirmed there on
+1,314 of 1,316 European sheets, and is re-proved here on this ROM.
 
-## 1. What the bytes show
+## 1. Layout
 
-Every file starts with a 32-byte head and then a block that looks like 4-bit pixels. The tail holds
-ASCII labels: the bytes `73 70 72 00 00` (`"spr"`) appear near the end of the smallest files, followed
-by small counts.
+Little-endian.
 
-Head of `al_qu.spr` (494 bytes), 0x00 to 0x1F:
-
-`01 00 03 00 18 00 18 00 04 00 00 00 00 00 00 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00`
-
-| Offset | Size | Value in `al_qu` | Value in `win0` | Value in `waku` |
-| --- | --- | --- | --- | --- |
-| 0x00 | 2 | 1 | 1 | 1 |
-| 0x02 | 2 | 3 | 3 | 3 |
-| 0x04 | 2 | 24 | 8 | 128 |
-| 0x06 | 2 | 24 | 8 | 192 |
-| 0x08 | 4 | 4 | 1 | 2 |
-| 0x0C | 4 | 0 | 0 | 0 |
-| 0x10 | 2 | 1 | 0 | 4 |
-| 0x12 | 2 | 1 | 0 | 4 |
-| 0x14 | 12 | zeros | zeros | zeros |
-
-The words at 0x04 and 0x06 scale with the picture, so they are width and height in pixels. The rest is
-not named here.
-
-## 2. Sizes
-
-| File | Size | Width × height | 4bpp bytes | Size − pixels |
-| --- | --- | --- | --- | --- |
-| `al_qu.spr` | 494 | 24 × 24 | 288 | 206 |
-| `win0.spr` | 214 | 8 × 8 | 32 | 182 |
-| `d_b000.spr` | 494 | 24 × 24 | 288 | 206 |
-| `waku.spr` | 12,478 | 128 × 192 | 12,288 | 190 |
-
-The remainder is 182 to 206 bytes and does not grow with the picture, so it is a fixed set of tables,
-not more pixels. Those tables hold the `"spr"` labels seen at the tail.
-
-## 3. Measured anchors
-
-| File | Size | SHA-256 |
+| Offset | Type | Meaning |
 | --- | --- | --- |
-| `data\data\ani\al_qu.spr` | 494 | `3151196a8ae97b413ec9d5850e001a3ea298fc5777959a40fe3ee8efc1f2c9a4` |
-| `data\data\ani\win0.spr` | 214 | `28d775c1875d2cf500d133f306dc35a6487369657bffe46eca3179e9d0a763ae` |
-| `data\data\ani\waku.spr` | 12,478 | `8b57b4d5a5e1973685265b7c2f0f0c3494b68d30fb43c7ea5987e09625dd102e` |
-| `data\data\ani\d_b000.spr` | 494 | `aae85ae0a35bfedfcedbaa0c4fca44249c8dbef7f43495725fbf02a261eec343` |
+| 0x00 | u16 | Frame count. |
+| 0x02 | u16 | Version, `3`. |
+| 0x04 | — | The frames, back to back. |
 
-## 4. What would prove it
+A frame:
 
-A reader that produces one picture and one palette, and the name table that ties a file to the menu
-element it draws. The `"spr"` label and the two 1s in the tail are the first clue: the tail is likely a
-name plus a count of frames or layers.
+| Field | Type | Meaning |
+| --- | --- | --- |
+| width | u16 | Pixels. |
+| height | u16 | Pixels. |
+| part count | u16 | Parts in the frame. |
+| zero | u16 | `0` on every measured frame. |
 
-## 5. Unproved
+A part:
 
-- Every field after the width and height.
-- Where the palette lives, if there is one.
-- The tail tables and the `"spr"` label.
-- Whether a file holds one picture or several.
+| Field | Type | Meaning |
+| --- | --- | --- |
+| x, y | s16 each | Top-left corner inside the frame. May be negative. |
+| width power | u16 | Width is `8 << power`, so 8, 16, 32 or 64. |
+| height power | u16 | Same for height. |
+| pixels | `w*h/2` bytes | 4bpp, one row at a time, low nibble is the left pixel. |
+
+After the last frame: a u32 colour count, then that many BGR555 colours. **Index 0 is transparent.** A
+pixel index past the count draws nothing. Bit 15 of a colour is ignored.
+
+After the palette: animation names and records, not read here.
+
+## 2. The frames are not one image
+
+A sheet is a list of frames built from parts, not a strip of equal tiles. The header's second word is
+the version, not a stride; the frame header's word at +6 is zero; and the parts carry their own sizes.
+That is why the part walk lands exactly on the palette count word.
+
+## 3. Measured and drawn
+
+| File | Frames | Frame 0 | Parts | Colors | SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `data\ani\d_w004.spr` (copper sword) | 1 | 24×24 | 4 | 16 | `9143daed2da402912e2624ec73fdca8202cc4c3ac910c3a36ff885be3f564687` |
+| `data\ani\d_i001.spr` (medicinal herb) | 1 | 24×24 | 4 | 16 | `0d52ce58fe11acf2d249de454ccc5c9fc4018ca0d409bb260619ee76d7168db1` |
+| `data\ani\n012g.spr` (villager) | 16 | 32×40 | 2 | 16 | `d02a9d903e31b3002d98b8bf29b4280c3ccc26493b5eae9379a80d39ddf6b6dd` |
+
+I drew all three and looked at them:
+
+- the copper sword is a brown-hilted blade across the icon, tip down-left;
+- the herb is green leaves over a tan root with two red berries;
+- the villager is an old woman in a purple and blue robe, head and body in the right places.
+
+Two icons and one character: a wrong part position, a wrong nibble order or a wrong palette would show
+as a torn or headless figure, and none does.
+
+## 4. Batch
+
+`tests\v1-01\Invoke-DqixSprCompose.ps1 -All` walks every sheet in `data\ani`:
+
+| Measure | Value |
+| --- | --- |
+| sheets composed | **1,297** |
+| sheets refused | 1 (`n001a_test.spr`, version 4 — an unused test sheet) |
+| frames walked | 4,259 |
+| sheets in the workspace | 1,300 (1,298 in `data\ani`, 2 elsewhere) |
+
+## 5. Reproduce
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Invoke-DqixSprCompose.ps1 -File "<ws>\...\ani\d_w004.spr" -Out "$env:TEMP\sword.png" -Scale 8
+```
+
+Expected: `frame 0 24x24 parts 4 colors 16 frames 1`.
+
+## 6. Unproved
+
+- The animation records (names, steps, order, duration, frame). The wiki marks `order` and the duration
+  unit as inferred; nothing here touches them.
+- Whether a pixel index past the palette count should be transparent or the previous colour; the tool
+  draws nothing.
+- `n001a_test.spr` (version 4) and the two `.spr` files outside `data\ani`.
+- Bit 15 in a palette colour is ignored, not explained.
 
 ## For the port
 
-Keep `.spr` opaque. The measured head is enough to show a size, nothing more. The app does not read
-`.spr`.
+A native implementation must place each part at its signed position, draw 4bpp with the low nibble on
+the left, and treat palette index 0 as transparent. It must not treat a sheet as one image or infer a
+pitch. The app does not read `.spr` yet; the test script is the only reader.
 
 ## What a viewer needs
 
-A picture needs the pixel block, a palette and the placement table. Only the pixel block and the size
-are identified today, so a viewer can show a file name and its dimensions, not an image.
+Frame 0 alone gives every 24×24 item icon, and a frame index gives each walk step of a villager. A
+viewer needs a frame picker, the palette already in the file, and nothing else.

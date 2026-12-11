@@ -52,6 +52,13 @@ size and the count of flipped tiles. A run writes a new folder and never reuses 
 For the app, the same call belongs behind an **Export all screens** button that writes into the export
 basket folder; the PNGs are derived previews, so they stay out of the native baskets.
 
+## 5a. Sprites, the same shape
+
+`.spr` needs the same three pieces of wiring, with one helper in place of `BnCompose`:
+`DqixSpr.cs` with `SprCompose.Read(bytes, frameIndex)`, called for a `.spr` leaf in All Files, a frame
+picker (0 to `frameCount - 1`), and **Export PNG** at 1× and 8×. The rules are in
+`docs/specs/spr.md`; 1,297 of 1,298 sheets in `data\ani` compose, and frame 0 gives every item icon.
+
 ## 6. What the user sees
 
 149 screens become drawable, at native size, with no missing pieces: the batch composed all 149 with
