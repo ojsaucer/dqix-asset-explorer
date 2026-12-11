@@ -2610,7 +2610,7 @@ public sealed class DqixCapabilityProbe
 // tool's own indexes and receipts which live in a population root but are not the ROM's.
 public static class DqixCatalogPopulation
 {
-    public const int RuleVersion = 3;
+    public const int RuleVersion = 4;
     public const string SourceControl = "source-control-leftover";
     public const string ToolOutput = "tool-output";
     public const string NotAResource = "not-a-resource";
@@ -2643,6 +2643,10 @@ public static class DqixCatalogPopulation
         // The ROM holds no JSON and no CSV: inside a population root both are this tool's own receipts,
         // preview reports and export manifests.
         if (leaf.EndsWith(".json", StringComparison.Ordinal) || leaf.EndsWith(".csv", StringComparison.Ordinal)) return ToolOutput;
+        // The other shapes this tool writes into a workspace: symbol research pages, palette dumps and
+        // the lock files a reader leaves behind.
+        string[] own = { ".js", ".html", ".htm", ".md", ".lock", ".rgb555", ".txt" };
+        foreach (string extension in own) if (leaf.EndsWith(extension, StringComparison.Ordinal)) return ToolOutput;
         return null;
     }
 
