@@ -64,6 +64,10 @@ $basket = [DqixExportRules+DqixExportBasket]::Create($Destination)
 [IO.File]::WriteAllText((Join-Path $basket.Folder 'gameplay.csv'), 'table,instruction')
 [IO.File]::WriteAllText((Join-Path $basket.Folder 'gameplay.json'), '[]')
 if ($Mode -eq 'after-move') { $basket.Commit() }
+if ($Mode -eq 'raced') {
+    [void][IO.Directory]::CreateDirectory($Destination)
+    [IO.File]::WriteAllText((Join-Path $Destination 'theirs.txt'), 'not ours')
+}
 [Environment]::Exit(9)
 '@
 [IO.File]::WriteAllText($childPath, $child, (New-Object Text.UTF8Encoding($false)))
@@ -132,5 +136,66 @@ Write-Host $message
 Assert 'a basket inside a protected location is refused' ($message -match 'inside a protected location')
 Assert 'the refused basket made no folder' (-not (Test-Path -LiteralPath (Join-Path $protected 'basket')))
 [DqixExportRules]::Reset()
+
+Write-Host '--- step 7: an existing empty folder is refused, not deleted'
+$empty = Join-Path $run 'empty-destination'
+[void][IO.Directory]::CreateDirectory($empty)
+$message = Refused { [DqixExportRules+DqixExportBasket]::Create($empty) }
+Write-Host $message
+Assert 'a basket into an existing empty folder is refused' ($message -match 'already holds a basket or other files')
+Assert 'the empty folder is still there' (Test-Path -LiteralPath $empty -PathType Container)
+Assert 'the empty folder is still empty' (@(Get-ChildItem -LiteralPath $empty -Force).Count -eq 0)
+Assert 'the refusal made no partial folder' (@(Get-ChildItem -LiteralPath $run -Directory -Filter 'empty-destination.partial-*').Count -eq 0)
+
+Write-Host '--- step 8: a destination that appears while the basket is written is not deleted'
+$raced = Join-Path $run 'raced'
+$basket = [DqixExportRules+DqixExportBasket]::Create($raced)
+[void][IO.Directory]::CreateDirectory($raced)
+[IO.File]::WriteAllText((Join-Path $raced 'theirs.txt'), 'not ours')
+$message = Refused { $basket.Commit() }
+Write-Host $message
+Assert 'the commit is refused when the destination appeared' ($message -match 'appeared while the basket was written')
+Assert 'the commit names where the basket was kept' ($message -match 'the basket is kept at')
+Assert 'the basket is kept, not deleted' (Test-Path -LiteralPath $basket.Folder -PathType Container)
+Assert 'the file that took the name is untouched' ((Get-Content -LiteralPath (Join-Path $raced 'theirs.txt') -Raw) -eq 'not ours')
+Assert 'the destination was not deleted and rebuilt' (Test-Path -LiteralPath (Join-Path $raced 'theirs.txt') -PathType Leaf)
+$basket.Dispose()
+Assert 'the kept basket survives Dispose' (Test-Path -LiteralPath $basket.Folder -PathType Container)
+[IO.Directory]::Delete($basket.Folder, $true)
+
+Write-Host '--- step 9: a process killed at that point leaves the destination exactly as it was'
+$raceKill = Join-Path $run 'race-kill'
+& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $childPath -Repo $repo -Destination $raceKill -Mode 'raced' | Out-Null
+Assert 'the destination the racer made is still there' (Test-Path -LiteralPath $raceKill -PathType Container)
+Assert 'the file the racer put there is unchanged' ((Get-Content -LiteralPath (Join-Path $raceKill 'theirs.txt') -Raw) -eq 'not ours')
+Assert 'the killed attempt is still an unfinished basket' (@(Get-ChildItem -LiteralPath $run -Directory -Filter 'race-kill.partial-*').Count -eq 1)
+
+Write-Host '--- step 10: a reader verifies a basket instead of assuming it'
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Write-Host $state.Reason
+Assert 'a complete basket is reported complete' ($state.State -eq 'complete')
+Assert 'the complete basket lists its files' (@($state.Files).Count -eq 3)
+Assert 'nothing is reported missing' (@($state.Missing).Count -eq 0)
+$saved = Join-Path $run 'gameplay.saved'
+Move-Item -LiteralPath (Join-Path $destination 'gameplay.json') -Destination $saved
+$state = [DqixExportRules+DqixExportBasket]::Inspect($destination)
+Write-Host $state.Reason
+Assert 'a basket that lost a file it names is damaged' ($state.State -eq 'damaged')
+Assert 'the damage names the missing file' ($state.Reason -match 'gameplay.json')
+Move-Item -LiteralPath $saved -Destination (Join-Path $destination 'gameplay.json')
+$state = [DqixExportRules+DqixExportBasket]::Inspect($raceKill)
+Assert 'a folder that is not a basket is damaged' ($state.State -eq 'damaged')
+Assert 'the damage says there is no manifest' ($state.Reason -match 'holds no basket.json')
+$incomplete = Join-Path $run 'incomplete'
+& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $childPath -Repo $repo -Destination $incomplete -Mode 'before-move' | Out-Null
+$state = [DqixExportRules+DqixExportBasket]::Inspect($incomplete)
+Write-Host $state.Reason
+Assert 'an unfinished attempt is reported incomplete, never complete' ($state.State -eq 'incomplete')
+Assert 'the incomplete report names the unfinished attempt' ($state.Reason -match 'did not finish')
+Assert 'the incomplete report says no basket was written' ($state.Reason -match 'no basket was written')
+$removed = [DqixExportRules+DqixExportBasket]::Recover($incomplete)
+Assert 'recovery removes the unfinished attempt' (@($removed).Count -eq 1)
+$state = [DqixExportRules+DqixExportBasket]::Inspect($incomplete)
+Assert 'the destination reports nothing after recovery' ($state.State -eq 'missing')
 
 Write-Host "PASS: $($script:checks) export basket checks. Evidence: $run"
