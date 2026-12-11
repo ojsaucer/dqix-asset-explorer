@@ -31,7 +31,9 @@ A build is not evidence of a working window. A valid file is not evidence of a f
 | `gate-full2.log` | `1f3c196` | `suites=129 pass=118 fail=11 skip=0 no-code=0` | All 11 causes fixed; see commit `afeeff8` and the 11-suite rerun (`gate-retest.log`, 10 pass 1 fail). |
 | `gate-full4.log` | `4b7bf0d` | **no summary** | The machine went offline at 00:16:48 after 40 of 129 suites, all `exit 0`. A dead run gives no verdict. |
 | `gate-full5.log` | `9992341` | `SLICE SUMMARY suites=129 pass=128 fail=1 skip=0 no-code=0` | Ended 02:01. The one failure, `Test-DqixModelGeometryPreview.ps1 exit 1`, **rerun alone in a quiet gap: PASS 43 checks, exit 0**, so it was load from the clean-room prepare and this branch's builds, not a defect. |
-| `gate-full6.log` | `a224a71` | **running** | First gate on the merged tree: `v1/04-shell` merged 02:02 with the model, texture, archive and audio controls. Started 02:03. |
+| `gate-full6.log` | `a224a71` | **abandoned, one real failure** | First gate on the merged tree. `Test-DqixHelperDrift.ps1 exit 1` at 02:02:40: the texture controls had landed in the compiled `src/DqixDesktop/DqixTextureViewer.cs` only, so the loose shipped copy lacked them. Fixed in `1be6dc0`, both copies in step, reviewed drift record refreshed; drift rerun **PASS 18 checks**. The run was stopped because its tree no longer exists. |
+| `gate-full7.log` | `1be6dc0` | **running** | Gate on the fixed merged tree. |
+| Reference workspace for every later number | `C:\Users\johnn\Desktop\v1-acceptance\ws-clean` | building | Prepared from `v1-acceptance\rom\dqix.nds` starting 01:49. Path and build time go here when it activates; every number must name this path. |
 | `Test-DqixWorkers.ps1` alone | `9992341` | `exit 0`, 32 checks | Includes the new schema-2 pin check. A scratch copy with one extra byte in `gameplay.json` exits 1. |
 
 Rule kept: a suite passes only on its own exit code 0. A skip is counted as a skip, never a pass.
