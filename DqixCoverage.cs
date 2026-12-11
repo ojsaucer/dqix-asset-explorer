@@ -616,7 +616,9 @@ public static class DqixCoverage
                 end = checked((int)U32(b, fat + 16 + i * 8));
             Require(start >= last && end >= start, "NARC member overlap.");
             Bounds(b, image + 8 + start, end - start); last = end;
-            members.Add(new Member { Index = i, Name = "#" + i.ToString("D5"),
+            // A NARC with no name table has no name the archive can give, so the tree uses the same
+            // invented label as the catalogue reader. One name per member, in both places.
+            members.Add(new Member { Index = i, Name = "member" + i.ToString(),
                 Offset = image + 8 + start, Length = end - start });
         }
         // Number-only archives have no filename table. Hash matching joins their inventory names.
