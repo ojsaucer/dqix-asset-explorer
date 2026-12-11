@@ -106,6 +106,7 @@ $suites=@(
     @{File='Test-DqixViewerResearchSelection.ps1';Args=@()},
     @{File='Test-DqixWorkbenchIntegration.ps1';Args=@()},
     @{File='Test-DqixAllFilesBrowser.ps1';Args=@()},
+    @{File='Test-DqixNarc.ps1';Args=@()},
     @{File='Test-DqixTextureExportIdentity.ps1';Args=@()},
     @{File='Test-DqixSpriteIdentity.ps1';Args=@()},
     @{File='Test-DqixExportThroughput.ps1';Args=@()},

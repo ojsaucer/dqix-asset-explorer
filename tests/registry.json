@@ -33,6 +33,22 @@
               ],
     "Tests":  [
                   {
+                      "Name":  "Test-DqixNarc.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  "PASS: 15 NARC contract checks, run locally 2026-12-11."
+                  },
+                  {
                       "Name":  "Test-DqixExportDestination.ps1",
                       "Area":  "export",
                       "Classification":  "rom-free",
