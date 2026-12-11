@@ -2488,7 +2488,7 @@ public sealed class DqixCapabilityLedger
         // The full-family run of 2026-12-11: every .nsbmd of the population through DqixGltfExport, with
         // the workspace model options set. 4,321 packed models are unpacked first, from the first byte.
         DqixFamilyProof modelProof = new DqixFamilyProof("model", 13108, 13108, 13108,
-            "13,108 of 13,114 models read and exported as glTF 2.0; 7,936 with a texture image, 12,948 with a mesh and 160 as a node tree only.",
+            "13,108 of 13,114 models read and exported as glTF 2.0; 9,679 with a texture image (7,936 from the model, sibling and name rules, 2,823 more from the area load record), 12,948 with a mesh and 160 as a node tree only; the 3,429 without an image declare no material.",
             "Every mesh-bearing model carries a skin, a joint list and JOINTS_0 on every primitive; a shape-less model says it holds no mesh.",
             "glTF 2.0 plus its binary buffer, and one PNG per bound image; 13,108 folders written.",
             "docs/workbench/per-resource-capability.md (model run, 2026-12-11), docs/specs/model-texture-binding.md, DqixGltfExport", "the scaled-bone skins that refused 8,738 files now bind; the 6 named-refused files cannot reach a preview or export claim.");

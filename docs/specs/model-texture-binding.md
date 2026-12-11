@@ -49,10 +49,14 @@ For each material's texture name, in this order:
 3. **A bank elsewhere in the prepared workspace** that carries the exact name, and only when exactly
    one bank carries it. A name that two or more banks carry is **ambiguous**: those texels are not
    bound, because the rule cannot choose between them.
-4. **Only the names asked for are attached.** A bank's other textures are never copied into the
+4. **The map or actor load record of the model's area.** The record names a bank by mask, or the area
+   archive stores exactly one bank. Two or more candidates, or none, leave the model refused with the
+   cause. This step is described below, and it runs before step 3 so a weaker name match never picks a
+   bank the game's own record already named.
+5. **Only the names asked for are attached.** A bank's other textures are never copied into the
    model. (Before this rule the explorer attached the whole bank, and 2,456 models then resolved
    names against texels no rule chose. That was the defect this page fixes.)
-5. **No name, no image.** A material whose texture cannot be bound stays untextured, is counted, and
+6. **No name, no image.** A material whose texture cannot be bound stays untextured, is counted, and
    gets no colour, placeholder or nearest match.
 
 ## Reproducible case: `X04M9905.nsbmd`
@@ -77,22 +81,84 @@ with the library rule and see `textures=9 missing=51`.
 | Reading | Before | After the rule |
 | --- | --- | --- |
 | Models exported | 4,210 (then) / 13,108 (now) | 13,108 |
-| Models with at least one bound texture | 4,082 | **7,936** of the 12,948 mesh-bearing |
-| PNG images written | 9,162 (model3 run) | **24,514** |
+| Models with at least one bound texture | 4,082 | **9,679** of the 12,948 mesh-bearing |
+| PNG images written | 9,162 (model3 run) | **41,684** |
 | Models that lost a texture they had | - | **0** |
-| Models still untextured | 8,866 | **5,012** |
+| Models still untextured | 8,866 | **3,429**, and every one of them declares no material |
 | Texture names refused as ambiguous | not counted | 5,181 of 11,019 |
 
 No model gained a texture from a name that two banks carry. No model lost an image it had before.
 
+## The area load record: the game's own per-zone bank
+
+A map area is a pair of archives under `UNPACKED/data/data/map`: `<area>.ambl` holds the scene script
+`<area>000.bmbl` and the texture banks the area loads, and `<area>.amdj` holds `<area>000.bmdj`, the
+model dictionary, whose records name the models the area places. The record carries a bank mask; the
+bank names come from the BMDJ name list. `DqixAreaScenes.ReadArchive` and
+`DqixAreaModelManifest.Analyze` read the pair, and `DqixZoneBankIndex` applies the rule below.
+
+| Rule | When it applies | Result |
+| --- | --- | --- |
+| record | the record mask is not zero and exactly one stored bank matches a named bank | that bank |
+| area | the mask is zero and the area archive stores exactly one bank | that bank |
+| refused | two or more candidate banks, or no stored bank | refused, with the candidate count |
+
+The zero-mask case is the archive relationship, not a heuristic: the area archive that declares the
+model stores one bank, so exactly one candidate exists and no ranking is possible or needed. Two or more
+candidates stay refused; the explorer never counts textures or picks the first.
+
+Measured over the 681 `.ambl` files of the prepared build (665 have an `.amdj`; the other 16 are refused
+as unpaired): 5,280 declarations, 4,037 of them models. 573 areas store one bank, 66 store two or more.
+826 model records resolve by mask and 24 are refused because the mask names a bank the archive does not
+store; 2,510 resolve by area, 589 are refused with exactly two candidates and 88 with none. By name,
+3,289 models resolve to one bank and 7 are refused because two areas name different banks.
+
+### Zone chains, printed from the run
+
+**`B01M05`, area rule.** `B01M05.ambl` is 17,544 bytes: `B01M0500.bmbl` at 120 (176 bytes native) and
+`B01M05T1.nsbtx` at 272 (17,269 stored, 34,764 native). `B01M05.amdj` is 17,308 bytes: `B01M0500.bmdj`
+at 328 (944 native), whose record 2 is model `B01M05N1`, mask 0, model member at AMDJ offset 14,232
+(865 stored). The area stores one bank, `B01M05T1`, so the model binds to it. Before the rule
+`B01M05N1.nsbmd` exported 0 images; after it, 2 images and 2 of 2 meshes textured (`f03sky01.png`,
+`f03sta01.png`). Both names sit in two or more workspace banks, so the name rule refuses them and only
+the area record can pick the right bank.
+
+**`B01M11`, record rule.** Record 0 of `B01M1100.bmdj` is model `B01M1100` with mask 1, so the record
+names one bank; `B01M11T1.nsbtx` is stored at 264 of `B01M11.ambl` (30,595 stored) and the model member
+at AMDJ offset 560 (13,434 stored). The model exports 19 images with 19 of 19 meshes textured.
+
+**`C01`, refused, two candidates.** `C01.ambl` stores two banks and record 0 of `C01M00D1` has mask 0,
+so two candidates remain and the model stays refused with the count 2.
+
+**`B01M08`, refused, bank not stored.** Record 1 of `B01M0800.bmdj` names `B01M0801` with mask 1, but
+that bank is not a member of `B01M08.ambl` ("BMDJ texture bank is not loaded by AMBL"), so the model
+stays refused instead of taking the area's bank.
+
+### Corpus result of the area rule
+
+| Reading | Before the area rule | After |
+| --- | --- | --- |
+| Models with at least one bound texture | 7,936 | **9,679** |
+| PNG images written | 24,514 | **41,684** |
+| Models that gained at least one image | - | **2,823** |
+| Models that lost an image | - | **0** |
+| Models still untextured | 5,012 | **3,429** |
+
+The whole re-run: models 13,114, accepted 13,108, refused 6 (the pairing-dictionary stubs), with a mesh
+12,948, meshless 160. All 2,823 models that gained an image have an area record; 3,377 accepted models
+have a single-bank area record. Every one of the 3,429 models that still has no image declares **zero
+materials**, so there is no texture name to bind: the remaining gap is a property of those files, not a
+missing rule. It is a named refusal, visible per file in the model CSV `materials` column.
+
 ## What remains open
 
-- **Ambiguity is the main limit.** 5,181 of 11,019 texture names (47.0%) sit in two or more banks,
-  so a name alone cannot choose. The game never faces this because one zone's texture arena is live;
-  the explorer holds the whole workspace. The next rule needs the archive relationship: which bank was
-  loaded with which model, from the map or actor load record.
+- **Geometry-only models.** 3,429 accepted models declare no material, so no texture can apply. 3,269 of
+  them carry a mesh; the other 160 are node trees.
+- **Refused area records.** 589 model records sit in areas that store two banks with a zero mask, 88 sit
+  in areas that store none, 24 name a bank the archive does not load, and 7 model names are named with
+  different banks by two areas. All stay refused with the cause and the candidate count.
+- **The area loader that chooses between two stored banks is not decompiled** at the reference commit,
+  so a zero-mask model in such an area stays refused rather than guessed.
 - The game's attach is all-or-nothing for a model (it returns false when one name is missing). This
   explorer binds the names it can and reports the rest. That is a deliberate difference, and it never
   invents a texture.
-- The decompiled `Zone3D` texture loaders are not in the commit read here, so the zone-level bank
-  list is unproven. It is named as the next research step, not as a rule.

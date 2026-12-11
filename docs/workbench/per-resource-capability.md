@@ -421,8 +421,8 @@ library the window uses. The run is read-only on the workspace and writes one fo
 | of those, node-only (the file declares no shape) | **160** |
 | Refused | **6** |
 | Packed in LZ10 and unpacked first | 4,321 files |
-| With a texture image | **7,936** |
-| PNG images written | **24,514** |
+| With a texture image | **9,679** |
+| PNG images written | **41,684** |
 | With a skeleton and skin weights | **12,948** |
 | With animation | **0** |
 
@@ -526,7 +526,7 @@ A model that declares no material pair still cannot say which texture belongs to
 an export would carry a mesh with no material and no image. The refusal stands and is named here file
 by file, so the refused column can never be empty and no file is called a limit.
 
-### Texture binding, from the game's own rule: 4,082 to 7,936 models
+### Texture binding, from the game's own rule: 4,082 to 9,679 models
 
 The export read a model without its texture set, so only a model that carries its own `TEX0` had
 images. It now reads the model through the same entry point the viewer uses. The rule is written down
@@ -536,19 +536,42 @@ carry is ambiguous and stays unbound, and only the named textures are attached.
 
 | Reading | Before | Now |
 | --- | --- | --- |
-| Models with a texture image | 4,082 | **7,936** of 12,948 |
-| PNG images written | 9,162 | **24,514** |
+| Models with a texture image | 4,082 | **9,679** of 12,948 |
+| PNG images written | 9,162 | **41,684** |
 | Models that lost an image | - | **0** |
 | Texture names refused as ambiguous | not counted | 5,181 of 11,019 |
 
 2,456 models carry fewer images than a whole-bank attach gave them. Those extra images came from a
 bank that was chosen for other names, so no rule picked them. No model lost a texture it had, and no
 model gained one from an ambiguous name.
+
+### Area load records: 7,936 to 9,679 models
+
+A placed model has a record in its area's model dictionary, and that record is the game's own word on
+which bank the model may use. `DqixZoneBankIndex` reads every `.ambl` / `.amdj` pair of the prepared
+build and binds a model only when the record leaves exactly one candidate bank: the mask names one
+stored bank, or the record names none and the area stores exactly one bank. Two or more candidates stay
+refused with the count. The chains, with offsets and the printed run, are in
+`docs/specs/model-texture-binding.md`.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Areas read (of 681 `.ambl`, 16 without an `.amdj`) | - | **665** pairs, 4,037 model records |
+| Records that leave one candidate bank | - | 3,336 (826 by mask, 2,510 by the area's single bank) |
+| Models with a texture image | 7,936 | **9,679** |
+| PNG images written | 24,514 | **41,684** |
+| Models that gained an image | - | **2,823**, all of them with an area record |
+| Models that lost an image | - | **0** |
+
+The gain is real because the names in play are ambiguous across the workspace: `B01M05N1` names
+`f03sky01` and `f03sta01`, both carried by two or more banks, so the name rule refused them; the area
+stores one bank, `B01M05T1`, and both texels decode from it. Every model that still has no image
+declares zero materials, so no texture name exists to bind.
 ### What the export gives, per family reading
 
 | Reading | Count | What it means |
 | --- | --- | --- |
-| Exports with textures | **7,936** | At least one image was written and at least one mesh binds it; the rule is `docs/specs/model-texture-binding.md` |
+| Exports with textures | **9,679** | At least one image was written and at least one mesh binds it; the rule is `docs/specs/model-texture-binding.md` |
 | Exports with a skeleton and skin weights | **12,948** | One skin, a joint list and `JOINTS_0` on every primitive |
 | Exports with animation | **0** | The exporter writes the rest pose; a clip needs a separate `.nsbca`, and no clip sits beside these files |
 
@@ -574,7 +597,9 @@ No Blender import was run. That is a later check on the owner's machine.
 | `DqixAllFilesBrowser.cs` | shared; the master owns the merge | the model family proof line and the packed-header rule |
 | `DqixModelResources.cs` | shared | `Collect` unwraps `DqixSkinScaled`; a shape-less model exports node-only; `Result.Meshless`; the `asset.extras` note |
 | `src/DqixDesktop/DqixModelResources.cs` | shared | the same change, kept in step with the copy the tests compile |
-| `docs/specs/model-texture-binding.md` | this branch | the texture rule, its game evidence, the reproducible case and the ambiguous-name limit |
+| `docs/specs/model-texture-binding.md` | this branch | the texture rule, the area-record rule, its game evidence, the reproducible cases and the refusal limits |
+| `DqixModelResources.cs`, `src/DqixDesktop/DqixModelResources.cs` | shared | `DqixZoneBankIndex`: the area-record bank rule, cached per workspace root |
+| `CompileAll2.ps1` | this branch | compiles `DqixAreaModelManifest.cs`, which the zone index needs |
 
 
 ## Unidentified remainders

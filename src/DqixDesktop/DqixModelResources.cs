@@ -3760,6 +3760,216 @@ public sealed class DqixNsbtxLibrary
     }
 }
 
+// The area loader is the game's own record for which bank a placed model may draw texels from: the
+// AMBL archive of an area stores the banks, and the BMDJ record of a model names banks through its
+// 0x6c mask or, with a zero mask, takes every bank the area stores. This index keeps exactly that
+// relationship by resource name and binds only when the record leaves one candidate bank; two or
+// more candidates are refused with the count, and no candidate is refused as absent.
+public sealed class DqixZoneBankIndex
+{
+    public sealed class Binding
+    {
+        public string Area, Record, Bank, Rule, Note;
+        public int Mask, Candidates, RecordOffset = -1, RecordLength = -1;
+    }
+    public const int MaxAreas = 4096;
+    static readonly object Gate = new object();
+    static readonly Dictionary<string, DqixZoneBankIndex> Cache = new Dictionary<string, DqixZoneBankIndex>(StringComparer.OrdinalIgnoreCase);
+    public string Root;
+    public int Areas, Pairs, Declarations, Resolved, Several, Absent;
+    readonly Dictionary<string, Binding> bound = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Binding> refused = new Dictionary<string, Binding>(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, byte[]> banks = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+
+    public Binding BindingFor(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) return null;
+        Binding binding;
+        return bound.TryGetValue(modelName.Trim(), out binding) ? binding : null;
+    }
+
+    // The refusal record, so a caller can print the cause and the candidate count instead of a guess.
+    public Binding RefusalFor(string modelName)
+    {
+        if (String.IsNullOrEmpty(modelName)) return null;
+        Binding binding;
+        return refused.TryGetValue(modelName.Trim(), out binding) ? binding : null;
+    }
+
+    public byte[] BankBytes(Binding binding) { return binding == null ? null : BankBytes(binding.Bank); }
+
+    public byte[] BankBytes(string bank)
+    {
+        if (String.IsNullOrEmpty(bank)) return null;
+        byte[] cached;
+        return banks.TryGetValue(bank, out cached) ? cached : null;
+    }
+
+    public static string MapRootOf(string root)
+    {
+        if (String.IsNullOrEmpty(root)) return null;
+        string text = Path.GetFullPath(root);
+        string direct = Path.Combine(text, Path.Combine("data", "data", "map"));
+        if (Directory.Exists(direct)) return direct;
+        List<string> maps = new List<string>();
+        foreach (string dir in Directory.GetDirectories(text, "map", SearchOption.AllDirectories))
+        {
+            string marker = Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar + "map" + Path.DirectorySeparatorChar;
+            if ((dir.Replace('/', Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0 && Directory.GetFiles(dir, "*.ambl").Length > 0) maps.Add(dir);
+        }
+        maps.Sort(StringComparer.OrdinalIgnoreCase);
+        return maps.Count == 0 ? null : maps[0];
+    }
+
+    public static DqixZoneBankIndex Index(string root)
+    {
+        if (String.IsNullOrEmpty(root)) return null;
+        string full = Path.GetFullPath(root);
+        lock (Gate)
+        {
+            DqixZoneBankIndex cached;
+            if (Cache.TryGetValue(full, out cached)) return cached;
+            string mapRoot = MapRootOf(full);
+            if (mapRoot == null || !Directory.Exists(mapRoot)) return null;
+            DqixZoneBankIndex index = new DqixZoneBankIndex();
+            index.Root = mapRoot;
+            index.Scan(mapRoot);
+            Cache[full] = index;
+            return index;
+        }
+    }
+
+    void Scan(string mapRoot)
+    {
+        string[] files = Directory.GetFiles(mapRoot, "*.ambl", SearchOption.TopDirectoryOnly);
+        Array.Sort(files, StringComparer.Ordinal);
+        foreach (string amblPath in files)
+        {
+            if (Areas >= MaxAreas) break;
+            Areas++;
+            string area = Path.GetFileNameWithoutExtension(amblPath);
+            string amdjPath = Path.ChangeExtension(amblPath, ".amdj");
+            if (!File.Exists(amdjPath)) continue;
+            try
+            {
+                DqixAreaScenes.Archive ambl = DqixAreaScenes.ReadArchive(amblPath, System.Threading.CancellationToken.None);
+                DqixAreaScenes.Archive amdj = DqixAreaScenes.ReadArchive(amdjPath, System.Threading.CancellationToken.None);
+                DqixAreaModelManifest.Result result = DqixAreaModelManifest.Analyze(ambl, amdj, System.Threading.CancellationToken.None);
+                Pairs++;
+                var namesByScript = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                foreach (DqixAreaModelManifest.ScriptRecord script in result.Scripts) namesByScript[script.Name] = script.Names;
+                foreach (DqixAreaModelManifest.Declaration declaration in result.Declarations)
+                {
+                    if (declaration.Kind != "model" || String.IsNullOrEmpty(declaration.Name)) continue;
+                    Declarations++;
+                    string rule = declaration.Mask == 0 ? "zone" : "record";
+                    var candidates = new List<string>();
+                    if (declaration.Unavailable != null) { Record(declaration, area, rule, null, declaration.Unavailable); continue; }
+                    if (declaration.Mask == 0)
+                    {
+                        foreach (DqixAreaModelManifest.BankRecord bank in result.Banks) if (!candidates.Contains(bank.Name)) candidates.Add(bank.Name);
+                    }
+                    else
+                    {
+                        List<string> names;
+                        namesByScript.TryGetValue(declaration.Script == null ? "" : declaration.Script, out names);
+                        string broken = null;
+                        for (int n = 0; n < 8 && broken == null; n++)
+                        {
+                            if ((declaration.Mask & (1 << n)) == 0) continue;
+                            if (names == null || n >= names.Count) { broken = "mask bit has no BMDJ name"; break; }
+                            var matches = result.Banks.FindAll(b => b.Name.Contains(names[n]));
+                            if (matches.Count == 0) { broken = "no stored bank matches " + names[n]; break; }
+                            if (matches.Count > 1) { broken = "several stored banks match " + names[n]; break; }
+                            if (!candidates.Contains(matches[0].Name)) candidates.Add(matches[0].Name);
+                        }
+                        if (broken != null) { Record(declaration, area, rule, null, broken); continue; }
+                    }
+                    Record(declaration, area, rule, candidates, null);
+                }
+                foreach (DqixAreaModelManifest.BankRecord bank in result.Banks)
+                    if (!banks.ContainsKey(bank.Name) && ambl.Members.ContainsKey(bank.Name + ".nsbtx"))
+                        banks[bank.Name] = ambl.Members[bank.Name + ".nsbtx"].Data;
+            }
+            catch (IOException) { continue; }
+            catch (NotSupportedException) { continue; }
+            catch (InvalidDataException) { continue; }
+        }
+    }
+
+    void Record(DqixAreaModelManifest.Declaration declaration, string area, string rule, List<string> candidates, string note)
+    {
+        Binding binding = new Binding();
+        binding.Area = area;
+        binding.Record = declaration.Key.ToString();
+        binding.Rule = rule;
+        binding.Mask = declaration.Mask;
+        binding.Note = note;
+        if (declaration.Model != null) { binding.RecordOffset = declaration.Model.Offset; binding.RecordLength = declaration.Model.StoredLength; }
+        string name = declaration.Name.Trim();
+        if (note == null && candidates != null && candidates.Count == 1)
+        {
+            binding.Bank = candidates[0];
+            Binding existing;
+            if (bound.TryGetValue(name, out existing))
+            {
+                if (String.Equals(existing.Bank, binding.Bank, StringComparison.Ordinal)) return;
+                bound.Remove(name);
+                existing.Bank = null;
+                existing.Candidates = 2;
+                existing.Note = "two areas name different banks";
+                refused[name] = existing;
+                return;
+            }
+            if (refused.ContainsKey(name)) return;
+            bound[name] = binding;
+            Resolved++;
+            return;
+        }
+        binding.Candidates = candidates == null ? 0 : candidates.Count;
+        if (note == null) note = candidates != null && candidates.Count > 1 ? "several candidate banks: " + candidates.Count : "no stored bank in the area";
+        binding.Note = note;
+        binding.Bank = null;
+        if (bound.ContainsKey(name)) return;
+        Binding prior;
+        if (refused.TryGetValue(name, out prior))
+        {
+            if (binding.Candidates > prior.Candidates) { prior.Candidates = binding.Candidates; prior.Area = binding.Area; prior.Record = binding.Record; prior.Note = binding.Note; }
+            return;
+        }
+        if (note.StartsWith("several")) Several++; else Absent++;
+        refused[name] = binding;
+    }
+
+    // Binds the names this model asks for from the one bank its area record allows. Returns how many
+    // requested names now hold decoded texels.
+    public int Attach(DqixNsbmdModel model, string modelName)
+    {
+        if (model == null) return 0;
+        Binding binding = BindingFor(modelName);
+        if (binding == null) return 0;
+        byte[] bytes = BankBytes(binding);
+        if (bytes == null) return 0;
+        var wanted = new List<string>();
+        foreach (DqixNsbmdMaterial material in model.Materials)
+        {
+            if (String.IsNullOrEmpty(material.TextureName)) continue;
+            if (model.FindTexture(material.TextureName) != null || wanted.Contains(material.TextureName)) continue;
+            wanted.Add(material.TextureName);
+        }
+        if (wanted.Count == 0) return 0;
+        try { if (DqixNsbtx.AttachNames(bytes, model, binding.Bank, wanted) > 0) model.HasEmbeddedTextures = true; }
+        catch (InvalidDataException) { return 0; }
+        int resolved = 0;
+        foreach (string name in wanted)
+        {
+            DqixNsbmdTexture texture = model.FindTexture(name);
+            if (texture != null && texture.Rgba != null) resolved++;
+        }
+        return resolved;
+    }
+}
+
 public static class DqixNsbmd
 {
     public const int MaxBytes = 16777216;
@@ -3892,6 +4102,14 @@ public static class DqixNsbmd
             }
         }
         if (MissingTextureCount(model) == 0) return model.SiblingTexture;
+        string zoneName = Path.GetFileNameWithoutExtension(path);
+        DqixZoneBankIndex zones = DqixZoneBankIndex.Index(libraryRoot);
+        if (zones != null && zones.Attach(model, zoneName) > 0)
+        {
+            DqixZoneBankIndex.Binding binding = zones.BindingFor(zoneName);
+            model.SiblingTexture = binding == null ? "area bank" : "area bank " + binding.Bank;
+            if (MissingTextureCount(model) == 0) return model.SiblingTexture;
+        }
         DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(libraryRoot);
         if (library == null || library.Attach(model) <= 0) return model.SiblingTexture;
         if (String.IsNullOrEmpty(model.SiblingTexture)) model.SiblingTexture = "workspace texture archives";
