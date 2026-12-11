@@ -2,11 +2,20 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 
-// Bounded Audio surface: metadata for native formats and approved PCM WAV play/stop only.
+// Audio surface: native SDAT contents, decoded playback through the one PCM session, and the exports.
+// One rule for every source. The selection is captured on the UI thread before any work starts, the
+// decode or render runs on a worker with its own cancel token, and a result that belongs to an older
+// selection is dropped instead of starting audio or overwriting the newer status line.
 public sealed class DqixAudioBrowser : UserControl
 {
+    // Stated beside the controls and inside every sequence WAV this panel writes: a preview is bounded
+    // on purpose, an export never truncates, and a sequence past the ceiling is refused.
+    public const string ExportLimits = "Play plays the first 15 s of a sequence. Export sequence WAV runs to the end and never truncates: "
+        + "the ceiling is 1,800 s (30 min), and a longer sequence is refused with its own length.";
+
     private sealed class Entry
     {
         public string Path;
@@ -17,11 +26,29 @@ public sealed class DqixAudioBrowser : UserControl
         }
     }
 
+    // The selection a worker needs, captured on the UI thread. A worker never reads the list boxes.
+    private sealed class SequenceChoice
+    {
+        public int Index, Bank;
+        public string Source;
+        public byte[] Bytes;
+    }
+
+    // One background render or export, with the token that cancels it and the serial that says whether
+    // it is still the current one.
+    private sealed class Job
+    {
+        public CancellationTokenSource Cancel;
+        public string What;
+    }
+
     private readonly ListBox rows = new ListBox();
     private readonly Label status = new Label();
     private readonly Label bankLine = new Label();
     private readonly Button play = new Button();
+    private readonly Button pause = new Button();
     private readonly Button stop = new Button();
+    private readonly Button cancelWork = new Button();
     private readonly DqixAudioPreviewSession session = new DqixAudioPreviewSession();
     private readonly Button playSequence = new Button();
     private readonly Button exportSequenceWav = new Button();
@@ -45,6 +72,9 @@ public sealed class DqixAudioBrowser : UserControl
     private readonly Button exportMidi = new Button();
     private readonly List<Part> partRows = new List<Part>();
     private DqixSdatArchive archive;
+    private byte[] archiveBytes;
+    private Job job;
+    private int jobSerial;
     // Decoding a stream takes a moment, so repeats reuse the last few decoded WAVs. The cache is
     // bounded by bytes, not entries: one 8-second stream is half a megabyte of samples.
     private static readonly List<KeyValuePair<string, byte[]>> wavCache = new List<KeyValuePair<string, byte[]>>();
@@ -53,55 +83,71 @@ public sealed class DqixAudioBrowser : UserControl
     public DqixAudioBrowser()
     {
         Name = "AudioBrowser"; Dock = DockStyle.Fill; BackColor = Color.FromArgb(31, 33, 40);
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(12) };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(12) };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(new Label { Text = "Audio", AutoSize = true, Font = new Font(Font, FontStyle.Bold), ForeColor = Color.White }, 0, 0);
         rows.Dock = DockStyle.Fill; rows.Name = "AudioRows"; rows.SelectedIndexChanged += delegate { UpdateSelection(); }; layout.Controls.Add(rows, 0, 1);
         parts.Dock = DockStyle.Fill; parts.Name = "AudioParts"; parts.IntegralHeight = false;
         parts.SelectedIndexChanged += delegate { UpdatePartSelection(); };
         layout.Controls.Add(parts, 0, 2);
-        layout.RowCount = 6;
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        FlowLayoutPanel midiRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        midiRow.Controls.Add(new Label { Text = "Sequence", AutoSize = true, ForeColor = Color.White });
+        sequenceBox.Name = "AudioSequences"; sequenceBox.DropDownStyle = ComboBoxStyle.DropDownList; sequenceBox.Width = 110;
+        sequenceBox.SelectedIndexChanged += delegate { UpdateSequenceSelection(); };
+        midiRow.Controls.Add(sequenceBox);
+        midiRow.Controls.Add(new Label { Text = ExportLimits, AutoSize = true, Name = "AudioLimits", MaximumSize = new Size(760, 0), ForeColor = Color.FromArgb(180, 180, 180) });
+        layout.Controls.Add(midiRow, 0, 3);
         FlowLayoutPanel actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        play.Text = "Play WAV"; play.AutoSize = true; play.Name = "PlayAudioWav"; play.Click += delegate { PlaySelected(); };
-        stop.Text = "Stop"; stop.AutoSize = true; stop.Name = "StopAudio"; stop.Click += delegate { StopPlayback(); };
+        play.Text = "Play"; play.AutoSize = true; play.Name = "PlayAudioWav"; play.Click += delegate { PlaySelected(); };
+        pause.Text = "Pause"; pause.AutoSize = true; pause.Name = "PauseAudio"; pause.Enabled = false;
+        pause.AccessibleDescription = "Pause the preview; press again to resume from where it stopped.";
+        pause.Click += delegate { TogglePause(); };
+        stop.Text = "Stop"; stop.AutoSize = true; stop.Name = "StopAudio"; stop.Enabled = false; stop.Click += delegate { StopPlayback(); };
+        cancelWork.Text = "Cancel"; cancelWork.AutoSize = true; cancelWork.Name = "CancelAudioWork"; cancelWork.Enabled = false;
+        cancelWork.AccessibleDescription = "Cancel the render or export that is running now.";
+        cancelWork.Click += delegate { CancelAudioWork(); };
         exportWav.Text = "Export WAV"; exportWav.AutoSize = true; exportWav.Name = "ExportAudioWav"; exportWav.Enabled = false;
         exportWav.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export this sound as WAV"; dialog.Filter = "WAV (*.wav)|*.wav"; dialog.FileName = "sound.wav"; if (dialog.ShowDialog(this) == DialogResult.OK) ExportSelectedWavTo(dialog.FileName); } };
         exportNative.Text = "Export native"; exportNative.AutoSize = true; exportNative.Name = "ExportAudioNative"; exportNative.Enabled = false;
         exportNative.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export the stored bytes"; dialog.Filter = "All files (*.*)|*.*"; dialog.FileName = "sound.bin"; if (dialog.ShowDialog(this) == DialogResult.OK) ExportSelectedNativeTo(dialog.FileName); } };
-        sequenceBox.Name = "AudioSequences"; sequenceBox.DropDownStyle = ComboBoxStyle.DropDownList; sequenceBox.Width = 110;
-        sequenceBox.SelectedIndexChanged += delegate { UpdateSequenceSelection(); };
         exportMidi.Text = "Export MIDI..."; exportMidi.AutoSize = true; exportMidi.Name = "ExportAudioMidi"; exportMidi.Enabled = false;
         exportMidi.AccessibleDescription = "Select an SDAT archive, then a sequence, to export MIDI.";
-        exportMidi.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export this sequence as MIDI"; dialog.Filter = "MIDI (*.mid)|*.mid"; dialog.FileName = "sequence.mid"; if (dialog.ShowDialog(this) == DialogResult.OK) RunMidiExport(dialog.FileName); } };
+        exportMidi.Click += delegate { using (SaveFileDialog dialog = new SaveFileDialog()) { dialog.Title = "Export this sequence as MIDI"; dialog.Filter = "MIDI (*.mid)|*.mid"; dialog.FileName = "sequence.mid"; if (dialog.ShowDialog(this) == DialogResult.OK) StartMidiExport(dialog.FileName); } };
         playSequence.Text = "Play sequence"; playSequence.AutoSize = true; playSequence.Name = "PlayAudioSequence"; playSequence.Enabled = false;
         playSequence.Click += delegate { PlaySelectedSequence(); };
         exportSequenceWav.Text = "Export sequence WAV..."; exportSequenceWav.AutoSize = true; exportSequenceWav.Name = "ExportAudioSequenceWav"; exportSequenceWav.Enabled = false;
+        exportSequenceWav.AccessibleDescription = ExportLimits;
         exportSequenceWav.Click += delegate
         {
             using (SaveFileDialog dialog = new SaveFileDialog())
             {
-                dialog.Title = "Export this sequence as WAV"; dialog.Filter = "WAV (*.wav)|*.wav";
+                dialog.Title = "Export this sequence as WAV";
+                dialog.Filter = "WAV (*.wav)|*.wav";
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                try { ExportSelectedSequenceWavTo(dialog.FileName); }
+                try { StartSequenceWavExport(dialog.FileName); }
                 catch (Exception error) { status.Text = "Sequence export refused: " + error.Message; }
             }
         };
-        actions.Controls.Add(play); actions.Controls.Add(stop); actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); actions.Controls.Add(exportMidi);
-        actions.Controls.Add(playSequence); actions.Controls.Add(exportSequenceWav); layout.Controls.Add(actions, 0, 4);
-        FlowLayoutPanel midiRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
-        midiRow.Controls.Add(new Label { Text = "Sequence", AutoSize = true, ForeColor = Color.White });
-        midiRow.Controls.Add(sequenceBox);
-        layout.Controls.Add(midiRow, 0, 3);
+        actions.Controls.Add(play); actions.Controls.Add(pause); actions.Controls.Add(stop); actions.Controls.Add(cancelWork);
+        actions.Controls.Add(exportWav); actions.Controls.Add(exportNative); actions.Controls.Add(exportMidi);
+        actions.Controls.Add(playSequence); actions.Controls.Add(exportSequenceWav);
+        layout.Controls.Add(actions, 0, 4);
         status.Text = "No audio inventory attached."; status.AutoSize = true; status.Name = "AudioStatus"; status.ForeColor = Color.White; layout.Controls.Add(status, 0, 5);
         bankLine.AutoSize = true; bankLine.Name = "AudioBanks"; bankLine.ForeColor = Color.FromArgb(180, 180, 180);
-        layout.Controls.Add(bankLine, 0, 6); layout.RowCount = 7; layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(bankLine, 0, 6);
         Controls.Add(layout);
     }
 
     public int EntryCount { get { return entries.Count; } }
+    // What the panel is saying now, so a headless run can read the same sentence a user sees.
+    public string StatusText { get { return status.Text; } }
+
     // The row the user picked, exposed for the headless surface and for the catalog router.
     public string SelectedEntryPath
     {
@@ -112,7 +158,7 @@ public sealed class DqixAudioBrowser : UserControl
             return index < 0 || index >= entries.Count ? null : entries[index].Path;
         }
     }
-    // Selection is exposed for the headless surface: the panel's list boxes are private.
+
     // Open one file by path, adding it when the directory scan did not see it (a package member copied
     // out for the catalog). The row is selected, so the part list, MIDI sequence list and export
     // controls point at it.
@@ -136,10 +182,12 @@ public sealed class DqixAudioBrowser : UserControl
             }
         throw new ArgumentOutOfRangeException("fileName", "No audio row for \"" + fileName + "\".");
     }
+
     static string CacheKey(Part part)
     {
         return part.Path + "|" + part.Label;
     }
+
     static byte[] CachedWav(Part part)
     {
         string key = CacheKey(part);
@@ -152,6 +200,7 @@ public sealed class DqixAudioBrowser : UserControl
         wavCache.Add(new KeyValuePair<string, byte[]>(key, wav));
         return wav;
     }
+
     public void SelectPart(int index)
     {
         if (index < 0 || index >= partRows.Count) throw new ArgumentOutOfRangeException("index", "No archive row " + index + " of " + partRows.Count + ".");
@@ -175,10 +224,12 @@ public sealed class DqixAudioBrowser : UserControl
 
     public void LoadFromDirectory(string directory)
     {
+        CancelAudioWork();
+        session.Invalidate();
         entries.Clear(); rows.Items.Clear();
         if (String.IsNullOrEmpty(directory) || !Directory.Exists(directory))
         {
-            status.Text = "Audio unavailable: no prepared sound directory."; return;
+            status.Text = "Audio unavailable: no prepared sound directory."; UpdateButtons(); return;
         }
         string[] extensions = { "*.sdat", "*.strm", "*.swav", "*.swar", "*.sseq", "*.ssar", "*.ssbr", "*.sbnk", "*.wav" };
         foreach (string extension in extensions)
@@ -190,12 +241,16 @@ public sealed class DqixAudioBrowser : UserControl
         {
             try { rows.SelectedIndex = 0; } catch (InvalidOperationException) { }
         }
+        UpdateButtons();
     }
 
     public int StreamCount { get { return archive == null ? 0 : archive.Streams.Count; } }
     public int SampleCount { get { return archive == null ? 0 : archive.Samples.Count; } }
     public int BankCount { get { return archive == null ? 0 : archive.Banks; } }
     public bool IsPlaying { get { return session.IsPlaying; } }
+    public bool IsPaused { get { return session.IsPaused; } }
+    // "idle", "playing" or "paused" - the same three states for a sample, a stream and a sequence.
+    public string PlaybackState { get { return session.State; } }
 
     /// <summary>The instrument banks of the open archive, read from its SBNK records.</summary>
     public string BankSummary()
@@ -219,8 +274,6 @@ public sealed class DqixAudioBrowser : UserControl
         }
         return text.ToString();
     }
-
-    byte[] archiveBytes;
 
     /// <summary>Selects the first stream or sample, so a saved picture shows real rows.</summary>
     public void SelectFirstPart()
@@ -264,11 +317,11 @@ public sealed class DqixAudioBrowser : UserControl
     private void LoadParts(Entry entry)
     {
         partRows.Clear(); parts.Items.Clear(); archive = null; archiveBytes = null; bankLine.Text = "";
-        exportWav.Enabled = false; exportNative.Enabled = false;
         sequenceBox.Items.Clear(); exportMidi.Enabled = false; playSequence.Enabled = exportSequenceWav.Enabled = false;
+        exportWav.Enabled = exportNative.Enabled = false;
         exportMidi.AccessibleDescription = "Select an SDAT archive, then a sequence, to export MIDI.";
-        if (entry == null) return;
-        if (!String.Equals(entry.Inventory.Signature, "SDAT", StringComparison.Ordinal)) return;
+        if (entry == null) { UpdateButtons(); return; }
+        if (!String.Equals(entry.Inventory.Signature, "SDAT", StringComparison.Ordinal)) { UpdateButtons(); return; }
         try
         {
             byte[] bytes = File.ReadAllBytes(entry.Path);
@@ -285,8 +338,7 @@ public sealed class DqixAudioBrowser : UserControl
             for (int index = 0; index < archive.Sequences && index < 4096; index++) sequenceBox.Items.Add("Sequence " + index);
             exportMidi.AccessibleDescription = archive.Sequences == 0 ? "This archive declares no sequences." : "Select a sequence to export MIDI.";
             status.Text = archive.Describe() + (partRows.Count >= MaxRows ? " Showing the first " + MaxRows + " rows." : "")
-                + (partRows.Count > 0 ? " Select a row below, then press Play WAV." : " This archive holds no playable stream or sample.")
-                ;
+                + (partRows.Count > 0 ? " Select a row below, then press Play." : " This archive holds no playable stream or sample.");
             // The bank line stays visible under the status while a stream is playing.
             if (bankLine != null) bankLine.Text = BankSummary().Length > 0 ? "Banks: " + BankSummary() : "";
         }
@@ -294,94 +346,432 @@ public sealed class DqixAudioBrowser : UserControl
         {
             status.Text = Path.GetFileName(entry.Path) + " - SDAT refused: " + error.Message;
         }
+        UpdateButtons();
     }
+
     private void AddPart(Part part)
     {
         partRows.Add(part);
         parts.Items.Add(part.Label);
     }
+
     private void UpdatePartSelection()
     {
-        // A new row is a new decision: queued renders for the old row must not start audio.
+        // A new row is a new decision: queued renders for the old row must not start audio, and a
+        // render that belongs to the old row is cancelled.
+        StopJob();
         session.Invalidate();
         Part part = SelectedPart;
-        bool ready = part != null;
-        exportWav.Enabled = ready; exportNative.Enabled = ready;
-        play.Enabled = ready || (rows.SelectedItem is Entry && ((Entry)rows.SelectedItem).Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable);
-        if (ready) status.Text = part.Label;
+        if (part != null) status.Text = part.Label;
+        UpdateButtons();
     }
+
     private void UpdateSelection()
     {
+        StopJob();
         session.Invalidate();
         Entry entry = rows.SelectedItem as Entry;
         LoadParts(entry);
-        if (entry == null) { play.Enabled = false; return; }
+        if (entry == null) { UpdateButtons(); return; }
         bool wav = entry.Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable;
         // An archive row is not playable by itself, but its first stream or sample is: select it so
-        // that Play WAV and Export WAV work on the first click instead of looking disabled.
+        // that Play and Export WAV work on the first click instead of looking disabled.
         if (!wav && partRows.Count > 0)
         {
             try { parts.SelectedIndex = 0; parts.ClearSelected(); parts.SelectedIndex = 0; UpdatePartSelection(); }
             catch (InvalidOperationException) { }
             return;
         }
-        play.Enabled = wav;
         status.Text = wav ? "PCM WAV ready: " + Path.GetFileName(entry.Path) : Path.GetFileName(entry.Path) + ": " + entry.Inventory.Detail;
+        UpdateButtons();
     }
 
-    // Native audio is decoded to PCM WAV and then played through the approved playback slice, so the
-    // player never sees a compressed format it does not support.
+    // Every enabled state comes from one place, so a running job and a new selection cannot leave a
+    // control pointing at work that no longer exists.
+    void UpdateButtons()
+    {
+        bool busy = job != null;
+        Part part = SelectedPart;
+        Entry entry = rows.SelectedItem as Entry;
+        bool wav = entry != null && entry.Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable;
+        bool readySequence = archive != null && sequenceBox.SelectedIndex >= 0;
+        play.Enabled = !busy && (part != null || wav);
+        pause.Enabled = !busy && (session.IsPlaying || session.IsPaused);
+        pause.Text = session.IsPaused ? "Resume" : "Pause";
+        pause.AccessibleDescription = session.IsPaused ? "Resume the paused preview." : "Pause the preview; press again to resume from where it stopped.";
+        stop.Enabled = !busy && (session.IsPlaying || session.IsPaused);
+        cancelWork.Enabled = busy;
+        exportWav.Enabled = !busy && part != null;
+        exportNative.Enabled = !busy && part != null;
+        exportMidi.Enabled = !busy && readySequence;
+        playSequence.Enabled = !busy && readySequence;
+        exportSequenceWav.Enabled = !busy && readySequence;
+        if (readySequence)
+        {
+            playSequence.AccessibleDescription = "Render sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " with the instrument bank its own record names. " + ExportLimits;
+            exportSequenceWav.AccessibleDescription = ExportLimits;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Jobs: one background render or export at a time. Starting a new one cancels the last, and a
+    // result whose job is no longer current is dropped before it writes anything.
+    // ---------------------------------------------------------------------------------------------
+    Job StartJob(string what)
+    {
+        StopJob();
+        Job started = new Job();
+        started.Cancel = new CancellationTokenSource();
+        started.What = what;
+        job = started;
+        jobSerial++;
+        return started;
+    }
+
+    void StopJob()
+    {
+        Job previous = job;
+        job = null;
+        if (previous == null) return;
+        try { previous.Cancel.Cancel(); } catch (Exception) { }
+        try { previous.Cancel.Dispose(); } catch (Exception) { }
+    }
+
+    bool IsCurrent(Job target) { return target != null && job == target; }
+
+    // The user's Cancel button and every selection change come here.
+    public void CancelAudioWork()
+    {
+        bool wasBusy = job != null;
+        StopJob();
+        UpdateButtons();
+        if (wasBusy) status.Text = "Cancelled the running render or export. No file was written.";
+    }
+
+    public bool WorkRunning { get { return job != null; } }
+
+    // A worker reports here. A message for something that is no longer current is dropped, so a slow
+    // decode can never overwrite the status line of a newer selection.
+    void Report(Job target, string message)
+    {
+        try
+        {
+            BeginInvoke((Action)delegate
+            {
+                if (!IsCurrent(target)) return;
+                job = null;
+                status.Text = message;
+                UpdateButtons();
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    // The same rule for playback: the message is written only while the generation it was started in
+    // is still the current one.
+    void ReportGeneration(long generation, string message)
+    {
+        if (generation != session.Generation) return;
+        try
+        {
+            BeginInvoke((Action)delegate
+            {
+                if (generation != session.Generation) return;
+                status.Text = message;
+                UpdateButtons();
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Playback
+    // ---------------------------------------------------------------------------------------------
+    // Native audio is decoded to PCM WAV and then played through the one approved playback device, so
+    // the player never sees a compressed format it does not support.
     private void PlaySelected()
     {
         Part part = SelectedPart;
-        if (part != null)
+        if (part == null && partRows.Count > 0) part = partRows[0];
+        if (part == null) { PlayEntryWav(); return; }
+        Part chosen = part;
+        string kind = chosen.Stream != null ? "stream" : "sample";
+        // The generation is captured before the work starts: a selection change or a Stop during the
+        // decode makes the session refuse the playback instead of starting it late.
+        long token = session.Generation;
+        status.Text = "Decoding " + kind + "...";
+        ThreadPool.QueueUserWorkItem(delegate
         {
-            status.Text = "Decoding " + (part.Stream != null ? "stream" : "sample") + "...";
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            string message = null;
+            long report = token;
+            try
             {
-                string message;
-                try
+                byte[] wav = CachedWav(chosen);
+                DqixAudioPreviewResult decoded = session.PlayWavIfCurrent(wav, token);
+                if (decoded.Success)
                 {
-                    DqixAudioPreviewResult decoded = session.PlayWav(CachedWav(part));
-                    message = decoded.Success ? "Playing decoded " + (part.Stream != null ? "stream" : "sample") + ": " + part.Label : "Decoded playback failed: " + decoded.Detail;
+                    report = decoded.Generation;
+                    message = "Playing decoded " + kind + ": " + chosen.Label + " (" + decoded.DurationMs + " ms, " + decoded.SampleRate + " Hz).";
                 }
-                catch (Exception error) { message = "Decode refused: " + error.Message; }
-                try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
-            });
-            return;
-        }
-        if (part == null && partRows.Count > 0) { part = partRows[0]; }
-        if (part != null)
-        {
-            Part first = part;
-            status.Text = "Decoding " + (first.Stream != null ? "stream" : "sample") + "...";
-            System.Threading.ThreadPool.QueueUserWorkItem(delegate
-            {
-                string message;
-                try
-                {
-                    DqixAudioPreviewResult decoded = session.PlayWav(CachedWav(first));
-                    message = decoded.Success ? "Playing decoded " + (first.Stream != null ? "stream" : "sample") + ": " + first.Label : "Decoded playback failed: " + decoded.Detail;
-                }
-                catch (Exception error) { message = "Decode refused: " + error.Message; }
-                try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
-            });
-            return;
-        }
-        Entry entry = rows.SelectedItem as Entry;
-        if (entry == null || entry.Inventory.PreviewStatus != DqixAudioPreviewStatus.Playable) { status.Text = "Native audio playback unavailable; select a sound in the archive or a validated PCM WAV."; return; }
-        DqixAudioPreviewResult result = session.PlayWav(File.ReadAllBytes(entry.Path));
-        status.Text = result.Success ? "Playing PCM WAV: " + Path.GetFileName(entry.Path) : "WAV playback failed: " + result.Detail;
+                else if (decoded.ReasonCode == "superseded") return;
+                else message = "Decoded playback failed: " + decoded.Detail;
+            }
+            catch (Exception error) { message = "Decode refused: " + error.Message; }
+            if (message != null) ReportGeneration(report, message);
+        });
     }
 
+    // The selected sample or stream, decoded and played through the same rule as a sequence.
+    public void PlaySelectedSound() { PlaySelected(); }
+
+    void PlayEntryWav()
+    {
+        Entry entry = rows.SelectedItem as Entry;
+        if (entry == null || entry.Inventory.PreviewStatus != DqixAudioPreviewStatus.Playable)
+        {
+            status.Text = "Native audio playback unavailable; select a sound in the archive or a validated PCM WAV.";
+            return;
+        }
+        long token = session.Generation;
+        DqixAudioPreviewResult result = session.PlayWavIfCurrent(File.ReadAllBytes(entry.Path), token);
+        status.Text = result.Success ? "Playing PCM WAV: " + Path.GetFileName(entry.Path) : "WAV playback failed: " + result.Detail;
+        UpdateButtons();
+    }
+
+    // Pause and resume are one button: the first press pauses whatever is playing, the second
+    // continues from where it stopped. A sequence, a stream and a sample all behave the same way,
+    // because all three are one PCM buffer on one device.
+    public DqixAudioPreviewResult TogglePause()
+    {
+        DqixAudioPreviewResult result = session.IsPaused ? session.Resume() : session.Pause();
+        status.Text = result.Success ? result.Detail : "Pause refused: " + result.Detail;
+        UpdateButtons();
+        return result;
+    }
+
+    public void StopPlayback()
+    {
+        StopJob();
+        session.Stop();
+        status.Text = "Audio stopped.";
+        UpdateButtons();
+    }
+
+    // The current generation. A caller that renders on a worker captures it first and the session
+    // refuses a stale result, so a slow render can never start audio after a selection change or Stop.
+    public long PlaybackGeneration { get { return session.Generation; } }
+
+    // ---------------------------------------------------------------------------------------------
+    // Sequences
+    // ---------------------------------------------------------------------------------------------
+    public bool MidiExportEnabled { get { return exportMidi.Enabled; } }
+    public bool SequencePlaybackEnabled { get { return playSequence.Enabled; } }
+    public int SequenceCount { get { return sequenceBox.Items.Count; } }
+
+    public void SelectSequence(int index)
+    {
+        if (index < 0 || index >= sequenceBox.Items.Count) throw new ArgumentOutOfRangeException("index", "No sequence row " + index + " of " + sequenceBox.Items.Count + ".");
+        sequenceBox.SelectedIndex = index;
+    }
+
+    // The bank comes from the sequence's own SDAT record, not from its place in the list. Measured on
+    // this ROM's bgm.sdat: all 64 used sequences name a used bank, 60 of them their own index, and 59,
+    // 60, 62 and 64 share a neighbour's bank. Index matching named an unused bank for 59 and 64.
+    public int SelectedSequenceBank
+    {
+        get
+        {
+            if (archive == null || sequenceBox.SelectedIndex < 0) return -1;
+            byte[] bytes = archiveBytes ?? File.ReadAllBytes(archive.Source);
+            return DqixSdatIndex.SequenceBank(bytes, sequenceBox.SelectedIndex);
+        }
+    }
+
+    private void UpdateSequenceSelection()
+    {
+        StopJob();
+        session.Invalidate();
+        UpdateButtons();
+        bool ready = archive != null && sequenceBox.SelectedIndex >= 0;
+        if (ready)
+        {
+            int bank = -1;
+            try { bank = SelectedSequenceBank; } catch (Exception) { }
+            status.Text = "Sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source)
+                + (bank < 0 ? " names no used bank." : " uses bank " + bank + ".")
+                + " Play plays a 15 s preview; the WAV export runs to the end. " + ExportLimits;
+        }
+    }
+
+    // The selection a worker needs, captured now, on the thread that owns the lists.
+    SequenceChoice CaptureChoice()
+    {
+        if (archive == null || archiveBytes == null || sequenceBox.SelectedIndex < 0) return null;
+        SequenceChoice choice = new SequenceChoice();
+        choice.Index = sequenceBox.SelectedIndex;
+        choice.Source = archive.Source;
+        choice.Bytes = archiveBytes;
+        try { choice.Bank = DqixSdatIndex.SequenceBank(choice.Bytes, choice.Index); }
+        catch (Exception) { choice.Bank = -1; }
+        return choice;
+    }
+
+    DqixSequenceRenderResult RenderChoice(SequenceChoice choice, bool preview, CancellationToken cancel)
+    {
+        if (choice == null) throw new InvalidOperationException("Select a sequence first.");
+        if (choice.Bank < 0) throw new InvalidOperationException("Sequence " + choice.Index + " names no used instrument bank in its SDAT record.");
+        DqixSdatArchive parsed = DqixSdat.Read(choice.Bytes, choice.Source);
+        DqixSseq sequence = DqixSseq.ReadSdatSequence(choice.Bytes, choice.Index, choice.Source);
+        cancel.ThrowIfCancellationRequested();
+        return preview
+            ? DqixSequenceAudio.RenderWav(choice.Bytes, parsed, sequence, choice.Bank, DqixSequenceAudio.MaxMilliseconds, cancel)
+            : DqixSequenceAudio.RenderFullWav(choice.Bytes, parsed, sequence, choice.Bank, cancel);
+    }
+
+    // The synchronous forms: the headless surface and any caller that owns its own thread use these.
+    public DqixSequenceRenderResult RenderSelectedSequence()
+    {
+        return RenderChoice(CaptureChoice(), true, CancellationToken.None);
+    }
+
+    // Full length, no preview bound: the export path and the playback path are separate calls.
+    public DqixSequenceRenderResult RenderSelectedSequenceFull()
+    {
+        return RenderChoice(CaptureChoice(), false, CancellationToken.None);
+    }
+
+    public void PlaySelectedSequence()
+    {
+        SequenceChoice choice = CaptureChoice();
+        if (choice == null) { status.Text = "Select an SDAT archive and a sequence first."; return; }
+        long token = session.Generation;
+        Job running = StartJob("render");
+        CancellationToken cancel = running.Cancel.Token;
+        status.Text = "Rendering sequence " + choice.Index + " (bounded preview) on a worker...";
+        UpdateButtons();
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string message;
+            try
+            {
+                DqixSequenceRenderResult render = RenderChoice(choice, true, cancel);
+                if (!IsCurrent(running)) return;
+                DqixAudioPreviewResult played = session.PlayWavIfCurrent(render.Wav, token);
+                if (played.Success) message = render.Detail;
+                else if (played.ReasonCode == "superseded") return;
+                else message = render.Detail + " Playback refused: " + played.Detail;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception error) { message = "Sequence preview refused: " + error.Message; }
+            Report(running, message);
+        });
+    }
+
+    // The same decision without a worker, so a test can hold the old generation and prove the refusal.
+    public DqixAudioPreviewResult PlaySelectedSequenceAt(long token)
+    {
+        DqixSequenceRenderResult render = RenderSelectedSequence();
+        return session.PlayWavIfCurrent(render.Wav, token);
+    }
+
+    public string ExportSelectedSequenceWavTo(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
+        string full = Path.GetFullPath(destination);
+        DqixSequenceRenderResult render = RenderSelectedSequenceFull();
+        File.WriteAllBytes(full, render.Wav);
+        status.Text = "Exported " + Path.GetFileName(full) + ": " + render.Detail;
+        return render.Detail;
+    }
+
+    // The button's path: the whole render runs on a worker with its own cancel token, so the window
+    // keeps answering while a full-length sequence is mixed. The file is written once, after the
+    // render finished, so a cancel leaves nothing behind that could look like an export.
+    public void StartSequenceWavExport(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
+        string full = Path.GetFullPath(destination);
+        SequenceChoice choice = CaptureChoice();
+        if (choice == null) { status.Text = "Select a sequence first."; return; }
+        Job running = StartJob("export");
+        CancellationToken cancel = running.Cancel.Token;
+        status.Text = "Rendering sequence " + choice.Index + " to " + Path.GetFileName(full) + " on a worker...";
+        UpdateButtons();
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string message;
+            try
+            {
+                DqixSequenceRenderResult render = RenderChoice(choice, false, cancel);
+                if (!IsCurrent(running)) return;
+                File.WriteAllBytes(full, render.Wav);
+                message = "Exported " + Path.GetFileName(full) + " (" + render.Wav.Length + " bytes): " + render.Detail;
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(full)) File.Delete(full); } catch (Exception) { }
+                return;
+            }
+            catch (Exception error) { message = "Sequence export refused: " + error.Message; }
+            Report(running, message);
+        });
+    }
+
+    public string ExportSelectedMidiTo(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        if (exportMidi.Enabled == false || sequenceBox.SelectedIndex < 0 || archive == null) throw new InvalidOperationException("Select a sequence first.");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
+        int index = sequenceBox.SelectedIndex;
+        string source = Path.GetFileName(archive.Source);
+        DqixSseq sequence = DqixSseq.ReadSdatSequence(archiveBytes ?? File.ReadAllBytes(archive.Source), index, source);
+        DqixMidiExport.Result result = DqixMidiExport.Export(sequence, destination);
+        string summary = Path.GetFileName(destination) + " - " + DqixMidiExport.Summary(result);
+        status.Text = summary;
+        return summary;
+    }
+
+    // The MIDI is written from the same parse the render uses, and it runs to the end of the
+    // sequence, so its tick range is a second view of the same length.
+    public void StartMidiExport(string destination)
+    {
+        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        DqixExportRules.RequireNewFile(destination, "audio file name");
+        string full = Path.GetFullPath(destination);
+        SequenceChoice choice = CaptureChoice();
+        if (choice == null) { status.Text = "Select a sequence first."; return; }
+        Job running = StartJob("midi");
+        status.Text = "Writing " + Path.GetFileName(full) + " on a worker...";
+        UpdateButtons();
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string message;
+            try
+            {
+                DqixSseq sequence = DqixSseq.ReadSdatSequence(choice.Bytes, choice.Index, Path.GetFileName(choice.Source));
+                if (!IsCurrent(running)) return;
+                DqixMidiExport.Result result = DqixMidiExport.Export(sequence, full);
+                message = Path.GetFileName(full) + " - " + DqixMidiExport.Summary(result);
+            }
+            catch (Exception error) { message = "MIDI export refused: " + error.Message; }
+            Report(running, message);
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Exports of one decoded sound
+    // ---------------------------------------------------------------------------------------------
     public byte[] SelectedWav()
     {
         Part part = SelectedPart;
         if (part == null) throw new InvalidOperationException("Select a sound inside an archive first.");
         return CachedWav(part);
     }
+
     // Native export writes exactly the stored bytes: a sample's 12-byte header plus its data, or the
-    // whole STRM file. The destination is refused when it already exists.
+    // whole STRM file.
     public byte[] SelectedNativeBytes()
     {
         Part part = SelectedPart;
@@ -396,6 +786,7 @@ public sealed class DqixAudioBrowser : UserControl
         Array.Copy(part.Sdat, part.Stream.Offset, strm, 0, strm.Length);
         return strm;
     }
+
     public string ExportSelectedWavTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
@@ -405,127 +796,7 @@ public sealed class DqixAudioBrowser : UserControl
         status.Text = "Exported " + Path.GetFileName(destination) + " (" + wav.Length + " bytes).";
         return Hash(wav);
     }
-    public bool MidiExportEnabled { get { return exportMidi.Enabled; } }
-    // Sequenced playback (R5): the selected sequence is rendered offline with the bank of the same
-    // index (or bank 0 when the archive has fewer banks) and played through the same PCM path as a
-    // sample. The preview is one pass through each track; the SSEQ reader steps over loops.
-    public bool SequencePlaybackEnabled { get { return playSequence.Enabled; } }
-    // The bank comes from the sequence's own SDAT record, not from its place in the list. Measured on
-    // this ROM's bgm.sdat: all 64 used sequences name a used bank, 60 of them their own index, and 59,
-    // 60, 62 and 64 share a neighbour's bank. Index matching named an unused bank for 59 and 64.
-    public int SelectedSequenceBank
-    {
-        get
-        {
-            if (archive == null || sequenceBox.SelectedIndex < 0) return -1;
-            return DqixSdatIndex.SequenceBank(File.ReadAllBytes(archive.Source), sequenceBox.SelectedIndex);
-        }
-    }
-    public DqixSequenceRenderResult RenderSelectedSequence()
-    {
-        return RenderSequence(true);
-    }
-    // Full length, no preview cap: the export path and the playback path are separate calls.
-    public DqixSequenceRenderResult RenderSelectedSequenceFull()
-    {
-        return RenderSequence(false);
-    }
-    DqixSequenceRenderResult RenderSequence(bool preview)
-    {
-        if (archive == null || sequenceBox.SelectedIndex < 0) throw new InvalidOperationException("Select a sequence first.");
-        int index = sequenceBox.SelectedIndex;
-        byte[] bytes = File.ReadAllBytes(archive.Source);
-        DqixSdatArchive parsed = DqixSdat.Read(bytes, archive.Source);
-        DqixSseq sequence = DqixSseq.ReadSdatSequence(bytes, index, archive.Source);
-        int bank = DqixSdatIndex.SequenceBank(bytes, index);
-        if (bank < 0) throw new InvalidOperationException("Sequence " + index + " names no used instrument bank in its SDAT record.");
-        return preview
-            ? DqixSequenceAudio.RenderWav(bytes, parsed, sequence, bank, DqixSequenceAudio.MaxMilliseconds)
-            : DqixSequenceAudio.RenderFullWav(bytes, parsed, sequence, bank);
-    }
-    // The current generation. A caller that renders on a worker captures it first and the session
-    // refuses a stale result, so a slow render can never start audio after a selection change or Stop.
-    public long PlaybackGeneration { get { return session.Generation; } }
-    public void StopPlayback()
-    {
-        session.Stop(); status.Text = "Audio stopped.";
-    }
-    public void PlaySelectedSequence()
-    {
-        Entry entry = rows.SelectedItem as Entry;
-        int index = sequenceBox.SelectedIndex;
-        if (entry == null || index < 0) { status.Text = "Select an SDAT archive and a sequence first."; return; }
-        long token = session.Generation;
-        status.Text = "Rendering sequence " + index + " (bounded preview)...";
-        System.Threading.ThreadPool.QueueUserWorkItem(delegate
-        {
-            string message;
-            try
-            {
-                DqixSequenceRenderResult render = RenderSelectedSequence();
-                DqixAudioPreviewResult played = session.PlayWavIfCurrent(render.Wav, token);
-                message = played.Success ? render.Detail
-                    : played.ReasonCode == "superseded" ? "Sequence preview dropped: the selection changed or Stop was pressed."
-                    : render.Detail + " Playback refused: " + played.Detail;
-            }
-            catch (Exception error) { message = "Sequence preview refused: " + error.Message; }
-            try { BeginInvoke((Action)delegate { status.Text = message; }); } catch (InvalidOperationException) { }
-        });
-    }
-    // The same decision without a worker, so a test can hold the old generation and prove the refusal.
-    public DqixAudioPreviewResult PlaySelectedSequenceAt(long token)
-    {
-        DqixSequenceRenderResult render = RenderSelectedSequence();
-        return session.PlayWavIfCurrent(render.Wav, token);
-    }
-    public string ExportSelectedSequenceWavTo(string destination)
-    {
-        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
-        DqixExportRules.RequireNewFile(destination, "audio file name");
-        DqixSequenceRenderResult render = RenderSelectedSequenceFull();
-        File.WriteAllBytes(destination, render.Wav);
-        status.Text = "Exported " + Path.GetFileName(destination) + ": " + render.Detail;
-        return render.Detail;
-    }
-    public int SequenceCount { get { return sequenceBox.Items.Count; } }
-    public void SelectSequence(int index)
-    {
-        if (index < 0 || index >= sequenceBox.Items.Count) throw new ArgumentOutOfRangeException("index", "No sequence row " + index + " of " + sequenceBox.Items.Count + ".");
-        sequenceBox.SelectedIndex = index;
-    }
-    private void UpdateSequenceSelection()
-    {
-        session.Invalidate();
-        bool ready = archive != null && sequenceBox.SelectedIndex >= 0;
-        exportMidi.Enabled = ready;
-        playSequence.Enabled = exportSequenceWav.Enabled = ready;
-        playSequence.AccessibleDescription = exportSequenceWav.AccessibleDescription = ready
-            ? "Render sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " with the matching instrument bank."
-            : (archive == null ? "Select an SDAT archive, then a sequence, to play it." : "Select a sequence to play it.");
-        exportMidi.AccessibleDescription = ready
-            ? "Export sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " as a MIDI file."
-            : (archive == null ? "Select an SDAT archive, then a sequence, to export MIDI." : "Select a sequence to export MIDI.");
-        if (ready) status.Text = "Sequence " + sequenceBox.SelectedIndex + " of " + Path.GetFileName(archive.Source) + " ready to export as MIDI.";
-    }
-    private void RunMidiExport(string destination)
-    {
-        try { status.Text = ExportSelectedMidiTo(destination); }
-        catch (Exception error) { status.Text = "MIDI export refused: " + error.Message; }
-    }
-    // The destination must be new: the writer refuses an existing file and the panel reports why.
-    public string ExportSelectedMidiTo(string destination)
-    {
-        if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
-        if (exportMidi.Enabled == false || sequenceBox.SelectedIndex < 0 || archive == null) throw new InvalidOperationException("Select a sequence first.");
-        DqixExportRules.RequireNewFile(destination, "audio file name");
-        int index = sequenceBox.SelectedIndex;
-        string source = Path.GetFileName(archive.Source);
-        DqixSseq sequence = DqixSseq.ReadSdatSequence(File.ReadAllBytes(archive.Source), index, source);
-        DqixMidiExport.Result result = DqixMidiExport.Export(sequence, destination);
-        string summary = Path.GetFileName(destination) + " - " + DqixMidiExport.Summary(result);
-        status.Text = summary;
-        return summary;
-    }
+
     public string ExportSelectedNativeTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
@@ -535,6 +806,7 @@ public sealed class DqixAudioBrowser : UserControl
         status.Text = "Exported native " + Path.GetFileName(destination) + " (" + bytes.Length + " bytes).";
         return Hash(bytes);
     }
+
     static string Hash(byte[] data)
     {
         using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
@@ -545,9 +817,21 @@ public sealed class DqixAudioBrowser : UserControl
         }
     }
 
+    void RunMidiExport(string destination)
+    {
+        try { status.Text = ExportSelectedMidiTo(destination); }
+        catch (Exception error) { status.Text = "MIDI export refused: " + error.Message; }
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing) session.Dispose();
+        if (disposing)
+        {
+            // No render, no export and no device survives the panel: every thread finishes before this
+            // control is gone.
+            StopJob();
+            session.Dispose();
+        }
         base.Dispose(disposing);
     }
 }
