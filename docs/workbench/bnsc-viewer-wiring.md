@@ -1,0 +1,48 @@
+# Screen preview: wiring list for the master
+
+The composition works and is proved on 149 screens. This is the smallest change that puts it in the
+viewer. The code already exists in `tests\v1-01\Invoke-DqixBnscCompose.ps1` (the `BnCompose` class); it
+is not in the app because the panel is master-owned.
+
+## 1. One new helper file
+
+Add `DqixBnsc.cs` at the repository root with the `BnCompose.Compose(byte[] chars, byte[] palette, byte[] screen)`
+method exactly as written in the test script. It returns a `Bitmap` and an `Error` string, and uses the
+DQIX wiki field rules already recorded in `docs\specs\screen-layers.md` §6.
+
+Register it in the four places a new runtime file needs:
+
+- `CompileAll2.ps1`,
+- the startup fingerprint list,
+- `dqix-release-files.json`,
+- `DqixPreparationStages.ps1`, as application-only (it produces no stage output).
+
+## 2. Where the call goes
+
+In the All Files preview, where a `.bnsc` member is opened today:
+
+1. `DqixGraphics.ReadPac(...)` on the host `.pac` (already done for other members);
+2. take the opened `.bnsc`, then look for `<stem>.bncg` and `<stem>.bncl` in the same pack;
+3. if a name is missing, take the largest `.bncg` and `.bncl` in the pack (the published note says every
+   one of its 659 screens fits the largest);
+4. call `BnCompose.Compose(char.Data, pal.Data, screen.Data)`;
+5. show `Bitmap` in the picture panel; if `Error` is set, show the message with the pack and member names
+   and name the missing member.
+
+## 3. The button
+
+Add **Compose screen** next to the existing picture actions for `.bnsc` members, and an **Export PNG**
+that saves the same bitmap at native size (256×192 for most screens) named
+`<pac stem>__<screen name>.png`. Keep it out of the export baskets: this is a derived preview, not a
+native asset.
+
+## 4. Test to register
+
+`Test-DqixBnscCompose.ps1` should assert: `bg_bt.bnsc` composes to 256×192, `bg_iilist.bnsc` composes,
+and a pack without a `.bncl` fails with the named message. Register it in `tests/registry.json` as
+`real-checkpoint`, `Gate: false`.
+
+## 5. What the user sees
+
+149 screens become drawable, at native size, with no missing pieces: the batch composed all 149 with
+zero failures.

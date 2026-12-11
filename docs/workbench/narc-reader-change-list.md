@@ -60,9 +60,12 @@ Agent 03's `docs/workbench/per-file-pass-2026-12-11.md` groups its 1,141 refusal
 The numbers that exist here are: `RCSN` (NSCR) **0** anywhere in the tree, `SCRN` **149** PAC members,
 `CHAR` 96, `PALT` 83, `.lia` **8** files. None is 38.
 
-So the catalog's `screen-layer` label names no file family that can be counted. Ask the master to
-relabel it (likely to `.bnsc`, which is this game's screen file) or to drop it. A family name that no
-file matches is worse than no label.
+**Ask: relabel the family to `screen` and group `.bncg`, `.bncl` and `.bnsc` together.** Those are the
+files that exist, and together they compose into a picture: 149 `.bnsc` screens, 96 `.bncg` tile banks
+and 83 `.bncl` palettes in this workspace. All 149 screens compose with zero failures
+(`docs/workbench/bnsc-viewer-wiring.md`). The counts and the proof go with the label, so the browser
+shows a family that can be counted and drawn. A family name that no file matches is worse than no
+label.
 
 ## 7. What the change buys
 

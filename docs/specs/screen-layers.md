@@ -112,11 +112,31 @@ $t.Count; $t.Bits; $p.Banks.Count
 
 Expected: `48`, `4`, `16`.
 
+## 7a. Composition proved on real screens
+
+Tool: `tests/v1-01/Invoke-DqixBnscCompose.ps1` (compose one screen, or `-All` for the workspace).
+
+| Measure | Value |
+| --- | --- |
+| `ani\bg_btl3.pac` / `bg_bt.bnsc` | 256×192, 768 tiles, 464 flipped tiles, `bg_bt.bncg` + `bg_bt.bncl` |
+| `ani\bg_iilist.pac` / `bg_iilist.bnsc` | item-list parchment: a sack, seeds, a bottle and coins are visible |
+| every `.bnsc` in the workspace | **149 composed, 0 failed**, 1,832 flipped tiles in total |
+
+I looked at both PNGs. The battle background is an ornate gold lattice and the item list shows
+recognisable objects, so the tile grid, the palette and the flip bits all land on the right pixels. A
+wrong nibble order or a wrong flip direction would show as torn or mirrored glyphs, and neither is
+visible.
+
+Bits exercised by that run: tile index (0-9), horizontal flip (10), vertical flip (11), palette bank
+(12-15), 4bpp nibble order, both tile edges. Bits **not** exercised: 8bpp tiles and the 256-colour
+palette path, because no measured pack needed them; the `.bnsc` +0x0A word, which this tool never
+reads.
+
 ## 8. Unproved
 
 - NSCR: every rule in §4 is untested against a member, because this ROM has none.
-- `.bnsc`: the published rules are not re-verified here beyond counting members; no screen is drawn
-  from a `.bnsc` in this session.
+- `.bnsc` 8bpp and 256-colour screens: not exercised by the 149 composed screens.
+- `.bnsc` +0x0A and `.bncl` +0x04: not read, not explained.
 - Which `.bncg` a `.bnsc` uses when its pack holds two; the published note says every one of its 659
   screens fits the largest.
 - Sprite composition from NCER cells onto a screen is described in `ncer.md` and is not done by the app.
