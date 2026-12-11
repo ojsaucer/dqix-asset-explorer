@@ -416,7 +416,8 @@ library the window uses. The run is read-only on the workspace and writes one fo
 | of those, node-only (the file declares no shape) | **160** |
 | Refused | **6** |
 | Packed in LZ10 and unpacked first | 4,321 files |
-| With a texture image | **4,082** |
+| With a texture image | **7,936** |
+| PNG images written | **24,514** |
 | With a skeleton and skin weights | **12,948** |
 | With animation | **0** |
 
@@ -491,14 +492,15 @@ The exporter refused them. It now writes the node tree and no mesh, and says so 
 
 No mesh is invented, and these 160 files are counted apart from the 12,948 that hold one.
 
-### Limit, kept: the pairing dictionary with 0 entries, 6 files
+### Named refusal, kept: the pairing dictionary with 0 entries, 6 files
 
 `s203s.nsbmd`, 592 bytes: `BMD0`, size `50 02 00 00` = 592 = the file length, one section `MDL0` at 20
 with length 572, and 20 + 572 = 592. The pairing dictionary inside `MDL0` starts at 280 and its count
 word there is 0. The reader treats a zero count as a broken table and refuses the model.
 
-The owner decided to keep this refusal and to name it as a limit. No reader change was made. The six
-files, with the evidence read from each one:
+The owner kept this as a named refusal and rejected a limit in its place: the six files stay refused,
+by path with their cause, until someone proves a reading that binds them. No reader change was made.
+The six files, with the evidence read from each one:
 
 | File | Bytes | Dictionary offset | The 16 bytes at that offset | Count byte |
 | --- | --- | --- | --- | --- |
@@ -516,14 +518,32 @@ that names its material list and then declares no pairs. All six are small place
 scene models; the two packed files and the two decoded ones are the same content at two locations.
 
 A model that declares no material pair still cannot say which texture belongs to which material, so
-an export would carry a mesh with no material and no image. The refusal stands, and this page names
-it as an owner-approved limit rather than an open defect.
+an export would carry a mesh with no material and no image. The refusal stands and is named here file
+by file, so the refused column can never be empty and no file is called a limit.
 
+### Texture binding, from the game's own rule: 4,082 to 7,936 models
+
+The export read a model without its texture set, so only a model that carries its own `TEX0` had
+images. It now reads the model through the same entry point the viewer uses. The rule is written down
+in `docs/specs/model-texture-binding.md`: the model's own `TEX0` first, then a bank in the same archive
+folder, then the one bank in the workspace that carries the exact 16-byte name. A name that two banks
+carry is ambiguous and stays unbound, and only the named textures are attached.
+
+| Reading | Before | Now |
+| --- | --- | --- |
+| Models with a texture image | 4,082 | **7,936** of 12,948 |
+| PNG images written | 9,162 | **24,514** |
+| Models that lost an image | - | **0** |
+| Texture names refused as ambiguous | not counted | 5,181 of 11,019 |
+
+2,456 models carry fewer images than a whole-bank attach gave them. Those extra images came from a
+bank that was chosen for other names, so no rule picked them. No model lost a texture it had, and no
+model gained one from an ambiguous name.
 ### What the export gives, per family reading
 
 | Reading | Count | What it means |
 | --- | --- | --- |
-| Exports with textures | **4,082** | At least one image was written and at least one mesh binds it |
+| Exports with textures | **7,936** | At least one image was written and at least one mesh binds it; the rule is `docs/specs/model-texture-binding.md` |
 | Exports with a skeleton and skin weights | **12,948** | One skin, a joint list and `JOINTS_0` on every primitive |
 | Exports with animation | **0** | The exporter writes the rest pose; a clip needs a separate `.nsbca`, and no clip sits beside these files |
 
@@ -549,6 +569,7 @@ No Blender import was run. That is a later check on the owner's machine.
 | `DqixAllFilesBrowser.cs` | shared; the master owns the merge | the model family proof line and the packed-header rule |
 | `DqixModelResources.cs` | shared | `Collect` unwraps `DqixSkinScaled`; a shape-less model exports node-only; `Result.Meshless`; the `asset.extras` note |
 | `src/DqixDesktop/DqixModelResources.cs` | shared | the same change, kept in step with the copy the tests compile |
+| `docs/specs/model-texture-binding.md` | this branch | the texture rule, its game evidence, the reproducible case and the ambiguous-name limit |
 
 
 ## Unidentified remainders

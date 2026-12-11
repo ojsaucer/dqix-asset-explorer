@@ -3609,6 +3609,32 @@ public sealed class DqixNsbtx
         return added;
     }
 
+    // The name rule, exactly: attach only the textures the caller names, and only when the bank
+    // carries that exact name and its texels decode. A bank can carry hundreds of other textures;
+    // taking them all lets a material resolve against a name no rule chose, which is a guess.
+    public static int AttachNames(byte[] bytes, DqixNsbmdModel model, string source, List<string> names)
+    {
+        Need(model != null, "A model is required to attach textures to.");
+        Need(names != null && names.Count > 0, "At least one texture name is required.");
+        DqixNsbtx texture = Read(bytes, source);
+        DqixNsbmdModel carrier = new DqixNsbmdModel();
+        carrier.Materials.AddRange(model.Materials);
+        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, carrier, source);
+        int added = 0;
+        foreach (string name in names)
+        {
+            DqixNsbmdTexture candidate = carrier.FindTexture(name);
+            if (candidate == null || candidate.Rgba == null) continue;
+            if (model.FindTexture(name) != null) continue;
+            model.Textures.Add(candidate);
+            added++;
+        }
+        if (added == 0) return 0;
+        foreach (int[] palette in carrier.Palettes) model.Palettes.Add(palette);
+        foreach (string paletteName in carrier.PaletteNames) model.PaletteNames.Add(paletteName);
+        return added;
+    }
+
     public static int Attach(byte[] bytes, DqixNsbmdModel model, string source)
     {
         Need(model != null, "A model is required to attach textures to.");
@@ -3720,8 +3746,7 @@ public sealed class DqixNsbtxLibrary
             try
             {
                 byte[] bytes = File.ReadAllBytes(bank.Key);
-                DqixNsbtx.AttachMissing(bytes, model, bank.Key);
-                model.HasEmbeddedTextures = true;
+                if (DqixNsbtx.AttachNames(bytes, model, bank.Key, bank.Value) > 0) model.HasEmbeddedTextures = true;
             }
             catch (IOException) { continue; }
             catch (InvalidDataException) { continue; }
@@ -6661,7 +6686,14 @@ public static class DqixGltfExport
         DqixExportRules.RequireNewFolder(full);
         FileInfo info = new FileInfo(modelPath);
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
-        DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        // The game binds a material's texture by exact name against the TEX0 of the model or of a
+        // linked NSBTX (Nitro3D_GetTexturesFromFile picks subfile 1; Nitro3D_AttachTextureImage
+        // resolves each pairing name with Nitro3D_GetNameListEntry). The export therefore reads the
+        // model through the same entry point the viewer uses, so preview and export bind the same
+        // images: embedded TEX0 first, then a sibling bank, then one bank carrying the exact name.
+        // See docs/specs/model-texture-binding.md.
+        string libraryRoot = Options != null ? Options.Workspace : null;
+        DqixNsbmdModel model = DqixNsbmd.ReadWithTextures(modelPath, libraryRoot);
         Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
         // A model that declares no shape has nothing to mesh. It still exports its node tree, and
         // the builder marks the result meshless so the glTF says the file holds no mesh.

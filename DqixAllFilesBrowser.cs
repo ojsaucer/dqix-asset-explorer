@@ -2338,6 +2338,14 @@ public static class DqixStructureCheck
 
 // What the recorded runs proved for one family. The counts are the runs' own numbers, not estimates.
 // -1 means the run proved the path but recorded no file count, which the report prints as such.
+// One file the family run refuses, with the cause it reports. Kept as an exact identity, never as a
+// count, so a refusal can only describe the file it names.
+public sealed class DqixNamedRefusal
+{
+    public string Identity;   // workspace-relative path, as the report writes it
+    public string Cause;      // the reader's own message, without the refusal prefix
+    public DqixNamedRefusal(string identity, string cause) { Identity = identity ?? ""; Cause = cause ?? ""; }
+}
 public sealed class DqixFamilyProof
 {
     public string Family = "unknown";
@@ -2350,6 +2358,29 @@ public sealed class DqixFamilyProof
     public string Evidence = "";
     public string Missing = "";  // the named parts of the format that are not decoded
     public string Reader = "";    // the class that reads this family, or "" when none exists
+    // A refusal the family run names file by file, with its cause. Such a file counts towards the
+    // family coverage and is never previewable or exportable, so the refused column stays visible.
+    public readonly List<DqixNamedRefusal> Refusals = new List<DqixNamedRefusal>();
+
+    public DqixNamedRefusal RefusalFor(string identity)
+    {
+        if (String.IsNullOrEmpty(identity)) return null;
+        string path = identity.Replace((char)92, (char)47);
+        foreach (DqixNamedRefusal refusal in Refusals)
+            if (refusal != null && path.EndsWith(refusal.Identity, StringComparison.OrdinalIgnoreCase)) return refusal;
+        return null;
+    }
+
+    // The number of files a claim covers: the proved files plus the refusals the run names. A proof
+    // that records no file count covers nothing.
+    public int Covered { get { return FilesProved < 0 ? -1 : FilesProved + Refusals.Count; } }
+
+    // A family is covered when every file is either proved or named-refused.
+    public bool Covers(int familyTotal)
+    {
+        if (FilesProved < 0 || familyTotal <= 0) return false;
+        return FilesProved >= familyTotal || (Refusals.Count > 0 && FilesProved + Refusals.Count >= familyTotal);
+    }
 
     public DqixFamilyProof(string family, int filesProved, int previewProved, int exportProved, string structureNote, string previewNote, string exportNote, string evidence, string missing)
     {
@@ -2366,6 +2397,7 @@ public sealed class DqixFamilyProof
         text.Append(PreviewProved == 0 ? "no preview proved" : PreviewProved < 0 ? "preview proved, file count not recorded" : "preview proved on " + PreviewProved + " of " + familyTotal);
         text.Append("; ");
         text.Append(ExportProved == 0 ? "no standard-format export proved" : ExportProved < 0 ? "standard-format export proved, file count not recorded" : "standard-format export proved on " + ExportProved + " of " + familyTotal);
+        if (Refusals.Count > 0) text.Append(", ").Append(Refusals.Count).Append(" named-refused");
         return text.ToString();
     }
 }
@@ -2455,11 +2487,22 @@ public sealed class DqixCapabilityLedger
             "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview, DqixSpriteLayoutApproval", "The wide version-4 approval is limited to 60 file hashes; any other wide part is still refused."));
         // The full-family run of 2026-12-11: every .nsbmd of the population through DqixGltfExport, with
         // the workspace model options set. 4,321 packed models are unpacked first, from the first byte.
-        ledger.Add(new DqixFamilyProof("model", 13108, 13108, 13108,
-            "13,108 of 13,114 models read and exported as glTF 2.0; 4,082 with a texture image, 12,948 with a mesh and 160 as a node tree only.",
+        DqixFamilyProof modelProof = new DqixFamilyProof("model", 13108, 13108, 13108,
+            "13,108 of 13,114 models read and exported as glTF 2.0; 7,936 with a texture image, 12,948 with a mesh and 160 as a node tree only.",
             "Every mesh-bearing model carries a skin, a joint list and JOINTS_0 on every primitive; a shape-less model says it holds no mesh.",
-            "glTF 2.0 plus its binary buffer, and one PNG per bound image; 4,210 folders written.",
-            "docs/workbench/per-resource-capability.md (model run, 2026-12-11), DqixGltfExport", "6 pairing dictionaries declare 0 entries and stay refused; the scaled-bone skins that refused 8,738 files now bind."));
+            "glTF 2.0 plus its binary buffer, and one PNG per bound image; 13,108 folders written.",
+            "docs/workbench/per-resource-capability.md (model run, 2026-12-11), docs/specs/model-texture-binding.md, DqixGltfExport", "the scaled-bone skins that refused 8,738 files now bind; the 6 named-refused files cannot reach a preview or export claim.");
+        // The six files the model run refuses, named by path and cause. They count towards the family
+        // coverage, never towards its preview or export claim, and the family line prints the causes.
+        foreach (string[] refusal in new string[][] {
+            new string[] { "a002149/files/s203s.nsbmd", "pairing dictionary at 280 declares 0 entries" },
+            new string[] { "a002151/files/s204s.nsbmd", "pairing dictionary at 280 declares 0 entries" },
+            new string[] { "a005656/files/F26M9900.nsbmd", "pairing dictionary at 244 declares 0 entries" },
+            new string[] { "a030328/decoded.nsbmd", "pairing dictionary at 244 declares 0 entries" },
+            new string[] { "a005708/files/F54M9999.nsbmd", "pairing dictionary at 300 declares 0 entries" },
+            new string[] { "a030773/decoded.nsbmd", "pairing dictionary at 300 declares 0 entries" } })
+            modelProof.Refusals.Add(new DqixNamedRefusal(refusal[0], refusal[1]));
+        ledger.Add(modelProof);
         ledger.Add(new DqixFamilyProof("animation", 5148, 4822, 3,
             "5,148 of 5,148 BCA0 clips inside packages parsed, 0 failures.",
             "4,822 clips posed onto a paired model.",
@@ -2654,6 +2697,26 @@ public sealed class DqixCapabilityReport
                 .Append(" original-export=yes")
                 .Append(" standard-export=").Append(standardExport > 0 ? "yes" : "no");
             line.Append(" | proof: ").Append(proof == null ? "none recorded" : proof.DescribeProof(counts[0]));
+            // The refused column, with one cause count per named refusal, so a family line never
+            // reports coverage without saying which files it refuses and why.
+            if (proof != null && proof.Refusals.Count > 0)
+            {
+                Dictionary<string, int> causes = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (DqixNamedRefusal refusal in proof.Refusals)
+                {
+                    string cause = refusal.Cause == null || refusal.Cause.Length == 0 ? "(no cause recorded)" : refusal.Cause;
+                    if (causes.ContainsKey(cause)) causes[cause]++; else causes[cause] = 1;
+                }
+                List<string> keys = new List<string>(causes.Keys);
+                keys.Sort(StringComparer.Ordinal);
+                StringBuilder refusedLine = new StringBuilder(" | named-refused=" + proof.Refusals.Count + ": ");
+                for (int i = 0; i < keys.Count; i++)
+                {
+                    if (i > 0) refusedLine.Append("; ");
+                    refusedLine.Append(causes[keys[i]]).Append(" x ").Append(keys[i]);
+                }
+                line.Append(refusedLine.ToString());
+            }
             lines.Add(line.ToString());
         }
         return lines;
@@ -2827,23 +2890,26 @@ public sealed class DqixCapabilityProbe
         if (totals != null && row.Family != null) totals.TryGetValue(row.Family, out total);
         if (total <= 0) total = 1;
         DqixFamilyProof proof = ledger.For(row.Family);
-        bool refused = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal);
+        DqixNamedRefusal named = proof == null ? null : proof.RefusalFor(row.Identity);
+        bool refused = named != null || (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal));
         bool wrapped = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal);
         bool checkedOk = row.StructureCheck == DqixStructureCheck.Ok;
-        bool wholeFamily = proof != null && proof.FilesProved >= total;
+        bool wholeFamily = proof != null && proof.Covers(total);
         bool payloadChecked = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.DecodedPrefix, StringComparison.Ordinal);
         // A packed file whose first group hides the payload header keeps the wrapper verdict. When the
         // family run decoded every file of the family, that run covers this file: the wrapper is proved
         // from its own bytes, and the run read that exact file.
-        bool decoded = checkedOk || payloadChecked || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily)
-            || (wrapped && wholeFamily);
+        bool decoded = !refused && (checkedOk || payloadChecked || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily)
+            || (wrapped && wholeFamily));
         bool readerExists = proof != null && (proof.FilesProved != 0 || proof.PreviewProved != 0 || proof.ExportProved != 0);
         // A per-file claim is a family-wide claim: the code path alone is not enough. A -1 count means
         // the receipt has no number, so it covers nothing, and a count smaller than the family leaves
         // the file partially supported with the count named in its reason.
-        bool previewCovered = proof != null && (proof.PreviewProved < 0 ? wholeFamily : proof.PreviewProved >= total);
+        // A named refusal is part of the coverage, never of the preview claim: the refused file is
+        // left out, and the rest of the family reaches the claim only if every other file is proved.
+        bool previewCovered = proof != null && (proof.PreviewProved < 0 ? wholeFamily : proof.PreviewProved + proof.Refusals.Count >= total);
         bool previewable = decoded && previewCovered;
-        bool exportCovered = proof != null && (proof.ExportProved < 0 ? previewCovered : proof.ExportProved >= total);
+        bool exportCovered = proof != null && (proof.ExportProved < 0 ? previewCovered : proof.ExportProved + proof.Refusals.Count >= total);
         bool exportable = previewable && exportCovered;
 
         row.Identified = row.Identified || (proof != null && row.Family != "unknown");
@@ -2870,6 +2936,8 @@ public sealed class DqixCapabilityProbe
 
     static string ReasonFor(DqixResourceCapability row, DqixFamilyProof proof, int total, bool wholeFamily)
     {
+        DqixNamedRefusal namedRefusal = proof == null ? null : proof.RefusalFor(row.Identity);
+        if (namedRefusal != null) return "refused by the family reader - " + namedRefusal.Cause;
         if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal))
             return "refused by its own container check - " + row.StructureCheck.Substring(DqixStructureCheck.RefusedPrefix.Length);
         if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal))
