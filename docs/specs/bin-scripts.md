@@ -1,8 +1,9 @@
 # `.bin` tables and scripts
 
 `.bin` is a **name, not a format**. 161 files carry it. Measured 2026-12-11 over the whole workspace:
-**152 parse as scripts, 0 are text, 9 are opaque**, by the rules in `script-opcodes.md` §1. The counts
-per file are in that spec; this one gives the layout.
+**155 parse as scripts, 0 are text, 6 are opaque**, by the rules in `script-opcodes.md` §1. The counts
+per file are in that spec; this one gives the layout. (An earlier note said 152/0/9; it counted three
+`.dat` files in this bucket. They are not `.bin`.)
 
 ## 1. Where they are
 
@@ -62,8 +63,8 @@ Expected: `30`.
 ## 5. Unproved
 
 - The opcode meanings. Only the framing and the count are proved.
-- Why the nine opaque files fail: a different header, a damaged wrapper, or a real table that is not a
-  script. Their names are in `script-opcodes.md` §5.
+- The layout behind the six opaque `.bin` files and the three `.dat` refusals: they are a name list, a
+  Shift-JIS name table and a `u16` array, seen but not yet specified.
 - Whether a table can start with a different header word and still be a script.
 
 ## For the port

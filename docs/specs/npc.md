@@ -30,9 +30,13 @@ proved, so the two roles stay a naming claim.
 | `C01npc.bin` | 2,848 bytes, SHA-256 `47892dd2c667908b342e45948dbcd3443476c70fa1408412bb834bc1ab286028`, **88 instructions** |
 | `C01place.bin` | 16,128 bytes, SHA-256 `aae1e477c5c441da754f1771c4bb42a1524093673c20020734a5eb0128bc6cf9`, **481 instructions** |
 
-Both members parse with the script reader (`DqixAreaScenes.ReadScript`), which is the same encoding as
-`bmdj.md` §3: a count, a string-pool offset and length, then instructions of opcode, argument count,
-2-bit tags and 4-byte arguments.
+Both members parse with the script reader, which is the same encoding as `bmdj.md` §3: a count, a
+string-pool offset and length, then instructions of opcode, argument count, 2-bit tags and 4-byte
+arguments. All 148 members of the 74 archives read.
+
+Three members are small and look like LZ because their first byte is `0x10` or `0x11`. They are not:
+`D14npc.bin` (512 bytes, first word 17), `S06npc.bin` (512 bytes, 16) and `S12place.bin` (608 bytes,
+16) are plain scripts whose first byte is the low byte of the count. Read raw first, and they read.
 
 ## 3. Reproduce
 
