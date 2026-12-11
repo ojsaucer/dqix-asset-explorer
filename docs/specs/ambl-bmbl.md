@@ -11,7 +11,7 @@ area (2026-12-11).
 | Member | Size | Content |
 | --- | --- | --- |
 | `B01M0500.bmbl` | 107 stored / 176 decoded | the group script, LZ10-compressed |
-| `B01M0500.dat` | 41 | small data record, not decoded here |
+| `B01M0500.dat` | 41 stored / 48 decoded | LZ10 script: `0x66 (21)`, `0x68 (0)`, pool `T00` |
 | `B01M05T1.nsbtx` | 17,269 | the shared texture bank |
 
 A member that starts with `0x10` is LZ10: bytes 1 to 3 hold the decoded length.
@@ -67,6 +67,7 @@ because some areas ship a bank without listing it.
 | --- | --- |
 | members | 3 |
 | `B01M0500.bmbl` | 107 stored, 176 decoded, SHA-256 `00fcbdf82e8558b60ca46ef46f928396172da9b4acce0607bc5580d18db8d5c9` |
+| `B01M0500.dat` | 41 stored, 48 decoded; 2 instructions `0x66 (21)`, `0x68 (0)`; pool `T00` |
 | instructions | 9 |
 | header | `09 00 00 00 90 00 00 00 12 00 00 00 02 00 00 00` |
 | instructions span | 16 to 132, then 12 bytes `0xFF` padding |
@@ -92,7 +93,9 @@ Expected: `176`, `9` for the decoded size and the instruction count.
 
 - The meaning of `0x64`, `0x66`, `0x68`, `0x6a`, `0x6e`, `0x70` and `0x7b`.
 - Whether the header word at `0x0C` counts strings in a `.bmdj` too. Only `.bmbl` was measured (667 of 667).
-- The `dat` member. It is 41 bytes and is not read by the loader.
+- The `.dat` script. It reads as `0x66 (21)` and `0x68 (0)`; neither meaning is proved. All 657
+  `.dat` members of the 681 `.ambl` archives expand and parse (1,325 instructions), so it is a script
+  family, not one stray file.
 - Whether a group may appear twice, or a bank may belong to two groups.
 
 ## For the port

@@ -115,8 +115,9 @@ foreach ($archive in (Get-ChildItem $Root -Recurse -File -Include '*.amdj', '*.a
     foreach ($member in $narc.Members) {
         if (-not $member.Name) { continue }
         $ext = [IO.Path]::GetExtension($member.Name).ToLowerInvariant()
-        if ($ext -notin @('.bmdj', '.bmbl', '.bin', '.bedl')) { continue }
-        Add-Coverage -Bytes $member.Data -Label $member.Name -Ext $ext
+        if ($ext -notin @('.bmdj', '.bmbl', '.bin', '.bedl', '.dat')) { continue }
+        $family = if ($ext -eq '.dat') { 'dat member' } else { $ext }
+        Add-Coverage -Bytes $member.Data -Label $member.Name -Ext $family
     }
 }
 

@@ -82,8 +82,8 @@ The ids are not sorted. They run `1, 20000, 3, 19999, 20001, 20043, …` at the 
 
 ## 6. The join to a map file id: not found
 
-All 681 `map\*.ambl` archives were tried (667 `.bmbl` scripts, all parsed). Four places were tested,
-and all four are empty:
+All 681 `map\*.ambl` archives were tried (667 `.bmbl` scripts, all parsed), and all 665 `.amdj`
+companions (755 `.bmdj` scripts, all parsed). Six places were tested, and all six are empty:
 
 | Test | Result |
 | --- | --- |
@@ -92,10 +92,15 @@ and all four are empty:
 | Id in the 16-byte `.bmbl` header, as u16 or u32 at every 2-byte offset | **0** of 62 ids; the only hits are the four known header words |
 | Id in the padding after the instructions (587 members, 0 to 12 bytes of `0xFF`) | **0** |
 | Name text as a pool string of a `.bmbl` | **0** of 667 members |
+| Id in the 16-byte `.bmdj` header, as u16 or u32 at every 2-byte offset | **0** of 62 ids (755 members, 590 hits, all inside the four known words) |
+| Id in the `.dat` member of an `.ambl`, raw and after LZ10 expansion | **0** of 62 ids (657 members; 983 raw hits and 2,008 expanded hits, all low ids) |
 
-**No name link exists in the `.bmbl` file.** That question is closed. The header is four words and all
-four are accounted for: instruction count, pool offset, pool length, string count (`ambl-bmbl.md` §2.1).
-There is no fifth field and no spare byte.
+**No name link exists in the `.bmbl` file, the `.bmdj` file or the `.dat` member.** That question is
+closed for all three. The `.bmbl` header is four words and all four are accounted for: instruction
+count, pool offset, pool length, string count (`ambl-bmbl.md` §2.1). The `.bmdj` header has the same
+four words; its string count equals the pool NUL count in 755 of 755. There is no fifth field and no
+spare byte. The `.dat` member is not a data blob either: it is LZ10 and expands to a 2-instruction
+script (`ambl-bmbl.md` §1), and the scan covers both its stored and expanded bytes.
 
 The `id` is therefore **not** proved to be a map-file id. Two names can be shown with their own ids
 (`20001` = `ウォルロちほう`, `20002` = `にしセントシュタイン`), and the order `20000, 20001, 20002,
@@ -104,8 +109,8 @@ The `id` is therefore **not** proved to be a map-file id. Two names can be shown
 ## 7. Unproved
 
 - What `id` selects. It is not a map file id by any of the tests above.
-- Where a map file could carry this id, if anywhere. Not in `.bmbl`; the `.dat` member of an `.ambl`
-  (41 bytes in `B01M05`) and the `.bmdj` header are not tested.
+- Where a map file could carry this id, if anywhere. Not in `.bmbl`, `.bmdj` or the `.dat` member;
+  other members of an `.ambl`/`.amdj` are not tested.
 - What the constant `8` means.
 - Why 47 texts carry more than one id, and why two ids repeat.
 - Whether the low ids (1, 3) are debug-only entries.

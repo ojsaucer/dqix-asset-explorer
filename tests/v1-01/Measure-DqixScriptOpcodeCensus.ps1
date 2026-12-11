@@ -201,7 +201,9 @@ foreach ($archive in (Get-ChildItem $Root -Recurse -File -Include '*.amdj', '*.a
         $name = $member.Name
         if (-not $name) { continue }
         $ext = [IO.Path]::GetExtension($name).ToLowerInvariant()
-        if ($ext -notin @('.bmdj', '.bmbl', '.bin', '.bedl')) { continue }
+        # A .dat inside an archive (the .ambl member) is an LZ10 script, not a PAC. Add-Script
+        # reads it raw first and expands only on failure. A loose .dat is handled above as a PAC.
+        if ($ext -notin @('.bmdj', '.bmbl', '.bin', '.bedl', '.dat')) { continue }
         Add-Script -Bytes $member.Data -Label ($archive.Name + '/' + $name)
         if ($lastOk) { $scriptFiles++ } else { [void]$refusals.Add($archive.Name + '/' + $name + ': ' + $lastWhy) }
     }

@@ -20,7 +20,7 @@ script must be decompressed before it is read. The measured member is compressed
 | 0x00 | 4 | Instruction count, 23 in the measured member. |
 | 0x04 | 4 | Offset of the string pool, from the start. `0x330` measured. |
 | 0x08 | 4 | String pool length. `0x75` measured. |
-| 0x0C | 4 | Word, `9` measured. Not named here. |
+| 0x0C | 4 | String count: equals the NUL count of the pool in **755 of 755** members (`Probe-DqixMapIdPlaces.ps1`). `9` in the measured member. |
 
 ## 3. Instructions
 
@@ -77,7 +77,7 @@ Expected: `944`, `23`.
 
 ## 6. Unproved
 
-- The word at 0x0C, and the meaning of `0x6a`, `0x6b`, `0x6d`, `0x6e`, `0x71`.
+- The meaning of `0x6a`, `0x6b`, `0x6d`, `0x6e`, `0x71`.
 - Placement rotation order and units: the loader stores the three floats, and no renderer check was made.
 - Whether `0x6f` may name a resource declared later in the same script.
 

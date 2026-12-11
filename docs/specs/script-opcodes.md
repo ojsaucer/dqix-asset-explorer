@@ -2,7 +2,7 @@
 
 Every generic script the workspace holds, read with a bound taken from each file, and counted by opcode.
 This is a **frequency and shape table, not a naming table**: a count says which opcodes matter, a sample
-shows the argument shape, and names are proved only where §5 and §6 say so. Measured 2026-12-11.
+shows the argument shape, and names are proved only where §5, §6 and §6.1 say so. Measured 2026-12-11.
 
 ## 1. The bound, and the `.bin` split
 
@@ -35,17 +35,25 @@ Read with the PAC reader they hold **81 members**, and all 81 parse as scripts:
 An earlier count of "152 script, 0 text, 9 opaque" put these three in the `.bin` bucket; they are not in
 it. The `.bin` split is 155/0/6, and the `.dat` split is 3 containers and 81 member scripts.
 
+**The `.dat` member of an `.ambl` is also a script, not data.** All **657** of them start with `0x10`
+(LZ10), all 657 expand, and all 657 read to their declared count: **1,325 instructions** in total.
+`B01M0500.dat` is 41 stored and 48 decoded bytes: header `2, 32, 4, 1`, instructions `0x66 (21)` and
+`0x68 (0)`, pool `T00`. An earlier reading called this member "a small data record, not decoded here";
+it does not parse raw, so only the LZ path finds it. They are counted from §2 on.
+
 ## 2. Corpus
 
 | Measure | Value |
 | --- | --- |
-| script files read | **1,806** |
-| instructions | **64,317** |
+| script files read | **2,463** |
+| instructions | **65,642** |
 | refusals | **6**, all by name in §4 |
 
-The 1,806 are 155 loose `.bin`, 81 members of the three `.dat` containers, 148 `.npc` members, and the
-`.bmdj`/`.bmbl` members of the `.ambl` and `.amdj` archives, which are LZ10 or LZ11 wrapped. Splitting
-the three `.dat` files added 81 files and 2,129 instructions, and removed 3 of the 9 refusals.
+The 2,463 are 155 loose `.bin`, 81 members of the three `.dat` containers, **657 `.dat` members of the
+`.ambl` archives**, 148 `.npc` members, and the `.bmdj`/`.bmbl` members of the `.ambl` and `.amdj`
+archives, which are LZ10 or LZ11 wrapped. Splitting the three `.dat` files added 81 files and 2,129
+instructions and removed 3 of the 9 refusals; the 657 `.ambl` `.dat` members added 657 files and
+1,325 instructions and no refusal.
 
 **Read order matters.** A file is read raw first. Only when the raw read fails is an LZ wrapper tried,
 and only when its declared size is plausible (32 bytes to 8 MiB, and not equal to the stored length).
@@ -59,7 +67,7 @@ The sample is the first instruction of that opcode the census met.
 
 | Opcode | Count | One sample |
 | --- | --- | --- |
-| `0x66` | 9,578 | `1, 0, 10, 121, 199, 10, 190` |
+| `0x66` | 10,230 | `1, 0, 10, 121, 199, 10, 190` |
 | `0x65` | 6,264 | `2009/04/13 19:48:16` |
 | `0x6c` | 6,009 | `B01M05T1, ` |
 | `0x01` | 5,977 | `()` |
@@ -69,20 +77,21 @@ The sample is the first instruction of that opcode the census met.
 | `0x74` | 2,301 | `2` |
 | `0x73` | 2,301 | `0, -7.729, 0.16, -2.044, 1, 1, 1, 0, 0` |
 | `0x05` | 2,033 | `0.04, 0.3, 1` |
-| `0x68` | 1,490 | `0, 22000, 22010, 22122, 22018, 22070, 22093, 22099, 22071, 22039, ...` |
+| `0x68` | 2,147 | `0, 22000, 22010, 22122, 22018, 22070, 22093, 22099, 22071, 22039, ...` |
 | `0x6e` | 1,422 | `0, 0, 0, 0` |
 
 **The same number does different work in different families.** `0x65` carries a date string in
 `charapreset.bin` and a scene name in a BMBL. A name therefore needs a proof per family.
 
-These counts agree with `Measure-DqixOpcodeCoverage.ps1` below. Three rows (`0x01`, `0x03`, `0x05`)
-were stale in an earlier version of this table and are corrected here; the total stays 64,317.
+These counts agree with `Measure-DqixOpcodeCoverage.ps1` below, on the same 2,463 scripts. Three rows
+(`0x01`, `0x03`, `0x05`) were stale in an earlier version and are corrected here; `0x66` and `0x68` rose
+when the 657 `.ambl` `.dat` scripts were added.
 
 ## 3.1 Coverage: which opcodes reach which scripts
 
 A second run counts **scripts**, not instructions: an opcode's coverage is the number of scripts that
-hold it at least once (`tests\v1-01\Measure-DqixOpcodeCoverage.ps1`). It reads the same 1,806 scripts
-and 64,317 instructions, and finds **79** distinct opcodes.
+hold it at least once (`tests\v1-01\Measure-DqixOpcodeCoverage.ps1`). It reads the same 2,463 scripts
+and 65,642 instructions, and finds **79** distinct opcodes.
 
 | Opcode | Evidence | Scripts | Instructions | Where |
 | --- | --- | ---: | ---: | --- |
@@ -93,20 +102,21 @@ and 64,317 instructions, and finds **79** distinct opcodes.
 | `0x70` | loader: group name | 1,182 | 1,197 | `.bmbl` 667, `.bmdj` 515 |
 | `0x6a` | carried | 1,422 | 1,422 | `.bmdj` 755, `.bmbl` 667 |
 | `0x6e` | carried | 1,422 | 1,422 | `.bmdj` 755, `.bmbl` 667 |
-| `0x66` | carried | 732 | 9,578 | `.bmbl` 667, `.bin` 65 |
+| `0x66` | carried | 1,384 | 10,230 | `.bmbl` 667, `.dat` member 652, `.bin` 65 |
 | `0x64` | carried | 719 | 831 | `.bmbl` 667, `.bin` 52 |
-| `0x68` | carried | 674 | 1,490 | `.bmbl` 667, `.bin` 7 |
+| `0x68` | carried | 1,331 | 2,147 | `.bmbl` 667, `.dat` member 657, `.bin` 7 |
 | `0x6b` | carried | 755 | 755 | `.bmdj` 755 |
-| `0x6d` | carried | 755 | 755 | `.bmdj` 755 |
+| `0x6d` | carried | 770 | 770 | `.bmdj` 755, `.dat` member 15 |
 | `0x71` | carried | 746 | 746 | `.bmdj` 746 |
 | `0x7b` | carried | 509 | 509 | `.bmbl` 509 |
 | `0x72` | source only (decomp table) | 421 | 978 | `.bmbl` 421 |
 
-**Two proved names cover 1,422 scripts (78.7% of 1,806).** Those are exactly every `.bmdj` and every
+**Two proved names cover 1,422 scripts (57.7% of 2,463).** Those are exactly every `.bmdj` and every
 `.bmbl`; `0x6c` alone reaches all 1,422, and `0x73` adds no script outside them.
 
-**All fifteen names and carried meanings cover 1,498 scripts (82.9%).** The other 308 carry none
-of the fifteen. All 81 `.dat` members are in that group: no `.dat` script holds any of the fifteen.
+**All fifteen names and carried meanings cover 2,155 scripts (87.5%).** The other 308 carry none of the
+fifteen. All 81 members of the three `.dat` containers are in that group; the 657 `.dat` members of
+`.ambl` all carry `0x66` or `0x68`.
 
 The top unnamed opcodes by instruction count:
 
@@ -125,10 +135,10 @@ The top unnamed opcodes by instruction count:
 | `0x0b` | 369 | 55 | `.bin` 54, `.dat` 1 | `()` |
 | `0x16` | 243 | 92 | `.dat` 81, `.bin` 11 | `4, 1` |
 
-**The next opcode worth proving is `0x74`.** It has the same count as `0x73` (2,301) and the same
-coverage (381 `.bmbl` scripts), and its only argument is a small integer (`2`). One more `.bmbl` read
-can settle what it counts. After that, `0x01` and `0x03` are the big `.dat`/`.bin` opcodes, and `0x67`
-names strings (`MonsterBattleRoadII`, a MAC address, an IP address) in `.bin`.
+`0x74` is no longer a target: §6 proves it is the body of the `0x73` placement. The leading opcodes that
+remain unnamed are `0x01` (`§6.1`: a variable-length integer block, no strings), `0x67` (strings such as
+`MonsterBattleRoadII`, a MAC address and an IP address in `.bin`), `0x03` (`§6.1`: a sprite or action
+name), and `0x05` (floats).
 
 ## 4. Refusals, by name
 
@@ -166,18 +176,85 @@ them, the name plus `.nsbtx` is a stored member of that same archive. Nine do no
 **Not proved:** where the nine other names live (a sibling archive is likely, a broken reference is also
 possible).
 
-## 6. `0x73` in BMBL: a placement, proved to shape
+## 6. `0x73` and `0x74` in BMBL: one placement record, proved
 
-I first guessed this was a BMDJ placement. It is not: **`.bmdj` holds 0 `0x73` instructions.** All
-**2,301** of them are in `.bmbl`, in **381** archives.
+I first guessed this was a BMDJ placement. It is not: **`.bmdj` holds 0 `0x73` and 0 `0x74`
+instructions.** All **2,301** `0x73` and all **2,301** `0x74` are in `.bmbl`.
 
-Every one of the 2,301 has the same nine arguments: one integer id, three floats, three small integers
-(`1, 1, 1`), and two floats that are often `0` or `3.14159` (π). The first float triple reads as a
+Every `0x73` has the same nine arguments: one integer id, three floats, three small integers
+(`1, 1, 1`), and two more floats that are often `0` or `3.14159` (π). The first float triple reads as a
 position: `0, -7.729, 0.16, -2.044` places object 0 at that point.
 
-**Proved:** `0x73` is a `.bmbl` placement record of fixed shape, id first, then a three-float position.
-**Not proved:** the meaning of the last two floats (a rotation is the likely one), the meaning of the
-`1, 1, 1` triple, and the unit of the position.
+**The pair is strict.** 381 scripts hold a `0x73`, 381 hold a `0x74`, 381 hold both, and the counts are
+equal in **381 of 381**. Every one of the 2,301 `0x73` instructions is **immediately followed** by a
+`0x74`. So `0x74` is the body of the placement that `0x73` heads, and no other pairing exists.
+
+**It is not "the same object id with a different second argument".** The `0x74` first argument equals
+the `0x73` first argument in only **318 of 2,301** (13.8%), and the 0-based placement index in **323 of
+2,301** (14.0%). `0x74` has its own shape: 0 arguments in 360, 1 in 812, and 3 to 24 in the rest (24
+arguments in 415). What it carries (`tests\v1-01\Probe-DqixPlacementBody.ps1`):
+
+| Test | Result |
+| --- | --- |
+| `0x74` first argument is a `0x6c` resource key of the same map's `.bmdj` | **1,795 of 1,941** with an argument (92.5%) |
+| `0x74` string argument equals a map archive base name | **440 of 440** |
+| `0x74` string argument equals an `.amdj` member name | 0 of 440 |
+| `0x74` string argument equals a `.bmdj` `0x6c` resource name | 0 of 440 |
+
+Two members, side by side (`Probe-DqixPlacementPair.ps1`). First `C01\C01M0400.bmbl`, 13 instructions:
+
+| # | Opcode | Arguments |
+| --- | --- | --- |
+| 9 | `0x73` | `1, -8.14, 0.07, 0.634, 1, 1, 1, 0.959931, 0.959931` |
+| 10 | `0x74` | `9` |
+| 11 | `0x73` | `1, -7.629, 0.07, -0.139, 1, 1, 1, 0.959931, 0.959931` |
+| 12 | `0x74` | `8` |
+
+Then an excerpt of `C01\C01M0000.bmbl`, 42 instructions:
+
+| # | Opcode | Arguments |
+| --- | --- | --- |
+| 11 | `0x73` | `0, -7.729, 0.16, -2.044, 1, 1, 1, 0, 0` |
+| 12 | `0x74` | `2` |
+| 15 | `0x73` | `1, -14.959, 0.18, -4.092, 1, 1, 1, 0, 0` |
+| 16 | `0x74` | `1` |
+| 17 | `0x73` | `2, 2.238, 0, 19.7, 1, 3, 1.5, 0, 4.694936` |
+| 18 | `0x74` | `0, 2, 10, 0, C01M03, -1, -1, -3.6, 0.18, 2.27, 1.571, -1, -2.72, 0, 3, -2.72, 0, 3, -2.72, 0, 3, 0, 0, 0` |
+| 21 | `0x73` | `2, -14.391, 0, 2.76, 1, 3, 1.3, 0, 1.500983` |
+| 22 | `0x74` | `0, 14, 10, 0, C01M05, -1, -1, 6.24, 0, -0.6, -1.571, -1, 6.24, 0, -0.6, 6.24, 0, -0.6, 6.24, 0, -0.6, 0, 0, 0` |
+
+**Proved:** `0x73` plus `0x74` is one placement record. `0x73` holds the id, position and scale; `0x74`
+holds the object body: a resource key in 92.5% of cases, and a target **map archive name** in the 440
+cases where it carries a string.
+**Not proved:** what the other 7.5% of first arguments are, what the `1, 1, 1` triple means, and the
+unit and order of the rotations. `O00` and `O01` have no `.amdj`, so 2 of the 667 `.bmbl` are outside
+the resource-key test.
+
+## 6.1 `0x01` and `0x03`: measured, not named
+
+`Measure-DqixOpcode0103.ps1` groups both opcodes over the 2,463 scripts.
+
+| Measure | `0x01` | `0x03` |
+| --- | --- | --- |
+| instructions | 5,977 | 2,942 |
+| scripts | 158 | 229 |
+| families | `.bin` 77, `.dat` 81 | archive `.bin` 148 (the `.npc` members), `.dat` 81 |
+| argument counts | 0 in 72, 1 in 10, 8 to 65 in the rest | 1 in 27, 2 in 196, 3 in 8, 5 in 1,401, 6 in 1,305, 7 in 5 |
+| script position | first in all 158, last in 74 | first in 148, last in 78 |
+| integer arguments | 70,622; 6,037 distinct; -1,007,681,536 to 1,671,823,360 | 7,127; 504 distinct; -20 to 50,523 |
+| string arguments | **0** | 1,200 total, 324 distinct |
+| string resolves to a map member | — | 0 of 1,200 |
+| string resolves to a sprite or chara base name | — | **918 of 1,200** |
+
+`0x01` is a variable-length integer block. It is the first instruction of every script that has it, and
+it has no string argument. A resource-name reading is **rejected: 0 of 5,977**. Its values are packed
+data, not ids: 6,037 distinct and far outside a 16-bit range.
+
+`0x03` is a small integer plus a short code. The code is a **sprite or character base name**: `n079a` is
+`ani\n079a.spr` and `s156` is `chara_sub\s156.chr`. The test counts 2091 such base names and 918 of
+1,200 string arguments hit one (76.5%). No `0x03` string is a map member (0 of 1,200). In the three
+`.dat` containers the same opcode carries **action words** instead: `(7, magic)` 21 times, `(7, skill)`
+21, `(magic_in)` 18. So `0x03` is a name reference with a different name space per family.
 
 ## 7. Reproduce
 
@@ -188,16 +265,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-Dq
 ```
 
 Expected: `.bin split: total 161, script 155, text 0, opaque 6`; `.dat split: containers 3, member
-scripts 81`; `script files parsed: 1806, instructions: 64317`; `refusals by name: 6`; `0x6c string
+scripts 81`; `script files parsed: 2463, instructions: 65642`; `refusals by name: 6`; `0x6c string
 arguments: 716; names with a stored .nsbtx member: 707`; `files with 0x73, by member extension:
-381 .bmbl`; `scripts read: 1806; refused: 6; instructions: 64317; distinct opcodes: 79`;
+381 .bmbl`; `scripts read: 2463; refused: 6; instructions: 65642; distinct opcodes: 79`;
 `scripts with 0x6c or 0x73 (proved names): 1422`; `scripts with any named opcode in the table below:
-1498`.
+2155`.
 
 ## 8. Unproved
 
-- Every opcode name except `0x6c` and `0x73`, and both of those only to the level above. The
-twelve leaders in §3.1 are unnamed; `0x74` is the cheapest to prove next.
+- Every opcode name except `0x6c`, `0x73`, `0x74` and the `0x03` name-reference level in §6.1; all
+of those only to the level stated. `0x01`, `0x05`, `0x67` and the rest of §3.1 are unnamed.
+- `0x74`: the other 7.5% of first arguments, and the meaning of each shape from 1 to 24 arguments.
+- `0x03`: where the 282 string arguments that do not resolve go (1,200 minus 918).
 - The `0x65` name "area group" and the `0x6f`/`0x70` names come from the loader, not from a measured
 argument test, so they stay below `proved` in §3.1.
 - The three data kinds behind the six refusals: one Shift-JIS name table, two font pairs and one `u16`
@@ -207,10 +286,12 @@ argument test, so they stay below `proved` in §3.1.
 ## For the port
 
 A script view needs only the reader: instruction list, argument list, opcode count. For placement, read
-`0x73` from `.bmbl` and show the id and the three floats. Do not switch on an opcode number outside its
-family.
+`0x73` and its `0x74` body from `.bmbl`: the body gives the resource key and, when it has a string, a
+target map archive name. In a `.npc` script, `0x03` names a sprite or character base name. Do not switch
+on an opcode number outside its family.
 
 ## What a viewer needs
 
-An area view can draw a dot at each `0x73` position today; the id tells it which object to ask for, and
-the last two floats can be ignored until one is proved.
+An area view can draw a dot at each `0x73` position today; the `0x74` body tells it which resource to
+ask for, and a string in that body names another map archive, so an exit can be drawn as a link. The
+last two floats of `0x73` can be ignored until one is proved.
