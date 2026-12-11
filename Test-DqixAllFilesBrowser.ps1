@@ -233,13 +233,21 @@ Assert 'A placement script is named' ([DqixResourceCatalog]::FamilyOf('data/x.bp
 Assert 'A sound definition is named' ([DqixResourceCatalog]::FamilyOf('sound/x.sadl') -eq 'sound-defines')
 $narcHead=[byte[]](0x4E,0x41,0x52,0x43,0xFE,0xFF,0x01,0x00,0x20,0x00,0x00,0x00,0x10,0x00,0x00,0x00)
 Assert 'The bytes beat the name: a NARC called .bin is a package' ([DqixResourceCatalog]::FamilyOf('data/x.bin',$narcHead,32) -eq 'package')
-$cellHead=New-Object byte[] 32
+# A cell the Nitro reader accepts: 64 bytes, three blocks (CEBK 32, LABL 8, UEXT 8) that tile the file.
+$cellHead=New-Object byte[] 64
 [Array]::Copy([Text.Encoding]::ASCII.GetBytes('RECN'),0,$cellHead,0,4)
-$cellHead[8]=32; $cellHead[12]=16; $cellHead[14]=3
+$cellHead[4]=0xFF; $cellHead[5]=0xFE; $cellHead[6]=0x00; $cellHead[7]=0x01
+$cellHead[8]=64; $cellHead[12]=16; $cellHead[14]=3
+[Array]::Copy([Text.Encoding]::ASCII.GetBytes('KBEC'),0,$cellHead,0x10,4); $cellHead[0x14]=32
+[Array]::Copy([Text.Encoding]::ASCII.GetBytes('LBAL'),0,$cellHead,0x30,4); $cellHead[0x34]=8
+[Array]::Copy([Text.Encoding]::ASCII.GetBytes('TXEU'),0,$cellHead,0x38,4); $cellHead[0x3C]=8
+$cellHead[0x1C]=24
 Assert 'Reverse-stored Nitro tags are named from the bytes' ([DqixResourceCatalog]::FamilyOf('data/x.dat',$cellHead,32) -eq 'cell')
+# A table the real reader accepts: one instruction, no string block (the instructions-only rule), so
+# the reader itself decides the family, not a copy of its header rule.
 $tableHead=New-Object byte[] 64
-$tableHead[0]=1; $tableHead[4]=32; $tableHead[8]=8; $tableHead[12]=2; $tableHead[32]=0x41
-Assert 'A table header names a .bin as text' ([DqixResourceCatalog]::FamilyOf('data/x.bin',$tableHead,40) -eq 'text')
+$tableHead[0]=1; $tableHead[4]=64; $tableHead[8]=0; $tableHead[12]=0
+Assert 'A table header names a .bin as text' ([DqixResourceCatalog]::FamilyOf('data/x.bin',$tableHead,64) -eq 'text')
 Assert 'A ROM resource is in the population' ([DqixCatalogPopulation]::IsResource('UNPACKED/data/x.bin'))
 Assert 'A PNG preview is not a resource' (-not [DqixCatalogPopulation]::IsResource('UNPACKED/data/x.png'))
 Assert 'A source-control leftover is named apart' ([DqixCatalogPopulation]::LeftoverOf('UNPACKED/data/.svn/entries') -eq 'source-control-leftover')
@@ -267,6 +275,19 @@ Assert 'The report counts a source-control leftover apart' ($capReport.Excluded[
 Assert 'The report counts the tool output apart' ($capReport.Excluded['tool-output'] -eq 1)
 Assert 'Every file is counted once in the exclusive buckets' ($capReport.Count('standard-format-exportable')+$capReport.Count('partially-supported')+$capReport.Count('raw-only')+$capReport.Count('refused')+$capReport.Count('unidentified') -eq $capReport.Total)
 Assert 'The nine capabilities reconcile against each other' (@($capReport.Unreconciled()).Count -eq 0)
+$capRows=@{}
+foreach($r in $capReport.Rows){ $capRows[$r.Identity]=$r }
+Assert 'The cell row names the Nitro reader that accepted it' ($capRows['UNPACKED/data/x.ncer'].ReadBy -eq 'DqixNitroResource' -and $capRows['UNPACKED/data/x.ncer'].StructurallyDecoded)
+Assert 'The text row names the dialogue reader that accepted it' ($capRows['UNPACKED/data/str_one.bin'].ReadBy -eq 'DqixTextTable' -and $capRows['UNPACKED/data/str_one.bin'].StructurallyDecoded)
+Assert 'The reader note keeps what the reader said' ($capRows['UNPACKED/data/x.ncer'].ReaderNote -match 'cell\(s\)')
+$brokenCell=[byte[]]$cellHead.Clone()
+$brokenCell[0x0C]=0
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\bad.ncer'),$brokenCell)
+$brokenReport=$probeRecord.Run($capRoot)
+$broken=$null
+foreach($r in $brokenReport.Rows){ if($r.Identity -eq 'UNPACKED/data/bad.ncer'){$broken=$r} }
+Assert 'A cell the reader refuses carries the reader rule as its reason' ($broken.Resolution -eq 'refused' -and $broken.Reason -match 'Rule 1|Rule 2|Rule 4')
+Assert 'A report with a refused reader file still reconciles' (@($brokenReport.Unreconciled()).Count -eq 0)
 Assert 'A text table is exportable, and the report says so' ($capReport.Count('standard-format-exportable') -eq 1 -and @($capReport.Files('standard-format-exportable',0))[0] -eq 'UNPACKED/data/str_one.bin')
 Assert 'A collision file is decoded in part, not claimed as supported' ([DqixResourceCapability]::new().Resolution -eq 'unidentified' -and $capReport.Count('partially-supported') -ge 3)
 Assert 'A file whose own container check fails is refused' ($capReport.Count('refused') -eq 1 -and @($capReport.Files('refused',0))[0] -eq 'UNPACKED/data/bad.nsbmd')

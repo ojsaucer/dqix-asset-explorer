@@ -2030,6 +2030,11 @@ public sealed class DqixResourceCapability
     // with its own count, or nothing.
     public string ExportProof = "none";
     public string StructureCheck = "not attempted";
+    // The class that reads this family, and the one line that reader returned for this file. ReadBy is
+    // empty when no reader exists in the tree, which is what keeps a raw-only grade honest.
+    public string ReadBy = "";
+    public string ReaderNote = "";
+    public bool HasReader;
 
     public bool Discovered { get { return Identity.Length > 0; } }
 
@@ -2294,6 +2299,7 @@ public sealed class DqixFamilyProof
     public string ExportNote = "";
     public string Evidence = "";
     public string Missing = "";  // the named parts of the format that are not decoded
+    public string Reader = "";    // the class that reads this family, or "" when none exists
 
     public DqixFamilyProof(string family, int filesProved, int previewProved, int exportProved, string structureNote, string previewNote, string exportNote, string evidence, string missing)
     {
@@ -2321,9 +2327,33 @@ public sealed class DqixCapabilityLedger
 {
     private readonly Dictionary<string, DqixFamilyProof> proofs = new Dictionary<string, DqixFamilyProof>(StringComparer.OrdinalIgnoreCase);
 
+    // The reader each family goes through, in this tree. A family with no entry has no reader, and its
+    // files are raw-only: no class is named that does not exist.
+    static readonly Dictionary<string, string> ReaderByFamily = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        { "texture", "DqixNsbtx" },
+        { "texture-member", "DqixTextureCatalog" },
+        { "sprite", "DqixSpritePreview" },
+        { "model", "DqixModelResources" },
+        { "animation", "DqixAnimationFormats" },
+        { "text", "DqixTextTable" },
+        { "font", "DqixFontLibrary" },
+        { "map", "DqixMapGeometryExport" },
+        { "movie", "DqixMovieTools" },
+        { "package", "DqixAssetContainers.ReadNarc" },
+        { "audio", "DqixAudioInventory" },
+        { "cell", "DqixNitroResource" },
+        { "cell-animation", "DqixNitroResource" }
+    };
+
     public DqixCapabilityLedger Add(DqixFamilyProof proof)
     {
-        if (proof != null) proofs[proof.Family] = proof;
+        if (proof != null)
+        {
+            string reader;
+            if (ReaderByFamily.TryGetValue(proof.Family, out reader)) proof.Reader = reader;
+            proofs[proof.Family] = proof;
+        }
         return this;
     }
 
@@ -2547,6 +2577,24 @@ public sealed class DqixCapabilityReport
             line.Append(family);
             for (int i = 0; i < counts.Length; i++) line.Append(' ').Append(DqixCapabilityName.All[i]).Append('=').Append(counts[i]);
             DqixFamilyProof proof = ledger == null ? null : ledger.For(family);
+            int withReader = 0, preview = 0, standardExport = 0, rawOnly = 0;
+            foreach (DqixResourceCapability row in Rows)
+            {
+                if ((row.Family ?? "unknown") != family) continue;
+                if (row.HasReader) withReader++;
+                if (row.MeaningfullyPreviewable) preview++;
+                if (row.StandardFormatExportable) standardExport++;
+                if (row.Resolution == DqixCapabilityName.RawOnly) rawOnly++;
+            }
+            line.Append(" | reader=").Append(withReader).Append(" preview=").Append(preview)
+                .Append(" standard-export=").Append(standardExport).Append(" raw-only=").Append(rawOnly);
+            // The four questions the owner asks of a family. Original export means the resource bytes as
+            // they are stored, which the extract action writes for every discovered file.
+            line.Append(" | complete: discoverable=").Append(counts[0] > 0 ? "yes" : "no")
+                .Append(" interpretable=").Append(withReader > 0 ? "yes" : "no")
+                .Append(" previewable=").Append(preview > 0 ? "yes" : "no")
+                .Append(" original-export=yes")
+                .Append(" standard-export=").Append(standardExport > 0 ? "yes" : "no");
             line.Append(" | proof: ").Append(proof == null ? "none recorded" : proof.DescribeProof(counts[0]));
             lines.Add(line.ToString());
         }
@@ -2632,7 +2680,14 @@ public sealed class DqixCapabilityReport
         foreach (KeyValuePair<string, int> pair in Excluded)
             text.Append(Line("excluded", pair.Key, "", "", pair.Value.ToString(CultureInfo.InvariantCulture), "Left out of the resource population.", "")).Append("\r\n");
         foreach (DqixResourceCapability row in Rows)
+        {
             text.Append(Line("resource", row.Resolution, row.Family, row.Identity, row.Bytes.ToString(CultureInfo.InvariantCulture), row.Reason, row.Evidence)).Append("\r\n");
+            // An unidentified file goes to the research owner with what is known: four bytes, the exact
+            // length and the whole path.
+            if (row.Resolution == DqixCapabilityName.Unidentified)
+                text.Append(Line("unidentified", "unidentified", row.Family, row.Identity, row.Bytes.ToString(CultureInfo.InvariantCulture),
+                    "signature " + row.Signature + ", " + row.Bytes + " byte(s), extension " + (row.Extension.Length == 0 ? "(none)" : row.Extension), row.Ancestry)).Append("\r\n");
+        }
         return text.ToString();
     }
 }
@@ -2658,9 +2713,41 @@ public sealed class DqixCapabilityProbe
         byte[] head = DqixStructureCheck.ReadHead(fullPath);
         row.Signature = DqixStructureCheck.Signature(head);
         row.Family = DqixResourceCatalog.FamilyOf(relativePath, head, length);
-        row.StructureCheck = DqixStructureCheck.Check(row.Family, relativePath, head, length);
+        // The Nitro cell and dialogue table readers are the authority on their families, so the probe
+        // asks them instead of repeating their rules. Every other family keeps the head-level check.
+        if (row.Family == "cell" || row.Family == "cell-animation") row.StructureCheck = NitroReader(fullPath, row);
+        else if (row.Family == "text") row.StructureCheck = TextReader(fullPath, row);
+        else row.StructureCheck = DqixStructureCheck.Check(row.Family, relativePath, head, length);
         row.Identified = row.Family != "unknown";
         return row;
+    }
+
+    static string NitroReader(string fullPath, DqixResourceCapability row)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) return DqixStructureCheck.RefusedPrefix + "the file is not there.";
+            DqixNitroResource resource = DqixNitroResource.Read(File.ReadAllBytes(fullPath), fullPath);
+            row.ReaderNote = resource.Summary();
+            return DqixStructureCheck.Ok;
+        }
+        catch (InvalidDataException error) { return DqixStructureCheck.RefusedPrefix + error.Message; }
+        catch (IOException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        catch (UnauthorizedAccessException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+    }
+
+    static string TextReader(string fullPath, DqixResourceCapability row)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) return DqixStructureCheck.RefusedPrefix + "the file is not there.";
+            DqixTextTable table = DqixTextTable.Read(File.ReadAllBytes(fullPath), fullPath);
+            row.ReaderNote = table.RecordCount + " record(s), " + table.Strings.Count + " string(s), " + table.ConditionalTokens + " conditional token(s)";
+            return DqixStructureCheck.Ok;
+        }
+        catch (InvalidDataException error) { return DqixStructureCheck.RefusedPrefix + error.Message; }
+        catch (IOException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
+        catch (UnauthorizedAccessException error) { return DqixStructureCheck.RefusedPrefix + "read failed: " + error.Message; }
     }
 
     // The settlement pass: family totals first, then each row, because a proof can only be compared
@@ -2688,6 +2775,8 @@ public sealed class DqixCapabilityProbe
         bool exportable = previewable && proof != null && proof.ExportProved != 0;
 
         row.Identified = row.Identified || (proof != null && row.Family != "unknown");
+        row.ReadBy = proof == null ? String.Empty : (proof.Reader ?? String.Empty);
+        row.HasReader = row.ReadBy.Length > 0;
         row.StructurallyDecoded = decoded;
         row.MeaningfullyPreviewable = previewable;
         row.StandardFormatExportable = exportable;
