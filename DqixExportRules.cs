@@ -57,7 +57,27 @@ public static class DqixExportRules
     public static void AssertAllowed(string path, string what)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A " + what + " is required.");
-        EnsureAllowed(Path.GetFullPath(path), what);
+        EnsureAllowed(Local(path), what);
+    }
+
+    // A local destination with no reparse point in any existing part. A junction, a symbolic link
+    // or a mount point would make a path look inside a folder it does not belong to, so a write is
+    // refused before it starts. A part that does not exist yet has no link to follow.
+    static string Local(string path)
+    {
+        string full = Path.GetFullPath(path);
+        if (full.StartsWith("\\\\", StringComparison.Ordinal)) throw new IOException("Export refused: a normal local drive path is required: " + full);
+        for (string current = full; !String.IsNullOrEmpty(current); current = Path.GetDirectoryName(current))
+        {
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Export refused: the destination passes through a reparse point (junction, symbolic link or mount point): " + current);
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return full;
     }
 
     // A validated export name: non-empty, bounded, no separator and no reserved character.
@@ -74,7 +94,7 @@ public static class DqixExportRules
     public static void RequireNewFolder(string path)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A destination folder is required.");
-        string full = Path.GetFullPath(path);
+        string full = Local(path);
         EnsureAllowed(full, "destination folder");
         if (File.Exists(full)) throw new IOException("Export refused: \"" + full + "\" already holds a file; choose a new name.");
         if (!overwriteAllowed && Directory.Exists(full) && Directory.GetFileSystemEntries(full).Length > 0)
@@ -112,7 +132,7 @@ public static class DqixExportRules
         public static DqixExportBasket Create(string destination)
         {
             if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination folder is required.");
-            string full = Path.GetFullPath(destination);
+            string full = Local(destination);
             // Containment first, so a protected location keeps its own message; then the destination
             // itself, so a basket that is already there is named as a basket.
             AssertAllowed(full, "destination folder");
@@ -516,7 +536,7 @@ public static class DqixExportRules
     public static string RequireNewFile(string path, string what)
     {
         if (String.IsNullOrEmpty(path)) throw new ArgumentException("A destination file is required.");
-        string full = Path.GetFullPath(path);
+        string full = Local(path);
         string name = Path.GetFileName(full);
         Name(name, what);
         EnsureAllowed(full, what);

@@ -111,6 +111,14 @@ namespace Dqix
             // Where the verified converter was found on this machine, and how it was found. A published
             // single file has none beside itself, so this prints the folder the rule chose.
             if (HasSwitch(args, "-ConverterProbe")) return ConverterProbe(args);
+            // Headless archive probe: one file through the same reader the package panel uses, so a
+            // suite can prove the container cases without a window.
+            string archiveProbe = Value(args, "-ArchiveProbe");
+            if (!String.IsNullOrEmpty(archiveProbe)) return ArchiveProbe(archiveProbe);
+            // Headless member write: one member of one archive, for a reader test that must read a
+            // nested container with the same code the package panel uses. Refuses an existing file.
+            string archiveMember = Value(args, "-ArchiveMember");
+            if (!String.IsNullOrEmpty(archiveMember)) return ArchiveMember(archiveMember, args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -130,7 +138,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -151,7 +159,7 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe");
+            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
@@ -303,6 +311,34 @@ namespace Dqix
             Console.Out.WriteLine("movie converter: " + (DqixMovieTools.Locate() ?? "not found"));
             Console.Out.WriteLine("staging: " + DqixRuntimeLayout.StagingFolder);
             return converter == null ? 3 : 0;
+        }
+
+        static int ArchiveMember(string path, string[] args)
+        {
+            string output = Value(args, "-Out");
+            int index = 0;
+            if (String.IsNullOrEmpty(output) || !Int32.TryParse(Value(args, "-Index"), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
+                { Console.Error.WriteLine("-Out <file> and -Index <number> are required."); return 2; }
+            DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(path), path);
+            if (index < 0 || index >= view.MemberList.Count) { Console.Error.WriteLine("Member index out of range."); return 2; }
+            string full = DqixExportRules.RequireNewFile(output, "archive member file name");
+            File.WriteAllBytes(full, view.MemberList[index].Data);
+            Console.Out.WriteLine("wrote: " + full + " (" + view.MemberList[index].Data.Length + " bytes)");
+            return 0;
+        }
+
+        static int ArchiveProbe(string path)
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            DqixArchiveView view = DqixArchiveView.Read(bytes, path);
+            Console.Out.WriteLine("kind: " + view.Kind);
+            Console.Out.WriteLine("members: " + view.Members);
+            Console.Out.WriteLine("named: " + view.NamedMembers);
+            foreach (DqixArchiveMember member in view.MemberList)
+                Console.Out.WriteLine("member " + member.Index.ToString(CultureInfo.InvariantCulture) + " " +
+                    (member.Named ? member.Name : "-") + " " + member.Length.ToString(CultureInfo.InvariantCulture) +
+                    " " + (member.Signature ?? "") + " " + (member.Decoded ? "decoded" : "stored"));
+            return 0;
         }
 
         // One workspace for the whole process. Every mode that needs one comes through here, so the

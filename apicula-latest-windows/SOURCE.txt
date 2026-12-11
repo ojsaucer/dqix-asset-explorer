@@ -1,0 +1,14 @@
+apicula
+=======
+
+Binary: apicula.exe (Windows x86-64, continuous build)
+Source:  https://github.com/scurest/apicula
+License: 0BSD (see LICENSE.txt in this folder)
+
+The binary is the upstream "apicula-latest-windows" continuous release. This
+project does not modify it. The 0BSD license grants use, copy, modification and
+distribution with or without fee; it has no source-availability condition. The
+source URL above is supplied so the corresponding source can be obtained.
+
+The binary is embedded in DQIXAssetExplorer.exe and is installed into
+<workspace>\Runtime\tools\apicula-latest-windows\apicula.exe on first start.

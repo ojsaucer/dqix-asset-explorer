@@ -282,4 +282,20 @@ Assert 'a bare-name manifest is not verified' (-not $state.Verified)
 Assert 'the unpinned report says the manifest is unpinned' ($state.Reason -match 'unpinned')
 Assert 'the unpinned report says which file was not verified' ($state.Reason -match 'old\.csv was not verified')
 
+Write-Host '--- step 15: a destination through a junction is refused before anything is written'
+$outside = Join-Path $run 'outside'
+[void][IO.Directory]::CreateDirectory($outside)
+Set-Content -LiteralPath (Join-Path $outside 'keep.txt') -Value 'keep' -Encoding ASCII
+$link = Join-Path $run 'link'
+$linked = $true
+try { New-Item -ItemType Junction -Path $link -Target $outside -ErrorAction Stop | Out-Null } catch { $linked = $false }
+Assert 'a junction can be made for the check' $linked
+$fileMessage = Refused { [DqixExportRules]::RequireNewFile((Join-Path $link 'escaped.txt'), 'export file') }
+Assert 'a file through a junction is refused' ($fileMessage -match 'reparse point')
+$basketMessage = Refused { [DqixExportRules+DqixExportBasket]::Create((Join-Path $link 'escaped-basket')) }
+Assert 'a basket through a junction is refused' ($basketMessage -match 'reparse point')
+Assert 'the junction target kept its file' (Test-Path -LiteralPath (Join-Path $outside 'keep.txt'))
+Assert 'the junction target has no escaped file' (-not (Test-Path -LiteralPath (Join-Path $outside 'escaped.txt')))
+[IO.Directory]::Delete($link)
+
 Write-Host "PASS: $($script:checks) export basket checks. Evidence: $run"

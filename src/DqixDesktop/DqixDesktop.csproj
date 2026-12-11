@@ -44,9 +44,10 @@
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
-    <None Include="..\..\apicula-latest-windows\apicula.exe"
-          Link="apicula-latest-windows\apicula.exe"
+    <None Include="..\..\apicula-latest-windows\apicula.exe;..\..\apicula-latest-windows\LICENSE.txt;..\..\apicula-latest-windows\SOURCE.txt"
+          Link="apicula-latest-windows\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest"
           Condition="Exists('..\..\apicula-latest-windows\apicula.exe')" />
     <!-- Movies: the app decodes .mods with its own FFmpeg, beside the executable, so it does not
          depend on whatever ffmpeg happens to be first on PATH. The licence text that build

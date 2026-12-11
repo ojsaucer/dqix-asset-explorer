@@ -170,6 +170,16 @@ TEMP folder. The host still unpacks itself before any managed code runs: measure
 A launcher killed mid-unpack leaves `.incoming-<guid>` without the `payload.sha256` marker. The next
 start deletes it and finishes; `tests/v1-01/Test-DqixLauncherRecovery.ps1` proves it (8 checks).
 
+## Result 2026-12-11 (INF-01): notices and verified tool copies
+
+The one file is **136,623,616 bytes** and carries the 0BSD Apicula licence and source note as well as
+the FFmpeg LGPL licence and notice. The launcher copies Apicula into `Runtime\tools` beside FFmpeg,
+checks each tool's SHA-256 instead of only its length, and writes through `.incoming` so a kill cannot
+leave a half tool. `Release-DqixSingleFile.ps1 -SkipBuild` passes **19 checks**, including both
+Apicula notice files in the workspace. The runtime write audit (`Test-DqixRuntimeWrites.ps1`, 12
+checks) ran a real movie export and found all 33 written files under the workspace; private TEMP,
+LOCALAPPDATA, the download folder, the install folder and the working directory stayed empty.
+
 ## Result 2026-12-11 (last): nothing in TEMP at all, and no stall
 
 The publish no longer packs the native libraries inside the single file

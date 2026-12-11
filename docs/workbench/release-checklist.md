@@ -16,8 +16,9 @@ workspace folder, which the user picks and the tool never guesses.
 ## 2. What the app needs from the machine
 
 - Nothing installed: no .NET runtime, no PowerShell, no FFmpeg, no administrator rights.
-- Only the one file `DQIXAssetExplorer.exe`. The FFmpeg licence and its build note are published beside
-  it and must stay beside it while the user reads them; they are not needed to run.
+- Only the one file `DQIXAssetExplorer.exe`. The FFmpeg licence and its build note and the Apicula
+  licence and source note are published beside it and must stay beside it while the user reads them;
+  they are not needed to run.
 - A folder the user picks as the workspace. Everything the app writes goes there.
 
 ## 3. What it must never write
@@ -64,7 +65,8 @@ Get-ChildItem $env:TEMP -Filter 'DQIXAssetExplorer' -ErrorAction SilentlyContinu
 ```
 
 Expected: the size and SHA-256 printed by `Release-DqixSingleFile.ps1` for this release, one file in
-the download folder, and no `.net` or `DQIXAssetExplorer` entry in `%TEMP%`.
+the download folder, no `.net` or `DQIXAssetExplorer` entry in `%TEMP%`, and four notice files beside
+the download: `FFmpeg-LICENSE.txt`, `FFmpeg-NOTICE.txt`, `Apicula-LICENSE.txt` and `Apicula-SOURCE.txt`.
 
 ## 6. If something fails
 
