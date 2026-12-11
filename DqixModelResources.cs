@@ -21,6 +21,10 @@ public sealed class DqixModelOptions
     // Optional frozen helper/converter root for validation. Asset paths always remain under Workspace.
     // Null preserves the normal working-tree startup and verification behaviour.
     public string CodeDirectory;
+    // The verified converter, already resolved by startup: beside the application, in the workspace
+    // Runtime folder, or in the folder a single-file bundle extracted itself into. Null keeps the
+    // source-tree rule (beside the code directory).
+    public string ConverterPath;
     public readonly List<string> PreviewProtectedDirectories = new List<string>();
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
 }
@@ -448,7 +452,11 @@ public sealed class DqixModelResources
         Check(!codeDirectory.StartsWith("\\\\", StringComparison.Ordinal) && codeDirectory.IndexOf(':', 2) < 0, "Code directory must be local.");
         DqixViewerStartup.NoLinks(codeDirectory);
         cache = LocalPath(workspace, options.CacheDirectory);
-        tool = LocalPath(codeDirectory, @"apicula-latest-windows\apicula.exe");
+        tool = !String.IsNullOrEmpty(options.ConverterPath)
+            ? Path.GetFullPath(options.ConverterPath)
+            : LocalPath(codeDirectory, @"apicula-latest-windows\apicula.exe");
+        Check(File.Exists(tool), "The verified Apicula converter is not beside the application, in the workspace Runtime folder, or in the bundle extraction folder.");
+        Check(!tool.StartsWith("\\\\", StringComparison.Ordinal) && tool.IndexOf(':', 2) < 0, "The converter path must be a local file.");
         Check(options.HelperHashes.Count >= 4, "Model helpers are not startup-bound.");
         codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())));
     }

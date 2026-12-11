@@ -13,9 +13,10 @@ using System.Windows.Forms;
 // missing instead of failing later.
 public static class DqixMovieTools
 {
-    // The application's own folder first: the published build ships ffmpeg.exe beside the
-    // executable with its licence. PATH is the fallback for a source-tree run, and the source
-    // of the binary is reported so a failure names the build that ran.
+    // The workspace Runtime folder first, because a single-file build materialises its tools there.
+    // Then the application's own folder, where the source tree and the release bundle keep it, then the
+    // folders a bundle extracted itself into. There is no current-directory search and no PATH search:
+    // the converter ships with the product.
     static readonly string[] RelativeCandidates = new string[]
     {
         @"ffmpeg.exe",
@@ -23,8 +24,20 @@ public static class DqixMovieTools
         @"tools\ffmpeg\bin\ffmpeg.exe",
     };
 
+    /// <summary>The workspace's Runtime\tools folder, set by startup before any panel runs.</summary>
+    public static string RuntimeToolsFolder;
+    /// <summary>Extra read-only tool roots, such as a single-file bundle's extraction folder.</summary>
+    public static readonly List<string> ExtraRoots = new List<string>();
+
+    /// <summary>Takes the workspace the application runs in. Called once, from the entry point.</summary>
+    public static void UseWorkspace(string workspaceRoot)
+    {
+        RuntimeToolsFolder = String.IsNullOrEmpty(workspaceRoot) ? null : Path.Combine(Path.Combine(Path.GetFullPath(workspaceRoot), "Runtime"), "tools");
+        Forget();
+    }
+
     public const string Requirement = "FFmpeg 4.4 or newer is required: it carries the MODS demuxer and the MobiClip decoder. "
-        + "Place ffmpeg.exe in tools\\ffmpeg inside the application folder, or on PATH.";
+        + "The application ships it in the workspace Runtime folder or beside the application exe; DQIX_FFMPEG may name another copy.";
 
     // Found once and reused. Null means the binary was not found; MissingReason says why.
     static string located;
@@ -36,8 +49,9 @@ public static class DqixMovieTools
         if (searched) return located;
         searched = true;
         List<string> roots = new List<string>();
+        if (!String.IsNullOrEmpty(RuntimeToolsFolder)) roots.Add(RuntimeToolsFolder);
         try { roots.Add(AppDomain.CurrentDomain.BaseDirectory); } catch (Exception) { }
-        try { roots.Add(Directory.GetCurrentDirectory()); } catch (Exception) { }
+        foreach (string extra in ExtraRoots) if (!String.IsNullOrEmpty(extra)) roots.Add(extra);
         foreach (string root in roots)
         {
             if (String.IsNullOrEmpty(root)) continue;
@@ -47,14 +61,11 @@ public static class DqixMovieTools
                 if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = true; return located; }
             }
         }
-        string path = Environment.GetEnvironmentVariable("PATH");
-        if (!String.IsNullOrEmpty(path))
-            foreach (string folder in path.Split(Path.PathSeparator))
-            {
-                if (String.IsNullOrEmpty(folder)) continue;
-                string candidate = Path.Combine(folder.Trim(), "ffmpeg.exe");
-                if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = false; return located; }
-            }
+        // One explicit override, for a build that carries no copy. It is a path a user or a test names,
+        // not a search of whatever happens to be on the machine.
+        string chosen = Environment.GetEnvironmentVariable("DQIX_FFMPEG");
+        if (!String.IsNullOrEmpty(chosen) && File.Exists(chosen))
+        { located = Path.GetFullPath(chosen); shipped = false; return located; }
         return null;
     }
 
@@ -65,7 +76,7 @@ public static class DqixMovieTools
         {
             string found = Locate();
             if (found == null) return null;
-            return found + (shipped ? " (shipped with the app)" : " (found on PATH, not shipped with the app)");
+            return found + (shipped ? " (shipped with the app)" : " (named by DQIX_FFMPEG, not shipped with the app)");
         }
     }
 

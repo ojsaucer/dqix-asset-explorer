@@ -119,7 +119,10 @@ The suite proves, on a mock of this exact shape and on the real folder:
 ## 4. Writes this contract must close
 
 `tests/v1-01/Audit-DqixWrites.ps1` prints one CSV row per write site in the compiled tree: 462 rows
-across 124 compiled files on 2026-12-11. These are the ones that do not go through a workspace:
+across 124 compiled files before the wiring, 445 rows across 125 files after it (same day). The
+table below is the state before; every row is now closed. The audit after the wiring reports **0**
+sites in the system TEMP folder, **0** in AppData, **18** references to the folder beside the exe
+(down from 33) and **0** current-directory roots.
 
 | Site | What it writes | Where |
 | --- | --- | --- |
