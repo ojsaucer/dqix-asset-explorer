@@ -397,3 +397,40 @@ was committed.
   because the census gained `occurrence_id`, `depth` and `structure_detail` columns.
 - The census CSV gained `occurrence_id`, `depth` and `structure_detail`. Readers use header
   names; the string-export and item-side drivers were re-run against it.
+
+### Placement, NPC and spell/skill pass (cycle 4)
+
+- **COV-05 placement.** One area unpacked with owner approval: `B01M05`, 2 files, 34,852
+  bytes (`ambl` 17,544 / `amdj` 17,308), both SHAs equal to the census. `B01M0500.bmdj` has
+  9 `0x6F00` placements (14 args, type map `0xA5`). 9 of 9 placements join to the matched
+  group name, to a declared record and to a stored `BMD0` model (100%); 0 unattached models,
+  0 missing members, 0 unavailable records, 0 blocked areas, 0 refusals. All coordinates are
+  (0, 0, 0), as is the scene group, so this area has no non-zero coordinate to cross-check.
+  No `0x73`/`0x74` opcode exists in this area; the owner's proof stays accepted and was not
+  re-opened. See `docs/workbench/placement-b01m05-2026-12-11.md`.
+- **NPC relationships.** 4 NPC-shaped placements (`B01M05N1`..`N4`) resolve to models;
+  0 characters identified. Counted refusal with cause: the `0x6F00` record has no character
+  id, talk id or name, and no other decoded table in the area names a character. Missing
+  measurement: a record that pairs a character id with a placement key.
+- **Spell/skill layout.** Proved by two files that close under one rule (head
+  `u32 count, pool, pool size, extra`; record `u16 tag, u8 argc, u8 type map`, padded, then
+  `argc` u32 words; pool of NUL-separated text; 0x00/0xFF padding; 0xFF tail). Spell 175 of
+  175 records, walk end 2,540, pool 2,544 + 27, tail 5. Skill 289 of 289, walk end 12,660,
+  pool 12,672 + 27, tail 5. 464 records, tags `0x0064`/`0x0065`/`0x0066`/`0x0067`; pool text
+  is a build timestamp plus `100203`, not a name. Tag semantics are not claimed. See
+  `docs/workbench/spell-skill-tables-2026-12-11.md`.
+- **New driver.** `tests/readers/tables/Invoke-DqixSpellSkillTables.ps1` (+
+  `DqixSpellSkillTables.cs`). It writes `spell-skill-tables.json` and
+  `spell-skill-records.csv` (`file, record_index, tag, argc, types, arg0..argN`). Exit 0 only
+  when both files close. It is not a root `Test-Dqix*.ps1`, so `tests/registry.json` needs no
+  entry.
+
+### Master-owned items added this cycle
+
+- Register `tests/readers/tables/Invoke-DqixSpellSkillTables.ps1` with the other reader
+  drivers if the registry must list every ROM-reading driver.
+- App consumers that must change: `DqixAreaScenes` already receives `Key, Resource,
+  ResourceName, Parent, Flags, X, Y, Z` from `DqixAreaModelManifest`; it needs no change for
+  placement. There is no app consumer for spell/skill records yet, so a new viewer must read
+  `spell-skill-records.csv` by header name (`tag`, `argc`, `types`, `argN`). No spell/skill
+  name or id column exists and none may be assumed.
