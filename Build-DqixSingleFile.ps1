@@ -25,8 +25,11 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 if (-not $SkipApp) {
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     Write-Host 'publish application'
+    # The native libraries stay beside the exe instead of being packed inside it, so the host never
+    # unpacks anything into the system TEMP folder. The payload is a folder either way, and the one
+    # file carries that folder as a zip.
     & $dotnet publish (Join-Path $PSScriptRoot 'src\DqixDesktop\DqixDesktop.csproj') -c Release -r win-x64 --self-contained true `
-        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o $stage
+        -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=false -p:DebugType=None -o $stage
     if ($LASTEXITCODE -ne 0) { throw "application publish failed: $LASTEXITCODE" }
 }
 $app = Join-Path $stage 'DQIXAssetExplorer.exe'
@@ -51,4 +54,8 @@ if ($LASTEXITCODE -ne 0) { throw "launcher publish failed: $LASTEXITCODE" }
 $one = Join-Path $launcherOut 'DQIXAssetExplorer.exe'
 if (-not (Test-Path $one)) { throw "no launcher exe in $launcherOut" }
 Copy-Item $one (Join-Path $OutDir 'DQIXAssetExplorer.exe') -Force
+# The LGPL notice ships beside the download, where a user can find it without opening the package.
+Copy-Item (Join-Path $PSScriptRoot 'tools\ffmpeg\LICENSE.txt') (Join-Path $OutDir 'FFmpeg-LICENSE.txt') -Force
+Copy-Item (Join-Path $PSScriptRoot 'tools\ffmpeg\README.txt') (Join-Path $OutDir 'FFmpeg-NOTICE.txt') -Force
 Write-Host ("one file: " + (Join-Path $OutDir 'DQIXAssetExplorer.exe') + " (" + (Get-Item (Join-Path $OutDir 'DQIXAssetExplorer.exe')).Length + " bytes)")
+Write-Host ("notices: " + (Join-Path $OutDir 'FFmpeg-LICENSE.txt') + ", " + (Join-Path $OutDir 'FFmpeg-NOTICE.txt'))

@@ -42,15 +42,16 @@ $out = (Get-Content -Raw $outFile -ErrorAction SilentlyContinue) + (Get-Content 
 Check 'the direct start finishes' ($process.ExitCode -eq 0) ("exit " + $process.ExitCode + ": " + $out)
 $bundle = Join-Path $ws 'Runtime\bundle'
 Check 'the extraction base is inside the workspace' (Test-Path $bundle) 'no Runtime\bundle'
+# The native libraries ship beside the exe, so a correct build extracts nothing at all; the base is
+# made ready for the next start and stays empty.
 $files = @(Get-ChildItem $bundle -Recurse -File -ErrorAction SilentlyContinue)
-Check 'the host extracted the runtime and the tools there' ($files.Count -ge 3) ($files.Count.ToString() + ' file(s)')
+Check 'the base is made ready and stays empty' ($files.Count -eq 0) ($files.Count.ToString() + ' file(s) under the base')
 Check 'the probe reports the workspace base' ($out -match ('extraction base: ' + [regex]::Escape($bundle))) ($out -join ' ')
 Check 'the probe still finds the converter' ($out -match 'converter: .+apicula\.exe') $out
-# The host unpacks the bundle before any of our code runs, so the first process always pays one
-# extraction. What matters is that it is the only thing there and that the work ran from the
-# workspace base. This is measured, not assumed.
+# The native libraries ship beside the exe, so the host unpacks nothing anywhere. The base is still
+# set for the start, and the work runs from it.
 $tempTop = @(Get-ChildItem $privateTemp -ErrorAction SilentlyContinue)
-Check 'the only TEMP entry is the host extraction' ($tempTop.Count -eq 1 -and $tempTop[0].Name -eq '.net') (($tempTop | ForEach-Object { $_.Name }) -join ',')
+Check 'the host extracted nothing into TEMP' ($tempTop.Count -eq 0) (($tempTop | ForEach-Object { $_.Name }) -join ',')
 $tempFiles = @(Get-ChildItem $privateTemp -Recurse -File -ErrorAction SilentlyContinue)
 Write-Host ('parent host extraction: ' + $tempFiles.Count + ' files, ' + [Math]::Round((($tempFiles | Measure-Object Length -Sum).Sum / 1MB), 1) + ' MB, before any of our code ran')
 Check 'the work ran from the workspace, not that folder' ($out -match ('extraction base: ' + [regex]::Escape($bundle))) $out

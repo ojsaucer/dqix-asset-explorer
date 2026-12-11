@@ -66,8 +66,10 @@ Check 'the application exe is there' ($payload.Count -eq 1 -and (Test-Path (Join
 Check 'the loose source files travel with it' ($payload.Count -eq 1 -and (Test-Path (Join-Path $payload[0].FullName 'DqixModelResources.cs'))) 'missing'
 Check 'the preparation manifest travels with it' ($payload.Count -eq 1 -and (Test-Path (Join-Path $payload[0].FullName 'dqix-preparation-manifest.json'))) 'missing'
 Check 'the bundle extraction base is in the workspace' (Test-Path (Join-Path $ws 'Runtime\bundle')) 'missing'
+# The native libraries ship beside the application, so a start extracts nothing at all; the base is
+# made ready for the next start and stays empty.
 $extracted = @(Get-ChildItem (Join-Path $ws 'Runtime\bundle') -Recurse -File -ErrorAction SilentlyContinue)
-Check 'the bundle extracted its native files into the workspace' ($extracted.Count -ge 3) ($extracted.Count.ToString() + ' file(s)')
+Check 'the bundle base is made ready and stays empty' ($extracted.Count -eq 0) ($extracted.Count.ToString() + ' file(s)')
 $probe = ($out -join "`n")
 $match = [regex]::Match($probe, 'converter: (.+apicula\.exe)')
 Check 'the converter came from the workspace' ($match.Success -and $match.Groups[1].Value.StartsWith($ws, [StringComparison]::OrdinalIgnoreCase)) $match.Groups[1].Value

@@ -236,6 +236,9 @@ namespace Dqix
                     + (String.IsNullOrEmpty(error.Trim()) ? " with no error" : ": " + error.Trim()));
                 if (readBack.ExitCode != 0) return 3;
             }
+            // A paint that throws must not turn into the thread-exception dialog: in a headless run that
+            // dialog is invisible and waits for a person for ever. The exception is reported instead.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             using (Form host = new Form())
             {
                 host.Width = 300; host.Height = 240; host.ShowInTaskbar = false;
@@ -255,12 +258,20 @@ namespace Dqix
                 int shown = player.FramesShown;
                 Console.Out.WriteLine("frames shown: " + shown.ToString(CultureInfo.InvariantCulture));
                 string png = Path.Combine(outDir, "player.png");
-                using (Bitmap shot = new Bitmap(Math.Max(1, player.Width), Math.Max(1, player.Height)))
+                try
                 {
-                    player.DrawToBitmap(shot, new Rectangle(0, 0, player.Width, player.Height));
-                    shot.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    using (Bitmap shot = new Bitmap(Math.Max(1, player.Width), Math.Max(1, player.Height)))
+                    {
+                        player.DrawToBitmap(shot, new Rectangle(0, 0, player.Width, player.Height));
+                        shot.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    Console.Out.WriteLine("player picture: " + png + " (" + new FileInfo(png).Length.ToString(CultureInfo.InvariantCulture) + " bytes)");
                 }
-                Console.Out.WriteLine("player picture: " + png + " (" + new FileInfo(png).Length.ToString(CultureInfo.InvariantCulture) + " bytes)");
+                catch (Exception picture)
+                {
+                    // A picture is a convenience; a failure is named and the run still reports the data.
+                    Console.Out.WriteLine("player picture: failed, " + picture.GetType().Name + ": " + picture.Message);
+                }
                 string status = player.StatusText;
                 player.Stop();
                 Console.Out.WriteLine("status: " + status);

@@ -185,6 +185,10 @@ public sealed class DqixMoviePlayer : Control
     float fps;
     public string StatusText { get; private set; }
 
+    // Held for the swap of the newest picture and for the paint that draws it, so a picture is never
+    // disposed under the pen.
+    readonly object paintLock = new object();
+
     public DqixMoviePlayer()
     {
         Name = "MoviePlayer"; BackColor = Color.Black; Height = 160;
@@ -223,8 +227,11 @@ public sealed class DqixMoviePlayer : Control
                         read += step;
                     }
                     Bitmap next = Convert(buffer, width, height);
-                    Bitmap previous = frame;
-                    frame = next;
+                    // The picture the window is drawing stays alive until the window has finished with
+                    // it: the swap and the dispose take the same short lock as the paint. Without this,
+                    // a dispose could land inside GDI+ drawing and the paint would throw.
+                    Bitmap previous;
+                    lock (paintLock) { previous = frame; frame = next; }
                     frames++;
                     if (previous != null) previous.Dispose();
                 }
@@ -298,14 +305,17 @@ public sealed class DqixMoviePlayer : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        Bitmap current = frame;
-        if (current == null)
+        lock (paintLock)
         {
-            e.Graphics.Clear(Color.Black);
-            return;
+            Bitmap current = frame;
+            if (current == null)
+            {
+                e.Graphics.Clear(Color.Black);
+                return;
+            }
+            e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            e.Graphics.DrawImage(current, new Rectangle(0, 0, Width, Height));
         }
-        e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-        e.Graphics.DrawImage(current, new Rectangle(0, 0, Width, Height));
     }
 
     protected override void Dispose(bool disposing)

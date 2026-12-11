@@ -137,7 +137,8 @@ is complete without a hand copy.
 
 ## Result 2026-12-11 (later): the movie decoder travels inside
 
-The one file is **136,617,984 bytes** and now carries the LGPL FFmpeg build as well as the application.
+The one file is **136,619,008 bytes** and now carries the LGPL FFmpeg build as well as the application
+(2026-12-11, after the native libraries moved out of the bundle; see the last section).
 The publish keeps `ffmpeg.exe` (139,274,240 B), `LICENSE.txt` (7,652 B) and `README.txt` (811 B) as
 separate files (`ExcludeFromSingleFile`), the launcher copies them into `<ws>\Runtime\tools`, and the
 converter rule finds them there before anything else.
@@ -168,3 +169,17 @@ TEMP folder. The host still unpacks itself before any managed code runs: measure
 
 A launcher killed mid-unpack leaves `.incoming-<guid>` without the `payload.sha256` marker. The next
 start deletes it and finishes; `tests/v1-01/Test-DqixLauncherRecovery.ps1` proves it (8 checks).
+
+## Result 2026-12-11 (last): nothing in TEMP at all, and no stall
+
+The publish no longer packs the native libraries inside the single file
+(`IncludeNativeLibrariesForSelfExtract=false`), so the host has nothing to unpack. Measured: a direct
+start of the published exe with a private, empty TEMP wrote **0 files** there (before: 6 files,
+9.6 MB). `tests/v1-01/Test-DqixNoTempExtraction.ps1` fails on the old build and passes on this one.
+The download is 136,619,008 bytes, and `artifacts\` also holds `FFmpeg-LICENSE.txt` and
+`FFmpeg-NOTICE.txt` beside it.
+
+The window stall is fixed at its cause: a frame bitmap was disposed under the paint, the paint threw,
+and WinForms opened an invisible error dialog inside the `WM_PRINT` dispatch. See
+`docs/workbench/movie-paint-stall.md` for the stack. After the fix: **six runs, six finished,
+`player.png` written every time**, each with the same 99.67 s MP4.
