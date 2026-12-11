@@ -2,7 +2,7 @@
 
 Every generic script the workspace holds, read with a bound taken from each file, and counted by opcode.
 This is a **frequency and shape table, not a naming table**: a count says which opcodes matter, a sample
-shows the argument shape, and names are proved only where §5, §6 and §6.1 say so. Measured 2026-12-11.
+shows the argument shape, and names are proved only where §5, §6, §6.1 and §6.2 say so. Measured 2026-12-11.
 
 ## 1. The bound, and the `.bin` split
 
@@ -97,6 +97,7 @@ and 65,642 instructions, and finds **79** distinct opcodes.
 | --- | --- | ---: | ---: | --- |
 | `0x6c` | proved: texture bank name | 1,422 | 6,009 | `.bmdj` 755, `.bmbl` 667 |
 | `0x73` | proved: placement record | 381 | 2,301 | `.bmbl` 381 |
+| `0x67` | proved: data row (§6.2) | 67 | 5,596 | `.bin` 52, `.bmbl` 15 |
 | `0x65` | loader: area group | 715 | 6,264 | `.bmbl` 667, `.bin` 48 |
 | `0x6f` | loader: placement (BMDJ) | 755 | 5,652 | `.bmdj` 755 |
 | `0x70` | loader: group name | 1,182 | 1,197 | `.bmbl` 667, `.bmdj` 515 |
@@ -114,8 +115,8 @@ and 65,642 instructions, and finds **79** distinct opcodes.
 **Two proved names cover 1,422 scripts (57.7% of 2,463).** Those are exactly every `.bmdj` and every
 `.bmbl`; `0x6c` alone reaches all 1,422, and `0x73` adds no script outside them.
 
-**All fifteen names and carried meanings cover 2,155 scripts (87.5%).** The other 308 carry none of the
-fifteen. All 81 members of the three `.dat` containers are in that group; the 657 `.dat` members of
+**All sixteen names and carried meanings cover 2,156 scripts (87.5%).** The other 307 carry none of the
+sixteen. All 81 members of the three `.dat` containers are in that group; the 657 `.dat` members of
 `.ambl` all carry `0x66` or `0x68`.
 
 The top unnamed opcodes by instruction count:
@@ -123,7 +124,6 @@ The top unnamed opcodes by instruction count:
 | Opcode | Instructions | Scripts | Where | One sample |
 | --- | ---: | ---: | --- | --- |
 | `0x01` | 5,977 | 158 | `.dat` 81, `.bin` 77 | `()` |
-| `0x67` | 5,596 | 67 | `.bin` 52, `.bmbl` 15 | `MonsterBattleRoadII, 3, 1, ACEA64AE…, 10.168.10.2, 52009` |
 | `0x03` | 2,942 | 229 | `.bin` 148, `.dat` 81 | `7, magic` |
 | `0x74` | 2,301 | 381 | `.bmbl` 381 | `2` |
 | `0x05` | 2,033 | 73 | `.bin` 63, `.dat` 10 | `0.04, 0.3, 1` |
@@ -135,10 +135,9 @@ The top unnamed opcodes by instruction count:
 | `0x0b` | 369 | 55 | `.bin` 54, `.dat` 1 | `()` |
 | `0x16` | 243 | 92 | `.dat` 81, `.bin` 11 | `4, 1` |
 
-`0x74` is no longer a target: §6 proves it is the body of the `0x73` placement. The leading opcodes that
-remain unnamed are `0x01` (`§6.1`: a variable-length integer block, no strings), `0x67` (strings such as
-`MonsterBattleRoadII`, a MAC address and an IP address in `.bin`), `0x03` (`§6.1`: a sprite or action
-name), and `0x05` (floats).
+`0x74` is no longer a target: §6 proves it is the body of the `0x73` placement. `0x67` is named in §6.2.
+The leading opcodes that remain unnamed are `0x01` (`§6.1`: a variable-length integer block, no
+strings), `0x03` (`§6.1`: a sprite or action name), and `0x05` (floats).
 
 ## 4. Refusals, by name
 
@@ -256,12 +255,53 @@ data, not ids: 6,037 distinct and far outside a 16-bit range.
 `.dat` containers the same opcode carries **action words** instead: `(7, magic)` 21 times, `(7, skill)`
 21, `(magic_in)` 18. So `0x03` is a name reference with a different name space per family.
 
+## 6.2 `0x67`: a data row, and one network line
+
+`0x67` is **not** a network call. It is the general "row of fields" opcode: **5,596** rows in **67**
+scripts, each with 1 to 81 arguments. 2,602 rows carry a string. `Measure-DqixOpcode67.ps1` classifies
+every string argument of every row:
+
+| Test | Count |
+| --- | --- |
+| rows with a dotted IPv4 address | **1** of 5,596 |
+| rows with a 12-hex-digit MAC address | **0** of 5,596 |
+| rows with a 32-hex-digit (16-byte) value | **1** of 5,596 |
+| rows with an address and that value | **1** |
+| rows with none of the three | **5,595** |
+
+The one address row is the whole network content of the script corpus. It is in `bin\apinfo.bin`, a file
+whose name points at access-point information. That file holds 4,012 instructions: 4,009 numeric `0x66`
+rows, one `0x65` date string, one `0x64` short string `090413`, and this single `0x67`:
+
+```
+MonsterBattleRoadII, 3, 1, ACEA64AE4AC351A3E8C4A135E4C28D4A, 10.168.10.2, 52009
+```
+
+That is one **connection record** of six fields: a server name, two small integers, a 16-byte value (the
+shape of a WEP key; not proved), a **private** address, and a port. The rest of the file is numbers: its
+only other strings are `2009/04/13 19:48:16` and `090413`, and the 4,009 `0x66` rows are integers only
+(`1, 0, 10, 121, 199, 10, 190`). The scans are unique in the whole corpus: the dotted
+address appears in **1** string argument, the 16-byte value in **1**, and no 12-digit MAC address appears
+anywhere. `52009` is the only integer of 1024..65535 in a row that has an address.
+
+**What the retail ROM still holds:** one developer connection record, a private `10.168.10.2`, and no
+public address, next to the date strings `2009/04/13 19:48:16` and `090413`. That is dead configuration,
+not game data.
+What each field means is not proved.
+
+Everything else is table data. The top strings are `None` 354, `0` 187, `Grotto` 140, `----` 139,
+`Stornway` 58, `E36T86_<LG>.bin` 53, `data/scenario/cmtE36T86.stb` 53, `R01M0100` 46 and `Exterior` 35.
+The rows are dominated by `prm\encbtl.bin` 1,527, `prm\encfld.bin` 1,044 and `map\maplist9.bin` 1,010,
+with `bin\str_dbg_*_en.bin` and `scenario\questcancel.bin` next. So `0x67` encodes a data table row, and
+the same opcode serves encounter tables, the map list and the debug string tables.
+
 ## 7. Reproduce
 
 ```powershell
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixScriptOpcodeCensus.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixScriptFamilies.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixOpcodeCoverage.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixOpcode67.ps1
 ```
 
 Expected: `.bin split: total 161, script 155, text 0, opaque 6`; `.dat split: containers 3, member
@@ -269,12 +309,15 @@ scripts 81`; `script files parsed: 2463, instructions: 65642`; `refusals by name
 arguments: 716; names with a stored .nsbtx member: 707`; `files with 0x73, by member extension:
 381 .bmbl`; `scripts read: 2463; refused: 6; instructions: 65642; distinct opcodes: 79`;
 `scripts with 0x6c or 0x73 (proved names): 1422`; `scripts with any named opcode in the table below:
-2155`.
+2156`; `0x67 instructions: 5596 in 67 scripts`; `with a dotted IPv4 address: 1`; `with a 12-digit MAC
+address: 0`; `with none of the three: 5595`; `distinct dotted addresses: 1` (`10.168.10.2`).
 
 ## 8. Unproved
 
-- Every opcode name except `0x6c`, `0x73`, `0x74` and the `0x03` name-reference level in §6.1; all
-of those only to the level stated. `0x01`, `0x05`, `0x67` and the rest of §3.1 are unnamed.
+- Every opcode name except `0x6c`, `0x73`, `0x74`, `0x67` and the `0x03` name-reference level in §6.1;
+all of those only to the level stated. `0x01`, `0x05` and the rest of §3.1 are unnamed.
+- `0x67`: what each of the six fields of the access-point row means, and what the 1-to-81 argument
+  shapes select. It is named only as "a data row".
 - `0x74`: the other 7.5% of first arguments, and the meaning of each shape from 1 to 24 arguments.
 - `0x03`: where the 282 string arguments that do not resolve go (1,200 minus 918).
 - The `0x65` name "area group" and the `0x6f`/`0x70` names come from the loader, not from a measured
@@ -287,11 +330,13 @@ argument test, so they stay below `proved` in §3.1.
 
 A script view needs only the reader: instruction list, argument list, opcode count. For placement, read
 `0x73` and its `0x74` body from `.bmbl`: the body gives the resource key and, when it has a string, a
-target map archive name. In a `.npc` script, `0x03` names a sprite or character base name. Do not switch
-on an opcode number outside its family.
+target map archive name. In a `.npc` script, `0x03` names a sprite or character base name. `0x67` is a
+table row; the one row in `bin\apinfo.bin` with an address is a developer connection record and must not
+be shown as game data. Do not switch on an opcode number outside its family.
 
 ## What a viewer needs
 
 An area view can draw a dot at each `0x73` position today; the `0x74` body tells it which resource to
 ask for, and a string in that body names another map archive, so an exit can be drawn as a link. The
-last two floats of `0x73` can be ignored until one is proved.
+last two floats of `0x73` can be ignored until one is proved. An access-point view can show the single
+`apinfo.bin` connection record as dead debug data, marked as such.

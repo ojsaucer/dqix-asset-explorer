@@ -37,6 +37,7 @@ foreach ($function in @('Read-ScriptBound', 'Try-Lz')) {
 $names = @{
     '0x6c' = @{ Name = 'texture bank name (BMBL)'; Level = 'proved' }
     '0x73' = @{ Name = 'placement record (BMBL)'; Level = 'proved' }
+    '0x67' = @{ Name = 'data row (the one network line is in apinfo.bin)'; Level = 'proved' }
     '0x65' = @{ Name = 'area group (BMBL)'; Level = 'loader' }
     '0x6f' = @{ Name = 'placement (BMDJ)'; Level = 'loader' }
     '0x70' = @{ Name = 'group name'; Level = 'loader' }
