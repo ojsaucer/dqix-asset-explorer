@@ -1357,7 +1357,8 @@ public sealed class DqixTextureViewer : Form
     // A new selection cancels the decode the old one started. The token is checked between steps and
     // before any paint, and the version counter is checked again at paint time, so an old result can
     // never replace a newer one even when its decode cannot stop in the middle of a single call.
-    private CancellationTokenSource previewCancellation = new CancellationTokenSource();
+    private CancellationTokenSource nativePreviewCancellation = new CancellationTokenSource();
+    private CancellationTokenSource spritePreviewCancellation = new CancellationTokenSource();
     private ComboBox nativeZoomBox, spriteZoomBox;
     // M1 inspect-v1 sprite playback state. The monotonic clock maps wall time to
     // inspection ticks (15 * u per second); the Forms timer only requests display
@@ -4952,19 +4953,23 @@ public sealed class DqixTextureViewer : Form
     }
     // Starts one preview decode and cancels the one the previous selection started, so a slow read
     // stops at its next checkpoint instead of finishing work nobody will look at.
-    private CancellationToken BeginPreviewWork()
+    private CancellationToken BeginPreviewWork(bool sprite)
     {
-        try { previewCancellation.Cancel(); previewCancellation.Dispose(); }
+        // One token per preview surface: loading a sprite must not throw away the texture decode the
+        // same selection started, and the texture must not throw away the sprite.
+        CancellationTokenSource previous = sprite ? spritePreviewCancellation : nativePreviewCancellation;
+        try { previous.Cancel(); previous.Dispose(); }
         catch (Exception) { }
-        previewCancellation = new CancellationTokenSource();
-        return previewCancellation.Token;
+        CancellationTokenSource next = new CancellationTokenSource();
+        if (sprite) spritePreviewCancellation = next; else nativePreviewCancellation = next;
+        return next.Token;
     }
 
     // The user's stop, from Escape or from a new selection: the running decode is cancelled, its
     // result is thrown away, and the preview area says it was cancelled instead of keeping a spinner.
     public bool CancelPreview()
     {
-        try { previewCancellation.Cancel(); } catch (Exception) { }
+        try { nativePreviewCancellation.Cancel(); spritePreviewCancellation.Cancel(); } catch (Exception) { }
         bool wasLoading = (currentAsset != null && nativeCanvas.Image == null) || (currentSource != null && document == null);
         loadVersion++; spriteVersion++;
         if (!wasLoading) { status.Text = "No preview is loading right now."; return false; }
@@ -5608,7 +5613,7 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.native"))
         {
         currentAsset = item; int version = ++loadVersion; nativeCanvas.SetImage(null);
-        CancellationToken previewToken = BeginPreviewWork();
+        CancellationToken previewToken = BeginPreviewWork(false);
         int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
         PublishShellSelection(item);
         if (researchPanel != null)
@@ -5704,7 +5709,7 @@ public sealed class DqixTextureViewer : Form
         using (DqixViewerTrace.Begin("inspection.sprite"))
         {
         Pause(); spriteStepTicks = 0; int version = ++spriteVersion; document = null; currentSource = source;
-        CancellationToken previewToken = BeginPreviewWork();
+        CancellationToken previewToken = BeginPreviewWork(true);
         spriteCanvas.SetImage(null); spriteCanvas.FixedCanvasSize = Size.Empty; clip.Items.Clear(); frame.Enabled = false; mapping.Text = ""; animationDetails.Text = ""; selectSpriteParts.Enabled = false; UpdatePlayback();
         if (source == null) return;
         int shellToken = browserShell == null ? 0 : browserShell.BeginBackgroundOperation();
