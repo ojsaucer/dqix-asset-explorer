@@ -1405,7 +1405,7 @@ public sealed class DqixTextureViewer : Form
     public DqixTextBrowser TextBrowser { get; private set; }
     // Two ways to read the text tables: the formatted line list, and the typed gameplay grid beside it.
     private TabControl textDetailTabs;
-    private DqixGameplayGrid GameplayGrid;
+    public DqixGameplayGrid GameplayGrid { get; private set; }
     private FlowLayoutPanel sharedFilters, sharedActions;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();

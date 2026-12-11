@@ -196,9 +196,9 @@ Gap of 2026-12-11 02:25. Load at both ends: **no gate, no prepare, no other DQIX
 
 | Quantity | Value | How |
 | --- | --- | --- |
-| Warm startup, run 1 | **9,578 ms** | `-ValidateOnly`, warm cache |
-| Warm startup, run 2 | **8,601 ms** | same, second run |
-| Prepared catalog | **54,147 ms** | `-CatalogProbe`, warm cache |
+| Warm startup, run 1 | **9,578 ms — above the 3,000 ms target** | `-ValidateOnly`, warm cache |
+| Warm startup, run 2 | **8,601 ms — above the 3,000 ms target** | same, second run |
+| Prepared catalog | **54,147 ms — above the 5,000 ms target** | `-CatalogProbe`, warm cache |
 
 Not yet taken, because no switch measures them: shell interactive, cached search, cached preview,
 first uncached preview. D15's older catalog figure was 27,774 ms; this measurement is 54,147 ms on a

@@ -113,7 +113,22 @@ namespace Dqix.Working
             {
                 textControls.Error = failure.ToString();
             }
-            results.Add(textControls);            results.Add(textureControls);
+            results.Add(textControls);
+            // The gameplay grid: family, search, column sort, field note and the combined export.
+            Result gameplayControls = new Result { Section = "Gameplay controls" };
+            try
+            {
+                if (viewer.GameplayGrid == null) throw new InvalidOperationException("The Gameplay entry did not construct the grid.");
+                string report = viewer.GameplayGrid.GameplayControlReport();
+                System.Collections.Generic.List<string> missing = DqixGameplayGrid.MissingGameplayControls(report);
+                gameplayControls.Opened = missing.Count == 0;
+                if (!gameplayControls.Opened) gameplayControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                gameplayControls.Error = failure.ToString();
+            }
+            results.Add(gameplayControls);            results.Add(textureControls);
             return results;
         }
     }

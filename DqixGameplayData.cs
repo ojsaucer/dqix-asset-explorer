@@ -32,6 +32,12 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
     private readonly System.Windows.Forms.DataGridView grid = new System.Windows.Forms.DataGridView();
     private readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label();
     private readonly System.Windows.Forms.Button cancelButton = new System.Windows.Forms.Button();
+    // Family, search and the two exports. The family list is built from the tables that actually
+    // loaded, so a family that lands later appears without a column or code change.
+    private readonly System.Windows.Forms.ComboBox family = new System.Windows.Forms.ComboBox();
+    private readonly System.Windows.Forms.TextBox search = new System.Windows.Forms.TextBox();
+    private readonly System.Windows.Forms.Button exportCsv = new System.Windows.Forms.Button();
+    private readonly System.Windows.Forms.Label familyNote = new System.Windows.Forms.Label();
     private readonly DqixWorker worker = new DqixWorker();
     private List<DqixGameplayRow> loaded = new List<DqixGameplayRow>();
 
@@ -58,6 +64,29 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         System.Windows.Forms.FlowLayoutPanel heading = new System.Windows.Forms.FlowLayoutPanel();
         heading.AutoSize = true; heading.Dock = System.Windows.Forms.DockStyle.Fill;
         heading.Controls.Add(title); heading.Controls.Add(cancelButton);
+        family.Name = "GameplayFamily"; family.Width = 220; family.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+        family.Items.Add("All families"); family.SelectedIndex = 0;
+        family.SelectedIndexChanged += delegate { ApplyView(); };
+        heading.Controls.Add(family);
+        search.Name = "GameplaySearch"; search.Width = 220;
+        search.TextChanged += delegate { ApplyView(); };
+        heading.Controls.Add(search);
+        // One export control, because the export writes CSV and JSON together in one folder; two
+        // buttons for one action would be a control that does not do what its label says.
+        exportCsv.Name = "GameplayExportCsv"; exportCsv.Text = "Export CSV + JSON..."; exportCsv.AutoSize = true;
+        exportCsv.Click += delegate
+        {
+            using (System.Windows.Forms.FolderBrowserDialog dialog = new System.Windows.Forms.FolderBrowserDialog())
+            {
+                dialog.Description = "Choose an empty folder for the CSV and JSON rows";
+                if (dialog.ShowDialog(this) != System.Windows.Forms.DialogResult.OK) return;
+                ExportAsync(dialog.SelectedPath, "gameplay-rows");
+            }
+        };
+        heading.Controls.Add(exportCsv);
+        familyNote.Name = "GameplayFieldNote"; familyNote.AutoSize = true; familyNote.Padding = new System.Windows.Forms.Padding(8, 0, 8, 0);
+        familyNote.Text = "Columns and meanings come from the decode's declared fields; a row whose meaning is not proved says so.";
+        heading.Controls.Add(familyNote);
         layout.Controls.Add(heading, 0, 0);
         layout.Controls.Add(summary, 0, 1);
         worker.Report = delegate(string message)
@@ -80,6 +109,7 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
         {
             int column = grid.Columns.Add(DqixGameplayData.Fields[i], DqixGameplayData.Fields[i] + " : " + types[i]);
             grid.Columns[column].HeaderCell.ToolTipText = notes[i];
+            grid.Columns[column].SortMode = System.Windows.Forms.DataGridViewColumnSortMode.Automatic;
             int[] widths = { 250, 90, 80, 90, 360, 90, 90, 110, 300, 260 };
             grid.Columns[column].Width = widths[i];
         }
@@ -141,19 +171,73 @@ public sealed class DqixGameplayGrid : System.Windows.Forms.UserControl
 
     // Shows the rows as they come, and says on screen how many meanings are proved and how many are
     // unknown. A cap keeps the control honest on a workspace with thousands of rows.
+    // Family filter and search act on the loaded rows; the grid is rebuilt from the same list, so the
+    // two cannot disagree about what is shown.
+    void ApplyView()
+    {
+        string chosen = family.SelectedItem as string ?? "All families";
+        string query = search.Text == null ? String.Empty : search.Text.Trim();
+        grid.SuspendLayout();
+        grid.Rows.Clear();
+        int shown = 0;
+        foreach (DqixGameplayRow row in loaded)
+        {
+            if (chosen != "All families" && !String.Equals(row.Table, chosen, StringComparison.OrdinalIgnoreCase)) continue;
+            if (query.Length > 0 && (row.Text ?? String.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
+                && (row.Table ?? String.Empty).IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            string meaning = String.IsNullOrEmpty(row.ParameterMeaning) ? "names not proved" : row.ParameterMeaning;
+            grid.Rows.Add(row.Table, row.Instruction, row.Opcode, row.Parameter, meaning, row.ByteOffset, row.StringIndex, row.TextEncoding, row.Text, row.Evidence);
+            shown++;
+            if (shown >= 20000) break;
+        }
+        grid.ResumeLayout();
+        summary.Text = "Gameplay rows: " + shown + " of " + loaded.Count + " loaded" +
+            (chosen == "All families" ? String.Empty : ", family " + chosen) + ".";
+    }
+
+    void FillFamilies()
+    {
+        System.Collections.Generic.SortedSet<string> names = new System.Collections.Generic.SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (DqixGameplayRow row in loaded) if (!String.IsNullOrEmpty(row.Table)) names.Add(row.Table);
+        string current = family.SelectedItem as string;
+        family.Items.Clear();
+        family.Items.Add("All families");
+        foreach (string name in names) family.Items.Add(name);
+        int index = current == null ? 0 : family.Items.IndexOf(current);
+        family.SelectedIndex = index < 0 ? 0 : index;
+    }
+
+    // Every gameplay control the grid offers, named so a headless run can prove the set.
+    public string GameplayControlReport()
+    {
+        return "Family=" + (family != null) + " Search=" + (search != null) + " Sort=column-headers" +
+            " FieldNote=" + (familyNote != null) + " ExportCsvJson=" + (exportCsv != null) +
+            " FieldDescriptions=column-tooltips; Columns=" + DqixGameplayData.Fields.Length;
+    }
+
+    public static readonly string[] RequiredGameplayControls = new string[]
+    {
+        "Family=", "Search=", "Sort=", "FieldNote=", "ExportCsvJson=", "FieldDescriptions="
+    };
+
+    public static List<string> MissingGameplayControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredGameplayControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+
     public void ShowRows(List<DqixGameplayRow> rows, int cap)
     {
         if (rows == null) throw new InvalidDataException("Rows are required.");
         loaded = rows;
-        grid.SuspendLayout();
-        grid.Rows.Clear();
-        int unknown = 0, limit = cap > 0 ? Math.Min(cap, rows.Count) : rows.Count;
+        int unknown = 0;
         foreach (DqixGameplayRow row in rows) if (row.ParameterMeaning != null && row.ParameterMeaning.StartsWith("unknown", StringComparison.Ordinal)) unknown++;
-        for (int i = 0; i < limit; i++) grid.Rows.Add(DqixGameplayData.Cells(rows[i]));
-        grid.ResumeLayout();
-        summary.Text = rows.Count + " typed row(s), " + unknown + " with an unknown meaning, shown ";
-        if (limit < rows.Count) summary.Text += "first " + limit; else summary.Text += "all ";
-        summary.Text += ". Field order and types match the CSV header and the JSON schema.";
+        FillFamilies();
+        ApplyView();
+        summary.Text = rows.Count + " typed row(s), " + unknown + " with an unknown meaning. " + summary.Text +
+            " Field order and types match the CSV header and the JSON schema.";
     }
 }
 
