@@ -21,7 +21,9 @@ Assert ($entries.Count -ge 150) "Registry covers only $($entries.Count) scripts.
 $names=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
 foreach($entry in $entries){
     Assert ($names.Add([string]$entry.Name)) "Duplicate registry entry: $($entry.Name)"
-    Assert ($entry.Name -match '^Test-Dqix[A-Za-z0-9]+\.ps1$') "Registry entry is not a test script name: $($entry.Name)"
+    # A suite may live under tests\v1-01\ as well as at the root; the name carries its folder so the
+    # path in the registry is the path that is checked.
+    Assert ($entry.Name -match '^(tests[/\\]v1-01[/\\])?Test-Dqix[A-Za-z0-9]+\.ps1$') "Registry entry is not a test script name: $($entry.Name)"
     Assert (Test-Path -LiteralPath (Join-Path $PSScriptRoot $entry.Name) -PathType Leaf) "Registered test does not exist: $($entry.Name)"
     Assert ($allowedClassification -ccontains $entry.Classification) "Unknown classification for $($entry.Name): $($entry.Classification)"
     Assert ($allowedArea -ccontains $entry.Area) "Unknown area for $($entry.Name): $($entry.Area)"
@@ -52,6 +54,14 @@ foreach($entry in $entries){
 }
 foreach($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'Test-Dqix*.ps1' -File)){
     Assert ($names.Contains($file.Name)) "Test script is not registered in tests\registry.json: $($file.Name)"
+}
+# The v1-01 preparation suites live in their own folder; none of them may stay invisible either.
+$v101 = Join-Path $PSScriptRoot 'tests\v1-01'
+if (Test-Path -LiteralPath $v101) {
+    foreach($file in @(Get-ChildItem -LiteralPath $v101 -Filter 'Test-Dqix*.ps1' -File)){
+        $relative = 'tests/v1-01/' + $file.Name
+        Assert ($names.Contains($relative)) "Test script is not registered in tests\registry.json: $relative"
+    }
 }
 # The gate and the registry must describe the same suite set.
 $gateText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DqixPublicReadiness.ps1'))

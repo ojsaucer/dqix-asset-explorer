@@ -181,6 +181,66 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "tests/v1-01/Test-DqixExportBasket.ps1",
+                      "Area":  "export",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  ["A prepared build chosen with -App"],
+                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Note":  "Agent 01 suite: proves each export basket stays separate and refuses a destination inside another basket. Runs against a prepared build passed with -App.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixPreparationIdentity.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  ["A prepared build chosen with -App"],
+                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Note":  "Agent 01 suite: proves the preparation identity (stage keys and fingerprint) changes only when a declared dependency changes, and is stable across a rebuild.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixPreparationLock.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  ["A prepared build chosen with -App"],
+                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Note":  "Agent 01 suite: proves a second preparation on the same build folder is refused by the build lock, and that the lock is released when the process ends.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixPreparationPathGuard.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  ["A prepared build chosen with -App"],
+                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Note":  "Agent 01 suite: proves a build path outside the ROM scope, through a reparse point, or over the path budget is refused by name.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixPreparationRepair.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  ["A prepared build chosen with -App"],
+                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Note":  "Agent 01 suite: proves an incomplete stage is retained and reported by name, and that a repair run reuses every verified earlier stage.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixPreparationTransaction.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  ["A prepared build chosen with -App"],
+                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Note":  "Agent 01 suite: proves a stage publishes by moving its completed folder into place, so a crash leaves the previous stage intact rather than a half-written one.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixPackageView.ps1",
                       "Area":  "archive",
                       "Classification":  "real-checkpoint",
