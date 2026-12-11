@@ -3981,8 +3981,18 @@ public static class DqixModelMaterialAnimation
         public string Family, Material, Texture, Rule;
         public int Frame;
         public bool Applied;
-        public int UScale = 4096, VScale = 4096, UOffset, VOffset, Alpha = 32767;
+        // SRT0 channel order: 0 scale S, 1 scale T, 2 rotation (a packed sin/cos word), 3 translate S,
+        // 4 translate T. Reading channel 2 as an offset is what made a rotation flag look like a huge
+        // offset. A value that still carries a metadata flag bit is reported as unknown, never as a value.
+        public int UScale = 4096, VScale = 4096, Rotation, UOffset, VOffset, Alpha = 32767;
+        public bool RotationKnown = true;
     }
+
+    // A negative fixed-point value has its top bits set, so the flag test must look at positive words
+    // only. A positive word at 0x10000000 or above is a metadata flag, not a sampled value.
+    static bool FlagWord(int value) { return value > 0 && (value & unchecked((int)0xF0000000)) != 0; }
+
+    public static bool IsFlagWord(int value) { return FlagWord(value); }
 
     // A BTP0 pattern track: per frame, the texture and palette names the material switches to.
     public static FrameState PatternFrame(DqixAreaScenes.Pattern pattern, DqixAreaScenes.PatternTrack track, int frame)
@@ -4010,8 +4020,14 @@ public static class DqixModelMaterialAnimation
         {
             if (track.Channels.Length > 0 && track.Channels[0] != null) state.UScale = track.Channels[0][at];
             if (track.Channels.Length > 1 && track.Channels[1] != null) state.VScale = track.Channels[1][at];
-            if (track.Channels.Length > 2 && track.Channels[2] != null) state.UOffset = track.Channels[2][at];
-            if (track.Channels.Length > 3 && track.Channels[3] != null) state.VOffset = track.Channels[3][at];
+            if (track.Channels.Length > 2 && track.Channels[2] != null)
+            {
+                int rotation = track.Channels[2][at];
+                if (FlagWord(rotation)) state.RotationKnown = false;
+                else state.Rotation = rotation;
+            }
+            if (track.Channels.Length > 3 && track.Channels[3] != null) state.UOffset = track.Channels[3][at];
+            if (track.Channels.Length > 4 && track.Channels[4] != null) state.VOffset = track.Channels[4][at];
             state.Applied = wrapKnown;
             state.Rule = wrapKnown
                 ? "UV transform applied on the sampled image, texels unchanged"

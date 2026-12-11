@@ -643,11 +643,29 @@ applies nothing while the wrap mode is unknown.
 | `eb0420.nsbtp`, material `para_obj2` | `eb0420_21`, `eb0420_21`, `eb0420_22`, `eb0420_21`, `eb0420_22`, `eb0420_21`, `eb0420_22`, `eb0420_21`, `eb0420_22` | a texture name is selected every frame |
 | `ev004_claw.nsbta`, `Material388` | uScale 4096, vScale 2048, uOffset 268435456, vOffset 0 at frames 0, 44 and 87 | values do not change in this track, and nothing is applied: the wrap mode is not decoded, so the line says the transform needs a wrap rule |
 
-Two limits are recorded here rather than hidden. First, the off-screen renderer used for captures
+The UV channel read, corrected. The 268,435,456 was channel 2, which is the rotation word and not an
+offset: my map put it in the offset slot. The channels are now 0 scale S, 1 scale T, 2 rotation, 3
+translate S, 4 translate T. A value is only called a flag when it is positive and at or above 0x10000000,
+because a negative fixed-point value also has its top bits set — that mistake hid the real translation.
+
+`ev004_claw.nsbta` `Material388`, 88 frames: scale S 4096 (1.0) throughout, scale T 2048 (0.5)
+throughout, translate S 0 throughout, translate T changes in 69 of 88 frames (frame 0 = 0, frame 44 =
+-1365, frame 87 = -4096, that is -1.0), and the rotation word stays a flag, so rotation is reported
+unknown. The track moves; nothing is applied, and the line still says the transform needs a wrap rule.
+
+The whole NSBTA set, read with the corrected map:
+
+| Files | Tracks | Constant tracks | Varying tracks | Channels carrying a flag word |
+| --- | --- | --- | --- | --- |
+| 2,555 | 6,599 | **0** | **6,599** | 6,089 |
+
+Every track in the corpus moves, so the constant reading of the first sample was the reader's channel map,
+not the file. Owner's note: the earlier figure of 695 tracks does not match this count of 6,599 tracks over
+2,555 files; the two counts cover different things and should be reconciled.
+
+One limit is recorded here rather than hidden: the off-screen renderer used for captures
 (`DqixModelPoseActions.RenderBitmap`) draws every shape as a flat colour, so a texture or UV change cannot
-show in a picture from it; the picture proof needs the textured panel path. Second, the UV track of
-`ev004_claw` reports a constant 268,435,456 (0x10000000) in its offset channel, which looks like a metadata
-flag reaching the value array rather than a real offset.
+show in a picture from it. The picture proof needs the textured panel path, which is the next step.
 
 One rendered pose was checked by looking at it: `ev004_claw` (19 shapes, 88 frames) drawn at frames 0,
 20, 44 and 87. The shapes are separate claw ribbons, not one body, and they move between the frames. The
