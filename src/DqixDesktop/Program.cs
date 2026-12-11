@@ -459,10 +459,16 @@ namespace Dqix
                 DqixAllFilesBrowser browser = new DqixAllFilesBrowser();
                 browser.Dock = DockStyle.Fill;
                 frame.Controls.Add(browser);
+                System.Diagnostics.Stopwatch probeWatch = System.Diagnostics.Stopwatch.StartNew();
                 frame.Show();
                 Application.DoEvents();
+                Console.Out.WriteLine("stage first paint " + probeWatch.ElapsedMilliseconds + " ms");
+                probeWatch.Restart();
                 browser.LoadFromRoot(resolved.Workspace);
                 Application.DoEvents();
+                Console.Out.WriteLine("stage load with first page " + probeWatch.ElapsedMilliseconds + " ms");
+                Console.Out.WriteLine("stages " + browser.StageTable);
+                Console.Out.WriteLine("load: this probe only; " + System.Diagnostics.Process.GetProcesses().Length + " process(es) on this machine, workspace " + resolved.Workspace);
                 Console.Out.WriteLine("catalog " + browser.VisibleCount + " row(s); " + browser.PageText);
                 browser.NextPage();
                 browser.NextPage();

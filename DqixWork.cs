@@ -90,20 +90,34 @@ public sealed class DqixWorker
 // returns anything, so the browser keeps the list it already showed.
 public static class DqixCatalogLoad
 {
+    // The stage table of the last build, in ms. Every number is a wall-clock measure of one named
+    // step, so a slow catalog can be blamed on a step instead of a guess.
+    public static string LastStageTable = "not run";
+
     public static List<DqixAllFileEntry> Build(string root, Func<bool> cancelled)
     {
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return new List<DqixAllFileEntry>();
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
         int seen = 0;
+        long classifyMs = 0, walkMs = 0, classifyCount = 0;
         foreach (DqixAllFileEntry entry in DqixAllFiles.EnumerateLazy(root))
         {
             if (++seen % 256 == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
             // A .bin dialogue or label table has no name rule to find it, so its own header is read
             // here, on the worker, once. Every other family is name-only and costs nothing.
+            long before = watch.ElapsedMilliseconds;
             DqixResourceCatalog.Classify(entry);
+            long spent = watch.ElapsedMilliseconds - before;
+            classifyMs += spent; classifyCount++;
             entries.Add(entry);
         }
+        walkMs = watch.ElapsedMilliseconds - classifyMs;
+        long sortStart = watch.ElapsedMilliseconds;
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
+        long sortMs = watch.ElapsedMilliseconds - sortStart;
+        LastStageTable = "walk " + walkMs + " ms for " + seen + " file(s); classify " + classifyCount + " index/record read(s) " +
+            classifyMs + " ms; sort " + sortMs + " ms; build total " + watch.ElapsedMilliseconds + " ms";
         return entries;
     }
 }

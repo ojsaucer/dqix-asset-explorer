@@ -1067,10 +1067,17 @@ public sealed class DqixAllFilesBrowser : UserControl
             status.Text = "All Files unavailable: no prepared workspace directory.";
             return;
         }
-        List<DqixAllFileEntry> loaded = DqixAllFiles.Enumerate(root);
-        foreach (DqixAllFileEntry entry in loaded) DqixResourceCatalog.Classify(entry);
+        // One code path with the worker load, so the stage table describes the load the section does.
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        List<DqixAllFileEntry> loaded = DqixCatalogLoad.Build(root, null);
+        long buildMs = watch.ElapsedMilliseconds;
         ApplyEntries(loaded);
+        long applyMs = watch.ElapsedMilliseconds - buildMs;
+        StageTable = DqixCatalogLoad.LastStageTable + "; tree and list fill " + applyMs + " ms; load total " + watch.ElapsedMilliseconds + " ms";
     }
+
+    // The stages of the last synchronous load on this browser, in ms. Empty until a load runs.
+    public string StageTable = "not run";
 
     // Starts the same load on a worker thread. The list changes only when the walk finishes: a cancel
     // leaves the rows that were already shown, and the status line says so.

@@ -203,3 +203,24 @@ Gap of 2026-12-11 02:25. Load at both ends: **no gate, no prepare, no other DQIX
 Not yet taken, because no switch measures them: shell interactive, cached search, cached preview,
 first uncached preview. D15's older catalog figure was 27,774 ms; this measurement is 54,147 ms on a
 different workspace and is the number that stands.
+
+### 5.1 Catalog stage table, 2026-12-11 02:40
+
+Same workspace. **Load: 312 processes on the machine** (a stray PowerShell and a Roslyn compiler
+among them), so this run is a **loaded** run and its numbers are not comparable with the quiet
+54,147 ms above. `-CatalogProbe` prints each stage:
+
+| Stage | Value | Above 5,000 ms target |
+| --- | --- | --- |
+| Locating the workspace | under 1 ms | no |
+| First paint of the empty page | **322 ms** | no |
+| Walk of the workspace | **53,168 ms** for 129,369 files | yes |
+| Index and record reads (`Classify`) | **154,753 ms** for 129,369 reads | yes |
+| Sort of the resource list | 186 ms | no |
+| Tree and list fill | 438 ms | no |
+| Whole load | **208,546 ms** | yes |
+| Whole probe process | **210,746 ms** | yes |
+
+The classify stage is 74% of the load, and it runs on **every** file, not only on `.bin` and `.mes`
+as the comment in `DqixCatalogLoad` claims. That is where the time goes; nothing has been optimised
+yet, as instructed.
