@@ -44,7 +44,8 @@ Opcodes the loader accepts:
 | `0x6c` | Resource: key, name, flags, mask. |
 | `0x6f` | Placement: key, resource, position, parent, scale, rotation, flags. |
 | `0x70` | Group name. |
-| `0x6a`, `0x6b`, `0x6d`, `0x6e`, `0x71` | Accepted and carried, not interpreted. |
+| `0x6d` | **Placement count**: one integer, equal to the number of `0x6f` rows in the same `.bmdj` in **751 of 751** rows (`Probe-DqixPlacementNonKey.ps1`, 2026-12-11). |
+| `0x6a`, `0x6b`, `0x6e`, `0x71` | Accepted and carried, not interpreted. |
 | `0x72` | Resource alternatives; refused by this loader. |
 
 ## 4. Measured member
@@ -77,7 +78,7 @@ Expected: `944`, `23`.
 
 ## 6. Unproved
 
-- The meaning of `0x6a`, `0x6b`, `0x6d`, `0x6e`, `0x71`.
+- The meaning of `0x6a`, `0x6b`, `0x6e`, `0x71`.
 - Placement rotation order and units: the loader stores the three floats, and no renderer check was made.
 - Whether `0x6f` may name a resource declared later in the same script.
 

@@ -119,13 +119,31 @@ Proved from the bytes:
 
 - **Slot 4 is a map archive base name in 415 of 415 records** (190 distinct names; every one is a
   `map\*.ambl` base name). This is the same result the earlier probe found for the string argument.
-- **Slots 0 and 22 are always `0`.**
-- **Slot 0 is a `0x6c` resource key in 415 of 415.**
+- **Slots 0 and 22 are always `0`.** `0` is a `0x6c` key in every map that carries the shape, so slot
+  0 passes the key test in 415 of 415, but it is **not selective**: slot 0 does not select a resource in
+  this shape.
 - Slots 7–10 and 12–20 are floats; slot 11, 21 and 22 are integers.
 
 Not proved, and not named: what slots 1–3, 5–6, 11 and 21 mean. The value `10` in slot 2 and the values
 `1, 1, 1` in `0x73` are not linked by any test yet. The floats are not called a position or a rotation
 here; only `0x73`'s three floats were read as a position.
+
+### 5.1 The 16 repeated bodies
+
+415 records have 399 distinct whole bodies: 16 repeat groups of two. In every one of the 16 groups all
+24 slots are equal, **and** the paired `0x73` is equal in all nine arguments. The two copies are in two
+different map archives:
+
+| Body and `0x73` appear in | Groups |
+| --- | ---: |
+| `S07M0000.bmbl` in `S07.ambl` and in `S07M07.ambl` | 14 |
+| `X05M0700.bmbl` in `X05M07.ambl` and `X05M1300.bmbl` in `X05M13.ambl` | 2 |
+
+No repeat is inside one archive. So the repeat is a **data fact, not a decode error**: two map archives
+hold the same placement, with the same id, position, scale and body. Why the pair exists is not proved.
+
+A second grouping by slot 0 alone does not separate records: all 415 have slot 0 = `0`, and slot 22 is
+also constant `0`. Every other slot (1–21 and 23) varies.
 
 ## 6. The 7.5% tail: bodies with no resource key
 
@@ -137,14 +155,32 @@ of the same map.
 | records | **146** |
 | by shape | 1 arg ×110, 10 ×18, 15 ×12, 4 ×4, 23 ×2 |
 | first value type | integer in **146 of 146** |
-| first value equals the `0x73` id | 16 |
+| first value equals the `0x73` id immediately before it | 16 |
 | first value equals the 0-based placement index | **0** |
 | top first values | `4` ×16, `7` ×8, `9` ×7, `8` ×6, `10` ×5 |
 
 The largest group is the 110 one-argument records. They are the same shape as §4 but their value is not
 in the map's `0x6c` key set. So the provable name for this group is **"a resource reference with no
-match in the companion `.bmdj`"**, not a resource key. What the value points at is not found: it is not
-the `0x73` id in 130 of 146, not the index, not a string, and not a map name.
+match in the companion `.bmdj`"**, not a resource key.
+
+### 6.1 The joins that were tested
+
+`Probe-DqixPlacementNonKey.ps1` tests every one of the 146 first values against each candidate set:
+
+| Test on the first value | Hits | The test does not hold because |
+| --- | ---: | --- |
+| a `0x6d` first argument in the same map | 15 | `0x6d` is the **placement count**: its one integer equals the `0x6f` row count in the same `.bmdj` in **751 of 751** rows. It is one value per `.bmdj`, 44 values corpus-wide, so it is a count, not a key list. The 15 hits are the same small numbers. |
+| any integer argument of a `0x6d` | 15 | the same set. |
+| a `0x6f` first argument in the same map | 9 | `0x6f` keys are `0..(count-1)`, so a small value matches by position, not by identity. |
+| a `0x6f` second argument in the same map | 0 | — |
+| a `0x73` id anywhere in the same script | 17 | 16 of the 17 are the `0x73` immediately before; one other id matches. There is no chain. |
+| a `0x73` id anywhere in the same map | 17 | the same 17; no further id matches. |
+| the 0-based placement index | 0 | — |
+| in `0..(0x6f count - 1)` | 8 | a range effect, not a key equality. |
+| a `0x6c` key of any map in the corpus | 100 | the values are small (`2`–`11`), and each is a key in 113–515 of the 667 maps. The test is not selective. |
+
+**No test holds.** The 146 values are not `0x6d` keys, not `0x6f` keys, not the `0x73` id chain, not the
+index, and not a selective resource key. They stay **unexplained**; they are not named.
 
 Example values in one script: `C01\C01M1200.bmbl` carries `107`, `108`, `109`, `115`, `116`; these are
 far above the resource key range of that map, and no test explains them. This is where evidence ends. A
@@ -155,12 +191,16 @@ name here would be a guess.
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixPlacementShapes.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixPlacementPair.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixPlacementNonKey.ps1
 ```
 
 Expected: `measured member: C01/C01M0000.bmbl, 2464 bytes, SHA-256
 e462f5e1c40c394e56d772a8851c250364523557bf2476eeac4acc9c88d16dfa`; `0x74 records: 2301`; `1 args: 812
 records`; `24 args: 415 records`; `first value is a 0x6c key of the same map: 702 of 812`; `a string is
-a map archive name: 415 of 415`; `records with an argument whose first value is not a 0x6c key: 146`.
+a map archive name: 415 of 415`; `records with an argument whose first value is not a 0x6c key: 146`;
+`a 0x6d first argument in the same map: 15 of 146`; `the 0x73 id immediately before it: 16 of 146`;
+`the 0-based placement index: 0 of 146`; `0x6d first value equals the count of 0x6f rows in the same
+.bmdj: 751 of 751 0x6d rows`; `repeat groups whose paired 0x73 is also identical: 16 of 16`.
 
 ## 8. Unproved
 
@@ -168,7 +208,8 @@ a map archive name: 415 of 415`; `records with an argument whose first value is 
   `0x74` map name.
 - Why slot 2 holds `10` or `8`, and what slots 1, 3, 5, 6, 11, 21 select.
 - The unit, order and meaning of the floats in slots 7–20 and 23.
-- What the 146 non-key first values point at.
+- The 146 non-key first values are closed, not named: every join in §6.1 fails (`0x6d` 15 of 146,
+  `0x6f` 9, the `0x73` id 17 with 16 adjacent, index 0, cross-map key 100 but not selective).
 - Whether the 5-variant shapes (5, 6, 21, 22, 23 arguments) are one record kind with optional slots or
   different kinds that share a count.
 
@@ -176,7 +217,8 @@ a map archive name: 415 of 415`; `records with an argument whose first value is 
 
 Read a `0x74` by its argument count; do not assume a fixed length. Use only these facts:
 
-- slot 0 is the resource key (86.5% of the 1-arg shape; 100% of the 24-arg shape);
+- slot 0 is the resource key in the 1-arg shape (702 of 812, 86.5%); in the 24-arg shape slot 0 is
+  always `0`, so do not use it as a key selector there;
 - slot 4 of the 24-arg shape is another map archive base name;
 - slots typed `f` are floats and slots typed `i` are integers.
 

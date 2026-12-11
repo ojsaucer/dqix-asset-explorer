@@ -56,9 +56,11 @@ run.
 The current totals are **2,463 files and 65,642 instructions**, with **6 refusals**. The three `.dat`
 files were removed from the refusal list later: they are Level-5 PACs of 81 scripts
 (`docs\specs\pac.md`, section 5). The 657 `.dat` members of the `.ambl` archives are LZ10 scripts and
-are counted too (`docs\specs\script-opcodes.md` §1). Opcode coverage over the 2,463 scripts is 2,156
-scripts with a named or carried opcode; the `0x74` body shapes are in
-`docs\specs\placement-shapes.md`.
+are counted too (`docs\specs\script-opcodes.md` §1). Opcode coverage over the 2,463 scripts is **2,385
+scripts (96.8%)** with a named or carried opcode; `0x03` (bare-name reference) and `0x12` (stored model
+path) were proved after the earlier count of 2,156. The 78 scripts with no named opcode and the 60
+unnamed opcodes are grouped in `docs\specs\script-opcodes.md` §6.3. The `0x74` body shapes are in
+`docs\specs\placement-shapes.md`, and `0x6d` is proved there as the `.bmdj` placement count.
 
 ## 4. Acceptance
 

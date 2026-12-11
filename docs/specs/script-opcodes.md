@@ -98,6 +98,9 @@ and 65,642 instructions, and finds **79** distinct opcodes.
 | `0x6c` | proved: texture bank name | 1,422 | 6,009 | `.bmdj` 755, `.bmbl` 667 |
 | `0x73` | proved: placement record | 381 | 2,301 | `.bmbl` 381 |
 | `0x67` | proved: data row (§6.2) | 67 | 5,596 | `.bin` 52, `.bmbl` 15 |
+| `0x74` | proved: placement body (§6) | 381 | 2,301 | `.bmbl` 381 |
+| `0x03` | proved: bare-name reference (§6.1) | 229 | 2,942 | `.bin` 148 (the `.npc` members), `.dat` 81 |
+| `0x12` | proved: stored model path, string form (§6.1) | 87 | 433 | `.bin` 57, `.dat` 30 |
 | `0x65` | loader: area group | 715 | 6,264 | `.bmbl` 667, `.bin` 48 |
 | `0x6f` | loader: placement (BMDJ) | 755 | 5,652 | `.bmdj` 755 |
 | `0x70` | loader: group name | 1,182 | 1,197 | `.bmbl` 667, `.bmdj` 515 |
@@ -107,37 +110,37 @@ and 65,642 instructions, and finds **79** distinct opcodes.
 | `0x64` | carried | 719 | 831 | `.bmbl` 667, `.bin` 52 |
 | `0x68` | carried | 1,331 | 2,147 | `.bmbl` 667, `.dat` member 657, `.bin` 7 |
 | `0x6b` | carried | 755 | 755 | `.bmdj` 755 |
-| `0x6d` | carried | 770 | 770 | `.bmdj` 755, `.dat` member 15 |
+| `0x6d` | proved in `.bmdj`: placement count (`bmdj.md` §3) | 770 | 770 | `.bmdj` 755, `.dat` member 15 |
 | `0x71` | carried | 746 | 746 | `.bmdj` 746 |
 | `0x7b` | carried | 509 | 509 | `.bmbl` 509 |
 | `0x72` | source only (decomp table) | 421 | 978 | `.bmbl` 421 |
 
-**Two proved names cover 1,422 scripts (57.7% of 2,463).** Those are exactly every `.bmdj` and every
-`.bmbl`; `0x6c` alone reaches all 1,422, and `0x73` adds no script outside them.
+**The two placement names `0x6c` and `0x73` cover 1,422 scripts (57.7% of 2,463).** Those are exactly
+every `.bmdj` and every `.bmbl`; `0x6c` alone reaches all 1,422, and `0x73` adds no script outside them.
 
-**All sixteen names and carried meanings cover 2,156 scripts (87.5%).** The other 307 carry none of the
-sixteen. All 81 members of the three `.dat` containers are in that group; the 657 `.dat` members of
-`.ambl` all carry `0x66` or `0x68`.
+**All nineteen names and carried meanings cover 2,385 scripts (96.8%).** The other **78** (3.2%) carry
+none of the nineteen. `0x03` and `0x12` reach 229 of the former 307 (the 81 `.dat` container members and
+the 148 `.npc` members); `0x12` adds no script outside `0x03`. The 657 `.dat` members of `.ambl` all
+carry `0x66` or `0x68`.
 
 The top unnamed opcodes by instruction count:
 
 | Opcode | Instructions | Scripts | Where | One sample |
 | --- | ---: | ---: | --- | --- |
 | `0x01` | 5,977 | 158 | `.dat` 81, `.bin` 77 | `()` |
-| `0x03` | 2,942 | 229 | `.bin` 148, `.dat` 81 | `7, magic` |
-| `0x74` | 2,301 | 381 | `.bmbl` 381 | `2` |
 | `0x05` | 2,033 | 73 | `.bin` 63, `.dat` 10 | `0.04, 0.3, 1` |
 | `0x06` | 575 | 59 | `.bin` 54, `.dat` 5 | `0.85, 1` |
 | `0x08` | 572 | 94 | `.dat` 60, `.bin` 34 | `500` |
 | `0x11` | 534 | 33 | `.bin` 33 | `131362, 1, 2, 118, 113, -0.04, 0.2, -9.6, 3.14` |
-| `0x12` | 433 | 87 | `.bin` 57, `.dat` 30 | `effect/em0320.chr` |
 | `0x0e` | 374 | 44 | `.bin` 44 | `182, 0, 2, 125, 113, -3.36, 0.1, 3.88, 1.57` |
 | `0x0b` | 369 | 55 | `.bin` 54, `.dat` 1 | `()` |
 | `0x16` | 243 | 92 | `.dat` 81, `.bin` 11 | `4, 1` |
+| `0x69` | 223 | 5 | `.bin` 4, `.dat` member 1 | `4230` |
+| `0x04` | 209 | 52 | `.dat` 26, `.bin` 26 | `()` |
 
-`0x74` is no longer a target: §6 proves it is the body of the `0x73` placement. `0x67` is named in §6.2.
-The leading opcodes that remain unnamed are `0x01` (`§6.1`: a variable-length integer block, no
-strings), `0x03` (`§6.1`: a sprite or action name), and `0x05` (floats).
+`0x03` and `0x12` are named in §6.1, `0x74` in §6, and `0x67` in §6.2. The leading unnamed opcode is
+`0x01` (§6.1: all integer, no string); the next is `0x05` (9 integers + 4 floats). §6.3 groups the rest
+by frequency and shape.
 
 ## 4. Refusals, by name
 
@@ -235,7 +238,7 @@ arguments 1, 10 arguments 204, 14 arguments 2, 15 arguments 58, 21 arguments 2, 
 arguments 18, 24 arguments 415. Types come from the tag byte, and the 24-argument body carries the map
 name at slot 4 in 415 of 415 records.
 
-## 6.1 `0x01` and `0x03`: measured, not named
+## 6.1 `0x01`, `0x03` and `0x12`: shape, and two names
 
 `Measure-DqixOpcode0103.ps1` groups both opcodes over the 2,463 scripts.
 
@@ -255,11 +258,26 @@ name at slot 4 in 415 of 415 records.
 it has no string argument. A resource-name reading is **rejected: 0 of 5,977**. Its values are packed
 data, not ids: 6,037 distinct and far outside a 16-bit range.
 
-`0x03` is a small integer plus a short code. The code is a **sprite or character base name**: `n079a` is
-`ani\n079a.spr` and `s156` is `chara_sub\s156.chr`. The test counts 2091 such base names and 918 of
-1,200 string arguments hit one (76.5%). No `0x03` string is a map member (0 of 1,200). In the three
-`.dat` containers the same opcode carries **action words** instead: `(7, magic)` 21 times, `(7, skill)`
-21, `(magic_in)` 18. So `0x03` is a name reference with a different name space per family.
+`0x03` is a **bare-name reference**, proved from its 1,200 string arguments:
+
+| Test | Result |
+| --- | --- |
+| string is a path or has a file extension | **0 of 1,200** |
+| string is blank or a single space | 28 |
+| non-blank string | **1,172** |
+| archive-member string equal to a stored sprite or character base name | **918 of 1,041** |
+| `.dat` string equal to any stored file | **0 of 159** |
+| string equal to a map member | 0 of 1,200 |
+
+The 159 `.dat` strings are action words (`magic` 24, `skill` 21, `magic_in` 18); the 92 distinct
+unresolved archive names are animation words (`cut_01` 10, `b016a_f`, `b017a`, `death`, ...). So the name
+is a **name reference, never a path**, with a different name space per family. What the unresolved
+animation words select is not proved.
+
+`0x12` has two forms. In a `.dat` member it is **one string**, and all **90** string arguments are `.chr`
+paths that exist (57 distinct, `effect/ex0000.chr`, `chara/sp001p000a.chr`, ...): **90 of 90 resolve**, 0
+fail. In an archive `.npc` member it is 1–3 integers and no string (288 ×`ii`, 54 ×`iif`, 1 ×`iii`). The
+string form is a **stored model path**; the 343 integer-only records are not covered by that name.
 
 ## 6.2 `0x67`: a data row, and one network line
 
@@ -301,6 +319,37 @@ The rows are dominated by `prm\encbtl.bin` 1,527, `prm\encfld.bin` 1,044 and `ma
 with `bin\str_dbg_*_en.bin` and `scenario\questcancel.bin` next. So `0x67` encodes a data table row, and
 the same opcode serves encounter tables, the map list and the debug string tables.
 
+## 6.3 The unnamed opcodes: frequency and shape
+
+`Measure-DqixUnnamedOpcodes.ps1` reads all 2,463 scripts and groups the **60** opcodes that no name
+covers. The bands:
+
+| Instructions | Opcodes (instructions / scripts) |
+| ---: | --- |
+| 1,000+ | `0x01` 5,977 / 158 |
+| 300–999 | `0x05` 2,033 / 73, `0x06` 575 / 59, `0x08` 572 / 94, `0x11` 534 / 33, `0x0e` 374 / 44, `0x0b` 369 / 55 |
+| 100–299 | `0x16` 243 / 92, `0x69` 223 / 5, `0x04` 209 / 52, `0x10` 163 / 6, `0x13` 153 / 98, `0x1a` 148 / 64, `0x02` 148 / 82, `0x0c` 119 / 70, `0x15` 115 / 60, `0x0f` 108 / 20, `0x07` 106 / 41 |
+| 10–99 | `0x1d` 77 / 59, `0x1e` 77 / 59, `0x14` 76 / 33, `0x45` 49 / 39, `0x29` 47 / 17, `0x3d` 44 / 43, `0x3e` 44 / 43, `0x27` 38 / 14, `0x42` 36 / 35, `0x21` 36 / 27, `0x46` 35 / 28, `0x0d` 31 / 10, `0x43` 26 / 25, `0x41` 24 / 23, `0x2a` 24 / 12, `0x2c` 22 / 5, `0x33` 20 / 5, `0x34` 20 / 5, `0x0a` 19 / 7, `0x47` 18 / 17, `0x1f` 17 / 10, `0x3a` 15 / 15, `0x18` 14 / 14, `0x3f` 14 / 13, `0x24` 13 / 4, `0x4f` 13 / 13, `0x25` 13 / 4, `0x26` 12 / 3, `0x32` 12 / 9, `0x31` 12 / 9, `0x2b` 12 / 12, `0x44` 10 / 10 |
+| 1–9 | `0x4e` 9 / 9, `0x2e` 6 / 3, `0x19` 5 / 5, `0x09` 5 / 2, `0x22` 5 / 5, `0x1b` 5 / 5, `0x23` 5 / 5, `0x36` 3 / 3, `0x2d` 3 / 3, `0x2f` 2 / 2 |
+
+Total: **60** opcodes, **15,438** instructions (23.5% of 65,642), in **78** scripts (3.2% of 2,463) that
+carry no named opcode. That is the real tail; the 7.5% figure belongs to the `0x74` bodies
+(`placement-shapes.md` §6), not to the opcodes.
+
+**Shape.** 51 of the 60 carry no string argument at all; their slots are integers or integers and
+floats. The nine with a string are `0x69`, `0x13`, `0x15`, `0x14`, `0x21`, `0x33`, `0x2e`, `0x22` and
+`0x36`. Four carry stored paths in some of their strings: `0x13` 56 of 116 (`event_lv5/*.chr`), `0x14` 49 of
+49 (`effect/*.chr`), `0x21` 36 of 36 (`chara/*.chr`) and `0x22` 5 of 5 (`chara/*.chr`). `0x15` carries
+bare animation words (`cut_01`); `0x33`, `0x2e` and `0x36` carry bare names with no extension; neither
+they nor `0x15` resolve. `0x69` has 21 strings: 20 with an extension, 10 equal to a stored file name,
+and 0 that resolve by full path.
+
+**The largest group proved here is `0x03`** (2,942 instructions, §6.1): 1,172 non-blank strings are
+bare names (28 are blank or a single space), none is a path, and 918 of the 1,041 archive-member names
+resolve to a stored sprite or character base name. The second is `0x12` (433): all 90 strings are stored
+`.chr` paths. No larger group has a content join: `0x01` (5,977) and `0x05` (2,033) carry no string at all (0 of 5,977 and 0 of 2,033), so
+their arguments cannot be named by the `0x6c`/`0x67` string test.
+
 ## 7. Reproduce
 
 ```powershell
@@ -308,6 +357,8 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measu
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixScriptFamilies.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixOpcodeCoverage.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixOpcode67.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixUnnamedOpcodes.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixPlacementNonKey.ps1
 ```
 
 Expected: `.bin split: total 161, script 155, text 0, opaque 6`; `.dat split: containers 3, member
@@ -315,18 +366,25 @@ scripts 81`; `script files parsed: 2463, instructions: 65642`; `refusals by name
 arguments: 716; names with a stored .nsbtx member: 707`; `files with 0x73, by member extension:
 381 .bmbl`; `scripts read: 2463; refused: 6; instructions: 65642; distinct opcodes: 79`;
 `scripts with 0x6c or 0x73 (proved names): 1422`; `scripts with any named opcode in the table below:
-2156`; `0x67 instructions: 5596 in 67 scripts`; `with a dotted IPv4 address: 1`; `with a 12-digit MAC
+2385`; `0x67 instructions: 5596 in 67 scripts`; `with a dotted IPv4 address: 1`; `with a 12-digit MAC
 address: 0`; `with none of the three: 5595`; `distinct dotted addresses: 1` (`10.168.10.2`).
+`Measure-DqixUnnamedOpcodes.ps1` prints `scripts read: 2463; refused: 6; instructions: 65642`, then
+`0x03: 2942 instructions in 229 scripts; string args 1200; base name hits 918`, and `0x12: 433
+instructions in 87 scripts; string args 90 (all .chr 90); exact path 90`. `Probe-DqixPlacementNonKey.ps1`
+prints `records with an argument whose first value is not a 0x6c key of the same map: 146`, `a 0x6d first
+argument in the same map: 15 of 146`, `the 0x73 id immediately before it: 16 of 146`, `the 0-based
+placement index: 0 of 146`, and `repeat groups whose paired 0x73 is also identical: 16 of 16`.
 
 ## 8. Unproved
 
-- Every opcode name except `0x6c`, `0x73`, `0x74`, `0x67` and the `0x03` name-reference level in §6.1;
-all of those only to the level stated. `0x01`, `0x05` and the rest of §3.1 are unnamed.
+- Every opcode name except `0x6c`, `0x73`, `0x74`, `0x67`, `0x03` and `0x12`, and the carried meanings;
+all of those only to the level stated. `0x01`, `0x05` and the other 60 opcodes are unnamed (§6.3).
+- `0x03`: what the 92 distinct unresolved archive names select, and the action words in `.dat`.
+- `0x12`: the 343 integer-only records in archive `.npc` members, which the path name does not cover.
 - `0x67`: what each of the six fields of the access-point row means, and what the 1-to-81 argument
   shapes select. It is named only as "a data row".
-- `0x74`: the other 7.5% of first arguments, and the meaning of each shape from 1 to 24 arguments
-  (`placement-shapes.md` §5–§6).
-- `0x03`: where the 282 string arguments that do not resolve go (1,200 minus 918).
+- `0x74`: the meaning of each shape from 1 to 24 arguments. The 146 non-key first values are closed as
+  unexplained (`placement-shapes.md` §6.1); the 24-argument repeat is a data fact (§5.1).
 - The `0x65` name "area group" and the `0x6f`/`0x70` names come from the loader, not from a measured
 argument test, so they stay below `proved` in §3.1.
 - The three data kinds behind the six refusals: one Shift-JIS name table, two font pairs and one `u16`
