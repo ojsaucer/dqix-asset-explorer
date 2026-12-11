@@ -119,6 +119,16 @@ namespace Dqix
             // nested container with the same code the package panel uses. Refuses an existing file.
             string archiveMember = Value(args, "-ArchiveMember");
             if (!String.IsNullOrEmpty(archiveMember)) return ArchiveMember(archiveMember, args);
+            // Headless corpus mode: every candidate archive under one folder through the same reader.
+            string archiveCensus = Value(args, "-ArchiveCensus");
+            if (!String.IsNullOrEmpty(archiveCensus)) return ArchiveCensus(archiveCensus);
+            // Headless activation proof: a failed attempt must leave the previous pointer in place.
+            string activationScope = Value(args, "-ActivationProbe");
+            if (!String.IsNullOrEmpty(activationScope)) return ActivationProbe(activationScope, args);
+            // Headless Apicula proof: a real model through the converter, with every intermediate inside
+            // the workspace Staging folder and no window.
+            string apiculaModel = Value(args, "-ApiculaProbe");
+            if (!String.IsNullOrEmpty(apiculaModel)) return ApiculaProbe(apiculaModel, args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -138,7 +148,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -159,7 +169,7 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember");
+            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
@@ -332,6 +342,131 @@ namespace Dqix
             File.WriteAllBytes(full, view.MemberList[index].Data);
             Console.Out.WriteLine("wrote: " + full + " (" + view.MemberList[index].Data.Length + " bytes)");
             return 0;
+        }
+
+        // One walk of a prepared tree: every file whose bytes name an archive, plus a `.dat` that has
+        // the PAC record shape, through DqixArchiveView. No writes. A refusal is printed with its cause.
+        static int ArchiveCensus(string root)
+        {
+            if (!Directory.Exists(root)) { Console.Error.WriteLine("No folder at " + root); return 2; }
+            int files = 0, containers = 0, members = 0, named = 0, decoded = 0, animations = 0, refusals = 0, nonAscii = 0;
+            Dictionary<string, int> kinds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                FileInfo info = new FileInfo(path);
+                if (info.Length < 16 || info.Length > DqixArchiveView.MaxArchiveBytes) continue;
+                string extension = Path.GetExtension(path).ToLowerInvariant();
+                byte[] head = new byte[80];
+                int read;
+                using (FileStream stream = File.OpenRead(path)) read = stream.Read(head, 0, head.Length);
+                string stamp = read >= 4 ? Encoding.ASCII.GetString(head, 0, 4) : "";
+                bool candidate = stamp == "NARC" || stamp == "GPC1" || stamp == "GPC2" || extension == ".pac" ||
+                    (extension == ".dat" && read >= 80 && LooksLikePac(head));
+                if (!candidate) continue;
+                files++;
+                try
+                {
+                    DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(path), path);
+                    containers++;
+                    members += view.Members;
+                    named += view.NamedMembers;
+                    if (!kinds.ContainsKey(view.Kind)) kinds[view.Kind] = 0;
+                    kinds[view.Kind]++;
+                    foreach (DqixArchiveMember member in view.MemberList)
+                    {
+                        if (member.Decoded) decoded++;
+                        if (member.Named)
+                            foreach (char character in member.Name) if (character > 127) { nonAscii++; break; }
+                        if (member.Data != null && member.Data.Length >= 4)
+                        {
+                            string inner = Encoding.ASCII.GetString(member.Data, 0, 4);
+                            if (inner == "BCA0" || inner == "BTA0" || inner == "BTP0" || inner == "BMA0") animations++;
+                        }
+                    }
+                }
+                catch (Exception error)
+                {
+                    refusals++;
+                    Console.Out.WriteLine("REFUSED " + path.Substring(root.Length).TrimStart('\\', '/') + ": " + error.Message);
+                }
+            }
+            Console.Out.WriteLine("candidate files: " + files);
+            Console.Out.WriteLine("containers read: " + containers);
+            Console.Out.WriteLine("members: " + members + "; named: " + named + "; decoded: " + decoded + "; animation members: " + animations);
+            Console.Out.WriteLine("non-ASCII member names: " + nonAscii);
+            Console.Out.WriteLine("refused: " + refusals);
+            foreach (KeyValuePair<string, int> kind in kinds) Console.Out.WriteLine("kind " + kind.Key + ": " + kind.Value);
+            return refusals == 0 ? 0 : 4;
+        }
+
+        // A real model through the pinned Apicula binary. The source is copied into a Staging folder,
+        // the output is a fresh folder beside it, and the converter's own logs land in that Staging
+        // folder. No part of this path reads or writes the system TEMP folder.
+        static int ApiculaProbe(string model, string[] args)
+        {
+            if (!File.Exists(model)) { Console.Error.WriteLine("No model at " + model); return 2; }
+            WorkspaceResolution resolved = Open(args, true);
+            string converter = DqixRuntimeLayout.FindConverter(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory);
+            if (String.IsNullOrEmpty(converter)) { Console.Error.WriteLine("No Apicula converter in the workspace or beside the app."); return 3; }
+            string stage = DqixRuntimeLayout.NewStage("apicula");
+            string source = Path.Combine(stage, Path.GetFileName(model));
+            File.Copy(model, source);
+            string output = Path.Combine(stage, "converted");
+            Console.Out.WriteLine("converter: " + converter);
+            Console.Out.WriteLine("stage: " + stage);
+            DqixModelResources.ConvertBounded(converter, source, null, output, CancellationToken.None, delegate(string message) { Console.Out.WriteLine("apicula: " + message); });
+            string[] files = Directory.Exists(output) ? Directory.GetFiles(output) : new string[0];
+            long bytes = 0;
+            foreach (string file in files) bytes += new FileInfo(file).Length;
+            Console.Out.WriteLine("converted: " + files.Length + " file(s), " + bytes + " byte(s)");
+            return files.Length > 0 ? 0 : 4;
+        }
+
+        // The activation pointer is the whole-generation switch. It is written only for a build that
+        // has a checkpoint, and a failed attempt for another build leaves the earlier pointer byte for
+        // byte. This mode proves that rule on two small mock builds without a ROM.
+        static int ActivationProbe(string scope, string[] args)
+        {
+            string a = Value(args, "-BuildA"), b = Value(args, "-BuildB");
+            if (String.IsNullOrEmpty(a) || String.IsNullOrEmpty(b)) { Console.Error.WriteLine("-BuildA and -BuildB are required."); return 2; }
+            string pointer = Path.Combine(scope, PreparationTransaction.PointerName);
+            string rom = new string('a', 64);
+            Func<string, string> checkpoint = delegate(string build) { return Path.Combine(build, StageTable.CheckpointDirectory, PreparationTransaction.CheckpointName); };
+            Func<string, string> hash = delegate(string file) { using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create()) using (FileStream stream = File.OpenRead(file)) return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant(); };
+            string first = PreparationTransaction.Activate(scope, a, rom, hash(checkpoint(a)));
+            string afterFirst = File.ReadAllText(pointer);
+            Console.Out.WriteLine("activated A: " + Path.GetFileName(first));
+            Console.Out.WriteLine("pointer names A: " + afterFirst.Contains(Path.GetFileName(a)));
+            string bCheckpoint = checkpoint(b);
+            string bHash = File.Exists(bCheckpoint) ? hash(bCheckpoint) : new string('0', 64);
+            try
+            {
+                PreparationTransaction.Activate(scope, b, rom, bHash);
+                Console.Out.WriteLine("failed attempt did not fail");
+                return 1;
+            }
+            catch (Exception error)
+            {
+                Console.Out.WriteLine("failed activation: " + error.GetType().Name + ": " + error.Message);
+            }
+            string afterFailed = File.ReadAllText(pointer);
+            Console.Out.WriteLine("pointer still names A: " + afterFailed.Contains(Path.GetFileName(a)));
+            Console.Out.WriteLine("pointer unchanged: " + String.Equals(afterFirst, afterFailed, StringComparison.Ordinal));
+            Directory.CreateDirectory(Path.GetDirectoryName(checkpoint(b)));
+            File.WriteAllText(checkpoint(b), "{\"SchemaVersion\":1,\"Status\":\"validated\"}");
+            string second = PreparationTransaction.Activate(scope, b, rom, hash(checkpoint(b)));
+            Console.Out.WriteLine("activated B: " + Path.GetFileName(b) + " -> " + Path.GetFileName(second));
+            Console.Out.WriteLine("pointer names B: " + File.ReadAllText(pointer).Contains(Path.GetFileName(b)));
+            Console.Out.WriteLine("A still exists: " + File.Exists(checkpoint(a)));
+            return 0;
+        }
+
+        // The PAC record shape, used only to decide whether a `.dat` should be tried as a PAC.
+        static bool LooksLikePac(byte[] head)
+        {
+            uint size = BitConverter.ToUInt32(head, 68);
+            uint step = BitConverter.ToUInt32(head, 72);
+            return BitConverter.ToUInt32(head, 64) == 80 && size <= Int32.MaxValue && step == ((80u + size + 15u) & ~15u);
         }
 
         static int ArchiveProbe(string path)
@@ -731,8 +866,11 @@ namespace Dqix
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string family = (Value(args, "-FamilyProbe") ?? String.Empty).ToLowerInvariant();
             string folder = Value(args, "-Out");
-            if (String.IsNullOrEmpty(folder)) folder = DiagnosticFolder("family-" + family);
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(Paths.Diagnostics, "family-" + family);
+            // The same destination guard every exporter uses: a new folder, no link, no protected root.
+            DqixExportRules.RequireNewFolder(folder);
+            // The glTF exporter makes its own fresh folder, so it is called before this one is made.
+            if (family == "model") return ModelFamilyProof(Value(args, "-Input"), folder);
             Directory.CreateDirectory(folder);
             int limit = 3;
             string requested = Value(args, "-Limit");
@@ -745,6 +883,17 @@ namespace Dqix
             if (family == "audio") return AudioFamilyProof(resolved.Workspace, folder);
             Console.Error.WriteLine("No proof path for family " + family + ".");
             return 3;
+        }
+
+        // Model: the real glTF exporter (the one the Model tab uses) on a model file named by -Input.
+        // The folder must be new and link-free; DqixGltfExport enforces that again for itself.
+        static int ModelFamilyProof(string input, string folder)
+        {
+            if (String.IsNullOrEmpty(input) || !File.Exists(input)) { Console.Error.WriteLine("No model at " + input); return 3; }
+            DqixGltfExport.Result result = DqixGltfExport.Export(input, null, folder);
+            Console.Out.WriteLine("model " + input + ": " + result.Summary);
+            Console.Out.WriteLine("wrote " + result.GltfPath + " (" + result.GltfBytes + " B) and " + result.BinPath + " (" + result.BinBytes + " B), images " + result.Images);
+            return File.Exists(result.GltfPath) ? 0 : 1;
         }
 
         // Animation: the existing clip export writes a JSON document per clip. The summary is the reader's

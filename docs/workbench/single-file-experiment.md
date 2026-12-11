@@ -194,6 +194,22 @@ and WinForms opened an invisible error dialog inside the `WM_PRINT` dispatch. Se
 `docs/workbench/movie-paint-stall.md` for the stack. After the fix: **six runs, six finished,
 `player.png` written every time**, each with the same 99.67 s MP4.
 
-The current build is recorded in `docs/workbench/inf-portability-status.md`: 136,623,616 bytes,
-SHA-256 `4045d3af…f6141c10`, 19 release-guard checks. That file is the current truth; the sizes above
-are the dated measurements that led to it.
+## Result 2026-12-11 (final): .NET notices, the census and the subprocess proofs
+
+The download is **136,647,680 bytes**, SHA-256
+`09ccb4b24187a43c99ada09bb0d98c15a806fd0ef1cacc5dec74721246a782b6`. `DotNet-LICENSE.txt`
+(9,519 B) and `DotNet-THIRD-PARTY-NOTICES.txt` (94,576 B) ship beside it and are installed into
+`Runtime\tools\dotnet` with the runtime copy. `Release-DqixSingleFile.ps1 -SkipBuild` passes **23
+checks, 0 failed**, guarded start 4.4 s, including both .NET notice files in the download folder and
+in the workspace.
+
+`Test-DqixApiculaWrites.ps1` converts one real `s224a.nsbmd` through the one-file app with private
+TEMP, TMP and LOCALAPPDATA: **12 checks, 0 failed**, 19 output files (131,872 B) under
+`<ws>\Staging\apicula\<id>`, and every private root, the install folder, APPDATA and the profile
+unchanged. `Test-DqixRuntimeWrites.ps1` still passes (12 checks, 33 workspace files).
+
+The current build and every suite are recorded in `docs/workbench/inf-portability-status.md`. That
+file is the current truth; the sizes above are the dated measurements that led to it. The build is
+testable but still **not certified**: the fresh-machine/offline pass in
+`docs/workbench/release-checklist.md` is an owner test that has not run yet, and Windows 10, a
+network trace and a machine with TEMP redirected by policy are still unproved.

@@ -25,7 +25,9 @@ namespace Dqix.Bootstrap
             "ffmpeg.exe", "LICENSE.txt", "README.txt",
             "apicula-latest-windows\\apicula.exe",
             "apicula-latest-windows\\LICENSE.txt",
-            "apicula-latest-windows\\SOURCE.txt"
+            "apicula-latest-windows\\SOURCE.txt",
+            "dotnet\\LICENSE.txt",
+            "dotnet\\ThirdPartyNotices.txt"
         };
 
         [DllImport("kernel32.dll", SetLastError = true)]

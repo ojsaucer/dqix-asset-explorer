@@ -16,9 +16,9 @@ workspace folder, which the user picks and the tool never guesses.
 ## 2. What the app needs from the machine
 
 - Nothing installed: no .NET runtime, no PowerShell, no FFmpeg, no administrator rights.
-- Only the one file `DQIXAssetExplorer.exe`. The FFmpeg licence and its build note and the Apicula
-  licence and source note are published beside it and must stay beside it while the user reads them;
-  they are not needed to run.
+- Only the one file `DQIXAssetExplorer.exe`. The FFmpeg licence and build note, the Apicula licence
+  and source note, and the .NET licence and third-party notices are published beside it and must stay
+  beside it while the user reads them; they are not needed to run.
 - A folder the user picks as the workspace. Everything the app writes goes there.
 
 ## 3. What it must never write
@@ -34,20 +34,40 @@ workspace folder, which the user picks and the tool never guesses.
 
 `Release-DqixSingleFile.ps1` checks these rules on every release build and fails when one breaks.
 
-## 4. Fresh-machine run, step by step
+## 4. Fresh-machine and offline run, step by step
 
-1. Copy `DQIXAssetExplorer.exe` into an empty folder, for example `C:\Users\<you>\Desktop\dqix`.
-2. Double-click it. If a folder dialog appears, choose an empty folder for the data, for example
+This is the approved owner test on the owner's own Windows machine. It is not a clean-room run and no
+separate clean-room environment is started.
+
+1. Copy `DQIXAssetExplorer.exe` and its six notice files into an empty folder, for example
+   `C:\Users\<you>\Desktop\dqix`. Disconnect the network now and keep it off for steps 2 to 8.
+2. Double-click the exe. If a folder dialog appears, choose an empty folder for the data, for example
    `D:\dqix-data`. The launcher unpacks itself into `<workspace>\Runtime\app` (about 5 seconds, with a
    progress window) and starts the app.
-3. The app asks for the ROM when no prepared build is found. Choose your `.nds` file.
+3. The app asks for the ROM when no prepared build is found. Choose your clean USA `.nds` file.
 4. Wait for preparation. The window shows the stages. A completed stage is reused on the next run.
 5. When preparation finishes, the viewer opens. Check the title bar names the ROM hash and the build.
-6. Try one export of each kind you care about: a texture (PNG), a model (DAE and PNG), a map, a
-   symbol, an audio clip, and a movie (MP4). Each dialog refuses to overwrite an existing file.
+6. Export one of each kind: a texture (PNG), a model (DAE and PNG), a map, a symbol, an audio clip,
+   and a movie (MP4). Each dialog refuses to overwrite an existing file.
 7. Close the app. Look at the workspace: `Runtime`, `Staging`, `Diagnostics`, `Exports`, and the build
    folder. `Staging` must be empty of files.
-8. Run the app again. It must open the prepared build without preparing it again.
+8. Start the app again, still offline. It must open the prepared build without preparing it again.
+
+### Pass criteria
+
+A pass has all of these, with the network off for steps 2 to 8:
+
+- The app starts from the one file with no .NET, PowerShell, Apicula or FFmpeg installed by the user.
+- The title bar names the expected ROM hash and a prepared build; preparation reaches the viewer.
+- Every export in step 6 opens, and the model's DAE and PNG files both exist.
+- The download folder still holds exactly the exe and six notices; the workspace holds the writes.
+- `%TEMP%` has no new `.net` or `DQIXAssetExplorer` entry; the app wrote nothing to AppData,
+  LocalAppData or the profile; the download folder and install folder are unchanged.
+- Step 8 opens the same build with no preparation and no network.
+
+A failure is any of: a missing-runtime or download error, a prompt for .NET or a tool, a write outside
+the workspace, an export that does not open, or a second preparation in step 8. Record the step
+number, the exact message and the workspace `Diagnostics` folder.
 
 ## 5. What to check after the run
 
@@ -64,9 +84,11 @@ Get-ChildItem $env:TEMP -Filter '.net' -ErrorAction SilentlyContinue
 Get-ChildItem $env:TEMP -Filter 'DQIXAssetExplorer' -ErrorAction SilentlyContinue
 ```
 
-Expected: the size and SHA-256 printed by `Release-DqixSingleFile.ps1` for this release, one file in
-the download folder, no `.net` or `DQIXAssetExplorer` entry in `%TEMP%`, and four notice files beside
-the download: `FFmpeg-LICENSE.txt`, `FFmpeg-NOTICE.txt`, `Apicula-LICENSE.txt` and `Apicula-SOURCE.txt`.
+Expected: **136,647,680 bytes**, SHA-256
+`09ccb4b24187a43c99ada09bb0d98c15a806fd0ef1cacc5dec74721246a782b6` for this build, one file in the
+download folder, no `.net` or `DQIXAssetExplorer` entry in `%TEMP%`, and six notice files beside the
+download: `FFmpeg-LICENSE.txt`, `FFmpeg-NOTICE.txt`, `Apicula-LICENSE.txt`, `Apicula-SOURCE.txt`,
+`DotNet-LICENSE.txt` and `DotNet-THIRD-PARTY-NOTICES.txt`.
 
 ## 6. If something fails
 

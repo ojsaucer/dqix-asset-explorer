@@ -44,6 +44,13 @@
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <!-- The .NET runtime is embedded by the self-contained publish. Its licence and third-party
+         notices ship beside the exe and in the workspace notices folder, so the embedded runtime
+         carries its own terms. -->
+    <None Include="..\..\tools\dotnet\LICENSE.txt;..\..\tools\dotnet\ThirdPartyNotices.txt"
+          Link="dotnet\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\apicula-latest-windows\apicula.exe;..\..\apicula-latest-windows\LICENSE.txt;..\..\apicula-latest-windows\SOURCE.txt"
           Link="apicula-latest-windows\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"

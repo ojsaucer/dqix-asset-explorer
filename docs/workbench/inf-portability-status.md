@@ -9,8 +9,8 @@ Every number below was measured on this machine. The command that produced it is
 Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
-- The download is **136,623,616 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `4045d3afd282d9548933c3383ca89bc56ede50546aa1c18bcc08f546f6141c10` for the build of this date.
+- The download is **136,647,680 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
+  `09ccb4b24187a43c99ada09bb0d98c15a806fd0ef1cacc5dec74721246a782b6` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -19,10 +19,12 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
   and replaces only a different file. A copy is written to `.incoming` and moved, so a kill cannot
   leave a half tool at the name the converter rule reads.
 - Third-party notices: `FFmpeg-LICENSE.txt`, `FFmpeg-NOTICE.txt` (LGPL), `Apicula-LICENSE.txt`
-  (0BSD) and `Apicula-SOURCE.txt` (source URL and shipping location) are written beside the download
-  and installed into `Runtime\tools` with the tools. Apicula has no source-availability condition;
-  its source URL is still supplied.
-- `Release-DqixSingleFile.ps1 -SkipBuild`: exit 0, **19 checks, 0 failed**, guarded start 3.2 s.
+  (0BSD), `Apicula-SOURCE.txt` (source URL and shipping location), `DotNet-LICENSE.txt` (Microsoft
+  .NET Library terms) and `DotNet-THIRD-PARTY-NOTICES.txt` are written beside the download. The tools'
+  notices are installed into `Runtime\tools`; the .NET notices are installed into
+  `Runtime\tools\dotnet`. Apicula has no source-availability condition; its source URL is still
+  supplied. FFmpeg's notice names its source commit.
+- `Release-DqixSingleFile.ps1 -SkipBuild`: exit 0, **23 checks, 0 failed**, guarded start 4.4 s.
   The guard checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools,
   APPDATA and the user profile.
 - Not certified: no fresh-machine test, no Windows 10 test, no offline network trace, and the
@@ -44,10 +46,13 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 - A run that writes to the workspace `Roms` folder is refused: the one-file app exits **1** with
   `Export refused ... inside a protected location` and leaves no file. The same app accepts
   `Exports\movie`, which is the exception `ProtectExports` now registers (`AllowFolder`).
+- Apicula subprocess `tests\v1-01\Test-DqixApiculaWrites.ps1`: **12 checks, 0 failed**. One real
+  `s224a.nsbmd` from `s224a.chr` converted through the one-file app: **19 files, 131,872 bytes**, all
+  under `<ws>\Staging\apicula\<id>`, including `s224a.dae`. Private TEMP, private LOCALAPPDATA, the
+  current directory, the install folder, APPDATA and the profile were unchanged.
 - The `FileSystemWatcher` recorded **0 events**; the before/after SHA-256 and path snapshots are the
   evidence. A watcher count of 0 is not a pass by itself.
-- Not proved: an Apicula model conversion (the movie export is the only subprocess exercised), the
-  GUI export dialogs, and a machine where the user's TEMP is redirected by policy.
+- Not proved: the GUI export dialogs, and a machine where the user's TEMP is redirected by policy.
 
 ## INF-03 Transactional preparation
 
@@ -58,6 +63,7 @@ Existing, re-run on the retail prepared build:
 | `Test-DqixPreparationTransaction.ps1` | 20 | pass: kill after staging, recovery, receipt tamper, reuse |
 | `Test-DqixPreparationLock.ps1` | 9 | pass: two processes, one lock |
 | `Test-DqixPreparationRepair.ps1` | 25 | pass: moved build, junction refusal, repair |
+| `Test-DqixPreparationGeneration.ps1` | 10 | pass: pointer A survives a refused activation of B; B activates only after its checkpoint appears; A is still on disk |
 
 A failed stage restores the previous output in `PrepareService.RunStage`; the next run reads the
 journal in `PreparationTransaction.Recover`. A build name is content-derived, so a changed input is
@@ -65,19 +71,34 @@ a new generation, and the activation pointer is written only after every stage s
 
 The `INCOMPLETE.txt` marker is now deleted **after** activation returns true. A complete build with
 no checkpoint is not activated and keeps its marker, so it cannot look finished while no pointer
-names it. This ordering change compiles and the existing transaction suite still passes; it has no
-dedicated failed-activation test, so it is implemented, not verified.
+names it. The generation test proves the pointer bytes stay on A when B has no checkpoint, and that
+B becomes the pointer only after its checkpoint exists.
 
 Not tested: cancellation through the app's token (the tests kill the process), interrupted
-dependency extraction, failed activation at the pointer, and a whole-generation test that opens the
-old checkpoint after a later stage fails. These are gaps, not passes. The per-stage transaction does
-not make a new generation for every attempt; a later failure in the same build folder leaves that
-build marked incomplete even though another complete generation may exist.
+dependency extraction, and a full prepare that fails after some stages in the same build folder. The
+per-stage transaction does not make a new generation for every attempt; a later failure in the same
+build folder leaves that build marked incomplete even though another complete generation may exist.
+The generation test covers the pointer rule, not that full prepare scenario.
+
+Requested generation scenarios and the evidence that covers each:
+
+| Scenario | Evidence |
+| --- | --- |
+| cancellation | **not tested**: the tests kill the process, they do not cancel the token |
+| forced termination | `Test-DqixPreparationTransaction.ps1`: kill after staging, recovery |
+| failed stage replacement | `Test-DqixPreparationTransaction.ps1`: restore previous output |
+| corrupted receipts | `Test-DqixPreparationTransaction.ps1`: receipt tamper is refused |
+| interrupted extraction | **not tested** |
+| concurrent preparation | `Test-DqixPreparationLock.ps1`: two processes, one lock |
+| relocation | `Test-DqixPreparationRepair.ps1`: moved build, repair |
+| failed activation | `Test-DqixPreparationGeneration.ps1`: B without a checkpoint is refused, pointer stays A |
+| recovery | `Test-DqixPreparationTransaction.ps1` and `Test-DqixPreparationRepair.ps1` |
 
 ## INF-04 Archive compatibility
 
 Landed in `src/DqixDesktop/DqixModelResources.cs` (`DqixArchiveView`) and proved by
-`tests\v1-01\Test-DqixArchiveReaders.ps1`: **28 checks, 0 failed**.
+`tests\v1-01\Test-DqixArchiveReaders.ps1`: **28 checks, 0 failed**; the full tree by
+`tests\v1-01\Test-DqixArchiveCensus.ps1`: **9 checks, 0 failed**.
 
 | Case | Evidence |
 | --- | --- |
@@ -92,10 +113,12 @@ Landed in `src/DqixDesktop/DqixModelResources.cs` (`DqixArchiveView`) and proved
 | Shift-JIS PAC name | a synthetic PAC with a three-character Japanese name reads as one named member; the reader re-encodes the name and refuses a changed byte |
 | No overwrite | a second member write to the same name is refused and the first hash is kept |
 
-Not proved by this suite: a real file whose PAC name bytes are non-ASCII (the sampled files hold
-ASCII names), the full 342-chain / 1,471-member / 478-animation corpus, and compressed animation
-wrappers as a corpus. `DqixArchiveView` decodes LZ10 members and the existing animation reader
-parses BCA0/BTA0/BTP0/BMA0, but no corpus count was run here.
+Full census, `-ArchiveCensus` over the prepared `UNPACKED` tree: **5,926 candidate containers**
+read, **78,820 members**, **78,820 named**, **11,166 compressed members decoded**, **9,930
+animation members**, **8 non-ASCII member names**, **0 refusals**. By kind: NARC 4,129, GPC2 1,671,
+PAC 126. Every PAC terminator and step, every NARC block and every GPC2 member passed the reader's
+checks; a refusal would have been printed with its path and cause. The tree has no file-level GPC1;
+the prefixed GPC1 case is the reader test's `ev99_liner.gp1` (2 members, both NARC).
 
 ## INF-05 Export safety
 
@@ -108,10 +131,12 @@ parses BCA0/BTA0/BTP0/BMA0, but no corpus count was run here.
 - `ProtectExports` now registers `<workspace>\Exports` with `AllowFolder` before it protects the
   workspace, so the contract's export folder is usable and every other managed folder stays
   protected. The one-file app was run against `Roms`: exit 1, refusal, no file.
-- The basket is the shared contract for gameplay, package and animation exports. A per-exporter
-  matrix (texture, model/gltf, map, audio, movie, font) is not complete: `DqixTextureExport` and
-  `DqixModelResources` write one file through `RequireNewFile`, while some multi-file writers create
-  their own destination. Those need the same junction test one by one.
+- Per-family matrix `tests\v1-01\Test-DqixExportFamilies.ps1`: **25 checks, 0 failed**. Package,
+  animation, map, model/glTF, movie, audio and font each refused a junction destination and left its
+  target empty; a normal new folder under `Exports` was accepted for the package and for the model,
+  and both wrote files. Texture is not in that matrix; its destination uses `RequireNewFile` but was
+  not junction-tested. Runtime caches, indexes, settings and logs are covered by the static and
+  runtime write audits, not by a per-writer junction test.
 
 ## Reproduce
 
@@ -120,6 +145,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-DqixSingleFile.p
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Release-DqixSingleFile.ps1 -SkipBuild
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixRuntimeWrites.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixArchiveReaders.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixArchiveCensus.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixApiculaWrites.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixExportBasket.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixExportFamilies.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixPreparationGeneration.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixPreparationTransaction.ps1 -PreparedBuild <build>
 ```
