@@ -197,6 +197,35 @@ The run before this one stopped at 1,466. Sixty files name a part 256 pixels wid
 refuses a wide version-4 part without an approval. The next part shows the bytes first, then the
 decision.
 
+
+### Pattern batch: does the frame texture change?
+
+Every `.nsbtp` file in the workspace export was read (1,092 files, no cap). For each file the tool took the
+texture named at frame 0 and the texture named at the middle frame (`frames / 2`), looked both up in the
+model's own `.nsbmd` textures, and compared the decoded texels. One process, timed per file, stopped at
+600 s; it finished in 173 s, so no group split was needed.
+
+Pass 1, every model whose textures the model file holds (1,092 files, 158.0 ms per file):
+
+| Result | Files |
+| --- | --- |
+| texture changes between frame 0 and the middle frame | 816 |
+| texture is the same | 262 |
+| pattern clip with zero tracks | 10 |
+| no model file next to the pattern file | 4 |
+
+All 816 change because the texture *name* at frame 0 differs from the name at the middle frame; there were
+zero files where the name stayed the same and only the texels differed.
+
+Pass 2, the 14 remaining files where pass 1 could not read a texture (10 files have no tracks, 4 have no
+model file). Each model file in that group was converted with apicula: the converter wrote 0 PNGs, so there
+was no frame texture to compare. Pass 2 finds **0** more models that change texture.
+
+Cell animation is not proven. The workspace holds 262 `NCER`/`NANR` files under `TEXTURE_2D/pac`
+(for example `d0000069/entry_00002/inst_obj.NCER` with `entry_00003/inst_obj.NANR`), and
+`DqixNitroCell.cs` already reads cell banks. The 78 `.spr` files in `TEXTURE_EXPORT` contain none of the
+`NCER`/`NANR` magics, so the cell animation must be read from those `NCER`/`NANR` files, not from the
+`.spr` bundles.
 ### The bytes of one file: `dqa_01_en.spr`, 49,822 bytes
 
 Header, read as little-endian 16-bit words:
