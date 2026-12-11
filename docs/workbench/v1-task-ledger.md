@@ -22,6 +22,8 @@ A build is not evidence of a working window. A valid file is not evidence of a f
 | Never open the Explorer window for the owner, and never leave one open on his desktop. An automated run may start a window only if that run closes it. Open the window only when the owner asks. | Owner, 2026-12-11 | yes |
 | A number taken while the preparation or the gate holds the machine states that load beside the number. | Owner, 2026-12-11 | yes |
 | An empty register cell is a refusal to claim. Fill it from our own run only, never from another project's claim. | Owner, 2026-12-11 | yes |
+| A helper that exists twice must change in both copies in one commit, and `tests/workbench/helper-port-drift.json` is refreshed in that same commit. The five pairs are `DqixModelResources`, `DqixTextureCatalog`, `DqixTextureExport`, `DqixTextureViewer`, `DqixViewerStartup`. | Agent 04, after the gate-full6 failure | yes |
+| No full gate after every merge. Run the suites a change touches, alone. Run one full gate only when the tree is stable: no agent has an unmerged turn in flight and no shared file is about to be edited. Say when that is. | Owner, 2026-12-11 | yes |
 
 ## 1. Gate state
 

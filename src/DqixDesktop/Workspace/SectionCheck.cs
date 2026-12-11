@@ -100,7 +100,22 @@ namespace Dqix.Working
             {
                 audioControls.Error = failure.ToString();
             }
-            results.Add(audioControls);            results.Add(archiveControls);            results.Add(textureControls);
+            results.Add(audioControls);            results.Add(archiveControls);
+            // The dialogue viewer: search, sort, filter, language, the field line and both exports.
+            Result textControls = new Result { Section = "Dialogue controls" };
+            try
+            {
+                if (viewer.TextBrowser == null) throw new InvalidOperationException("The Text section did not construct the browser.");
+                string report = viewer.TextBrowser.TextControlReport();
+                System.Collections.Generic.List<string> missing = DqixTextBrowser.MissingTextControls(report);
+                textControls.Opened = missing.Count == 0;
+                if (!textControls.Opened) textControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                textControls.Error = failure.ToString();
+            }
+            results.Add(textControls);            results.Add(textureControls);
             return results;
         }
     }

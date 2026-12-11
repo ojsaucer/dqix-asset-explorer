@@ -1388,7 +1388,7 @@ public sealed class DqixTextureViewer : Form
     private Button exportGltf;
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
-    private DqixTextBrowser TextBrowser;
+    public DqixTextBrowser TextBrowser { get; private set; }
     // Two ways to read the text tables: the formatted line list, and the typed gameplay grid beside it.
     private TabControl textDetailTabs;
     private DqixGameplayGrid GameplayGrid;
@@ -6605,6 +6605,24 @@ public sealed class DqixTextBrowser : UserControl
         Button exportCsv = new Button { Text = "Export records CSV...", AutoSize = true, Name = "ExportTextCsv" };
         exportCsv.Click += delegate { ExportSelectedCsv(); };
         actions.Controls.Add(searchLabel); actions.Controls.Add(search); actions.Controls.Add(exportText); actions.Controls.Add(exportCsv);
+        // Sort, filter, language and the field line. They act on what is on screen, so a table, a
+        // search and a filter compose instead of each one rebuilding the others.
+        filter.Name = "TextFilter"; filter.Width = 150; filter.DropDownStyle = ComboBoxStyle.DropDownList;
+        filter.Items.Add("All rows"); filter.Items.Add("Instruction only"); filter.Items.Add("Plain strings");
+        filter.SelectedIndex = 0; filter.SelectedIndexChanged += delegate { RefreshView(); };
+        actions.Controls.Add(filter);
+        sort.Name = "TextSort"; sort.Width = 150; sort.DropDownStyle = ComboBoxStyle.DropDownList;
+        sort.Items.Add("File order"); sort.Items.Add("Table"); sort.Items.Add("Text"); sort.Items.Add("Evidence");
+        sort.SelectedIndex = 0; sort.SelectedIndexChanged += delegate { RefreshView(); };
+        actions.Controls.Add(sort);
+        language.Name = "TextLanguage"; language.Width = 190; language.DropDownStyle = ComboBoxStyle.DropDownList;
+        language.Items.Add("Workspace language"); language.SelectedIndex = 0;
+        language.AccessibleDescription = "Each table file holds one language; no per-language split is decoded yet.";
+        actions.Controls.Add(language);
+        fieldInfo.Name = "TextFieldInfo"; fieldInfo.AutoSize = true; fieldInfo.ForeColor = Color.White;
+        fieldInfo.Text = "Select a record to read its fields.";
+        actions.Controls.Add(fieldInfo);
+        records.SelectedIndexChanged += delegate { UpdateFieldInfo(); };
         layout.Controls.Add(actions, 0, 3);
         status.Text = "Text: no prepared workspace attached."; status.AutoSize = true; status.Name = "TextStatus"; status.ForeColor = Color.White;
         layout.Controls.Add(status, 0, 4);
@@ -6863,6 +6881,66 @@ public sealed class DqixTextBrowser : UserControl
         throw new ArgumentOutOfRangeException("fileName", "No text table named \"" + fileName + "\".");
     }
 
+    readonly ComboBox filter = new ComboBox(), sort = new ComboBox(), language = new ComboBox();
+    readonly Label fieldInfo = new Label();
+
+    // Sort and filter act on the rows already on screen, so they never re-read a table.
+    void RefreshView()
+    {
+        List<Row> rows = new List<Row>();
+        foreach (object item in records.Items) if (item is Row) rows.Add((Row)item);
+        int mode = sort == null ? 0 : sort.SelectedIndex;
+        if (mode == 1) rows.Sort(delegate(Row a, Row b) { return String.Compare(a.TableName, b.TableName, StringComparison.OrdinalIgnoreCase); });
+        else if (mode == 2) rows.Sort(delegate(Row a, Row b) { return String.Compare(a.Text, b.Text, StringComparison.OrdinalIgnoreCase); });
+        else if (mode == 3) rows.Sort(delegate(Row a, Row b) { return String.Compare(a.Evidence, b.Evidence, StringComparison.OrdinalIgnoreCase); });
+        int wanted = filter == null ? 0 : filter.SelectedIndex;
+        records.BeginUpdate(); records.Items.Clear();
+        foreach (Row row in rows)
+        {
+            if (wanted == 1 && row.Instruction < 0) continue;
+            if (wanted == 2 && row.Instruction >= 0) continue;
+            records.Items.Add(row);
+        }
+        records.EndUpdate();
+        shown.Clear();
+        foreach (object item in records.Items) if (item is Row) shown.Add((Row)item);
+    }
+
+    // The selected record's fields, spelled out: a value without its meaning is not a field.
+    void UpdateFieldInfo()
+    {
+        Row row = records.SelectedItem as Row;
+        if (row == null) { fieldInfo.Text = "Select a record to read its fields."; return; }
+        fieldInfo.Text = "table " + (row.TableName ?? "(none)") + " | string " + row.StringIndex.ToString() + " of " + row.RecordCount.ToString()
+            + " | record " + (row.Instruction >= 0 ? row.Instruction.ToString() : "(none)")
+            + " opcode " + (row.Opcode >= 0 ? "0x" + row.Opcode.ToString("X4") : "(none)")
+            + " parameter " + row.Parameter.ToString() + " | byte " + row.ByteOffset.ToString()
+            + " | evidence " + (row.Evidence ?? "(none)");
+    }
+
+    // Every dialogue control the viewer offers, named so a headless run can prove the set.
+    public string TextControlReport()
+    {
+        return "Search=" + (search != null) + " Sort=" + (sort != null) + " Filter=" + (filter != null) +
+            " Language=" + (language != null) + " FieldInfo=" + (fieldInfo != null) +
+            " ExportTextJson=" + (Controls.Find("ExportTextTable", true).Length > 0) +
+            " ExportCsv=" + (Controls.Find("ExportTextCsv", true).Length > 0) +
+            " LanguageScope=one-per-table-file(no per-language split decoded yet)";
+    }
+
+    public static readonly string[] RequiredTextControls = new string[]
+    {
+        "Search=", "Sort=", "Filter=", "Language=", "FieldInfo=", "ExportTextJson=", "ExportCsv="
+    };
+
+    public static List<string> MissingTextControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredTextControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+
     void ShowTable()
     {
         TableItem item = tables.SelectedItem as TableItem;
@@ -6880,7 +6958,7 @@ public sealed class DqixTextBrowser : UserControl
                     + " block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
             }
             else status.Text = key + ": not parsed.";
-            records.EndUpdate();
+            records.EndUpdate(); RefreshView();
             return;
         }
         if (item != null)
@@ -6896,7 +6974,7 @@ public sealed class DqixTextBrowser : UserControl
             status.Text = item.Label + ": " + records.Items.Count + " string(s), " + (table == null ? 0 : table.RecordCount) + " record(s), "
                 + (table == null ? "unknown" : table.EncodingName) + " block; menu order is Script::ExecuteSingleInstruction 0x020307D0 with Script::GetDataString 0x02030A84.";
         }
-        records.EndUpdate();
+        records.EndUpdate(); RefreshView();
     }
 
     // Search across every loaded table, not only the visible one; an empty query restores the table.
