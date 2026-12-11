@@ -160,14 +160,26 @@ namespace Dqix.Preparation
             string data = Path.GetFullPath(buildDirectory);
             // The same transaction path a full preparation takes: what an interrupted process left is put
             // back, then this build is held for this run.
-            using (PreparationLock held = PreparationLock.Acquire(data))
+            using (PreparationLock held = Refused(() => PreparationLock.Acquire(data), stageName))
             {
-                ReportRecovery(PreparationTransaction.Recover(data, token), progress);
+                RecoveryOutcome recovered = Refused(() => PreparationTransaction.Recover(data, token), stageName);
+                ReportRecovery(recovered, progress);
                 StageOutcome outcome = new StageOutcome { Name = stageName };
                 outcome.Status = RunStage(data, identity, stage, null, sourceRoot, token, progress, outcome);
                 progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
                 return outcome.Status;
             }
+        }
+
+        /// <summary>
+        /// A refusal before the stage changed anything is reported as one sentence, not as a crash: the
+        /// single-stage switch runs outside the program's handler, so the message is the whole report.
+        /// </summary>
+        static T Refused<T>(Func<T> action, string stageName)
+        {
+            try { return action(); }
+            catch (PreparationRefusedException) { throw; }
+            catch (IOException error) { throw new PreparationRefusedException("Stage " + stageName + " refused: " + error.Message, error); }
         }
 
         static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)

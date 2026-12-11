@@ -113,6 +113,9 @@ namespace Dqix.Working
         /// </summary>
         static Located Accept(string checkpoint, string pointer, string scope, Scan scan)
         {
+            // Every candidate passes this screen, whichever route found it: a checkpoint reached through
+            // a junction or a link is not read, because the build it names may not be the one here.
+            if (!Screened(checkpoint, scan)) return null;
             string build = BuildActivation.BuildOf(checkpoint);
             BuildActivation activation = BuildActivation.Evaluate(build);
             if (!activation.Usable)
@@ -148,6 +151,21 @@ namespace Dqix.Working
             }
             Located accepted = Accept(resolved, path, scope, scan);
             return accepted;
+        }
+
+        /// <summary>True when the path has no junction, symbolic link or mount point in it.</summary>
+        static bool Screened(string checkpoint, Scan scan)
+        {
+            try
+            {
+                AtomicFile.Resolve(checkpoint);
+                return true;
+            }
+            catch (IOException error)
+            {
+                scan.Rejected.Add("Checkpoint " + checkpoint + " is refused: " + error.Message);
+                return false;
+            }
         }
 
         static string Text(Dictionary<string, object> row, string name)

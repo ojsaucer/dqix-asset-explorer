@@ -29,7 +29,7 @@ namespace Dqix.Preparation
             }
             catch (IOException error)
             {
-                throw new IOException("Another preparation is using this build; wait for it to finish or start it on a separate workspace. Build: "
+                throw new PreparationRefusedException("Another preparation is using this build; wait for it to finish or start it on a separate workspace. Build: "
                     + build + " (" + error.Message + ")", error);
             }
         }
@@ -104,7 +104,11 @@ namespace Dqix.Preparation
             // A junction, a symbolic link or a mount point under a stage's name is not stage output. It is
             // refused before the journal is written, so nothing is moved and nothing outside the build is
             // touched.
-            if (Directory.Exists(transaction.TargetPath)) AtomicFile.Resolve(transaction.TargetPath);
+            if (Directory.Exists(transaction.TargetPath))
+            {
+                try { AtomicFile.Resolve(transaction.TargetPath); }
+                catch (IOException error) { throw new PreparationRefusedException("Stage " + stage + " refused: " + error.Message, error); }
+            }
             // The kept-aside name is fixed now, so the journal can name it before the folder is moved.
             transaction.PreviousPath = transaction.TargetPath + ".previous-" + transaction.TransactionId;
             transaction.StagingPath = stagingName;

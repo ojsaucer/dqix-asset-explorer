@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Dqix.Preparation
 {
@@ -47,9 +49,71 @@ namespace Dqix.Preparation
 
         public static bool Inside(string path, string root)
         {
-            string inner = Resolve(path).TrimEnd('\\') + "\\";
-            string outer = Resolve(root).TrimEnd('\\') + "\\";
+            string inner = Canonical(path).TrimEnd('\\') + "\\";
+            string outer = Canonical(root).TrimEnd('\\') + "\\";
             return inner.StartsWith(outer, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// The path the operating system will really use: every junction, symbolic link and mount point
+        /// in it is followed, and the drive letter and the case are the ones the volume reports. A
+        /// containment check on this string cannot be fooled by a link. A part of the path that does not
+        /// exist yet is kept as written, because it has no handle to ask.
+        /// </summary>
+        public static string Canonical(string path)
+        {
+            if (String.IsNullOrWhiteSpace(path)) throw new ArgumentException("A local path is required.");
+            string full = Path.GetFullPath(path);
+            string existing = full;
+            string rest = String.Empty;
+            while (!String.IsNullOrEmpty(existing) && !Directory.Exists(existing) && !File.Exists(existing))
+            {
+                rest = String.IsNullOrEmpty(rest) ? Path.GetFileName(existing) : Path.Combine(Path.GetFileName(existing), rest);
+                existing = Path.GetDirectoryName(existing);
+            }
+            if (String.IsNullOrEmpty(existing)) return full;
+            string real = FinalPath(existing);
+            if (String.IsNullOrEmpty(real)) return full;
+            return String.IsNullOrEmpty(rest) ? real : Path.Combine(real, rest);
+        }
+
+        const uint FileFlagBackupSemantics = 0x02000000;
+        const uint OpenExisting = 3;
+        const uint ShareAll = 7;
+        static readonly IntPtr InvalidHandle = new IntPtr(-1);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFinalPathNameByHandleW(IntPtr handle, StringBuilder buffer, uint length, uint flags);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr handle);
+
+        /// <summary>The final path of an existing file or folder, or null when the system will not say.</summary>
+        static string FinalPath(string existing)
+        {
+            IntPtr handle = CreateFileW(existing, 0, ShareAll, IntPtr.Zero, OpenExisting, FileFlagBackupSemantics, IntPtr.Zero);
+            if (handle == InvalidHandle) return null;
+            try
+            {
+                StringBuilder buffer = new StringBuilder(1024);
+                uint length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+                if (length == 0) return null;
+                if (length >= buffer.Capacity)
+                {
+                    buffer = new StringBuilder((int)length + 1);
+                    length = GetFinalPathNameByHandleW(handle, buffer, (uint)buffer.Capacity, 0);
+                    if (length == 0) return null;
+                }
+                string text = buffer.ToString();
+                // The volume form is \\?\C:\folder or \\?\UNC\server\share; both name the same place.
+                if (text.StartsWith("\\\\?\\UNC\\", StringComparison.Ordinal)) return "\\\\" + text.Substring(8);
+                if (text.StartsWith("\\\\?\\", StringComparison.Ordinal)) return text.Substring(4);
+                return text;
+            }
+            finally { CloseHandle(handle); }
         }
 
         /// <summary>
