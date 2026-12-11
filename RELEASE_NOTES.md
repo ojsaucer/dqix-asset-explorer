@@ -105,3 +105,9 @@ The catalog load (27 seconds on the full prepared workspace) and the gameplay re
 on a worker. A Cancel button stops each one. A cancelled catalog load keeps the list that was already
 shown, and a cancelled export deletes the folder it made, so no half-written export is left behind.
 The window keeps answering while they run.
+
+## Single-file build
+
+`Build-DqixSingleFile.ps1` publishes the viewer as one executable. It keeps its
+temporary folders inside the workspace. Its files must be listed in
+`dqix-release-files.json`, and `Test-DqixSingleFile.ps1` checks the bundle.

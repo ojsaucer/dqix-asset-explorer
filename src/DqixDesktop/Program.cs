@@ -23,6 +23,18 @@ namespace Dqix
         [STAThread]
         static int Main(string[] args)
         {
+            // A single file started without its launcher has no extraction base, so the host unpacks
+            // into the system TEMP folder. It starts itself once with the base inside the workspace;
+            // every piece of real work then happens in the child, and the parent only waits.
+            int? restarted = RestartInsideWorkspace(args);
+            if (restarted.HasValue) return restarted.Value;
+            // From one file, with no base and no workspace to redirect the next start, a mode that must
+            // run without a person would work from the host's system TEMP extraction. It stops instead.
+            if (IsBundle() && DqixRuntimeLayout.ExtractionBase() == null && !WorkspaceNamed(args) && HeadlessMode(args))
+            {
+                Console.Error.WriteLine("No workspace was chosen. Pass -Workspace <folder>. This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace.");
+                return 1;
+            }
             // Shift-JIS names appear in GPC archives; register the provider before any decode.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             Application.EnableVisualStyles();
@@ -99,6 +111,9 @@ namespace Dqix
             // Real files from the prepared workspace through the exports that exist today, one family per
             // argument: -FamilyProbe animation|package|map|font|movie|audio|cell.
             if (HasSwitch(args, "-FamilyProbe")) return FamilyProbe(args);
+            // Where the verified converter was found on this machine, and how it was found. A published
+            // single file has none beside itself, so this prints the folder the rule chose.
+            if (HasSwitch(args, "-ConverterProbe")) return ConverterProbe(args);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -107,7 +122,7 @@ namespace Dqix
                 string testRom = Value(args, "-Prepare");
                 if (!String.IsNullOrEmpty(testRom))
                 {
-                    WorkspaceResolution testRoot = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+                    WorkspaceResolution testRoot = Open(args, true);
                     int prepared = Prepare(args, testRom, testRoot.Workspace);
                     if (prepared != 0) return prepared;
                     if (HasSwitch(args, "-NoOpen")) return 0;
@@ -118,7 +133,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -133,6 +148,75 @@ namespace Dqix
                 }
                 else MessageBox.Show(text, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
+            }
+        }
+
+        /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
+        static bool HeadlessMode(string[] args)
+        {
+            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe");
+        }
+
+        /// <summary>True when the command line or the environment names a workspace folder.</summary>
+        static bool WorkspaceNamed(string[] args)
+        {
+            if (!String.IsNullOrEmpty(Value(args, "-Workspace"))) return true;
+            if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_WORKSPACE"))) return true;
+            return !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"));
+        }
+
+        /// <summary>
+        /// True when this process runs from a single file bundle. The test is whether the entry
+        /// assembly's own file exists beside the process: a folder build has it, a bundle loads the
+        /// assembly from its image and does not. Assembly.Location would answer the same, but the
+        /// compiler warns that it is always empty in a bundle; this test asks the disk instead, so no
+        /// warning is suppressed and no pragma is needed.
+        /// </summary>
+        static bool IsBundle()
+        {
+            try
+            {
+                System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly();
+                if (entry == null) return false;
+                string name = entry.ManifestModule.Name;
+                return !File.Exists(Path.Combine(AppContext.BaseDirectory, name));
+            }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>
+        /// Starts this same build again with DOTNET_BUNDLE_EXTRACT_BASE_DIR inside the workspace and
+        /// returns the child's exit code. Returns null when no restart is needed or possible: a normal
+        /// folder build, an extraction base that is already set, a run the child already made, or no
+        /// workspace to put the base in.
+        /// </summary>
+        static int? RestartInsideWorkspace(string[] args)
+        {
+            if (!IsBundle()) return null;
+            if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable(DqixRuntimeLayout.BundleBaseVariable))) return null;
+            if (Environment.GetEnvironmentVariable("DQIX_BOOTSTRAPPED") == "1") return null;
+            string root = Value(args, "-Workspace");
+            if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
+            if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
+            if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
+            root = Path.GetFullPath(root);
+            string bundle = Path.Combine(Path.Combine(root, "Runtime"), "bundle");
+            Directory.CreateDirectory(bundle);
+            StringBuilder line = new StringBuilder();
+            foreach (string arg in args)
+            {
+                if (line.Length > 0) line.Append(' ');
+                line.Append('"').Append(arg.Replace("\"", "\\\"")).Append('"');
+            }
+            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, line.ToString());
+            start.UseShellExecute = false;
+            start.Environment[DqixRuntimeLayout.BundleBaseVariable] = bundle;
+            start.Environment["DQIX_BOOTSTRAPPED"] = "1";
+            start.Environment["DQIX_WORKSPACE"] = root;
+            using (System.Diagnostics.Process child = System.Diagnostics.Process.Start(start))
+            {
+                child.WaitForExit();
+                return child.ExitCode;
             }
         }
 
@@ -163,6 +247,9 @@ namespace Dqix
                     + (String.IsNullOrEmpty(error.Trim()) ? " with no error" : ": " + error.Trim()));
                 if (readBack.ExitCode != 0) return 3;
             }
+            // A paint that throws must not turn into the thread-exception dialog: in a headless run that
+            // dialog is invisible and waits for a person for ever. The exception is reported instead.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             using (Form host = new Form())
             {
                 host.Width = 300; host.Height = 240; host.ShowInTaskbar = false;
@@ -182,12 +269,20 @@ namespace Dqix
                 int shown = player.FramesShown;
                 Console.Out.WriteLine("frames shown: " + shown.ToString(CultureInfo.InvariantCulture));
                 string png = Path.Combine(outDir, "player.png");
-                using (Bitmap shot = new Bitmap(Math.Max(1, player.Width), Math.Max(1, player.Height)))
+                try
                 {
-                    player.DrawToBitmap(shot, new Rectangle(0, 0, player.Width, player.Height));
-                    shot.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    using (Bitmap shot = new Bitmap(Math.Max(1, player.Width), Math.Max(1, player.Height)))
+                    {
+                        player.DrawToBitmap(shot, new Rectangle(0, 0, player.Width, player.Height));
+                        shot.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    Console.Out.WriteLine("player picture: " + png + " (" + new FileInfo(png).Length.ToString(CultureInfo.InvariantCulture) + " bytes)");
                 }
-                Console.Out.WriteLine("player picture: " + png + " (" + new FileInfo(png).Length.ToString(CultureInfo.InvariantCulture) + " bytes)");
+                catch (Exception picture)
+                {
+                    // A picture is a convenience; a failure is named and the run still reports the data.
+                    Console.Out.WriteLine("player picture: failed, " + picture.GetType().Name + ": " + picture.Message);
+                }
                 string status = player.StatusText;
                 player.Stop();
                 Console.Out.WriteLine("status: " + status);
@@ -196,9 +291,119 @@ namespace Dqix
             return 0;
         }
 
-        static int Run(string[] args, bool validateOnly, bool selfCheck)
+        // The converter rule, measured: the workspace Runtime folder first, then the application folder,
+        // then the folder a single-file bundle extracted itself into. Nothing here reads the system TEMP
+        // folder by itself; the extraction base is read from DOTNET_BUNDLE_EXTRACT_BASE_DIR only.
+        static int ConverterProbe(string[] args)
+        {
+            WorkspaceResolution resolved = Open(args, true);
+            string converter = DqixRuntimeLayout.FindConverter(resolved.Workspace, AppDomain.CurrentDomain.BaseDirectory);
+            Console.Out.WriteLine("workspace: " + resolved.Workspace);
+            Console.Out.WriteLine("workspace.json: " + (File.Exists(Paths.Config) ? Paths.Config : "not written"));
+            Console.Out.WriteLine("extraction base: " + (DqixRuntimeLayout.ExtractionBase() ?? "not set"));
+            Console.Out.WriteLine("converter: " + (converter ?? "not found"));
+            if (converter != null) Console.Out.WriteLine("converter sha256: " + HashFile(converter));
+            Console.Out.WriteLine("movie converter: " + (DqixMovieTools.Locate() ?? "not found"));
+            Console.Out.WriteLine("staging: " + DqixRuntimeLayout.StagingFolder);
+            return converter == null ? 3 : 0;
+        }
+
+        // One workspace for the whole process. Every mode that needs one comes through here, so the
+        // folder is chosen once, its contract is read once, and the runtime layout is configured once.
+        static WorkspacePaths Paths;
+
+        static WorkspaceResolution Open(string[] args, bool headless)
         {
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            string root = resolved.Workspace;
+            if (String.IsNullOrEmpty(root))
+            {
+                if (headless)
+                {
+                    // A single file cannot be sure where its host unpacked itself without a workspace to
+                    // redirect the next start, so this mode stops instead of working from system TEMP.
+                    string extra = IsBundle() && DqixRuntimeLayout.ExtractionBase() == null
+                        ? " This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace."
+                        : String.Empty;
+                    throw new InvalidOperationException("No workspace was chosen. Pass -Workspace <folder>. The application never writes to AppData or to the system TEMP folder." + extra);
+                }
+                using (FolderBrowserDialog pick = new FolderBrowserDialog())
+                {
+                    pick.Description = "Choose the folder DQIX Asset Explorer keeps its data in.";
+                    pick.UseDescriptionForTitle = true;
+                    if (pick.ShowDialog() != DialogResult.OK || String.IsNullOrEmpty(pick.SelectedPath))
+                        throw new InvalidOperationException("No workspace was chosen, so there is nowhere to keep application data.");
+                    root = pick.SelectedPath;
+                    resolved.Source = "folder-picker";
+                }
+            }
+            WorkspacePaths paths = DqixWorkspaceContract.Inspect(root);
+            DqixRuntimeLayout.Configure(paths.Root);
+            DqixMovieTools.UseWorkspace(paths.Root);
+            DqixMovieTools.ExtraRoots.Clear();
+            DqixMovieTools.ExtraRoots.AddRange(DqixRuntimeLayout.ExtractionFolders());
+            // Temporary work left by a crashed run goes now, before anything new is staged.
+            DqixRuntimeLayout.SweepStaging();
+            Paths = paths;
+            resolved.Workspace = paths.Root;
+            return resolved;
+        }
+
+        // A report or a picture of a diagnostic run belongs to the workspace, never beside the exe and
+        // never in the system TEMP folder.
+        static string DiagnosticFile(string name)
+        {
+            if (Paths == null) throw new InvalidOperationException("No workspace is configured.");
+            Directory.CreateDirectory(Paths.Diagnostics);
+            return Path.Combine(Paths.Diagnostics, name);
+        }
+
+        static string DiagnosticFolder(string name)
+        {
+            if (Paths == null) throw new InvalidOperationException("No workspace is configured.");
+            string folder = Path.Combine(Paths.Diagnostics, name);
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
+
+        static int Run(string[] args, bool validateOnly, bool selfCheck)
+        {
+            // The build writes its own preparation manifest into the build folder. It needs no workspace,
+            // and a build must never open a folder dialog or wait on a window, so it is answered first.
+            string manifestOut = Value(args, "-WritePreparationManifest");
+            if (!String.IsNullOrEmpty(manifestOut))
+            {
+                string prep = Path.Combine(SourceRoot(args), "src", "DqixDesktop", "Preparation");
+                if (!Directory.Exists(prep)) prep = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Preparation");
+                StageManifest manifest = StageManifest.Write(manifestOut, SourceRoot(args), prep);
+                Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
+                return 0;
+            }
+            // Adoption writes one file, workspace.json, into a workspace that is already prepared. It
+            // moves nothing, and it is the only way the contract file appears.
+            if (HasSwitch(args, "-AdoptWorkspace"))
+            {
+                string adoptRoot = Value(args, "-Workspace");
+                if (String.IsNullOrEmpty(adoptRoot)) adoptRoot = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
+                if (String.IsNullOrEmpty(adoptRoot))
+                {
+                    Console.Error.WriteLine("adopt: -Workspace <folder> is required.");
+                    return 2;
+                }
+                if (!Directory.Exists(adoptRoot))
+                {
+                    Console.Error.WriteLine("adopt: the folder is not there: " + adoptRoot);
+                    return 2;
+                }
+                bool existed = File.Exists(Path.Combine(Path.GetFullPath(adoptRoot), DqixWorkspaceContract.FileName));
+                WorkspacePaths adopted = DqixWorkspaceContract.Adopt(adoptRoot);
+                Console.Out.WriteLine("workspace: " + adopted);
+                Console.Out.WriteLine("workspace.json: " + (existed ? "already there, left as it is" : "written"));
+                foreach (KeyValuePair<string, string> pair in adopted.Mapped)
+                    Console.Out.WriteLine("  " + pair.Key + ": " + pair.Value);
+                return 0;
+            }
+            WorkspaceResolution resolved = Open(args, validateOnly || selfCheck);
             string prepareRom = Value(args, "-Prepare");
             CheckpointLocator.Located located = null;
             string checkpoint = Value(args, "-CheckpointPath");
@@ -208,17 +413,6 @@ namespace Dqix
                 int prepared = Prepare(args, prepareRom, resolved.Workspace);
                 if (prepared != 0) return prepared;
                 if (HasSwitch(args, "-NoOpen")) return 0;
-            }
-            // The build writes its own preparation manifest beside the executable, so a copy of the build
-            // folder alone can compute stage keys.
-            string manifestOut = Value(args, "-WritePreparationManifest");
-            if (!String.IsNullOrEmpty(manifestOut))
-            {
-                string prep = Path.Combine(SourceRoot(args), "src", "DqixDesktop", "Preparation");
-                if (!Directory.Exists(prep)) prep = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Preparation");
-                StageManifest manifest = StageManifest.Write(manifestOut, SourceRoot(args), prep);
-                Console.Out.WriteLine("Manifest: " + StageManifest.PathIn(manifestOut) + " (" + manifest.Stages.Count.ToString(CultureInfo.InvariantCulture) + " stages)");
-                return 0;
             }
             // Headless movie proof: the binary the app resolves exports an MP4, the MP4 is decoded
             // back, and the same file is painted on the in-app player control.
@@ -230,7 +424,7 @@ namespace Dqix
             if (!String.IsNullOrEmpty(repairShot))
             {
                 string picture = String.IsNullOrEmpty(Value(args, "-Out"))
-                    ? Path.Combine(Path.GetTempPath(), "dqix-repair-dialog.png")
+                    ? DiagnosticFile("repair-dialog.png")
                     : Path.GetFullPath(Value(args, "-Out"));
                 using (Dqix.Working.SourceRepairDialog dialog = new Dqix.Working.SourceRepairDialog(resolved.Workspace, null))
                 {
@@ -384,12 +578,12 @@ namespace Dqix
             // an unkillable hang, and the exception text is the only useful result, so throw instead:
             // Main prints it and the process exits non-zero.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
             string reportPath = Value(args, "-Report");
-            if (String.IsNullOrEmpty(reportPath)) reportPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SELFTEST.txt");
+            if (String.IsNullOrEmpty(reportPath)) reportPath = DiagnosticFile("SELFTEST.txt");
             string pictures = Value(args, "-Screenshots");
-            if (String.IsNullOrEmpty(pictures)) pictures = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath)), "selftest-pictures");
+            if (String.IsNullOrEmpty(pictures)) pictures = DiagnosticFolder("selftest-pictures");
             StringBuilder report = new StringBuilder();
             report.AppendLine("DQIX Asset Explorer self-test");
             report.AppendLine("Time: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
@@ -496,10 +690,10 @@ namespace Dqix
         // a mouse does, then jump by identity. It prints what the panel shows and writes pictures.
         static int CatalogProbe(string[] args)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string folder = Value(args, "-Screenshots");
-            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "catalog-probe");
+            if (String.IsNullOrEmpty(folder)) folder = DiagnosticFolder("catalog-probe");
             Directory.CreateDirectory(folder);
             using (Form frame = new Form())
             {
@@ -667,11 +861,11 @@ namespace Dqix
         // Runs one family's own export on real files from the prepared workspace and names every output.
         static int FamilyProbe(string[] args)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string family = (Value(args, "-FamilyProbe") ?? String.Empty).ToLowerInvariant();
             string folder = Value(args, "-Out");
-            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "family-" + family);
+            if (String.IsNullOrEmpty(folder)) folder = DiagnosticFolder("family-" + family);
             if (Directory.Exists(folder)) Directory.Delete(folder, true);
             Directory.CreateDirectory(folder);
             int limit = 3;
@@ -1088,10 +1282,10 @@ namespace Dqix
         // form of the same facts the docs page states.
         static int CoverageProbe(string[] args)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string csvPath = Value(args, "-Out");
-            if (String.IsNullOrEmpty(csvPath)) csvPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "whole-rom-coverage.csv");
+            if (String.IsNullOrEmpty(csvPath)) csvPath = DiagnosticFile("whole-rom-coverage.csv");
             List<DqixAllFileEntry> all = DqixAllFiles.Enumerate(resolved.Workspace);
             // The report counts the ROM's own resources, not what this tool wrote. A path is in the
             // population when it comes from the unpack, from a container the tool extracted, or from the
@@ -1370,10 +1564,10 @@ namespace Dqix
         // reports the timer ticks that the window answered while the work ran.
         static int CancelProbe(string[] args)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string folder = Value(args, "-Screenshots");
-            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cancel-probe");
+            if (String.IsNullOrEmpty(folder)) folder = DiagnosticFolder("cancel-probe");
             Directory.CreateDirectory(folder);
             int wait = 1200;
             string requestedWait = Value(args, "-CancelAfter");
@@ -1463,10 +1657,10 @@ namespace Dqix
         // 25 ms timer ticks while it runs. No ticks means the window could not answer.
         static int WorkerProbe(string[] args)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string folder = Value(args, "-Screenshots");
-            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "worker-probe");
+            if (String.IsNullOrEmpty(folder)) folder = DiagnosticFolder("worker-probe");
             Directory.CreateDirectory(folder);
             List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
             string[] tables = Directory.GetFiles(resolved.Workspace, "str_*.bin", SearchOption.AllDirectories);
@@ -1539,10 +1733,10 @@ namespace Dqix
         // three ways. The panel picture is the same panel the app shows.
         static int GameplayProbe(string[] args)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
             string folder = Value(args, "-Screenshots");
-            if (String.IsNullOrEmpty(folder)) folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "gameplay-probe");
+            if (String.IsNullOrEmpty(folder)) folder = DiagnosticFolder("gameplay-probe");
             Directory.CreateDirectory(folder);
             List<string> tables = new List<string>();
             foreach (string path in Directory.EnumerateFiles(resolved.Workspace, "str_*.bin", SearchOption.AllDirectories)) tables.Add(path);
@@ -1790,6 +1984,7 @@ namespace Dqix
             options.Workspace = Path.GetFullPath(workspace);
             options.CodeDirectory = Path.GetFullPath(codeDirectory);
             options.CacheDirectory = Path.Combine(options.Workspace, "VIEWER_USER_DATA", "model-cache");
+            options.ConverterPath = DqixRuntimeLayout.FindConverter(options.Workspace, options.CodeDirectory);
             foreach (string name in new string[] { "DQIXAssetExplorer.exe", "DQIXAssetExplorer.dll", "DQIXAssetExplorer.deps.json", "DQIXAssetExplorer.runtimeconfig.json" })
             {
                 string file = Path.Combine(options.CodeDirectory, name);
@@ -1806,7 +2001,7 @@ namespace Dqix
 
         static int MapGeometry(string[] args, string mapId)
         {
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            WorkspaceResolution resolved = Open(args, true);
             string output = Value(args, "-Out");
             if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-MapGeometry needs -Out <folder>."); return 2; }
             // The map files live in the build the checkpoint records, not at the data root.
@@ -1973,7 +2168,8 @@ namespace Dqix
             string output = Value(args, "-Out");
             if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             Dqix.Preparation.CandidateStage.Summary summary = Dqix.Preparation.CandidateStage.RunTwoDimensional(
                 buildDirectory, sourceRoot, output, delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
             Console.Out.WriteLine("STAGECANDIDATES " + summary.CandidateOccurrences + " rows, " + summary.ReviewItems + " review, " +
@@ -1986,7 +2182,8 @@ namespace Dqix
             string output = Value(args, "-Out");
             if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             Dqix.Preparation.CandidateStage.Summary summary = Dqix.Preparation.CandidateStage.RunFull(
                 buildDirectory, sourceRoot, output, delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
             Console.Out.WriteLine("STAGECANDIDATES " + summary.CandidateOccurrences + " rows, " + summary.ReviewItems + " review, " +
@@ -2008,7 +2205,8 @@ namespace Dqix
                 return 0;
             }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             string romSha256 = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "maps",
@@ -2028,7 +2226,8 @@ namespace Dqix
                 return 0;
             }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             string sha = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(sha)) sha = RecordedRomSHA256(buildDirectory);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, sha, "library",
@@ -2049,7 +2248,8 @@ namespace Dqix
                 return 0;
             }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             string sha = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(sha)) sha = RecordedRomSHA256(buildDirectory);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, sha, "metadata",
@@ -2071,7 +2271,8 @@ namespace Dqix
                 return 0;
             }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             string sha = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(sha)) sha = RecordedRomSHA256(buildDirectory);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, sha, "checkpoint",
@@ -2134,7 +2335,8 @@ namespace Dqix
             string output = Value(args, "-Out");
             if (String.IsNullOrEmpty(output)) { Console.Error.WriteLine("-Out <folder> is required."); return 2; }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             Dqix.Preparation.ContextStage.Summary summary = Dqix.Preparation.ContextStage.Run(buildDirectory, sourceRoot, output,
                 Path.Combine(Path.GetFullPath(buildDirectory), "TEXTURE_CANDIDATES"),
                 delegate(string message) { Console.Out.WriteLine(message); }, CancellationToken.None);
@@ -2148,7 +2350,8 @@ namespace Dqix
             string buildDirectory = Value(args, "-Build");
             if (String.IsNullOrEmpty(buildDirectory)) { Console.Error.WriteLine("-Build <folder> is required."); return 2; }
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             string romSha256 = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
             string status;
@@ -2177,7 +2380,8 @@ namespace Dqix
         static int StageCandidates(string buildDirectory, string[] args)
         {
             string sourceRoot = Value(args, "-SourceRoot");
-            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = Environment.CurrentDirectory;
+            // The source tree is the application folder, never whatever folder the shell happened to use.
+            if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
             string romSha256 = Value(args, "-RomSHA256");
             if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
             string status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, "candidates",

@@ -14,9 +14,10 @@ using System.Windows.Forms;
 // so a converter that cannot open a .mods file is refused by name instead of failing halfway.
 public static class DqixMovieTools
 {
-    // The application's own folder first: the published build ships ffmpeg.exe beside the
-    // executable with its licence. tools\ffmpeg is the source-tree place, and PATH is the last
-    // fallback. The binary that ran is reported, so a failure names the build it came from.
+    // The workspace Runtime folder first, because a single-file build materialises its tools there.
+    // Then the application's own folder, where the source tree and the release bundle keep it, then the
+    // folders a bundle extracted itself into. There is no current-directory search and no PATH search:
+    // the converter ships with the product.
     static readonly string[] RelativeCandidates = new string[]
     {
         @"ffmpeg.exe",
@@ -24,8 +25,29 @@ public static class DqixMovieTools
         @"tools\ffmpeg\bin\ffmpeg.exe",
     };
 
+    /// <summary>The workspace's Runtime\tools folder, set by startup before any panel runs.</summary>
+    public static string RuntimeToolsFolder;
+    /// <summary>Extra read-only tool roots, such as a single-file bundle's extraction folder.</summary>
+    public static readonly List<string> ExtraRoots = new List<string>();
+
+    /// <summary>The workspace's Staging\movies folder, where a part file is written before it is moved.</summary>
+    public static string StagingFolder;
+
+    /// <summary>Takes the workspace the application runs in. Called once, from the entry point.</summary>
+    public static void UseWorkspace(string workspaceRoot)
+    {
+        if (String.IsNullOrEmpty(workspaceRoot)) { RuntimeToolsFolder = null; StagingFolder = null; }
+        else
+        {
+            string root = Path.GetFullPath(workspaceRoot);
+            RuntimeToolsFolder = Path.Combine(Path.Combine(root, "Runtime"), "tools");
+            StagingFolder = Path.Combine(Path.Combine(root, "Staging"), "movies");
+        }
+        Forget();
+    }
+
     public const string Requirement = "FFmpeg 4.4 or newer is required: it carries the MODS demuxer and the MobiClip decoder. "
-        + "Place ffmpeg.exe beside the application exe or in tools\\ffmpeg inside the application folder, or put it on PATH.";
+        + "The application ships it in the workspace Runtime folder or beside the application exe; DQIX_FFMPEG may name another copy.";
 
     // Found once and reused. Null means the binary was not found; MissingReason says why.
     static string located;
@@ -38,8 +60,9 @@ public static class DqixMovieTools
         if (searched) return located;
         searched = true;
         List<string> roots = new List<string>();
+        if (!String.IsNullOrEmpty(RuntimeToolsFolder)) roots.Add(RuntimeToolsFolder);
         try { roots.Add(AppDomain.CurrentDomain.BaseDirectory); } catch (Exception) { }
-        try { roots.Add(Directory.GetCurrentDirectory()); } catch (Exception) { }
+        foreach (string extra in ExtraRoots) if (!String.IsNullOrEmpty(extra)) roots.Add(extra);
         foreach (string root in roots)
         {
             if (String.IsNullOrEmpty(root)) continue;
@@ -49,14 +72,11 @@ public static class DqixMovieTools
                 if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = true; probe = null; return located; }
             }
         }
-        string path = Environment.GetEnvironmentVariable("PATH");
-        if (!String.IsNullOrEmpty(path))
-            foreach (string folder in path.Split(Path.PathSeparator))
-            {
-                if (String.IsNullOrEmpty(folder)) continue;
-                string candidate = Path.Combine(folder.Trim(), "ffmpeg.exe");
-                if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = false; probe = null; return located; }
-            }
+        // One explicit override, for a build that carries no copy. It is a path a user or a test names,
+        // not a search of whatever happens to be on the machine.
+        string chosen = Environment.GetEnvironmentVariable("DQIX_FFMPEG");
+        if (!String.IsNullOrEmpty(chosen) && File.Exists(chosen))
+        { located = Path.GetFullPath(chosen); shipped = false; return located; }
         return null;
     }
 
@@ -67,7 +87,7 @@ public static class DqixMovieTools
         {
             string found = Locate();
             if (found == null) return null;
-            return found + (shipped ? " (shipped with the app)" : " (found on PATH, not shipped with the app)");
+            return found + (shipped ? " (shipped with the app)" : " (named by DQIX_FFMPEG, not shipped with the app)");
         }
     }
 
@@ -141,18 +161,18 @@ public static class DqixMovieTools
             + " fps, " + movie.FrameCount + " frame(s), " + movie.KeyFrameCount + " keyframe(s).";
     }
 
-    // Writes an MP4 at the file's own size and rate. The destination is refused before any work starts
-    // and the finished file is moved in at the end, so a cancel or a decoder refusal leaves no file
-    // that could be mistaken for a finished export.
-    public static string ExportMp4(string moviePath, string destination)
-    {
-        return ExportMp4(moviePath, destination, CancellationToken.None);
-    }
+    // Writes an MP4 at the file's own size and rate. The destination is refused when it exists.
+    public static string ExportMp4(string moviePath, string destination) { return ExportMp4(moviePath, destination, CancellationToken.None); }
 
+    // The MP4 is written to a part file in the workspace Staging folder and moved to the destination
+    // only when FFmpeg has finished with exit 0. A cancel, a crash or an FFmpeg failure therefore
+    // leaves no partial MP4 at the destination; the part file is deleted on the way out, and a restart
+    // sweeps anything a crash left behind.
     public static string ExportMp4(string moviePath, string destination, CancellationToken cancel)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
-        if (String.IsNullOrEmpty(moviePath) || !File.Exists(moviePath)) throw new FileNotFoundException("Movie file not found.", moviePath);
+        if (String.IsNullOrEmpty(StagingFolder)) throw new InvalidOperationException("No workspace is configured, so there is no Staging folder for the MP4 part file.");
+        if (!File.Exists(moviePath)) throw new FileNotFoundException("Movie file not found.", moviePath);
         string full = DqixExportRules.RequireNewFile(destination, "MP4 file name");
         string binary = Locate();
         if (binary == null) throw new InvalidOperationException(Requirement);
@@ -161,25 +181,36 @@ public static class DqixMovieTools
             throw new InvalidOperationException("FFmpeg at " + binary + " cannot convert a .mods movie: " + (found == null ? "its capability list could not be read." : found.Reason) + "." + " " + Requirement);
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         string rate = movie.Fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-        string folder = Path.GetDirectoryName(full);
-        if (!String.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-        // The LGPL build has no libx264, so the MP4 carries MPEG-4 Part 2 video, which every player opens.
-        string part = Path.Combine(Path.GetTempPath(), "dqix-mp4-" + Guid.NewGuid().ToString("N") + ".part.mp4");
-        string arguments = "-v error -hide_banner -y -nostdin -i \"" + moviePath + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + part + "\"";
+        // One staged folder per export, so the start sweep removes a crashed export as a folder and the
+        // destination never receives a file that FFmpeg did not finish.
+        string stage = Path.Combine(StagingFolder, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
+        string part = Path.Combine(stage, "movie.part.mp4");
         try
         {
-            DqixProcessResult result = Run(binary, arguments, cancel);
-            if (result.ExitCode != 0 || !File.Exists(part) || new FileInfo(part).Length == 0)
-                throw new InvalidDataException("FFmpeg refused the export: " + found.BinaryPath + " exited " + result.ExitCode
-                    + " and wrote no usable file. " + Trim(result.Error));
+            // The LGPL build has no libx264, so the MP4 carries MPEG-4 Part 2 video, which every player opens.
+            string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + part + "\"";
+            ProcessStartInfo info = new ProcessStartInfo(binary, arguments);
+            info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
+            using (Process process = Process.Start(info))
+            {
+                cancel.Register(delegate { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } });
+                string error = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+                if (cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+                if (process.ExitCode != 0 || !File.Exists(part))
+                    throw new InvalidDataException("FFmpeg refused the export: " + binary + " exited " + process.ExitCode
+                        + " and wrote no usable file. " + Trim(error));
+            }
+            // The move is the only step that makes the destination appear, and it is one step.
             File.Move(part, full);
+            long bytes = new FileInfo(full).Length;
+            return "Exported " + Path.GetFileName(full) + " (" + bytes + " bytes, " + movie.Width + "x" + movie.Height + " at " + rate + " fps).";
         }
         finally
         {
-            try { if (File.Exists(part)) File.Delete(part); } catch (Exception) { }
+            try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch (Exception) { }
         }
-        return "Exported " + Path.GetFileName(full) + " (" + new FileInfo(full).Length + " bytes, " + movie.Width + "x" + movie.Height
-            + " at " + rate + " fps) with " + found.BinaryPath + ".";
     }
 
     public static string Trim(string text)
@@ -291,6 +322,10 @@ public sealed class DqixMoviePlayer : Control
     float fps;
     public string StatusText { get; private set; }
 
+    // Held for the swap of the newest picture and for the paint that draws it, so a picture is never
+    // disposed under the pen.
+    readonly object paintLock = new object();
+
     public DqixMoviePlayer()
     {
         Name = "MoviePlayer"; BackColor = Color.Black; Height = 160;
@@ -338,8 +373,11 @@ public sealed class DqixMoviePlayer : Control
                         read += step;
                     }
                     Bitmap next = Convert(buffer, width, height);
-                    Bitmap previous = frame;
-                    frame = next;
+                    // The picture the window is drawing stays alive until the window has finished with
+                    // it: the swap and the dispose take the same short lock as the paint. Without this,
+                    // a dispose could land inside GDI+ drawing and the paint would throw.
+                    Bitmap previous;
+                    lock (paintLock) { previous = frame; frame = next; }
                     frames++;
                     if (previous != null) previous.Dispose();
                 }
@@ -438,14 +476,17 @@ public sealed class DqixMoviePlayer : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        Bitmap current = frame;
-        if (current == null)
+        lock (paintLock)
         {
-            e.Graphics.Clear(Color.Black);
-            return;
+            Bitmap current = frame;
+            if (current == null)
+            {
+                e.Graphics.Clear(Color.Black);
+                return;
+            }
+            e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            e.Graphics.DrawImage(current, new Rectangle(0, 0, Width, Height));
         }
-        e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-        e.Graphics.DrawImage(current, new Rectangle(0, 0, Width, Height));
     }
 
     protected override void Dispose(bool disposing)

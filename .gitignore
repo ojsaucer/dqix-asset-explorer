@@ -17,6 +17,9 @@
 !/*.md
 !/.gitignore
 !/.gitattributes
+# Build output of Build-DqixSingleFile.ps1: a 120 MB download that is never committed.
+/artifacts/
+
 !/LICENSE
 # The FFmpeg binary is a 139 MB build input like apicula and stays ignored; the licence and the
 # build note for it are authored text, so they are tracked and ship beside the published app.

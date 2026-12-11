@@ -51,10 +51,13 @@
     <!-- Movies: the app decodes .mods with its own FFmpeg, beside the executable, so it does not
          depend on whatever ffmpeg happens to be first on PATH. The licence text that build
          carries ships next to it. -->
-    <None Include="..\..\tools\ffmpeg\ffmpeg.exe;..\..\tools\ffmpeg\LICENSE.txt"
+    <!-- The decoder stays a file beside the published exe (ExcludeFromSingleFile), so the launcher can
+         place it in the workspace Runtime\tools folder with its licence and build note. -->
+    <None Include="..\..\tools\ffmpeg\ffmpeg.exe;..\..\tools\ffmpeg\LICENSE.txt;..\..\tools\ffmpeg\README.txt"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true"
           Condition="Exists('..\..\tools\ffmpeg\ffmpeg.exe')" />
   </ItemGroup>
   <ItemGroup>
@@ -102,6 +105,12 @@
   </Target>
   <!-- The preparation manifest ships beside the executable, so a shipped build computes stage keys
        from its own data. It is written from the stage table, so it cannot fall behind the code. -->
+  <!-- A publish carries the manifest beside the exe too. The application writes it into the build
+       folder, so a publish that is not copied by hand needs this one copy. -->
+  <Target Name="PublishPreparationManifest" AfterTargets="Publish" Condition="'$(Configuration)' == 'Release'">
+    <Copy SourceFiles="$(OutDir)dqix-preparation-manifest.json" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+  </Target>
+
   <Target Name="WritePreparationManifest" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">
     <!-- Run through the dotnet host: the build output is a dll, and starting a dll directly loads
          the .NET Framework loader instead, which stops on System.Runtime 10.0.0.0. -->

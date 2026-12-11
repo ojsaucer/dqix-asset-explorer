@@ -64,9 +64,10 @@ public static class DqixRomImport
     public static string ResolveWorkspace(DqixRomIdentity identity, string preferredRoot)
     {
         if (identity == null) throw new ArgumentNullException("identity");
+        // The workspace is chosen by the user and passed in. There is no silent fallback to a folder in
+        // AppData: a caller without a workspace is a defect, not a reason to write somewhere else.
+        if (String.IsNullOrWhiteSpace(preferredRoot)) throw new ArgumentException("A workspace root is required for a ROM scope.", "preferredRoot");
         string root = preferredRoot;
-        if (String.IsNullOrWhiteSpace(root))
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DqixViewer");
         if (identity.SHA256 == null || identity.SHA256.Length != 64) throw new InvalidDataException("Missing full ROM hash.");
         // Short directory names keep Windows PowerShell 5.1 paths below MAX_PATH.
         // Full SHA256 values remain mandatory in every stage/checkpoint receipt.

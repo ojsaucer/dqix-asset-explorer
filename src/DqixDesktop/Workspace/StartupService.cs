@@ -109,6 +109,10 @@ namespace Dqix.Working
             DqixModelOptions modelOptions = new DqixModelOptions();
             modelOptions.Workspace = dataWorkspace;
             modelOptions.CodeDirectory = AppDomain.CurrentDomain.BaseDirectory;
+            // The converter is resolved once, here: the workspace Runtime folder, then the application
+            // folder, then the folder a single-file bundle extracted itself into. A published single
+            // file has no converter beside it, so this is the rule that finds it.
+            modelOptions.ConverterPath = DqixRuntimeLayout.FindConverter(dataWorkspace, AppDomain.CurrentDomain.BaseDirectory);
             // The preview cache stays inside the data workspace, as the launcher sets it. The
             // workspace guard refuses a cache elsewhere, and that refusal is kept.
             modelOptions.CacheDirectory = Path.Combine(dataWorkspace, "VIEWER_USER_DATA", "model-cache");

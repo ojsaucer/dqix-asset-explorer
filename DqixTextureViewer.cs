@@ -1892,6 +1892,32 @@ public sealed class DqixTextureViewer : Form
         ModelBrowser.SetSelectedAsset(currentAsset == null ? sectionStates[0].Asset == null ? null : sectionStates[0].Asset.Id : currentAsset.Id);
         ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
     }
+    // A member is copied out of its package before a panel opens it. The copy goes into the workspace
+    // Staging folder, never the system TEMP folder. It is freed as soon as the panel has taken it, or
+    // when the window closes for a panel that keeps the path, and the next start sweeps a crash.
+    static readonly List<string> stagedMembers = new List<string>();
+
+    static string StageMember(DqixViewerLibrary source)
+    {
+        string root = source != null && source.ModelOptions != null ? source.ModelOptions.Workspace : null;
+        if (String.IsNullOrEmpty(root)) throw new InvalidOperationException("A package member needs a workspace folder for its copy.");
+        string folder = Path.Combine(Path.Combine(Path.Combine(root, "Staging"), "members"), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    static void ReleaseStage(string folder)
+    {
+        if (String.IsNullOrEmpty(folder)) return;
+        stagedMembers.Remove(folder);
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception) { }
+    }
+
+    static void ReleaseStagedMembers()
+    {
+        foreach (string folder in stagedMembers.ToArray()) ReleaseStage(folder);
+    }
+
     // A member hit from the catalog opens in the panel that owns it: model and animation members in
     // Models, sound and sequence members in Audio, text members in Text. The member is copied out of
     // its package into a session temp folder because no panel reads a package member directly; the
@@ -1906,29 +1932,40 @@ public sealed class DqixTextureViewer : Form
         foreach (DqixArchiveMemberView view in DqixArchiveMemberActions.Members(archive))
             if (String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) { hit = view; break; }
         if (hit == null) return "The member is not in " + member.PackageRelative + ": " + member.MemberPath;
-        string directory = Path.Combine(Path.GetTempPath(), "dqix-member-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        string file = DqixArchiveMemberActions.Export(archive, hit, directory);
+        string directory = StageMember(library);
+        string file;
+        try { file = DqixArchiveMemberActions.Export(archive, hit, directory); }
+        catch (Exception) { ReleaseStage(directory); throw; }
         string family = DqixResourceCatalog.FamilyOf(member.MemberPath);
         if (family == "model" || family == "animation")
         {
             NavigateTo("Models");
             EnsureModels();
-            ModelBrowser.OpenLooseModel(file);
+            // The Models panel copies the file into the workspace, so the staged copy can go now.
+            try { ModelBrowser.OpenLooseModel(file); } finally { ReleaseStage(directory); }
             return "Models: " + member.MemberPath;
         }
         if (family == "audio" || family == "sequence")
         {
             NavigateTo("Audio");
+            // The Audio panel keeps the path and reads it on demand, so its copy lives until the
+            // window closes; the next start sweeps whatever a crash left behind.
             AudioBrowser.OpenFile(file);
+            stagedMembers.Add(directory);
             return "Audio: " + member.MemberPath;
         }
         if (family == "text")
         {
             NavigateTo("Text");
-            if (TextBrowser.OpenFile(file)) return "Text: " + member.MemberPath;
-            return "Text: " + member.MemberPath + " is not a text table.";
+            // The text panel parses the bytes when it opens.
+            try
+            {
+                if (TextBrowser.OpenFile(file)) return "Text: " + member.MemberPath;
+                return "Text: " + member.MemberPath + " is not a text table.";
+            }
+            finally { ReleaseStage(directory); }
         }
+        ReleaseStage(directory);
         return "No panel opens a " + family + " member yet: " + member.MemberPath;
     }
 
@@ -2289,8 +2326,16 @@ public sealed class DqixTextureViewer : Form
     }
 
     public DqixTextureViewer(DqixViewerLibrary library)
-        : this(library, System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DqixTextureViewer", "Selections"))
+        : this(library, ViewerDataFolder(library))
     {
+    }
+
+    // Selections live in the workspace, never in AppData. A caller without a workspace is a defect.
+    static string ViewerDataFolder(DqixViewerLibrary source)
+    {
+        if (source == null || source.ModelOptions == null || String.IsNullOrEmpty(source.ModelOptions.Workspace))
+            throw new InvalidOperationException("The viewer needs a workspace folder for its selections.");
+        return Path.Combine(source.ModelOptions.Workspace, "VIEWER_USER_DATA");
     }
 
     public sealed class DqixMapBrowser : UserControl
@@ -4470,6 +4515,8 @@ public sealed class DqixTextureViewer : Form
     {
         if (disposing)
         {
+            // A panel that kept a staged member copy is done with it now.
+            ReleaseStagedMembers();
             if (!WaitForThumbnailShutdown(250))
                 throw new InvalidOperationException("Viewer shutdown incomplete: thumbnail workers are still running. Resources retained; retry after drain.");
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }

@@ -2041,7 +2041,7 @@ public sealed class DqixTextureViewer : Form
     private void EnsureSymbols()
     {
         if (SymbolBrowser != null) return;
-        DqixSymbolBrowser browser = new DqixSymbolBrowser(SymbolWorkspace ?? FontWorkspace ?? Environment.CurrentDirectory,
+        DqixSymbolBrowser browser = new DqixSymbolBrowser(SymbolWorkspace ?? FontWorkspace ?? (library.ModelOptions == null ? String.Empty : library.ModelOptions.Workspace),
             SymbolPackageRelative ?? "", SymbolManifestSHA256, library);
         browser.Canvas.Appearance = previewAppearance;
         SymbolBrowser = browser;
@@ -2092,6 +2092,32 @@ public sealed class DqixTextureViewer : Form
         ModelBrowser.SetSelectedAsset(currentAsset == null ? sectionStates[0].Asset == null ? null : sectionStates[0].Asset.Id : currentAsset.Id);
         ModelBrowser.Activate(ModelBrowser.SelectedAssetId);
     }
+    // A member is copied out of its package before a panel opens it. The copy goes into the workspace
+    // Staging folder, never the system TEMP folder. It is freed as soon as the panel has taken it, or
+    // when the window closes for a panel that keeps the path, and the next start sweeps a crash.
+    static readonly List<string> stagedMembers = new List<string>();
+
+    static string StageMember(DqixViewerLibrary source)
+    {
+        string root = source != null && source.ModelOptions != null ? source.ModelOptions.Workspace : null;
+        if (String.IsNullOrEmpty(root)) throw new InvalidOperationException("A package member needs a workspace folder for its copy.");
+        string folder = Path.Combine(Path.Combine(Path.Combine(root, "Staging"), "members"), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
+
+    static void ReleaseStage(string folder)
+    {
+        if (String.IsNullOrEmpty(folder)) return;
+        stagedMembers.Remove(folder);
+        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception) { }
+    }
+
+    static void ReleaseStagedMembers()
+    {
+        foreach (string folder in stagedMembers.ToArray()) ReleaseStage(folder);
+    }
+
     // A member hit from the catalog opens in the panel that owns it: model and animation members in
     // Models, sound and sequence members in Audio, text members in Text. The member is copied out of
     // its package into a session temp folder because no panel reads a package member directly; the
@@ -2106,29 +2132,40 @@ public sealed class DqixTextureViewer : Form
         foreach (DqixArchiveMemberView view in DqixArchiveMemberActions.Members(archive))
             if (String.Equals(view.Path, member.MemberPath, StringComparison.OrdinalIgnoreCase)) { hit = view; break; }
         if (hit == null) return "The member is not in " + member.PackageRelative + ": " + member.MemberPath;
-        string directory = Path.Combine(Path.GetTempPath(), "dqix-member-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        string file = DqixArchiveMemberActions.Export(archive, hit, directory);
+        string directory = StageMember(library);
+        string file;
+        try { file = DqixArchiveMemberActions.Export(archive, hit, directory); }
+        catch (Exception) { ReleaseStage(directory); throw; }
         string family = DqixResourceCatalog.FamilyOf(member.MemberPath);
         if (family == "model" || family == "animation")
         {
             NavigateTo("Models");
             EnsureModels();
-            ModelBrowser.OpenLooseModel(file);
+            // The Models panel copies the file into the workspace, so the staged copy can go now.
+            try { ModelBrowser.OpenLooseModel(file); } finally { ReleaseStage(directory); }
             return "Models: " + member.MemberPath;
         }
         if (family == "audio" || family == "sequence")
         {
             NavigateTo("Audio");
+            // The Audio panel keeps the path and reads it on demand, so its copy lives until the
+            // window closes; the next start sweeps whatever a crash left behind.
             AudioBrowser.OpenFile(file);
+            stagedMembers.Add(directory);
             return "Audio: " + member.MemberPath;
         }
         if (family == "text")
         {
             NavigateTo("Text");
-            if (TextBrowser.OpenFile(file)) return "Text: " + member.MemberPath;
-            return "Text: " + member.MemberPath + " is not a text table.";
+            // The text panel parses the bytes when it opens.
+            try
+            {
+                if (TextBrowser.OpenFile(file)) return "Text: " + member.MemberPath;
+                return "Text: " + member.MemberPath + " is not a text table.";
+            }
+            finally { ReleaseStage(directory); }
         }
+        ReleaseStage(directory);
         return "No panel opens a " + family + " member yet: " + member.MemberPath;
     }
 
@@ -3539,8 +3576,16 @@ public sealed class DqixTextureViewer : Form
     }
 
     public DqixTextureViewer(DqixViewerLibrary library)
-        : this(library, System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DqixTextureViewer", "Selections"))
+        : this(library, ViewerDataFolder(library))
     {
+    }
+
+    // Selections live in the workspace, never in AppData. A caller without a workspace is a defect.
+    static string ViewerDataFolder(DqixViewerLibrary source)
+    {
+        if (source == null || source.ModelOptions == null || String.IsNullOrEmpty(source.ModelOptions.Workspace))
+            throw new InvalidOperationException("The viewer needs a workspace folder for its selections.");
+        return Path.Combine(source.ModelOptions.Workspace, "VIEWER_USER_DATA");
     }
 
     public sealed class DqixMapBrowser : UserControl
@@ -4953,29 +4998,33 @@ public sealed class DqixTextureViewer : Form
         catch (Exception) { return null; }
     }
 
-    // The preparation scripts sit beside the program in a shipped bundle, and above it when the
-    // program runs from a build folder. The nearest folder that holds the script wins.
-    private static string PrepareScriptRoot()
-    {
-        DirectoryInfo folder = new DirectoryInfo(AppContext.BaseDirectory);
-        for (int level = 0; level < 6 && folder != null; level++)
-        {
-            if (File.Exists(Path.Combine(folder.FullName, "Prepare-DqixWorkspace.ps1"))) return folder.FullName;
-            folder = folder.Parent;
-        }
-        return AppContext.BaseDirectory;
-    }
-
+    // V1.0 needs no PowerShell. Preparation runs in this same executable, in a child process, so the
+    // window never searches for a script and never starts a shell.
     private void OpenPreparationDialog()
     {
         string workspace = ShellWorkspaceRoot();
         if (String.IsNullOrEmpty(workspace)) { status.Text = "Preparation needs a workspace folder; this window has none."; return; }
-        using (Dqix.Preparation.RomPicker picker = new Dqix.Preparation.RomPicker(PrepareScriptRoot(), workspace))
+        using (OpenFileDialog picker = new OpenFileDialog())
         {
-            picker.ShowDialog(this);
-            status.Text = String.IsNullOrEmpty(picker.PreparedBuildDirectory)
-                ? "Preparation closed with no new build."
-                : "Prepared " + picker.PreparedBuildDirectory + ". Close and start the viewer again to open it.";
+            picker.Title = "Choose your Dragon Quest IX (USA) ROM";
+            picker.Filter = "Nintendo DS ROM (*.nds)|*.nds|All files (*.*)|*.*";
+            picker.CheckFileExists = true;
+            if (picker.ShowDialog(this) != DialogResult.OK) { status.Text = "Preparation closed with no new build."; return; }
+            System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
+                "-Prepare \"" + picker.FileName + "\" -Workspace \"" + workspace + "\"");
+            start.UseShellExecute = false;
+            try
+            {
+                using (System.Diagnostics.Process child = System.Diagnostics.Process.Start(start))
+                {
+                    UseWaitCursor = true;
+                    child.WaitForExit();
+                    status.Text = child.ExitCode == 0
+                        ? "Prepared the workspace. Close and start the viewer again to open it."
+                        : "Preparation stopped with exit code " + child.ExitCode.ToString(CultureInfo.InvariantCulture) + ". The report is in the workspace Diagnostics folder.";
+                }
+            }
+            finally { UseWaitCursor = false; }
         }
     }
 
@@ -4983,16 +5032,18 @@ public sealed class DqixTextureViewer : Form
     {
         string workspace = ShellWorkspaceRoot();
         if (String.IsNullOrEmpty(workspace)) { status.Text = "The self-test needs a workspace folder; this window has none."; return; }
-        string folder = Path.Combine(Path.GetTempPath(), "dqix-selftest-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
+        // The report and the pictures belong to the workspace Diagnostics folder, not to the system
+        // TEMP folder.
+        string folder = Path.Combine(Path.Combine(workspace, "Diagnostics"), "selftest-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture));
         Directory.CreateDirectory(folder);
         string report = Path.Combine(folder, "report.txt");
         System.Diagnostics.ProcessStartInfo start = new System.Diagnostics.ProcessStartInfo(Application.ExecutablePath,
             "-SelfTest -Workspace \"" + workspace + "\" -Screenshots \"" + Path.Combine(folder, "shots") + "\" -Report \"" + report + "\"");
-        // The self-test runs in a second process so this window stays usable. It starts the same way a
-        // shell starts it: normal handles and the folder that holds the preparation scripts, because a
-        // launch with no console and an inherited working folder has been seen to stall a picture step.
+        // The self-test runs in a second process so this window stays usable. It starts with normal
+        // handles from the application's own folder, because a launch with no console and an inherited
+        // working folder has been seen to stall a picture step.
         start.UseShellExecute = true;
-        start.WorkingDirectory = PrepareScriptRoot();
+        start.WorkingDirectory = AppContext.BaseDirectory;
         System.Diagnostics.Process.Start(start);
         status.Text = "Self-test started in a second process. Its report will be " + report;
     }
@@ -6301,7 +6352,7 @@ public sealed class DqixTextureViewer : Form
             if (activeSection >= 2 || document == null || currentSource == null || spriteCanvas.Image == null)
                 throw new InvalidOperationException("Choose a ready source-bound assembled SPR frame; no blank or tile-sheet fallback is available.");
             LastExportDirectory = library.ExportSpriteFrame(currentSource, (int)frame.Value, parent,
-                SymbolWorkspace ?? FontWorkspace ?? Environment.CurrentDirectory, DqixTextureExport.NativeRgbaHash(spriteCanvas.Image));
+                SymbolWorkspace ?? FontWorkspace ?? (library.ModelOptions == null ? String.Empty : library.ModelOptions.Workspace), DqixTextureExport.NativeRgbaHash(spriteCanvas.Image));
             status.Text = "Native assembled frame PNG + source/bounds metadata exported (no display background/zoom): " + LastExportDirectory;
             return LastExportDirectory;
         }
@@ -6563,6 +6614,8 @@ public sealed class DqixTextureViewer : Form
     {
         if (disposing)
         {
+            // A panel that kept a staged member copy is done with it now.
+            ReleaseStagedMembers();
             if (!WaitForThumbnailShutdown(250))
                 throw new InvalidOperationException("Viewer shutdown incomplete: thumbnail workers are still running. Resources retained; retry after drain.");
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }

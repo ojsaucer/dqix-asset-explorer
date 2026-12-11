@@ -25,15 +25,6 @@ namespace Dqix.Working
     {
         public const string ReservedDataFolder = "DQIX_DATA";
 
-        // No workspace named and no prepared DQIX_DATA beside the code: use the user's local folder.
-        // Resolving a path still creates nothing.
-        public static string UserDataRoot()
-        {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            string root = !String.IsNullOrEmpty(local) ? Path.Combine(local, "DQIXAssetExplorer") : Path.Combine(Path.GetTempPath(), "DQIXAssetExplorer");
-            return Path.GetFullPath(root);
-        }
-
         public static WorkspaceResolution Resolve(string workspace, string codeDirectory)
         {
             string code = Path.GetFullPath(codeDirectory ?? AppDomain.CurrentDomain.BaseDirectory);
@@ -55,25 +46,25 @@ namespace Dqix.Working
                 }
             }
 
-            string source = "default";
-            if (!String.IsNullOrEmpty(workspace)) source = "parameter";
-            else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_WORKSPACE"))) { workspace = Environment.GetEnvironmentVariable("DQIX_WORKSPACE"); source = "DQIX_WORKSPACE"; }
-            else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"))) { workspace = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"); source = "DQIX_VIEWER_WORKSPACE"; }
-            else
-            {
-                workspace = fallback;
-                if (String.Equals(fallback, Path.Combine(code, ReservedDataFolder), StringComparison.OrdinalIgnoreCase) && !Directory.Exists(fallback))
-                {
-                    workspace = UserDataRoot();
-                    source = "user-local";
-                }
-            }
+            // A workspace is chosen, never guessed. The order is explicit: the argument, the two
+            // variables a shortcut may carry, a DQIX_DATA folder that is already prepared, a marked
+            // portable layout, and a folder that already holds the contract file. With none of these
+            // there is no workspace, and the caller must ask. Nothing is read from AppData or TEMP, and
+            // nothing is created here.
+            string source = "none";
+            string chosen = null;
+            if (!String.IsNullOrEmpty(workspace)) { chosen = workspace; source = "parameter"; }
+            else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_WORKSPACE"))) { chosen = Environment.GetEnvironmentVariable("DQIX_WORKSPACE"); source = "DQIX_WORKSPACE"; }
+            else if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"))) { chosen = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE"); source = "DQIX_VIEWER_WORKSPACE"; }
+            else if (Directory.Exists(fallback)) { chosen = fallback; source = "DQIX_DATA"; }
+            else if (!String.Equals(portable, code, StringComparison.OrdinalIgnoreCase) && Directory.Exists(Path.Combine(portable, "data"))) { chosen = Path.Combine(portable, "data"); source = "portable"; }
+            else if (File.Exists(Path.Combine(code, DqixWorkspaceContract.FileName))) { chosen = code; source = "contract"; }
 
             return new WorkspaceResolution
             {
                 PortableRoot = portable,
                 CodeDirectory = code,
-                Workspace = Path.GetFullPath(workspace),
+                Workspace = String.IsNullOrEmpty(chosen) ? null : Path.GetFullPath(chosen),
                 Source = source
             };
         }
