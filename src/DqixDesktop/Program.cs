@@ -834,14 +834,18 @@ namespace Dqix
             Dictionary<string, Dictionary<string, int>> familySignatures = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
             Dictionary<string, long> familyBytes = new Dictionary<string, long>(StringComparer.Ordinal);
             Dictionary<string, int> leafCount = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            byte[] buffer = new byte[4];
+            // 32 head bytes: four are the signature, and the whole head answers whether a .bin is a
+            // text table, so the report's family map agrees with the catalog instead of guessing
+            // from a name.
+            byte[] buffer = new byte[0x20];
+            Dictionary<string, string> familyOfPath = new Dictionary<string, string>(StringComparer.Ordinal);
             int scanned = 0;
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
             {
                 foreach (DqixAllFileEntry entry in entries)
                 {
                     if (++scanned % 20000 == 0) { Console.Out.WriteLine("scanned " + scanned); Console.Out.Flush(); }
-                    string family = CoverageFamily(entry.RelativePath);
+                    string family;
                     string hash;
                     string signature;
                     try
@@ -849,16 +853,21 @@ namespace Dqix
                         // Streamed, never whole: one huge file must not stop the pass or spike memory.
                         using (FileStream stream = new FileStream(entry.FullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
                         {
-                            int read = stream.Read(buffer, 0, 4);
+                            int read = stream.Read(buffer, 0, buffer.Length);
                             byte[] head = new byte[read];
                             Array.Copy(buffer, head, read);
-                            signature = SignatureOf(head);
+                            int signatureBytes = Math.Min(4, read);
+                            byte[] stamp = new byte[signatureBytes];
+                            Array.Copy(head, stamp, signatureBytes);
+                            signature = SignatureOf(stamp);
+                            family = CoverageFamily(entry.RelativePath, head);
                             stream.Position = 0;
                             hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", String.Empty).ToLowerInvariant();
                         }
                     }
-                    catch (IOException) { hash = "unreadable"; signature = "unreadable"; }
-                    catch (UnauthorizedAccessException) { hash = "unreadable"; signature = "unreadable"; }
+                    catch (IOException) { hash = "unreadable"; signature = "unreadable"; family = CoverageFamily(entry.RelativePath, null); }
+                    catch (UnauthorizedAccessException) { hash = "unreadable"; signature = "unreadable"; family = CoverageFamily(entry.RelativePath, null); }
+                    familyOfPath[entry.RelativePath] = family;
                     hashOfPath[entry.RelativePath] = hash;
                     if (!occurrences.ContainsKey(hash)) { occurrences[hash] = 0; bytesOfHash[hash] = entry.Length; leafOfHash[hash] = Path.GetFileName(entry.RelativePath); }
                     occurrences[hash]++;
@@ -875,7 +884,8 @@ namespace Dqix
             Dictionary<string, HashSet<string>> hashesByFamily = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             foreach (DqixAllFileEntry entry in entries)
             {
-                string family = CoverageFamily(entry.RelativePath);
+                string family;
+                if (!familyOfPath.TryGetValue(entry.RelativePath, out family)) family = CoverageFamily(entry.RelativePath, null);
                 if (!hashesByFamily.ContainsKey(family)) hashesByFamily[family] = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 hashesByFamily[family].Add(hashOfPath[entry.RelativePath]);
             }
@@ -933,6 +943,15 @@ namespace Dqix
 
         // The report's own family map. It is finer than the catalog's, because the catalog treats a
         // sprite and a native texture member as unknown, and those have previews and exports.
+        // When the head bytes are in hand, a .bin or .mes that carries the text-table header is the
+        // text family by content, not by name; the path rules below stay the fallback.
+        static string CoverageFamily(string relativePath, byte[] head)
+        {
+            string extension = Path.GetExtension((relativePath ?? String.Empty).ToLowerInvariant());
+            if ((extension == ".bin" || extension == ".mes") && DqixTextTableHead.Matches(head)) return "text";
+            return CoverageFamily(relativePath);
+        }
+
         static string CoverageFamily(string relativePath)
         {
             string path = (relativePath ?? String.Empty).ToLowerInvariant();

@@ -38,15 +38,22 @@ where a newer proof exists.
 | D20 | A green ROM-free gate over every registered suite. | Full gate run 2026-12-11 on the merged tree at `a99a13b`: **PASS, all 129 ROM-free readiness suites, 0 failures, 1 skip report** (`Test-DqixObg.ps1` corpus CSV not accessible). Registry: 2,472 checks, 208 scripts, 129 gate suites, 2 unverified. | **Met** |
 | D21 | A fresh preparation from a clean ROM, with every section opened, as release acceptance. | Not run. Audit R10 step 8 still open. A clean-room run needs the ROM and explicit approval. | **Not met** |
 
+| D22 | Dialogue text tables are readable, show their records and strings, keep the markup, and export CSV, JSON and UTF-8. | `DqixTextTable` now accepts the Shift-JIS tables and the instructions-only tables, keeps every `<...>` token verbatim, reports unknown tokens (the corpus typos) and counts the conditional branches; `DqixTextActions.Export` writes txt, json and csv. The All Files page classifies a `.bin`/`.mes` by its header, not its name, and shows a table page with records, opcodes, byte offsets, evidence and the text with conditional tokens coloured. Real run 2026-12-11: `Test-DqixDialogueText.ps1` PASS, 80 assertions on the six spec fixtures; ws4 scan of 23,675 `.bin`: **23,214 accepted** (325 instructions-only, 85 Shift-JIS), 297 refused (254 too short, 42 not a table, 1 declared/actual mismatch), 163 NARC, 1 empty member; `<IF_MALE>`, `<ELSE_NOT_MALE>`, `<ENDIF_MALE>` each present in 4,077 tables. Three spec claims are contradicted by the bytes and recorded in the test, not hidden. | **Met** |
+| D23 | Nitro cells and cell animations are validated, listed and exported as JSON. | `DqixNitroCell.cs` reads the header, the block table, the CEBK cell entries and the ABNK arrays, refuses a broken file with the rule named, and writes the spec's JSON and summary. Real run 2026-12-11: `Test-DqixNitroCell.ps1` PASS, 322 assertions; five spec fixtures match; ws4 scan **138 of 138 `.ncer`** (2,493 cells, 5 files with a skipped entry) and **108 of 108 `.nanr`** (122 sequences). The tile array and the animation arrays stay undecoded and are reported as such. | **Met** |
+
 ## Count
 
 | State | Rows | Row numbers |
 | --- | --- | --- |
-| Met | **18** | D1, D2, D3, D5, D6, D7, D8, D9, D11, D12, D13, D14, D15, D16, D17, D18, D19, D20 |
+| Met | **20** | D1, D2, D3, D5, D6, D7, D8, D9, D11, D12, D13, D14, D15, D16, D17, D18, D19, D20, D22, D23 |
 | Partly met | **0** | — |
 | Not met | **2** | D10, D21 |
 | Waiting on the shell | **1** | D4 |
-| **Total** | **21** | |
+| **Total** | **23** | |
+
+## Whole-ROM coverage after the two readers (2026-12-11)
+
+`-CoverageProbe` on ws4: 79,695 unique paths, 63,051 unique contents. Text **24,009** files (was 914), sprite **1,772** (was 1,526, +246 cells and cell animations), unknown **7,652** (was 30,993). Every other family is unchanged. The 23,341 files that left `unknown` are the 23,095 `.bin`/`.mes` text tables and the 246 `.ncer`/`.nanr` resources.
 
 ## What the shell must show before D4 can move
 

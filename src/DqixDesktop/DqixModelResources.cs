@@ -5784,19 +5784,37 @@ public sealed class DqixTextTable
     public readonly List<TextSlot> MenuOrder = new List<TextSlot>();
     public int InstructionCount, InstructionEnd, InstructionPadding;
     public bool InstructionsLand;
+    // A table whose own header says there is no string block: instructions only, no strings. That is
+    // a real table (bm_dama_txt.bin and 325 like it), not a broken one.
+    public bool InstructionsOnly;
+    // Bytes after the string block: 0-15 of 0xFF. Not part of the table.
+    public int TailBytes;
+    // The <...> markup found in the strings, in first-seen order with occurrence counts. Tokens are
+    // game data: listed and counted here, never stripped, translated or re-encoded.
+    public readonly List<string> Tokens = new List<string>();
+    public readonly List<int> TokenCounts = new List<int>();
+    public readonly List<string> UnknownTokens = new List<string>();
+    public int TokenOccurrences, ConditionalTokens, UnbalancedConditionals;
+    public bool ConditionalsBalanced = true;
 
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
 
+    // Header-only acceptance, so a caller with the first 0x20 bytes can route a file without
+    // parsing it. The block's first byte must not be 0: it is the start of the first string. The
+    // old rule demanded printable ASCII there and dropped 33 real tables whose first string is
+    // Japanese (the presetdt_* files); a high byte is a proven encoding case, not a rejection.
     public static bool Looks(byte[] bytes)
     {
         if (bytes == null || bytes.Length < 0x20 || bytes.Length > MaxBytes) return false;
         int records = I32(bytes, 0), blob = I32(bytes, 4), size = I32(bytes, 8), strings = I32(bytes, 0xC);
         if (records <= 0 || records > 65536) return false;
-        if (blob < 0x10 || blob >= bytes.Length) return false;
+        if (blob < 0x10 || blob > bytes.Length) return false;
+        if (size < 0) return false;
+        if (blob == bytes.Length) return size == 0 && strings == 0;
         if (size <= 0 || blob + size > bytes.Length) return false;
         if (strings <= 0 || strings > 65536) return false;
-        return bytes[blob] >= 32 && bytes[blob] < 127;
+        return bytes[blob] != 0;
     }
 
     public static DqixTextTable Read(byte[] bytes, string source)
@@ -5809,11 +5827,23 @@ public sealed class DqixTextTable
         table.BlobOffset = I32(bytes, 4);
         table.BlobSize = I32(bytes, 8);
         table.DeclaredStrings = I32(bytes, 0xC);
-        Need(table.RecordCount > 0 && table.RecordCount <= 65536, "Text table declares " + table.RecordCount + " record(s).");
-        Need(table.BlobOffset >= 0x10 && table.BlobOffset < bytes.Length, "Text string block offset " + table.BlobOffset + " is outside the file.");
+        Need(table.RecordCount > 0 && table.RecordCount <= 65536, "not a text table: record count " + table.RecordCount + " is outside 1..65536.");
+        Need(table.BlobOffset >= 0x10 && table.BlobOffset <= bytes.Length, "Text string block offset " + table.BlobOffset + " is outside the file.");
+        if (table.BlobOffset == bytes.Length)
+        {
+            // Rule 4: no room for a block. The text for these instructions sits on another screen
+            // (the same asset folder holds bm_dama_txt.bin and bm_dama_wnd.bin), so this is an
+            // instruction table with zero strings, not a broken file.
+            Need(table.BlobSize == 0 && table.DeclaredStrings == 0,
+                "Text table has no room for a block but names " + table.BlobSize + " byte(s) and " + table.DeclaredStrings + " string(s).");
+            table.InstructionsOnly = true;
+            table.EncodingName = "none (no string block)";
+            table.ReadInstructions(bytes, new byte[0]);
+            return table;
+        }
         Need(table.BlobSize > 0 && table.BlobOffset + table.BlobSize <= bytes.Length,
             "Text string block of " + table.BlobSize + " byte(s) at " + table.BlobOffset + " runs past " + bytes.Length + " bytes.");
-        Need(table.DeclaredStrings > 0 && table.DeclaredStrings <= 65536, "Text table declares " + table.DeclaredStrings + " string(s).");
+        Need(table.DeclaredStrings <= 65536, "Text table declares " + table.DeclaredStrings + " string(s).");
 
         byte[] raw = new byte[table.BlobSize];
         Array.Copy(bytes, table.BlobOffset, raw, 0, table.BlobSize);
@@ -5851,8 +5881,10 @@ public sealed class DqixTextTable
         }
         Need(table.Strings.Count == table.DeclaredStrings,
             "Text table declares " + table.DeclaredStrings + " string(s) but its block holds " + table.Strings.Count + ".");
-                table.ReadInstructions(bytes, raw);
-return table;
+        table.TailBytes = bytes.Length - (table.BlobOffset + table.BlobSize);
+        table.ReadTokens();
+        table.ReadInstructions(bytes, raw);
+        return table;
     }
 
     // The instruction walk, exactly as src/Resource/Script.cpp defines it: a 3-byte prefix
@@ -5910,6 +5942,99 @@ return table;
         InstructionEnd = offset;
         InstructionPadding = Math.Max(0, BlobOffset - offset);
         InstructionsLand = offset <= BlobOffset && InstructionPadding <= 16;
+        // Rule 8: a walk that does not land cannot be trusted to order the strings, so the menu order
+        // is suppressed and the export falls back to file order. Nothing is lost: the strings stay.
+        if (!InstructionsLand) MenuOrder.Clear();
+    }
+
+    // The markup. A token is a '<' ... '>' run of 1-20 characters from [A-Za-z0-9_,:]; the corpus
+    // carries authored typos (<ELsE_NOT_MALE>, <CAP>), so an unfamiliar token is reported as
+    // unknown and never rejected. Conditional blocks nest and must balance, and v1 must not choose
+    // a branch: the branch is party state at run time, so both branches stay in place.
+    const string GlyphNames = "ss oe x G O LG";
+    const string StreamControl = "PAGE END CLOSE PAD_WAIT_NOCUR PAD_WAIT WIN_ON WIN_OFF SHAKE snow EXC CEN CEN_ON CEN_OFF";
+    const string Substitutions = "HERO LEADER ACTOR TARGET ADDRESSEE LUIDA RIKKA BANK N_TURN R_TURN TURN_P END_R_TURN ADD DAMA";
+    const string NounForms = "Cap cap CAP QES RENKIN SGL_I_NAME PLR_I_NAME DEF_ART_SGL_I_NAME INDEF_ART_SGL_I_NAME";
+
+    static bool TokenChar(char c)
+    {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == ',' || c == ':';
+    }
+
+    static bool WordIn(string list, string word)
+    {
+        foreach (string item in list.Split(' ')) if (String.Equals(item, word, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    // Case-sensitive vocabulary check: a token written in different case is a different token, and
+    // is how the authored typos are found.
+    static bool KnownToken(string token)
+    {
+        string body = token.Substring(1, token.Length - 2);
+        if (body.Length == 0) return false;
+        bool digits = true;
+        foreach (char c in body) if (c < '0' || c > '9') { digits = false; break; }
+        if (digits) return true;
+        if (body[0] == ':' || body[0] == ',') return true;
+        if (WordIn(GlyphNames, body) || WordIn(StreamControl, body) || WordIn(Substitutions, body) || WordIn(NounForms, body)) return true;
+        if (body.StartsWith("val_", StringComparison.Ordinal) || body.StartsWith("str_", StringComparison.Ordinal)) return true;
+        if (body.StartsWith("IF_", StringComparison.Ordinal) || body.StartsWith("ELSE_", StringComparison.Ordinal)
+            || body.StartsWith("ENDIF_", StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    // Case-insensitive on purpose: a mistyped branch keyword still opens or closes a branch, so the
+    // balance check keeps working while the vocabulary check reports the typo.
+    static bool IsConditional(string token)
+    {
+        string body = token.Substring(1, token.Length - 2).ToUpperInvariant();
+        return body.StartsWith("IF_", StringComparison.Ordinal) || body.StartsWith("ELSE_", StringComparison.Ordinal)
+            || body.StartsWith("ENDIF_", StringComparison.Ordinal) || body.StartsWith("END_IF_", StringComparison.Ordinal);
+    }
+
+    void CountToken(string token)
+    {
+        int at = Tokens.IndexOf(token);
+        if (at < 0) { Tokens.Add(token); TokenCounts.Add(1); }
+        else TokenCounts[at] = TokenCounts[at] + 1;
+    }
+
+    void ReadTokens()
+    {
+        int depth = 0;
+        foreach (string value in Strings)
+        {
+            if (String.IsNullOrEmpty(value)) continue;
+            int at = 0;
+            while (at < value.Length)
+            {
+                int open = value.IndexOf('<', at);
+                if (open < 0) break;
+                int close = -1;
+                for (int i = open + 1; i < value.Length && i - open <= 20; i++)
+                {
+                    if (value[i] == '>') { close = i; break; }
+                    if (!TokenChar(value[i])) break;
+                }
+                if (close < 0) { at = open + 1; continue; }
+                string token = value.Substring(open, close - open + 1);
+                CountToken(token);
+                TokenOccurrences++;
+                if (IsConditional(token))
+                {
+                    ConditionalTokens++;
+                    string body = token.Substring(1, token.Length - 2).ToUpperInvariant();
+                    if (body.StartsWith("IF_", StringComparison.Ordinal)) depth++;
+                    else if (body.StartsWith("ELSE_", StringComparison.Ordinal)) { if (depth == 0) UnbalancedConditionals++; }
+                    else { if (depth == 0) UnbalancedConditionals++; else depth--; }
+                }
+                if (!KnownToken(token) && !UnknownTokens.Contains(token)) UnknownTokens.Add(token);
+                at = close + 1;
+            }
+        }
+        if (depth != 0) UnbalancedConditionals += depth;
+        ConditionalsBalanced = UnbalancedConditionals == 0;
     }
     // Evidence, not assumption: pure ASCII bytes are proven; a strict UTF-8 decode is proven; the
     // Shift-JIS fallback is a guess (the block could be another high-byte encoding), so it says so.
@@ -5922,9 +6047,14 @@ return table;
 
     public string Describe()
     {
+        if (InstructionsOnly)
+            return "Text: no string block, " + RecordCount + " instruction(s), " + InstructionCount + " walked; the text for them sits elsewhere.";
         return "Text: " + Strings.Count + " string(s), " + BlobSize + " byte(s) in the block, " + RecordCount
             + " instruction(s), " + EncodingName + "; menu order from Script::ExecuteSingleInstruction (0x020307D0)"
-            + " and Script::GetDataString (0x02030A84): " + MenuOrder.Count + " string parameter(s).";
+            + " and Script::GetDataString (0x02030A84): " + MenuOrder.Count + " string parameter(s)"
+            + "; " + Tokens.Count + " token(s) in " + TokenOccurrences + " place(s), " + ConditionalTokens + " conditional"
+            + (ConditionalsBalanced ? String.Empty : " (" + UnbalancedConditionals + " unbalanced)")
+            + ", unknown: " + (UnknownTokens.Count == 0 ? "none" : String.Join(" ", UnknownTokens.ToArray())) + ".";
     }
 }
 
@@ -5938,7 +6068,7 @@ public static class DqixTextActions
         return DqixTextTable.Read(File.ReadAllBytes(path), path).Describe();
     }
 
-    // Converted export: UTF-8 lines and a JSON array, plus the original bytes untouched.
+    // Converted export: UTF-8 lines, a JSON array and the table CSV, plus the original bytes untouched.
     public static string Export(string path, string destination)
     {
         Need(!String.IsNullOrEmpty(destination), "A destination directory is required.");
@@ -5954,8 +6084,10 @@ public static class DqixTextActions
         if (table.MenuOrder.Count == 0) foreach (string line in table.Strings) text.Append(line).Append("\r\n");
         File.WriteAllText(Path.Combine(full, stem + ".txt"), text.ToString(), new UTF8Encoding(false));
         File.WriteAllText(Path.Combine(full, stem + ".json"), DqixTextRecords.Json(table), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(full, stem + ".csv"), DqixTextRecords.Csv(table), new UTF8Encoding(false));
         int written = table.MenuOrder.Count > 0 ? table.MenuOrder.Count : table.Strings.Count;
-        return "Wrote " + written + " string(s) in " + (table.MenuOrder.Count > 0 ? "menu order" : "file order") + " as UTF-8 text and JSON to \"" + full + "\".";
+        return "Wrote " + written + " string(s) in " + (table.MenuOrder.Count > 0 ? "menu order" : "file order") + " as UTF-8 text, JSON and CSV to \"" + full + "\"."
+            + (table.InstructionsOnly ? " No string block: the table holds " + table.RecordCount + " instruction(s) only." : String.Empty);
     }
 
     static string Escape(string value)

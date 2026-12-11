@@ -130,6 +130,40 @@
                       "Blocker":  ""
                   },
                   {
+                      "Name":  "Test-DqixDialogueText.ps1",
+                      "Area":  "text",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace with the dialogue .bin tables in TEXTURE_EXPORT/assets"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Checks the six fixtures of the dialogue text-table spec by their measured header numbers, record walk and strings, including the Shift-JIS table and the instructions-only table, then proves the three conditional branch tokens survive verbatim in the CSV, JSON and text and that a typo token is reported as unknown. 80 assertions on a real workspace, PASS 2026-12-11.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "Test-DqixNitroCell.ps1",
+                      "Area":  "graphics",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Prepared workspace with .ncer and .nanr resources"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Validates the Nitro header and block table, reads the CEBK cell entries and ABNK arrays, and refuses each broken header with the rule named. Five fixtures match the spec's block sizes and entries, then every .ncer and .nanr in the workspace: 138 of 138 cells and 108 of 108 animations validate. 322 assertions, PASS 2026-12-11.",
+                      "Blocker":  ""
+                  },
+                  {
                       "Name":  "Test-DqixPackageView.ps1",
                       "Area":  "archive",
                       "Classification":  "real-checkpoint",
