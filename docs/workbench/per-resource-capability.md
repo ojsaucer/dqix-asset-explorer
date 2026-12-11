@@ -273,9 +273,11 @@ hold no `.nanr`.
 
 `DqixNitroCellView.cs` is a WinForms control that draws one frame and nothing else. It takes the decoded
 cell bank, its NCGR tiles and its NCLR palette through `Bind`, then a sequence and a frame index through
-`ShowFrame`. It has no panel wiring, so the panel can host it with one call.
+`ShowFrame`.
 
-The panel call (master, once `DqixTextureViewer.cs` is free):
+The Sprites tab hosts it (2026-12-11). A `Cell bank` box lists the workspace's `.NCER` files on first
+open, and choosing one binds the package's exactly-one `.NCGR`, `.NCLR` and `.NANR` through the same
+call the control documents:
 
 ```csharp
 DqixNitroCellView view = new DqixNitroCellView();
@@ -284,6 +286,9 @@ view.Bind(cellBank, tiles, palette);              // DqixNitroResource, DqixGrap
 view.ShowFrame(animation.Sequences[0], 0);        // the decoded NANR bank's sequence, then the frame index
 panel.Controls.Add(view);
 ```
+
+The panel draws frame 0 of the first sequence. `Step()` is not yet on a timer, so the other frames are
+not animated in the window; the family probe still writes every frame.
 
 `ShowFrame` returns false and writes the reason to `Status` when it cannot draw. `Step()` moves to the next
 frame for a host timer, and stops at the last frame for loop modes 1 and 3.

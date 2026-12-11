@@ -159,14 +159,14 @@ Phase C (polish and speed): DPI and layout validation, one presentation standard
 
 | Branch | Head | State | Plan |
 | --- | --- | --- | --- |
-| `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. This turn also owns `src/DqixDesktop/Program.cs` (self-test crash exit and report guard), `src/DqixDesktop/Shell/DqixWindowTheme.cs` (no dark handle on spinners) and the S03 assertion in `Test-DqixAreaScenes.ps1`. No other branch edits the theme file after the fork; only the S03 assert can collide with a tests-only branch. |
-| `origin/v1/01-infrastructure` | `dc8747f` | in `docs/specs/`, tests only | Both integration items are taken here (see §5.25): the `NARC` row in `ReadPac` and the `.dat`-as-PAC walk in `tests/v1-01/Measure-DqixScriptOpcodeCensus.ps1`. The script file is identical to the branch copy on purpose, so the merge keeps one copy. Script reader rule already ported in `DqixAreaScenes.ReadScript`. |
-| `origin/v1/02-catalog` | `d4feb72` | **not merged** | 6 commits ahead. Touches `src/DqixDesktop/DqixTextureViewer.cs` and `DqixModelResources.cs`, which this branch also edits; resolve by taking the catalog side for the model panel. |
-| `origin/v1/03-census` | `718afdd` | **not merged** | 6 commits ahead. Touches `DqixAllFilesBrowser.cs` and `tests/registry.json`, both shared; merge after `v1/02`. |
-| `origin/v1/04-shell` | `e25d5d5` | **not merged** | Adds `Shell/AnimationsPage.cs`, `Shell/MoviesPage.cs` and navigation rows to `DqixTextureViewer.cs`. |
+| `csharp-migration` (integration) | this commit | Agent 04 branch, pushed | Carries sections L18, L19, catalog, NARC reader, coverage and the script reader port. This turn merged `v1/02`, `v1/03`, `v1/04` (already an ancestor), `v1/05-multimedia` and `v1/06` into this branch, and hosts the cell view in the Sprites tab. It also owns `src/DqixDesktop/Program.cs` (self-test crash exit and report guard), `src/DqixDesktop/Shell/DqixWindowTheme.cs` (no dark handle on spinners) and the S03 assertion in `Test-DqixAreaScenes.ps1`. |
+| `origin/v1/01-infrastructure` | `ab51307` | `docs/specs/`, tests only | Both integration items are taken here (see §5.25): the `NARC` row in `ReadPac` and the `.dat`-as-PAC walk in `tests/v1-01/Measure-DqixScriptOpcodeCensus.ps1`. The script file is identical to the branch copy on purpose, so the merge keeps one copy. Script reader rule already ported in `DqixAreaScenes.ReadScript`. The branch is one commit past the copied script; nothing else is taken. |
+| `origin/v1/02-catalog` | `99fbe7e` | merged in `b1a609b` | Cell reader, cell view, pattern attach, and the same-pixel carrier rule. Conflicts resolved by union in `CompileAll2.ps1`, `DqixPreparationStages.ps1` and `dqix-release-files.json`; the viewer kept this branch's cell hosting. |
+| `origin/v1/03-census` | `718afdd` | merged in `a8f931d` | No conflicts. |
+| `origin/v1/04-shell` | `e25d5d5` | already an ancestor | The audio transport was in this branch before this turn. |
 | `origin/v1/05-audio-port` | `a832ea0` | merged in `b04afd4` | — |
-| `origin/v1/05-multimedia` | `96d5bb6` | **not merged** | Audio transport and MP4 worker; same viewer file. |
-| `origin/v1/06-desktop` | `cee818a` | **not merged** | 7 commits: models picture skip, model index disk cache, per-preview cancel, back action, newest-selection picture, self-test navigation, texture-bank unpack. The self-test navigation commit is the one to compare with this branch's `-SelfTest` work. |
+| `origin/v1/05-multimedia` | `96d5bb6` | merged in `d313dda` | One file, `DqixAudioInventory.cs` (+6). |
+| `origin/v1/06-desktop` | `cee818a` | merged in `3943cf2` | Conflicts: the viewer's capture path (kept the screen capture and the no-picture Models row), the smoke panel list (kept `Texture zoom` and `Selection change` plus the bare-run Models skip), and the helper-drift baseline (regenerated). |
 | `master` | `715a28a` | release line | — |
 | `dotnet10-compat` | `24484d1` | research | — |
 | `gui-consolidation` | `cf1c59d` | merged to origin | — |
@@ -175,8 +175,10 @@ Phase C (polish and speed): DPI and layout validation, one presentation standard
 Order for the one tree: `v1/02` → `v1/03` → `v1/04` → `v1/05-multimedia` → `v1/06` → this branch, because the
 viewer file is shared by 02, 04, 05 and 06 and this branch's changes are the smallest set on top.
 Every merge step must re-run `Test-DqixNarc.ps1`, `Test-DqixTextureCoverage.ps1` and
-`Test-DqixVerifiedLeaf.ps1`: NARC member names are now read from the archive, so a merge that keeps an
-old placeholder name in a test will fail there and not in the build.
+`Test-DqixUiSmoke.ps1`, and `Test-DqixVerifiedLeaf.ps1` at the end: NARC member names are now read from
+the archive, so a merge that keeps an old placeholder name in a test will fail there and not in the
+build. The smoke suite is the only one that looks at what the window draws, so it catches a viewer merge
+that binds but paints nothing.
 
 Merge rule: one tree per gate run. No merge while a gate is running.
 
@@ -668,3 +670,65 @@ with `-Model` is registered as a loose context, and `RegisterLooseModel` attache
 textures ("its siblings are only linked when the catalog has them"). So `TexturedMaterials` is 0 for any
 `-Model` file, and the step's `textured > 0` condition cannot pass that way. That is the remaining
 defect; no guess was made to turn it green.
+
+### 5.26 An opened model binds its own TEX0, the cell view is hosted, and the five V1 branches are merged (2026-12-11 11:23)
+
+Machine load at every number below: 302 processes, 2026-12-11 10:20-11:23. Build: Release, 10 warnings,
+0 errors. Workspace: accepted `a5bbe96f69256d97` (`b-251d452f2153`).
+
+**The opened-model fix.** The previous diagnosis was incomplete: the accepted workspace has **0**
+occurrence rows whose `ReplacementMetadata` names an `.nsbmd`, so a loose context has no admitted source
+row to match, and the model's own TEX0 was never used. `ResolveBindings` now has a loose branch: it
+decodes the exactly-one texture and palette each native material names, from the same hash-checked bytes,
+and binds those pixels. No library PNG is compared, because the library holds no row for that file.
+
+| Run | Result |
+| --- | --- |
+| `-SelfTest -Model ev001_kenhikari.nsbmd` (before) | exit 1, 43 passed, 1 failed; `13 part(s), 0 with a texture` |
+| `-SelfTest -Model` same file (after) | exit 0, **46 passed, 0 failed, 0 skipped**; `13 part(s), 13 with a texture`; render `06-models-render.png` viewed: the sparkle model is drawn with its own texture |
+| model index in that run | **8,789 context(s)**, rebuilt in **34.7 s** and saved (v1/06's disk cache) |
+
+**The sprite view.** `DqixNitroCellView.cs` is in the tree, and the Sprites tab hosts it. A `Cell bank`
+box lists the workspace's `.NCER` files on first open; a package is bound only when it holds exactly one
+`.NCGR`, `.NCLR` and `.NANR`, and the control gets `Bind` then `ShowFrame(sequence, 0)`. `Test-DqixNitroCell.ps1`
+is **PASS 352** (it also proves the control's frame, refusal and pixel behaviour on the real `titleget`
+package). The combo selection itself was **not clicked in a window**, so the host path is compiled and
+the control is proven, but the click is unverified. `Step()` is not on a timer: the window shows frame 0.
+
+**The merge.** `v1/02` (19b0130, then tip 99fbe7e), `v1/03`, `v1/04` (already an ancestor),
+`v1/05-multimedia`, `v1/06` were merged in the owner's order into `csharp-migration`. The three suites
+were run after each step (load 302 throughout):
+
+| Step | NARC | Texture coverage | UI smoke |
+| --- | --- | --- | --- |
+| before merge (df7b163) | 15 | 254 | 30 |
+| `v1/02` 0436cbe | 15 | 254 | 30 |
+| `v1/03` a8f931d | 15 | 254 | 30 |
+| `v1/04` (no-op) | 15 | 254 | 30 |
+| `v1/05-multimedia` d313dda | 15 | 254 | 30 |
+| `v1/06` 3943cf2 | 15 | 254 | **69** |
+| `v1/02` tip b1a609b | 15 | 254 | **69** |
+
+Final-tree suites: `Test-DqixVerifiedLeaf.ps1` **70**, `Test-DqixNitroCell.ps1` **352**,
+`Test-DqixAssetContainers.ps1` **28**, `Test-DqixPreparationIncremental.ps1` **403**,
+`Test-DqixTestRegistry.ps1` **2,541 (218 scripts, 130 gate suites, 2 unverified)**,
+`Test-DqixHelperDrift.ps1` **18** with the record regenerated (`DqixTextureViewer.cs` now 2,615 differing
+line(s) in 139 hunks, `492c90dd…`).
+
+Merge decisions that need to be known:
+
+1. `v1/06` replaced the whole-window Models picture with a named skip; that is kept. The Model step still
+   waits 120 s for the index (this branch's bound), not the branch's 900 s.
+2. The smoke panel list takes `Texture zoom` and `Selection change` from `v1/06` and keeps this branch's
+   bare-run Models skip. Its render picture check moved into the `-Model` branch, because a named skip
+   produces no render.
+3. `ZoomTools` keeps this branch's named controls (`TextureZoom`, `TextureFit`, `TextureToOneToOne`,
+   `TexturePadding`) and takes `v1/06`'s out-parameter so the zoom box follows a restored section.
+4. `CompileAll2.ps1`, `DqixPreparationStages.ps1` and `dqix-release-files.json` were resolved as unions,
+   so `DqixNarc.cs`, `DqixAreaModelManifest.cs`, the collision helpers and `DqixNitroCellView.cs` are all
+   listed once.
+
+Remaining defects: the cell view shows frame 0 only and its combo was not clicked; the capture
+trial-hide path is still unproven (no skip occurred in any run); the `-Model` smoke run was stopped by the
+295 s command bound, so only the `-Model` self-test covers that branch. `v1/01-infrastructure` is at
+`ab51307` (one commit past the copied census script); it carries docs and tests only and is not merged.
