@@ -434,3 +434,54 @@ was committed.
   placement. There is no app consumer for spell/skill records yet, so a new viewer must read
   `spell-skill-records.csv` by header name (`tag`, `argc`, `types`, `argN`). No spell/skill
   name or id column exists and none may be assumed.
+### Placement area 2, coordinate frame and typed columns (cycle 5)
+
+- **Placement, C01M14.** Owner-approved second area: `C01M14`, 2 files, 142,548 bytes
+  (`ambl` 72,720 / `amdj` 69,828), both SHA-256 values equal to the census. 1 matched group
+  `C01M1400` at (0,0,0), 1 script, 27 placements, 27 declarations (16 models, 2 packages,
+  9 collisions), 18 stored `BMD0` models. Join rate 27/27 to a declaration, 18/18 to a stored
+  model, 0 refusals, 0 unattached, 0 blocked. 8 placements are non-zero: X [-14.1938,
+  15.6941], Y [0, 0.0999], Z [-21.2998, -2.5999]. The B01M05 result (all coordinates zero)
+  still stands; it is one area, not the rule. See
+  `docs/workbench/placement-c01m14-2026-12-11.md`.
+- **Coordinate frame.** Proved from the stored data: no scale (position arguments are IEEE
+  float32 and are used unmodified), area-local origin (the only group is at 0,0,0), Y is
+  vertical (every ground prop has Y = 0.0999 or 0), X is horizontal and symmetric
+  (`C01M14D1` X = -0.8115 and `C01M14D2` X = +0.8115 at equal Y and Z). Counted gap: axis
+  handedness, rotation order and any world offset have no independent source to check
+  against. Missing measurement: one known map-space position for a named placement from
+  outside this script.
+- **NPC, counted refusal kept.** 0 character ids in the second area. Placement records carry
+  key, resource, position, parent, rotation, scale and flags only; names are model,
+  collision, package and texture-bank names. Missing measurement unchanged: a decoded record
+  that pairs a character id with a placement key or a position.
+- **Typed columns and consumers.** Fields now available, all with stable names:
+
+  | field | type | source | readers that must change |
+  | --- | --- | --- | --- |
+  | `area` | string | census path stem | map/NPC join in Agent 02, map viewer |
+  | `script` | string | BMDJ member name | map viewer, Agent 02 |
+  | `group` | string | AMBL `0x65` name | map viewer |
+  | `key` | int32 | `0x6F00` arg 0 | map viewer, Agent 02 join key |
+  | `resource` | int32 | `0x6F00` arg 1 | map viewer |
+  | `resource_name` | string | `0x6C00` record at `resource` | map viewer, Agent 02 |
+  | `parent` | int32 (`-1` = none) | `0x6F00` arg 5 | map viewer (transform stack) |
+  | `flags` | int32 | `0x6F00` arg 13 (or default 15) | map viewer |
+  | `x`, `y`, `z` | float32, no scale | `0x6F00` args 2, 3, 4 | map viewer, Agent 02 map/NPC |
+  | `model_member` | string | `resource_name + .nsbmd` | model viewer |
+  | `model_sha256` | string | member identity | model viewer, export baskets |
+  | `file` | string | spell/skill table | new spell/skill viewer |
+  | `record_index` | int32 | tagged record order | new spell/skill viewer |
+  | `tag` | uint16 | tagged record head | new spell/skill viewer |
+  | `argc` | uint8 | tagged record head | new spell/skill viewer |
+  | `types` | uint8 (two-bit map) | tagged record head | new spell/skill viewer |
+  | `arg0..arg8` | int32 | tagged record body | new spell/skill viewer |
+
+  Consumers: `DqixAreaScenes` and the area-model manifest already receive the placement
+  fields and need no change; Agent 02 must join on (`area`, `script`, `key`) and read
+  `x`/`y`/`z` as float32 without scaling; the spell/skill viewer is new and must read
+  `spell-skill-records.csv` by header name. No consumer may assume a name or id column that
+  is not in this table.
+- **Frame gap stays ours.** The mirrored pair and the vertical Y are data facts, not a
+  proof of handedness. Do not publish a world transform until the missing measurement is
+  supplied or a second source is found.
