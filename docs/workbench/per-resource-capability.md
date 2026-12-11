@@ -45,18 +45,18 @@ reason states the count.
 
 ## Top line
 
-| | Before (run 4, readers not wired) | After (run 5, this page) |
+| | Before (run 4, readers not wired) | After (run 7, this page) |
 | --- | --- | --- |
 | Files in the prepared workspace | 154,263 | 154,263 |
 | Resources in the ROM population | 79,123 | **79,123** |
 | Discovered | 79,123 | 79,123 |
 | Identified | 78,826 | 78,826 |
-| Structurally decoded | 37,063 | **66,830** |
-| Meaningfully previewable | 33,181 | **3,761** |
-| Standard-format exportable | 33,181 | **3,752** |
-| Partially supported | 43,042 | **71,676** |
+| Structurally decoded | 37,063 | **66,852** |
+| Meaningfully previewable | 33,181 | **16,869** |
+| Standard-format exportable | 33,181 | **16,860** |
+| Partially supported | 43,042 | **58,562** |
 | Raw-only | 1,339 | 1,339 |
-| Refused | 1,264 | **2,059** |
+| Refused | 1,264 | **2,065** |
 | Unidentified | 297 | 297 |
 | Sum of the five resolutions | 79,123 | **79,123** (reconciles) |
 
@@ -70,6 +70,10 @@ The movements have three causes.
 - **Preview 33,181 → 3,761 and export 33,181 → 3,752.** The strict coverage rule first cut both to 9
   and 0, because a partial run was spread across whole families. The sprite family then earned back
   1,526 on both columns, and the texture family 2,226, each with a run that covers every one of its files.
+  Run 7 adds the model family: 13,108 previewable and exportable, with its 6 refused files named and
+  counted apart. A family now makes a claim when every file is either proved or named-refused, and a
+  refused file never counts as previewable. That same rule closes a 22-row decode gap, because a row
+  whose head check was unchecked is covered by a run that read every file.
 
 Excluded, and reported apart from the resources:
 
@@ -164,9 +168,10 @@ Two readers the brief names are **not in this tree**, so nothing calls them:
 | No NARC or GPC1/GPC2 magic | 474 | package |
 | Type byte is not LZ10 | 311 | script |
 | Type byte is not LZ10 | 1 | sound-defines |
-| **Total** | **2,059** | |
+| The model's pairing dictionary declares 0 entries (named-refused, per file) | 6 | model |
+| **Total** | **2,065** | |
 
-The report counts 2,059 refused, and the five rules add up. The 795 text refusals are new this turn
+The report counts 2,065 refused, and the six rules add up. The 795 text refusals are new this turn
 and are the useful part: a `.bin` whose name matches a table but whose records do not is now named as
 refused, not as text.
 
