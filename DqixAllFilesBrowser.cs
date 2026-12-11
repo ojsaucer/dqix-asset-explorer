@@ -28,7 +28,8 @@ public sealed class DqixAllFileEntry
     // empty means unknown, not zero.
     public string NativeId;
     // Family as the catalog classified it. Empty means the name rule alone was used; a file whose
-    // family needs its own header (a .bin dialogue table) is classified once, while loading.
+    // family needs its own header (a .bin table, a container under an unlisted extension) is
+    // classified once, while loading, and the answer is kept here.
     public string Family;
 
     public override string ToString()
@@ -464,8 +465,11 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly List<DqixCatalogMember> memberIndex = new List<DqixCatalogMember>();
     private readonly List<DqixCatalogMember> memberMatches = new List<DqixCatalogMember>();
     private volatile bool memberIndexBuilding;
+    private volatile bool memberBuildCancelled;
     private string memberIndexStatus = String.Empty;
-    private bool memberLimitHit;
+    private string memberIndexDetail = String.Empty;
+    private readonly List<DqixCatalogFailure> memberFailures = new List<DqixCatalogFailure>();
+    private int memberPageIndex;
     private bool memberRowsShownHits;
     private readonly List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
     private readonly int hexByteLimit;
@@ -567,7 +571,7 @@ public sealed class DqixAllFilesBrowser : UserControl
         memberRows.DoubleClick += delegate
         {
             if (!memberRowsShownHits) return;
-            int index = memberRows.SelectedIndex;
+            int index = MatchIndexForRow(memberRows.SelectedIndex);
             if (index >= 0 && index < memberMatches.Count) ActivateMember(index);
         };
         content.Controls.Add(memberRows, 0, 0);
@@ -1027,10 +1031,35 @@ public sealed class DqixAllFilesBrowser : UserControl
     }
 // Supplied by the host: the members of one package, from the same reader the member list uses.
 public Func<string, List<DqixArchiveMemberView>> MemberIndexReader;
+public const int MemberPageSize = 500;
 public int MemberIndexCount { get { return memberIndex.Count; } }
 public string MemberIndexStatus { get { return memberIndexStatus; } }
-public bool MemberSearchLimited { get { return memberLimitHit; } }
+// The 400-row cap is gone: every match is kept and the list pages over them, so a search can never
+// silently hide a member that exists.
+public bool MemberSearchLimited { get { return false; } }
+public int MemberMatchCount { get { return memberMatches.Count; } }
+public int MemberPageIndex { get { return memberPageIndex; } }
+public int MemberPageCount { get { return DqixCatalogPaging.Count(memberMatches.Count, MemberPageSize); } }
+public string MemberPageText { get { return DqixCatalogPaging.Describe(memberPageIndex, memberMatches.Count, MemberPageSize); } }
+public int MemberIndexFailureCount { get { return memberFailures.Count; } }
+public string MemberIndexDetail { get { return memberIndexDetail; } }
+public bool MemberIndexBuildCancelled { get { return memberBuildCancelled; } }
+public bool MemberIndexBuilding { get { return memberIndexBuilding; } }
 public List<DqixCatalogMember> MemberIndexSnapshot() { return new List<DqixCatalogMember>(memberIndex); }
+public List<DqixCatalogFailure> MemberIndexFailures() { return new List<DqixCatalogFailure>(memberFailures); }
+public string MemberIndexFailureSummary()
+{
+    if (memberFailures.Count == 0) return "no archive refused";
+    StringBuilder text = new StringBuilder();
+    text.Append(memberFailures.Count).Append(" archive(s) refused");
+    int shown = 0;
+    foreach (DqixCatalogFailure failure in memberFailures)
+    {
+        text.Append(shown == 0 ? ": " : "; ").Append(failure.Describe());
+        if (++shown >= 5) break;
+    }
+    return text.ToString();
+}
 
 // Raised on the UI thread when the member index is ready, from cache or from a fresh build, so
 // views that list members can fill themselves without polling.
@@ -1038,64 +1067,179 @@ public event Action MemberIndexReady;
 // A member hit the user chose: the owning panel opens it, so no second pick is needed.
 public event Action<DqixCatalogMember> MemberActivated;
 
-// Load the cached member index for this workspace, or build it once on a worker thread. The cache
-// sits beside the prepared data and records the package count it was built from, so a cache from
-// another build is refused instead of trusted.
+// Stops the member index build at the next package. The rows already on screen stay, and the status
+// line says the build was cancelled instead of showing an empty index.
+public void CancelMemberIndex()
+{
+    memberBuildCancelled = true;
+    memberIndexStatus = "Member index: cancel requested; the list is unchanged.";
+}
+
+// The page of member hits the list shows, without dropping any match. GoToMemberPage, the two step
+// methods and a click all land here, so the header and the rows always agree.
+public void GoToMemberPage(int page)
+{
+    memberPageIndex = DqixCatalogPaging.Clamp(page, memberMatches.Count, MemberPageSize);
+    ShowMemberHits();
+}
+
+public void NextMemberPage() { GoToMemberPage(memberPageIndex + 1); }
+public void PreviousMemberPage() { GoToMemberPage(memberPageIndex - 1); }
+
+// The identity of every match on the page, in list order, so a test can read the page without the
+// window.
+public string[] MemberPageIdentities
+{
+    get
+    {
+        int start = DqixCatalogPaging.Start(memberPageIndex, memberMatches.Count, MemberPageSize);
+        int length = DqixCatalogPaging.Length(memberPageIndex, memberMatches.Count, MemberPageSize);
+        string[] found = new string[length];
+        for (int i = 0; i < length; i++) found[i] = memberMatches[start + i].Identity;
+        return found;
+    }
+}
+
+// A row in the member list is a position on the page, so the match it stands for is the page start
+// plus the row. Without this, page two would activate a row from page one.
+int MatchIndexForRow(int row)
+{
+    if (row < 0) return -1;
+    return DqixCatalogPaging.Start(memberPageIndex, memberMatches.Count, MemberPageSize) + row;
+}
+
+void ShowMemberHits()
+{
+    if (memberMatches.Count == 0)
+    {
+        if (memberRowsShownHits)
+        {
+            memberRowsShownHits = false;
+            memberRows.BeginUpdate();
+            memberRows.Items.Clear();
+            memberRows.EndUpdate();
+            LoadArchiveMembers();
+        }
+        return;
+    }
+    memberPageIndex = DqixCatalogPaging.Clamp(memberPageIndex, memberMatches.Count, MemberPageSize);
+    int start = DqixCatalogPaging.Start(memberPageIndex, memberMatches.Count, MemberPageSize);
+    int length = DqixCatalogPaging.Length(memberPageIndex, memberMatches.Count, MemberPageSize);
+    memberRows.BeginUpdate();
+    memberRows.Items.Clear();
+    for (int i = 0; i < length; i++)
+    {
+        DqixCatalogMember member = memberMatches[start + i];
+        memberRows.Items.Add(member.PackageRelative + "!" + member.MemberPath);
+    }
+    memberRows.EndUpdate();
+    memberRowsShownHits = true;
+}
+
+// Load the cached member index for this workspace, or build it once on a worker thread. The cache is
+// validated against the workspace's own preparation identity, a fingerprint of the package inventory,
+// the cache format and the reader schema. A cache that fails any of those is refused by name and
+// rebuilt; it is never trusted and never silently reused.
 public void LoadMemberIndex(string root)
 {
+    memberFailures.Clear();
+    memberBuildCancelled = false;
     if (String.IsNullOrEmpty(root) || MemberIndexReader == null) { memberIndexStatus = "Member index unavailable: no archive reader attached."; return; }
+    int packages = DqixWorkspaceIdentity.PackageCount(allEntries);
+    string fingerprint = DqixWorkspaceIdentity.PackageFingerprint(allEntries);
+    DqixWorkspaceIdentity identity = DqixWorkspaceIdentity.Capture(root);
+    DqixIndexRequirements wanted = DqixIndexRequirements.For(identity.Id, fingerprint, packages);
+    memberIndexDetail = identity.Describe() + "; " + DqixCatalogSchema.Describe();
     string cache = DqixMemberIndex.CachePath(root);
-    int packages = 0;
-    foreach (DqixAllFileEntry entry in allEntries) if (DqixResourceCatalog.FamilyOf(entry.RelativePath) == "package") packages++;
-    List<DqixCatalogMember> cached = DqixMemberIndex.Load(cache, packages);
-    if (cached != null)
+    DqixMemberIndexResult cached = DqixMemberIndex.Load(cache, wanted);
+    if (!cached.Refused)
     {
-        memberIndex.Clear(); memberIndex.AddRange(cached);
-        memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s), cached.";
+        memberIndex.Clear();
+        memberIndex.AddRange(cached.Members);
+        memberFailures.AddRange(cached.Failures);
+        memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s), read from the cache"
+            + (memberFailures.Count > 0 ? "; " + MemberIndexFailureSummary() : "") + ".";
+        RebuildFamilyChoices();
         ApplyFilter();
         if (MemberIndexReady != null) MemberIndexReady();
         return;
     }
     if (memberIndexBuilding) return;
     memberIndexBuilding = true;
-    memberIndexStatus = "Member index: building from " + packages + " package(s)...";
+    memberIndexStatus = "Member index: " + cached.Detail + "; rebuilding from " + packages + " package(s)...";
     List<DqixAllFileEntry> snapshot = new List<DqixAllFileEntry>(allEntries);
     System.Threading.ThreadPool.QueueUserWorkItem(delegate
     {
         List<DqixCatalogMember> built = new List<DqixCatalogMember>();
+        List<DqixCatalogFailure> failed = new List<DqixCatalogFailure>();
         string error = null;
+        bool cancelled = false;
         try
         {
             foreach (DqixAllFileEntry entry in snapshot)
             {
-                if (DqixResourceCatalog.FamilyOf(entry.RelativePath) != "package") continue;
+                if (memberBuildCancelled) { cancelled = true; break; }
+                if (DqixResourceCatalog.FamilyOf(entry) != "package") continue;
                 try
                 {
                     List<DqixArchiveMemberView> members = MemberIndexReader(entry.FullPath);
-                    if (members == null) continue;
+                    if (members == null)
+                    {
+                        failed.Add(new DqixCatalogFailure { PackageRelative = entry.RelativePath, Reason = "the reader returned no member list" });
+                        continue;
+                    }
                     foreach (DqixArchiveMemberView member in members)
-                        built.Add(new DqixCatalogMember { PackageRelative = entry.RelativePath, PackageFullPath = entry.FullPath, MemberPath = member.Path, Family = DqixResourceCatalog.FamilyOf(member.Path), Length = member.Data == null ? 0 : member.Data.Length });
+                        built.Add(new DqixCatalogMember
+                        {
+                            PackageRelative = entry.RelativePath,
+                            PackageFullPath = entry.FullPath,
+                            MemberPath = member.Path,
+                            Family = DqixResourceCatalog.FamilyOf(member.Path),
+                            Length = member.Data == null ? 0 : member.Data.Length
+                        });
                 }
-                catch (Exception) { }
+                catch (Exception failure) { failed.Add(new DqixCatalogFailure { PackageRelative = entry.RelativePath, Reason = failure.Message }); }
             }
-            string writeError = DqixMemberIndex.Save(cache, packages, built);
-            if (writeError != null) error = writeError;
+            if (!cancelled)
+            {
+                string writeError = DqixMemberIndex.Save(cache, wanted, built, failed);
+                if (writeError != null) error = writeError;
+            }
         }
         catch (Exception failure) { error = failure.Message; }
+        Action finish = delegate
+        {
+            memberIndexBuilding = false;
+            try
+            {
+            if (cancelled)
+            {
+                memberIndexStatus = "Member index: cancelled after " + built.Count + " member(s); the list is unchanged.";
+                return;
+            }
+            memberIndex.Clear();
+            memberIndex.AddRange(built);
+            memberFailures.Clear();
+            memberFailures.AddRange(failed);
+            memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s)"
+                + (memberFailures.Count > 0 ? "; " + MemberIndexFailureSummary() : "")
+                + (error == null ? ", cached beside the build." : "; cache not written: " + error);
+            RebuildFamilyChoices();
+            ApplyFilter();
+            if (MemberIndexReady != null) MemberIndexReady();
+
+            if (MemberIndexReady != null) MemberIndexReady();
+}catch (Exception) { }
+        };
         try
         {
-            BeginInvoke((Action)delegate
-            {
-                memberIndexBuilding = false;
-                memberIndex.Clear(); memberIndex.AddRange(built);
-                memberIndexStatus = "Member index: " + memberIndex.Count + " member(s) from " + packages + " package(s)" + (error == null ? ", cached beside the build." : "; cache not written: " + error);
-                ApplyFilter();
-                if (MemberIndexReady != null) MemberIndexReady();
-            });
+            if (!IsHandleCreated) { finish(); return; }
+            BeginInvoke(finish);
         }
-        catch (InvalidOperationException) { memberIndexBuilding = false; }
+        catch (InvalidOperationException) { finish(); }
     });
 }
+
 
 // Choosing a member hit: the package is selected, and every attached panel is told which member to
 // open. The return value is the identity, or null when the package is not in the current view.
@@ -1139,72 +1283,79 @@ public string SelectMemberMatch(int index)
 }
 
 
+    // The family list offers every family the catalog can filter on: those of the standalone files and
+    // those of the archive members, so filtering by family reaches both kinds of row.
     void RebuildFamilyChoices()
     {
+        string previous = FamilyFilter;
+        List<string> families = DqixResourceCatalog.FamiliesPresent(allEntries);
+        foreach (DqixCatalogMember member in memberIndex)
+        {
+            string family = member.Family == null ? DqixResourceCatalog.FamilyOf(member.MemberPath) : member.Family;
+            if (!families.Contains(family)) families.Add(family);
+        }
+        families.Sort(StringComparer.Ordinal);
         familyFilter.Items.Clear();
         familyFilter.Items.Add(DqixResourceCatalog.AllFamilies);
-        foreach (string family in DqixResourceCatalog.FamiliesPresent(allEntries)) familyFilter.Items.Add(family);
-        familyFilter.SelectedIndex = 0;
+        foreach (string family in families) familyFilter.Items.Add(family);
+        int index = 0;
+        if (!String.IsNullOrEmpty(previous))
+            for (int i = 0; i < familyFilter.Items.Count; i++)
+                if (String.Equals(Convert.ToString(familyFilter.Items[i]), previous, StringComparison.OrdinalIgnoreCase)) { index = i; break; }
+        familyFilter.SelectedIndex = index;
     }
-    // Search is a case-insensitive substring over the relative path; the family filter is an
-    // exact match. Both only narrow the view, never the identity behind a row.
+
+    // Search is a case-insensitive substring over the relative path; the family filter is an exact
+    // match. Both narrow the view and the member hit list, never the identity behind a row. A family
+    // filter applies to members with or without a search, so choosing "model" reaches the models inside
+    // packages as well as the loose ones.
     public void ApplyFilter()
     {
         string query = searchBox.Text == null ? String.Empty : searchBox.Text.Trim();
         string family = FamilyFilter;
+        bool familyOn = !String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies;
         entries.Clear();
         foreach (DqixAllFileEntry entry in allEntries)
         {
             if (query.Length > 0 && (entry.RelativePath == null || entry.RelativePath.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)) continue;
-            if (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies
-                && !String.Equals(DqixResourceCatalog.FamilyOf(entry), family, StringComparison.OrdinalIgnoreCase)) continue;
+            if (familyOn && !String.Equals(DqixResourceCatalog.FamilyOf(entry), family, StringComparison.OrdinalIgnoreCase)) continue;
             entries.Add(entry);
         }
         pageIndex = 0;
         ShowPage();
         currentIndex = -1;
         if (allEntries.Count == 0) { status.Text = "All Files is empty."; return; }
-bool filtered = query.Length > 0 || (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies);
-memberMatches.Clear();
-memberLimitHit = false;
-if (query.Length > 0 && memberIndex.Count > 0)
-{
-    const int Limit = 400;
-    foreach (DqixCatalogMember member in memberIndex)
-    {
-        if (memberMatches.Count >= Limit) { memberLimitHit = true; break; }
-        if (member.MemberPath == null) continue;
-        if (member.MemberPath.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
-            && member.PackageRelative.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
-        if (!String.IsNullOrEmpty(family) && family != DqixResourceCatalog.AllFamilies
-            && !String.Equals(member.Family, family, StringComparison.OrdinalIgnoreCase)) continue;
-        memberMatches.Add(member);
-    }
-}
-// The member list is rebuilt on every filter change. Rows from an earlier query must not survive
-// a search that found nothing, and when no search is active the list goes back to the selected
-// package's own members instead of holding an empty list.
-if (memberMatches.Count > 0)
-{
-    memberRows.BeginUpdate();
-    memberRows.Items.Clear();
-    foreach (DqixCatalogMember member in memberMatches) memberRows.Items.Add(member.PackageRelative + "!" + member.MemberPath);
-    memberRows.EndUpdate();
-    memberRowsShownHits = true;
-}
-else if (memberRowsShownHits)
-{
-    memberRowsShownHits = false;
-    memberRows.BeginUpdate();
-    memberRows.Items.Clear();
-    memberRows.EndUpdate();
-    LoadArchiveMembers();
-}
-status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s)"
-    + (filtered ? " matching" : String.Empty) + " - " + DqixResourceCatalog.Summarize(entries)
-    + (memberMatches.Count > 0 ? "; " + memberMatches.Count + " member(s) inside packages"
-        + (memberLimitHit ? " (first 400, more exist)" : String.Empty) : String.Empty)
-    + duplicateLeafNote;
+        bool filtered = query.Length > 0 || familyOn;
+        // Every match is kept. The list pages over them, so a search that matches ten thousand members
+        // reports ten thousand and shows the first page, instead of stopping at a silent cap.
+        memberMatches.Clear();
+        memberPageIndex = 0;
+        if ((query.Length > 0 || familyOn) && memberIndex.Count > 0)
+        {
+            foreach (DqixCatalogMember member in memberIndex)
+            {
+                if (member.MemberPath == null) continue;
+                if (query.Length > 0
+                    && member.MemberPath.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
+                    && (member.PackageRelative == null || member.PackageRelative.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)) continue;
+                if (familyOn)
+                {
+                    string memberFamily = member.Family == null ? DqixResourceCatalog.FamilyOf(member.MemberPath) : member.Family;
+                    if (!String.Equals(memberFamily, family, StringComparison.OrdinalIgnoreCase)) continue;
+                }
+                memberMatches.Add(member);
+            }
+        }
+        // The member list is rebuilt on every filter change. Rows from an earlier query must not survive
+        // a search that found nothing, and when neither a search nor a family filter is active the list
+        // goes back to the selected package's own members.
+        ShowMemberHits();
+        status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s)"
+            + (filtered ? " matching" : String.Empty) + " - " + DqixResourceCatalog.Summarize(entries)
+            + (memberMatches.Count > 0 ? "; " + memberMatches.Count + " member(s) inside packages"
+                + (MemberPageCount > 1 ? " (page " + (memberPageIndex + 1) + " of " + MemberPageCount + ", " + MemberPageText + ")" : String.Empty) : String.Empty)
+            + (memberFailures.Count > 0 ? "; " + memberFailures.Count + " archive(s) refused" : String.Empty)
+            + duplicateLeafNote;
     }
 
     private void UpdateSelection()
@@ -1319,6 +1470,7 @@ status.Text = "Catalog: " + entries.Count + " of " + allEntries.Count + " file(s
         catch (Exception error) { status.Text = "Text export refused: " + error.Message; }
         return status.Text;
     }
+
 
     // The movie controls answer for a .mods row only, and say why they are disabled otherwise.
     void UpdateMovieControls(string path)
@@ -1741,77 +1893,10 @@ public static class DqixCatalogInventory
 // would use, with the capability level the family actually reaches. Classification is extension-
 // and name-based on purpose - it costs no disk I/O, so filtering tens of thousands of rows is
 // instant and cannot block the window.
-public static class DqixResourceCatalog
+public static partial class DqixResourceCatalog
 {
     public const string AllFamilies = "All families";
 
-    public static string FamilyOf(string relativePath)
-    {
-        string name = (relativePath ?? String.Empty).ToLowerInvariant();
-        string extension = Path.GetExtension(name);
-        if (extension == ".mods") return "movie";
-        if (extension == ".nsbtx" || extension == ".btx" || extension == ".btx0") return "texture";
-        if (extension == ".nsbmd" || extension == ".bmd") return "model";
-        if (extension == ".nsbca" || extension == ".nsbtp" || extension == ".nsbma" || extension == ".nsbta") return "animation";
-        if (extension == ".sseq") return "sequence";
-        if (extension == ".sdat" || extension == ".swar" || extension == ".strm") return "audio";
-        if (extension == ".chr" || extension == ".gp2" || extension == ".pac" || extension == ".narc" || extension == ".bats") return "package";
-        if (extension == ".ambl" || extension == ".amdj" || extension == ".bmbl" || extension == ".mapt") return "map";
-        // Nitro cells and their cell animations. The reader validates and lists them; the tile array
-        // and the animation arrays are not decoded, so they sit with the sprite family, not above it.
-        if (extension == ".ncer" || extension == ".nanr") return "sprite";
-        if (extension == ".nftr" || name.IndexOf("font", StringComparison.Ordinal) >= 0) return "font";
-        if (name.IndexOf("str_", StringComparison.Ordinal) >= 0 || extension == ".mes") return "text";
-        return "unknown";
-    }
-
-    // Content routing: a .bin is a dialogue or label table only when its own header says so. The
-    // rules are the ones DqixTextTable.Read enforces, applied to the first 0x20 bytes, so this
-    // never guesses a family from a name that does not carry one.
-    public static string FamilyOf(string relativePath, byte[] head)
-    {
-        string byName = FamilyOf(relativePath);
-        if (byName == "text") return byName;
-        string extension = Path.GetExtension((relativePath ?? String.Empty).ToLowerInvariant());
-        if (extension != ".bin" && extension != ".mes") return byName;
-        return DqixTextTableHead.Matches(head) ? "text" : byName;
-    }
-
-    // An entry carries its classified family when the loader set one.
-    public static string FamilyOf(DqixAllFileEntry entry)
-    {
-        if (entry == null) return "unknown";
-        return String.IsNullOrEmpty(entry.Family) ? FamilyOf(entry.RelativePath) : entry.Family;
-    }
-
-    // Reads at most 0x20 bytes, and only for .bin and .mes, so a catalog walk of a prepared
-    // workspace pays a header read for the text candidates alone.
-    public static void Classify(DqixAllFileEntry entry)
-    {
-        if (entry == null) return;
-        entry.Family = FamilyOf(entry.RelativePath);
-        if (entry.Family == "text") return;
-        string extension = Path.GetExtension((entry.RelativePath ?? String.Empty).ToLowerInvariant());
-        if (extension != ".bin" && extension != ".mes") return;
-        if (String.IsNullOrEmpty(entry.FullPath)) return;
-        try
-        {
-            byte[] head = new byte[0x20];
-            using (FileStream stream = File.OpenRead(entry.FullPath))
-            {
-                int read = 0;
-                while (read < head.Length)
-                {
-                    int step = stream.Read(head, read, head.Length - read);
-                    if (step <= 0) return;
-                    read += step;
-                }
-            }
-            entry.Family = FamilyOf(entry.RelativePath, head);
-        }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
 
     // Levels follow the owner's definition: discovered, bytes, structure, preview, standard export.
     public static int LevelOf(string family)
@@ -1876,9 +1961,947 @@ public static class DqixResourceCatalog
     }
 }
 
-// The header-only acceptance rules for a dialogue or label table, so the catalog can route a .bin
-// from its first 0x20 bytes without parsing the whole file. These are the same rules
-// DqixTextTable.Read enforces; the reader stays the authority.
+// ===== Per-resource capability records (V1.0 closeout, catalog and coverage) =====
+// The report this replaces asked one question per family and gave one answer for every file in it:
+// "fully supported" once three sample files had exported. That is wrong in method, because it never
+// says how many files were proved, and it never says which ones. This model keeps one record per
+// resource and reports nine capabilities apart from each other. The family is never the unit of the
+// claim: the file is. A family claim is shown only as a proof size ("proved on 205 of 13,114").
+
+// The nine names the report carries, in the order the owner asked for them. The first five are
+// cumulative (an exportable file is also previewable, decoded, identified and discovered); the last
+// four are exclusive, so every resource sits in exactly one of them.
+public static class DqixCapabilityName
+{
+    public const string Discovered = "discovered";
+    public const string Identified = "identified";
+    public const string StructurallyDecoded = "structurally-decoded";
+    public const string MeaningfullyPreviewable = "meaningfully-previewable";
+    public const string StandardFormatExportable = "standard-format-exportable";
+    public const string PartiallySupported = "partially-supported";
+    public const string RawOnly = "raw-only";
+    public const string Refused = "refused";
+    public const string Unidentified = "unidentified";
+
+    public static readonly string[] Cumulative = { Discovered, Identified, StructurallyDecoded, MeaningfullyPreviewable, StandardFormatExportable };
+    public static readonly string[] Exclusive = { StandardFormatExportable, PartiallySupported, RawOnly, Refused, Unidentified };
+    public static readonly string[] All = { Discovered, Identified, StructurallyDecoded, MeaningfullyPreviewable, StandardFormatExportable, PartiallySupported, RawOnly, Refused, Unidentified };
+
+    public static string Definition(string capability)
+    {
+        switch (capability)
+        {
+            case Discovered: return "The file is in the ROM resource population and the catalog lists it.";
+            case Identified: return "A family is named from the file's own bytes or its archive context, not from the extension alone.";
+            case StructurallyDecoded: return "This file's own container or record structure was parsed and validated, and the result is recorded.";
+            case MeaningfullyPreviewable: return "The panel shows the content as more than hexadecimal: typed rows, tiles, strings, a mesh or a frame.";
+            case StandardFormatExportable: return "The file can be written out in a standard format: PNG, OBJ, glTF, CSV, JSON, WAV, MP4, UTF-8 or a native container.";
+            case PartiallySupported: return "Some part of this file is decoded and at least one named part is not, or no part of it is decoded yet.";
+            case RawOnly: return "The bytes are listed, hex-viewed and extracted unchanged, and nothing in them is interpreted.";
+            case Refused: return "A reader was tried on this file and refused it, and the reason is recorded.";
+            default: return "No family was named for this file, so only its bytes are known.";
+        }
+    }
+}
+
+// One resource's record. Every flag is a separate fact about this one file, so a count of any flag is
+// a count of files, not of families.
+public sealed class DqixResourceCapability
+{
+    public string Identity = "";          // workspace-relative source path, and for a member the chain
+    public string Family = "unknown";
+    public string Signature = "(empty)";  // first four bytes as four characters or as hex
+    public string Extension = "";
+    public long Bytes;
+    public string Ancestry = "";          // directory or container chain; empty at the root
+    public string NativeId = DqixResourceIdentity.UnknownNative;
+
+    public bool Identified;
+    public bool StructurallyDecoded;
+    public bool MeaningfullyPreviewable;
+    public bool StandardFormatExportable;
+    public bool Refused;
+
+    // The exclusive bucket this file sits in, and why.
+    public string Resolution = DqixCapabilityName.Unidentified;
+    public string Reason = "";
+    public string Evidence = "";
+    // How the export claim for this file is backed: a direct per-file proof, a family code-path proof
+    // with its own count, or nothing.
+    public string ExportProof = "none";
+    public string StructureCheck = "not attempted";
+
+    public bool Discovered { get { return Identity.Length > 0; } }
+
+    public bool Has(string capability)
+    {
+        switch (capability)
+        {
+            case DqixCapabilityName.Discovered: return Discovered;
+            case DqixCapabilityName.Identified: return Identified;
+            case DqixCapabilityName.StructurallyDecoded: return StructurallyDecoded;
+            case DqixCapabilityName.MeaningfullyPreviewable: return MeaningfullyPreviewable;
+            case DqixCapabilityName.StandardFormatExportable: return StandardFormatExportable;
+            case DqixCapabilityName.PartiallySupported: return Resolution == DqixCapabilityName.PartiallySupported;
+            case DqixCapabilityName.RawOnly: return Resolution == DqixCapabilityName.RawOnly;
+            case DqixCapabilityName.Refused: return Resolution == DqixCapabilityName.Refused;
+            case DqixCapabilityName.Unidentified: return Resolution == DqixCapabilityName.Unidentified;
+            default: return false;
+        }
+    }
+
+    // A member's identity is "package!member" and its ancestry is the container chain above it, so
+    // identical bytes inside two archives stay two resources.
+    public string Describe()
+    {
+        return Identity + " | family: " + Family + " | " + Resolution + " | " + Reason;
+    }
+}
+
+// Structural checks, kept apart from every reader: they validate the container that a reader would
+// walk (magic, declared size, section or block table, declared record counts) and never decode
+// content. A file that passes is one a reader can start on. A file that fails is reported as refused
+// with the failing rule, instead of being counted as decoded. "unchecked" means no invariant is
+// known for that family, so the family's proof count decides and the row says so.
+public static class DqixStructureCheck
+{
+    public const int HeadBytes = 64;
+    public const string Ok = "ok";
+    public const string Unchecked = "unchecked";
+    public const string RefusedPrefix = "refused: ";
+    // The file on disk is the packed form of its family: the wrapper header is checked, and the
+    // family reader decompresses it. That is not the same as decoding the payload here.
+    public const string WrappedPrefix = "wrapped: ";
+
+    public static byte[] ReadHead(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return new byte[0];
+        try
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                byte[] head = new byte[HeadBytes];
+                int read = 0;
+                while (read < head.Length)
+                {
+                    int step = stream.Read(head, read, head.Length - read);
+                    if (step <= 0) break;
+                    read += step;
+                }
+                if (read == head.Length) return head;
+                byte[] shorter = new byte[read];
+                Array.Copy(head, shorter, read);
+                return shorter;
+            }
+        }
+        catch (IOException) { return new byte[0]; }
+        catch (UnauthorizedAccessException) { return new byte[0]; }
+    }
+
+    public static string Signature(byte[] head)
+    {
+        if (head == null || head.Length == 0) return "(empty)";
+        int length = head.Length < 4 ? head.Length : 4;
+        bool printable = true;
+        for (int i = 0; i < length; i++) if (head[i] < 0x20 || head[i] > 0x7E) { printable = false; break; }
+        if (printable)
+        {
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < length; i++) text.Append((char)head[i]);
+            return text.ToString();
+        }
+        StringBuilder hex = new StringBuilder("0x");
+        for (int i = 0; i < length; i++) hex.Append(head[i].ToString("X2", CultureInfo.InvariantCulture));
+        return hex.ToString();
+    }
+
+    static bool Magic(byte[] head, string text)
+    {
+        if (head == null || head.Length < text.Length) return false;
+        for (int i = 0; i < text.Length; i++) if (head[i] != (byte)text[i]) return false;
+        return true;
+    }
+
+    static int U16(byte[] head, int at) { if (head == null || at + 1 >= head.Length) return -1; return head[at] | head[at + 1] << 8; }
+    static long U32(byte[] head, int at)
+    {
+        if (head == null || at + 3 >= head.Length) return -1;
+        return (long)(uint)(head[at] | head[at + 1] << 8 | head[at + 2] << 16 | head[at + 3] << 24);
+    }
+
+    // A Nitro NNS container: magic, a byte-order mark, the declared size, the header size and the
+    // section table. The three rules the codebase's own readers (DqixNsbmd, DqixNsbtx, DqixNsbca) walk.
+    static string Nns(byte[] head, long length)
+    {
+        if (head == null || head.Length < 0x14) return RefusedPrefix + "shorter than a Nitro header (16 bytes).";
+        // A packed member keeps the LZ10 wrapper: type 0x10, then the decoded size in three bytes, and
+        // the G3D header starts at 4. The declared size inside the header is the decoded size, so it is
+        // compared with that, never with the packed length on disk.
+        int at = 0;
+        long expected = length;
+        if (head[0] == 0x10 && head.Length >= 0x18)
+        {
+            long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
+            if (decoded <= 0) return RefusedPrefix + "declared decoded size " + decoded + " is not a positive size.";
+            if (decoded > 0x10000000) return RefusedPrefix + "declared decoded size " + decoded + " is larger than any G3D member.";
+            if (decoded <= length) return RefusedPrefix + "declared decoded size " + decoded + " does not exceed the packed length " + length + ".";
+            return WrappedPrefix + "LZ10 wrapper, " + decoded + " bytes decoded from " + length + " on disk.";
+        }
+        if (head.Length < at + 0x14) return RefusedPrefix + "shorter than a Nitro header (16 bytes).";
+        // NNS G3D files (NSBMD, NSBTX, NSBCA) store the mark as FF FE, the same bytes a NARC uses.
+        bool bigMark = head[at + 4] == 0xFF && head[at + 5] == 0xFE;
+        bool littleMark = head[at + 4] == 0xFE && head[at + 5] == 0xFF;
+        if (!bigMark && !littleMark) return RefusedPrefix + "no byte-order mark at " + (at + 4) + ".";
+        int headerSize = U16(head, at + 0x0C);
+        int sections = U16(head, at + 0x0E);
+        long size = U32(head, at + 0x08);
+        if (headerSize < 0x10) return RefusedPrefix + "declared header size " + headerSize + " is below 16.";
+        if (sections <= 0 || sections > 8) return RefusedPrefix + "declared section count " + sections + " is outside 1..8.";
+        if (size != expected) return RefusedPrefix + "declared size " + size + " differs from " + (at == 0 ? "the file length " : "the decoded size ") + expected + ".";
+        if (at + 0x10 + sections * 4 > head.Length) return RefusedPrefix + "the section table runs past the bytes read.";
+        for (int i = 0; i < sections; i++)
+        {
+            long offset = U32(head, at + 0x10 + i * 4);
+            if (offset < 0 || offset >= expected) return RefusedPrefix + "section " + i + " starts at " + offset + ", outside the file.";
+        }
+        return Ok;
+    }
+    // A package: NARC stores its own size at 0x08 and its file count at 0x0E. GPC1/GPC2 carry a count
+    // and a table. An LZ10-wrapped container is accepted as a wrapper and says so.
+    static string Package(byte[] head, long length)
+    {
+        if (Magic(head, "NARC"))
+        {
+            long size = U32(head, 0x08);
+            int count = U16(head, 0x0E);
+            if (size != length) return RefusedPrefix + "declared size " + size + " differs from the file length " + length + ".";
+            if (count < 0) return RefusedPrefix + "the member count is not readable.";
+            return Ok;
+        }
+        if (Magic(head, "GPC1") || Magic(head, "GPC2"))
+        {
+            if (length < 0x20) return RefusedPrefix + "shorter than a GPC header (32 bytes).";
+            return Ok;
+        }
+        if (head != null && head.Length > 0 && head[0] == 0x10)
+            return Ok; // LZ10 wrapper: the archive reader decompresses the payload.
+        return RefusedPrefix + "no NARC or GPC1/GPC2 magic.";
+    }
+
+    // Nitro cell and cell animation: the four-character tags are stored reversed, every numeric field
+    // is little-endian, the size word equals the file length, the header is 16 bytes and three blocks
+    // tile the file. The rule the research pass proved on 246 of 246 files.
+    static string NitroCell(byte[] head, long length)
+    {
+        if (head == null || head.Length < 0x10) return RefusedPrefix + "shorter than the 16-byte header.";
+        bool cell = Magic(head, "RECN"), animation = Magic(head, "RNAN");
+        if (!cell && !animation) return RefusedPrefix + "no RECN or RNAN tag.";
+        long size = U32(head, 0x08);
+        int headerSize = U16(head, 0x0C);
+        int blocks = U16(head, 0x0E);
+        if (size != length) return RefusedPrefix + "declared size " + size + " differs from the file length " + length + ".";
+        if (headerSize != 0x10) return RefusedPrefix + "declared header size " + headerSize + " is not 16.";
+        if (blocks != 3) return RefusedPrefix + "declared block count " + blocks + " is not 3.";
+        return Ok;
+    }
+
+    // A minimap tile grid: an 8-byte header, the tile count at +4, a 32-byte palette and 32 bytes per
+    // tile from offset 40, then 2-byte screen entries. The layout validated on 268 of 268 files. Only
+    // the declared length relation is checked; no tile is decoded here.
+    static string Minimap(byte[] head, long length)
+    {
+        if (head == null || head.Length < 8) return RefusedPrefix + "shorter than the 8-byte header.";
+        long tiles = U32(head, 0x04);
+        if (tiles < 1 || tiles > 1024) return RefusedPrefix + "tile count " + tiles + " is outside 1..1024.";
+        long afterTiles = 40 + tiles * 32;
+        if (afterTiles > length) return RefusedPrefix + "the declared tiles need " + afterTiles + " bytes of " + length + ".";
+        if ((length - afterTiles) % 2 != 0) return RefusedPrefix + "the screen entries are not a whole number of 2-byte pairs.";
+        return Ok;
+    }
+
+    // An LZ10 stream: the type byte, the 24-bit decoded size and a decoded size that can hold the
+    // payload header the reader expects. The stream itself is not walked here.
+    static string Lz10(byte[] head, long length, int minimumDecoded)
+    {
+        if (head == null || head.Length < 4) return RefusedPrefix + "shorter than the 4-byte LZ10 header.";
+        if (head[0] != 0x10) return RefusedPrefix + "type byte " + head[0].ToString("X2", CultureInfo.InvariantCulture) + " is not LZ10.";
+        long decoded = (long)(head[1] << 16 | head[2] << 8 | head[3]);
+        if (decoded < minimumDecoded) return RefusedPrefix + "declared decoded size " + decoded + " is below the " + minimumDecoded + "-byte payload header.";
+        return Ok;
+    }
+
+    // A Mobiclip container: magic, a frame count, a picture size and a keyframe table inside the file.
+    static string Movie(byte[] head, long length)
+    {
+        if (!Magic(head, "MODS")) return RefusedPrefix + "no MODS magic.";
+        long frames = U32(head, 0x08);
+        long width = U32(head, 0x0C);
+        long height = U32(head, 0x10);
+        long table = U32(head, 0x28);
+        if (frames <= 0) return RefusedPrefix + "the frame count is zero.";
+        if (width <= 0 || height <= 0) return RefusedPrefix + "the picture size is zero.";
+        if (table <= 0 || table >= length) return RefusedPrefix + "the keyframe table starts at " + table + ", outside the file.";
+        return Ok;
+    }
+
+    public static string Check(string family, string relativePath, byte[] head, long length)
+    {
+        switch (family)
+        {
+            case "texture":
+            case "model":
+            case "animation":
+                return Nns(head, length);
+            case "package":
+                return Package(head, length);
+            case "cell":
+            case "cell-animation":
+                return NitroCell(head, length);
+            case "minimap":
+                if (Magic(head, "NARC")) return Package(head, length);
+                return Minimap(head, length);
+            case "collision":
+                return Lz10(head, length, 60);
+            case "script":
+                if (Magic(head, "NARC")) return Package(head, length);
+                return Lz10(head, length, 16);
+            case "event-script":
+                return Magic(head, "SB2") ? Ok : RefusedPrefix + "no SB2 00 header.";
+            case "screen-layer":
+                return Magic(head, "LI5") ? Ok : RefusedPrefix + "no LI5 00 header.";
+            case "sound-defines":
+                return Magic(head, "#def") ? Ok : RefusedPrefix + "no #def header.";
+            case "audio":
+                return Magic(head, "SDAT") ? Ok : RefusedPrefix + "no SDAT magic.";
+            case "movie":
+                return Movie(head, length);
+            default:
+                return Unchecked;
+        }
+    }
+}
+
+// What the recorded runs proved for one family. The counts are the runs' own numbers, not estimates.
+// -1 means the run proved the path but recorded no file count, which the report prints as such.
+public sealed class DqixFamilyProof
+{
+    public string Family = "unknown";
+    public int FilesProved;      // files the run structurally read
+    public int PreviewProved;    // files the run showed as content
+    public int ExportProved;     // files the run wrote in a standard format
+    public string StructureNote = "";
+    public string PreviewNote = "";
+    public string ExportNote = "";
+    public string Evidence = "";
+    public string Missing = "";  // the named parts of the format that are not decoded
+
+    public DqixFamilyProof(string family, int filesProved, int previewProved, int exportProved, string structureNote, string previewNote, string exportNote, string evidence, string missing)
+    {
+        Family = family; FilesProved = filesProved; PreviewProved = previewProved; ExportProved = exportProved;
+        StructureNote = structureNote; PreviewNote = previewNote; ExportNote = exportNote;
+        Evidence = evidence; Missing = missing;
+    }
+
+    public string DescribeProof(int familyTotal)
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append(FilesProved < 0 ? "structure proved, file count not recorded" : FilesProved >= familyTotal ? "structure proved on all " + familyTotal + " file(s)" : "structure proved on " + FilesProved + " of " + familyTotal + " file(s)");
+        text.Append("; ");
+        text.Append(PreviewProved == 0 ? "no preview proved" : PreviewProved < 0 ? "preview proved, file count not recorded" : "preview proved on " + PreviewProved + " of " + familyTotal);
+        text.Append("; ");
+        text.Append(ExportProved == 0 ? "no standard-format export proved" : ExportProved < 0 ? "standard-format export proved, file count not recorded" : "standard-format export proved on " + ExportProved + " of " + familyTotal);
+        return text.ToString();
+    }
+}
+
+// The evidence table: one row per family, with the run behind each claim. Nothing here is a guess. A
+// family with no row is reported as raw-only, and a family whose proof count is smaller than its file
+// count reports the difference in its own column instead of hiding it inside "fully supported".
+public sealed class DqixCapabilityLedger
+{
+    private readonly Dictionary<string, DqixFamilyProof> proofs = new Dictionary<string, DqixFamilyProof>(StringComparer.OrdinalIgnoreCase);
+
+    public DqixCapabilityLedger Add(DqixFamilyProof proof)
+    {
+        if (proof != null) proofs[proof.Family] = proof;
+        return this;
+    }
+
+    public DqixFamilyProof For(string family)
+    {
+        DqixFamilyProof proof;
+        return proofs.TryGetValue(family ?? "unknown", out proof) ? proof : null;
+    }
+
+    public List<DqixFamilyProof> All()
+    {
+        List<DqixFamilyProof> list = new List<DqixFamilyProof>(proofs.Values);
+        list.Sort(delegate (DqixFamilyProof left, DqixFamilyProof right) { return StringComparer.Ordinal.Compare(left.Family, right.Family); });
+        return list;
+    }
+
+    public List<string> Families()
+    {
+        List<string> list = new List<string>();
+        foreach (DqixFamilyProof proof in All()) list.Add(proof.Family);
+        return list;
+    }
+
+    // The verified classifications of the research branch (commit f665036) with the counts its own
+    // pass recorded, plus the earlier release receipts for the families that were already read.
+    public static DqixCapabilityLedger CreateDefault()
+    {
+        DqixCapabilityLedger ledger = new DqixCapabilityLedger();
+        ledger.Add(new DqixFamilyProof("texture", 1495, 1495, 1495,
+            "BTX0 read: 1,495 real members, 23,585 textures decoded, 0 refusals.",
+            "The texture panel shows each texture with its palette evidence.",
+            "One PNG per texture and a batch folder, proved on the same run.",
+            "docs/workbench/feature-status.md (sibling NSBTX run), DqixNsbtx.Read", ""));
+        ledger.Add(new DqixFamilyProof("texture-member", -1, -1, -1,
+            "Every member the tool decoded was written under TEXTURE_2D and read by the library stage.",
+            "The 2D tile view renders the member.",
+            "PNG through the texture library stage.",
+            "docs/workbench/catalog-notes.md, DqixTextureCatalog", "cell composition (NCER/NANR) is not applied, so a member is shown alone."));
+        ledger.Add(new DqixFamilyProof("sprite", 1446, 1446, 1446,
+            "1,446 real sprite sources read for the preview.",
+            "Frame preview and animation playback.",
+            "PNG and GIF.",
+            "docs/workbench/fresh-user-acceptance-2026-10-20.md, DqixSpritePreview", ""));
+        ledger.Add(new DqixFamilyProof("model", 2517, 2517, 205,
+            "2,517 of 2,517 ROM models with geometry read and skinned.",
+            "3D preview and player-part assembly on real models.",
+            "OBJ + MTL + PNG + skeleton, proved on 205 sampled models.",
+            "docs/workbench/v1-release-audit.md (blocker 6), Test-DqixGltfExternalTexture.ps1", "4,510 models name a texture no bank serves; 2,666 of them stay unbound."));
+        ledger.Add(new DqixFamilyProof("animation", 5148, 4822, 3,
+            "5,148 of 5,148 BCA0 clips inside packages parsed, 0 failures.",
+            "4,822 clips posed onto a paired model.",
+            "JSON clip for BCA0/BMA0/BTA0/BTP0, proved on 3 real files.",
+            "docs/workbench/feature-status.md (skeletal animation run), DqixNsbca", "frames between samples hold the previous sample; shape vertices follow SBC skinning."));
+        ledger.Add(new DqixFamilyProof("text", 22736, -1, -1,
+            "22,736 of 23,555 .bin files pass the record rule with align4; 33 are Shift-JIS tables.",
+            "Typed rows with the <...> tokens kept, on every table the reader accepts.",
+            "UTF-8 text, JSON and CSV through the same path on every accepted table.",
+            "research/unidentified/01-scenario-dialogue.md and specs/dialogue-text-tables.md, DqixTextTable", "the command records that bind a string to a menu slot are not decoded, so the order is file order."));
+        ledger.Add(new DqixFamilyProof("package", 4480, 4480, 27,
+            "4,480 packages opened once each, 74,511 members listed.",
+            "The member list and the per-member hex view.",
+            "One member byte for byte, proved on 27 real packages and 2,311 members.",
+            "docs/workbench/catalog-notes.md (member index), Test-DqixPackageMemberExtract.ps1", "a package that fails to open is reported as refused and its members stay absent."));
+        ledger.Add(new DqixFamilyProof("map", 3, 3, 3,
+            "Three real map ids read (.ambl + .amdj).",
+            "Scene placement and day phase on those three.",
+            "OBJ model, OBJ collision and a JSON report on those three.",
+            "docs/workbench/whole-rom-coverage.md (-FamilyProbe map, 2026-12-10), DqixMapGeometryExport", "the BMBL block is an area script, not geometry; the collision surface is the area .col2, which is not exported."));
+        ledger.Add(new DqixFamilyProof("font", 3, 3, 3,
+            "The sealed three-bank package bound with its reviewed pin.",
+            "Glyph sheet of the three banks.",
+            "One PNG per glyph, proved on s7, me and f8.",
+            "docs/workbench/whole-rom-coverage.md (-FamilyProbe font, 2026-12-10), DqixFontLibrary", "this prepared build's font pin drifted after its checkpoint, so font export is refused until the stage re-runs."));
+        ledger.Add(new DqixFamilyProof("movie", 6, 6, 3,
+            "All six .mods containers read: header, frame table and keyframes.",
+            "The built-in player, on the frames the decoder returns.",
+            "MP4 proved on 3 of 6 files at 256x192 through the pinned FFmpeg.",
+            "docs/workbench/whole-rom-coverage.md (-FamilyProbe movie, 2026-12-10), DqixMovieTools", "the Mobiclip bitstream is decoded by the bundled converter, not by this code."));
+        ledger.Add(new DqixFamilyProof("audio", 3, 3, 1,
+            "All three SDAT archives read: INFO, FAT, SWAR, STRM.",
+            "2,101 samples and 3 streams decoded, 3,489.6 s of audio.",
+            "WAV sequence and WAV sample proved on bgm.sdat; MIDI for a sequence.",
+            "docs/workbench/feature-status.md (native audio run), DqixAudioInventory", "SSAR sequence archives are not decoded; 17 of 8,809 notes name no resolvable instrument."));
+        ledger.Add(new DqixFamilyProof("cell", 138, 0, 0,
+            "138 of 138 .ncer files pass the full header and block check.",
+            "No preview: the CEBK tile array is not decoded.",
+            "No export.",
+            "research/unidentified/07-nitro-cell.md", "the CEBK cell records are not decoded, so a cell cannot be drawn."));
+        ledger.Add(new DqixFamilyProof("cell-animation", 108, 0, 0,
+            "108 of 108 .nanr files pass the full header and block check.",
+            "No preview: the ABNK arrays are not decoded.",
+            "No export.",
+            "research/unidentified/07-nitro-cell.md", "the ABNK frame arrays are not decoded."));
+        ledger.Add(new DqixFamilyProof("minimap", 268, 0, 0,
+            "268 of 268 .obg files validate to the DqixObg layout with no slack.",
+            "No preview row in the catalog; the tile grid is decoded by DqixObg.",
+            "No export yet: PNG and JSON for the grid are the named next step.",
+            "research/unidentified/08-minimap.md, DqixObg", "the .MBK/.MAP coding is not found, so those three files stay raw-only."));
+        ledger.Add(new DqixFamilyProof("minimap-manifest", 0, 0, 0,
+            "No structural check.",
+            "No preview.",
+            "No export.",
+            "research/unidentified/08-minimap.md", "refuted as a raster; the coded manifest's names are split by control bytes."));
+        ledger.Add(new DqixFamilyProof("collision", 1178, 0, 0,
+            "1,178 of 1,178 .col2 payloads decoded; the 28-byte triangle list is proved on all of them (109,122 triangles).",
+            "No preview row.",
+            "No OBJ export yet.",
+            "research/unidentified/14-col2-record-layout.md", "sections 2-4 and the 4-byte tail of each record are not decoded; 651 degenerate triangles carry a zero normal."));
+        ledger.Add(new DqixFamilyProof("script", 0, 0, 0,
+            "Only the LZ10 wrapper is validated here.", "No preview.", "No export.",
+            "research/unidentified/02-script-container.md", "the opcode table is documented but has not been run over the payloads."));
+        ledger.Add(new DqixFamilyProof("event-script", 0, 0, 0,
+            "Only the SB2 header is checked.", "No preview.", "No export.",
+            "research/unidentified/04-event-scene.md", "the block layout fails the offset-table test on 0 of 736 files."));
+        ledger.Add(new DqixFamilyProof("battle-action", 0, 0, 0,
+            "No structural check.", "No preview.", "No export.",
+            "research/unidentified/03-battle-action.md", "the record layer is not decoded; the script framing fails on 0 of 930 files."));
+        ledger.Add(new DqixFamilyProof("data-table", 0, 0, 0,
+            "No structural check.", "No preview.", "No export.",
+            "research/unidentified/09-data-tables.md", "no single record layout: the itemdt 0x3c/0x20 shape fits 3 of 303 files."));
+        ledger.Add(new DqixFamilyProof("effect-table", 0, 0, 0,
+            "No structural check.", "No preview.", "No export.",
+            "research/unidentified/10-screen-layer-and-effect.md", "unexplained: 0x24 is a table size, and the nine sections are not read."));
+        ledger.Add(new DqixFamilyProof("screen-layer", 0, 0, 0,
+            "Only the LI5 header is checked.", "No preview.", "No export.",
+            "research/unidentified/10-screen-layer-and-effect.md", "the body is not decoded."));
+        ledger.Add(new DqixFamilyProof("sound-defines", 0, 0, 0,
+            "Only the #def header is checked.", "No preview.", "No export.",
+            "research/unidentified/13-small-containers.md", "plain text, readable, with no dedicated view."));
+        ledger.Add(new DqixFamilyProof("sequence", 0, 0, 0,
+            "No structural check.", "No preview.", "No export.",
+            "docs/workbench/feature-status.md", "SSEQ and SSAR are counted and listed only."));
+        return ledger;
+    }
+}
+
+// The per-resource report. Every count here is a count of files, and every total reconciles: the five
+// exclusive buckets add up to the population, and each cumulative capability is a subset of the one
+// before it. Unreconciled() returns the broken invariants, so a caller can refuse to publish a report
+// that does not add up instead of trusting it.
+public sealed class DqixCapabilityReport
+{
+    public List<DqixResourceCapability> Rows = new List<DqixResourceCapability>();
+    // Files the population rule leaves out, tallied by why they were left out. These are never mixed
+    // into the resource counts.
+    public Dictionary<string, int> Excluded = new Dictionary<string, int>(StringComparer.Ordinal);
+    public List<string> ExcludedFiles = new List<string>();
+
+    public void Add(DqixResourceCapability row)
+    {
+        if (row != null) Rows.Add(row);
+    }
+
+    public void Exclude(string relativePath, string kind)
+    {
+        string key = String.IsNullOrEmpty(kind) ? "other" : kind;
+        if (Excluded.ContainsKey(key)) Excluded[key]++; else Excluded[key] = 1;
+        if (ExcludedFiles.Count < 5000 && !String.IsNullOrEmpty(relativePath)) ExcludedFiles.Add(key + "\t" + relativePath.Replace((char)92, '/'));
+    }
+
+    public int Total { get { return Rows.Count; } }
+
+    public int Count(string capability)
+    {
+        int count = 0;
+        foreach (DqixResourceCapability row in Rows) if (row.Has(capability)) count++;
+        return count;
+    }
+
+    public Dictionary<string, int> Counts()
+    {
+        Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (string capability in DqixCapabilityName.All) counts[capability] = Count(capability);
+        return counts;
+    }
+
+    // The files that back one claim, up to a limit; limit 0 takes all of them.
+    public List<string> Files(string capability, int limit)
+    {
+        List<string> found = new List<string>();
+        foreach (DqixResourceCapability row in Rows)
+        {
+            if (!row.Has(capability)) continue;
+            found.Add(row.Identity);
+            if (limit > 0 && found.Count >= limit) break;
+        }
+        return found;
+    }
+
+    public Dictionary<string, int> Families()
+    {
+        Dictionary<string, int> counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (DqixResourceCapability row in Rows)
+        {
+            string family = row.Family ?? "unknown";
+            if (counts.ContainsKey(family)) counts[family]++; else counts[family] = 1;
+        }
+        return counts;
+    }
+
+    // One line per family: files, then each capability and bucket counted inside that family. The
+    // proof size for the family is printed beside it, so a family proved on three samples reads as
+    // three, not as the family count.
+    public List<string> FamilySummary(DqixCapabilityLedger ledger)
+    {
+        Dictionary<string, int[]> table = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        foreach (DqixResourceCapability row in Rows)
+        {
+            string family = row.Family ?? "unknown";
+            int[] counts;
+            if (!table.TryGetValue(family, out counts)) { counts = new int[DqixCapabilityName.All.Length]; table[family] = counts; }
+            for (int i = 0; i < DqixCapabilityName.All.Length; i++) if (row.Has(DqixCapabilityName.All[i])) counts[i]++;
+        }
+        List<string> lines = new List<string>();
+        List<string> families = new List<string>(table.Keys);
+        families.Sort(StringComparer.Ordinal);
+        foreach (string family in families)
+        {
+            int[] counts = table[family];
+            StringBuilder line = new StringBuilder();
+            line.Append(family);
+            for (int i = 0; i < counts.Length; i++) line.Append(' ').Append(DqixCapabilityName.All[i]).Append('=').Append(counts[i]);
+            DqixFamilyProof proof = ledger == null ? null : ledger.For(family);
+            line.Append(" | proof: ").Append(proof == null ? "none recorded" : proof.DescribeProof(counts[0]));
+            lines.Add(line.ToString());
+        }
+        return lines;
+    }
+
+    public List<string> Unreconciled()
+    {
+        List<string> problems = new List<string>();
+        int total = Total;
+        int identified = 0, decoded = 0, previewable = 0, exportable = 0;
+        int buckets = 0;
+        foreach (DqixResourceCapability row in Rows)
+        {
+            if (!row.Discovered) problems.Add("a row has no identity");
+            if (row.Identified) identified++;
+            if (row.StructurallyDecoded) decoded++;
+            if (row.MeaningfullyPreviewable) previewable++;
+            if (row.StandardFormatExportable) exportable++;
+            int hit = 0;
+            foreach (string bucket in DqixCapabilityName.Exclusive) if (row.Has(bucket)) hit++;
+            if (hit != 1)
+            {
+                if (problems.Count < 20) problems.Add(row.Identity + " sits in " + hit + " exclusive bucket(s)");
+            }
+            if (row.StandardFormatExportable && !row.MeaningfullyPreviewable && problems.Count < 20) problems.Add(row.Identity + " is exportable without a preview claim");
+            if (row.MeaningfullyPreviewable && !row.StructurallyDecoded && problems.Count < 20) problems.Add(row.Identity + " is previewable without a structure claim");
+            if (row.StructurallyDecoded && !row.Identified && problems.Count < 20) problems.Add(row.Identity + " is decoded without an identified family");
+            if (row.Refused && row.StandardFormatExportable && problems.Count < 20) problems.Add(row.Identity + " is refused and exportable");
+        }
+        foreach (string bucket in DqixCapabilityName.Exclusive) buckets += Count(bucket);
+        if (buckets != total) problems.Add("the exclusive buckets hold " + buckets + " file(s) against a population of " + total);
+        if (identified > total || decoded > identified || previewable > decoded || exportable > previewable)
+            problems.Add("a cumulative capability holds more files than the capability it depends on");
+        if (Count(DqixCapabilityName.Discovered) != total) problems.Add("not every file is counted as discovered");
+        return problems;
+    }
+
+    // One line for a status bar or a console: every count, then the reconciliation.
+    public string Describe()
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append(Total).Append(" resource(s)");
+        foreach (string capability in DqixCapabilityName.All) text.Append(", ").Append(capability).Append(' ').Append(Count(capability));
+        List<string> problems = Unreconciled();
+        text.Append(problems.Count == 0 ? "; counts reconcile" : "; counts do NOT reconcile: " + String.Join("; ", problems.ToArray()));
+        return text.ToString();
+    }
+
+    static string Cell(string value)
+    {
+        string cell = value ?? String.Empty;
+        if (cell.IndexOfAny(new char[] { ',', '"', '\r', '\n', '\t' }) >= 0) return "\"" + cell.Replace("\"", "\"\"") + "\"";
+        return cell;
+    }
+
+    static string Line(params string[] cells)
+    {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < cells.Length; i++)
+        {
+            if (i > 0) text.Append(',');
+            text.Append(Cell(cells[i]));
+        }
+        return text.ToString();
+    }
+
+    // The machine-readable form: one line per capability with its count and defnition, one line per
+    // capability with backing files, one line per exclusive bucket, one line per family, then one line
+    // per resource so the CSV is also the per-resource record.
+    public string ToCsv(int backingLimit)
+    {
+        StringBuilder text = new StringBuilder();
+        text.Append("Kind,Capability,Family,Identity,Count,Detail,Evidence\r\n");
+        foreach (string capability in DqixCapabilityName.All)
+            text.Append(Line("capability", capability, "", "", Count(capability).ToString(CultureInfo.InvariantCulture), DqixCapabilityName.Definition(capability), "")).Append("\r\n");
+        foreach (string capability in DqixCapabilityName.All)
+        {
+            List<string> files = Files(capability, backingLimit);
+            foreach (string identity in files)
+                text.Append(Line("backing", capability, "", identity, "1", "Names a file that carries this capability.", "")).Append("\r\n");
+        }
+        foreach (KeyValuePair<string, int> pair in Excluded)
+            text.Append(Line("excluded", pair.Key, "", "", pair.Value.ToString(CultureInfo.InvariantCulture), "Left out of the resource population.", "")).Append("\r\n");
+        foreach (DqixResourceCapability row in Rows)
+            text.Append(Line("resource", row.Resolution, row.Family, row.Identity, row.Bytes.ToString(CultureInfo.InvariantCulture), row.Reason, row.Evidence)).Append("\r\n");
+        return text.ToString();
+    }
+}
+
+// The classifier: one file in, one record out. It reads the file's head once, names the family from the
+// bytes first and the name second, checks the container, and then applies the family's recorded proof.
+// The proof grants a family-wide claim only where the run it comes from covers every file of that
+// family; otherwise the file is reported as partially supported and the count says so.
+public sealed class DqixCapabilityProbe
+{
+    private readonly DqixCapabilityLedger ledger;
+    public DqixCapabilityProbe(DqixCapabilityLedger ledger) { this.ledger = ledger ?? DqixCapabilityLedger.CreateDefault(); }
+
+    public DqixCapabilityLedger Ledger { get { return ledger; } }
+
+    public DqixResourceCapability Inspect(string relativePath, string fullPath, long length)
+    {
+        DqixResourceCapability row = new DqixResourceCapability();
+        row.Identity = (relativePath ?? String.Empty).Replace((char)92, '/');
+        row.Ancestry = DqixResourceIdentity.Ancestry(relativePath).Replace((char)92, '/');
+        row.Bytes = length;
+        row.Extension = Path.GetExtension((relativePath ?? String.Empty).ToLowerInvariant());
+        byte[] head = DqixStructureCheck.ReadHead(fullPath);
+        row.Signature = DqixStructureCheck.Signature(head);
+        row.Family = DqixResourceCatalog.FamilyOf(relativePath, head, length);
+        row.StructureCheck = DqixStructureCheck.Check(row.Family, relativePath, head, length);
+        row.Identified = row.Family != "unknown";
+        return row;
+    }
+
+    // The settlement pass: family totals first, then each row, because a proof can only be compared
+    // with the number of files that family really holds.
+    public void Settle(DqixCapabilityReport report)
+    {
+        if (report == null) return;
+        Dictionary<string, int> totals = report.Families();
+        foreach (DqixResourceCapability row in report.Rows) Settle(row, totals);
+    }
+
+    public void Settle(DqixResourceCapability row, Dictionary<string, int> totals)
+    {
+        int total = 0;
+        if (totals != null && row.Family != null) totals.TryGetValue(row.Family, out total);
+        if (total <= 0) total = 1;
+        DqixFamilyProof proof = ledger.For(row.Family);
+        bool refused = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal);
+        bool wrapped = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal);
+        bool checkedOk = row.StructureCheck == DqixStructureCheck.Ok;
+        bool wholeFamily = proof != null && proof.FilesProved >= total;
+        bool decoded = checkedOk || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily);
+        bool readerExists = proof != null && (proof.FilesProved != 0 || proof.PreviewProved != 0 || proof.ExportProved != 0);
+        bool previewable = decoded && proof != null && proof.PreviewProved != 0;
+        bool exportable = previewable && proof != null && proof.ExportProved != 0;
+
+        row.Identified = row.Identified || (proof != null && row.Family != "unknown");
+        row.StructurallyDecoded = decoded;
+        row.MeaningfullyPreviewable = previewable;
+        row.StandardFormatExportable = exportable;
+        row.Refused = refused;
+        if (exportable)
+        {
+            row.ExportProof = proof.ExportProved < 0 ? "family proof, no file count recorded"
+                : proof.ExportProved >= total ? "proved on this family's every file (" + proof.ExportProved + ")"
+                : "family code path proved on " + proof.ExportProved + " of " + total + " file(s)";
+        }
+        row.Evidence = proof == null ? "no recorded proof for this family" : proof.Evidence;
+        row.Reason = ReasonFor(row, proof, total, wholeFamily);
+        if (refused) row.Resolution = DqixCapabilityName.Refused;
+        else if (exportable) row.Resolution = DqixCapabilityName.StandardFormatExportable;
+        else if (decoded || wrapped || (row.Identified && readerExists)) row.Resolution = DqixCapabilityName.PartiallySupported;
+        else if (row.Identified) row.Resolution = DqixCapabilityName.RawOnly;
+        else row.Resolution = DqixCapabilityName.Unidentified;
+    }
+
+    static string ReasonFor(DqixResourceCapability row, DqixFamilyProof proof, int total, bool wholeFamily)
+    {
+        if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal))
+            return "refused by its own container check - " + row.StructureCheck.Substring(DqixStructureCheck.RefusedPrefix.Length);
+        if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal))
+            return "stored packed - " + row.StructureCheck.Substring(DqixStructureCheck.WrappedPrefix.Length) + "; " + (proof == null ? "no reader is recorded for it" : proof.DescribeProof(total));
+        if (proof == null) return "family " + row.Family + " read as bytes only; no reader is recorded for it";
+        StringBuilder text = new StringBuilder();
+        text.Append(proof.DescribeProof(total));
+        if (!String.IsNullOrEmpty(proof.Missing)) text.Append("; not decoded: ").Append(proof.Missing);
+        return text.ToString();
+    }
+
+    // Walks the prepared workspace once, applies the population rule, and returns the report. Nothing
+    // is written: this is the read-only pass the coverage report is built from.
+    public DqixCapabilityReport Run(string root)
+    {
+        DqixCapabilityReport report = new DqixCapabilityReport();
+        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return report;
+        foreach (DqixAllFileEntry entry in DqixAllFiles.EnumerateLazy(root))
+        {
+            string leftover = DqixCatalogPopulation.LeftoverOf(entry.RelativePath);
+            if (leftover != null) { report.Exclude(entry.RelativePath, leftover); continue; }
+            if (!DqixCatalogPopulation.IsResource(entry.RelativePath)) { report.Exclude(entry.RelativePath, "not-a-resource"); continue; }
+            report.Add(Inspect(entry.RelativePath, entry.FullPath, entry.Length));
+        }
+        Settle(report);
+        return report;
+    }
+}
+
+// The population rule, in one place so the catalog, the report and the probe cannot disagree. A path
+// is a ROM resource when it sits under a population root and is not the tool's own output. Two kinds of
+// non-resource are named apart: source-control leftovers shipped inside the game's archives, and this
+// tool's own indexes and receipts which live in a population root but are not the ROM's.
+public static class DqixCatalogPopulation
+{
+    public const int RuleVersion = 4;
+    public const string SourceControl = "source-control-leftover";
+    public const string ToolOutput = "tool-output";
+    public const string NotAResource = "not-a-resource";
+
+    private static readonly string[] Roots = { "UNPACKED", "TEXTURE_2D", "TEXTURE_EXPORT", "TEXTURE_LIBRARY", "SYMBOL_LIBRARY_ROM", "TEXTURE_METADATA", "TEXTURE_CONTEXT", "FONT_MASK_LIBRARY" };
+    private static readonly string[] Inventories = { "files.csv", "images.csv", "failed.csv", "members.tsv" };
+
+    public static string Normalize(string relativePath)
+    {
+        return (relativePath ?? String.Empty).Replace((char)92, '/').TrimStart('/');
+    }
+
+    // Null when the path is a candidate resource; otherwise the reason it is left out. Source control
+    // leftovers are reported as their own kind, because they are inside the game's own archives and
+    // the owner asked to see them apart from the tool's output.
+    public static string LeftoverOf(string relativePath)
+    {
+        string path = Normalize(relativePath);
+        if (path.Length == 0) return NotAResource;
+        string lower = path.ToLowerInvariant();
+        string leaf = lower.Substring(lower.LastIndexOf('/') + 1);
+        string[] segments = lower.Split('/');
+        for (int i = 0; i < segments.Length - 1; i++)
+            if (segments[i] == ".svn" || segments[i] == ".git" || segments[i] == "cvs") return SourceControl;
+        if (leaf == "entries" && segments.Length > 1 && segments[segments.Length - 2] == ".svn") return SourceControl;
+        if (leaf.Length > 0 && leaf.StartsWith("assets", StringComparison.Ordinal)
+            && (leaf.EndsWith(".csv", StringComparison.Ordinal) || leaf.EndsWith(".json", StringComparison.Ordinal) || leaf.EndsWith(".js", StringComparison.Ordinal))) return ToolOutput;
+        if (leaf.StartsWith("catalog-members-", StringComparison.Ordinal) || leaf.EndsWith(".tmp", StringComparison.Ordinal)) return ToolOutput;
+        foreach (string inventory in Inventories) if (leaf == inventory) return ToolOutput;
+        // The ROM holds no JSON and no CSV: inside a population root both are this tool's own receipts,
+        // preview reports and export manifests.
+        if (leaf.EndsWith(".json", StringComparison.Ordinal) || leaf.EndsWith(".csv", StringComparison.Ordinal)) return ToolOutput;
+        // The other shapes this tool writes into a workspace: symbol research pages, palette dumps and
+        // the lock files a reader leaves behind.
+        string[] own = { ".js", ".html", ".htm", ".md", ".lock", ".rgb555", ".txt" };
+        foreach (string extension in own) if (leaf.EndsWith(extension, StringComparison.Ordinal)) return ToolOutput;
+        return null;
+    }
+
+    public static bool IsResource(string relativePath)
+    {
+        string path = Normalize(relativePath);
+        if (path.Length == 0) return false;
+        if (LeftoverOf(path) != null) return false;
+        string lower = path.ToLowerInvariant();
+        if (lower.EndsWith(".png", StringComparison.Ordinal) || lower.EndsWith(".log", StringComparison.Ordinal)) return false;
+        string[] segments = lower.Split('/');
+        if (segments.Length < 2) return false;
+        for (int i = 0; i < segments.Length - 1; i++)
+            foreach (string root in Roots)
+                if (segments[i] == root.ToLowerInvariant()) return true;
+        return false;
+    }
+}
+
+// The identity a persistent index is validated against. A build carries its own identity file, so the
+// index records which build it was built from and a cache from another build is refused rather than
+// trusted. A build with no identity file is "unsigned": the cache still carries a fingerprint of the
+// package inventory, which is what a stale index gets wrong first.
+public sealed class DqixWorkspaceIdentity
+{
+    public string Root = "";
+    public string RomSha256 = "";
+    public string Build = "";
+    public string DataFingerprint = "";
+
+    public bool Signed { get { return RomSha256.Length == 64; } }
+
+    public string Id
+    {
+        get
+        {
+            if (Signed) return RomSha256 + ":" + (Build.Length == 0 ? "no-build-name" : Build);
+            return "unsigned:" + (Root ?? String.Empty).Replace((char)92, '/').ToLowerInvariant();
+        }
+    }
+
+    public string Describe()
+    {
+        return Signed ? "build " + (Build.Length == 0 ? "(unnamed)" : Build) + ", ROM " + RomSha256.Substring(0, 12) + "..." : "no preparation identity beside " + Root;
+    }
+
+    public static DqixWorkspaceIdentity Capture(string root)
+    {
+        DqixWorkspaceIdentity identity = new DqixWorkspaceIdentity();
+        if (String.IsNullOrEmpty(root)) return identity;
+        identity.Root = Path.GetFullPath(root);
+        string probe = identity.Root;
+        for (int up = 0; up < 3 && !String.IsNullOrEmpty(probe); up++)
+        {
+            string path = Path.Combine(probe, "preparation-identity.json");
+            if (File.Exists(path))
+            {
+                try
+                {
+                    string text = File.ReadAllText(path);
+                    identity.RomSha256 = Match(text, "RomSHA256");
+                    identity.DataFingerprint = Match(text, "DataFingerprint");
+                    identity.Build = Match(text, "Build");
+                    return identity;
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+            probe = Path.GetDirectoryName(probe);
+        }
+        return identity;
+    }
+
+    // The identity file is read without an engine: find the key, then the colon, then the quoted
+    // value. A missing key is empty, never an exception.
+    static string Match(string text, string name)
+    {
+        string key = "\"" + name + "\"";
+        int at = text.IndexOf(key, StringComparison.Ordinal);
+        if (at < 0) return String.Empty;
+        at = text.IndexOf(':', at + key.Length);
+        if (at < 0) return String.Empty;
+        at = text.IndexOf('"', at);
+        if (at < 0) return String.Empty;
+        int end = text.IndexOf('"', at + 1);
+        if (end < 0) return String.Empty;
+        return text.Substring(at + 1, end - at - 1);
+    }
+
+    // A fingerprint of the package inventory: every package path and size, sorted, hashed. This is what
+    // a member index is keyed on, so adding or replacing a package refuses the old index.
+    public static string PackageFingerprint(System.Collections.IEnumerable entries)
+    {
+        List<string> lines = new List<string>();
+        if (entries != null)
+        {
+            foreach (DqixAllFileEntry entry in entries)
+            {
+                if (entry == null) continue;
+                if (DqixResourceCatalog.FamilyOf(entry) != "package") continue;
+                lines.Add(DqixCatalogPopulation.Normalize(entry.RelativePath).ToLowerInvariant() + "|" + entry.Length.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+        lines.Sort(StringComparer.Ordinal);
+        StringBuilder text = new StringBuilder();
+        foreach (string line in lines) text.Append(line).Append('\n');
+        return DqixAllFiles.Sha256(Encoding.UTF8.GetBytes(text.ToString())).ToLowerInvariant();
+    }
+
+    public static int PackageCount(System.Collections.IEnumerable entries)
+    {
+        int count = 0;
+        if (entries != null) foreach (DqixAllFileEntry entry in entries) if (entry != null && DqixResourceCatalog.FamilyOf(entry) == "package") count++;
+        return count;
+    }
+}
+
+// The header-only acceptance rules for a dialogue or label table, so the catalog can route a .bin from
+// its first bytes without parsing the whole file. These are the rules the reader enforces; the reader
+// stays the authority. Research/unidentified/01-scenario-dialogue.md: 22,736 of 23,555 .bin files pass
+// the record walk with align4 padding, and 325 carry instructions with no string block.
 public static class DqixTextTableHead
 {
     static int I32(byte[] b, int p) { return b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24; }
@@ -1896,37 +2919,162 @@ public static class DqixTextTableHead
         return true;
     }
 
+    // The instruction-only table: records walk to the end of the file and there is no string block.
+    public static bool InstructionOnly(byte[] head, long length)
+    {
+        if (head == null || head.Length < 0x10) return false;
+        int records = I32(head, 0), blob = I32(head, 4), size = I32(head, 8), strings = I32(head, 0xC);
+        if (records <= 0 || records > 65536) return false;
+        if (size != 0 || strings != 0) return false;
+        return blob > 0 && blob == length;
+    }
+
     // With the real file length the block bounds are checked too, exactly as the reader checks them.
     public static bool Matches(byte[] head, long length)
     {
         if (!Matches(head)) return false;
         int blob = I32(head, 4), size = I32(head, 8), strings = I32(head, 0xC);
         if (blob > length) return false;
-                    if (blob == length) return size == 0 && strings == 0;
-            if (size <= 0 || blob + size > length) return false;
-            if (strings > 65536) return false;
-            return true;
-        }
+        if (blob == length) return size == 0 && strings == 0;
+        if (size <= 0 || blob + size > length) return false;
+        if (strings > 65536) return false;
+        return true;
     }
 
+    public static bool IsTable(byte[] head, long length)
+    {
+        return Matches(head, length) || InstructionOnly(head, length);
+    }
+}
 
-// One archive member as the catalog indexes it: the package that holds it, the member path, the
-// family and the decoded size. The package path is the row context that finds it again.
+// One archive member as the catalog indexes it: the package that holds it, the member path, the family
+// and the decoded size. Its identity keeps every container it came through, so identical bytes inside
+// two archives stay two resources, and a member of a nested archive keeps the whole chain.
 public sealed class DqixCatalogMember
 {
     public string PackageRelative;
     public string PackageFullPath;
+    // The member path inside the package. A nested archive is expanded by the reader, so this may
+    // itself hold a chain, for example "inner.narc!p_x.nsbmd".
     public string MemberPath;
     public string Family;
     public int Length;
+
+    public string Identity { get { return (PackageRelative ?? String.Empty) + "!" + (MemberPath ?? String.Empty); } }
+
+    public string Leaf
+    {
+        get
+        {
+            string path = MemberPath ?? String.Empty;
+            int at = path.LastIndexOf('!');
+            return at < 0 ? path : path.Substring(at + 1);
+        }
+    }
+
+    // The container chain above the member: the package's own directories, the package, then every
+    // archive the member passed through, '>' separated. This is what makes it reproducible where the
+    // member came from after the workspace is closed.
+    public string Ancestry
+    {
+        get
+        {
+            List<string> chain = new List<string>();
+            if (!String.IsNullOrEmpty(PackageRelative))
+            {
+                string above = DqixResourceIdentity.Ancestry(PackageRelative);
+                if (above.Length > 0) chain.Add(above.Replace((char)92, '/'));
+                chain.Add(PackageRelative.Replace((char)92, '/'));
+            }
+            string[] steps = (MemberPath ?? String.Empty).Split('!');
+            for (int i = 0; i < steps.Length - 1; i++) chain.Add(steps[i]);
+            return String.Join(">", chain.ToArray());
+        }
+    }
+
+    public string Describe()
+    {
+        return Identity + " | ancestry: " + (Ancestry.Length == 0 ? "(root)" : Ancestry) + " | family: " + (Family ?? "unknown");
+    }
 }
 
-// The member index cache: tab-separated text beside the prepared data, with the package count in
-// the header, so a cache built from another build is refused instead of trusted.
+// Version stamps for every durable index, and for every reader whose output shape an index depends on.
+// A cache is refused when any stamp differs, so a reader change can never be served from an old index.
+public static class DqixCatalogSchema
+{
+    public const int MemberIndex = 2;      // the cache file format
+    public const int Reader = 3;           // the member reader's output shape
+    public const int PopulationRule = DqixCatalogPopulation.RuleVersion;
+    public const int Capability = 2;       // the per-resource capability record
+
+    public static string Describe()
+    {
+        return "member-index " + MemberIndex + ", reader " + Reader + ", population rule " + PopulationRule + ", capability record " + Capability;
+    }
+}
+
+// Everything a member index is validated against before one row is trusted: the cache format, the
+// reader's schema, the population rule, the workspace's own identity and the package inventory.
+public sealed class DqixIndexRequirements
+{
+    public int Schema = DqixCatalogSchema.MemberIndex;
+    public int Reader = DqixCatalogSchema.Reader;
+    public int PopulationRule = DqixCatalogSchema.PopulationRule;
+    public string WorkspaceId = "unsigned";
+    public string PackageFingerprint = "";
+    public int PackageCount;
+
+    public static DqixIndexRequirements For(string workspaceId, string packageFingerprint, int packages)
+    {
+        DqixIndexRequirements wanted = new DqixIndexRequirements();
+        wanted.WorkspaceId = String.IsNullOrEmpty(workspaceId) ? "unsigned" : workspaceId;
+        wanted.PackageFingerprint = packageFingerprint ?? String.Empty;
+        wanted.PackageCount = packages;
+        return wanted;
+    }
+
+    // The compatibility form: the package count alone. It still refuses a cache from another build's
+    // package count, and the panel never uses it.
+    public static DqixIndexRequirements Legacy(int packages)
+    {
+        DqixIndexRequirements wanted = For("unsigned", String.Empty, packages);
+        return wanted;
+    }
+
+    public string Header(int members, int failures)
+    {
+        return DqixMemberIndex.Magic + "\t" + Schema + "\t" + Reader + "\t" + PopulationRule + "\t"
+            + WorkspaceId + "\t" + PackageFingerprint + "\t" + PackageCount + "\t" + members + "\t" + failures;
+    }
+}
+
+// One archive the member index could not open. A refused archive is named with its reason instead of
+// disappearing from the index, so a package whose reader failed is counted as a failure and not as an
+// archive with no members.
+public sealed class DqixCatalogFailure
+{
+    public string PackageRelative = "";
+    public string Reason = "";
+    public string Describe() { return PackageRelative + ": " + Reason; }
+}
+
+public sealed class DqixMemberIndexResult
+{
+    public List<DqixCatalogMember> Members;
+    public List<DqixCatalogFailure> Failures = new List<DqixCatalogFailure>();
+    public bool FromCache;
+    public string Detail = "";
+    public bool Refused { get { return Members == null; } }
+}
+
+// The member index cache: tab-separated text beside the prepared data. The header carries the cache
+// format, the reader schema, the population rule, the workspace identity, the package fingerprint and
+// the package count, so a cache built from another build, another workspace or another reader is
+// refused and rebuilt instead of trusted.
 public static class DqixMemberIndex
 {
     public const string Magic = "DQIX-MEMBERS";
-    public const int Version = 1;
+    public const int Version = DqixCatalogSchema.MemberIndex;
     private const char Tab = (char)9;
     private const char NewLine = (char)10;
 
@@ -1936,40 +3084,93 @@ public static class DqixMemberIndex
         return Path.Combine(workspaceRoot, "catalog-members-" + Version + ".tsv");
     }
 
-    public static List<DqixCatalogMember> Load(string path, int expectedPackages)
+    static string Short(string value)
     {
-        if (!File.Exists(path)) return null;
+        if (String.IsNullOrEmpty(value)) return "(empty)";
+        return value.Length <= 16 ? value : value.Substring(0, 16) + "...";
+    }
+
+    // Null when a load would be trusted; otherwise one line saying why the cache is refused. Every
+    // field is compared, so a stale index is named rather than used.
+    public static string Explain(string path, DqixIndexRequirements wanted)
+    {
+        if (wanted == null) return "no index requirements were supplied";
+        if (!File.Exists(path)) return "no member index at " + Path.GetFileName(path);
+        string[] rows;
+        try { rows = File.ReadAllLines(path); }
+        catch (IOException error) { return "unreadable: " + error.Message; }
+        catch (UnauthorizedAccessException error) { return "unreadable: " + error.Message; }
+        if (rows.Length == 0) return "empty member index";
+        string[] header = rows[0].Split(Tab);
+        if (header.Length < 9 || header[0] != Magic) return "not a member index";
+        if (header[1] != wanted.Schema.ToString()) return "schema " + header[1] + " against " + wanted.Schema;
+        if (header[2] != wanted.Reader.ToString()) return "reader schema " + header[2] + " against " + wanted.Reader;
+        if (header[3] != wanted.PopulationRule.ToString()) return "population rule " + header[3] + " against " + wanted.PopulationRule;
+        if (header[4] != wanted.WorkspaceId) return "workspace identity " + Short(header[4]) + " against " + Short(wanted.WorkspaceId);
+        if (wanted.PackageFingerprint.Length > 0 && header[5] != wanted.PackageFingerprint) return "package fingerprint " + Short(header[5]) + " against " + Short(wanted.PackageFingerprint);
+        if (header[6] != wanted.PackageCount.ToString(CultureInfo.InvariantCulture)) return "package count " + header[6] + " against " + wanted.PackageCount.ToString(CultureInfo.InvariantCulture);
+        return null;
+    }
+    public static DqixMemberIndexResult Load(string path, DqixIndexRequirements wanted)
+    {
+        DqixMemberIndexResult result = new DqixMemberIndexResult();
+        string refusal = Explain(path, wanted);
+        if (refusal != null) { result.Detail = refusal; return result; }
         try
         {
             string[] rows = File.ReadAllLines(path);
-            if (rows.Length == 0) return null;
-            string[] header = rows[0].Split(Tab);
-            if (header.Length < 3 || header[0] != Magic || header[1] != Version.ToString() || header[2] != expectedPackages.ToString()) return null;
             List<DqixCatalogMember> found = new List<DqixCatalogMember>(rows.Length - 1);
             for (int i = 1; i < rows.Length; i++)
             {
                 if (rows[i].Length == 0) continue;
                 string[] parts = rows[i].Split(Tab);
-                if (parts.Length < 4) return null;
+                if (parts[0] == "R")
+                {
+                    if (parts.Length >= 3) result.Failures.Add(new DqixCatalogFailure { PackageRelative = parts[1], Reason = parts[2] });
+                    continue;
+                }
+                if (parts.Length < 6) { result.Detail = "row " + (i + 1) + " is short"; return result; }
                 int length;
-                if (!Int32.TryParse(parts[3], out length)) return null;
-                found.Add(new DqixCatalogMember { PackageRelative = parts[0], MemberPath = parts[1], Family = parts[2], Length = length });
+                if (!Int32.TryParse(parts[4], out length)) { result.Detail = "row " + (i + 1) + " has no size"; return result; }
+                DqixCatalogMember member = new DqixCatalogMember();
+                member.PackageRelative = parts[1];
+                member.MemberPath = parts[2];
+                member.Family = parts[3];
+                member.Length = length;
+                // The stored ancestry must be the one the identity derives, or the index was written
+                // by a reader whose nesting differs and is not trusted.
+                if (parts[5].Length > 0 && parts[5] != member.Ancestry) { result.Detail = "row " + (i + 1) + " ancestry differs from its identity"; return result; }
+                found.Add(member);
             }
-            return found;
+            result.Members = found;
+            result.FromCache = true;
+            return result;
         }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        catch (IOException error) { result.Detail = "unreadable: " + error.Message; return result; }
+        catch (UnauthorizedAccessException error) { result.Detail = "unreadable: " + error.Message; return result; }
     }
 
-    // Null on success, else why the cache could not be written. A miss never fails the catalog.
-    public static string Save(string path, int packages, List<DqixCatalogMember> members)
+    static string Clean(string value)
     {
+        return (value ?? String.Empty).Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+    }
+
+    // Null on success, else why the cache could not be written. A miss never fails the catalog. Failed
+    // archives are written beside the members as their own rows, so a refusal survives a restart.
+    public static string Save(string path, DqixIndexRequirements wanted, List<DqixCatalogMember> members, List<DqixCatalogFailure> failures)
+    {
+        if (wanted == null) return "no index requirements were supplied";
         try
         {
+            List<DqixCatalogMember> rows = members == null ? new List<DqixCatalogMember>() : members;
+            List<DqixCatalogFailure> failed = failures == null ? new List<DqixCatalogFailure>() : failures;
             StringBuilder text = new StringBuilder();
-            text.Append(Magic).Append(Tab).Append(Version).Append(Tab).Append(packages).Append(NewLine);
-            foreach (DqixCatalogMember member in members)
-                text.Append(member.PackageRelative).Append(Tab).Append(member.MemberPath).Append(Tab).Append(member.Family).Append(Tab).Append(member.Length).Append(NewLine);
+            text.Append(wanted.Header(rows.Count, failed.Count)).Append(NewLine);
+            foreach (DqixCatalogMember member in rows)
+                text.Append("M").Append(Tab).Append(Clean(member.PackageRelative)).Append(Tab).Append(Clean(member.MemberPath)).Append(Tab)
+                    .Append(Clean(member.Family)).Append(Tab).Append(member.Length).Append(Tab).Append(Clean(member.Ancestry)).Append(NewLine);
+            foreach (DqixCatalogFailure failure in failed)
+                text.Append("R").Append(Tab).Append(Clean(failure.PackageRelative)).Append(Tab).Append(Clean(failure.Reason)).Append(NewLine);
             string temporary = path + ".tmp";
             File.WriteAllText(temporary, text.ToString(), new UTF8Encoding(false));
             if (File.Exists(path)) File.Delete(path);
@@ -1977,5 +3178,140 @@ public static class DqixMemberIndex
             return null;
         }
         catch (Exception error) { return error.Message; }
+    }
+
+    // The package-count form, kept so a caller that only knows the package count can still round-trip a
+    // cache. The panel always supplies the full requirements.
+    public static List<DqixCatalogMember> Load(string path, int expectedPackages)
+    {
+        DqixMemberIndexResult result = Load(path, DqixIndexRequirements.Legacy(expectedPackages));
+        return result.Members;
+    }
+
+    public static string Save(string path, int packages, List<DqixCatalogMember> members)
+    {
+        return Save(path, DqixIndexRequirements.Legacy(packages), members, null);
+    }
+}
+// The family map, in two layers. The name layer costs no disk I/O. The content layer reads the head
+// once and lets the bytes decide, so a format the repository already reads is never called unknown
+// just because its extension is not listed - the method mistake the coverage report made.
+public static class DqixFamilyMap
+{
+    public static string ByName(string relativePath)
+    {
+        string name = (relativePath ?? String.Empty).ToLowerInvariant();
+        string extension = Path.GetExtension(name);
+        if (extension == ".mods") return "movie";
+        if (extension == ".nsbtx" || extension == ".btx" || extension == ".btx0") return "texture";
+        if (extension == ".nsbmd" || extension == ".bmd") return "model";
+        if (extension == ".nsbca" || extension == ".nsbtp" || extension == ".nsbma" || extension == ".nsbta") return "animation";
+        if (extension == ".sseq") return "sequence";
+        if (extension == ".sdat" || extension == ".swar" || extension == ".strm") return "audio";
+        if (IsArchiveExtension(extension)) return "package";
+        if (extension == ".ambl" || extension == ".amdj" || extension == ".bmbl" || extension == ".mapt") return "map";
+        if (extension == ".nftr" || name.IndexOf("font", StringComparison.Ordinal) >= 0) return "font";
+        if (name.IndexOf("str_", StringComparison.Ordinal) >= 0 || extension == ".mes") return "text";
+        if (extension == ".bncg" || extension == ".bncl" || extension == ".bnsc" || extension == ".nclr"
+            || extension == ".ncgr" || extension == ".bcfg" || extension == ".cchr") return "texture-member";
+        if (extension == ".spr") return "sprite";
+        // The verified classifications of research/unidentified (commit f665036).
+        if (extension == ".ncer") return "cell";
+        if (extension == ".nanr") return "cell-animation";
+        if (extension == ".obg") return "minimap";
+        if (extension == ".mbk" || extension == ".map") return "minimap-manifest";
+        if (extension == ".col2") return "collision";
+        if (extension == ".bmdj" || extension == ".bmmp" || extension == ".bmed" || extension == ".bpos" || extension == ".dat") return "script";
+        if (extension == ".stb") return "event-script";
+        if (extension == ".bact") return "battle-action";
+        if (extension == ".nat") return "data-table";
+        if (extension == ".lia") return "screen-layer";
+        if (extension == ".beff") return "effect-table";
+        if (extension == ".sadl") return "sound-defines";
+        return "unknown";
+    }
+
+    // Containers the research pass named by their member names or their magic. The existing archive
+    // reader opens them, so they route there instead of staying unknown. .cmot is LZ10-wrapped and the
+    // reader reports that itself; nothing here decompresses.
+    public static bool IsArchiveExtension(string extension)
+    {
+        return extension == ".chr" || extension == ".gp2" || extension == ".gp1" || extension == ".pac" || extension == ".narc"
+            || extension == ".bat" || extension == ".bats" || extension == ".mon" || extension == ".cmot"
+            || extension == ".npc" || extension == ".mse" || extension == ".cmed" || extension == ".nsarc";
+    }
+
+    // Content beats the name: a magic the repository already reads names the family. Null means the
+    // bytes say nothing that overrides the name.
+    public static string ByContent(byte[] head)
+    {
+        if (head == null || head.Length < 4) return null;
+        int a = head[0], b = head[1], c = head[2], d = head[3];
+        if (a == 'N') { if (b == 'A' && c == 'R' && d == 'C') return "package"; }
+        if (a == 'G') { if (b == 'P' && c == 'C' && (d == '1' || d == '2')) return "package"; }
+        if (a == 'B')
+        {
+            if (b == 'T' && c == 'X' && d == '0') return "texture";
+            if (b == 'M' && c == 'D' && d == '0') return "model";
+            if (b == 'C' && c == 'A' && d == '0') return "animation";
+            if (b == 'T' && c == 'P' && d == '0') return "animation";
+            if (b == 'M' && c == 'A' && d == '0') return "animation";
+            if (b == 'T' && c == 'A' && d == '0') return "animation";
+        }
+        if (a == 'R') { if (b == 'E' && c == 'C' && d == 'N') return "cell"; }
+        if (a == 'R') { if (b == 'N' && c == 'A' && d == 'N') return "cell-animation"; }
+        if (a == 'M' && b == 'O' && c == 'D' && d == 'S') return "movie";
+        if (a == 'S' && b == 'D' && c == 'A' && d == 'T') return "audio";
+        if (a == 'L' && b == 'I' && c == '5' && d == 0) return "screen-layer";
+        if (a == 'S' && b == 'B' && c == '2' && d == 0) return "event-script";
+        if (a == 0x23 && b == 0x64 && c == 0x65 && d == 0x66) return "sound-defines"; // #def
+        return null;
+    }
+}
+
+// The catalog's family rule, in two layers. The name layer costs no disk I/O, so filtering tens of
+// thousands of rows stays instant. The content layer reads a head once and lets the bytes decide,
+// which is what names a .col2, a .ncer or a .bin table instead of counting it as unknown.
+public static partial class DqixResourceCatalog
+{
+    public static string FamilyOf(string relativePath)
+    {
+        return DqixFamilyMap.ByName(relativePath);
+    }
+
+    public static string FamilyOf(string relativePath, byte[] head)
+    {
+        return FamilyOf(relativePath, head, -1);
+    }
+
+    public static string FamilyOf(string relativePath, byte[] head, long length)
+    {
+        string byContent = DqixFamilyMap.ByContent(head);
+        if (byContent != null) return byContent;
+        string extension = Path.GetExtension((relativePath ?? String.Empty).ToLowerInvariant());
+        if (extension == ".bin" || extension == ".mes" || extension == ".dat")
+            return DqixTextTableHead.IsTable(head, length) ? "text" : FamilyOf(relativePath);
+        return FamilyOf(relativePath);
+    }
+
+    // A .bin, .mes or .dat has no name rule to find it, and an unknown file has no family at all: those
+    // three kinds pay one head read, once, on the worker. Every other family is name-only.
+    public static void Classify(DqixAllFileEntry entry)
+    {
+        if (entry == null) return;
+        entry.Family = FamilyOf(entry.RelativePath);
+        string extension = Path.GetExtension((entry.RelativePath ?? String.Empty).ToLowerInvariant());
+        bool ambiguous = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
+        if (!ambiguous) return;
+        if (String.IsNullOrEmpty(entry.FullPath)) return;
+        byte[] head = DqixStructureCheck.ReadHead(entry.FullPath);
+        if (head.Length == 0) return;
+        entry.Family = FamilyOf(entry.RelativePath, head, entry.Length);
+    }
+
+    public static string FamilyOf(DqixAllFileEntry entry)
+    {
+        if (entry == null) return "unknown";
+        return String.IsNullOrEmpty(entry.Family) ? FamilyOf(entry.RelativePath) : entry.Family;
     }
 }

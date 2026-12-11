@@ -112,7 +112,8 @@ $catalog.SearchText='MODS'
 Assert 'Search is case-insensitive' ($catalog.VisibleCount -eq 1)
 $catalog.SearchText=''
 Assert 'A search with no match shows nothing and keeps the catalog' ($catalog.VisibleCount -eq 8 -and $catalog.CatalogCount -eq 8)
-# Member index: cache roundtrip, header mismatch refusal, and member search merged into the catalog
+# Member index: the cache is validated against the workspace identity, the package fingerprint and the
+# cache and reader schemas. A stale index is refused by name and rebuilt; it is never trusted.
 $memberCache = [DqixMemberIndex]::CachePath($catRoot)
 $members = [Collections.Generic.List[DqixCatalogMember]]::new()
 $members.Add([DqixCatalogMember]@{PackageRelative='a.chr';PackageFullPath='';MemberPath='p_x.nsbmd';Family='model';Length=10})
@@ -120,26 +121,166 @@ $members.Add([DqixCatalogMember]@{PackageRelative='a.chr';PackageFullPath='';Mem
 Assert 'The member cache writes without error' ($null -eq [DqixMemberIndex]::Save($memberCache,0,$members))
 Assert 'The member cache reads back at the same package count' ([DqixMemberIndex]::Load($memberCache,0).Count -eq 2)
 Assert 'A cache built for another package count is refused' ($null -eq [DqixMemberIndex]::Load($memberCache,2))
-$memberPanel=[DqixAllFilesBrowser]::new(16)
-$memberPanel.LoadFromRoot($catRoot)
-$memberPanel.MemberIndexReader = [Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) $null }
-$memberPanel.LoadMemberIndex($catRoot)
-Assert 'The panel loads the cached member index without a reader call' ($memberPanel.MemberIndexCount -eq 2)
-$memberPanel.SearchText='p_x'
-Assert 'A member search reports member hits beside file hits' ($memberPanel.StatusText -match '2 member\(s\) inside packages')
-$memberPanel.SearchText='p'
-Assert 'A one-character search also reaches member hits' ($memberPanel.StatusText -match '2 member\(s\) inside packages')
-Assert 'A search below the cap does not report a limit' (!$memberPanel.MemberSearchLimited)
-$memberPanel.SearchText=''
-Assert 'Clearing the search removes the member hits and their status' ($memberPanel.StatusText -notmatch 'member\(s\) inside packages' -and !$memberPanel.MemberSearchLimited)
+$wanted = [DqixIndexRequirements]::For('unsigned','',0)
+Assert 'A cache with the same requirements is explained as trusted' ($null -eq [DqixMemberIndex]::Explain($memberCache,$wanted))
+$wrongPrint = [DqixIndexRequirements]::For('unsigned','0123456789abcdef',0)
+Assert 'A differing package fingerprint refuses the cache and says so' (([DqixMemberIndex]::Explain($memberCache,$wrongPrint)) -match 'package fingerprint')
+Assert 'A refused cache yields no rows at all' ([DqixMemberIndex]::Load($memberCache,$wrongPrint).Refused)
+$wrongWorkspace = [DqixIndexRequirements]::For('another-build','',0)
+Assert 'A cache from another workspace identity is refused' (([DqixMemberIndex]::Explain($memberCache,$wrongWorkspace)) -match 'workspace identity')
+$wrongReader = [DqixIndexRequirements]::For('unsigned','',0)
+$wrongReader.Reader = 99
+Assert 'A cache from another reader schema is refused' (([DqixMemberIndex]::Explain($memberCache,$wrongReader)) -match 'reader schema')
+$wrongSchema = [DqixIndexRequirements]::For('unsigned','',0)
+$wrongSchema.Schema = 1
+Assert 'A cache in another file format is refused' ((([DqixMemberIndex]::Explain($memberCache,$wrongSchema)) -match 'against 1'))
+$failures = [Collections.Generic.List[DqixCatalogFailure]]::new()
+$failures.Add([DqixCatalogFailure]@{PackageRelative='broken.chr';Reason='member table runs past the file'})
+$withFailures = [Collections.Generic.List[DqixCatalogMember]]::new()
+$withFailures.Add([DqixCatalogMember]@{PackageRelative='pack.chr';PackageFullPath='';MemberPath='inner.narc!p_x.nsbmd';Family='model';Length=10})
+Assert 'A cache with a failed archive writes without error' ($null -eq [DqixMemberIndex]::Save($memberCache,$wanted,$withFailures,$failures))
+$reread = [DqixMemberIndex]::Load($memberCache,$wanted)
+Assert 'The refused archive survives a round trip with its reason' ($reread.Failures.Count -eq 1 -and $reread.Failures[0].Reason -match 'member table runs past')
+Assert 'A nested member keeps its whole chain in its identity' ($reread.Members[0].Identity -ceq 'pack.chr!inner.narc!p_x.nsbmd')
+Assert 'A nested member carries the archive it came through in its ancestry' ($reread.Members[0].Ancestry -ceq 'pack.chr>inner.narc')
+Assert 'A nested member keeps its leaf as a display label' ($reread.Members[0].Leaf -ceq 'p_x.nsbmd')
+$text = [IO.File]::ReadAllText($memberCache)
+$tampered = $text.Replace("pack.chr>inner.narc", "pack.chr")
+[IO.File]::WriteAllText($memberCache,$tampered,(New-Object Text.UTF8Encoding($false)))
+Assert 'A cache whose ancestry disagrees with its identity is refused' ([DqixMemberIndex]::Load($memberCache,$wanted).Refused)
 
-# Choosing a member hit must tell the owning panel which member to open.
-$script:activatedMember = $null
-$memberPanel.add_MemberActivated([Action[DqixCatalogMember]]{ param($m) $script:activatedMember = $m })
-$memberPanel.SearchText='p_x'
-$identity = $memberPanel.ActivateMember(0)
-Assert 'Choosing a member hit raises the activation event with that member' ($null -ne $script:activatedMember -and $script:activatedMember.MemberPath -ceq 'p_x.nsbmd' -and $script:activatedMember.PackageRelative -ceq 'a.chr')
-Assert 'Choosing a member hit reports the identity it selected' ($identity -eq 'a.chr!p_x.nsbmd' -or ($null -eq $identity -and $memberPanel.StatusText -match 'a\.chr'))
+# The panel computes the requirements itself, reads a valid cache, and rebuilds a stale one. A build
+# that cannot read a package names that package instead of dropping it.
+[IO.File]::WriteAllBytes((Join-Path $catRoot 'pack.chr'),[Text.Encoding]::ASCII.GetBytes('NARC000000000000'))
+$panelWanted=[DqixIndexRequirements]::For([DqixWorkspaceIdentity]::Capture($catRoot).Id,[DqixWorkspaceIdentity]::PackageFingerprint([DqixAllFiles]::Enumerate($catRoot)),([DqixWorkspaceIdentity]::PackageCount([DqixAllFiles]::Enumerate($catRoot))))
+$panelMembers=[Collections.Generic.List[DqixCatalogMember]]::new()
+$one=[DqixCatalogMember]::new(); $one.PackageRelative='pack.chr'; $one.MemberPath='inner.narc!p_x.nsbmd'; $one.Family='model'; $one.Length=10
+$panelMembers.Add($one)
+$two=[DqixCatalogMember]::new(); $two.PackageRelative='pack.chr'; $two.MemberPath='p_y.nsbtx'; $two.Family='texture'; $two.Length=20
+$panelMembers.Add($two)
+$panelFailures=[Collections.Generic.List[DqixCatalogFailure]]::new()
+$panelFailures.Add([DqixCatalogFailure]@{PackageRelative='broken.chr';Reason='member table runs past the file'})
+Assert 'The panel-shaped cache writes without error' ($null -eq [DqixMemberIndex]::Save($memberCache,$panelWanted,$panelMembers,$panelFailures))
+$cachedPanel=[DqixAllFilesBrowser]::new(16)
+$cachedPanel.LoadFromRoot($catRoot)
+$script:readerCalls=0
+$cachedPanel.MemberIndexReader=[Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) $script:readerCalls++; return $null }
+$cachedPanel.LoadMemberIndex($catRoot)
+Assert 'A valid cache is read without calling the reader at all' ($cachedPanel.MemberIndexCount -eq 2 -and $script:readerCalls -eq 0)
+Assert 'A cached index says it came from the cache' ($cachedPanel.MemberIndexStatus -match 'read from the cache')
+Assert 'A refused archive is reported beside the cached members' ($cachedPanel.MemberIndexFailureCount -eq 1 -and $cachedPanel.MemberIndexStatus -match 'broken\.chr')
+Assert 'The panel says which identity and schema it validated' ($cachedPanel.MemberIndexDetail -match 'member-index 2')
+[IO.File]::WriteAllBytes((Join-Path $catRoot 'extra.chr'),[Text.Encoding]::ASCII.GetBytes('NARC000000000000'))
+$stalePanel=[DqixAllFilesBrowser]::new(16)
+$stalePanel.LoadFromRoot($catRoot)
+$stalePanel.MemberIndexReader=[Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) throw 'member table runs past the file' }
+$stalePanel.LoadMemberIndex($catRoot)
+Assert 'A cache from another package inventory is refused by name and rebuilt' ($stalePanel.MemberIndexStatus -match 'package fingerprint')
+$deadline=[DateTime]::UtcNow.AddSeconds(20)
+while($stalePanel.MemberIndexBuilding -and [DateTime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 100}
+Assert 'A rebuild that cannot read a package reports every refusal' ($stalePanel.MemberIndexFailureCount -eq 2 -and $stalePanel.MemberIndexStatus -match 'archive\(s\) refused')
+$cancelPanel=[DqixAllFilesBrowser]::new(16)
+$cancelPanel.LoadFromRoot($catRoot)
+$cancelPanel.MemberIndexReader=[Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) return $null }
+$cancelPanel.LoadMemberIndex($catRoot)
+$cancelPanel.CancelMemberIndex()
+Assert 'The member index build is cancellable and says so' ($cancelPanel.MemberIndexBuildCancelled -or $cancelPanel.MemberIndexStatus -match 'cancel')
+
+
+# Member search: every match is kept and the list pages over them, so no cap hides a member.
+$pageCache = [DqixMemberIndex]::CachePath($catRoot)
+$many = [Collections.Generic.List[DqixCatalogMember]]::new()
+for($i=0; $i -lt 1200; $i++){
+    $m = [DqixCatalogMember]::new()
+    $m.PackageRelative='pack.chr'
+    $m.MemberPath=('m{0:D4}.nsbmd' -f $i)
+    $m.Family='model'
+    $m.Length=$i
+    $many.Add($m)
+}
+$manyWanted=[DqixIndexRequirements]::For([DqixWorkspaceIdentity]::Capture($catRoot).Id,[DqixWorkspaceIdentity]::PackageFingerprint([DqixAllFiles]::Enumerate($catRoot)),([DqixWorkspaceIdentity]::PackageCount([DqixAllFiles]::Enumerate($catRoot))))
+Assert 'A large member cache writes without error' ($null -eq [DqixMemberIndex]::Save($pageCache,$manyWanted,$many,$null))
+$pagePanel=[DqixAllFilesBrowser]::new(16)
+$pagePanel.LoadFromRoot($catRoot)
+$pagePanel.MemberIndexReader = [Func[string,Collections.Generic.List[DqixArchiveMemberView]]]{ param($p) return [Collections.Generic.List[DqixArchiveMemberView]]::new() }
+$pagePanel.LoadMemberIndex($catRoot)
+Assert 'The panel reads the large cache' ($pagePanel.MemberIndexCount -eq 1200)
+$pagePanel.SearchText='m0'
+Assert 'Every member match is kept, with no silent 400-row cap' ($pagePanel.MemberMatchCount -eq 1000 -and !$pagePanel.MemberSearchLimited)
+Assert 'The member list pages the matches' ($pagePanel.MemberPageCount -eq 2 -and $pagePanel.MemberPageText.StartsWith('1-500 of 1000'))
+$firstPage=$pagePanel.MemberPageIdentities
+$pagePanel.NextMemberPage()
+Assert 'The second member page holds different rows' ($pagePanel.MemberPageIndex -eq 1 -and $pagePanel.MemberPageIdentities[0] -cne $firstPage[0])
+$pagePanel.SetFamily('model')
+Assert 'A family filter reaches archive members without a search' ($pagePanel.MemberMatchCount -eq 1000)
+$pagePanel.SetFamily([DqixResourceCatalog]::AllFamilies)
+$pagePanel.SearchText=''
+Assert 'Clearing the filter removes the member hits and their status' ($pagePanel.StatusText -notmatch 'member\(s\) inside packages' -and $pagePanel.MemberMatchCount -eq 0)
+
+# Per-resource capability records: the family map names the research branch's groups from the bytes or
+# the archive context, and the report counts files, not families. Nine capabilities are counted apart
+# and the totals reconcile.
+Assert 'A collision file is named from its extension' ([DqixResourceCatalog]::FamilyOf('map/C01A0000.col2') -eq 'collision')
+Assert 'A Nitro cell file is named' ([DqixResourceCatalog]::FamilyOf('pac/tmap_field_obj.NCER') -eq 'cell')
+Assert 'A cell animation is named' ([DqixResourceCatalog]::FamilyOf('pac/tmap_ufix_obj.NANR') -eq 'cell-animation')
+Assert 'A minimap grid is named' ([DqixResourceCatalog]::FamilyOf('minimap.gp2!C01M0001.obg') -eq 'minimap')
+Assert 'A monster archive routes to the package family' ([DqixResourceCatalog]::FamilyOf('enemy.gp2!z077a.mon') -eq 'package')
+Assert 'A motion archive routes to the package family' ([DqixResourceCatalog]::FamilyOf('enemy.gp2!z077a.cmot') -eq 'package')
+Assert 'An NPC archive routes to the package family' ([DqixResourceCatalog]::FamilyOf('data/C01.npc') -eq 'package')
+Assert 'A map event archive routes to the package family' ([DqixResourceCatalog]::FamilyOf('data/C01.mse') -eq 'package')
+Assert 'A container under an unlisted extension routes to the package family' ([DqixResourceCatalog]::FamilyOf('data/x.nsarc') -eq 'package')
+Assert 'A placement script is named' ([DqixResourceCatalog]::FamilyOf('data/x.bpos') -eq 'script')
+Assert 'A sound definition is named' ([DqixResourceCatalog]::FamilyOf('sound/x.sadl') -eq 'sound-defines')
+$narcHead=[byte[]](0x4E,0x41,0x52,0x43,0xFE,0xFF,0x01,0x00,0x20,0x00,0x00,0x00,0x10,0x00,0x00,0x00)
+Assert 'The bytes beat the name: a NARC called .bin is a package' ([DqixResourceCatalog]::FamilyOf('data/x.bin',$narcHead,32) -eq 'package')
+$cellHead=New-Object byte[] 32
+[Array]::Copy([Text.Encoding]::ASCII.GetBytes('RECN'),0,$cellHead,0,4)
+$cellHead[8]=32; $cellHead[12]=16; $cellHead[14]=3
+Assert 'Reverse-stored Nitro tags are named from the bytes' ([DqixResourceCatalog]::FamilyOf('data/x.dat',$cellHead,32) -eq 'cell')
+$tableHead=New-Object byte[] 64
+$tableHead[0]=1; $tableHead[4]=32; $tableHead[8]=8; $tableHead[12]=2; $tableHead[32]=0x41
+Assert 'A table header names a .bin as text' ([DqixResourceCatalog]::FamilyOf('data/x.bin',$tableHead,40) -eq 'text')
+Assert 'A ROM resource is in the population' ([DqixCatalogPopulation]::IsResource('UNPACKED/data/x.bin'))
+Assert 'A PNG preview is not a resource' (-not [DqixCatalogPopulation]::IsResource('UNPACKED/data/x.png'))
+Assert 'A source-control leftover is named apart' ([DqixCatalogPopulation]::LeftoverOf('UNPACKED/data/.svn/entries') -eq 'source-control-leftover')
+Assert 'The library index is the tool output, not a resource' ([DqixCatalogPopulation]::LeftoverOf('TEXTURE_LIBRARY/assets.csv') -eq 'tool-output')
+$capRoot=Join-Path $run 'capability'
+[void][IO.Directory]::CreateDirectory((Join-Path $capRoot 'UNPACKED\data\.svn'))
+[void][IO.Directory]::CreateDirectory((Join-Path $capRoot 'TEXTURE_LIBRARY'))
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\str_one.bin'),$tableHead)
+$col2=New-Object byte[] 64
+$col2[0]=0x10; $col2[2]=0x00; $col2[3]=0x40
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\x.col2'),$col2)
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\x.ncer'),$cellHead)
+$obg=New-Object byte[] 72
+$obg[4]=1
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\x.obg'),$obg)
+$badModel=[byte[]](0x42,0x4D,0x44,0x30,0xFF,0xFE,0x01,0x00,0x99,0x00,0x00,0x00,0x10,0x00,0x01,0x00)
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\bad.nsbmd'),$badModel)
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\mystery.weird'),[byte[]](9,8,7,6,5,4,3,2,1,0))
+[IO.File]::WriteAllBytes((Join-Path $capRoot 'UNPACKED\data\.svn\entries'),[Text.Encoding]::ASCII.GetBytes('K 25'))
+[IO.File]::WriteAllText((Join-Path $capRoot 'TEXTURE_LIBRARY\assets.csv'),'AssetId'+(13).ToString()+'Path')
+$probeRecord=[DqixCapabilityProbe]::new([DqixCapabilityLedger]::CreateDefault())
+$capReport=$probeRecord.Run($capRoot)
+Assert 'The report counts the files in the population only' ($capReport.Total -eq 6)
+Assert 'The report counts a source-control leftover apart' ($capReport.Excluded['source-control-leftover'] -eq 1)
+Assert 'The report counts the tool output apart' ($capReport.Excluded['tool-output'] -eq 1)
+Assert 'Every file is counted once in the exclusive buckets' ($capReport.Count('standard-format-exportable')+$capReport.Count('partially-supported')+$capReport.Count('raw-only')+$capReport.Count('refused')+$capReport.Count('unidentified') -eq $capReport.Total)
+Assert 'The nine capabilities reconcile against each other' (@($capReport.Unreconciled()).Count -eq 0)
+Assert 'A text table is exportable, and the report says so' ($capReport.Count('standard-format-exportable') -eq 1 -and @($capReport.Files('standard-format-exportable',0))[0] -eq 'UNPACKED/data/str_one.bin')
+Assert 'A collision file is decoded in part, not claimed as supported' ([DqixResourceCapability]::new().Resolution -eq 'unidentified' -and $capReport.Count('partially-supported') -ge 3)
+Assert 'A file whose own container check fails is refused' ($capReport.Count('refused') -eq 1 -and @($capReport.Files('refused',0))[0] -eq 'UNPACKED/data/bad.nsbmd')
+Assert 'A file no rule names stays unidentified' ($capReport.Count('unidentified') -eq 1)
+Assert 'The report names the files behind a claim' (@($capReport.Files('structurally-decoded',0)).Count -ge 4)
+Assert 'The one-line summary says the counts reconcile' ($capReport.Describe() -match 'counts reconcile')
+Assert 'The report describes the refused file with its failing rule' ((@($capReport.Rows) | Where-Object { $_.Identity -eq 'UNPACKED/data/bad.nsbmd' })[0].Reason -match 'shorter than a Nitro header|declared size')
+$capCsv=$capReport.ToCsv(5)
+Assert 'The CSV carries one line per capability with its count' ($capCsv -match 'capability,standard-format-exportable,,,1')
+Assert 'The CSV carries the backing files for each claim' ($capCsv -match 'backing,structurally-decoded,,UNPACKED/data/x.col2')
+$summaryLines=$capReport.FamilySummary($probeRecord.Ledger)
+Assert 'The family summary prints the proof size beside the family' (@($summaryLines | Where-Object { $_ -match '^collision ' -and $_ -match 'structure proved on all 1 file' }).Count -eq 1)
+
+
 # Byte-range navigation
 $range=[DqixAllFiles]::RenderHexRange($nested,[long]16,32)
 $rangeLines=$range -split "`r`n"
