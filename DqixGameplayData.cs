@@ -364,6 +364,7 @@ public static class DqixGameplayData
     {
         if (rows == null) throw new InvalidDataException("Rows are required.");
         if (String.IsNullOrEmpty(destination)) throw new InvalidDataException("A destination directory is required.");
+        DqixExportRules.Name(stem, "export stem");
         string full = Path.GetFullPath(destination);
         // The basket is the transaction: the three files go into a temporary folder beside the
         // destination, the manifest is written last, and the folder is moved into place in one step. A

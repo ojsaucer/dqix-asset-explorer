@@ -298,4 +298,19 @@ Assert 'the junction target kept its file' (Test-Path -LiteralPath (Join-Path $o
 Assert 'the junction target has no escaped file' (-not (Test-Path -LiteralPath (Join-Path $outside 'escaped.txt')))
 [IO.Directory]::Delete($link)
 
+Write-Host '--- step 16: the workspace Exports folder is usable while managed folders stay protected'
+$ws = Join-Path $run 'workspace'
+[void][IO.Directory]::CreateDirectory((Join-Path $ws 'Exports'))
+[void][IO.Directory]::CreateDirectory((Join-Path $ws 'Roms'))
+[DqixExportRules]::Reset()
+[DqixExportRules]::ProtectFolder($ws)
+[DqixExportRules]::AllowFolder((Join-Path $ws 'Exports'))
+$accepted = [DqixExportRules]::RequireNewFile((Join-Path $ws 'Exports\ok.png'), 'export file')
+Assert 'a file in the workspace Exports folder is accepted' ($accepted -eq (Join-Path $ws 'Exports\ok.png'))
+$romMessage = Refused { [DqixExportRules]::RequireNewFile((Join-Path $ws 'Roms\no.png'), 'export file') }
+Assert 'a file in Roms is refused as a protected location' ($romMessage -match 'protected location')
+$escapeMessage = Refused { [DqixExportRules]::RequireNewFile((Join-Path $ws 'Exports\..\Roms\no.png'), 'export file') }
+Assert 'a path from Exports back into Roms is refused' ($escapeMessage -match 'protected location')
+[DqixExportRules]::Reset()
+
 Write-Host "PASS: $($script:checks) export basket checks. Evidence: $run"

@@ -3369,8 +3369,10 @@ public static class DqixArchiveActions
         Need(!String.IsNullOrEmpty(name), "File \"" + path + "\" has no name to export under.");
         DqixExportRules.Name(name, "export file name");
         string directory = Path.GetFullPath(destination);
-        Directory.CreateDirectory(directory);
+        // The file rule runs first, so a junction at the destination is refused before any folder is
+        // created through it. The folder is then made for the file that passed.
         string target = DqixExportRules.RequireNewFile(Path.Combine(directory, name), "export file name");
+        Directory.CreateDirectory(Path.GetDirectoryName(target));
         using (FileStream stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             stream.Write(bytes, 0, bytes.Length);
         return "Wrote " + bytes.Length + " byte(s) of " + name + " unchanged to \"" + directory + "\" (no converter for this family).";

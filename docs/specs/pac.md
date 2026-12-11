@@ -176,4 +176,5 @@ needed to list or to draw anything.
 NARC, GPC1/GPC2, Level-5 PAC (including a `.dat` that stores this shape), a nameless count+offset
 container, and a GPC1/GPC2/NARC behind a measured 4-byte compression prefix. The PAC branch calls
 `DqixGraphics.ReadPac`, so the record, name and terminator rules above are the only PAC rules the app
-uses. `tests\v1-01\Test-DqixArchiveReaders.ps1` proves each branch on retail files (26 checks).
+uses. `tests\v1-01\Test-DqixArchiveReaders.ps1` proves each branch on retail files, plus a
+synthetic PAC with a Shift-JIS name (28 checks).

@@ -229,6 +229,13 @@ namespace Dqix
         // frames the player painted.
         static int MovieProbe(string[] args, string moviePath)
         {
+            // The probe takes the same export guard as the window: the workspace is protected, except
+            // its Exports folder. A probe that skipped this would not test the rule the user gets.
+            string workspace = Value(args, "-Workspace");
+            if (String.IsNullOrEmpty(workspace)) workspace = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
+            if (String.IsNullOrEmpty(workspace)) workspace = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
+            if (!String.IsNullOrEmpty(workspace) && Directory.Exists(workspace))
+                ProtectExports(Path.GetFullPath(workspace), AppDomain.CurrentDomain.BaseDirectory, Value(args, "-RomPath"), null);
             string outDir = Value(args, "-Out");
             if (String.IsNullOrEmpty(outDir)) throw new ArgumentException("-Out <folder> is required with -MovieProbe.");
             outDir = Path.GetFullPath(outDir);
@@ -2125,6 +2132,10 @@ namespace Dqix
         // call covers all of them.
         static void ProtectExports(string workspace, string codeDirectory, string romPath, string buildDirectory)
         {
+            // The workspace is protected as managed source data, except the one folder the contract
+            // sets aside for the user's exports. Without this exception the Exports folder could not
+            // be used at all, because it is inside the protected workspace.
+            DqixExportRules.AllowFolder(Path.Combine(workspace, "Exports"));
             DqixExportRules.ProtectFolder(workspace);
             DqixExportRules.ProtectFolder(Path.Combine(workspace, "VIEWER_USER_DATA"));
             DqixExportRules.ProtectFolder(codeDirectory);

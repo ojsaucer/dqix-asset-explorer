@@ -96,6 +96,28 @@ if ($LASTEXITCODE -ne 0) { $failed = $true }
 Assert 'a second member write to the same name is refused' $failed
 Assert 'the refused write kept the first file unchanged' ((Get-FileHash $tdataOut -Algorithm SHA256).Hash -eq $before)
 
+Write-Host '--- a synthetic PAC with a Shift-JIS name, to exercise the stored-name decoder'
+$sj = [Text.Encoding]::GetEncoding(932)
+# The bytes spell a three-character Japanese name in Shift-JIS. They are written as bytes so this
+# file stays ASCII: Windows PowerShell 5.1 reads a UTF-8 script without a BOM as ANSI.
+$nameBytes = [byte[]](0x83, 0x65, 0x83, 0x58, 0x83, 0x67)
+$expectedName = $sj.GetString($nameBytes)
+$payload = [Text.Encoding]::ASCII.GetBytes('TEST')
+$step = (80 + $payload.Length + 15) -band -16
+$pacBytes = New-Object byte[] ($step + 80)
+[Array]::Copy($nameBytes, 0, $pacBytes, 0, $nameBytes.Length)
+[BitConverter]::GetBytes([uint32]80).CopyTo($pacBytes, 64)
+[BitConverter]::GetBytes([uint32]$payload.Length).CopyTo($pacBytes, 68)
+[BitConverter]::GetBytes([uint32]$step).CopyTo($pacBytes, 72)
+[Array]::Copy($payload, 0, $pacBytes, 80, $payload.Length)
+$sjFile = Join-Path $run 'shift-jis.pac'
+[IO.File]::WriteAllBytes($sjFile, $pacBytes)
+$sjProbe = Probe $sjFile
+Assert 'a synthetic PAC with a non-ASCII Shift-JIS name is read' (((Field $sjProbe 'kind') -eq 'PAC') -and ((Field $sjProbe 'named') -eq '1'))
+# The reader re-encodes every decoded name and refuses a byte that changes, so a successful read of
+# this name is the decoding proof. The console may print the name as '?', so it is not matched here.
+Assert 'the Shift-JIS member keeps its payload' ((($sjProbe -join "`n") -match ' 4 TEST stored') -eq $true)
+
 Write-Host ''
 Write-Host ("PASS: {0} archive reader checks. Evidence: {1}" -f $script:checks, $run)
 exit 0

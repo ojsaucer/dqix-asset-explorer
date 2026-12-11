@@ -193,3 +193,7 @@ The window stall is fixed at its cause: a frame bitmap was disposed under the pa
 and WinForms opened an invisible error dialog inside the `WM_PRINT` dispatch. See
 `docs/workbench/movie-paint-stall.md` for the stack. After the fix: **six runs, six finished,
 `player.png` written every time**, each with the same 99.67 s MP4.
+
+The current build is recorded in `docs/workbench/inf-portability-status.md`: 136,623,616 bytes,
+SHA-256 `4045d3af…f6141c10`, 19 release-guard checks. That file is the current truth; the sizes above
+are the dated measurements that led to it.

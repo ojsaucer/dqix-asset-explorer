@@ -106,24 +106,27 @@ namespace Dqix.Preparation
 
             run.Complete = AllStagesDone(run);
             run.RunPath = WriteRunRecord(data, run);
-            // The marker means "not ready yet". A complete run drops it, as the preparation script does.
-            if (run.Complete && File.Exists(marker)) File.Delete(marker);
             // The activation pointer is written last, in one step, and names this build's own checkpoint.
             // Discovery reads it, so a build is either pointed at or not, never half-pointed.
-            if (run.Complete) Activate(scope, data, identity, progress);
+            bool activated = true;
+            if (run.Complete) activated = Activate(scope, data, identity, progress);
+            // The marker means "not ready yet". It is dropped only after activation succeeded: a build
+            // that cannot be pointed at stays visibly incomplete, and the previous pointer is unchanged.
+            if (run.Complete && activated && File.Exists(marker)) File.Delete(marker);
             return run;
         }
 
-        static void Activate(string scope, string data, PreparationIdentity identity, Action<string> progress)
+        static bool Activate(string scope, string data, PreparationIdentity identity, Action<string> progress)
         {
             string checkpoint = Path.Combine(data, StageTable.CheckpointDirectory, PreparationTransaction.CheckpointName);
             if (!File.Exists(checkpoint))
             {
-                progress("The build finished but has no checkpoint; it is not activated.");
-                return;
+                progress("The build finished but has no checkpoint; it is not activated and stays incomplete.");
+                return false;
             }
             string pointer = PreparationTransaction.Activate(scope, data, identity.RomSHA256, PreparationIdentityCalculator.HashFile(checkpoint));
             progress("Activated build " + Path.GetFileName(data) + " at " + pointer);
+            return true;
         }
 
         static void ReportRecovery(RecoveryOutcome recovered, Action<string> progress)
