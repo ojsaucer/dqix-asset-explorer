@@ -82,21 +82,30 @@ The ids are not sorted. They run `1, 20000, 3, 19999, 20001, 20043, …` at the 
 
 ## 6. The join to a map file id: not found
 
-Two links to the `B01M05`-style `.ambl` map ids were tried on all 681 `map\*.ambl` files (667 script
-members, all parsed):
+All 681 `map\*.ambl` archives were tried (667 `.bmbl` scripts, all parsed). Four places were tested,
+and all four are empty:
 
 | Test | Result |
 | --- | --- |
-| Does a name text appear as a string argument in a map script? | **0** of 463 names, in 0 maps |
-| Does an id of 19,999 or above appear as an integer argument in a map script? | **0** of 62 ids, in 0 maps |
+| Name text as a string argument in a map script | **0** of 463 names, in 0 maps |
+| Id of 19,999 or above as an integer argument in a map script | **0** of 62 ids, in 0 maps |
+| Id in the 16-byte `.bmbl` header, as u16 or u32 at every 2-byte offset | **0** of 62 ids; the only hits are the four known header words |
+| Id in the padding after the instructions (587 members, 0 to 12 bytes of `0xFF`) | **0** |
+| Name text as a pool string of a `.bmbl` | **0** of 667 members |
 
-So the `id` is **not** proved to be a map-file id. Two names can be shown with their own ids
+**No name link exists in the `.bmbl` file.** That question is closed. The header is four words and all
+four are accounted for: instruction count, pool offset, pool length, string count (`ambl-bmbl.md` §2.1).
+There is no fifth field and no spare byte.
+
+The `id` is therefore **not** proved to be a map-file id. Two names can be shown with their own ids
 (`20001` = `ウォルロちほう`, `20002` = `にしセントシュタイン`), and the order `20000, 20001, 20002,
 20003` follows the story order (Stornway, Wolro, Erafita). That is a shape, not a join.
 
 ## 7. Unproved
 
-- What `id` selects. It is not a map file id by either test above.
+- What `id` selects. It is not a map file id by any of the tests above.
+- Where a map file could carry this id, if anywhere. Not in `.bmbl`; the `.dat` member of an `.ambl`
+  (41 bytes in `B01M05`) and the `.bmdj` header are not tested.
 - What the constant `8` means.
 - Why 47 texts carry more than one id, and why two ids repeat.
 - Whether the low ids (1, 3) are debug-only entries.

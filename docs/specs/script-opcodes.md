@@ -62,18 +62,73 @@ The sample is the first instruction of that opcode the census met.
 | `0x66` | 9,578 | `1, 0, 10, 121, 199, 10, 190` |
 | `0x65` | 6,264 | `2009/04/13 19:48:16` |
 | `0x6c` | 6,009 | `B01M05T1, ` |
-| `0x01` | 5,896 | `67` |
+| `0x01` | 5,977 | `()` |
 | `0x6f` | 5,652 | `0, 0, 0, 0, 0, -1, , 1, 1, 1, 0, 0, 0, 63` |
 | `0x67` | 5,596 | `MonsterBattleRoadII, 3, 1, ACEA64AE4AC351A3E8C4A135E4C28D4A, 10.168.10.2, 52009` |
-| `0x03` | 2,783 | `113, 0, , n028a, 0` |
+| `0x03` | 2,942 | `7, magic` |
 | `0x74` | 2,301 | `2` |
 | `0x73` | 2,301 | `0, -7.729, 0.16, -2.044, 1, 1, 1, 0, 0` |
-| `0x05` | 2,023 | `1, 1, 1, 19, 99, 1, 2, 125, 113` |
+| `0x05` | 2,033 | `0.04, 0.3, 1` |
 | `0x68` | 1,490 | `0, 22000, 22010, 22122, 22018, 22070, 22093, 22099, 22071, 22039, ...` |
 | `0x6e` | 1,422 | `0, 0, 0, 0` |
 
 **The same number does different work in different families.** `0x65` carries a date string in
 `charapreset.bin` and a scene name in a BMBL. A name therefore needs a proof per family.
+
+These counts agree with `Measure-DqixOpcodeCoverage.ps1` below. Three rows (`0x01`, `0x03`, `0x05`)
+were stale in an earlier version of this table and are corrected here; the total stays 64,317.
+
+## 3.1 Coverage: which opcodes reach which scripts
+
+A second run counts **scripts**, not instructions: an opcode's coverage is the number of scripts that
+hold it at least once (`tests\v1-01\Measure-DqixOpcodeCoverage.ps1`). It reads the same 1,806 scripts
+and 64,317 instructions, and finds **79** distinct opcodes.
+
+| Opcode | Evidence | Scripts | Instructions | Where |
+| --- | --- | ---: | ---: | --- |
+| `0x6c` | proved: texture bank name | 1,422 | 6,009 | `.bmdj` 755, `.bmbl` 667 |
+| `0x73` | proved: placement record | 381 | 2,301 | `.bmbl` 381 |
+| `0x65` | loader: area group | 715 | 6,264 | `.bmbl` 667, `.bin` 48 |
+| `0x6f` | loader: placement (BMDJ) | 755 | 5,652 | `.bmdj` 755 |
+| `0x70` | loader: group name | 1,182 | 1,197 | `.bmbl` 667, `.bmdj` 515 |
+| `0x6a` | carried | 1,422 | 1,422 | `.bmdj` 755, `.bmbl` 667 |
+| `0x6e` | carried | 1,422 | 1,422 | `.bmdj` 755, `.bmbl` 667 |
+| `0x66` | carried | 732 | 9,578 | `.bmbl` 667, `.bin` 65 |
+| `0x64` | carried | 719 | 831 | `.bmbl` 667, `.bin` 52 |
+| `0x68` | carried | 674 | 1,490 | `.bmbl` 667, `.bin` 7 |
+| `0x6b` | carried | 755 | 755 | `.bmdj` 755 |
+| `0x6d` | carried | 755 | 755 | `.bmdj` 755 |
+| `0x71` | carried | 746 | 746 | `.bmdj` 746 |
+| `0x7b` | carried | 509 | 509 | `.bmbl` 509 |
+| `0x72` | source only (decomp table) | 421 | 978 | `.bmbl` 421 |
+
+**Two proved names cover 1,422 scripts (78.7% of 1,806).** Those are exactly every `.bmdj` and every
+`.bmbl`; `0x6c` alone reaches all 1,422, and `0x73` adds no script outside them.
+
+**All fifteen names and carried meanings cover 1,498 scripts (82.9%).** The other 308 carry none
+of the fifteen. All 81 `.dat` members are in that group: no `.dat` script holds any of the fifteen.
+
+The top unnamed opcodes by instruction count:
+
+| Opcode | Instructions | Scripts | Where | One sample |
+| --- | ---: | ---: | --- | --- |
+| `0x01` | 5,977 | 158 | `.dat` 81, `.bin` 77 | `()` |
+| `0x67` | 5,596 | 67 | `.bin` 52, `.bmbl` 15 | `MonsterBattleRoadII, 3, 1, ACEA64AE…, 10.168.10.2, 52009` |
+| `0x03` | 2,942 | 229 | `.bin` 148, `.dat` 81 | `7, magic` |
+| `0x74` | 2,301 | 381 | `.bmbl` 381 | `2` |
+| `0x05` | 2,033 | 73 | `.bin` 63, `.dat` 10 | `0.04, 0.3, 1` |
+| `0x06` | 575 | 59 | `.bin` 54, `.dat` 5 | `0.85, 1` |
+| `0x08` | 572 | 94 | `.dat` 60, `.bin` 34 | `500` |
+| `0x11` | 534 | 33 | `.bin` 33 | `131362, 1, 2, 118, 113, -0.04, 0.2, -9.6, 3.14` |
+| `0x12` | 433 | 87 | `.bin` 57, `.dat` 30 | `effect/em0320.chr` |
+| `0x0e` | 374 | 44 | `.bin` 44 | `182, 0, 2, 125, 113, -3.36, 0.1, 3.88, 1.57` |
+| `0x0b` | 369 | 55 | `.bin` 54, `.dat` 1 | `()` |
+| `0x16` | 243 | 92 | `.dat` 81, `.bin` 11 | `4, 1` |
+
+**The next opcode worth proving is `0x74`.** It has the same count as `0x73` (2,301) and the same
+coverage (381 `.bmbl` scripts), and its only argument is a small integer (`2`). One more `.bmbl` read
+can settle what it counts. After that, `0x01` and `0x03` are the big `.dat`/`.bin` opcodes, and `0x67`
+names strings (`MonsterBattleRoadII`, a MAC address, an IP address) in `.bin`.
 
 ## 4. Refusals, by name
 
@@ -129,16 +184,22 @@ position: `0, -7.729, 0.16, -2.044` places object 0 at that point.
 ```powershell
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixScriptOpcodeCensus.ps1
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\tests\v1-01\Probe-DqixScriptFamilies.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\v1-01\Measure-DqixOpcodeCoverage.ps1
 ```
 
 Expected: `.bin split: total 161, script 155, text 0, opaque 6`; `.dat split: containers 3, member
 scripts 81`; `script files parsed: 1806, instructions: 64317`; `refusals by name: 6`; `0x6c string
 arguments: 716; names with a stored .nsbtx member: 707`; `files with 0x73, by member extension:
-381 .bmbl`.
+381 .bmbl`; `scripts read: 1806; refused: 6; instructions: 64317; distinct opcodes: 79`;
+`scripts with 0x6c or 0x73 (proved names): 1422`; `scripts with any named opcode in the table below:
+1498`.
 
 ## 8. Unproved
 
-- Every opcode name except `0x6c` and `0x73`, and both of those only to the level above.
+- Every opcode name except `0x6c` and `0x73`, and both of those only to the level above. The
+twelve leaders in §3.1 are unnamed; `0x74` is the cheapest to prove next.
+- The `0x65` name "area group" and the `0x6f`/`0x70` names come from the loader, not from a measured
+argument test, so they stay below `proved` in §3.1.
 - The three data kinds behind the six refusals: one Shift-JIS name table, two font pairs and one `u16`
   array.
 - Whether the nine unresolved `0x6c` names are broken references or live elsewhere.

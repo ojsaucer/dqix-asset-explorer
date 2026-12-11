@@ -67,7 +67,9 @@ instructions, so the names are real game text. But the byte that would link a na
 identified.
 
 **Verdict: 463 records of `u16 id, u16 8, u16 length, text`, walked to the last byte. The id is not a
-map-file id: 0 of 463 names and 0 of 62 high ids were found in any `.ambl` script. See `mapname.md`.**
+map-file id: 0 of 463 names and 0 of 62 high ids were found in any `.ambl` script, and the 16-byte
+`.bmbl` header, its padding and its pool hold no name id either. The map-file link is closed as absent;
+see `mapname.md` §6.**
 
 ## 3. `mons_dmy.bin`: a `u16` array, and one value that matches
 

@@ -21,6 +21,31 @@ A member that starts with `0x10` is LZ10: bytes 1 to 3 hold the decoded length.
 The script uses the same encoding as BMDJ (`bmdj.md` §3): count, string offset, string length, then
 instructions of u16 opcode, u8 argument count, 2-bit tags and 4-byte arguments.
 
+### 2.1 Header: 16 bytes, four words, no name id
+
+Every word of the header is now measured on all **667** `.bmbl` members of the 681 `map\*.ambl`
+archives (`tests\v1-01\Probe-DqixBmblHeader.ps1`):
+
+| Offset | Size | Field | Measured |
+| --- | --- | --- | --- |
+| 0x00 | 4 | instruction count | 1 to 2,189 |
+| 0x04 | 4 | string-pool offset | inside the file |
+| 0x08 | 4 | string-pool length in bytes | equals the stored text plus its NULs |
+| 0x0C | 4 | string count | equals the NUL count of the pool in **667 of 667** |
+
+The header holds no other field. The `B01M0500.bmbl` header is `9, 144, 18, 2`: nine
+instructions, pool at 144, 18 pool bytes, two strings. The pool is `B01M0500\0B01M05T1\0`.
+
+Between the last instruction and the pool offset there can be **padding**: 0, 4, 8 or 12 bytes, always
+`0xFF` (311 members 12 bytes, 189 members 4 bytes, 87 members 8 bytes, 80 members none, of the 667).
+Both the instruction end and the pool offset are 4-byte aligned.
+
+**No map name id is in the header.** A scan of every u16 and every u32 at every 2-byte offset of the
+16 header bytes against the 461 ids of `mapname.bin` finds only the four known words: 225 hits on the
+string count, 86 on the pool offset, 3 on the pool length, and **0 of any id of 19,999 or above**. The
+same scan on the 587 padding regions finds **0** hits, and the pool strings find **0** strings equal to
+a `mapname.bin` text. Section 6 of `mapname.md` closes that question.
+
 Opcodes the loader reads:
 
 | Opcode | Meaning |
@@ -42,6 +67,8 @@ because some areas ship a bank without listing it.
 | members | 3 |
 | `B01M0500.bmbl` | 107 stored, 176 decoded, SHA-256 `00fcbdf82e8558b60ca46ef46f928396172da9b4acce0607bc5580d18db8d5c9` |
 | instructions | 9 |
+| header | `09 00 00 00 90 00 00 00 12 00 00 00 02 00 00 00` |
+| instructions span | 16 to 132, then 12 bytes `0xFF` padding |
 | opcodes | `0x64` 1, `0x65` 1, `0x66` 1, `0x68` 1, `0x6a` 1, `0x6c` 1, `0x6e` 1, `0x70` 1, `0x7b` 1 |
 | groups | 1, named `B01M0500`, position `0,0,0` |
 | bank | `B01M05T1` |
@@ -63,6 +90,7 @@ Expected: `176`, `9` for the decoded size and the instruction count.
 ## 5. Unproved
 
 - The meaning of `0x64`, `0x66`, `0x68`, `0x6a`, `0x6e`, `0x70` and `0x7b`.
+- Whether the header word at `0x0C` counts strings in a `.bmdj` too. Only `.bmbl` was measured (667 of 667).
 - The `dat` member. It is 41 bytes and is not read by the loader.
 - Whether a group may appear twice, or a bank may belong to two groups.
 
