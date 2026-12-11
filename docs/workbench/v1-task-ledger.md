@@ -241,5 +241,37 @@ resource became undiscoverable.**
 
 Both runs are loaded runs; the machine held 300 or more processes each time. The gain comes from
 skipping 49,681 head reads that could never have named a family, and it is measured **under load**.
-The walk is now **88% of the load** and it is the filesystem enumeration of 129,369 files, not the
-classify rule. The quiet baseline of 54,147 ms was a different machine state and is not comparable.
+
+### 5.3 The walk, fixed by reading the directory once (2026-12-11 03:15)
+
+The old walk asked for each file's facts twice: `File.GetAttributes` and `new FileInfo(path).Length`.
+`DirectoryInfo.EnumerateFiles` fills size, time and attributes from the directory read itself, so the
+walk now costs one directory enumeration. Rows: **129,369 before, 129,369 after**.
+
+| Stage | Before (318 procs) | After (310 procs) | Above 5,000 ms target |
+| --- | --- | --- | --- |
+| **Walk** | **32,618 ms** | **4,127 ms** | no longer |
+| Classify | 3,838 ms | 4,893 ms | no |
+| Head reads | 24,899 (5 ms) | 24,899 (19 ms) | no |
+| Sort | 143 ms | 199 ms | no |
+| Tree and list fill | 471 ms | 489 ms | no |
+| Whole load | 37,078 ms | **9,717 ms** | **yes** |
+
+The walk fell **8 times**, and it is measured **under load**. The catalog is still above its 5,000 ms
+target, and classify is now the largest stage.
+
+### 5.4 Startup table, 2026-12-11 03:18 (load: 308 processes, loaded run)
+
+`-StartupProbe` prints each step from process start to a shown section:
+
+| Step | Value | Above 3,000 ms target |
+| --- | --- | --- |
+| Process start to probe entry | 220 ms | — |
+| Startup open, warm cache | **2,595 ms** | — |
+| Window created | **1,856 ms** | — |
+| First paint | **2,178 ms** | — |
+| All Files section shown (not the list fill) | 268 ms | — |
+| Sum of the steps | **7,117 ms** | **yes** |
+
+The 9.6 s warm startup is therefore not one slow loop: it is 2.6 s of startup open, 1.9 s of window
+construction and 2.2 s to the first paint.

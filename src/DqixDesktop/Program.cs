@@ -81,6 +81,7 @@ namespace Dqix
             // The catalog, on a real prepared workspace, with a real click: it prints the page, the row
             // the click chose and the hex length, and writes a picture of the panel.
             if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
+            if (HasSwitch(args, "-StartupProbe")) return StartupProbe(args);
             // The gameplay tables, typed: the text panel on a real workspace, then the same rows as
             // CSV and JSON with a schema note, read back and compared field by field.
             if (HasSwitch(args, "-GameplayProbe")) return GameplayProbe(args);
@@ -490,6 +491,43 @@ namespace Dqix
                 }
                 frame.Hide();
             }
+            return 0;
+        }
+
+        // Startup table: process start, the startup open, the window, the first paint, and the catalog.
+        // Every line names this probe and the process count, so a slow figure has its load beside it.
+        static int StartupProbe(string[] args)
+        {
+            long toEntry = (long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds;
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            Console.Out.WriteLine("startup process to probe entry " + toEntry + " ms");
+            var located = CheckpointLocator.Find(resolved.Workspace);
+            if (located == null) { Console.Error.WriteLine("No checkpoint under " + resolved.Workspace); return 3; }
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
+            long openMs = watch.ElapsedMilliseconds;
+            watch.Restart();
+            DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
+            viewer.SuppressErrorDialogs = true;
+            long windowMs = watch.ElapsedMilliseconds;
+            viewer.StartPosition = FormStartPosition.Manual;
+            viewer.Location = new Point(-20000, -20000);
+            viewer.ShowInTaskbar = false;
+            watch.Restart();
+            viewer.Show();
+            Application.DoEvents();
+            long paintMs = watch.ElapsedMilliseconds;
+            watch.Restart();
+            viewer.NavigateTo("All Files");
+            Application.DoEvents();
+            long sectionMs = watch.ElapsedMilliseconds;
+            Console.Out.WriteLine("startup open (warm cache, state " + startup.CacheState + ") " + openMs + " ms");
+            Console.Out.WriteLine("startup window created " + windowMs + " ms");
+            Console.Out.WriteLine("startup first paint " + paintMs + " ms");
+            Console.Out.WriteLine("startup All Files section shown " + sectionMs + " ms; the catalog fill itself is the CatalogProbe's stage table");
+            Console.Out.WriteLine("load: this probe only; " + System.Diagnostics.Process.GetProcesses().Length + " process(es) on this machine, workspace " + resolved.Workspace);
+            viewer.Dispose();
             return 0;
         }
 
