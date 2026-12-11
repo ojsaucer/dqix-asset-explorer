@@ -217,3 +217,57 @@ the stream decode fails its back-reference bounds, so the raw bytes close the fr
 
 **Seventeen families are proved, covering 73 of the 81 ranked occurrences. 8 occurrences in 3
 families stay refused: `enchab` (6), `verinfo` (1), `mons_info2` (1).**
+## COV-04 close-out (2026-12-11, second cycle)
+
+Re-measured against the ROM after the census v4 pass. The thirteen families in COV-04 are
+accounted as follows:
+
+| Family | Occurrences | State | Evidence |
+|---|---:|---|---|
+| actdt_a | 7 | proved | `docs/specs/actdt-a-table.md`, 63 x 60 records |
+| actdt_b | 7 | proved | `docs/specs/actdt-b-table.md`, 618 x 60 records |
+| mon_trv1 | 6 | proved | `docs/specs/mon-trv-table.md`, 345 x 8 |
+| mon_trv2 | 6 | proved | `docs/specs/mon-trv-table.md`, 345 x 8 |
+| strstd | 6 | proved | 81 x 8, `docs/specs/strstd-table.md` |
+| skl_art | 6 | proved | 154 x 16, `docs/specs/skl-art-table.md` |
+| actdamage_a | 1 | proved | 17 x 8, `docs/specs/actdamage-a-table.md` |
+| actdamage_b | 1 | proved | 107 x 8, `docs/specs/actdamage-b-table.md` |
+| expadj | 1 | proved | 3 x 4, `docs/specs/expadj-table.md` |
+| itembtlprm | 1 | proved | 1,423 x 44, `docs/specs/itembtlprm-table.md` |
+| mon_moddata | 1 | proved | 438 x 64, `docs/specs/mon-moddata-table.md` |
+| actname | 1 | proved | 682 x 8, `docs/specs/actname-table.md` |
+| enchab | 6 | **counted refusal** | see below |
+| verinfo | 1 | **counted refusal** | see below |
+| mons_info2 | 1 | **counted refusal** | see below |
+
+84 of the 92 occurrences in this list close on real bytes. The 8 that do not are counted
+refusals with a measured cause, not unknown rows.
+
+### The three refusals, re-measured
+
+`enchab` has 6 members. The five language members share one table. Their heads differ
+only in the first word, and the text area starts at 6,334 in every one:
+
+| Member | Size | First 12 bytes |
+|---|---:|---|
+| enchab_de.nat | 7,167 | `F9 DF 00 00 00 33 01 89 02 6B 04 3B` |
+| enchab_en.nat | 7,105 | `09 DE 00 00 00 33 01 89 02 6B 04 3B` |
+| enchab_es.nat | 7,190 | `B1 E0 00 00 00 33 01 89 02 6B 04 3B` |
+| enchab_fr.nat | 7,339 | `59 E5 00 00 00 33 01 89 02 6B 04 3B` |
+| enchab_it.nat | 7,226 | `D1 E1 00 00 00 33 01 89 02 6B 04 3B` |
+
+The first word changes with the language (`0xDFF9`, `0xDE09`, `0xE0B1`, `0xE559`,
+`0xE1D1`), while bytes 4-11 are constant. A count/text framing would put a count in the
+first word and a text size in the upper bits; here the upper bits are 13 and 14 and the
+first word is larger than the table, so the framing does not apply. The record area is
+6,330 bytes, which is 6 x 1,055 and also 10 x 633, but no count field in the head selects
+1,055, 633 or any other stride in 2..64. What would settle it: a second game with the same
+family, or a caller in the ARM9 code that indexes the table.
+
+`mons_info2` (32,588 bytes) and `verinfo` (1,232 bytes) have the same shape: the head word
+does not produce a count/stride that reaches the observed text start. For `verinfo` the
+text at 164 is exactly `4 + 8 x 20` or `4 + 16 x 10`, and the head reads 27; neither 20
+nor 10 appears in the head. What would settle it: a second member of the family, so the
+constant fields can be separated from the variable ones.
+
+These three stay in every denominator. They are not claimed as read.

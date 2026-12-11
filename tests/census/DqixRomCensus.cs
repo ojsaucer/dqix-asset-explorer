@@ -32,6 +32,8 @@ public sealed class DqixCensusEntry
     public string Family;
     public string Structure;
     public string Note;
+    public string OccurrenceId;   // exact identity: "fat:<index>" or "<parent occurrence>!<member index>"
+    public int Depth;             // 0 for a FAT entry, 1+ for a container member
 }
 
 public sealed class DqixCensusProof
@@ -433,6 +435,7 @@ public static class DqixRomCensus
             DqixCensusEntry e = new DqixCensusEntry();
             e.Layer = "rom"; e.Path = key; e.Container = ""; e.MemberName = ""; e.MemberIndex = -1;
             e.Offset = off; e.Size = size;
+            e.OccurrenceId = "fat:" + i.ToString(Inv); e.Depth = 0;
             e.SHA256 = Hash(rom, (int)off, (int)size);
             e.Signature = DqixCensusRules.Signature(head);
             e.Family = DqixCensusRules.FamilyOf(key, head, size);
@@ -472,6 +475,9 @@ public static class DqixRomCensus
         Dictionary<string, object> memberSummary = null;
         int archiveCount = 0, memberCount = 0, memberEmpty = 0, archiveRefused = 0, compressedMembers = 0;
         long memberBytes = 0;
+        int maxMemberDepth = 0, cycleStops = 0;
+        Dictionary<int, int> depthHistogram = new Dictionary<int, int>();
+        Dictionary<string, int> containerKinds = new Dictionary<string, int>(StringComparer.Ordinal);
         Dictionary<string, Agg> memberFamilies = new Dictionary<string, Agg>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, Agg> memberUnknown = new Dictionary<string, Agg>(StringComparer.OrdinalIgnoreCase);
         List<DqixCensusEntry> memberRows = new List<DqixCensusEntry>();
@@ -488,8 +494,11 @@ public static class DqixRomCensus
                 if (payload == null) { archiveNotes[root.Path] = note; continue; }
                 if (!IsPackage(payload)) continue;
                 archiveCount++;
-                OpenContainer(payload, root.Path, 0, memberRows, seenContainers, memberFamilies, memberUnknown,
-                    ref memberCount, ref memberEmpty, ref memberBytes, ref archiveRefused, ref compressedMembers, archiveNotes);
+                string kind = ContainerKind(payload);
+                int kindCount; containerKinds.TryGetValue(kind, out kindCount); containerKinds[kind] = kindCount + 1;
+                OpenContainer(payload, root.Path, root.OccurrenceId, 0, memberRows, seenContainers, memberFamilies, memberUnknown,
+                    ref memberCount, ref memberEmpty, ref memberBytes, ref archiveRefused, ref compressedMembers, archiveNotes,
+                    ref maxMemberDepth, depthHistogram, ref cycleStops);
             }
             foreach (DqixCensusEntry m in memberRows)
             {
@@ -507,7 +516,7 @@ public static class DqixRomCensus
         string csv = Path.Combine(outDir, "census.csv");
         using (StreamWriter writer = new StreamWriter(csv, false, new UTF8Encoding(false)))
         {
-            writer.WriteLine("layer,path,container,member_name,member_index,offset,size,sha256,signature,family,structure,note");
+            writer.WriteLine("layer,occurrence_id,path,container,member_name,member_index,depth,offset,size,sha256,signature,family,structure,note");
             foreach (DqixCensusEntry e in romRows) WriteRow(writer, e);
             foreach (DqixCensusEntry e in memberRows) WriteRow(writer, e);
         }
@@ -653,6 +662,14 @@ public static class DqixRomCensus
         summary["Unidentified"] = GroupRows(unknownGroups);
         summary["Code"] = GroupRows(codeGroups);
         summary["Regions"] = regions;
+        summary["Partition"] = Partition(rom, romRows, fntOffset, fntSize, fatOffset, fatSize);
+        summary["Recursion"] = new Dictionary<string, object> {
+            { "DepthLimit", 3 }, { "MaxMemberDepth", maxMemberDepth },
+            { "ContainersVisited", archiveCount }, { "CycleStops", cycleStops },
+            { "MembersByDepth", DepthRows(depthHistogram) },
+            { "Note", "A container is opened only when its SHA-256 has not been seen before, so a cycle stops on its first repeat. Depth is the nesting level of the member; the guard refuses to open a container deeper than 3." } };
+        summary["ContainerVariants"] = Sorted(containerKinds);
+        summary["CapabilityStates"] = CapabilityStates(allRows, proofTable);
         summary["SharedContents"] = shared;
         summary["Members"] = memberSummary;
         if (includeMembers)
@@ -672,14 +689,14 @@ public static class DqixRomCensus
         return json;
     }
 
-    static void OpenContainer(byte[] payload, string containerPath, int depth, List<DqixCensusEntry> rows,
+    static void OpenContainer(byte[] payload, string containerPath, string containerId, int depth, List<DqixCensusEntry> rows,
         HashSet<string> seen, Dictionary<string, Agg> memberFamilies, Dictionary<string, Agg> memberUnknown,
         ref int memberCount, ref int memberEmpty, ref long memberBytes, ref int refused, ref int compressedMembers,
-        Dictionary<string, string> notes)
+        Dictionary<string, string> notes, ref int maxDepth, Dictionary<int, int> depthHistogram, ref int cycleStops)
     {
         if (depth > 3) return;
         string containerHash = Hash(payload, 0, payload.Length);
-        if (!seen.Add(containerHash)) return;
+        if (!seen.Add(containerHash)) { cycleStops++; return; }
         List<Member> members;
         try { members = PackageMembers(payload); }
         catch (Exception error) { refused++; notes[containerPath] = error.Message; return; }
@@ -698,8 +715,12 @@ public static class DqixRomCensus
             e.Container = containerPath;
             e.MemberName = member.Name;
             e.MemberIndex = member.Index;
+            e.OccurrenceId = containerId + "!" + member.Index.ToString(Inv);
+            e.Depth = depth + 1;
             e.Offset = member.Offset;
             e.Size = data.Length;
+            if (e.Depth > maxDepth) maxDepth = e.Depth;
+            int depthCount; depthHistogram.TryGetValue(e.Depth, out depthCount); depthHistogram[e.Depth] = depthCount + 1;
             e.SHA256 = Hash(data, 0, data.Length);
             e.Signature = DqixCensusRules.Signature(head);
             e.Family = DqixCensusRules.FamilyOf(key, head, data.Length);
@@ -727,8 +748,9 @@ public static class DqixRomCensus
                 string note;
                 byte[] nested = Unpack(data, out note);
                 if (nested != null && IsPackage(nested) && (IsNarc(nested) || IsGpc(nested)))
-                    OpenContainer(nested, e.Path, depth + 1, rows, seen, memberFamilies, memberUnknown,
-                        ref memberCount, ref memberEmpty, ref memberBytes, ref refused, ref compressedMembers, notes);
+                    OpenContainer(nested, e.Path, e.OccurrenceId, depth + 1, rows, seen, memberFamilies, memberUnknown,
+                        ref memberCount, ref memberEmpty, ref memberBytes, ref refused, ref compressedMembers, notes,
+                        ref maxDepth, depthHistogram, ref cycleStops);
             }
         }
     }
@@ -1034,6 +1056,173 @@ public static class DqixRomCensus
         return (int)n;
     }
 
+    static string ContainerKind(byte[] b)
+    {
+        if (IsPac(b)) return "PAC";
+        if (IsNarc(b)) return "NARC";
+        if (IsGpc(b)) return b.Length >= 4 && b[3] == '2' ? "GPC2" : "GPC1";
+        return "other";
+    }
+
+    // Every byte of the ROM belongs to one part of this partition: a FAT entry, a named non-FAT table,
+    // or a gap that no FAT entry and no named table covers. The declared parts minus the overlap must
+    // equal the covered bytes, and the covered bytes plus the gaps must equal the ROM length.
+    static Dictionary<string, object> Partition(byte[] rom, List<DqixCensusEntry> rows,
+        uint fntOffset, uint fntSize, uint fatOffset, uint fatSize)
+    {
+        long romBytes = rom.Length;
+        List<long[]> spans = new List<long[]>();
+        long fatBytes = 0;
+        foreach (DqixCensusEntry e in rows)
+        {
+            spans.Add(new long[] { e.Offset, e.Offset + e.Size });
+            fatBytes += e.Size;
+        }
+        List<Dictionary<string, object>> tableRows = new List<Dictionary<string, object>>();
+        long tableBytes = 0;
+        AddTable(tableRows, rom, "header", 0, 512, ref tableBytes);
+        AddTable(tableRows, rom, "fnt-table", fntOffset, fntSize, ref tableBytes);
+        AddTable(tableRows, rom, "fat-table", fatOffset, fatSize, ref tableBytes);
+        // The code images and the two overlay tables sit outside the FAT. The ARM9 image may carry a
+        // 12-byte footer, which the Regions block already measures; it is named here as well.
+        int arm9Offset = checked((int)U32(rom, 0x20)), arm9Size = checked((int)U32(rom, 0x2C));
+        int arm9End = arm9Offset + arm9Size;
+        int arm9Total = arm9Size;
+        if (arm9End <= rom.Length - 12 && U32(rom, arm9End) == 0xDEC00621U) arm9Total += 12;
+        AddTable(tableRows, rom, "arm9-image", (uint)arm9Offset, (uint)arm9Total, ref tableBytes);
+        AddTable(tableRows, rom, "arm7-image", U32(rom, 0x30), U32(rom, 0x3C), ref tableBytes);
+        AddTable(tableRows, rom, "arm9-overlay-table", U32(rom, 0x50), U32(rom, 0x54), ref tableBytes);
+        AddTable(tableRows, rom, "arm7-overlay-table", U32(rom, 0x58), U32(rom, 0x5C), ref tableBytes);
+        int bannerOffset = checked((int)U32(rom, 0x68));
+        if (bannerOffset > 0 && bannerOffset < rom.Length)
+            AddTable(tableRows, rom, "banner", (uint)bannerOffset, (uint)Math.Min(0x840, rom.Length - bannerOffset), ref tableBytes);
+        foreach (Dictionary<string, object> row in tableRows)
+            spans.Add(new long[] { (long)row["Offset"], (long)row["Offset"] + (long)row["Size"] });
+
+        spans.Sort(delegate (long[] a, long[] b) { int d = a[0].CompareTo(b[0]); return d != 0 ? d : a[1].CompareTo(b[1]); });
+        long covered = 0, overlap = 0, previousEnd = 0;
+        List<long[]> gaps = new List<long[]>();
+        foreach (long[] span in spans)
+        {
+            if (span[0] > previousEnd) gaps.Add(new long[] { previousEnd, span[0] });
+            if (span[0] < previousEnd) overlap += Math.Min(previousEnd, span[1]) - span[0];
+            if (span[1] > previousEnd) previousEnd = span[1];
+            if (span[1] > covered) covered = span[1];
+            if (span[0] < 0 || span[1] > romBytes) throw new InvalidDataException("Partition span outside the ROM.");
+        }
+        if (covered < romBytes) gaps.Add(new long[] { covered, romBytes });
+
+        List<Dictionary<string, object>> gapRows = new List<Dictionary<string, object>>();
+        long gapBytes = 0;
+        foreach (long[] gap in gaps)
+        {
+            if (gap[1] <= gap[0]) continue;
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["Kind"] = "gap";
+            row["Name"] = "unused:0x" + gap[0].ToString("X", Inv);
+            row["Offset"] = gap[0]; row["Size"] = gap[1] - gap[0];
+            row["SHA256"] = Hash(rom, (int)gap[0], (int)(gap[1] - gap[0]));
+            row["Note"] = "no FAT entry and no named table covers this range";
+            gapRows.Add(row); gapBytes += gap[1] - gap[0];
+        }
+
+        long uniqueCovered = 0, last = 0;
+        foreach (long[] span in spans)
+        {
+            long start = Math.Max(span[0], last);
+            if (span[1] > start) { uniqueCovered += span[1] - start; last = span[1]; }
+        }
+        Dictionary<string, object> result = new Dictionary<string, object>();
+        result["RomBytes"] = romBytes;
+        result["FatEntries"] = rows.Count;
+        result["FatEntryBytes"] = fatBytes;
+        result["NonFatRegions"] = tableRows.Count;
+        result["NonFatBytes"] = tableBytes;
+        result["GapRegions"] = gapRows.Count;
+        result["GapBytes"] = gapBytes;
+        result["OverlapBytes"] = overlap;
+        result["CoveredBytes"] = uniqueCovered;
+        result["DeclaredBytes"] = fatBytes + tableBytes;
+        result["Matches"] = (fatBytes + tableBytes - overlap == uniqueCovered) && (uniqueCovered + gapBytes == romBytes);
+        result["Identity"] = "FatEntryBytes + NonFatBytes - OverlapBytes = CoveredBytes; CoveredBytes + GapBytes = RomBytes";
+        result["Tables"] = tableRows;
+        result["Gaps"] = gapRows;
+        result["LargestGaps"] = Largest(gapRows, 10);
+        return result;
+    }
+
+    static void AddTable(List<Dictionary<string, object>> rows, byte[] rom, string name, uint offset, uint size, ref long total)
+    {
+        if (size == 0 || (long)offset + size > rom.Length) return;
+        Dictionary<string, object> row = new Dictionary<string, object>();
+        row["Kind"] = "non-fat"; row["Name"] = name; row["Offset"] = (long)offset; row["Size"] = (long)size;
+        row["SHA256"] = Hash(rom, (int)offset, (int)size);
+        row["Note"] = "named by the NDS header, not by a FAT entry";
+        rows.Add(row); total += size;
+    }
+
+    static Dictionary<string, object> DepthRows(Dictionary<int, int> depth)
+    {
+        List<int> keys = new List<int>(depth.Keys);
+        keys.Sort();
+        Dictionary<string, object> rows = new Dictionary<string, object>();
+        foreach (int key in keys) rows[key.ToString(Inv)] = depth[key];
+        return rows;
+    }
+
+    static List<Dictionary<string, object>> Largest(List<Dictionary<string, object>> rows, int count)
+    {
+        List<Dictionary<string, object>> copy = new List<Dictionary<string, object>>(rows);
+        copy.Sort(delegate (Dictionary<string, object> a, Dictionary<string, object> b)
+        { return ((long)b["Size"]).CompareTo((long)a["Size"]); });
+        if (copy.Count > count) copy.RemoveRange(count, copy.Count - count);
+        return copy;
+    }
+
+    // Twelve capability states, counted per occurrence and per unique content. States 10-12 come from
+    // the frozen family ledger, so their basis is the family and not a per-file proof; each row says so.
+    static List<Dictionary<string, object>> CapabilityStates(List<DqixCensusEntry> rows, Dictionary<string, DqixCensusProof> proofs)
+    {
+        string[] names = {
+            "bytes-available", "sha256-computed", "family-identified", "identity-named",
+            "ancestry-recorded", "structure-checked", "structure-verified", "structure-refused",
+            "raw-exportable", "native-reader", "preview", "decoded-export"
+        };
+        List<Dictionary<string, object>> result = new List<Dictionary<string, object>>();
+        foreach (string name in names)
+        {
+            int occurrences = 0; HashSet<string> unique = new HashSet<string>(StringComparer.Ordinal);
+            string basis = "occurrence";
+            foreach (DqixCensusEntry e in rows)
+            {
+                bool hit;
+                if (name == "bytes-available" || name == "raw-exportable") hit = true;
+                else if (name == "sha256-computed") hit = !String.IsNullOrEmpty(e.SHA256) && e.SHA256.Length == 64;
+                else if (name == "family-identified") hit = !String.Equals(e.Family, "unknown", StringComparison.OrdinalIgnoreCase);
+                else if (name == "identity-named") hit = e.Path != null && !e.Path.StartsWith("unnamed/", StringComparison.Ordinal);
+                else if (name == "ancestry-recorded") hit = !String.IsNullOrEmpty(e.OccurrenceId);
+                else if (name == "structure-checked") hit = e.Structure != null && !String.Equals(e.Structure, "unchecked", StringComparison.Ordinal);
+                else if (name == "structure-verified") hit = e.Structure != null && (e.Structure == "ok" || e.Structure.StartsWith("ok (", StringComparison.Ordinal));
+                else if (name == "structure-refused") hit = e.Structure != null && e.Structure.StartsWith("refused", StringComparison.Ordinal);
+                else
+                {
+                    basis = "family-ledger";
+                    DqixCensusProof proof;
+                    if (!proofs.TryGetValue(e.Family, out proof) || proof == null) hit = false;
+                    else if (name == "native-reader") hit = proof.FilesProved != 0;
+                    else if (name == "preview") hit = proof.PreviewProved != 0;
+                    else hit = proof.ExportProved != 0;
+                }
+                if (!hit) continue;
+                occurrences++; unique.Add(e.SHA256);
+            }
+            Dictionary<string, object> row = new Dictionary<string, object>();
+            row["State"] = name; row["Occurrences"] = occurrences; row["UniqueContents"] = unique.Count; row["Basis"] = basis;
+            result.Add(row);
+        }
+        return result;
+    }
+
     static Dictionary<string, object> RegionRow(byte[] rom, int offset, int length, Dictionary<string, int> hashCounts)
     {
         string hash = Hash(rom, offset, length);
@@ -1115,8 +1304,8 @@ public static class DqixRomCensus
     static void WriteRow(StreamWriter writer, DqixCensusEntry e)
     {
         writer.WriteLine(String.Join(",", new string[] {
-            Csv(e.Layer), Csv(e.Path), Csv(e.Container), Csv(e.MemberName),
-            e.MemberIndex.ToString(Inv), e.Offset.ToString(Inv), e.Size.ToString(Inv),
+            Csv(e.Layer), Csv(e.OccurrenceId), Csv(e.Path), Csv(e.Container), Csv(e.MemberName),
+            e.MemberIndex.ToString(Inv), e.Depth.ToString(Inv), e.Offset.ToString(Inv), e.Size.ToString(Inv),
             Csv(e.SHA256), Csv(e.Signature), Csv(e.Family), Csv(StructureKey(e.Structure)), Csv(e.Note) }));
     }
 

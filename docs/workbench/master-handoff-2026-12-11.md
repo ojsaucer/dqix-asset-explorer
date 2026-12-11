@@ -320,3 +320,46 @@ New drivers, all of which read the ROM:
 
 The earlier request still stands: register `tests/audio/Test-DqixSoundEffectAudit.ps1` as `rom-free`
 with `Gate: true`.
+## COV-01 to COV-08 status (2026-12-11, second cycle)
+
+Branch `v1/03-census`. The ROM stayed read-only; no ROM-derived data was copied or
+committed.
+
+- **COV-01 certified denominator.** `tests/census/DqixRomCensus.cs` now emits an exact
+  occurrence identity per row, a byte partition of the whole ROM, recursion counts with a
+  cycle guard, container variants and the twelve capability states. The partition closes:
+  7,516 FAT entries (255,277,289 B) + 7 named non-FAT regions (960,585 B) + 7,463 gaps
+  (12,197,582 B) = 268,435,456 B, overlap 0, `Matches = true`. 62,695 members, 70,211
+  occurrences, 54,463 unique, 15,748 duplicates counted. Variants: NARC 4,129, GPC2 1,671,
+  PAC 124. Recursion: 5,924 containers, depth 1/2/3 = 54,291/2,376/6,028, max depth 3,
+  570 content-repeat stops. See `docs/workbench/census-v4-2026-12-11.md`.
+- **COV-02 native browsing and export.** Every occurrence has bytes, identity, ancestry,
+  length and SHA-256 in `census.csv`; 70,211/70,211 bytes available and hashed. 1,141
+  refusals carry their structure cause. No second corpus copy; the census reads in place.
+- **COV-03 gameplay services.** Unchanged from the earlier cycle: 1,178 items, 944
+  equipment, 438 monsters, 470 alchemy, 203 quests, 5,890 descriptions, typed item side
+  export 5,050 rows with 0 cell disagreements against German, and the drop/item joins keyed
+  by verified item id.
+- **COV-04 remaining families.** 84 of 92 occurrences proved; the 8 in `enchab` (6),
+  `verinfo` (1), `mons_info2` (1) are counted refusals with a measured cause. See the
+  append in `docs/workbench/refused-families-2026-12-11.md`.
+- **COV-05 script and placement viewers.** Unchanged from the earlier cycle: 26,556
+  battle-action rows, 119 named tags, 67,665/67,665 records pass, opcode names and typed
+  operands; unknown instructions stay unknown.
+- **COV-06 dialogue and localisation.** Unchanged: 16,888 text rows, 5,890 itemexpl joins,
+  6,245 re-read from ROM, CSV and JSON, both encodings documented.
+- **COV-07 multimedia.** The 25 sound-effect refusals are resolved in the reader: 1,900
+  used records, 1,900 rendered, 0 over the unchanged 1,800,000 ms ceiling. All six movies
+  demux and decode, 6/6 MP4 with the same duration as the source. See
+  `docs/specs/sseq-tick-walk.md` and `docs/workbench/movies-2026-12-11.md`.
+- **COV-08 capability record.** Twelve states, counted per occurrence and per unique
+  content; the three family-ledger states are marked with their weaker basis.
+
+### Master-owned items still open
+
+- `tests/registry.json`: register `tests/audio/Test-DqixSoundEffectAudit.ps1` as `rom-free`,
+  `Gate: true`, and register the new ROM-reading drivers (`Invoke-DqixGpcMethod3.ps1`,
+  `Invoke-DqixStrideProof.ps1`, `Invoke-DqixLooseFamilyProbe.ps1`,
+  `Invoke-DqixBattleTagProbe.ps1`, `Invoke-DqixRomCensus.ps1`).
+- `Test-DqixSseqRender.ps1` changed: the synthetic long wait now uses the documented 7-bit
+  encoding. 40/40 checks pass; master should keep this change with the reader fix.

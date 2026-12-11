@@ -82,11 +82,11 @@ Put $seq1 0 (Four 'SSEQ'); W16 $seq1 4 0xFEFF; W32 $seq1 8 $seq1.Length
 Put $seq1 0x10 (Four 'DATA'); W32 $seq1 0x14 ($seq1.Length - 0x10); W32 $seq1 0x18 0x1C
 $at = 0x1C
 $seq1[$at++] = 0x81; $seq1[$at++] = 0x00
-$seq1[$at++] = 0x80; $seq1[$at++] = 0x81; $seq1[$at++] = 0x80; $seq1[$at++] = 0x20   # long wait
+$seq1[$at++] = 0x80; $seq1[$at++] = 0x84; $seq1[$at++] = 0x80; $seq1[$at++] = 0x00   # long wait: 65,536 ticks as 7-bit groups
 $seq1[$at++] = 0x3C; $seq1[$at++] = 0x64; $seq1[$at++] = 0x30
-$seq1[$at++] = 0x80; $seq1[$at++] = 0x81; $seq1[$at++] = 0x80; $seq1[$at++] = 0x20   # long wait
+$seq1[$at++] = 0x80; $seq1[$at++] = 0x84; $seq1[$at++] = 0x80; $seq1[$at++] = 0x00   # long wait: 65,536 ticks as 7-bit groups
 $seq1[$at++] = 0x3E; $seq1[$at++] = 0x64; $seq1[$at++] = 0x30
-$seq1[$at++] = 0x80; $seq1[$at++] = 0x81; $seq1[$at++] = 0x80; $seq1[$at++] = 0x20   # long wait
+$seq1[$at++] = 0x80; $seq1[$at++] = 0x84; $seq1[$at++] = 0x80; $seq1[$at++] = 0x00   # long wait: 65,536 ticks as 7-bit groups
 $seq1[$at++] = 0xE0
 
 # --- SDAT: header, INFO with three lists, FAT with four files ------------------------------

@@ -179,3 +179,31 @@ refusal of a non-SSAR file: **13 checks, PASS, exit 0, no ROM needed**. It runs 
 - The 25 ceiling refusals are a reader finding; the fix belongs in the tick walk, not here.
 - Previews were structural: the application's per-file preview was not run per record.
 - Everything above is from real runs on the retail ROM; nothing is estimated.
+## 8. Resolution of the 25 ceiling refusals (2026-12-11, second run)
+
+The 25 refusals were a reader defect, not a length problem. The ceiling stayed at
+1,800,000 ms. Two fixes are documented in `docs/specs/sseq-tick-walk.md`:
+
+1. Variable-length SSEQ operands are 7-bit groups, big-endian. The old 8-bit shift
+   inflated every multi-byte wait and duration.
+2. An SSAR record starts at its own offset, but an opened track, jump or call offset
+   counts from the shared command area. One base was used for both, so track 1 read the
+   next record's bytes as a 2,080,897-tick note.
+
+Re-measured on both SDATs, measure-only, 1,900 used records:
+
+| Measure | Before | After |
+|---|---:|---:|
+| Rendered | 1,875 | 1,900 |
+| Over-ceiling refusals | 25 | 0 |
+| Total rendered duration | 23,857,760 ms | 6,188,127 ms |
+| Archives refused | 0 | 0 |
+| MIDI exported | 120 (budget) | 1,900 |
+
+The `seqarc517 SE015` record that reported 86,709,327 ms now decodes in its own record.
+No file was dropped, no record was shortened, and no ceiling was raised.
+
+The committed `sound-effects-2026-12-11.csv` is the listing from before this fix; its
+`length_ms` column is the old reading. The live listing is
+`%TEMP%\a03-se-final\sound-effects.csv`. The CSV was not regenerated into the repository
+because it carries ROM-derived rows.
