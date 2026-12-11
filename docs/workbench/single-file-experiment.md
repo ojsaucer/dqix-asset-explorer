@@ -1,0 +1,110 @@
+# Single-executable feasibility (V1.0, Phase A experiment)
+
+Date: 2026-12-11, branch `v1/01-infrastructure`, worktree `dqix-wt/v1-01`.
+Every number below was measured on this machine. The command is in
+`tests/v1-01/Test-DqixSingleFile.ps1`; the publish command is in section 1.
+
+## 1. What was built
+
+```
+dotnet publish src/DqixDesktop/DqixDesktop.csproj -c Release -r win-x64 --self-contained true \
+  -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None \
+  -o <temp>/v1-01/sf-publish
+```
+
+Result: exit 0, 4 warnings (NU1510 ×2, CS0108 at `DqixTextureViewer.cs(2855)`, WFO0003), all
+pre-existing.
+
+| Measure | Value |
+| --- | --- |
+| Published files | **12** |
+| Published bytes | 159,839,006 (152.4 MiB) |
+| Main executable | `DQIXAssetExplorer.exe`, **158,696,338 bytes** (151.3 MiB) |
+| Loose files beside it | 10: 9 `*.cs` helper sources and 2 JSON data files, listed below |
+| `ffmpeg.exe` | not in the publish: `tools/ffmpeg/ffmpeg.exe` is absent in this worktree |
+| `apicula.exe` | not a loose file; it is inside the bundle and is extracted at launch |
+
+Loose files:
+
+```
+dqix-context-rules.json  dqix-language-evidence.json
+DqixAreaScenes.cs  DqixAssetContainers.cs  DqixExportRules.cs  DqixGpcVerifier.cs
+DqixMapGeometryExport.cs  DqixModelGeometry.cs  DqixModelRaster.cs
+DqixModelResources.cs  DqixRawMaterialContext.cs
+```
+
+So `PublishSingleFile` alone does **not** produce one executable. It produces one executable plus ten
+data and source files. The application reads the nine `.cs` files for its model-code identity
+(`StartupService` refuses a build with fewer than four of them) and reads the two JSON files for the
+context stage.
+
+## 2. Launch from a folder with nothing else in it
+
+The exe was copied alone into an empty folder, `PATH` was cut to `%SystemRoot%` and `%SystemRoot%\system32`,
+`DOTNET_ROOT` and `DOTNET_BUNDLE_EXTRACT_BASE_DIR` were cleared, and it was started with
+`-ValidateOnly -Workspace <empty folder>`.
+
+| Run | Result |
+| --- | --- |
+| Empty folder, exe only | exit **2**, stderr `No prepared workspace was found.` — the bundle extracted, loaded its native libraries and reached managed code |
+| Folder with a space and `ü` (`…\espace and ünicode\dqix app`) | exit **2**, the same message |
+| Default extraction folder after run 1 | `%TEMP%\.net\DQIXAssetExplorer\h6EU2pew2mlu\` |
+
+Extracted at launch (default base), 6 files, 10,090,856 bytes:
+
+```
+apicula.exe
+D3DCompiler_47_cor3.dll
+PenImc_cor3.dll
+PresentationNative_cor3.dll
+vcruntime140_cor3.dll
+wpfgfx_cor3.dll
+```
+
+Five are the WPF and C runtime native libraries the runtime needs. `apicula.exe` is also extracted
+because the bundler treats it as a native file, even though the application looks for it beside its own
+executable (`DqixModelResources.cs:450`), not in the extraction folder. In this build, the Models and
+Maps converters therefore cannot find their converter. That is a real gap in the single-file story.
+
+## 3. Does `DOTNET_BUNDLE_EXTRACT_BASE_DIR` decide where it goes?
+
+Yes. With `DOTNET_BUNDLE_EXTRACT_BASE_DIR=<test workspace>\Runtime\bundle`, the same launch put the
+same 6 files (10,090,856 bytes) under
+
+```
+<test workspace>\Runtime\bundle\DQIXAssetExplorer\h6EU2pew2mlu\
+```
+
+All 6 are inside the base folder. Nothing was written to `%TEMP%\.net` in that run. Since the bundle
+hash `h6EU2pew2mlu` is content-derived, both bases hold the same folder name.
+
+Consequence for the design: the extraction base can be the workspace, but it must be set **before**
+the process starts. Setting it inside `Main` is too late, because extraction happens in the host
+before managed code runs. That matches the directive's allowance for a minimal native bootstrap. A
+second launch from the same base does not extract again (the folder is reused).
+
+## 4. What it still needs, measured
+
+| Missing piece | Evidence |
+| --- | --- |
+| `dqix-preparation-manifest.json` beside the exe | Published exe, both from the empty folder and from the publish folder, exits **1** with `The preparation manifest is missing; a shipped build carries one beside its executable.` and `File name: '…\dqix-preparation-manifest.json'`. The build writes it into `bin\Release\net10.0-windows\win-x64\`, not into the publish folder. Copying it to the publish folder makes `-Identity -RomSHA256 <hash>` exit **0** with `DataFingerprint 892da3b2…`, `ApplicationFingerprint a25a45ae…`, `Build b-251d452f2153`. |
+| The nine `.cs` helper sources | Code evidence only: `StartupService.Open` throws `The application build output is incomplete: the model code identity needs four files.` when fewer than four are beside the exe. Not run against the prepared workspace, because that workspace must stay read-only. |
+| `apicula.exe` beside the exe | Code evidence only: `DqixModelResources.cs:450` resolves it from `CodeDirectory`, and `:439` refuses a missing or changed tool. The bundle extracts it to the extraction base instead. |
+| `ffmpeg.exe` | Not in this worktree. `DqixDesktop.csproj` copies it into the publish when `tools/ffmpeg/ffmpeg.exe` exists, and warns when it does not. |
+
+## 5. Conclusion
+
+Single-file publish is feasible and the app starts from one file. It is not sufficient on its own:
+
+- The bundle extracts 10 MB to `%TEMP%\.net` before `Main`, unless `DOTNET_BUNDLE_EXTRACT_BASE_DIR`
+  is set by something that runs earlier. That is a native bootstrap, as the directive anticipates.
+- Two JSON data files and nine `.cs` sources are copied loose today. They must become embedded
+  resources (read from the assembly) for a true one-file product. The nine `.cs` files are also
+  contrary to the directive's "no loose C# files" and "no runtime source compilation".
+- The preparation manifest must be published; today it is not.
+- A converter the app needs beside the exe (`apicula.exe`) is captured by the bundler and lands in
+  the extraction folder instead.
+
+Next step in Phase B: an embedded resource set for the JSON data, the nine helper sources replaced
+by the model-code identity of the assemblies, and a tiny bootstrap exe that decides the workspace,
+sets `DOTNET_BUNDLE_EXTRACT_BASE_DIR` to `<workspace>\Runtime\bundle` and starts the app.
