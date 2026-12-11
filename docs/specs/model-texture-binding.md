@@ -84,7 +84,7 @@ with the library rule and see `textures=9 missing=51`.
 | Models with at least one bound texture | 4,082 | **9,679** of the 12,948 mesh-bearing |
 | PNG images written | 9,162 (model3 run) | **41,684** |
 | Models that lost a texture they had | - | **0** |
-| Models still untextured | 8,866 | **3,429**, and every one of them declares no material |
+| Models still untextured | 8,866 | **3,429** (160 with no material record, 3,269 with only ambiguous names) |
 | Texture names refused as ambiguous | not counted | 5,181 of 11,019 |
 
 No model gained a texture from a name that two banks carry. No model lost an image it had before.
@@ -104,8 +104,11 @@ bank names come from the BMDJ name list. `DqixAreaScenes.ReadArchive` and
 | refused | two or more candidate banks, or no stored bank | refused, with the candidate count |
 
 The zero-mask case is the archive relationship, not a heuristic: the area archive that declares the
-model stores one bank, so exactly one candidate exists and no ranking is possible or needed. Two or more
-candidates stay refused; the explorer never counts textures or picks the first.
+model stores one bank, so exactly one candidate exists and no ranking is possible or needed. This is a
+**reading of the loader, not a decompiled fact**: the loader that would pick between two stored banks is
+not in the reference commit. It applies only where the area stores exactly one bank; an area with two or
+more banks stays refused until that loader is decompiled, and the explorer never counts textures or
+picks the first.
 
 Measured over the 681 `.ambl` files of the prepared build (665 have an `.amdj`; the other 16 are refused
 as unpaired): 5,280 declarations, 4,037 of them models. 573 areas store one bank, 66 store two or more.
@@ -146,14 +149,32 @@ stays refused instead of taking the area's bank.
 
 The whole re-run: models 13,114, accepted 13,108, refused 6 (the pairing-dictionary stubs), with a mesh
 12,948, meshless 160. All 2,823 models that gained an image have an area record; 3,377 accepted models
-have a single-bank area record. Every one of the 3,429 models that still has no image declares **zero
-materials**, so there is no texture name to bind: the remaining gap is a property of those files, not a
-missing rule. It is a named refusal, visible per file in the model CSV `materials` column.
+have a single-bank area record.
+
+The 3,429 accepted models that still export no image were then read one by one, by material:
+
+| Reading | Count |
+| --- | --- |
+| Accepted models with no image | 3,429 |
+| of those, files that declare **no material record at all** | **160** (all node trees, no mesh) |
+| of those, files that declare materials | 3,269 (14,837 records, 14,824 of them name a texture) |
+| distinct texture names those 3,269 models name: carried by exactly one bank | **0** |
+| carried by two or more banks (ambiguous) | **14,552** |
+| carried by no bank | **24** |
+
+So the remaining gap is not a missing material and not a missing rule. 160 files have no material to hang
+an image on. 3,269 files name textures that the workspace holds in two or more banks, and their area
+record does not settle which bank: it is refused (two stored banks, a bank the archive does not load, or
+no stored bank), or the model has no area record at all. Until the two-bank loader is decompiled, those
+stay refused rather than guessed. Reproduce: list the accepted rows with `images` = 0 from the model CSV
+and read each file's material list.
 
 ## What remains open
 
-- **Geometry-only models.** 3,429 accepted models declare no material, so no texture can apply. 3,269 of
-  them carry a mesh; the other 160 are node trees.
+- **Files with no material.** 160 accepted models declare no material record, so no texture can apply;
+  they are node trees with no mesh.
+- **Ambiguous names with no settling record.** 3,269 models name textures that two or more banks carry
+  (14,552 names) and their area record is refused or absent, so no rule picks a bank.
 - **Refused area records.** 589 model records sit in areas that store two banks with a zero mask, 88 sit
   in areas that store none, 24 name a bank the archive does not load, and 7 model names are named with
   different banks by two areas. All stay refused with the cause and the candidate count.

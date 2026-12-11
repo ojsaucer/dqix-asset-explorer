@@ -565,8 +565,33 @@ refused with the count. The chains, with offsets and the printed run, are in
 
 The gain is real because the names in play are ambiguous across the workspace: `B01M05N1` names
 `f03sky01` and `f03sta01`, both carried by two or more banks, so the name rule refused them; the area
-stores one bank, `B01M05T1`, and both texels decode from it. Every model that still has no image
-declares zero materials, so no texture name exists to bind.
+stores one bank, `B01M05T1`, and both texels decode from it.
+
+Of the 3,429 models that still have no image, 160 declare no material record at all (node trees with no
+mesh), and 3,269 declare materials whose texture names are only ambiguous: 14,552 distinct names sit in
+two or more workspace banks, 24 in none, and 0 in exactly one. Their area record does not settle a bank,
+so they stay refused until the two-bank loader is decompiled.
+### Animation clips: first inventory, 2026-12-11
+
+Step one of the animation directive (inspect, then play back, then export, then material, texture and
+cell animation) is a read-only pass over every `.nsbca` file in the prepared build, with the parser that
+already poses them. Each row records the clip name, its frame count, its track count and how many tracks
+carry sampled keys.
+
+| Reading | Count |
+| --- | --- |
+| `.nsbca` files in the workspace | 10,631 |
+| Read without error | **10,631**, 0 refused |
+| Clips (one per file) | **10,631** |
+| Distinct clips by name, frames and tracks | **6,001** (the workspace holds packed and decoded copies) |
+| Total frames | 356,466 (1 to 1,801; median 13) |
+| Tracks | 155,333, of which 135,360 carry sampled keys |
+| Clips with no track | 0 |
+
+One rendered pose was checked by looking at it: `ev004_claw` (19 shapes, 88 frames) drawn at frames 0,
+20, 44 and 87. The shapes are separate claw ribbons, not one body, and they move between the frames. The
+frame rate is still an assumption and no claim here depends on it.
+
 ### What the export gives, per family reading
 
 | Reading | Count | What it means |

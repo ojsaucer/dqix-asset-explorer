@@ -56,25 +56,19 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
   image lives in another archive exported untextured even though the window showed it. Both copies
   of the writer now compare the readable names, and a new rom-free suite builds a model and a bank
   from bytes and checks the four cases: no bank, one bank, a doubled name and a missing name. The
-  4,510 models that carry no material record are a separate limit, below.
+  models that still export no image are a separate limit, below.
 
 ## Known limits
 
-- **A saved glTF takes a missing image only through a material the model already carries.** When a
-  material names an image the model's own file does not hold, the writer takes that image from the
-  build's archives by unique exact name, and refuses a name that two archives carry. That covers the
-  window preview, the OBJ export and the glTF export with one rule. It does not cover the 4,510
-  models that name a texture and carry no material record at all: there is nothing in the file to
-  hang an image on, so their saved glTF stays untextured. A first pass over 600 models of that group
-  found no case the archive library could serve, and no case where an image was invented. This is a
-  named waiver for V1.0. Evidence: `C:\Users\johnn\Desktop\dqix-release-out\selftest-blocker6-scan.log`
-  (600 models, 0 with a material record and no image in the file).
-- **2,666 models still name a texture they do not show, and 24 of them name one that no archive
-  carries.** Of the 4,510 models that named a texture their own file does not embed, 1,844 now
-  bind it from the build's texture archives by exact name (`DqixNsbtxLibrary`). The other 2,641
-  name textures that two or more archives carry (11,554 names, mostly map scenes), so the rule
-  refuses to pick one; 24 name textures no archive carries (58 names). The tool reports the gap
-  and never puts in a guessed image.
+- **A saved glTF takes a missing image only from a bank a rule picked.** The rules are the model's
+  own `TEX0`, a bank beside the model, the area's load record, and one bank that carries the exact
+  name. A name that two or more banks carry, with no record to settle it, stays unbound. 9,679 of the
+  12,948 models with a mesh now carry an image, and no model lost one.
+- **3,429 models still export no image, and this is not unfinished work.** 160 of them declare no
+  material record at all, so the file has no texture name to hang an image on. 3,269 declare
+  materials, and every texture name they use is held by two or more banks (14,552 names; 24 are held
+  by none and 0 by exactly one), while their area record does not settle which bank to use. The tool
+  reports the gap, file by file, and never puts in a guessed image.
 - **`BMBL` map geometry is not interpreted.** The bytes export, but the tool does not show map
   layout. Map models inside `.amdj` are fully supported, so this is narrower than it sounds.
 - **Movies have no picture.** The tool shows the container, the frame table and keyframe slices. It
