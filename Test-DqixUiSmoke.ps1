@@ -48,7 +48,7 @@ try {
     $split = [Array]::IndexOf($lines, 'Library sections')
     Assert 'the report has a panel table and a section list' ($split -gt 0 -and $split -lt $lines.Count - 1)
     $panelLines = @($lines[0..([Math]::Max(0, $split - 1))])
-    $panels = @('Texture list', 'Texture preview', 'Texture zoom', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
+    $panels = @('Texture list', 'Texture preview', 'Texture zoom', 'Selection change', 'Maps (derived preview)', 'Audio', 'All Files', 'Models (texture binding)', 'Map geometry export')
     foreach ($panel in $panels) {
         Assert "$panel is reported as passed" (@($panelLines | Where-Object { $_.StartsWith($panel.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' }).Count -eq 1)
     }

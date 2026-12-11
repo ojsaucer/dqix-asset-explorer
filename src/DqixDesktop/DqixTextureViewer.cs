@@ -2411,6 +2411,46 @@ public sealed class DqixTextureViewer : Form
                 "; pictures: 02-texture.png, 02b-texture-zoom2x.png"
         });
 
+        // A new selection must replace the picture, never let the older decode paint over it. Two
+        // images of different sizes are asked for back to back on this thread; the wait ends on
+        // ready, and the picture on screen must be the second one.
+        SelfTestStep selectionStep = new SelfTestStep { Panel = "Selection change" };
+        try
+        {
+            DqixViewerAsset first = null, second = null;
+            for (int i = 0; i < matches.Count && second == null; i++)
+            {
+                DqixViewerAsset candidate = matches[i];
+                if (first == null) { first = candidate; continue; }
+                if (candidate.Width != first.Width || candidate.Height != first.Height) second = candidate;
+            }
+            if (first == null || second == null)
+            {
+                selectionStep.Passed = false;
+                selectionStep.Detail = "this page holds no two images of different sizes to compare";
+            }
+            else
+            {
+                Inspect(first);
+                Inspect(second);
+                bool ready = PumpUntil(delegate { return InspectorReady; }, 60000);
+                bool newest = currentAsset != null && currentAsset.Id == second.Id && nativeCanvas.Image != null &&
+                    nativeCanvas.Image.Width == second.Width && nativeCanvas.Image.Height == second.Height;
+                selectionStep.Passed = ready && newest;
+                selectionStep.Detail = "asked for " + first.Name + " then " + second.Name + "; on screen " +
+                    (currentAsset == null ? "nothing" :
+                        currentAsset.Name + " (" + (nativeCanvas.Image == null ? 0 : nativeCanvas.Image.Width) + "x" +
+                        (nativeCanvas.Image == null ? 0 : nativeCanvas.Image.Height) + ")") +
+                    (newest ? "; the newest selection is the one drawn" : "; the picture is not the newest selection");
+            }
+        }
+        catch (Exception error)
+        {
+            selectionStep.Passed = false;
+            selectionStep.Detail = "the selection change could not be tested: " + error.Message;
+        }
+        steps.Add(selectionStep);
+
         steps.Add(PanelStep("Maps (derived preview)", "MapTab", Path.Combine(screenshotDirectory, "03-maps.png")));
         steps.Add(AudioStep(Path.Combine(screenshotDirectory, "04-audio.png")));
         steps.Add(PanelStep("All Files", "AllFilesTab", Path.Combine(screenshotDirectory, "05-all-files.png")));
