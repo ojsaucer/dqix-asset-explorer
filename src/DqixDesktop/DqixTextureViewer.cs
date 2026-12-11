@@ -2815,14 +2815,16 @@ public sealed class DqixTextureViewer : Form
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "ModelTab") page = candidate;
         if (page == null) { step.Detail = "the Models tab is not present in this window"; return step; }
         pages.SelectedTab = page;
-        if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 900000)) { step.Detail = "the model index did not finish"; return step; }
+        // Two minutes, not fifteen. A model index that has not finished in two minutes is a failure to
+        // report, not a wait to extend.
+        if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 120000)) { step.Detail = "the model index did not finish"; return step; }
         string opened = "";
         if (!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath))
         {
             try { opened = ModelBrowser.OpenLooseModel(modelPath); }
             catch (Exception error) { step.Detail = "opening " + Path.GetFileName(modelPath) + " failed: " + error.Message; return step; }
         }
-        bool ready = PumpUntil(delegate { return ModelBrowser.CurrentResult != null && !ModelBrowser.IsBusy; }, 300000);
+        bool ready = PumpUntil(delegate { return ModelBrowser.CurrentResult != null && !ModelBrowser.IsBusy; }, 120000);
         DqixModelResult result = ModelBrowser.CurrentResult;
         int parts = ModelBrowser.SceneMaterialCount;
         int textured = result == null ? 0 : result.TexturedMaterials;
@@ -3061,6 +3063,9 @@ public sealed class DqixTextureViewer : Form
         while (DateTime.UtcNow < end) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
     }
 
+    // A wait that can sit forever is a defect even when its cause is temporary: when the condition does
+    // not arrive inside the bound, this throws with the bound in the message, the run log records it and
+    // the process exits non-zero. No path here can wait without end.
     static bool PumpUntil(Func<bool> ready, int timeoutMilliseconds)
     {
         DateTime end = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
@@ -3070,7 +3075,8 @@ public sealed class DqixTextureViewer : Form
             Application.DoEvents();
             System.Threading.Thread.Sleep(50);
         }
-        return ready();
+        if (ready()) return true;
+        throw new TimeoutException("A wait of " + timeoutMilliseconds + " ms ended before its condition arrived.");
     }
 
     public void AttachMaps(DqixRow[] sources)
