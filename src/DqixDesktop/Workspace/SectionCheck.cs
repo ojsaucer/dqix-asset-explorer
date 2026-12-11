@@ -13,7 +13,7 @@ namespace Dqix.Working
         public static readonly string[] Sections = new string[]
         {
             "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols",
-            "Audio", "Player Preview", "All Files", "Text"
+            "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies"
         };
 
         public sealed class Result
