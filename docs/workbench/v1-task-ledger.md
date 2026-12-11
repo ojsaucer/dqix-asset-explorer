@@ -27,6 +27,25 @@ A build is not evidence of a working window. A valid file is not evidence of a f
 
 Rule kept: a suite passes only on its own exit code 0. A skip is counted as a skip, never a pass.
 
+### 1.1 Reference machine
+
+Measured from the machine itself on 2026-12-11 with `Get-CimInstance` and `dotnet --version`:
+
+| Item | Value |
+| --- | --- |
+| Model | Acer Nitro AN515-54 |
+| CPU | Intel Core i7-9750H, 2.60 GHz, 6 cores, 12 threads |
+| RAM | 15.8 GB |
+| Drive | Kingston RBUSNS8154P3512GJ1, SSD, 477 GB |
+| Windows | Windows 11 Home, build 26300, 10.0.26300 |
+| .NET | 10.0.405 (`%LOCALAPPDATA%\dotnet10\dotnet.exe`) |
+| PowerShell | 5.1.26100.10248 |
+
+Every performance number in this ledger is "measured on the reference machine". A number taken while
+four agents work is not a reference number: the load at the time is written beside it, and the
+reference number is taken in a short quiet gap. Gate suite durations in the logs are load-affected and
+are not performance results.
+
 ## 2. Claims in older documents that this ledger supersedes
 
 The history stays where it is. The line below is the current reading.
@@ -131,10 +150,18 @@ Merge rule: one tree per gate run. No merge while a gate is running.
 
 ## 6. Owner decisions needed
 
-1. Approve or reject the 4,510-model no-material waiver (L9) and the 30,993 unidentified files (L5/L7) as V1.0 limits.
-2. Approve the about 1,900 sound-effect sequence entries as a V1.0 limit, or keep them as a blocker (L15).
-3. Name the reference machine for the performance targets (L20).
-4. Approve the clean-room run with the ROM when the tree is green (L24).
+Four limits are open. **None is waived and none is approved.** Each one has a short statement with
+numbers, the reason the current evidence cannot resolve it, the estimated cost of a fix and what the
+user loses, in `v1-owner-limit-decisions.md`.
+
+| Limit | Ledger row | Numbers |
+| --- | --- | --- |
+| Models whose texture cannot be bound | L9 | 4,510 models with no material record; 1,844 textures unbound |
+| Files with no family | L5, L7 | 30,993 files, 21,734 unique contents |
+| Sound-effect sequence entries not played or exported | L15 | 1,900 used records (819 `se_norm`, 1,081 `se_btl`) |
+| Clean-room acceptance run | L24 | one 20-40 minute preparation, then every viewer by hand |
+
+The reference machine question is settled: see section 1.1.
 
 ## 7. How this page is updated
 
