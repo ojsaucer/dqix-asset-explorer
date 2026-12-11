@@ -82,6 +82,7 @@ namespace Dqix
             // the click chose and the hex length, and writes a picture of the panel.
             if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
             if (HasSwitch(args, "-StartupProbe")) return StartupProbe(args);
+            if (HasSwitch(args, "-ResolveProbe")) return ResolveProbe(args);
             // The gameplay tables, typed: the text panel on a real workspace, then the same rows as
             // CSV and JSON with a schema note, read back and compared field by field.
             if (HasSwitch(args, "-GameplayProbe")) return GameplayProbe(args);
@@ -469,6 +470,7 @@ namespace Dqix
                 Application.DoEvents();
                 Console.Out.WriteLine("stage load with first page " + probeWatch.ElapsedMilliseconds + " ms");
                 Console.Out.WriteLine("stages " + browser.StageTable);
+                Console.Out.WriteLine("asset opens during load " + DqixResourceCatalog.HeadReads);
                 // The same 129,369 paths through the name rule alone, with no entry objects made. This
                 // separates the cost of deciding a family from the cost of building the rows.
                 string[] identities = browser.Identities;
@@ -496,6 +498,60 @@ namespace Dqix
                     Console.Out.WriteLine("revealed " + browser.SelectedRelativePath + " on " + browser.PageText);
                 }
                 frame.Hide();
+            }
+            return 0;
+        }
+
+        // Proves the two-part classification: the load opens no asset file, every row is still there,
+        // and thirty selections show a proved family with its evidence and their latency.
+        static int ResolveProbe(string[] args)
+        {
+            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            using (Form frame = new Form())
+            {
+                frame.StartPosition = FormStartPosition.Manual; frame.Location = new Point(-20000, -20000);
+                frame.ShowInTaskbar = false; frame.Size = new Size(1500, 900);
+                DqixAllFilesBrowser browser = new DqixAllFilesBrowser();
+                browser.Dock = DockStyle.Fill; frame.Controls.Add(browser); frame.Show(); Application.DoEvents();
+                browser.LoadFromRoot(resolved.Workspace);
+                Console.Out.WriteLine("rows " + browser.VisibleCount + "; asset opens during load " + DqixResourceCatalog.HeadReads);
+                Console.Out.WriteLine("load: this probe only; " + System.Diagnostics.Process.GetProcesses().Length + " process(es) on this machine, workspace " + resolved.Workspace);
+                int picked = 0;
+                long worstUncached = 0, worstCached = 0;
+                // Real head cases first: a .bin, .mes or .dat is where the head test decides something.
+                List<DqixAllFileEntry> unresolved = browser.FirstUnresolved(20000);
+                List<DqixAllFileEntry> sample = new List<DqixAllFileEntry>();
+                foreach (DqixAllFileEntry candidate in unresolved)
+                {
+                    string lower = candidate.RelativePath.ToLowerInvariant();
+                    if (!lower.EndsWith(".bin") && !lower.EndsWith(".mes") && !lower.EndsWith(".dat")) continue;
+                    sample.Add(candidate);
+                    if (sample.Count >= 30) break;
+                }
+                foreach (DqixAllFileEntry candidate in unresolved)
+                {
+                    if (sample.Count >= 30) break;
+                    if (!sample.Contains(candidate)) sample.Add(candidate);
+                }
+                for (int i = 0; i < sample.Count; i++)
+                {
+                    DqixAllFileEntry entry = sample[i];
+                    if (entry == null) continue;
+                    long start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    DqixResourceCatalog.Resolve(entry);
+                    long uncached = (long)((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+                    start = System.Diagnostics.Stopwatch.GetTimestamp();
+                    string cached = DqixResourceCatalog.Resolve(entry);
+                    long cachedMs = (long)((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+                    if (uncached > worstUncached) worstUncached = uncached;
+                    if (cachedMs > worstCached) worstCached = cachedMs;
+                    picked++;
+                    Console.Out.WriteLine("pick " + i + " " + entry.RelativePath + " | family " + entry.Family + " | " + entry.FamilyEvidence + " | uncached " + uncached + " ms, cached " + cachedMs + " ms");
+                }
+                if (DqixHeadCache.Shared != null) DqixHeadCache.Shared.Flush();
+                Console.Out.WriteLine("cache file " + (DqixHeadCache.Shared == null ? "none" : DqixHeadCache.Shared.CachePath));
+                Console.Out.WriteLine("picked " + picked + " selection(s); worst uncached " + worstUncached + " ms, worst cached " + worstCached + " ms; cache records " + (DqixHeadCache.Shared == null ? 0 : DqixHeadCache.Shared.RecordCount));
             }
             return 0;
         }

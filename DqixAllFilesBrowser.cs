@@ -31,6 +31,12 @@ public sealed class DqixAllFileEntry
     // family needs its own header (a .bin table, a container under an unlisted extension) is
     // classified once, while loading, and the answer is kept here.
     public string Family;
+    // True when the name rule cannot prove the family and no head has been read yet. A list row shows
+    // this as "unresolved" instead of guessing a family from the extension.
+    public bool Unresolved;
+    // How the family was decided: name, cache, head magic, head table, head no table.
+    public string FamilyEvidence;
+    public long WriteTicks;
 
     public override string ToString()
     {
@@ -130,6 +136,10 @@ public static class DqixAllFiles
             if (file == null) continue;
             if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
             string path = file.FullName;
+            // The tool's own head cache lives inside the workspace and must not appear as a resource,
+            // or the list would grow by one file each time a family is resolved.
+            string relativeCheck = path.Substring(full.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (relativeCheck.StartsWith("cache" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             DqixAllFileEntry entry = new DqixAllFileEntry();
             entry.FullPath = path;
             entry.Identity = DqixResourceIdentity.Relative(full, path);
@@ -137,6 +147,7 @@ public static class DqixAllFiles
             entry.Ancestry = DqixResourceIdentity.Ancestry(entry.RelativePath);
             entry.NativeId = String.Empty;
             entry.Length = file.Length;
+            entry.WriteTicks = file.LastWriteTimeUtc.Ticks;
             yield return entry;
         }
     }
@@ -787,7 +798,68 @@ public sealed class DqixAllFilesBrowser : UserControl
     {
         if (row < 0 || row >= rows.Items.Count) throw new ArgumentOutOfRangeException("row");
         rows.SelectedIndex = row;
+        ResolveSelected();
         return SelectedRelativePath;
+    }
+
+    // The first unresolved entries in the whole catalog, so a probe resolves real head cases and not
+    // whichever names happen to sit on page one.
+    public List<DqixAllFileEntry> FirstUnresolved(int count)
+    {
+        List<DqixAllFileEntry> picked = new List<DqixAllFileEntry>();
+        foreach (DqixAllFileEntry entry in entries)
+        {
+            if (!entry.Unresolved) continue;
+            picked.Add(entry);
+            if (picked.Count >= count) break;
+        }
+        return picked;
+    }
+
+    // The entry behind one row of the current page, so a probe can name what it resolved.
+    public DqixAllFileEntry PageEntry(int index)
+    {
+        if (index < 0 || index >= rows.Items.Count) return null;
+        return rows.Items[index] as DqixAllFileEntry;
+    }
+
+    // Selection is where a head-based family is proved and written to the workspace cache. The name
+    // family stays on every row, so a selection cannot fail because its head is inconvenient.
+    public string ResolveSelected()
+    {
+        DqixAllFileEntry entry = entries.Count == 0 || rows.SelectedIndex < 0 || rows.SelectedIndex >= rows.Items.Count
+            ? null : rows.Items[rows.SelectedIndex] as DqixAllFileEntry;
+        if (entry == null) return null;
+        string evidence = DqixResourceCatalog.Resolve(entry);
+        status.Text = entry.RelativePath + " | family " + entry.Family + " | " + evidence;
+        rows.Invalidate();
+        return evidence;
+    }
+
+    // A whole family asked for on purpose: a background job with a progress line and the existing
+    // Cancel button, writing the same cache. Never on the load path.
+    public void ResolveFamilyAsync(string family)
+    {
+        if (loader.IsBusy) throw new InvalidOperationException("A catalog job is already running.");
+        List<DqixAllFileEntry> todo = new List<DqixAllFileEntry>();
+        foreach (DqixAllFileEntry entry in entries)
+            if (entry.Unresolved && (String.IsNullOrEmpty(family) || String.Equals(entry.Family, family, StringComparison.OrdinalIgnoreCase))) todo.Add(entry);
+        if (todo.Count == 0) { status.Text = "No unresolved files for that family."; return; }
+        status.Text = "Resolving " + todo.Count + " head(s) in the background; Cancel stops it.";
+        cancelLoad.Enabled = true;
+        loader.Report = delegate(string message) { status.Text = message; };
+        loader.Start("Catalog head pass", delegate(CancellationToken token)
+        {
+            int done = 0;
+            foreach (DqixAllFileEntry entry in todo)
+            {
+                DqixWorker.ThrowIfCancelled(token);
+                DqixResourceCatalog.Resolve(entry);
+                if (++done % 64 == 0) loader.Report("Resolved " + done + " of " + todo.Count + " head(s).");
+            }
+            if (DqixHeadCache.Shared != null) DqixHeadCache.Shared.Flush();
+            loader.Report("Resolved " + done + " head(s), kept in the workspace cache.");
+        });
     }
 
     public int PageSize { get { return DqixCatalogPaging.DefaultPageSize; } }
@@ -3534,6 +3606,63 @@ public static partial class DqixResourceCatalog
             ", head reads " + HeadReads + ", table tests " + IsTableCalls + ", dictionary inserts " + DictionaryInserts +
             "; blocks ms: name " + Ms(BlockNameTicks) + ", extension " + Ms(BlockExtensionTicks) +
             ", head read " + Ms(BlockHeadTicks) + ", table test " + Ms(BlockTableTicks);
+    }
+
+    // The load path: names only, no asset file is opened. An ambiguous file keeps its name family and
+    // is marked unresolved, so the list never shows a guess as a fact.
+    public static void ClassifyName(DqixAllFileEntry entry)
+    {
+        if (entry == null) return;
+        ClassifyEntries++;
+        NameRuleCalls++;
+        entry.Family = FamilyOf(entry.RelativePath);
+        string rawExtension = DqixFamilyMap.ExtensionOf(entry.RelativePath);
+        string extension = rawExtension.Length == 0 ? rawExtension : rawExtension.ToLowerInvariant();
+        entry.Unresolved = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
+        entry.FamilyEvidence = entry.Unresolved ? "unresolved: name cannot prove it" : "name";
+    }
+
+    // Selection and preview: resolve the head, print how it was decided, and keep the answer in the
+    // workspace cache. This is the only place an asset file is opened.
+    public static string Resolve(DqixAllFileEntry entry)
+    {
+        if (entry == null) return "none";
+        string nameFamily = FamilyOf(entry.RelativePath);
+        string rawExtension = DqixFamilyMap.ExtensionOf(entry.RelativePath);
+        string extension = rawExtension.Length == 0 ? rawExtension : rawExtension.ToLowerInvariant();
+        bool ambiguous = nameFamily == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
+        if (!ambiguous)
+        {
+            entry.Family = nameFamily; entry.Unresolved = false; entry.FamilyEvidence = "name";
+            return entry.FamilyEvidence;
+        }
+        string cachedFamily, cachedEvidence;
+        if (DqixHeadCache.Shared != null && DqixHeadCache.Shared.TryGet(entry.RelativePath, entry.Length, entry.WriteTicks, out cachedFamily, out cachedEvidence))
+        {
+            entry.Family = cachedFamily; entry.Unresolved = false; entry.FamilyEvidence = "cached: " + cachedEvidence;
+            return entry.FamilyEvidence;
+        }
+        byte[] head = DqixStructureCheck.ReadHead(entry.FullPath);
+        HeadReads++;
+        if (head.Length == 0)
+        {
+            entry.Family = nameFamily; entry.Unresolved = true; entry.FamilyEvidence = "head unreadable";
+            return entry.FamilyEvidence;
+        }
+        string byContent = DqixFamilyMap.ByContent(head);
+        string family = byContent;
+        string evidence;
+        if (byContent != null) evidence = "head magic " + DqixStructureCheck.Signature(head);
+        else if (extension == ".bin" || extension == ".mes" || extension == ".dat")
+        {
+            bool table = DqixTextTableHead.IsTable(head, entry.Length);
+            family = table ? "text" : nameFamily;
+            evidence = table ? "head table" : "head no table";
+        }
+        else { family = nameFamily; evidence = "head no rule"; }
+        entry.Family = family; entry.Unresolved = family == "unknown"; entry.FamilyEvidence = evidence;
+        if (DqixHeadCache.Shared != null) DqixHeadCache.Shared.Put(entry.RelativePath, entry.Length, entry.WriteTicks, family, evidence);
+        return evidence;
     }
 
     public static void Classify(DqixAllFileEntry entry)
