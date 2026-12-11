@@ -64,8 +64,8 @@ try {
     $textured = [regex]::Match($modelLine, '(\d+) with a texture')
     Assert 'the Models tab draws a model with a texture' ($textured.Success -and [int]$textured.Groups[1].Value -gt 0)
     $mapLine = @($lines | Where-Object { $_.StartsWith('Map geometry export'.PadRight(24)) -and $_.Substring(24, 4) -eq 'PASS' })[0]
-    Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface \(BMBL\) is not decoded')
-    Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision \(BMBL\) is not decoded')
+    Assert 'the map panel standing line says collision is not decoded' ($mapLine -match 'Geometry export writes the placed models only; the collision surface is the area''s \.col2 file, which is not decoded yet')
+    Assert 'the map export line says model geometry only' ($mapLine -match 'Model geometry only: collision is the area''s \.col2 file, which is not decoded yet')
     Assert 'a second map export into the same folder is refused' ($mapLine -match 'already holds')
     $pictures = @('01-library.png', '02-texture.png', '03-maps.png', '04-audio.png', '05-all-files.png', '06-models.png', '07-maps-standing.png', '08-maps-export.png', '09-maps-refusal.png')
     foreach ($picture in $pictures) {

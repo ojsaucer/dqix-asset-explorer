@@ -1834,7 +1834,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         canvas.AccessibleName = "Map view";
         status.AutoSize = true; status.Name = "MapViewStatus"; status.AutoEllipsis = true;
         status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." :
-            "Pick a map id to load it. Geometry export writes the placed models only; the collision surface (BMBL) is not decoded.";
+            "Pick a map id to load it. Geometry export writes the placed models only; the collision surface is the area's .col2 file, which is not decoded yet.";
         layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(canvas, 0, 1); layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };
@@ -1970,7 +1970,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         return "Exported " + Path.GetFileName(written.ModelPath) + " (" + written.ModelParts.ToString("N0") + " parts, " +
             written.ModelVertices.ToString("N0") + " vertices, " + written.ModelTriangles.ToString("N0") + " triangles), " +
             Path.GetFileName(written.CollisionPath) + " and " + Path.GetFileName(written.ReportPath) +
-            ". Model geometry only: collision (BMBL) is not decoded, so the collision file is empty.";
+            ". Model geometry only: collision is the area's .col2 file, which is not decoded yet, so the collision file is empty.";
     }
 
     void GuardGeometry()
