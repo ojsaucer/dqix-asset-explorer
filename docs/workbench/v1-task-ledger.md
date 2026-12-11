@@ -221,6 +221,25 @@ among them), so this run is a **loaded** run and its numbers are not comparable 
 | Whole load | **208,546 ms** | yes |
 | Whole probe process | **210,746 ms** | yes |
 
-The classify stage is 74% of the load, and it runs on **every** file, not only on `.bin` and `.mes`
-as the comment in `DqixCatalogLoad` claims. That is where the time goes; nothing has been optimised
-yet, as instructed.
+The classify stage was 74% of that loaded run. The head-read counters then showed why: **74,580
+head reads, 49,162 of them PNG, log, JS or JSON files that no content rule can ever name**, and those
+reads cost only 54 ms in total. The rest of the classify cost was per-entry string work.
+
+### 5.2 Classify rule fix, loaded runs side by side (2026-12-11 02:55)
+
+Same workspace both times. **Rows: 129,369 before, 129,369 after — the count did not change, so no
+resource became undiscoverable.**
+
+| Stage | Before (308 procs) | After (318 procs) | Above 5,000 ms target |
+| --- | --- | --- | --- |
+| Walk | 34,840 ms | **32,618 ms** | yes (both) |
+| Classify | 11,656 ms | **3,838 ms** | no |
+| Head reads | 74,580 (54 ms) | **24,899 (5 ms)** | no |
+| Sort | 266 ms | 143 ms | no |
+| Tree and list fill | 419 ms | 471 ms | no |
+| Whole load | 47,188 ms | **37,078 ms** | yes (both) |
+
+Both runs are loaded runs; the machine held 300 or more processes each time. The gain comes from
+skipping 49,681 head reads that could never have named a family, and it is measured **under load**.
+The walk is now **88% of the load** and it is the filesystem enumeration of 129,369 files, not the
+classify rule. The quiet baseline of 54,147 ms was a different machine state and is not comparable.

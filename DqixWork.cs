@@ -98,6 +98,7 @@ public static class DqixCatalogLoad
     {
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return new List<DqixAllFileEntry>();
         System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        DqixResourceCatalog.ResetHeadCounters();
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
         int seen = 0;
         long classifyMs = 0, walkMs = 0, classifyCount = 0;
@@ -116,8 +117,9 @@ public static class DqixCatalogLoad
         long sortStart = watch.ElapsedMilliseconds;
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
         long sortMs = watch.ElapsedMilliseconds - sortStart;
-        LastStageTable = "walk " + walkMs + " ms for " + seen + " file(s); classify " + classifyCount + " index/record read(s) " +
-            classifyMs + " ms; sort " + sortMs + " ms; build total " + watch.ElapsedMilliseconds + " ms";
+        LastStageTable = "walk " + walkMs + " ms for " + seen + " file(s); classify " + classifyCount + " entr(ies) " +
+            classifyMs + " ms; sort " + sortMs + " ms; build total " + watch.ElapsedMilliseconds + " ms; " +
+            DqixResourceCatalog.HeadReadTable();
         return entries;
     }
 }

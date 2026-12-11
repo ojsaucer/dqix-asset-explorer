@@ -3459,15 +3459,51 @@ public static partial class DqixResourceCatalog
 
     // A .bin, .mes or .dat has no name rule to find it, and an unknown file has no family at all: those
     // three kinds pay one head read, once, on the worker. Every other family is name-only.
+    // Measurement only: how many head reads the classify rule pays for, per extension, and their cost.
+    public static long HeadReads, HeadReadMs;
+    public static readonly System.Collections.Generic.Dictionary<string, long> HeadReadsByExtension =
+        new System.Collections.Generic.Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+    public static void ResetHeadCounters()
+    {
+        HeadReads = 0; HeadReadMs = 0; HeadReadsByExtension.Clear();
+    }
+    public static string HeadReadTable()
+    {
+        System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, long>> rows =
+            new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, long>>(HeadReadsByExtension);
+        rows.Sort(delegate(System.Collections.Generic.KeyValuePair<string, long> left, System.Collections.Generic.KeyValuePair<string, long> right) { return right.Value.CompareTo(left.Value); });
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        text.Append("head reads ").Append(HeadReads).Append(" costing ").Append(HeadReadMs).Append(" ms by extension:");
+        for (int i = 0; i < rows.Count && i < 8; i++) text.Append(" ").Append(String.IsNullOrEmpty(rows[i].Key) ? "(none)" : rows[i].Key).Append("=").Append(rows[i].Value).Append(";");
+        return text.ToString();
+    }
+
+    // Extensions no content rule can ever name: the magic list in ByContent holds Nintendo DS formats
+    // only, so a head read on these returns null and costs time for nothing. Measured before the rule
+    // existed: 74,580 head reads, 49,162 of them PNG, log, JS or JSON files. Skipping them cannot change
+    // a family, because the read could never have returned one.
+    public static bool CannotBeNamedByContent(string extension)
+    {
+        return extension == ".png" || extension == ".log" || extension == ".js" || extension == ".json"
+            || extension == ".svn-base" || extension == ".txt" || extension == ".xml" || extension == ".csv"
+            || extension == ".md" || extension == ".jpg" || extension == ".bmp" || extension == ".gif";
+    }
+
     public static void Classify(DqixAllFileEntry entry)
     {
         if (entry == null) return;
         entry.Family = FamilyOf(entry.RelativePath);
         string extension = Path.GetExtension((entry.RelativePath ?? String.Empty).ToLowerInvariant());
         bool ambiguous = entry.Family == "unknown" || extension == ".bin" || extension == ".mes" || extension == ".dat";
-        if (!ambiguous) return;
+        if (!ambiguous || CannotBeNamedByContent(extension)) return;
         if (String.IsNullOrEmpty(entry.FullPath)) return;
+        System.Diagnostics.Stopwatch readWatch = System.Diagnostics.Stopwatch.StartNew();
         byte[] head = DqixStructureCheck.ReadHead(entry.FullPath);
+        long spent = readWatch.ElapsedMilliseconds;
+        HeadReads++; HeadReadMs += spent;
+        long count;
+        HeadReadsByExtension.TryGetValue(extension, out count);
+        HeadReadsByExtension[extension] = count + 1;
         if (head.Length == 0) return;
         entry.Family = FamilyOf(entry.RelativePath, head, entry.Length);
     }
