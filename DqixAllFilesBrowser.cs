@@ -1935,6 +1935,9 @@ public static class DqixStructureCheck
     public const string Ok = "ok";
     public const string Unchecked = "unchecked";
     public const string RefusedPrefix = "refused: ";
+    // The file on disk is the packed form of its family: the wrapper header is checked, and the
+    // family reader decompresses it. That is not the same as decoding the payload here.
+    public const string WrappedPrefix = "wrapped: ";
 
     public static byte[] ReadHead(string path)
     {
@@ -1997,22 +2000,38 @@ public static class DqixStructureCheck
     static string Nns(byte[] head, long length)
     {
         if (head == null || head.Length < 0x14) return RefusedPrefix + "shorter than a Nitro header (16 bytes).";
-        if (head[4] != 0xFF || head[5] != 0xFE) return RefusedPrefix + "the byte-order mark is not FF FE.";
-        int headerSize = U16(head, 0x0C);
-        int sections = U16(head, 0x0E);
-        long size = U32(head, 0x08);
+        // A packed member keeps the LZ10 wrapper: type 0x10, then the decoded size in three bytes, and
+        // the G3D header starts at 4. The declared size inside the header is the decoded size, so it is
+        // compared with that, never with the packed length on disk.
+        int at = 0;
+        long expected = length;
+        if (head[0] == 0x10 && head.Length >= 0x18)
+        {
+            long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
+            if (decoded <= 0) return RefusedPrefix + "declared decoded size " + decoded + " is not a positive size.";
+            if (decoded > 0x10000000) return RefusedPrefix + "declared decoded size " + decoded + " is larger than any G3D member.";
+            if (decoded <= length) return RefusedPrefix + "declared decoded size " + decoded + " does not exceed the packed length " + length + ".";
+            return WrappedPrefix + "LZ10 wrapper, " + decoded + " bytes decoded from " + length + " on disk.";
+        }
+        if (head.Length < at + 0x14) return RefusedPrefix + "shorter than a Nitro header (16 bytes).";
+        // NNS G3D files (NSBMD, NSBTX, NSBCA) store the mark as FF FE, the same bytes a NARC uses.
+        bool bigMark = head[at + 4] == 0xFF && head[at + 5] == 0xFE;
+        bool littleMark = head[at + 4] == 0xFE && head[at + 5] == 0xFF;
+        if (!bigMark && !littleMark) return RefusedPrefix + "no byte-order mark at " + (at + 4) + ".";
+        int headerSize = U16(head, at + 0x0C);
+        int sections = U16(head, at + 0x0E);
+        long size = U32(head, at + 0x08);
         if (headerSize < 0x10) return RefusedPrefix + "declared header size " + headerSize + " is below 16.";
         if (sections <= 0 || sections > 8) return RefusedPrefix + "declared section count " + sections + " is outside 1..8.";
-        if (size != length) return RefusedPrefix + "declared size " + size + " differs from the file length " + length + ".";
-        if (0x10 + sections * 4 > head.Length) return RefusedPrefix + "the section table runs past the bytes read.";
+        if (size != expected) return RefusedPrefix + "declared size " + size + " differs from " + (at == 0 ? "the file length " : "the decoded size ") + expected + ".";
+        if (at + 0x10 + sections * 4 > head.Length) return RefusedPrefix + "the section table runs past the bytes read.";
         for (int i = 0; i < sections; i++)
         {
-            long offset = U32(head, 0x10 + i * 4);
-            if (offset < 0 || offset >= length) return RefusedPrefix + "section " + i + " starts at " + offset + ", outside the file.";
+            long offset = U32(head, at + 0x10 + i * 4);
+            if (offset < 0 || offset >= expected) return RefusedPrefix + "section " + i + " starts at " + offset + ", outside the file.";
         }
         return Ok;
     }
-
     // A package: NARC stores its own size at 0x08 and its file count at 0x0E. GPC1/GPC2 carry a count
     // and a table. An LZ10-wrapped container is accepted as a wrapper and says so.
     static string Package(byte[] head, long length)
@@ -2152,11 +2171,11 @@ public sealed class DqixFamilyProof
     public string DescribeProof(int familyTotal)
     {
         StringBuilder text = new StringBuilder();
-        text.Append(FilesProved < 0 ? "structure proved on the whole family" : FilesProved >= familyTotal ? "structure proved on all " + familyTotal + " file(s)" : "structure proved on " + FilesProved + " of " + familyTotal + " file(s)");
+        text.Append(FilesProved < 0 ? "structure proved, file count not recorded" : FilesProved >= familyTotal ? "structure proved on all " + familyTotal + " file(s)" : "structure proved on " + FilesProved + " of " + familyTotal + " file(s)");
         text.Append("; ");
-        text.Append(PreviewProved == 0 ? "no preview proved" : PreviewProved < 0 ? "preview proved on the whole family" : "preview proved on " + PreviewProved + " of " + familyTotal);
+        text.Append(PreviewProved == 0 ? "no preview proved" : PreviewProved < 0 ? "preview proved, file count not recorded" : "preview proved on " + PreviewProved + " of " + familyTotal);
         text.Append("; ");
-        text.Append(ExportProved == 0 ? "no standard-format export proved" : ExportProved < 0 ? "standard-format export proved on the whole family" : "standard-format export proved on " + ExportProved + " of " + familyTotal);
+        text.Append(ExportProved == 0 ? "no standard-format export proved" : ExportProved < 0 ? "standard-format export proved, file count not recorded" : "standard-format export proved on " + ExportProved + " of " + familyTotal);
         return text.ToString();
     }
 }
@@ -2526,8 +2545,9 @@ public sealed class DqixCapabilityProbe
         if (total <= 0) total = 1;
         DqixFamilyProof proof = ledger.For(row.Family);
         bool refused = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal);
+        bool wrapped = row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal);
         bool checkedOk = row.StructureCheck == DqixStructureCheck.Ok;
-        bool wholeFamily = proof != null && (proof.FilesProved < 0 || proof.FilesProved >= total);
+        bool wholeFamily = proof != null && proof.FilesProved >= total;
         bool decoded = checkedOk || (row.StructureCheck == DqixStructureCheck.Unchecked && wholeFamily);
         bool readerExists = proof != null && (proof.FilesProved != 0 || proof.PreviewProved != 0 || proof.ExportProved != 0);
         bool previewable = decoded && proof != null && proof.PreviewProved != 0;
@@ -2548,7 +2568,7 @@ public sealed class DqixCapabilityProbe
         row.Reason = ReasonFor(row, proof, total, wholeFamily);
         if (refused) row.Resolution = DqixCapabilityName.Refused;
         else if (exportable) row.Resolution = DqixCapabilityName.StandardFormatExportable;
-        else if (decoded || (row.Identified && readerExists)) row.Resolution = DqixCapabilityName.PartiallySupported;
+        else if (decoded || wrapped || (row.Identified && readerExists)) row.Resolution = DqixCapabilityName.PartiallySupported;
         else if (row.Identified) row.Resolution = DqixCapabilityName.RawOnly;
         else row.Resolution = DqixCapabilityName.Unidentified;
     }
@@ -2557,6 +2577,8 @@ public sealed class DqixCapabilityProbe
     {
         if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.RefusedPrefix, StringComparison.Ordinal))
             return "refused by its own container check - " + row.StructureCheck.Substring(DqixStructureCheck.RefusedPrefix.Length);
+        if (row.StructureCheck != null && row.StructureCheck.StartsWith(DqixStructureCheck.WrappedPrefix, StringComparison.Ordinal))
+            return "stored packed - " + row.StructureCheck.Substring(DqixStructureCheck.WrappedPrefix.Length) + "; " + (proof == null ? "no reader is recorded for it" : proof.DescribeProof(total));
         if (proof == null) return "family " + row.Family + " read as bytes only; no reader is recorded for it";
         StringBuilder text = new StringBuilder();
         text.Append(proof.DescribeProof(total));
@@ -2588,7 +2610,7 @@ public sealed class DqixCapabilityProbe
 // tool's own indexes and receipts which live in a population root but are not the ROM's.
 public static class DqixCatalogPopulation
 {
-    public const int RuleVersion = 2;
+    public const int RuleVersion = 3;
     public const string SourceControl = "source-control-leftover";
     public const string ToolOutput = "tool-output";
     public const string NotAResource = "not-a-resource";
@@ -2618,6 +2640,9 @@ public static class DqixCatalogPopulation
             && (leaf.EndsWith(".csv", StringComparison.Ordinal) || leaf.EndsWith(".json", StringComparison.Ordinal) || leaf.EndsWith(".js", StringComparison.Ordinal))) return ToolOutput;
         if (leaf.StartsWith("catalog-members-", StringComparison.Ordinal) || leaf.EndsWith(".tmp", StringComparison.Ordinal)) return ToolOutput;
         foreach (string inventory in Inventories) if (leaf == inventory) return ToolOutput;
+        // The ROM holds no JSON and no CSV: inside a population root both are this tool's own receipts,
+        // preview reports and export manifests.
+        if (leaf.EndsWith(".json", StringComparison.Ordinal) || leaf.EndsWith(".csv", StringComparison.Ordinal)) return ToolOutput;
         return null;
     }
 
