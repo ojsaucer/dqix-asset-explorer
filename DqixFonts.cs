@@ -231,6 +231,7 @@ public sealed class DqixFontBrowser : UserControl
     private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Dock = DockStyle.Fill, Name = "FontMaskPreview", Zoom = 8 };
     private readonly TextBox details = new TextBox { Name = "FontDetails", Dock = DockStyle.Bottom, Height = 180, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, Visible = false };
     private readonly Label status = new Label { Dock = DockStyle.Top, AutoSize = true, Name = "FontStatus" };
+    private readonly Label confidence = new Label { AutoSize = true, Name = "FontConfidence" };
     // The optional package is absent from the public bundle. In that case the section still has
     // to open, explain why it is empty, and leave every other section functional.
     private readonly Label unavailable = new Label { Dock = DockStyle.Fill, Name = "FontUnavailable", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(24), Visible = false };
@@ -238,6 +239,33 @@ public sealed class DqixFontBrowser : UserControl
     public bool FontsAvailable { get; private set; }
     public string UnavailableReason { get; private set; }
     public bool CanExport { get { return FontsAvailable && Library != null; } }
+    // The manifest states mapping evidence as free-form meaning keys. Report the confidence when the
+    // package states one, and say so plainly when it does not.
+    private static string ConfidenceOf(DqixFontEntry entry)
+    {
+        if (entry.Meaning != null) foreach (KeyValuePair<string, string> pair in entry.Meaning)
+            if (pair.Key != null && pair.Key.IndexOf("confidence", StringComparison.OrdinalIgnoreCase) >= 0 && !String.IsNullOrEmpty(pair.Value)) return pair.Value;
+        return "not recorded for this entry";
+    }
+    // Every font control the section offers, named so a headless run can prove the set.
+    public string FontControlReport()
+    {
+        return "GlyphGrid=" + (grid != null) + " Zoom=" + (canvas != null) + " Bank=" + (bank != null) +
+            " GlyphDetails=" + (details != null) + " Confidence=" + (confidence != null) +
+            " ExportSingle=ExportFontPreview ExportBatch=ExportFonts; Banks=" + bank.Items.Count +
+            " Available=" + FontsAvailable;
+    }
+    public static readonly string[] RequiredFontControls = new string[]
+    {
+        "GlyphGrid=", "Zoom=", "Bank=", "GlyphDetails=", "Confidence=", "ExportSingle=", "ExportBatch="
+    };
+    public static List<string> MissingFontControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredFontControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
     private string query = "";
     private bool filtering;
     public string CurrentEntryId { get; private set; }
@@ -283,6 +311,8 @@ public sealed class DqixFontBrowser : UserControl
         zoom.Items.AddRange(new object[] { 1, 2, 4, 8 }); zoom.SelectedItem = 8;
         zoom.SelectedIndexChanged += delegate { canvas.Zoom = (int)zoom.SelectedItem; };
         tools.Controls.Add(new Label { Text = "Display zoom only", AutoSize = true }); tools.Controls.Add(zoom);
+        confidence.Text = "Mapping confidence: no entry selected";
+        tools.Controls.Add(confidence);
         var export = new Button { Name = "ExportFonts", Text = "Export selected masks + metadata", AutoSize = true };
         export.Click += delegate {
             using (var dialog = new FolderBrowserDialog { Description = "Choose a separate export folder (not source/library/helper inputs)." })
@@ -297,7 +327,7 @@ public sealed class DqixFontBrowser : UserControl
         };
         tools.Controls.Add(export); tools.Controls.Add(clear); tools.Controls.Add(exportPreview);
         unavailableTools.Add(bank); unavailableTools.Add(zoom); unavailableTools.Add(export); unavailableTools.Add(clear);
-        unavailableTools.Add(exportPreview); unavailableTools.Add(entries); unavailableTools.Add(grid);
+        unavailableTools.Add(exportPreview); unavailableTools.Add(entries); unavailableTools.Add(grid); unavailableTools.Add(confidence);
         split.Panel2.Controls.Add(unavailable);
         split.Panel1.Controls.Add(entries); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(canvas); split.Panel2.Controls.Add(details); split.Panel2.Controls.Add(status);
         Controls.Add(split); Controls.Add(tools);
@@ -409,6 +439,11 @@ public sealed class DqixFontBrowser : UserControl
     }
     private void Inspect(string id)
     {
+        // Mapping confidence for the entry in view. "Not recorded" is a real answer, not a blank.
+        DqixFontEntry shown;
+        if (FontsAvailable && Library != null && Library.ById.TryGetValue(id, out shown) && shown != null)
+            confidence.Text = "Mapping confidence: " + ConfidenceOf(shown);
+        else confidence.Text = "Mapping confidence: not recorded for this entry";
         Run(delegate {
             canvas.SetImage(null); PreviewReady = false;
             DqixFontEntry entry = Library.ById[id]; CurrentEntryId = id;

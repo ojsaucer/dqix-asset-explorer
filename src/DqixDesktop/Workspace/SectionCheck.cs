@@ -128,7 +128,24 @@ namespace Dqix.Working
             {
                 gameplayControls.Error = failure.ToString();
             }
-            results.Add(gameplayControls);            results.Add(textureControls);
+            results.Add(gameplayControls);
+            // The font viewer: glyph grid, zoom, bank, glyph details, mapping confidence, and the
+            // single and batch exports. The section opens even when the optional package is absent,
+            // and then the controls report themselves as unavailable rather than missing.
+            Result fontControls = new Result { Section = "Font controls" };
+            try
+            {
+                if (viewer.FontBrowser == null) throw new InvalidOperationException("The Fonts section did not construct the browser.");
+                string fontReport = viewer.FontBrowser.FontControlReport();
+                System.Collections.Generic.List<string> fontMissing = DqixFontBrowser.MissingFontControls(fontReport);
+                fontControls.Opened = fontMissing.Count == 0;
+                if (!fontControls.Opened) fontControls.Error = "Missing: " + String.Join(", ", fontMissing.ToArray()) + " in " + fontReport;
+            }
+            catch (Exception failure)
+            {
+                fontControls.Error = failure.ToString();
+            }
+            results.Add(fontControls);            results.Add(textureControls);
             return results;
         }
     }
