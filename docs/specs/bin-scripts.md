@@ -1,8 +1,8 @@
 # `.bin` tables and scripts
 
-`.bin` is a **name, not a format**. 161 files carry it, and they fall into at least two kinds: the
-generic script table, and plain text with a small header. Status: the script kind is measured and
-parses with the existing reader (2026-12-11).
+`.bin` is a **name, not a format**. 161 files carry it. Measured 2026-12-11 over the whole workspace:
+**152 parse as scripts, 0 are text, 9 are opaque**, by the rules in `script-opcodes.md` §1. The counts
+per file are in that spec; this one gives the layout.
 
 ## 1. Where they are
 
@@ -15,8 +15,13 @@ parses with the existing reader (2026-12-11).
 | `pack_lv5` | 4 |
 | `map` | 4 |
 
-Event language files (`event\ev01130_en.bin` and its siblings) are the text kind: a small control table
-then ASCII strings, described in `stub-events.md`.
+The five `.bin` files in `event\` are scripts too. The event language files named in `stub-events.md`
+live **inside** the `.gp2` archives, not loose in this folder, and their header is the script header, not
+a text header.
+
+**Correction.** An earlier version of this spec called the event language members "the text kind". The
+count/offset/length header they carry is the script header. Whether their three entries decode as
+instructions was not tested, so that claim is withdrawn, not proved.
 
 ## 2. The script kind
 
@@ -57,7 +62,8 @@ Expected: `30`.
 ## 5. Unproved
 
 - The opcode meanings. Only the framing and the count are proved.
-- Which of the 161 files are text and which are scripts, file by file. This spec proves the four above.
+- Why the nine opaque files fail: a different header, a damaged wrapper, or a real table that is not a
+  script. Their names are in `script-opcodes.md` §5.
 - Whether a table can start with a different header word and still be a script.
 
 ## For the port

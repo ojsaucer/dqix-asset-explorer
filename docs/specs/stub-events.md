@@ -13,7 +13,10 @@ event:
 | `ev01130.stb` | the script, stamp `SB2\0` |
 | `ev01130_en.bin`, `_fr.bin`, `_de.bin`, `_it.bin`, `_es.bin` | the text of that event, one per language |
 
-The `.bin` members are text with a small header; they are not script code.
+The `.bin` members carry the same count/offset/length header as the script tables: the English member
+of the measured event reads `03 00 00 00 40 00 00 00 89 00 00 00 02 00 00 00`. Whether those three
+entries decode as instructions was **not** tested; the visible strings are plain ASCII. An earlier
+version of this note called them "text with a small header", which overstated what was checked.
 
 ## 2. SB2 header (as the bytes show)
 
