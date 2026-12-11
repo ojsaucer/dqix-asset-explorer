@@ -597,16 +597,47 @@ public sealed class DqixSdatStream
             + " sample(s), " + seconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " s, " + (Loops ? "looping" : "one-shot");
     }
 }
+// One file inside an SDAT, by its FAT record. It is what the inventory lists when it can name the
+// bytes but not their record layout, which is the case for the SSBR bank archive today.
+public sealed class DqixSdatRawFile
+{
+    public int Index, Offset, Size;
+    public string Kind = "";
+    public byte[] Bytes;
+    public string Describe()
+    {
+        return Kind + " FAT #" + Index + ": " + Size + " byte(s), not decoded";
+    }
+}
+
+// The SSBR bank archive. No SSBR file exists in this game's three SDATs (measured: 0 of 186, 561 and
+// 967 FAT records) and no published layout describes its records, so nothing in it is claimed.
+public static class DqixSsbr
+{
+    public static string Describe(byte[] bytes)
+    {
+        int size = bytes == null ? 0 : bytes.Length;
+        return "SSBR bank archive: " + size + " byte(s). Its record table is not decoded: no proven layout exists for it, "
+            + "so no bank, instrument or sample is claimed here, and the stored bytes are kept for export unchanged.";
+    }
+}
+
 public sealed class DqixSdatArchive
 {
     public string Source;
     public int Bytes, Sequences, SequenceArchives, Banks, WaveArchives;
+    // Every FAT record counted by its four-byte stamp, so the file kinds are measured and not assumed.
+    public string FileKinds = "";
+    public int SsbrFiles;
+    public readonly List<DqixSdatRawFile> SsbrList = new List<DqixSdatRawFile>();
     public readonly List<DqixSdatSample> Samples = new List<DqixSdatSample>();
     public readonly List<DqixSdatStream> Streams = new List<DqixSdatStream>();
     public string Describe()
     {
         return "SDAT: " + Sequences + " sequence(s), " + SequenceArchives + " sequence archive(s), " + Banks + " bank(s), "
-            + WaveArchives + " wave archive(s) with " + Samples.Count + " sample(s), " + Streams.Count + " stream(s).";
+            + WaveArchives + " wave archive(s) with " + Samples.Count + " sample(s), " + Streams.Count + " stream(s)."
+            + (FileKinds.Length > 0 ? " File kinds: " + FileKinds + "." : "")
+            + (SsbrFiles > 0 ? " " + SsbrFiles + " SSBR bank archive(s) are listed, not decoded." : " No SSBR bank archive.");
     }
 }
 public static class DqixSdat
@@ -643,6 +674,27 @@ public static class DqixSdat
             fileSize[i] = (int)U32(bytes, fat + 16 + i * 16);
             Need(fileOffset[i] >= 0 && fileSize[i] >= 0 && fileOffset[i] + (long)fileSize[i] <= bytes.Length, "SDAT: FAT entry " + i + " leaves the file.");
         }
+        // The file kinds are counted from the FAT itself. A signature the reader does not decode (SSBR)
+        // is still listed with its size, so a file that exists is never silent about itself.
+        SortedDictionary<string, int> kinds = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < fatCount; i++)
+        {
+            string stamp = fileSize[i] >= 4 ? Stamp(bytes, fileOffset[i]) : "";
+            if (!kinds.ContainsKey(stamp)) kinds[stamp] = 0;
+            kinds[stamp]++;
+            if (stamp == "SSBR" && archive.SsbrList.Count < 4096)
+            {
+                archive.SsbrList.Add(new DqixSdatRawFile { Index = i, Offset = fileOffset[i], Size = fileSize[i], Kind = stamp, Bytes = bytes });
+                archive.SsbrFiles++;
+            }
+        }
+        StringBuilder kindText = new StringBuilder();
+        foreach (KeyValuePair<string, int> pair in kinds)
+        {
+            if (kindText.Length > 0) kindText.Append(", ");
+            kindText.Append(pair.Key.Length == 0 ? "empty" : pair.Key).Append(' ').Append(pair.Value);
+        }
+        archive.FileKinds = kindText.ToString();
         // A list entry is an offset to a small record, not the record itself; an offset of zero and a
         // file id of 0xFFFF both mean "unused" in the retail files.
         int[] waveEntries = Entries(bytes, info, lists[3]);

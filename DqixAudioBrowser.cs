@@ -71,6 +71,8 @@ public sealed class DqixAudioBrowser : UserControl
         public string Label;
         public DqixSdatSample Sample;
         public DqixSdatStream Stream;
+        // A file whose record layout is not decoded (SSBR today): listed and exportable, not playable.
+        public DqixSdatRawFile Raw;
         public byte[] Sdat;
         public string Path;
     }
@@ -332,6 +334,13 @@ public sealed class DqixAudioBrowser : UserControl
             item.ReasonCode = result.Success ? "none" : result.ReasonCode;
             item.Detail = result.Success ? "Bounded PCM WAV playback." : result.Detail;
         }
+        else if (String.Equals(signature, "SSBR", StringComparison.OrdinalIgnoreCase))
+        {
+            // Named gap, not a generic "needs a decoder": the record table has no proven layout.
+            item.PreviewStatus = DqixAudioPreviewStatus.MetadataOnly;
+            item.ReasonCode = "not-decoded";
+            item.Detail = DqixSsbr.Describe(bytes);
+        }
         else
         {
             item.PreviewStatus = DqixAudioPreviewStatus.MetadataOnly;
@@ -364,6 +373,13 @@ public sealed class DqixAudioBrowser : UserControl
             {
                 if (partRows.Count >= MaxRows) break;
                 AddPart(new Part { Label = sample.Describe(), Sample = sample, Sdat = bytes, Path = entry.Path });
+            }
+            // An SSBR is listed by its size and its gap: its records are not decoded, so it offers no
+            // bank, instrument or sample, and its stored bytes are exported unchanged.
+            foreach (DqixSdatRawFile raw in archive.SsbrList)
+            {
+                if (partRows.Count >= MaxRows) break;
+                AddPart(new Part { Label = raw.Describe(), Raw = raw, Sdat = bytes, Path = entry.Path });
             }
             // A whole SDAT can hold more than a thousand sequence rows, and each bare Add hits the
             // control's layout. BeginUpdate keeps the panel answerable: measured 12.992 s without it
@@ -438,7 +454,9 @@ public sealed class DqixAudioBrowser : UserControl
         StopJob();
         session.Invalidate();
         Part part = SelectedPart;
-        if (part != null) status.Text = part.Label;
+        if (part != null && part.Raw != null)
+            status.Text = part.Label + ". " + DqixSsbr.Describe(SliceOf(part.Raw));
+        else if (part != null) status.Text = part.Label;
         UpdateButtons();
     }
 
@@ -471,13 +489,13 @@ public sealed class DqixAudioBrowser : UserControl
         Entry entry = rows.SelectedItem as Entry;
         bool wav = entry != null && entry.Inventory.PreviewStatus == DqixAudioPreviewStatus.Playable;
         bool readySequence = archive != null && sequenceBox.SelectedIndex >= 0;
-        play.Enabled = !busy && (part != null || wav);
+        play.Enabled = !busy && ((part != null && part.Raw == null) || wav);
         pause.Enabled = !busy && (session.IsPlaying || session.IsPaused);
         pause.Text = session.IsPaused ? "Resume" : "Pause";
         pause.AccessibleDescription = session.IsPaused ? "Resume the paused preview." : "Pause the preview; press again to resume from where it stopped.";
         stop.Enabled = !busy && (session.IsPlaying || session.IsPaused);
         cancelWork.Enabled = busy;
-        exportWav.Enabled = !busy && part != null;
+        exportWav.Enabled = !busy && part != null && part.Raw == null;
         exportNative.Enabled = !busy && part != null;
         exportMidi.Enabled = !busy && readySequence;
         playSequence.Enabled = !busy && readySequence;
@@ -904,7 +922,15 @@ public sealed class DqixAudioBrowser : UserControl
     {
         Part part = SelectedPart;
         if (part == null) throw new InvalidOperationException("Select a sound inside an archive first.");
+        if (part.Raw != null) throw new InvalidOperationException(part.Label + ": its record table is not decoded, so no WAV can be made from it. Export native writes the stored bytes.");
         return CachedWav(part);
+    }
+
+    static byte[] SliceOf(DqixSdatRawFile raw)
+    {
+        byte[] slice = new byte[raw.Size];
+        Array.Copy(raw.Bytes, raw.Offset, slice, 0, slice.Length);
+        return slice;
     }
 
     // Native export writes exactly the stored bytes: a sample's 12-byte header plus its data, or the
@@ -913,6 +939,12 @@ public sealed class DqixAudioBrowser : UserControl
     {
         Part part = SelectedPart;
         if (part == null) throw new InvalidOperationException("Select a sound inside an archive first.");
+        if (part.Raw != null)
+        {
+            byte[] stored = new byte[part.Raw.Size];
+            Array.Copy(part.Sdat, part.Raw.Offset, stored, 0, stored.Length);
+            return stored;
+        }
         if (part.Sample != null)
         {
             byte[] bytes = new byte[12 + part.Sample.ByteLength];

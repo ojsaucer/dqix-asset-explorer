@@ -558,6 +558,60 @@ try {
     $fxBrowser.Dispose()
     Write-Output 'PASS: The panel lists, previews, and exports a sound effect as WAV, MIDI and its stored bytes'
 
+    # SSBR: the bank archive the app names in its signature list. No retail SDAT here holds one (measured:
+    # 0 of 186, 561 and 967 FAT records), and no published layout describes its records, so the honest
+    # behaviour is to list the file by its size, say what is missing, and export the bytes unchanged.
+    $ba = New-Object byte[] 0x100
+    Set-Text $ba 0 'SDAT'; Set-U16 $ba 4 0xFEFF; Set-U16 $ba 6 0x0100; Set-U32 $ba 8 0x100
+    Set-U16 $ba 0x0C 0x40; Set-U16 $ba 0x0E 3
+    Set-U32 $ba 0x18 0x40; Set-U32 $ba 0x1C 0x40
+    Set-U32 $ba 0x20 0x80; Set-U32 $ba 0x24 0x1C
+    Set-U32 $ba 0x28 0xA0; Set-U32 $ba 0x2C 0x50
+    Set-Text $ba 0x40 'INFO'; Set-U32 $ba 0x44 0x40
+    Set-Text $ba 0x80 'FAT '
+    Set-U32 $ba 0x84 0x1C; Set-U32 $ba 0x88 1
+    Set-U32 $ba 0x8C 0xA0; Set-U32 $ba 0x90 0x10
+    Set-Text $ba 0xA0 'SSBR'
+    Set-U16 $ba 0xA4 0xFEFF; Set-U16 $ba 0xA6 0x0100
+    [IO.File]::WriteAllBytes((Join-Path $dir 'bank-archive.sdat'), $ba)
+
+    $baSdat = [DqixSdat]::Read($ba, 'bank-archive.sdat')
+    if ($baSdat.SsbrFiles -ne 1 -or $baSdat.SsbrList[0].Size -ne 0x10 -or $baSdat.SsbrList[0].Offset -ne 0xA0) {
+        throw "the SDAT did not report its SSBR file: $($baSdat.SsbrFiles) file(s), $($baSdat.SsbrList[0].Describe())"
+    }
+    if ($baSdat.FileKinds -ne 'SSBR 1') { throw "the SDAT file kinds: $($baSdat.FileKinds)" }
+    if ($baSdat.Describe() -notmatch '1 SSBR bank archive\(s\) are listed, not decoded') { throw "the SSAT describe does not name the gap: $($baSdat.Describe())" }
+    if ($baSdat.SsbrList[0].Describe() -notmatch 'SSBR FAT #0: 16 byte\(s\), not decoded') { throw "the SSBR row: $($baSdat.SsbrList[0].Describe())" }
+    Write-Output 'PASS: An SDAT counts its file kinds from the FAT and lists an SSBR by size and gap'
+
+    $baBrowser = [DqixAudioBrowser]::new()
+    $baBrowser.LoadFromDirectory($dir)
+    $baBrowser.SelectEntry('bank-archive.sdat')
+    if ($baBrowser.PartCount -ne 1 -or $baBrowser.SelectedPartLabel -notmatch '^SSBR FAT #0') { throw "the panel rows: $($baBrowser.PartCount) / $($baBrowser.SelectedPartLabel)" }
+    if ($baBrowser.StatusText -notmatch 'record table is not decoded') { throw "the panel does not name the gap: $($baBrowser.StatusText)" }
+    $baBytes = $baBrowser.SelectedNativeBytes()
+    if ($baBytes.Length -ne 0x10 -or [Text.Encoding]::ASCII.GetString($baBytes, 0, 4) -ne 'SSBR') { throw 'native export does not return the stored SSBR bytes' }
+    $baRefused = $null
+    try { [void]$baBrowser.SelectedWav() } catch { $baRefused = $_.Exception.Message }
+    if ($null -eq $baRefused -or $baRefused -notmatch 'not decoded') { throw "an SSBR was turned into a WAV: $baRefused" }
+    $baOut = Join-Path $dir 'bank-archive.bin'
+    [void]$baBrowser.ExportSelectedNativeTo($baOut)
+    if ((Get-Item -LiteralPath $baOut).Length -ne 0x10) { throw 'the SSBR native export wrote the wrong bytes' }
+    $baBrowser.Dispose()
+    Write-Output 'PASS: The panel lists an SSBR, names the gap, refuses a WAV and exports its stored bytes'
+
+    $loose = Join-Path $dir 'loose.ssbr'
+    $looseBytes = New-Object byte[] 24
+    Set-Text $looseBytes 0 'SSBR'; Set-U16 $looseBytes 4 0xFEFF; Set-U16 $looseBytes 6 0x0100; Set-U32 $looseBytes 8 24
+    [IO.File]::WriteAllBytes($loose, $looseBytes)
+    $looseBrowser = [DqixAudioBrowser]::new()
+    $looseBrowser.LoadFromDirectory($dir)
+    $looseBrowser.SelectEntry('loose.ssbr')
+    if ($looseBrowser.StatusText -notmatch 'SSBR bank archive: 24 byte') { throw "a loose SSBR row: $($looseBrowser.StatusText)" }
+    if ($looseBrowser.StatusText -notmatch 'not decoded') { throw "a loose SSBR row does not name the gap: $($looseBrowser.StatusText)" }
+    $looseBrowser.Dispose()
+    Write-Output 'PASS: A loose .ssbr file is listed by size with the same named gap'
+
     $bare = [DqixAudioBrowser]::new()
     $bareError = $null
     try { [void]$bare.SelectedWav() } catch { $bareError = $_.Exception.Message }
