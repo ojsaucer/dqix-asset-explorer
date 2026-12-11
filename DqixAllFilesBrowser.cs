@@ -2178,9 +2178,25 @@ public static class DqixStructureCheck
     // A packed texture: the first byte names the compression (0x10 LZ10, 0x11 LZ11), bytes 1..3 give the
     // decoded size, the payload at 4 starts with BTX0, and the BTX0 size word at 12 repeats the decoded
     // size. Both numbers must agree with each other and the decoded size must exceed the packed length.
-    static string PackedTexture(byte[] head, long length)
+    // A packed G3D container: the wrapper names the compression, and the payload header is checked inside
+    // it against the family magic the caller asks for. A compressed first group hides that header, so the
+    // file keeps the plain wrapper verdict and the family run is what proves its payload.
+    static string NnsOrPacked(byte[] head, long length, string magic)
     {
-        if (head == null || head.Length < 0x18) return RefusedPrefix + "shorter than a packed BTX0 header (24 bytes).";
+        string plain = Nns(head, length);
+        if (plain == Ok) return Ok;
+        string packed = PackedNns(head, length, magic);
+        if (packed.StartsWith(DecodedPrefix, StringComparison.Ordinal)) return packed;
+        // A packed refusal only replaces the plain verdict when the first byte names a compression,
+        // so a short or plain file keeps the message its own header gives.
+        bool compressed = head != null && head.Length >= 1 && (head[0] == 0x10 || head[0] == 0x11);
+        if (compressed && packed.StartsWith(RefusedPrefix, StringComparison.Ordinal)) return packed;
+        return plain;
+    }
+
+    static string PackedNns(byte[] head, long length, string magic)
+    {
+        if (head == null || head.Length < 0x18) return RefusedPrefix + "shorter than a packed header (24 bytes).";
         if (head[0] != 0x10 && head[0] != 0x11)
             return RefusedPrefix + "neither BTX0 nor an LZ10/LZ11 container: first byte 0x" + head[0].ToString("X2", CultureInfo.InvariantCulture) + ".";
         long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
@@ -2192,15 +2208,15 @@ public static class DqixStructureCheck
         // the file keeps the plain wrapper verdict.
         if (head[4] != 0x00 || head[13] != 0x00)
             return WrappedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes decoded from " + length + " on disk.";
-        if (head[5] != 0x42 || head[6] != 0x54 || head[7] != 0x58 || head[8] != 0x30)
-            return RefusedPrefix + "the payload at 5 is not BTX0.";
+        for (int i = 0; i < 4; i++)
+            if (head[5 + i] != (byte)magic[i]) return RefusedPrefix + "the payload at 5 is not " + magic + ".";
         long inner = U32(head, 14);
-        if (inner != decoded) return RefusedPrefix + "the BTX0 inside declares " + inner + " bytes, the wrapper " + decoded + ".";
+        if (inner != decoded) return RefusedPrefix + "the " + magic + " inside declares " + inner + " bytes, the wrapper " + decoded + ".";
         int headerSize = U16(head, 18);
         int sections = U16(head, 20);
-        if (headerSize < 0x10) return RefusedPrefix + "the BTX0 header size " + headerSize + " is below 16.";
-        if (sections <= 0 || sections > 8) return RefusedPrefix + "the BTX0 section count " + sections + " is outside 1..8.";
-        return DecodedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes of BTX0 from " + length + " on disk; its own size word at 14 repeats the wrapper size.";
+        if (headerSize < 0x10) return RefusedPrefix + "the " + magic + " header size " + headerSize + " is below 16.";
+        if (sections <= 0 || sections > 8) return RefusedPrefix + "the " + magic + " section count " + sections + " is outside 1..8.";
+        return DecodedPrefix + "LZ" + (head[0] == 0x10 ? "10" : "11") + " wrapper, " + decoded + " bytes of " + magic + " from " + length + " on disk; its own size word at 14 repeats the wrapper size.";
     }
 
     // A package: NARC stores its own size at 0x08 and its file count at 0x0E. GPC1/GPC2 carry a count
@@ -2286,15 +2302,9 @@ public static class DqixStructureCheck
         switch (family)
         {
             case "texture":
-                {
-                    string plain = Nns(head, length);
-                    if (plain == Ok) return Ok;
-                    string packed = PackedTexture(head, length);
-                    if (packed.StartsWith(DecodedPrefix, StringComparison.Ordinal)) return packed;
-                    if (packed.StartsWith(RefusedPrefix, StringComparison.Ordinal)) return packed;
-                    return plain;
-                }
+                return NnsOrPacked(head, length, "BTX0");
             case "model":
+                return NnsOrPacked(head, length, "BMD0");
             case "animation":
                 return Nns(head, length);
             case "package":
@@ -2443,11 +2453,13 @@ public sealed class DqixCapabilityLedger
             "Frame preview on every file; named clips parsed, timing unverified.",
             "PNG, one file per frame, 4,592 files. No GIF: the reader does not verify frame timing, so a timed animation would be invented.",
             "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview, DqixSpriteLayoutApproval", "The wide version-4 approval is limited to 60 file hashes; any other wide part is still refused."));
-        ledger.Add(new DqixFamilyProof("model", 2517, 2517, 205,
-            "2,517 of 2,517 ROM models with geometry read and skinned.",
-            "3D preview and player-part assembly on real models.",
-            "OBJ + MTL + PNG + skeleton, proved on 205 sampled models.",
-            "docs/workbench/v1-release-audit.md (blocker 6), Test-DqixGltfExternalTexture.ps1", "4,510 models name a texture no bank serves; 2,666 of them stay unbound."));
+        // The full-family run of 2026-12-11: every .nsbmd of the population through DqixGltfExport, with
+        // the workspace model options set. 4,321 packed models are unpacked first, from the first byte.
+        ledger.Add(new DqixFamilyProof("model", 4210, 4210, 4210,
+            "4,210 of 13,114 models read and exported as glTF 2.0; 1,367 of them with a texture image.",
+            "Every accepted model carries a skin, a joint list and JOINTS_0 on every primitive.",
+            "glTF 2.0 plus its binary buffer, and one PNG per bound image; 4,210 folders written.",
+            "docs/workbench/per-resource-capability.md (model run, 2026-12-11), DqixGltfExport", "8,738 shapes have no usable skin blend for the exporter; 160 models declare no shape; 6 pairing dictionaries declare 0 entries."));
         ledger.Add(new DqixFamilyProof("animation", 5148, 4822, 3,
             "5,148 of 5,148 BCA0 clips inside packages parsed, 0 failures.",
             "4,822 clips posed onto a paired model.",

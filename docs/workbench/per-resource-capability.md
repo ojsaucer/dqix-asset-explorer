@@ -51,7 +51,7 @@ reason states the count.
 | Resources in the ROM population | 79,123 | **79,123** |
 | Discovered | 79,123 | 79,123 |
 | Identified | 78,826 | 78,826 |
-| Structurally decoded | 37,063 | **62,537** |
+| Structurally decoded | 37,063 | **66,830** |
 | Meaningfully previewable | 33,181 | **3,761** |
 | Standard-format exportable | 33,181 | **3,752** |
 | Partially supported | 43,042 | **71,676** |
@@ -62,11 +62,11 @@ reason states the count.
 
 The movements have three causes.
 
-- **Decoded 37,063 → 62,537.** The cell, cell-animation and text families now go through
+- **Decoded 37,063 → 66,830.** The cell, cell-animation and text families now go through
   `DqixNitroResource.Read` and `DqixTextTable.Read` instead of a header check that this branch wrote.
   23,214 of the 24,009 text files pass the dialogue reader, 138 of 138 cells and 108 of 108 cell
   animations pass the Nitro reader, 1,526 of 1,526 sprites pass the sprite reader, and 2,226 of 2,226
-  textures pass theirs.
+  textures pass theirs, and 4,321 packed models are read through their wrapper.
 - **Preview 33,181 → 3,761 and export 33,181 → 3,752.** The strict coverage rule first cut both to 9
   and 0, because a partial run was spread across whole families. The sprite family then earned back
   1,526 on both columns, and the texture family 2,226, each with a run that covers every one of its files.
@@ -101,7 +101,7 @@ count covers every file.
 | map | 664 | 664 | 3 of 664 | 3 of 664 | 0 | yes | yes | no | yes | no |
 | minimap | 268 | 0 | none | none | 0 | yes | no | no | yes | no |
 | minimap-manifest | 3 | 0 | none | none | 3 | yes | no | no | yes | no |
-| model | 13,114 | 13,114 | 2,517 of 13,114 | 205 of 13,114 | 0 | yes | yes | no | yes | no |
+| model | 13,114 | 13,114 | 4,210 of 13,114 | 4,210 of 13,114 | 0 | yes | yes | no | yes | no |
 | movie | 6 | 6 | 6 of 6 | 3 of 6 | 0 | yes | yes | **yes** | yes | no |
 | package | 8,996 | 8,996 | 4,480 of 8,996 | 27 of 8,996 | 0 | yes | yes | no | yes | no |
 | screen-layer | 38 | 0 | none | none | 0 | yes | no | no | yes | no |
@@ -129,7 +129,7 @@ silently wrong.
 | texture | `DqixNsbtx` | 2,226 of 2,226 | 2,226 | 2,226 | this page (texture run, 2026-12-11); `DqixLzDecompressor` for the 734 packed files |
 | texture-member | `DqixTextureCatalog` | not recorded | not recorded | not recorded | `catalog-notes.md` |
 | sprite | `DqixSpritePreview` | 1,526 of 1,526 | 1,526 | 1,526 | this page (sprite run, 2026-12-11) and `DqixSpriteLayoutApproval` |
-| model | `DqixModelResources` | 2,517 of 13,114 | 2,517 | 205 | `v1-release-audit.md` (blocker 6) |
+| model | `DqixGltfExport` | 4,210 of 13,114 | 4,210 | 4,210 | this page (model run, 2026-12-11); `v1-release-audit.md` (blocker 6) before it |
 | animation | `DqixAnimationFormats` | 5,148 of 16,567 | 4,822 | 3 | `feature-status.md` (skeletal run) |
 | text | `DqixTextTable` | 22,736 of 24,009 | not recorded | not recorded | `research/unidentified/01-scenario-dialogue.md`, this run's 23,129 accepted files |
 | font | `DqixFontLibrary` | 3 of 25 | 3 | 3 | `-FamilyProbe font`, `Test-DqixFontSealedExport.ps1` |
@@ -401,6 +401,123 @@ container header sits in the file's first 22 bytes, in the clear.
 
 The window's texture panel is not part of this branch and does not decompress yet; it still shows a
 packed file as packed.
+
+## Model family: the full run, 2026-12-11
+
+Every `.nsbmd` file in the population (13,114) went through `DqixGltfExport.Export` with the model
+options pointed at the prepared workspace, so a material's texels resolve through the same bank
+library the window uses. The run is read-only on the workspace and writes one folder per model.
+
+| | Count |
+| --- | --- |
+| Models in the population | 13,114 |
+| Accepted and exported | **4,210** |
+| Refused | **8,904** |
+| of the accepted, packed in LZ10 and unpacked first | 4,321 files read this way |
+| Accepted with a texture image | 1,367 |
+| Accepted with a skeleton and skin weights | 4,210 |
+| Accepted with animation channels | 0 |
+
+Export format: glTF 2.0 plus its binary buffer, and one PNG per bound image in `images/`.
+
+### The causes, with a count each
+
+| Cause | Files | The bytes that prove it |
+| --- | --- | --- |
+| The shape has no usable skin blend, so `JOINTS_0` cannot be written | 8,738 | The model has skins, but the exporter reads no blend for the shape |
+| The model declares no shapes | 160 | A header with nodes and an empty shape table |
+| The pairing dictionary declares 0 entries | 6 | A material table whose pair count is 0 |
+| Anything refused for a bad container | 0 | - |
+
+### Cause 1: `ev_i_star.nsbmd`, 15,780 bytes
+
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 0-3 | `42 4d 44 30` | magic | `BMD0` |
+| 4-5 | `ff fe` | byte order | FEFF |
+| 6-7 | `02 00` | version | 2 |
+| 8-11 | `a4 3d 00 00` | declared size | 15,780 |
+| 12-13 | `10 00` | header size | 16 |
+| 14-15 | `02 00` | section count | 2 |
+| 16-19 | `18 00 00 00` | section 0 offset | 24 (`MDL0`) |
+| 20-23 | `90 23 00 00` | section 1 offset | 9,104 (`TEX0`) |
+
+The declared size equals the file length, so the header is sound. The reader returns 13 nodes, 13
+shapes, 11 materials, 6 textures, 6 palettes and 13 skins, and the first shape holds 96 vertices and
+64 triangles. The skins are there. The exporter still writes no `JOINTS_0`, because the blend it
+needs is read from the skin's node expression, and that expression is empty for these files.
+
+So this is not an unrigged model and not a broken one. It is a model whose vertex weights the
+exporter cannot attribute to a joint yet. It stays refused; a fix belongs in the model reader and
+needs a reviewed design, so this branch does not guess one.
+
+### Cause 2: `ev004_stone2.nsbmd`, 252 bytes
+
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 0-3 | `42 4d 44 30` | magic | `BMD0` |
+| 8-11 | `fc 00 00 00` | declared size | 252 |
+| 12-13 | `10 00` | header size | 16 |
+| 14-15 | `01 00` | section count | 1 |
+| 16-19 | `14 00 00 00` | section 0 offset | 20 (`MDL0`) |
+| 24-27 | `e8 00 00 00` | `MDL0` length | 232, and 20 + 232 = 252, the file length |
+
+The reader returns one node and zero shapes. The file is a placeholder: a named node and no mesh.
+Nothing can be written as a mesh, so the refusal is correct and stays.
+
+### Cause 3: `s203s.nsbmd`, 592 bytes
+
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 0-3 | `42 4d 44 30` | magic | `BMD0` |
+| 8-11 | `50 02 00 00` | declared size | 592 |
+| 14-15 | `01 00` | section count | 1 |
+| 16-19 | `14 00 00 00` | section 0 offset | 20 (`MDL0`) |
+| 24-27 | `3c 02 00 00` | `MDL0` length | 572, and 20 + 572 = 592, the file length |
+
+The pairing dictionary inside `MDL0` starts at 280 and its count word there is 0. The reader treats a
+zero count as a broken table and refuses the whole model. Six files are like this. They stay refused
+until the reader decides what a zero-entry table means.
+
+### The fix this turn: the LZ10 wrapper, 4,321 files
+
+`B01M11T1.nsbmd`, 2,726 bytes, one of the 4,321:
+
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 0 | `10` | compression | LZ10 |
+| 1-3 | `2c 1c 00` | decoded size | 7,212 |
+| 4 | `00` | first flag group | 8 literal bytes |
+| 5-8 | `42 4d 44 30` | payload magic | `BMD0` |
+| 9-10 | `ff fe` | byte order | FEFF |
+| 13 | `00` | second flag group | 8 literal bytes |
+| 14-17 | `2c 1c 00 00` | BMD0 size word | 7,212, the same number the wrapper gave |
+| 18-19 | `10 00` | header size | 16 |
+| 20-21 | `01 00` | section count | 1 |
+
+7,212 is larger than the 2,726 bytes on disk, so the payload cannot be stored as is, and the BMD0
+size word repeats it. The head check for the model family now reads that payload header inside the
+wrapper (the same rule the texture family uses), and the exporter unpacks the file before it reads
+it. Before this rule the run accepted 2,925 models; after it, 4,210.
+
+28 of the 4,321 pack their first group, so their `BMD0` header is not inside the first 64 bytes the head
+check reads. For those the head proves the wrapper and the run covers the payload, exactly as with the
+20 packed texture files.
+
+### What the export gives, per family reading
+
+| Reading | Count | What it means |
+| --- | --- | --- |
+| Exports with textures | 1,367 | At least one image was written and at least one mesh binds it |
+| Exports with a skeleton and skin weights | 4,210 | One skin, a joint list and `JOINTS_0` on every primitive |
+| Exports with animation | 0 | The exporter writes the rest pose; a clip needs a separate `.nsbca`, and no clip sits beside these files |
+
+Five files opened and checked by reading the glTF JSON and its buffer back: `T00GDS01.nsbmd`,
+`T00GDS02.nsbmd`, `ev031600300.nsbmd`, `B01M11T1.nsbmd` and `B01M4201.nsbmd`. All five are glTF 2.0,
+every primitive carries `JOINTS_0`, one skin each, and the buffer file named by the JSON exists with
+the byte count the JSON declares. Two of them are packed models, so the unwrap path is in that set.
+
+No Blender import was run. That is a later check on the owner's machine.
 
 ## Unidentified remainders
 
