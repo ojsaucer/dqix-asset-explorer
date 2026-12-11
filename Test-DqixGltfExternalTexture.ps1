@@ -8,7 +8,10 @@ shape, a material that names an image through the material-list pairing dictiona
 section. A bank carries exactly that image name. Four cases:
   - no workspace named: the export writes no image (the control);
   - one bank carries the name: the export writes one image and one textured mesh;
-  - two banks carry the name: the export writes no image, because a doubled name is refused;
+  - two banks carry the name with the same texels: the export writes one image, because the copies
+    are one picture under two paths;
+  - two banks carry the name with different texels: the export writes no image, because the rule
+    cannot choose a picture;
   - the model names an image no bank carries: the export writes no image.
 #>
 [CmdletBinding()]
@@ -165,7 +168,7 @@ function New-Model([string]$TextureName) {
 }
 
 # One BTX0 bank holding one 4x4 4bpp image with this raw name and a 16-colour palette.
-function New-Bank([string]$TextureName) {
+function New-Bank([string]$TextureName, [byte]$Fill = 0x11) {
     $texels = 32
     $palette = 512
     $texLength = 144 + $texels + $palette
@@ -192,7 +195,7 @@ function New-Bank([string]$TextureName) {
     $b[125] = 1
     U16 $b 140 4
     Ascii $b 148 'colors'
-    for ($i = 0; $i -lt $texels; $i++) { $b[164 + $i] = 0x11 }
+    for ($i = 0; $i -lt $texels; $i++) { $b[164 + $i] = $Fill }
     $b[164 + $texels - 1] = 0
     U16 $b (164 + $texels) 0x4210
     return ,$b
@@ -226,14 +229,25 @@ try {
     $json = [IO.File]::ReadAllText((Join-Path $run 'with\fixture.gltf'))
     Assert 'The glTF material points at that image' ($json.Contains('images/fixture.png') -and $json.Contains('baseColorTexture'))
 
-    # A bank table is built once per folder, so the doubled name needs its own folder.
+    # A bank table is built once per folder, so the doubled name needs its own folder. Two banks that
+    # hold the same texels are one image under two paths, so the name binds without picking a picture.
     $doubled = Join-Path $run 'ws-two'
     [IO.Directory]::CreateDirectory((Join-Path $doubled 'banks')) | Out-Null
     [IO.File]::WriteAllBytes((Join-Path $doubled 'banks\one.nsbtx'), (New-Bank 'fixture'))
     [IO.File]::WriteAllBytes((Join-Path $doubled 'banks\two.nsbtx'), (New-Bank 'fixture'))
     [DqixGltfExport]::Options.Workspace = $doubled
+    $copied = [DqixGltfExport]::Export($modelPath, $null, (Join-Path $run 'copied'))
+    Assert 'Two banks carry the name with the same texels, so one image is written' ($copied.Images -eq 1 -and $copied.TexturedMeshes -eq 1)
+
+    # The same name in two banks with different texels is still refused: no rule picks a picture. A
+    # bank table is cached per folder, so this pair needs its own folder too.
+    $different = Join-Path $run 'ws-three'
+    [IO.Directory]::CreateDirectory((Join-Path $different 'banks')) | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $different 'banks\one.nsbtx'), (New-Bank 'fixture'))
+    [IO.File]::WriteAllBytes((Join-Path $different 'banks\two.nsbtx'), (New-Bank 'fixture' 0x12))
+    [DqixGltfExport]::Options.Workspace = $different
     $ambiguous = [DqixGltfExport]::Export($modelPath, $null, (Join-Path $run 'ambiguous'))
-    Assert 'Two banks carry the name, so no image is written' ($ambiguous.Images -eq 0 -and $ambiguous.TexturedMeshes -eq 0)
+    Assert 'Two banks carry the name with different texels, so no image is written' ($ambiguous.Images -eq 0 -and $ambiguous.TexturedMeshes -eq 0)
 
     $missingPath = Join-Path $run 'missing.nsbmd'
     [IO.File]::WriteAllBytes($missingPath, (New-Model 'nowhere'))

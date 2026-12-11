@@ -46,9 +46,11 @@ For each material's texture name, in this order:
 2. **A bank in the same folder.** `<stem>.nsbtx` beside `<stem>.nsbmd`, else the single `.nsbtx` in
    that folder. This is the map and object archive convention, where geometry and texels are stored
    apart. 48 models have a stem match; 2 folders hold both kinds.
-3. **A bank elsewhere in the prepared workspace** that carries the exact name, and only when exactly
-   one bank carries it. A name that two or more banks carry is **ambiguous**: those texels are not
-   bound, because the rule cannot choose between them.
+3. **A bank elsewhere in the prepared workspace** that carries the exact name, and only when the
+   workspace holds exactly one **image** under that name. Two or more banks that hold the same decoded
+   texels (same format, same size, same RGBA) are one image under several paths, so the name binds and
+   the first path in ordinal order is read, which repeats. Two or more banks whose texels differ are
+   **ambiguous**: nothing is bound, because the rule cannot choose a picture.
 4. **The map or actor load record of the model's area.** The record names a bank by mask, or the area
    archive stores exactly one bank. Two or more candidates, or none, leave the model refused with the
    cause. This step is described below, and it runs before step 3 so a weaker name match never picks a
@@ -81,11 +83,31 @@ with the library rule and see `textures=9 missing=51`.
 | Reading | Before | After the rule |
 | --- | --- | --- |
 | Models exported | 4,210 (then) / 13,108 (now) | 13,108 |
-| Models with at least one bound texture | 4,082 | **9,679** of the 12,948 mesh-bearing |
+| Models with at least one bound texture | 4,082 | **9,679** of the 12,948 mesh-bearing, then **10,988** after the copy rule |
 | PNG images written | 9,162 (model3 run) | **41,684** |
 | Models that lost a texture they had | - | **0** |
-| Models still untextured | 8,866 | **3,429** (160 with no material record, 3,269 with only ambiguous names) |
+| Models still untextured | 8,866 | **3,429**, then **2,120** after the copy rule (160 with no material record, 1,960 mesh-bearing) |
 | Texture names refused as ambiguous | not counted | 5,181 of 11,019 |
+
+### The copy rule: 1,309 models
+
+A prepared build stores some banks twice, for example a packed copy beside its decoded copy. Those
+paths hold byte-for-byte the same texels, so the name is not ambiguous at all and refusing it only
+records the path. The index now compares what a player can tell apart, the format, size and decoded
+RGBA of the texture, and binds a name whose carriers all agree. A name whose carriers disagree still
+binds nothing.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image (13,162 files, 6 refused, 160 node trees) | 9,727 | **11,036** of 12,996 mesh-bearing |
+| Models that gained an image | - | **1,309** |
+| Models that lost an image | - | **0** |
+| Mesh-bearing models still untextured | 3,269 | **1,960** |
+
+Scale note: the export CSV this page quoted before holds 13,108 accepted rows, 48 fewer than the
+`.nsbmd` files read here, and both readings have 160 node trees. The untextured counts are therefore
+the same in both sets (3,269 mesh-bearing before the copy rule, 1,960 after), and the 1,309 gained are
+the same models, so the CSV terms read 9,679 to 10,988 with an image of 12,948.
 
 No model gained a texture from a name that two banks carry. No model lost an image it had before.
 
@@ -169,12 +191,32 @@ no stored bank), or the model has no area record at all. Until the two-bank load
 stay refused rather than guessed. Reproduce: list the accepted rows with `images` = 0 from the model CSV
 and read each file's material list.
 
+### The 3,269 by reason, one reason per model
+
+Read with the product entry point (`DqixNsbmd.ReadWithTextures` on the prepared workspace), so the
+counts are the shipped behaviour and not a second rule.
+
+| Reason | Models |
+| --- | --- |
+| No texture name in the material record | **0** of the 3,269 (the 160 files with no material record at all are node trees with no mesh) |
+| A name that resolves to no texture in the ROM | **24** |
+| A texture that exists but no UV set in the mesh | **0** (every shape of every mesh-bearing model carries a UV set) |
+| A model whose name sits in two banks and no rule picks one | **3,245** |
+| Sum | **3,269** |
+
+The last row splits by what the carriers hold: 204 models name only textures whose copies are identical
+(every shape fully textured once the copy rule binds them), and 3,041 name at least one texture whose
+carriers hold different pixels. The copy rule fixed the first part and 1,309 models overall, because a
+model that binds one of its names draws an image. The 1,936 mesh-bearing models that remain (3,269
+minus 1,309) need the game's own choice between banks, which is a loader change.
+
 ## What remains open
 
 - **Files with no material.** 160 accepted models declare no material record, so no texture can apply;
   they are node trees with no mesh.
-- **Ambiguous names with no settling record.** 3,269 models name textures that two or more banks carry
-  (14,552 names) and their area record is refused or absent, so no rule picks a bank.
+- **Ambiguous names with no settling record.** 1,936 models name at least one texture whose carriers
+  hold different pixels, and their area record is refused or absent, so no rule picks a bank. 1,309
+  more were fixed by the copy rule above.
 - **Refused area records.** 589 model records sit in areas that store two banks with a zero mask, 88 sit
   in areas that store none, 24 name a bank the archive does not load, and 7 model names are named with
   different banks by two areas. All stay refused with the cause and the candidate count.
