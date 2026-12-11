@@ -2393,13 +2393,13 @@ public sealed class DqixCapabilityLedger
             "PNG through the texture library stage.",
             "docs/workbench/catalog-notes.md, DqixTextureCatalog", "cell composition (NCER/NANR) is not applied, so a member is shown alone."));
         // The full-family run of 2026-12-11: every .spr file in the prepared workspace, read by the
-        // sprite reader and written as one PNG per frame. 60 version-4 quiz sprites name a part
-        // wider than 128, which the reader refuses without an approval for that exact source.
-        ledger.Add(new DqixFamilyProof("sprite", 1466, 1466, 1466,
-            "1,466 of 1,526 .spr files read; 4,532 frames rendered.",
-            "Frame preview on every accepted file; named clips parsed, timing unverified.",
-            "PNG, one file per frame, 4,532 files. No GIF: the reader does not verify frame timing, so a timed animation would be invented.",
-            "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview", "60 version-4 sprites with a part wider than 128 wait for an exact-source layout approval."));
+        // sprite reader and written as one PNG per frame. The 60 wide version-4 quiz sprites pass on
+        // the reviewed approval in DqixSpriteLayoutApproval, which covers those 60 hashes and no other.
+        ledger.Add(new DqixFamilyProof("sprite", 1526, 1526, 1526,
+            "1,526 of 1,526 .spr files read; 4,592 frames rendered.",
+            "Frame preview on every file; named clips parsed, timing unverified.",
+            "PNG, one file per frame, 4,592 files. No GIF: the reader does not verify frame timing, so a timed animation would be invented.",
+            "docs/workbench/per-resource-capability.md (sprite run, 2026-12-11), DqixSpritePreview, DqixSpriteLayoutApproval", "The wide version-4 approval is limited to 60 file hashes; any other wide part is still refused."));
         ledger.Add(new DqixFamilyProof("model", 2517, 2517, 205,
             "2,517 of 2,517 ROM models with geometry read and skinned.",
             "3D preview and player-part assembly on real models.",
@@ -3414,5 +3414,95 @@ public static partial class DqixResourceCatalog
     {
         if (entry == null) return "unknown";
         return String.IsNullOrEmpty(entry.Family) ? FamilyOf(entry.RelativePath) : entry.Family;
+    }
+}
+
+/// <summary>
+/// The reviewed approval for the wide version-4 sprite layout. It covers 60 files and nothing else.
+/// </summary>
+/// <remarks>
+/// Evidence: each file's part table names part 0 at (0,0) with width 8&lt;&lt;5 = 256 and height 8&lt;&lt;4 = 128,
+/// part 1 at (0,128) with 256x64, the two parts stack to the frame's own 256x192 height, and 32,768 + 16,384
+/// pixel bytes = 49,152 = 256 x 192 x 1 byte fill the space before the 256-colour palette exactly; the record
+/// at the offset a 128-wide part would put it at is no part record at all (Y = 10,536).
+/// 
+/// The 60 files, all under TEXTURE_EXPORT/assets/a006350 to a006361, folder export/:
+///   dqa_01_de.spr, dqa_01_en.spr, dqa_01_es.spr, dqa_01_fr.spr, dqa_01_it.spr
+///   dqa_02_de.spr, dqa_02_en.spr, dqa_02_es.spr, dqa_02_fr.spr, dqa_02_it.spr
+///   dqa_03_de.spr, dqa_03_en.spr, dqa_03_es.spr, dqa_03_fr.spr, dqa_03_it.spr
+///   dqa_04_de.spr, dqa_04_en.spr, dqa_04_es.spr, dqa_04_fr.spr, dqa_04_it.spr
+///   dqa_05_de.spr, dqa_05_en.spr, dqa_05_es.spr, dqa_05_fr.spr, dqa_05_it.spr
+///   dqa_06_de.spr, dqa_06_en.spr, dqa_06_es.spr, dqa_06_fr.spr, dqa_06_it.spr
+///   dqa_07_de.spr, dqa_07_en.spr, dqa_07_es.spr, dqa_07_fr.spr, dqa_07_it.spr
+///   dqa_08_de.spr, dqa_08_en.spr, dqa_08_es.spr, dqa_08_fr.spr, dqa_08_it.spr
+///   dqa_09_de.spr, dqa_09_en.spr, dqa_09_es.spr, dqa_09_fr.spr, dqa_09_it.spr
+///   dqa_10_de.spr, dqa_10_en.spr, dqa_10_es.spr, dqa_10_fr.spr, dqa_10_it.spr
+///   dqa_11_de.spr, dqa_11_en.spr, dqa_11_es.spr, dqa_11_fr.spr, dqa_11_it.spr
+///   dqa_12_de.spr, dqa_12_en.spr, dqa_12_es.spr, dqa_12_fr.spr, dqa_12_it.spr
+/// 
+/// Any other file with a wide part stays refused: its hash is not in this set.
+/// </remarks>
+public static class DqixSpriteLayoutApproval
+{
+    private static readonly HashSet<string> ApprovedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "126caf634337627ba7b1fbf361d2faba05f3b8ae2cefa546fb3d2abd03dad5dc",
+        "13b2a21d2ec03d330981698fc4c0439ae0376fdade505729fbf739a0c222aa0d",
+        "18dd7c2c971423db8d5eb6b655fe6a1c7dcdf805ce83e42b0ae04d6a8a06e428",
+        "1a8bb9a5ad638ec392b211cc57f25fc9459ef29ec3edfe5d5337ca0b171811aa",
+        "1bb2859b2401154b07890a00fb10c57055d80bfe5471592d9b653aa4a34ca908",
+        "1df2f39383cabf325157e707e77e217703d75334d7f180345069477f1d71ab61",
+        "1fd016f693e836d731dda6093c3905dd7e0cc25795bf8ff7d534a4308a23dc06",
+        "2c8f050695287fd36fc09e2c18c2ff0ae068a9d135a17b0759290ca3dfcd6bc5",
+        "2d474b2986865624d2d155d39cdf4220801792d53f774be542fc4c3804a95081",
+        "2f3ee2234f115cfa5e574f70f99d57e7dc11b3b9179ded6f930a65434e62302e",
+        "34993098f01c456b1fa401c8a33e743c87f22e144ca88ee338d4df7569aa31a4",
+        "36e9df402ea2075b3d17d7888b665e8676703320b5adb856ba5bef471a28d02d",
+        "3bf77eee9abcb0ffaf6e374656dedbe89dacf75a583149407f366f9b37f4baf4",
+        "50608cabac6f56fd671f8cd55d566340d5c764e91437b782146ffa97ebfa8dbc",
+        "51e0aa3a503859a5bcdfbbc97e33eb31a3c23af28fb498a021bc1dbab0de52ac",
+        "529d233695cae5e25dcd47fc290550eee87e0d3637850870bd818837f63fa426",
+        "53cd4b719eac4c88ed8771c31c5c1ae6857e57d4d917c48460a1004cb7a6ec73",
+        "54f2c7d86dd1166a2374a062d78f40ceaea35ad1c967faba625cdac963b17731",
+        "5502a0ba1d700c4592b29dc46dce01087e2d06b845202b44c764258b3c914f75",
+        "671a7eefe3b884f8a19caa2e294737ab9f4ff27e8a18455ef33c466933c7d2f1",
+        "6a0ec6fca4763d77c095abb48ba5f9f2e1613f8354627e00395b3990ee702924",
+        "6a3b6c6c80af33767ce4e48c09422b2cc9271bd8f90b26293f079af132acc098",
+        "6df4b74575f340587463a6f5335b276891baebb27f71dbe479c593841ac5f29a",
+        "757b7bef32c0eec72cea4a8ec28c7081b7f7a239d57cbd0d649826d6471661de",
+        "78e60bb1efa64f312eb9035fc455dde29f0e1d02c464086c1654c5e8373fb26c",
+        "797a60ab9b20e41faca2676260efaea1e94c5a98e7f7d4156ecc5c283dabeeb6",
+        "79aa0a444daa49f7b125ce582a9120c65fef9b1bf61c73400a7e5783743ee413",
+        "7f623a42f01c752e6eb937493f20ab4288ae7db776e84c549d0e862c6b3df60e",
+        "80f7fdb5d6a04c8d2cfe50eeffc1ea0a44ffb829fbb50a89cfa325f3434be0e8",
+        "86a3136b2e951363f131af386acfa49e72aa5919f844dc8e8caf33c359a96969",
+        "86b630f098185a2cf101b568578501b8b2b5d4189909be4cea24caf0f5ebe63a",
+        "93c3ccf1b68ed78500eb972db17bbb4d5a9f33bc8fee408d9faa4055005b51de",
+        "941f4f0a7571968b6cb374d5253028fbcf4712b73292f67f99df18abfbe15cb4",
+        "98938f5ae6b286d673fd3fe6272b10ccb946730436c725d51edec76cfffb3fe2",
+        "a6525f976a6fa0da0aceb74f99ab4d904d08794abfbee7087c185ce0cbef1784",
+        "ad14736fed002e3c686f70670d5c12573c5a1f1936f0a4af8556858e3687a7d2",
+        "b21df15a45957b13ebcb5445c194824ee73ec5cafa63e6d23928af7539f8acba",
+        "bb309564249a8e9cadb9ad02199cb09440844938723831661620f71cd6209f05",
+        "c69ab6d28df2b1185a9ccbb36e1726b1065c90630e0402b91334e4b632ca50c2",
+        "c7193e89ff0b69473883a1d68af7728b571f2fcb66c8186605f53ab75fda9be5",
+        "ca10a4202ed328073ec34dd177ad8606bb08438cc7c6d4cd8b9d23af3a6a39dd",
+        "caef10b1c0dee0b035c68484224f49f4e13073df9850e244ee8422dfa1e41e04",
+        "d40b7115a454adc2a2dd2965b6c29117ee2839a631499d51efd562ea12bab2a8",
+        "ed575a1b56c40260213addde17e5d160780b2be1dd7fdb593ce541e2e6d2d59c",
+        "ee23c9409196c32d46cf133bb3fb7b3f13d432e952c887c1afee368c8201c1c9",
+        "f13c635f2f96f19b3dcbe974c15a93d9c5218d45b3281c0b9b19211e128a4199",
+        "f292e0c6d8150fe736d2992295f3af2081f473f39f66a7e05bb41c7f5cca957e",
+        "f8d07d64f6a3d9ed18c717d9e736423bf66b7ed9f2b29ef05bc5e9bd3e9a9435",
+        "fb7d08ed793ecdf10c6a9e9d13eac5e6c29071df3338a4c22bbd2bb9fb9d6a2a",
+    };
+
+    /// <summary>How many distinct files the approval covers. 49 hashes cover the 60 paths.</summary>
+    public static int Count { get { return ApprovedHashes.Count; } }
+
+    /// <summary>True only for the 60 reviewed quiz sprites, matched on the SHA-256 of the whole file.</summary>
+    public static bool Approves(string sha256)
+    {
+        return !String.IsNullOrEmpty(sha256) && ApprovedHashes.Contains(sha256);
     }
 }

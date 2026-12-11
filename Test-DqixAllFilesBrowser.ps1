@@ -567,4 +567,11 @@ $refused = try { $paged.Reveal('absent\nothing.bin'); $false } catch { $_.Except
 Assert 'A path the catalog does not hold is refused with a reason' ($refused -and $paged.SelectedRelativePath -ceq $before)
 $blankRefused = try { $paged.Reveal(''); $false } catch { $true }
 Assert 'An empty identity is refused' $blankRefused
+# The wide version-4 sprite approval is a closed set: it answers yes only for a hash it holds, so a
+# wide part in any other file keeps the reader's refusal.
+Assert 'The sprite layout approval covers 49 distinct files' ([DqixSpriteLayoutApproval]::Count -eq 49)
+Assert 'A reviewed quiz sprite hash is approved' ([DqixSpriteLayoutApproval]::Approves('18dd7c2c971423db8d5eb6b655fe6a1c7dcdf805ce83e42b0ae04d6a8a06e428'))
+Assert 'An unrelated hash is not approved' (-not [DqixSpriteLayoutApproval]::Approves('0000000000000000000000000000000000000000000000000000000000000000'))
+Assert 'An empty hash is not approved' (-not [DqixSpriteLayoutApproval]::Approves(''))
+Assert 'A null hash is not approved' (-not [DqixSpriteLayoutApproval]::Approves($null))
 Write-Host "$($checks.Count) all-files assertions passed. Artifacts: $run"

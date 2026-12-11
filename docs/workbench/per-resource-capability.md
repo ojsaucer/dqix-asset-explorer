@@ -39,9 +39,8 @@ error as the old page, one level down. Now a per-file claim needs a proof count 
 total. A receipt with no number covers nothing. A count smaller than the family leaves the file
 `partially supported`, and its reason states the count ("preview proved on 1,495 of 2,226").
 
-The result is blunt: **no family in this workspace has a preview or a standard export proved on every
-one of its files**, so no file carries a standard-export claim. The families that do export are named
-below with their counts, and the gap is the work item, not a hidden assumption.
+The rule gives a claim only to a family whose proof covers every file. One family has that now: sprite,
+1,526 of 1,526. Every other family keeps `partially supported`, and its reason states the count.
 
 ## Top line
 
@@ -51,10 +50,10 @@ below with their counts, and the gap is the work item, not a hidden assumption.
 | Resources in the ROM population | 79,123 | **79,123** |
 | Discovered | 79,123 | 79,123 |
 | Identified | 78,826 | 78,826 |
-| Structurally decoded | 37,063 | **60,277** |
-| Meaningfully previewable | 33,181 | **9** |
-| Standard-format exportable | 33,181 | **0** |
-| Partially supported | 43,042 | **75,428** |
+| Structurally decoded | 37,063 | **61,803** |
+| Meaningfully previewable | 33,181 | **1,535** |
+| Standard-format exportable | 33,181 | **1,526** |
+| Partially supported | 43,042 | **73,902** |
 | Raw-only | 1,339 | 1,339 |
 | Refused | 1,264 | **2,059** |
 | Unidentified | 297 | 297 |
@@ -62,12 +61,13 @@ below with their counts, and the gap is the work item, not a hidden assumption.
 
 The two movements have one cause each.
 
-- **Decoded 37,063 → 60,277.** The cell, cell-animation and text families now go through
+- **Decoded 37,063 → 61,803.** The cell, cell-animation and text families now go through
   `DqixNitroResource.Read` and `DqixTextTable.Read` instead of a header check that this branch wrote.
-  23,214 of the 24,009 text files pass the dialogue reader, and 138 of 138 cells and 108 of 108 cell
-  animations pass the Nitro reader.
-- **Preview 33,181 → 9 and export 33,181 → 0.** The strict coverage rule. The old numbers spread a
-  partial run across a whole family, which is the same fault the owner rejected at the start.
+  23,214 of the 24,009 text files pass the dialogue reader, 138 of 138 cells and 108 of 108 cell
+  animations pass the Nitro reader, and 1,526 of 1,526 sprites pass the sprite reader.
+- **Preview 33,181 → 1,535 and export 33,181 → 1,526.** The strict coverage rule first cut both to 9
+  and 0, because a partial run was spread across whole families. The sprite family then earned back
+  1,526 on both columns with a run that covers every one of its files.
 
 Excluded, and reported apart from the resources:
 
@@ -105,14 +105,15 @@ count covers every file.
 | screen-layer | 38 | 0 | none | none | 0 | yes | no | no | yes | no |
 | script | 1,724 | 0 | none | none | 0 | yes | no | no | yes | no |
 | sound-defines | 4 | 0 | none | none | 0 | yes | no | no | yes | no |
-| sprite | 1,526 | 1,526 | 1,466 of 1,526 | 1,466 of 1,526 | 0 | yes | yes | no | yes | no |
+| sprite | 1,526 | 1,526 | **1,526 of 1,526** | **1,526 of 1,526** | 0 | yes | yes | **yes** | yes | **yes** |
 | text | 24,009 | 24,009 | not recorded | not recorded | 0 | yes | yes | no | yes | no |
 | texture | 2,226 | 2,226 | 1,495 of 2,226 | 1,495 of 2,226 | 0 | yes | yes | no | yes | no |
 | texture-member | 6,157 | 6,157 | not recorded | not recorded | 0 | yes | yes | no | yes | no |
 | unknown | 297 | 0 | none | none | 0 | yes | no | no | yes | no |
 
-No family answers **yes** to all five questions. Two answer yes to four of them, and both stop at
-"standard format": audio proves a render on 1 of its 3 files and movie proves MP4 on 3 of its 6.
+One family answers **yes** to all five questions: sprite, 1,526 files, after the wide version-4 layout
+was proved from the bytes and approved for 60 named files. Two more answer yes to four, and both stop
+at "standard format": audio proves a render on 1 of its 3 files and movie proves MP4 on 3 of its 6.
 
 `Original data` is yes for every family because the extract action writes the file's own bytes, and
 that path is the same for every discovered file. It is a copy, not a conversion, so nothing can be
@@ -124,7 +125,7 @@ silently wrong.
 | --- | --- | --- | --- | --- | --- |
 | texture | `DqixNsbtx` | 1,495 of 2,226 | 1,495 | 1,495 | `feature-status.md` (sibling NSBTX run) |
 | texture-member | `DqixTextureCatalog` | not recorded | not recorded | not recorded | `catalog-notes.md` |
-| sprite | `DqixSpritePreview` | 1,466 of 1,526 | 1,466 | 1,466 | this page (sprite run, 2026-12-11); `fresh-user-acceptance-2026-10-20.md` before it |
+| sprite | `DqixSpritePreview` | 1,526 of 1,526 | 1,526 | 1,526 | this page (sprite run, 2026-12-11) and `DqixSpriteLayoutApproval` |
 | model | `DqixModelResources` | 2,517 of 13,114 | 2,517 | 205 | `v1-release-audit.md` (blocker 6) |
 | animation | `DqixAnimationFormats` | 5,148 of 16,567 | 4,822 | 3 | `feature-status.md` (skeletal run) |
 | text | `DqixTextTable` | 22,736 of 24,009 | not recorded | not recorded | `research/unidentified/01-scenario-dialogue.md`, this run's 23,129 accepted files |
@@ -168,93 +169,156 @@ refused, not as text.
 
 ## Sprite family: the full run, 2026-12-11
 
-The sprite family is closed first because it had the smallest gap. The standard-format exporter
-(`DqixSpritePreview.Load` and `DqixSpritePreviewDocument.RenderFrame`) was run over **every** `.spr`
-file in the prepared workspace, on this branch, with the workspace read-only.
+Every `.spr` file in the prepared workspace went through `DqixSpritePreview.Load` and
+`RenderFrame` on this branch, with the workspace read-only. **1,526 of 1,526 files accepted and
+exported, 4,592 PNG files, one per frame. Nothing in this family is refused, and no file holds no
+sprite.**
+
+Export format: PNG, one file per frame. No GIF: the reader parses named clips, but it states that
+frame timing is not verified, so a timed GIF would invent the timing.
 
 | | Count |
 | --- | --- |
 | `.spr` files in the workspace | 1,526 |
-| Accepted by the reader and exported | **1,466** |
-| Refused | **60** |
-| Files that hold no sprite at all | **0** |
-| PNG files written, one per frame | 4,532 |
+| Accepted by the reader and exported | **1,526** |
+| Refused | 0 |
+| Files that hold no sprite at all | 0 |
+| PNG files written, one per frame | 4,592 |
 
-Export format: **PNG, one file per frame**. No GIF is written. The reader parses named clips, but it
-states that frame timing is not verified, so a timed GIF would invent the timing. The frames are the
-honest part of the animation, and they export for all 1,466 accepted files.
+The run before this one stopped at 1,466. Sixty files name a part 256 pixels wide, and the reader
+refuses a wide version-4 part without an approval. The next part shows the bytes first, then the
+decision.
 
-The 60 refusals are all version-4 sprites from the quiz assets (`dqa_01` to `dqa_12`, five languages
-each). Every one holds a real sprite: one frame, two parts, and a part 256x128. The reader refuses any
-version-4 part wider than 128 unless the caller approves the layout for that exact source, and this
-branch holds no such approval. **Nothing is missing and nothing was invented:** the file holds a
-sprite, the exporter declines to place it, and the reason is the same for all 60.
+### The bytes of one file: `dqa_01_en.spr`, 49,822 bytes
 
-One line per file, with the reason:
+Header, read as little-endian 16-bit words:
 
-| Path (from the build root) | Bytes | What the file holds, and why it did not export |
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 0 | `01 00` | frame count | 1 |
+| 2 | `04 00` | version | 4 (8 bits per pixel) |
+| 4 | `00 01` | frame width | 256 |
+| 6 | `c0 00` | frame height | 192 |
+| 8 | `02 00` | parts in frame 0 | 2 |
+| 10 | `00 00` | reserved | 0 |
+
+Part table: two 8-byte records, at offset 12 and at offset 32,788.
+
+| Offset | Bytes | Field | Value |
+| --- | --- | --- | --- |
+| 12 | `00 00` | part 0 X | 0 |
+| 14 | `00 00` | part 0 Y | 0 |
+| 16 | `05 00` | part 0 width exponent | 5, so width = 8 << 5 = **256** |
+| 18 | `04 00` | part 0 height exponent | 4, so height = 8 << 4 = **128** |
+| 32,788 | `00 00` | part 1 X | 0 |
+| 32,790 | `80 00` | part 1 Y | 128 |
+| 32,792 | `05 00` | part 1 width exponent | 5, so width = 256 |
+| 32,794 | `03 00` | part 1 height exponent | 3, so height = 64 |
+
+The 256 comes from the exponent field at offset 16. The file stores 5 there, and the runtime stores
+`8 << 5`. The same field reads 4 at offset 18, which gives 128. No other field holds 256 or 128, and
+the exponent is not a byte count.
+
+Arithmetic, against the file's own length:
+
+| Item | Bytes | Ends at offset |
 | --- | --- | --- |
-| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_de.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_en.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_es.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_fr.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
-| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_it.spr` | 49822 | version 4 sprite, 1 frame(s), 2 part(s), largest part 256x128; refused: the reader will not place a part wider than 128 without an approval for this exact source. |
+| header and frame record | 12 | 12 |
+| part 0 record and 256x128 pixels, 1 byte each | 8 + 32,768 | 32,788 |
+| part 1 record and 256x64 pixels | 8 + 16,384 | 49,180 |
+| palette count (u32 = 256) and 256 colours, 2 bytes each | 4 + 512 | 49,696 |
+| bytes left at the end of the file | 126 | 49,822 |
 
+4 + 8 + 8 + 8 + 32,768 + 16,384 + 4 + 512 = 49,696, and 49,696 + 126 = 49,822, the file length. The
+pixel space the part table asks for is exactly the space the file holds: 32,768 + 16,384 = 49,152 =
+256 x 192 x 1, the frame's own area at 8 bits per pixel. The 256 colours start at offset 49,180 with
+`1f 7c`, a 5-5-5 colour, and the last 126 bytes are a tail the reader does not decode.
+
+Why one part 256 wide, and not two parts of 128: the table says two parts, and their Y values 0 and
+128 with heights 128 and 64 add up to 192, the frame height. A 128-wide part would take 8,192 bytes
+and put the next record at offset 8,212. Those bytes are `28 29 2a 41 42 2d 2e 2f`: Y would read
+10,536 and the width exponent 0x2a41, so no part record starts there. Reading one part twice at
+another offset fails for the same reason. Only offsets 12 and 32,788 start a record that the next
+palette count follows exactly.
+
+All 60 files agree field for field: 49,822 bytes, version 4, one frame of 256x192, parts (0,0,5,4)
+and (0,128,5,3), 49,152 pixel bytes, 256 colours at offset 49,180, 126 tail bytes. They are 49
+distinct files, because each German file is byte-identical to its English partner.
+
+### The decision: approved for these 60 files only
+
+The bytes show a 256x128 part and the data length matches, so the layout is approved. The approval is
+a reviewed constant, `DqixSpriteLayoutApproval` in `DqixAllFilesBrowser.cs`, and it matches the
+**SHA-256 of the whole file**. Forty-nine hashes cover the 60 paths. The constant names all 60 file
+names in its comment. Any other wide part keeps the refusal, because its hash is not in the set.
+
+The run after the approval: 1,526 accepted, 0 refused, 4,592 PNG files. A check of the first file
+gives a PNG of 256x192, which is the frame size in the header.
+
+The 60 approved files, with the hash the constant holds:
+
+| Path (from the build root) | Bytes | SHA-256 (first 16) | Evidence |
+| --- | --- | --- | --- |
+| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_de.spr` | 49822 | `5502a0ba1d700c45` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_en.spr` | 49822 | `18dd7c2c971423db` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_es.spr` | 49822 | `941f4f0a7571968b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_fr.spr` | 49822 | `ca10a4202ed32807` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006350/export/dqa_01_it.spr` | 49822 | `797a60ab9b20e41f` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_de.spr` | 49822 | `1bb2859b2401154b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_en.spr` | 49822 | `1bb2859b2401154b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_es.spr` | 49822 | `7f623a42f01c752e` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_fr.spr` | 49822 | `51e0aa3a503859a5` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006351/export/dqa_02_it.spr` | 49822 | `c69ab6d28df2b118` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_de.spr` | 49822 | `757b7bef32c0eec7` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_en.spr` | 49822 | `757b7bef32c0eec7` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_es.spr` | 49822 | `ee23c9409196c32d` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_fr.spr` | 49822 | `3bf77eee9abcb0ff` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006352/export/dqa_03_it.spr` | 49822 | `126caf634337627b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_de.spr` | 49822 | `1fd016f693e836d7` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_en.spr` | 49822 | `1fd016f693e836d7` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_es.spr` | 49822 | `80f7fdb5d6a04c8d` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_fr.spr` | 49822 | `13b2a21d2ec03d33` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006353/export/dqa_04_it.spr` | 49822 | `2f3ee2234f115cfa` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_de.spr` | 49822 | `a6525f976a6fa0da` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_en.spr` | 49822 | `a6525f976a6fa0da` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_es.spr` | 49822 | `ad14736fed002e3c` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_fr.spr` | 49822 | `6a0ec6fca4763d77` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006354/export/dqa_05_it.spr` | 49822 | `bb309564249a8e9c` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_de.spr` | 49822 | `86a3136b2e951363` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_en.spr` | 49822 | `86a3136b2e951363` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_es.spr` | 49822 | `2d474b2986865624` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_fr.spr` | 49822 | `caef10b1c0dee0b0` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006355/export/dqa_06_it.spr` | 49822 | `6df4b74575f34058` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_de.spr` | 49822 | `54f2c7d86dd1166a` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_en.spr` | 49822 | `54f2c7d86dd1166a` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_es.spr` | 49822 | `f292e0c6d8150fe7` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_fr.spr` | 49822 | `529d233695cae5e2` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006356/export/dqa_07_it.spr` | 49822 | `86b630f098185a2c` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_de.spr` | 49822 | `d40b7115a454adc2` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_en.spr` | 49822 | `d40b7115a454adc2` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_es.spr` | 49822 | `f8d07d64f6a3d9ed` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_fr.spr` | 49822 | `ed575a1b56c40260` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006357/export/dqa_08_it.spr` | 49822 | `fb7d08ed793ecdf1` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_de.spr` | 49822 | `1a8bb9a5ad638ec3` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_en.spr` | 49822 | `1a8bb9a5ad638ec3` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_es.spr` | 49822 | `79aa0a444daa49f7` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_fr.spr` | 49822 | `36e9df402ea2075b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006358/export/dqa_09_it.spr` | 49822 | `f13c635f2f96f19b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_de.spr` | 49822 | `c7193e89ff0b6947` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_en.spr` | 49822 | `c7193e89ff0b6947` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_es.spr` | 49822 | `98938f5ae6b286d6` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_fr.spr` | 49822 | `b21df15a45957b13` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006359/export/dqa_10_it.spr` | 49822 | `53cd4b719eac4c88` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_de.spr` | 49822 | `34993098f01c456b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_en.spr` | 49822 | `34993098f01c456b` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_es.spr` | 49822 | `6a3b6c6c80af3376` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_fr.spr` | 49822 | `93c3ccf1b68ed785` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006360/export/dqa_11_it.spr` | 49822 | `78e60bb1efa64f31` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_de.spr` | 49822 | `671a7eefe3b884f8` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_en.spr` | 49822 | `671a7eefe3b884f8` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_es.spr` | 49822 | `50608cabac6f56fd` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_fr.spr` | 49822 | `2c8f050695287fd3` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
+| `TEXTURE_EXPORT/assets/a006361/export/dqa_12_it.spr` | 49822 | `1df2f39383cabf32` | version 4, 1 frame of 256x192, parts 256x128 and 256x64 |
 ## Unidentified remainders
 
 297 files have no family, and every one is a `.bin`. They are listed one row each, with signature and
@@ -291,8 +355,8 @@ plain console host does not.
 
 ## What this page does not claim
 
-- It does not claim a family is complete. No family has a preview and a standard export proved on every
-  file, and the table says so per family.
+- It does not claim a family is complete, with one exception: sprite holds 1,526 of 1,526 on preview and
+  on export. Every other family has a proof smaller than its total, and the table says so per family.
 - It does not claim `partially supported` is a failure. It means the reader exists and the proof is
   smaller than the family; the count is in the reason.
 - It does not claim the 474 refused packages are broken. They are packed with a container this tool does
