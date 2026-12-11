@@ -133,6 +133,8 @@ public sealed class DqixAudioPreviewSession : IDisposable
     private DqixPcmDevice device;
     private bool disposed;
     private long generation;
+    private int volume = 100, lastStartMs;
+    private byte[] lastWav;
 
     public bool IsDisposed { get { lock (sync) return disposed; } }
     // True while a decoded WAV is playing; a selection change or Stop clears it, and a buffer that
@@ -142,6 +144,16 @@ public sealed class DqixAudioPreviewSession : IDisposable
     // One word for what the same device reports, whichever source produced the PCM.
     public string State { get { lock (sync) return device == null || device.Finished ? "idle" : device.Paused ? "paused" : "playing"; } }
     public int PositionMs { get { lock (sync) return device == null ? 0 : device.PositionMs; } }
+    public int DurationMs { get { lock (sync) return device == null ? 0 : device.DurationMs; } }
+    // Volume and repeat survive a stop or a seek: a new device inherits both.
+    public int Volume
+    {
+        get { lock (sync) return volume; }
+        set { lock (sync) { volume = Math.Max(0, Math.Min(100, value)); if (device != null) device.Volume = volume; } }
+    }
+    public bool Repeat { get; set; }
+    public byte[] LastWav { get { lock (sync) return lastWav; } }
+    public int LastStartMs { get { lock (sync) return lastStartMs; } }
 
     // A render that runs on a worker must not start audio after the user changed the selection or
     // pressed Stop. Every stop, selection change and accepted play increments this number, and a
@@ -164,6 +176,22 @@ public sealed class DqixAudioPreviewSession : IDisposable
     // value is refused once a stop or a selection change has happened since it was captured.
     public DqixAudioPreviewResult PlayWavIfCurrent(byte[] data, long token)
     {
+        return PlayWavAt(data, token, 0);
+    }
+
+    // Seek re-opens the same WAV at a new start point and bumps the generation first, so a queued
+    // render from before the seek can never start playing over it.
+    public DqixAudioPreviewResult Seek(int positionMs)
+    {
+        byte[] data;
+        lock (sync) { data = lastWav; }
+        if (data == null) return DqixAudioPreviewResult.Failure("nothing-to-seek", "Nothing has played yet; press Play first.");
+        lock (sync) { generation++; StopDevice(); }
+        return PlayWavAt(data, -1, Math.Max(0, positionMs));
+    }
+
+    public DqixAudioPreviewResult PlayWavAt(byte[] data, long token, int startMs)
+    {
         if (data == null || IsDisposed) return DqixAudioPreviewResult.Failure("disposed", "Audio preview session is disposed.");
         DqixAudioPreviewResult validation = ValidatePcmWav(data);
         if (!validation.Success) return validation;
@@ -176,7 +204,8 @@ public sealed class DqixAudioPreviewSession : IDisposable
             {
                 StopDevice();
                 string refusal;
-                device = DqixPcmDevice.Open(data, out refusal);
+                lastWav = data; lastStartMs = Math.Max(0, startMs);
+                device = DqixPcmDevice.Open(data, Math.Max(0, startMs), volume, out refusal);
                 if (device == null)
                     return DqixAudioPreviewResult.Failure("no-audio-device",
                         "Playback needs a Windows waveform-audio device: " + (refusal == null ? "the device could not be opened." : refusal)
@@ -389,17 +418,35 @@ internal sealed class DqixPcmDevice : IDisposable
     [DllImport("winmm.dll")] static extern int waveOutReset(IntPtr device);
     [DllImport("winmm.dll")] static extern int waveOutClose(IntPtr device);
     [DllImport("winmm.dll")] static extern int waveOutGetPosition(IntPtr device, ref MmTime time, int size);
+    [DllImport("winmm.dll")] static extern int waveOutSetVolume(IntPtr device, uint volume);
 
     static readonly int HeaderSize = Marshal.SizeOf(typeof(WaveHeader));
 
     readonly object sync = new object();
     IntPtr device, buffer, header;
     bool prepared;
-    int sampleRate = 1, blockAlign = 2;
+    int sampleRate = 1, blockAlign = 2, durationMs, volume = 100;
     volatile bool paused, finished, closed;
 
     public bool Paused { get { return paused; } }
     public bool Finished { get { return finished; } }
+    public int DurationMs { get { return durationMs; } }
+    // 0 to 100. Applied to the device that is open now and to the next one, so a slider move is heard
+    // at once and stays in force across a seek.
+    public int Volume
+    {
+        get { return volume; }
+        set
+        {
+            volume = Math.Max(0, Math.Min(100, value));
+            lock (sync)
+            {
+                if (device == IntPtr.Zero) return;
+                uint level = (uint)(volume * 0xFFFF / 100);
+                waveOutSetVolume(device, level | (level << 16));
+            }
+        }
+    }
 
     // The driver answers in the unit it supports, not always the one that was asked for, so the unit
     // it reports is converted here instead of being printed as if it were milliseconds. Measured on
@@ -428,6 +475,13 @@ internal sealed class DqixPcmDevice : IDisposable
     // refusal names the call and the winmm code.
     public static DqixPcmDevice Open(byte[] wav, out string refusal)
     {
+        return Open(wav, 0, 100, out refusal);
+    }
+
+    // startMs skips whole frames from the front of the WAV data, so a seek starts the device at the
+    // sample the user asked for instead of replaying the file and hoping for timing.
+    public static DqixPcmDevice Open(byte[] wav, int startMs, int volumePercent, out string refusal)
+    {
         refusal = null;
         DqixWavInfo info = DqixAudioPreviewSession.ReadWavInfo(wav);
         if (info == null) { refusal = "the WAV header could not be read."; return null; }
@@ -445,12 +499,22 @@ internal sealed class DqixPcmDevice : IDisposable
         opened.device = handle;
         opened.sampleRate = info.SampleRate;
         opened.blockAlign = Math.Max(1, info.Channels * info.Bits / 8);
-        opened.buffer = Marshal.AllocHGlobal(info.DataLength);
-        Marshal.Copy(wav, info.DataOffset, opened.buffer, info.DataLength);
+        int bytesPerSecond = info.SampleRate * info.Channels * info.Bits / 8;
+        opened.durationMs = bytesPerSecond <= 0 ? 0 : (int)((long)info.DataLength * 1000L / bytesPerSecond);
+        long skip = 0;
+        if (startMs > 0 && bytesPerSecond > 0)
+        {
+            skip = (long)startMs * bytesPerSecond / 1000L;
+            skip -= skip % opened.blockAlign;
+            if (skip > info.DataLength) skip = info.DataLength;
+        }
+        int remaining = (int)(info.DataLength - skip);
+        opened.buffer = Marshal.AllocHGlobal(remaining);
+        Marshal.Copy(wav, info.DataOffset + (int)skip, opened.buffer, remaining);
         opened.header = Marshal.AllocHGlobal(HeaderSize);
         WaveHeader block = new WaveHeader();
         block.Data = opened.buffer;
-        block.Length = (uint)info.DataLength;
+        block.Length = (uint)remaining;
         Marshal.StructureToPtr(block, opened.header, false);
         status = waveOutPrepareHeader(handle, opened.header, HeaderSize);
         if (status != 0)
@@ -460,6 +524,7 @@ internal sealed class DqixPcmDevice : IDisposable
             return null;
         }
         opened.prepared = true;
+        opened.Volume = volumePercent;
         status = waveOutWrite(handle, opened.header, HeaderSize);
         if (status != 0)
         {

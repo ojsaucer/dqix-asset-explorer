@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
@@ -13,7 +13,7 @@ namespace Dqix.Working
         public static readonly string[] Sections = new string[]
         {
             "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols",
-            "Audio", "Player Preview", "All Files", "Text"
+            "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies"
         };
 
         public sealed class Result
@@ -41,6 +41,66 @@ namespace Dqix.Working
                 }
                 results.Add(result);
             }
+            // The model viewer's controls are part of its contract. A section that opens without them is
+            // not the viewer the directive asks for, and this check needs no visible window.
+            Result controls = new Result { Section = "Models controls" };
+            try
+            {
+                if (viewer.ModelBrowser == null) throw new InvalidOperationException("The Models section did not construct the model browser.");
+                string report = viewer.ModelBrowser.ControlReport();
+                controls.Opened = DqixModelBrowser.MissingControls(report).Count == 0;
+                if (!controls.Opened) controls.Error = "Missing: " + String.Join(", ", DqixModelBrowser.MissingControls(report).ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                controls.Error = failure.ToString();
+            }
+            results.Add(controls);
+            // The texture and sprite viewer keeps the same rule: a control that disappears breaks the
+            // check, and the report names what is there instead of claiming what is not.
+            Result textureControls = new Result { Section = "Textures controls" };
+            try
+            {
+                string report = viewer.TextureControlReport();
+                System.Collections.Generic.List<string> missing = DqixTextureViewer.MissingTextureControls(report);
+                textureControls.Opened = missing.Count == 0;
+                if (!textureControls.Opened) textureControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                textureControls.Error = failure.ToString();
+            }
+            // The archive and file viewer: its ancestry path is the only way to the members, so a
+            // missing control there costs the most resources.
+            Result archiveControls = new Result { Section = "Archive controls" };
+            try
+            {
+                if (viewer.AllFilesBrowser == null) throw new InvalidOperationException("The All Files section did not construct the browser.");
+                string report = viewer.AllFilesBrowser.ArchiveControlReport();
+                System.Collections.Generic.List<string> missing = DqixAllFilesBrowser.MissingArchiveControls(report);
+                archiveControls.Opened = missing.Count == 0;
+                if (!archiveControls.Opened) archiveControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                archiveControls.Error = failure.ToString();
+            }
+            // The audio and movie viewers: transport, volume, seek, duration, repeat and every visible
+            // export, with the generation guard that refuses a stale render.
+            Result audioControls = new Result { Section = "Audio controls" };
+            try
+            {
+                if (viewer.AudioBrowser == null) throw new InvalidOperationException("The Audio section did not construct the browser.");
+                string report = viewer.AudioBrowser.AudioControlReport();
+                System.Collections.Generic.List<string> missing = DqixAudioBrowser.MissingAudioControls(report);
+                audioControls.Opened = missing.Count == 0;
+                if (!audioControls.Opened) audioControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure)
+            {
+                audioControls.Error = failure.ToString();
+            }
+            results.Add(audioControls);            results.Add(archiveControls);            results.Add(textureControls);
             return results;
         }
     }

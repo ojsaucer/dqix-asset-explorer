@@ -39,6 +39,16 @@ public sealed class DqixModelRasterOptions
     // box-downsampled. 1 disables it. The DS anti-aliases opaque polygon edges only (never texture
     // interiors), so this is a display refinement, not texture filtering. Clamped to 1..4 at render.
     public int Supersample = 1;
+    // Off keeps the unlit look the preview shipped with; on shades every triangle with the retained
+    // ambient and directional light, using the model's own normals.
+    public bool Lighting;
+    // Draws triangle edges instead of filled triangles. Texture work is skipped, so the result is
+    // geometry only, as the control says.
+    public bool Wireframe;
+    // Line pairs drawn over the finished frame in view space. The browser supplies the rest-pose
+    // skeleton; nothing here invents a joint position.
+    public List<Point3D[]> OverlayLines = new List<Point3D[]>();
+    public int OverlayR = 255, OverlayG = 220, OverlayB = 90;
 }
 
 // Orbit camera with the exact parameterisation used by the retained WPF presenter, so camera
@@ -190,6 +200,8 @@ public static class DqixModelRasterizer
         Vector3D right = Vector3D.CrossProduct(forward, new Vector3D(0, 1, 0));
         if (right.LengthSquared < 1e-18) right = new Vector3D(1, 0, 0); else right.Normalize();
         Vector3D up = Vector3D.CrossProduct(right, forward); up.Normalize();
+        Vector3D light = options.LightDirection;
+        if (light.LengthSquared > 1e-18) light.Normalize();
 
         double tanHalf = Math.Tan(camera.FieldOfView * Math.PI / 180.0 / 2.0);
         double aspect = frame.Width / (double)frame.Height;
@@ -214,16 +226,41 @@ public static class DqixModelRasterizer
                 var b = View(part.Positions[i1], textured ? part.UV[i1] : default(WpfPoint), eye, right, up, forward);
                 var c = View(part.Positions[i2], textured ? part.UV[i2] : default(WpfPoint), eye, right, up, forward);
 
-                // Models are rendered unlit to match the in-game appearance more closely.
-                double shade = 1.0;
+                // Unlit by default, to keep the in-game appearance; Lighting shades with the normals.
+                double shade = options.Lighting ? Shade(part, i0, i1, i2, light, options) : 1.0;
 
                 var clipped = ClipNear(new[] { a, b, c }, near);
+                if (options.Wireframe)
+                {
+                    int wr = part.HasFlatColor ? ClampByte(part.FlatR) : 200;
+                    int wg = part.HasFlatColor ? ClampByte(part.FlatG) : 200;
+                    int wb = part.HasFlatColor ? ClampByte(part.FlatB) : 200;
+                    for (int k = 0; k < clipped.Count; k++)
+                        Segment(frame, Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
+                            Project(clipped[(k + 1) % clipped.Count], tanHalf, aspect, frame.Width, frame.Height), wr, wg, wb);
+                    continue;
+                }
                 for (int k = 2; k < clipped.Count; k++)
                     Raster(frame, Project(clipped[0], tanHalf, aspect, frame.Width, frame.Height),
                         Project(clipped[k - 1], tanHalf, aspect, frame.Width, frame.Height),
                         Project(clipped[k], tanHalf, aspect, frame.Width, frame.Height),
                         texture, shade, opaque, options.Sampling == DqixModelSampling.Bilinear, token,
                          part.HasFlatColor, part.FlatR, part.FlatG, part.FlatB, part);
+            }
+        }
+        // Overlay lines last, so a skeleton is never hidden by a triangle it belongs to. The depth test
+        // is skipped on purpose: a bone inside the body must still be visible.
+        if (options.OverlayLines != null && options.OverlayLines.Count > 0)
+        {
+            foreach (Point3D[] pair in options.OverlayLines)
+            {
+                if (pair == null || pair.Length < 2 || pair[0] == null || pair[1] == null) continue;
+                ViewVertex start = View(pair[0], default(WpfPoint), eye, right, up, forward);
+                ViewVertex end = View(pair[1], default(WpfPoint), eye, right, up, forward);
+                if (start.Z < near || end.Z < near) continue;
+                Segment(frame, Project(start, tanHalf, aspect, frame.Width, frame.Height),
+                    Project(end, tanHalf, aspect, frame.Width, frame.Height),
+                    options.OverlayR, options.OverlayG, options.OverlayB);
             }
         }
         return submitted;
@@ -255,6 +292,34 @@ public static class DqixModelRasterizer
                 t[o] = (byte)(b / samples); t[o + 1] = (byte)(g / samples); t[o + 2] = (byte)(r / samples); t[o + 3] = 255;
             }
         }
+    }
+
+    static int ClampByte(double value)
+    {
+        if (value < 0) return 0;
+        if (value > 255) return 255;
+        return (int)value;
+    }
+
+    // One-pixel line without a depth test, clamped to the frame. Triangle edges and overlay lines only.
+    static void Segment(DqixModelFrame frame, ScreenVertex a, ScreenVertex b, int r, int g, int blue)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y;
+        int steps = (int)Math.Ceiling(Math.Max(Math.Abs(dx), Math.Abs(dy)));
+        if (steps <= 0) { Plot(frame, (int)Math.Round(a.X), (int)Math.Round(a.Y), r, g, blue); return; }
+        if (steps > 8192) steps = 8192;
+        for (int i = 0; i <= steps; i++)
+        {
+            double t = (double)i / steps;
+            Plot(frame, (int)Math.Round(a.X + dx * t), (int)Math.Round(a.Y + dy * t), r, g, blue);
+        }
+    }
+
+    static void Plot(DqixModelFrame frame, int x, int y, int r, int g, int b)
+    {
+        if (x < 0 || y < 0 || x >= frame.Width || y >= frame.Height) return;
+        int i = (y * frame.Width + x) * 4;
+        frame.Pixels[i] = (byte)b; frame.Pixels[i + 1] = (byte)g; frame.Pixels[i + 2] = (byte)r; frame.Pixels[i + 3] = 255;
     }
 
     static ViewVertex View(Point3D p, WpfPoint uv, Point3D eye, Vector3D right, Vector3D up, Vector3D forward)
