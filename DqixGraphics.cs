@@ -541,6 +541,24 @@ public static class DqixGraphics
     public static List<PacEntry> ReadPac(byte[] data)
     {
         List<PacEntry> entries = new List<PacEntry>();
+        // A NARC is its own container and gets its own branch. Every other format keeps the refusal
+        // below, because a reader that guesses is worse than no reader. A NARC that fails to parse
+        // keeps its named refusal and is never returned as a short list.
+        if (NarcReader.IsNarc(data))
+        {
+            NarcFile narc = NarcReader.Read(data);
+            Require(narc.Error == null, "NARC refused: " + narc.Error);
+            foreach (NarcMember member in narc.Members)
+            {
+                PacEntry narcEntry = new PacEntry();
+                narcEntry.Name = member.Name;
+                narcEntry.Data = member.Data;
+                narcEntry.Index = entries.Count;
+                narcEntry.DataOffset = member.Start;
+                entries.Add(narcEntry);
+            }
+            return entries;
+        }
         int offset = 0;
         while (true)
         {

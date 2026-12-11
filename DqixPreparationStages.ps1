@@ -92,14 +92,14 @@ function Get-DqixPreparationRegistry {
         Directory = 'SYMBOL_LIBRARY_ROM'
         Upstream  = @('extraction')
         Files     = @($declared + @('DqixRomSymbolExtractor.cs', 'DqixSymbols.cs', 'DqixGraphics.cs',
-            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs',
+            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixNarc.cs', 'DqixGp2Extractor.cs',
             'DqixLzDecompressor.cs', 'DqixArchiveExtraction.cs'))
     }
     $stages['textures'] = [pscustomobject]@{
         Directory = 'TEXTURE_EXPORT'
         Upstream  = @('extraction')
         Files     = @($declared + @('DqixRomImport.cs', 'DqixArchiveExtraction.cs',
-            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixGp2Extractor.cs', 'DqixLzDecompressor.cs'))
+            'DqixAssetContainers.cs', 'DqixGpcVerifier.cs', 'DqixNarc.cs', 'DqixGp2Extractor.cs', 'DqixLzDecompressor.cs'))
     }
     $stages['2d'] = [pscustomobject]@{
         Directory = 'TEXTURE_2D'
