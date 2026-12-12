@@ -485,3 +485,73 @@ was committed.
 - **Frame gap stays ours.** The mirrored pair and the vertical Y are data facts, not a
   proof of handedness. Do not publish a world transform until the missing measurement is
   supplied or a second source is found.
+## Typed columns for placement, fourth pass (2026-12-12): both dialects, and the count
+
+Driver `tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1` (ROM-reading; not a root
+`Test-Dqix*.ps1`, so `tests/registry.json` needs it listed only if the registry holds every
+reader driver). It decodes **1,350** area files, **26,817** instructions, **17** opcodes,
+**0** refusals, in `%TEMP%` only.
+
+### One table, both dialects, columns by name
+
+Use these column names in the viewer. Each name says what the value is; none is a position in
+the record. The driver writes them in this order:
+
+| column | meaning |
+|---|---|
+| `area` | area code, for example `C01M14` |
+| `source` | `amdj` or `ambl`: which of the pair the script came from |
+| `member` | the script member name inside that archive |
+| `index` | the instruction's ordinal inside the script |
+| `opcode` | the instruction code as stored, four hex digits |
+| `argc` | how many arguments the instruction carries |
+| `kinds` | one digit per argument: `0` text, `1` integer, `2` float, from the type map |
+| `args` | the argument values in order, `|`-separated; text arguments appear as their string offset |
+| `texts` | the text arguments' decoded strings, in order |
+
+### What each dialect means, and what stays raw
+
+| opcode | meaning proved | stays raw |
+|---|---|---|
+| `0x6F` | placement of a declared model: key, resource, position, parent, scale, rotation, flags | the 7- and 13-argument dialects (6 and 69 records) |
+| `0x73` | placement position of an object: kind, position X/Y/Z, three unnamed numbers, two unnamed angles | the kind, the three numbers, the two angles |
+| `0x74` | the record that always follows `0x73`; 16 argument shapes | every shape beyond the pair rule |
+| `0x72` | a link to another area: target name, a position, a second position triple | what the second triple is (not the counterpart position) |
+| `0x6C` | resource declaration | the kind and the last argument |
+| `0x65` | scene group: name and five words | the five words |
+
+### What the app must change
+
+`DqixAreaModelManifest` counts placements from the `.bmdj` only, so `C01M14` reports 27 where
+the area holds 48. Both counts are now measured per area (669 areas, 7,953 placements: 5,652
+`0x6F` and 2,301 `0x73`), and the CSV above gives the per-area split. The viewer should show
+`placements_0x6f` and `placements_0x73` apart, and should not merge them into one number
+until the `0x74` shapes are named.
+
+### Counts for the checkout gate
+
+| | |
+|---|---:|
+| Area files decoded | 1,350 |
+| Scene instructions | 26,817 |
+| Refused files | 0 |
+| `0x6F` placements | 5,652 |
+| `0x73`/`0x74` pairs | 2,301, each `0x73` followed by exactly one `0x74` |
+| `0x72` records | 978 |
+| Areas with a placement | 669 |
+
+The driver exits 0 only when every file parses, both counts of `0x73` and `0x74` agree and
+equal the adjacent-pair count, every `0x73` has nine arguments, and each dialect appears only
+in its own script.
+
+### Still refused, with the measurement that would settle it
+
+- **Coordinate frame.** Handedness, rotation order and world offset stay unproved. Two
+  reciprocal `0x72` pairs were read: no axis agrees in both, so the record's second triple is
+  not the counterpart position. The measured examples are in
+  `docs/workbench/placement-dialects-2026-12-12.md`. Missing measurement: one known
+  map-space position for a named placement from outside these scripts.
+- **NPC identity.** 0 of 26,817 instructions name a character archive; 0 of 7,953 placements
+  carry a character id or name; `0x74` has 16 argument shapes and no single id column.
+  Missing measurement: a decoded table or opcode that pairs a placement, or its model name,
+  with a character id or name.

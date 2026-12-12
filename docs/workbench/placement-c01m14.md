@@ -76,3 +76,18 @@ position for a named placement, from a source other than this script.
   both SHA-256 values.
 - `Get-DqixAreaModelManifest.ps1 -UnpackedDirectory .../a03-ws2/UNPACKED -Areas C01M14`
   wrote `dqix-area-model-manifest.json`: 1 area surveyed, 1 supported, 0 blocked.
+## Correction, 2026-12-12: the area holds 48 placements, not 27
+
+The manifest reads the AMDJ scene script (`C01M1400.bmdj`, opcode `0x6F`) only. The AMBL
+scene script of the same area (`C01M1400.bmbl`) holds a second placement dialect, the
+`0x73`/`0x74` pair: **21 more placements**, each `0x73` with nine arguments followed
+immediately by its `0x74`. So the area has 27 + 21 = **48 placements**.
+
+The measured facts above stay correct for the dialect they describe: 27 of 27 `0x6F`
+placements join to a declaration and 18 of 18 to a stored `BMD0` model. The 21 `0x73`
+placements use positions in the same area-local frame and the same units (for example
+`9.5, 0, -23` and `-5.014, 0.8, -21.35`), and they carry no resource name, so no model join
+is claimed for them.
+
+The full corpus count is in `docs/workbench/placement-dialects-2026-12-12.md`: 5,652 `0x6F`
+records and 2,301 `0x73`/`0x74` pairs over 669 areas.
