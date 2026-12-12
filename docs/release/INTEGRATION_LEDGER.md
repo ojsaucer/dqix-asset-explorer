@@ -198,8 +198,27 @@ So an edit to one copy does nothing for the other. The `DqixTextureViewer.cs` "d
 export fix did nothing until the same change landed in the compiled copy.
 
 Ruling recorded here: `src/DqixDesktop` is the copy the shipped app runs. The root copies serve the
-PowerShell host only, and a change must land in both or in neither. No guard yet catches a one-copy edit;
-that is open.
+PowerShell host only, and a change must land in both or in neither. The release gate fails on a new pair
+with no reason (`Test-DqixReleaseSafety.ps1`).
+
+Who uses which copy, one line per pair:
+
+| File | Assembly and host that uses each |
+|---|---|
+| `DqixTextureViewer.cs` | `DqixDesktop` assembly (net10.0-windows, WinForms) uses `src\DqixDesktop`; Windows PowerShell 5.1 `Add-Type` host uses the root copy |
+| `DqixModelResources.cs` | same split |
+| `DqixResearchStore.cs` | same split |
+| `DqixTextureCatalog.cs` | same split |
+| `DqixTextureExport.cs` | same split |
+| `DqixViewerStartup.cs` | same split |
+
+The root (hub) copies are **dev-only**: they exist so the PowerShell host and its suites can compile, and
+they must never appear inside a release bundle. If one appears there, the bundle is wrong, not the copy.
+
+The six stay because the binding differs: the root copy takes `PSObject` rows from PowerShell, the
+`src\DqixDesktop` copy takes `DqixRow` from the app. Rewriting a binding during stabilization is a design
+change. The eventual fix is one source that generates both bindings, never two copies kept in step by
+hand. Until then, the guard is the safety net.
 
 ## 11. Artifact of record
 
