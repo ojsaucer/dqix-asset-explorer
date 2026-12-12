@@ -994,6 +994,91 @@ namespace Dqix
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
                 }
+                if (HasSwitch(args, "-MovieChecks"))
+                {
+                    int problems = 0;
+                    string movieRoot = Path.Combine(Path.GetTempPath(), "v1-04-movie-check-" + Guid.NewGuid().ToString("N").Substring(0, 12));
+                    Directory.CreateDirectory(movieRoot);
+                    viewer.NavigateTo("Movies");
+                    Application.DoEvents();
+                    Label movieStatus = null;
+                    ListBox movies = null;
+                    Pump(120000, delegate
+                    {
+                        Control[] labels = viewer.Controls.Find("MovieStatus", true);
+                        movieStatus = labels.Length > 0 ? labels[0] as Label : null;
+                        Control[] lists = viewer.Controls.Find("MoviesPage", true);
+                        if (lists.Length > 0) foreach (Control child in lists[0].Controls) { }
+                        Control[] listFound = viewer.Controls.Find("MovieList", true);
+                        movies = listFound.Length > 0 ? listFound[0] as ListBox : null;
+                        return movies != null && movies.Items.Count > 0;
+                    });
+                    Console.Out.WriteLine("MOVIES page: " + (movies == null ? "no list" : movies.Items.Count + " movie(s)") + "; " + (movieStatus == null ? "(no status line)" : movieStatus.Text));
+                    if (movies == null || movies.Items.Count == 0) { Console.Out.WriteLine("MOVIES: no movie to play"); viewer.Dispose(); return 1; }
+                    movies.SelectedIndex = 0;
+                    Application.DoEvents();
+                    string moviePath = movies.Items[0].ToString();
+                    Console.Out.WriteLine("MOVIES selected: " + Path.GetFileName(moviePath) + "; " + DqixMovieTools.Describe(moviePath));
+                    Console.Out.WriteLine("MOVIES ffmpeg: " + (DqixMovieTools.Source ?? "not found - " + DqixMovieTools.MissingReason));
+                    // Play, then stop. A stop must leave no child process and no hang.
+                    Control[] moviePages = viewer.Controls.Find("MoviesPage", true);
+                    Control moviePage = moviePages.Length > 0 ? moviePages[0] : null;
+                    Control[] playButtons = moviePage == null ? new Control[0] : moviePage.Controls.Find("PlayMovie", true);
+                    if (moviePage != null) { Control[] scopedStatus = moviePage.Controls.Find("MovieStatus", true); if (scopedStatus.Length > 0) movieStatus = scopedStatus[0] as Label; }
+                    // Two pages have a button with this name; take the one the user can press.
+                    Button playMovie = playButtons.Length > 0 ? playButtons[0] as Button : null;
+                    foreach (Control candidate in playButtons) { Button asButton = candidate as Button; Console.Out.WriteLine("MOVIES play button: enabled " + (asButton != null && asButton.Enabled) + ", visible " + (asButton != null && asButton.Visible)); }
+                    if (playMovie != null)
+                    {
+                        DateTime started = DateTime.UtcNow;
+                        RaiseClick(playMovie);
+                        Application.DoEvents();
+                        DqixMoviePlayer player = moviePage == null ? null : FindPlayer(moviePage);
+                        Pump(20000, delegate { return player != null && player.FramesShown > 0; });
+                        Console.Out.WriteLine("MOVIES player status: " + (player == null ? "(no player)" : player.StatusText));
+                        Console.Out.WriteLine("MOVIES play EXERCISED: frames shown " + (player == null ? "?" : player.FramesShown.ToString()) + " after " + (int)(DateTime.UtcNow - started).TotalMilliseconds + " ms; " + (movieStatus == null ? "" : movieStatus.Text));
+                        if (player == null || player.FramesShown < 1) problems++;
+                        Pump(1500, delegate { return true; });
+                        Console.Out.WriteLine("MOVIES frames after 1.5 s: " + (player == null ? "?" : player.FramesShown.ToString()) + "; " + (movieStatus == null ? "" : movieStatus.Text));
+                        DateTime stopping = DateTime.UtcNow;
+                        Control[] stopButtons = moviePage == null ? new Control[0] : moviePage.Controls.Find("StopMovie", true);
+                        if (stopButtons.Length > 0) RaiseClick((Button)stopButtons[0]);
+                        Application.DoEvents();
+                        Pump(20000, delegate { return player == null || !player.Playing; });
+                        Console.Out.WriteLine("MOVIES stop EXERCISED: playing=" + (player != null && player.Playing) + " stop took " + (int)(DateTime.UtcNow - stopping).TotalMilliseconds + " ms; " + (movieStatus == null ? "" : movieStatus.Text));
+                        if (player != null && player.Playing) problems++;
+                    }
+                    Console.Out.WriteLine("MOVIES frame step: no such control on this page, so it is not available");
+                    // Export the MP4 with the same code the button uses, into a folder that does not exist.
+                    try
+                    {
+                        string mp4 = Path.Combine(movieRoot, "new", Path.GetFileNameWithoutExtension(moviePath) + ".mp4");
+                        string said = DqixMovieTools.ExportMp4(moviePath, mp4);
+                        FileInfo info = new FileInfo(mp4);
+                        string hash;
+                        using (var sha = System.Security.Cryptography.SHA256.Create())
+                            hash = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(mp4))).Replace("-", "").ToLowerInvariant();
+                        Console.Out.WriteLine("MOVIES export EXERCISED: " + said);
+                        Console.Out.WriteLine("MOVIES export file: " + info.Name + " " + info.Length + " bytes, sha256 " + hash);
+                        // Duration, frame size and rate, read back by FFmpeg itself.
+                        System.Diagnostics.ProcessStartInfo read = new System.Diagnostics.ProcessStartInfo(DqixMovieTools.Locate(), "-hide_banner -i \"" + mp4 + "\"")
+                        { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
+                        using (System.Diagnostics.Process reader = System.Diagnostics.Process.Start(read))
+                        {
+                            string text = reader.StandardError.ReadToEnd();
+                            string line = "";
+                            foreach (string candidate in text.Split(new char[] { '\n' }))
+                                if (candidate.Contains("Duration:")) { line = candidate.Trim(); break; }
+                            Console.Out.WriteLine("MOVIES export read-back: " + line);
+                            foreach (string candidate in text.Split(new char[] { '\n' }))
+                                if (candidate.Contains("Video:")) { Console.Out.WriteLine("MOVIES export video: " + candidate.Trim()); break; }
+                        }
+                    }
+                    catch (Exception error) { Console.Out.WriteLine("MOVIES export refused: " + error.Message); problems++; }
+                    Console.Out.WriteLine("MOVIE CHECKS: " + problems + " problem(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
                 if (HasSwitch(args, "-ModelOpen"))
                 {
                     // One model, opened by the page and timed. No other check runs, so one number
@@ -2883,6 +2968,38 @@ namespace Dqix
         }
 
         // The camera as text, so the check never needs the geometry type by name.
+        // A headless window never shows its children, so Button.PerformClick does nothing. Raise Click itself.
+        static void RaiseClick(Button button)
+        {
+            if (button == null) return;
+            System.Reflection.MethodInfo onClick = typeof(Button).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            if (onClick != null) onClick.Invoke(button, new object[] { EventArgs.Empty });
+        }
+
+        static ListBox FindListBox(Control root)
+        {
+            foreach (Control child in root.Controls)
+            {
+                ListBox list = child as ListBox;
+                if (list != null) return list;
+                ListBox deeper = FindListBox(child);
+                if (deeper != null) return deeper;
+            }
+            return null;
+        }
+
+        static DqixMoviePlayer FindPlayer(Control root)
+        {
+            foreach (Control child in root.Controls)
+            {
+                DqixMoviePlayer found = child as DqixMoviePlayer;
+                if (found != null) return found;
+                DqixMoviePlayer deeper = FindPlayer(child);
+                if (deeper != null) return deeper;
+            }
+            return null;
+        }
+
         static string Between(string text, string open, string close)
         {
             int start = text.IndexOf(open, StringComparison.Ordinal);

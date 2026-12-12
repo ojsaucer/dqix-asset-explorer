@@ -18,7 +18,7 @@ namespace Dqix.Working
     public sealed class MoviesPage : UserControl
     {
         public const int MaxMovies = 2000;
-        readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+        readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, Name = "MovieList", AccessibleName = "Movies in this workspace" };
         readonly TextBox details = new TextBox
         {
             Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
