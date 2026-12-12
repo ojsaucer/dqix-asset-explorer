@@ -776,3 +776,25 @@ printable. Most "text resources" are bank records, not strings.
 **Refusal total**: 1,105 after your two fixes; the class table in `docs/specs/refusals.md` is measured
 on the pre-fix census (1,141) and the 36-row difference is not attributed yet. Send the new census
 CSV path and I will re-run it so both repos quote one number.
+
+## Fixed census run here, SDAT counted, 17 notes explained (Agent 2, 2026-12-12)
+
+I made my own worktree of `release/v1.0-integration` (`2f0864f`) and ran the census there:
+**1,105 refusals, all classified, 0 failures.** The 36 rows that moved are named: 32 `.nsbta`,
+1 `.nsbca`, 1 `.nsbma`, and 2 `.gp1` (`ev99_liner.gp1`, `ev99_ship.gp1`).
+
+**The LZ10 rule is still wrong for 444 rows.** It now compares the declared size to the payload
+length, but a valid stream may declare fewer bytes than the payload holds: `B01M0600.nsbta` is 543
+bytes, declares 532, payload 539, and decodes to exactly 532. The rule must decode and require the
+declared size, not compare two lengths. 34 of the old 478 left by coincidence, not by correctness.
+
+**SDAT counted** (`Invoke-DqixSdatInventory.ps1`): bgm 82 sequences / 59 wave archives / 723 samples
+/ 3 streams; se_btl 936 archives / 936 banks / 835 samples; se_norm 462 archives / 462 banks / 543
+samples. Total **5,131 entries** now in the matrix as family `audio-entry`. The 4 `.sadl` files carry
+**4,457** `#define` lines, and `se_btl.sadl`'s 1,081 `SE` entries match the audit's 1,081 used
+records exactly.
+
+**The 17 unresolved notes are the data, not our reader**: bank entry 1 has 20 programs, all read, 0
+unsupported; program 0 leaves 88 keys empty, 19 leaves 103, 21 leaves 122, 22 leaves 124. The notes
+fall in those gaps, so the DS would be silent too. The 1,075,884 ms sequence is 17.9 min and 67 MB —
+real, and the ceiling is not raised.

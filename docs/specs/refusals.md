@@ -1,14 +1,33 @@
-# Refusals: what the 1,141 refused rows are
+# Refusals: what the 1,105 refused rows are
 
 Reader: `tests/readers/coverage/Invoke-DqixRefusalStudy.ps1` (read-only).
 Measured on the USA release, ROM SHA-256 `a5bbe96f…59b32`. Exit 0 only when every refused row
 has a class with its own evidence and the classes sum to the refused count.
 
-**Current census total: 1,105 refusals** (Agent 1 applied the two fixes this study asked for: payload
-length for LZ10, and PAC plus prefixed-magic probes). The six-reason table below was measured on the
-**pre-fix** census and sums to **1,141**; the 36-row difference is not yet attributed, because the
-class study must be re-run on the new census CSV before the two repos quote one number. Use 1,105
-for any headline count. Each row is read at its true ROM offset (member
+**Measured on the fixed census** (`release/v1.0-integration` at `2f0864f`, own worktree, census run
+here on 2026-12-12): **1,105 refusals, all classified, 0 failures.** Both repos quote 1,105.
+
+Classes on the fixed census: `bit-length-prefixed` 628, `lz10-decoded` **444**,
+`unexplained` 14, `plain-table` 12, `pac-chain` 5, `gpc-prefixed` **2**. Sum 1,105.
+
+### The 36 rows that moved, by name
+
+| rows | class before | what changed |
+|---|---|---|
+| 32 `.nsbta` | `lz10-decoded` or `lz10-decoded-is-file-size` | the new payload-length rule accepts them; example `B01M05.amdj!B01M05N1.nsbta`, 420 B |
+| 1 `.nsbca` | `lz10-decoded` | same rule |
+| 1 `.nsbma` | `lz10-decoded` | same rule |
+| 2 `.gp1` (`data/data/effect/ev99_liner.gp1`, `ev99_ship.gp1`) | `gpc-prefixed` | the new prefixed-magic probe reads them |
+| **36** | | full list: `rows-that-moved.csv` from the diff of the two runs |
+
+### The LZ10 rule is still wrong for 444 rows
+
+The fix compares the declared size to the **payload** length. That is still too strict, because a
+valid stream may declare **fewer** bytes than the payload holds: `B01M0600.nsbta` is 543 bytes,
+declares **532**, payload 539, and the stream decodes to exactly 532 bytes. The only honest test is
+**decode the stream and require the declared size to be reached**; a declared size below the payload
+is normal slack, not a defect. So 444 rows remain false refusals, and 34 of the old 478 only left
+because their declared size happened to exceed the payload. Each row is read at its true ROM offset (member
 offsets are relative to their container, so the reader sums the chain) and put through named
 tests. **No class is a format name unless the project already has that format.** Where a class
 is only a byte pattern, it is called a pattern.
@@ -60,13 +79,13 @@ is only a byte pattern, it is called a pattern.
 
 | group | rows | resolution |
 |---|---|---|
-| "declared decoded size does not exceed the packed length" | 478 | **false refusal**: valid LZ10 |
-| "no NARC or GPC1/GPC2 magic" | 349 | 345 bit-length pattern, 2 PAC-shaped only, 2 GPC at offset 5 |
+| "declared decoded size does not exceed the packed payload length" | 444 | **false refusal**: valid LZ10 (the rule still compares sizes instead of decoding) |
+| "no NARC, GPC1/GPC2 (plain or prefixed) or PAC magic" | 347 | 345 bit-length pattern, 2 PAC-shaped only |
 | "type byte is not LZ10" | 307 | 279 bit-length pattern (`.bmmp`), 12 plain table, 3 PAC chain (decoded), 13 unexplained |
 | "declared decoded size is below the payload header" | 4 | 4 bit-length pattern |
-| "shorter than a GPC header" | 2 | 2 GPC at offset 5 |
+| "shorter than a GPC header (32 bytes)" | 2 | 2 GPC at offset 5 |
 | "no `#def` header" | 1 | 1 unexplained (ASCII text) |
-| **total** | **1,141** | **481 decoded (478 LZ10 + 3 `.dat` chains), 6 identified but not decoded (4 GPC magic, 2 PAC-shaped), 640 described, 14 unexplained** |
+| **total** | **1,105** | **447 decoded (444 LZ10 + 3 `.dat` chains), 4 identified but not decoded (2 GPC magic, 2 PAC-shaped), 640 described, 14 unexplained** |
 
 ## Hand to master
 

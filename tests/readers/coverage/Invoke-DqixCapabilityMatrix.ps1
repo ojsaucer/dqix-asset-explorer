@@ -11,6 +11,7 @@ param(
     [Parameter(Mandatory = $true)][string]$RefusalCsv,
     [string]$PacCsv,
     [string]$ChainRefusedCsv,
+    [string]$SdatCsv,
     [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -63,6 +64,7 @@ $examples = @{
     'texture'  = 1
     'animation' = 478
     'package'  = 121
+    'audio-entry' = 5131
 }
 
 function Decoded($r) {
@@ -124,6 +126,50 @@ foreach ($r in $rows) {
             evidence                   = $g.evidence
         })
 }
+# SDAT entries: the audio population the census cannot see, added as its own family.
+$sdatRows = 0
+if ($SdatCsv -and (Test-Path -LiteralPath $SdatCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $SdatCsv)) {
+        $kinds = [ordered]@{
+            'sequence'         = [int]$s.sequences
+            'sequence-archive' = [int]$s.sequence_archives
+            'bank'             = [int]$s.banks
+            'wave-archive'     = [int]$s.wave_archives
+            'sample'           = [int]$s.samples
+            'stream'           = [int]$s.streams
+        }
+        foreach ($k in $kinds.Keys) {
+            $count = $kinds[$k]
+            # Only sequences, sequence archives, samples and streams have a measured standard export.
+            $std = 'no'; $limit = 'A container list entry has no standard interchange format; the stored bytes are kept.'
+            if ($k -eq 'sequence' -or $k -eq 'sequence-archive' -or $k -eq 'sample' -or $k -eq 'stream') {
+                $std = 'yes'; $limit = 'WAV is a render, not the stored bytes; 17 notes of music sequence 1 have no key range and stay silent.'
+            }
+            for ($i = 1; $i -le $count; $i++) {
+                $oid = 'sdat:' + $s.path + ':' + $k + ':' + $i
+                $spath = $s.path + '#' + $k + '[' + $i + ']'
+                $rowsOut.Add([pscustomobject]@{
+                        occurrence_id              = $oid
+                        layer                      = 'sdat'
+                        path                       = $spath
+                        family                     = 'audio-entry'
+                        discovered                 = 'yes'
+                        identified                 = 'yes'
+                        structurally_decoded       = 'yes'
+                        decode_basis               = 'measured here (SDAT list)'
+                        previewable                = 'not tested'
+                        original_byte_exportable   = 'yes'
+                        standard_format_exportable = $std
+                        fidelity_limits            = $limit
+                        refusal_reason             = ''
+                        claim_basis                = "SDAT list count from $($s.path)"
+                        evidence                   = 'sdat-inventory.csv'
+                    })
+                $sdatRows++
+            }
+        }
+    }
+}
 $csvPath = Join-Path $Out 'capability-matrix.csv'
 $rowsOut | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
 
@@ -149,6 +195,8 @@ $summary | Export-Csv -LiteralPath (Join-Path $Out 'capability-by-family.csv') -
 $totals = [pscustomobject]@{
     schema            = 'dqix-capability-matrix-1'
     rows              = $rowsOut.Count
+    census_rows       = $rows.Count
+    sdat_rows         = $sdatRows
     identified_yes    = @($rowsOut | Where-Object { $_.identified -eq 'yes' }).Count
     decoded_yes       = @($rowsOut | Where-Object { $_.structurally_decoded -eq 'yes' }).Count
     decoded_notproved = @($rowsOut | Where-Object { $_.structurally_decoded -eq 'not proved' }).Count

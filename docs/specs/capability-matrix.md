@@ -1,9 +1,11 @@
 # Capability matrix: one row per resource
 
 Reader: `tests/readers/coverage/Invoke-DqixCapabilityMatrix.ps1` (read-only).
-Output: `capability-matrix.csv` (**70,211 rows**, one per resource occurrence),
-`capability-by-family.csv`, `capability-totals.json`.
-Measured 2026-12-12 on the USA release, ROM SHA-256 `a5bbe96f…59b32`.
+Output: `capability-matrix.csv` (**75,342 rows**: 70,211 census occurrences + **5,131 SDAT
+entries**), `capability-by-family.csv`, `capability-totals.json`.
+Measured 2026-12-12 on the USA release, ROM SHA-256 `a5bbe96f…59b32`, against the fixed census from
+`release/v1.0-integration` (`2f0864f`). The census rows and the SDAT rows are counted apart and never
+added into one claim: 70,211 + 5,131 = 75,342.
 
 ## Fields
 
@@ -37,16 +39,16 @@ The `structurally_decoded` rule:
 
 | field | count |
 |---|---|
-| rows | 70,211 |
-| `identified` = yes | 69,654 |
-| `structurally_decoded` = yes | 36,416 |
+| rows | 75,342 (70,211 census + 5,131 SDAT) |
+| `identified` = yes | 74,785 |
+| `structurally_decoded` = yes | 41,547 |
 | `structurally_decoded` = not proved | **32** (2 PAC-shaped `.pac` + 30 NARC-at-offset-5 members) |
-| `structurally_decoded` = no | 658 |
-| `structurally_decoded` = unchecked | 33,105 |
-| `standard_format_exportable` = yes | 25,804 |
+| `structurally_decoded` = no | 656 |
+| `structurally_decoded` = unchecked | 33,107 |
+| `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
-| `standard_format_exportable` = no | 14,383 |
-| families | 24 |
+| `standard_format_exportable` = no | 15,930 |
+| families | 25 |
 
 ## By family
 
@@ -76,6 +78,7 @@ The `structurally_decoded` rule:
 | sound-defines | 4 | 3 | 0 | 1 | 0 | no |
 | minimap-manifest | 3 | 0 | 0 | 0 | 3 | no |
 | audio | 3 | 3 | 0 | 0 | 0 | yes (WAV, 3 renders) |
+| audio-entry | **5,131** | 5,131 | 0 | 0 | 0 | yes (WAV render; containers no) |
 
 ## Sampled three per family
 
@@ -143,10 +146,15 @@ whose standard-format claim still rests on a single checked file.
 
 ## Refusal total
 
-This branch measured its class table on the **pre-fix census**, where the total was **1,141**. After
-Agent 1's two fixes the census total is **1,105**. The 36-row difference is not yet attributed
-because I do not have the new census CSV; when it is available the class study is re-run and both
-repos quote one number.
+**1,105**, measured on the fixed census from `release/v1.0-integration` (`2f0864f`), all classified,
+0 failures. The 36 rows that moved out are named in `docs/specs/refusals.md`. Both repos quote 1,105.
+
+## Audio: the population the census cannot see
+
+The family `audio-entry` holds **5,131** entries parsed out of the three SDAT files by the app's own
+reader: 82 sequences, 1,398 sequence archives, 1,480 banks, 67 wave archives, 2,101 samples and 3
+streams. Counts and the 17-note finding: `docs/specs/sdat-inventory.md`. Before this, the matrix
+said "audio: 3 rows", which was three files standing for the whole soundtrack.
 
 ## What this matrix does not say
 
