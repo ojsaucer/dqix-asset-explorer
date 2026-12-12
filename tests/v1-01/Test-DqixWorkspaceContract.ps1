@@ -58,7 +58,7 @@ $mock = Join-Path $run 'old-workspace'
 $scope = Join-Path $mock $sha16
 $build = Join-Path $scope 'b-aaaa11112222'
 foreach ($folder in @($build, (Join-Path $build 'checkpoint'), (Join-Path $build 'UNPACKED'), (Join-Path $build 'startup-cache'),
-    (Join-Path $mock 'VIEWER_USER_DATA'), (Join-Path $mock 'VIEWER_USER_DATA/selections'), (Join-Path $mock 'preferences'),
+    (Join-Path $mock 'VIEWER_USER_DATA'), (Join-Path $mock 'VIEWER_USER_DATA/selections'), (Join-Path $mock 'VIEWER_USER_DATA/preferences'), (Join-Path $mock 'preferences'),
     (Join-Path $mock 'startup-cache'))) {
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
 }
@@ -69,10 +69,11 @@ Set-Content -LiteralPath $checkpoint -Value '{"SchemaVersion":1,"Status":"valida
 Set-Content -LiteralPath (Join-Path $build 'startup-cache/catalog.bin') -Value 'catalog' -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $build 'UNPACKED/arm9.bin') -Value 'arm9' -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $mock 'VIEWER_USER_DATA/selections/selections.json') -Value '{}' -Encoding ASCII
-Set-Content -LiteralPath (Join-Path $mock 'preferences/viewer-preferences.json') -Value '{"SchemaVersion":1,"DarkMode":false}' -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $mock 'preferences/viewer-preferences.json') -Value '{"SchemaVersion":1,"DarkMode":true}' -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $mock 'VIEWER_USER_DATA/preferences/viewer-preferences.json') -Value '{"SchemaVersion":1,"DarkMode":true}' -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $mock 'startup-cache/catalog.bin') -Value 'catalog' -Encoding ASCII
 $beforeFiles = Files $mock
-Assert 'the mock has the real shape' ((Test-Path -LiteralPath $checkpoint) -and ($beforeFiles.Count -eq 7))
+Assert 'the mock has the real shape' ((Test-Path -LiteralPath $checkpoint) -and ($beforeFiles.Count -eq 8))
 
 # ---- 2. Reading an old workspace changes nothing ----
 $legacy = [Dqix.Working.DqixWorkspaceContract]::Inspect($mock)
@@ -113,6 +114,39 @@ $again = [Dqix.Working.DqixWorkspaceContract]::Adopt($mock)
 $secondBytes = (Get-FileHash -LiteralPath (Join-Path $mock 'workspace.json') -Algorithm SHA256).Hash
 Assert 'a second adoption changes no byte' ($firstBytes -eq $secondBytes)
 Assert 'a second adoption reports the same folders' (($again.Cache -eq $adopted.Cache) -and ($again.Viewer -eq $adopted.Viewer))
+
+# ---- 3b. The theme is one field of workspace.json, and an old file is migrated ----
+$mockLegacy = [Dqix.Working.DqixWorkspaceContract]::Inspect($mock)
+Assert 'before migration the theme is read from the older file' (($legacy.DarkMode -eq $true) -and $legacy.DarkModeFromLegacy)
+Assert 'adoption carries that theme into workspace.json' (($adopted.DarkMode -eq $true) -and (-not $adopted.DarkModeFromLegacy))
+Assert 'the theme is named in the one file' ($contractText -match '"DarkMode"\s*:\s*true')
+Assert 'and it is read back from that file' ($adopted.PreferencesSource -eq (Join-Path $mock 'workspace.json'))
+
+# A workspace.json written by an earlier build has no Preferences field: that is the upgrade path.
+$oldStyle = Join-Path $run 'old-style'
+foreach ($folder in @('VIEWER_USER_DATA', 'VIEWER_USER_DATA/preferences', 'Settings')) {
+    New-Item -ItemType Directory -Path (Join-Path $oldStyle $folder) -Force | Out-Null
+}
+Set-Content -LiteralPath (Join-Path $oldStyle 'VIEWER_USER_DATA/preferences/viewer-preferences.json') -Value '{"SchemaVersion":1,"DarkMode":true}' -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $oldStyle 'workspace.json') -Value '{"SchemaVersion":1,"Kind":"dqix-workspace","Layout":"adopted-in-place","Folders":{"Viewer":"VIEWER_USER_DATA"}}' -Encoding ASCII
+$oldStyleBefore = (Get-FileHash -LiteralPath (Join-Path $oldStyle 'workspace.json') -Algorithm SHA256).Hash
+$upgraded = [Dqix.Working.DqixWorkspaceContract]::Upgrade($oldStyle)
+$upgradedText = Get-Content -LiteralPath (Join-Path $oldStyle 'workspace.json') -Raw
+Assert 'after migration the theme comes from workspace.json' (($mockLegacy.DarkMode -eq $true) -and (-not $mockLegacy.DarkModeFromLegacy))
+Assert 'an upgrade adds the theme field' ($upgradedText -match '"Preferences"\s*:\s*\{[\s\S]*"DarkMode"\s*:\s*true')
+Assert 'an upgrade keeps the folders the old file recorded' (($upgradedText -match '"Viewer"\s*:\s*"VIEWER_USER_DATA"') -and ($upgraded.Viewer -eq (Join-Path $oldStyle 'VIEWER_USER_DATA')))
+Assert 'an upgrade changes the file it upgraded' ($oldStyleBefore -ne (Get-FileHash -LiteralPath (Join-Path $oldStyle 'workspace.json') -Algorithm SHA256).Hash)
+Assert 'the upgraded theme reads back from workspace.json' (($upgraded.DarkMode -eq $true) -and ($upgraded.PreferencesSource -eq (Join-Path $oldStyle 'workspace.json')))
+$upgradeBytes = (Get-FileHash -LiteralPath (Join-Path $oldStyle 'workspace.json') -Algorithm SHA256).Hash
+$null = [Dqix.Working.DqixWorkspaceContract]::Upgrade($oldStyle)
+Assert 'a second upgrade changes no byte' ($upgradeBytes -eq (Get-FileHash -LiteralPath (Join-Path $oldStyle 'workspace.json') -Algorithm SHA256).Hash)
+Assert 'a stored theme is written to the one file' ([Dqix.Working.DqixWorkspaceContract]::StoreDarkMode($oldStyle, $false))
+$storedBack = [Dqix.Working.DqixWorkspaceContract]::Inspect($oldStyle)
+Assert 'the stored theme reads back' ($storedBack.DarkMode -eq $false)
+Remove-Item -LiteralPath (Join-Path $oldStyle 'VIEWER_USER_DATA/preferences/viewer-preferences.json') -Force
+$afterRemoval = [Dqix.Working.DqixWorkspaceContract]::Inspect($oldStyle)
+Assert 'the theme survives the deletion of the old file' ($afterRemoval.DarkMode -eq $false)
+Assert 'the old file is not recreated' (-not (Test-Path -LiteralPath (Join-Path $oldStyle 'VIEWER_USER_DATA/preferences/viewer-preferences.json')))
 
 # A build that does not know the file still reads the workspace as it was.
 Remove-Item -LiteralPath (Join-Path $mock 'workspace.json') -Force

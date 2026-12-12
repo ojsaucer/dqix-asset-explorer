@@ -1431,9 +1431,10 @@ public sealed class DqixSseq
     static void DecodeTrack(byte[] bytes, int dataStart, int start, int end, DqixSseqTrack track, Queue<int[]> opened, DqixSseq sseq, bool followSharedArea)
     {
         if (start < dataStart || start >= bytes.Length) { Skip(sseq, track, -1); return; }
-        // A track that was opened outside the entry lives in the shared pool. In the diagnostic mode its
-        // stream is read to the end of the area; otherwise every stream stops at the entry boundary.
-        int limit = followSharedArea && start >= end ? bytes.Length : end;
+        // A track opened outside the entry is a followed target with its own region, so its stream is
+        // read to the end of the area. Every stream that starts inside the entry stops at its boundary,
+        // and a straight run-on can never reach a neighbour's bytes.
+        int limit = start >= end ? bytes.Length : end;
         int at = start;
         long ticks = 0;
         int lastNote = -1;

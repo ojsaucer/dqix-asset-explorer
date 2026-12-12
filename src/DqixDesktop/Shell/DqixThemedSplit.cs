@@ -13,6 +13,12 @@ public sealed class DqixThemedSplit : SplitContainer
 {
     private Color splitterColor = Color.Empty;
 
+    /// <summary>Resizes that were dropped because the control had no room.</summary>
+    public int NoRoomResizes { get; private set; }
+
+    /// <summary>Resizes whose splitter paint GDI+ refused. A user never sees one of these.</summary>
+    public int RefusedPaints { get; private set; }
+
     /// <summary>The colour of the splitter bar. Empty keeps the system look.</summary>
     public Color SplitterColor
     {
@@ -23,6 +29,19 @@ public sealed class DqixThemedSplit : SplitContainer
             splitterColor = value;
             Invalidate();
         }
+    }
+
+    /// <summary>
+    /// Windows repaints the splitter bar from the resize handler, and GDI+ refuses that paint when the
+    /// bar has no room: it throws a generic ExternalException from RepaintSplitterRect. A window that is
+    /// created hidden or squeezed to nothing hits that path at startup, so the layout call is made only
+    /// when the control has room, and a refused paint is dropped, never shown to the user.
+    /// </summary>
+    protected override void OnResize(EventArgs e)
+    {
+        if (Width <= 0 || Height <= 0) { NoRoomResizes++; return; }
+        try { base.OnResize(e); }
+        catch (System.Runtime.InteropServices.ExternalException) { RefusedPaints++; }
     }
 
     protected override void OnPaint(PaintEventArgs e)

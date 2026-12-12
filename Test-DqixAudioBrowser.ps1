@@ -6,6 +6,7 @@ $dir = Join-Path ([IO.Path]::GetTempPath()) ('dqix-audio-browser-' + [Guid]::New
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 
 function Set-U16([byte[]]$Buffer, [int]$At, [int]$Value) { $Buffer[$At] = [byte]($Value -band 0xFF); $Buffer[$At + 1] = [byte](($Value -shr 8) -band 0xFF) }
+function Assert([bool]$condition, [string]$message) { if (-not $condition) { throw "fixture offset check failed: $message" } }
 function Set-U32([byte[]]$Buffer, [int]$At, [long]$Value) { for ($i = 0; $i -lt 4; $i++) { $Buffer[$At + $i] = [byte](($Value -shr (8 * $i)) -band 0xFF) } }
 function Set-Text([byte[]]$Buffer, [int]$At, [string]$Text) { for ($i = 0; $i -lt $Text.Length; $i++) { $Buffer[$At + $i] = [byte][char]$Text[$i] } }
 # A sequence WAV states its own length and limit in a LIST/INFO chunk after the samples, so the tests
@@ -561,8 +562,30 @@ try {
     # A shared command pool: entry 0 has no terminator, so a walk that ran on would swallow entry 1's
     # notes; entry 1 opens a track of its own beyond its last byte, which a walk that stopped at the
     # entry would lose. The pool track plays key 72, entry 0 plays key 60, so each note can be told apart.
-    $pool = New-Object byte[] 0x270
-    Set-Text $pool 0 'SDAT'; Set-U16 $pool 4 0xFEFF; Set-U16 $pool 6 0x0100; Set-U32 $pool 8 0x270
+    # Three records, so entry 1's region ends at its own record instead of running to the archive end.
+    # Every offset below is computed from the record-table size and the entry lengths, and each result
+    # is asserted against the reviewed numbers, so a later edit cannot shift the pool silently.
+    $ssarStart = 0x100; $recordCount = 3; $recordBytes = 12
+    $entry0Bytes = 8; $entry1Bytes = 5; $poolTrackBytes = 6
+    $command = $ssarStart + 0x20 + $recordCount * $recordBytes     # 0x144
+    $entry0 = $command                                             # 0x144
+    $entry1 = $entry0 + $entry0Bytes                               # 0x14C
+    $entry2 = $entry1 + $entry1Bytes                               # 0x151
+    $poolTrack = $entry2 + 0x13                                    # 0x164, already reviewed
+    $block1 = $poolTrack + $poolTrackBytes + 0x22                  # 0x18C
+    $blockStride = 0x80; $block2 = $block1 + $blockStride          # 0x20C
+    $block1Bytes = 0x60; $block2Bytes = 0x70
+    $ssarSize = $block1 - $ssarStart                               # 0x8C
+    $totalSize = $block2 + $block2Bytes                            # 0x27C
+    Assert ($command -eq 0x144) ('command area computed as ' + ('0x{0:X}' -f $command))
+    Assert ($entry1 -eq 0x14C) ('entry 1 computed as ' + ('0x{0:X}' -f $entry1))
+    Assert ($entry2 -eq 0x151) ('entry 2 computed as ' + ('0x{0:X}' -f $entry2))
+    Assert ($poolTrack -eq 0x164) ('pool track computed as ' + ('0x{0:X}' -f $poolTrack))
+    Assert ($block1 -eq 0x18C -and $block2 -eq 0x20C) 'copied blocks moved off their reviewed offsets'
+    Assert ($ssarSize -eq 0x8C -and $totalSize -eq 0x27C) 'SSAR sizes moved off their reviewed values'
+
+    $pool = New-Object byte[] $totalSize
+    Set-Text $pool 0 'SDAT'; Set-U16 $pool 4 0xFEFF; Set-U16 $pool 6 0x0100; Set-U32 $pool 8 $totalSize
     Set-U16 $pool 0x0C 0x40; Set-U16 $pool 0x0E 3
     Set-U32 $pool 0x18 0x40; Set-U32 $pool 0x1C 0x80
     Set-U32 $pool 0x20 0xC0; Set-U32 $pool 0x24 0x3C
@@ -578,28 +601,36 @@ try {
     Set-U16 $pool 0xA0 2
     Set-Text $pool 0xC0 'FAT '
     Set-U32 $pool 0xC4 0x3C; Set-U32 $pool 0xC8 3
-    Set-U32 $pool 0xCC 0x100; Set-U32 $pool 0xD0 0x80
-    Set-U32 $pool 0xDC 0x180; Set-U32 $pool 0xE0 0x60
-    Set-U32 $pool 0xEC 0x200; Set-U32 $pool 0xF0 0x70
-    Set-Text $pool 0x100 'SSAR'; Set-U16 $pool 0x104 0xFEFF; Set-U16 $pool 0x106 0x0100
-    Set-U32 $pool 0x108 0x80; Set-U16 $pool 0x10C 0x10; Set-U16 $pool 0x10E 1
-    Set-Text $pool 0x110 'DATA'; Set-U32 $pool 0x114 0x70
-    Set-U32 $pool 0x118 0x38; Set-U32 $pool 0x11C 2
+    Set-U32 $pool 0xCC $ssarStart; Set-U32 $pool 0xD0 $ssarSize
+    Set-U32 $pool 0xDC $block1; Set-U32 $pool 0xE0 $block1Bytes
+    Set-U32 $pool 0xEC $block2; Set-U32 $pool 0xF0 $block2Bytes
+    Set-Text $pool $ssarStart 'SSAR'; Set-U16 $pool 0x104 0xFEFF; Set-U16 $pool 0x106 0x0100
+    Set-U32 $pool 0x108 $ssarSize; Set-U16 $pool 0x10C 0x10; Set-U16 $pool 0x10E 1
+    Set-Text $pool 0x110 'DATA'; Set-U32 $pool 0x114 ($ssarSize - 0x10)
+    Set-U32 $pool 0x118 ($command - $ssarStart); Set-U32 $pool 0x11C $recordCount
+    # record 0: relative 0, real levels so it is not read as a hole
     Set-U32 $pool 0x120 0; Set-U16 $pool 0x124 0
-    # a record with no levels and a zero offset would be a hole, so entry 0 carries real levels
     $pool[0x126] = 0x7F; $pool[0x127] = 0x40; $pool[0x128] = 0x0A
-    # entry 0 at 0x138, eight bytes, program 1 and key 60, with no terminating event: a walk that ran
-    # on would read entry 1's track open and the pool note below it
-    $pool[0x138] = 0xFE; $pool[0x139] = 0x02; $pool[0x13A] = 0x00
-    $pool[0x13B] = 0x81; $pool[0x13C] = 0x01; $pool[0x13D] = 0x3C; $pool[0x13E] = 0x7F; $pool[0x13F] = 0x00
-    # entry 1 at 0x140: open track 1 at +0x18 from this entry, past its own last byte
-    $pool[0x140] = 0x93; $pool[0x141] = 0x01; $pool[0x142] = 0x18; $pool[0x143] = 0x00; $pool[0x144] = 0x00
-    $pool[0x145] = 0xE0
-    # the shared track at 0x158: program 1, key 72, end
-    $pool[0x158] = 0x81; $pool[0x159] = 0x01; $pool[0x15A] = 0x48; $pool[0x15B] = 0x7F; $pool[0x15C] = 0x00; $pool[0x15D] = 0xE0
-    Set-U32 $pool 0x12C 0x08; Set-U16 $pool 0x130 0
-    [Array]::Copy($seq, 0x180, $pool, 0x180, 0x60)
-    [Array]::Copy($seq, 0x200, $pool, 0x200, 0x70)
+    # record 1: relative 8, so it starts at $entry1
+    Set-U32 $pool 0x12C ($entry1 - $command); Set-U16 $pool 0x130 0
+    # record 2: relative 13, so it starts at $entry2 and closes entry 1's region there
+    Set-U32 $pool 0x138 ($entry2 - $command); Set-U16 $pool 0x13C 1
+    # entry 0: program 1, key 60, with no terminating event: only the record boundary stops it
+    $pool[$entry0] = 0xFE; $pool[$entry0 + 1] = 0x02; $pool[$entry0 + 2] = 0x00
+    $pool[$entry0 + 3] = 0x81; $pool[$entry0 + 4] = 0x01; $pool[$entry0 + 5] = 0x3C
+    $pool[$entry0 + 6] = 0x7F; $pool[$entry0 + 7] = 0x00
+    # entry 1: open track 1 at the pool track, past its own last byte; the target is computed
+    $target = $poolTrack - $command
+    $pool[$entry1] = 0x93; $pool[$entry1 + 1] = 0x01
+    $pool[$entry1 + 2] = [byte]($target -band 0xFF); $pool[$entry1 + 3] = [byte](($target -shr 8) -band 0xFF)
+    $pool[$entry1 + 4] = [byte](($target -shr 16) -band 0xFF)
+    # entry 2: a bare track end, so it decodes no note of its own
+    $pool[$entry2] = 0xE0
+    # the shared track: program 1, key 72, end
+    $pool[$poolTrack] = 0x81; $pool[$poolTrack + 1] = 0x01; $pool[$poolTrack + 2] = 0x48
+    $pool[$poolTrack + 3] = 0x7F; $pool[$poolTrack + 4] = 0x00; $pool[$poolTrack + 5] = 0xE0
+    [Array]::Copy($seq, 0x180, $pool, $block1, $block1Bytes)
+    [Array]::Copy($seq, 0x200, $pool, $block2, $block2Bytes)
     [IO.File]::WriteAllBytes((Join-Path $dir 'pool.sdat'), $pool)
 
     $poolArchive = [DqixSseqArchive]::Read($pool, 0, 'pool.sdat')
@@ -609,6 +640,20 @@ try {
     $secondKeys = @(); foreach ($t in $second.TrackList) { foreach ($n in $t.NoteList) { $secondKeys += $n.Key } }
     if ($firstKeys.Count -ne 1 -or $firstKeys[0] -ne 60) { throw "entry 0 read $($firstKeys.Count) note(s): $($firstKeys -join ',')" }
     if ($secondKeys.Count -ne 1 -or $secondKeys[0] -ne 72) { throw "entry 1 read $($secondKeys.Count) note(s): $($secondKeys -join ',')" }
+    # The third record exists only to close entry 1's region at 0x151: it decodes no note of its own,
+    # and the three regions must meet without a gap or an overlap.
+    $third = [DqixSseq]::ReadArchiveEntry($poolArchive, 2, 'pool.sdat')
+    $thirdKeys = @(); foreach ($t in $third.TrackList) { foreach ($n in $t.NoteList) { $thirdKeys += $n.Key } }
+    if ($thirdKeys.Count -ne 0) { throw "entry 2 read $($thirdKeys.Count) note(s): $($thirdKeys -join ',')" }
+    $regions = @($poolArchive.EntryList[0], $poolArchive.EntryList[1], $poolArchive.EntryList[2])
+    # Entries are addressed from the SSAR start, so the regions read back are offset from 0x100.
+    $r0 = $entry0 - $ssarStart; $r1 = $entry1 - $ssarStart; $r2 = $entry2 - $ssarStart
+    if ($regions[0].Start -ne $r0 -or $regions[0].End -ne $r1) { throw "entry 0 region is $($regions[0].Start)..$($regions[0].End), not $r0..$r1" }
+    if ($regions[1].Start -ne $r1 -or $regions[1].End -ne $r2) { throw "entry 1 region is $($regions[1].Start)..$($regions[1].End), not $r1..$r2" }
+    if ($regions[2].Start -ne $r2) { throw "entry 2 starts at $($regions[2].Start), not $r2" }
+    # A record that has no notes of its own is refused, and that refusal is not a pass.
+    $emptySeq = @(); foreach ($t in $third.TrackList) { $emptySeq += @($t.NoteList).Count }
+    if (($emptySeq | Measure-Object -Sum).Sum -ne 0) { throw 'the no-note record was not empty' }
     Write-Output 'PASS: An entry stops at its own record, and a track it opens in the shared pool is still read'
 
     # SSBR: the bank archive the app names in its signature list. No retail SDAT here holds one (measured:

@@ -27,6 +27,12 @@ namespace Dqix.Working
         public string Staging;
         /// <summary>The folder the viewer keeps selections and layout in.</summary>
         public string Viewer;
+        /// <summary>The display theme recorded in workspace.json, or null when no preference is stored.</summary>
+        public bool? DarkMode;
+        /// <summary>True when the theme came from the older VIEWER_USER_DATA\preferences file.</summary>
+        public bool DarkModeFromLegacy;
+        /// <summary>The file the theme value was read from, for a report.</summary>
+        public string PreferencesSource;
         /// <summary>Every folder that came from an older layout instead of its contract name.</summary>
         public Dictionary<string, string> Mapped = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -60,6 +66,9 @@ namespace Dqix.Working
         public const string DiagnosticsFolder = "Diagnostics";
         public const string StagingFolder = "Staging";
         public const string ViewerUnderSettings = "Viewer";
+        /// <summary>The settings section of workspace.json. The theme lives here, not in a second file.</summary>
+        public const string PreferencesSection = "Preferences";
+        public const string LegacyPreferencesFile = "viewer-preferences.json";
         public const string BuildsFolder = "Builds";
 
         // Folder names an older workspace really has. A file with this map is authoritative after
@@ -111,6 +120,32 @@ namespace Dqix.Working
             Record(paths, "Cache", CacheFolder, paths.Cache);
             Record(paths, "Settings", SettingsFolder, paths.Settings);
             Record(paths, "Viewer", Path.Combine(SettingsFolder, ViewerUnderSettings), paths.Viewer);
+
+            // The theme is one field of workspace.json. A workspace that has the field reads it from
+            // there; a workspace that does not yet have it, or has not been adopted, keeps its value in
+            // the older viewer-preferences.json, which is read as it is and migrated by Upgrade.
+            if (File.Exists(paths.Config))
+            {
+                string stored = MapOf(File.ReadAllText(paths.Config), PreferencesSection, "DarkMode");
+                if (stored != null)
+                {
+                    paths.DarkMode = String.Equals(stored, "true", StringComparison.OrdinalIgnoreCase);
+                    paths.PreferencesSource = paths.Config;
+                }
+            }
+            // The viewer kept the theme in VIEWER_USER_DATA\preferences, and an older build beside it.
+            string olderFile = Path.Combine(Path.Combine(paths.Viewer, LegacySettings), LegacyPreferencesFile);
+            if (!File.Exists(olderFile)) olderFile = Path.Combine(paths.Viewer, LegacyPreferencesFile);
+            if (!paths.DarkMode.HasValue && File.Exists(olderFile))
+            {
+                string stored = TextOf(File.ReadAllText(olderFile), "DarkMode");
+                if (stored != null)
+                {
+                    paths.DarkMode = String.Equals(stored, "true", StringComparison.OrdinalIgnoreCase);
+                    paths.DarkModeFromLegacy = true;
+                    paths.PreferencesSource = olderFile;
+                }
+            }
             return paths;
         }
 
@@ -143,11 +178,76 @@ namespace Dqix.Working
                 lines.Add("    \"" + key + "\": \"" + Path.GetFileName(folder.TrimEnd('\\', '/')) + "\"");
             }
             text.AppendLine(String.Join("," + Environment.NewLine, lines.ToArray()));
+            text.AppendLine("  },");
+            text.AppendLine("  \"" + PreferencesSection + "\": {");
+            text.AppendLine("    \"DarkMode\": " + (paths.DarkMode.HasValue && paths.DarkMode.Value ? "true" : "false"));
             text.AppendLine("  }");
             text.AppendLine("}");
             // One file, in one step, and only if no other process made it first.
             Dqix.Preparation.AtomicFile.WriteNew(paths.Config, text.ToString());
             return Inspect(root);
+        }
+
+        /// <summary>
+        /// Adds the Preferences field to a workspace.json written by an earlier build, and keeps every
+        /// other byte of the file. A workspace with no file is adopted first, so the upgrade path is one
+        /// call for both cases. A second call changes no byte.
+        /// </summary>
+        public static WorkspacePaths Upgrade(string root)
+        {
+            WorkspacePaths paths = Inspect(root);
+            if (!File.Exists(paths.Config)) return Adopt(root);
+            string text = File.ReadAllText(paths.Config);
+            if (MapOf(text, PreferencesSection, "DarkMode") != null) return paths;
+            bool dark = paths.DarkMode.HasValue && paths.DarkMode.Value;
+            Dqix.Preparation.AtomicFile.Write(paths.Config, AddPreferences(text, dark));
+            return Inspect(root);
+        }
+
+        /// <summary>Reads the theme from workspace.json alone; false when the file has no such field.</summary>
+        public static bool ReadDarkMode(string workspaceRoot, out bool dark)
+        {
+            dark = false;
+            if (String.IsNullOrWhiteSpace(workspaceRoot)) return false;
+            string config = Path.Combine(Dqix.Preparation.AtomicFile.Canonical(workspaceRoot), FileName);
+            if (!File.Exists(config)) return false;
+            string stored = MapOf(File.ReadAllText(config), PreferencesSection, "DarkMode");
+            if (stored == null) return false;
+            dark = String.Equals(stored, "true", StringComparison.OrdinalIgnoreCase);
+            return true;
+        }
+
+        /// <summary>Writes the theme into an existing workspace.json. False when there is no file to write.</summary>
+        public static bool StoreDarkMode(string workspaceRoot, bool dark)
+        {
+            if (String.IsNullOrWhiteSpace(workspaceRoot)) return false;
+            string config = Path.Combine(Dqix.Preparation.AtomicFile.Canonical(workspaceRoot), FileName);
+            if (!File.Exists(config)) return false;
+            string text = File.ReadAllText(config);
+            if (SchemaOf(text) != SchemaVersion) return false;
+            Dqix.Preparation.AtomicFile.Write(config,
+                MapOf(text, PreferencesSection, "DarkMode") == null ? AddPreferences(text, dark) : ReplaceDarkMode(text, dark));
+            return true;
+        }
+
+        static string AddPreferences(string text, bool dark)
+        {
+            int close = text.LastIndexOf('}');
+            if (close < 0) throw new InvalidDataException(FileName + " has no closing brace.");
+            string head = text.Substring(0, close).TrimEnd();
+            string separator = head.EndsWith("{", StringComparison.Ordinal) ? Environment.NewLine : "," + Environment.NewLine;
+            return head + separator + "  \"" + PreferencesSection + "\": {" + Environment.NewLine
+                + "    \"DarkMode\": " + (dark ? "true" : "false") + Environment.NewLine
+                + "  }" + Environment.NewLine + "}" + Environment.NewLine;
+        }
+
+        static string ReplaceDarkMode(string text, bool dark)
+        {
+            string wanted = "\"DarkMode\": " + (dark ? "true" : "false");
+            string current = "\"DarkMode\": " + (dark ? "false" : "true");
+            int at = text.LastIndexOf(current, StringComparison.Ordinal);
+            if (at < 0) return text;
+            return text.Substring(0, at) + wanted + text.Substring(at + current.Length);
         }
 
         /// <summary>The folder of one ROM, by its full SHA-256. The hash is checked, not shortened by trust.</summary>
@@ -245,7 +345,8 @@ namespace Dqix.Working
                 return end < 0 ? null : text.Substring(start + 1, end - start - 1);
             }
             int stop = start;
-            while (stop < text.Length && (Char.IsDigit(text[stop]) || text[stop] == '-' || text[stop] == '.')) stop++;
+            // A bare value is a number or a word such as true or false.
+            while (stop < text.Length && (Char.IsLetterOrDigit(text[stop]) || text[stop] == '-' || text[stop] == '.')) stop++;
             return stop > start ? text.Substring(start, stop - start) : null;
         }
 

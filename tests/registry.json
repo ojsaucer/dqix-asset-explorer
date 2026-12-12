@@ -4717,6 +4717,27 @@
                                  },
                       "Note":  "Ran on csharp-migration 2026-12-12 with the published launcher: the export wrote its MP4 and every watched folder outside the workspace stayed unchanged, then the tools check failed.",
                       "Blocker":  "The check demands Runtime/tools/apicula-latest-windows/apicula.exe in the materialised workspace; the launcher payload has no Apicula binary, so the proof stops at that check. Not weakened."
+                  },
+                  {
+                      "Name":  "tests/ui/Test-DqixThemedSplit.ps1",
+                      "Area":  "shell",
+                      "Classification":  "rom-free",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\ui\\Test-DqixThemedSplit.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-12"
+                                   },
+                      "Note":  "Proves the splitter guard with no window shown: a resize with no room is dropped and counted, a normal resize keeps the split distance, and a paint refusal is recorded instead of shown. Measured 2026-12-12: 12 checks."
                   }
               ],
     "Drivers":  [

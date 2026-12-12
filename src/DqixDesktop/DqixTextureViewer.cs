@@ -7146,6 +7146,8 @@ public sealed class DqixViewerPreferences
     private const string FileNameOnly = "viewer-preferences.json";
     private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
     private readonly string directory;
+    // The workspace that owns this folder, when one is found. Its workspace.json holds the theme.
+    private readonly string workspaceRoot;
     public bool Dark { get; private set; }
     public string LastError { get; private set; }
     public string StoreDirectory { get { return directory; } }
@@ -7158,6 +7160,25 @@ public sealed class DqixViewerPreferences
             throw new IOException("Viewer preferences require a dedicated local directory.");
         CheckDirectory();
         Load();
+        workspaceRoot = FindWorkspace(directory);
+        if (workspaceRoot != null)
+        {
+            bool stored;
+            if (Dqix.Working.DqixWorkspaceContract.ReadDarkMode(workspaceRoot, out stored)) { Dark = stored; LastError = null; }
+        }
+    }
+
+    // A workspace is named by its workspace.json. The folder itself and its two parents are enough for
+    // VIEWER_USER_DATA and Settings\Viewer, and nothing above them belongs to a workspace.
+    private static string FindWorkspace(string start)
+    {
+        for (string p = start; !String.IsNullOrEmpty(p); p = Path.GetDirectoryName(p))
+        {
+            if (File.Exists(Path.Combine(p, Dqix.Working.DqixWorkspaceContract.FileName))) return p;
+            string root = Path.GetPathRoot(p);
+            if (!String.IsNullOrEmpty(root) && String.Equals(p.TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return null;
+        }
+        return null;
     }
 
     private static void NoLinks(string path)
@@ -7214,6 +7235,20 @@ public sealed class DqixViewerPreferences
 
     public void Save(bool dark)
     {
+        // The workspace file is the one place the setting lives. The older per-folder file is written
+        // only when the workspace has no file yet, so an upgrade never needs a second copy.
+        if (workspaceRoot != null)
+        {
+            try
+            {
+                if (Dqix.Working.DqixWorkspaceContract.StoreDarkMode(workspaceRoot, dark))
+                {
+                    Dark = dark; LastError = null;
+                    return;
+                }
+            }
+            catch (Exception error) { LastError = error.Message; }
+        }
         CheckDirectory();
         Directory.CreateDirectory(directory);
         CheckDirectory();
