@@ -37,6 +37,23 @@ and printed 45 page lines with `SCALE CHECKS: 0 finding(s)`. `-ExportChecks` fro
 changed. The export evidence in QA-30 to QA-33 stays the folder-build checks with ImageMagick,
 Excel, ffmpeg and VLC.
 
+## Artifact identity (Master Directive QA-01)
+
+| Item | Value |
+|------|-------|
+| Product version | `1.0.0+c81f81a4` |
+| Size | 136,742,912 bytes |
+| SHA-256 | `93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0` |
+| Source commit | `d170b84` (integration branch at publication) |
+| Build environment | Windows x64, .NET single-file publish, by Agent 1 |
+| Test environment | Windows, 1920x1080 at 100 percent, 6.4 GB free, owner's machine |
+| Workspace | `%LOCALAPPDATA%\v1-acceptance\ws-clean` (build `a5bbe96f69256d97/b-251d452f2153`) |
+
+Rule: evidence from one executable never counts for another. Every row that came from the folder
+build says `(folder build)` in its evidence cell. The folder build is
+`v1-acceptance\app\DQIXAssetExplorer.exe`, 162,816 bytes, SHA-256
+`78340cd3dde15af2ee4d0b93cf6be17caae5c8592cf51598dcc92d0c354f56cf`.
+
 ## Environment and tools
 
 - Artifact tested: 136,742,912 bytes, SHA-256 `93bd5d8a…`, product version `1.0.0+c81f81a4`.

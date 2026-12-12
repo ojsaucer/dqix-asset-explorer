@@ -1,87 +1,97 @@
 # Release readiness statement: DQIX Asset Explorer 1.0.0
 
-Date: 2026-12-12. Author: Agent 4, independent QA. Branch `v1/04-qa`.
-Artifact tested: 136,742,912 bytes, SHA-256
-`93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0`, product version
-`1.0.0+c81f81a4`.
+Date: 2026-12-12. Author: Agent 4, independent QA and release acceptance. Branch `v1/04-qa`.
+This statement follows the Master Directive of 04:54, "Release Stabilization, Functional Closure &
+Public Beta".
+
+## Artifact identity for this statement
+
+| Item | Value |
+|------|-------|
+| Product version | `1.0.0+c81f81a4` |
+| Size | 136,742,912 bytes |
+| SHA-256 | `93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0` |
+| Source commit | `d170b84` (integration branch at the time the file was published) |
+| Build environment | Windows 10/11 x64, .NET single-file publish, made by Agent 1 |
+| Test environment | Windows, 1920x1080 at 100 percent scaling, 4 testers' machine (owner's machine), 6.4 GB free |
+| Workspace | `%LOCALAPPDATA%\v1-acceptance\ws-clean`, build `a5bbe96f69256d97/b-251d452f2153` |
+
+**Rule:** never mix evidence from two executables in one acceptance result. A row that came from a
+folder build says `(folder build)` in the matrix, in this statement, and in the evidence index. A
+folder build does not prove the artifact.
 
 ## Verdict
 
-**Not ready for a public beta.** The published artifact cannot open any prepared workspace (P0), and
-two P1 defects remain open. Both classes block a public beta by the agreed rule.
+**Not ready for a public beta.** The beta gate below has three unmet conditions: the packaged
+artifact does not open a prepared workspace (P0), two P1 defects remain open, and the fresh-user
+workflow cannot run until the P0 is fixed.
 
-The code behind the artifact is in much better shape than the artifact proves. The ROM-free gate is
-119 of 119, the data-bound gate runs 4 of 12 suites with 8 deferred, the launcher suite passes 20 of
-20 checks, and every export kind was read back by another program. None of that closes a P0 that a
-first-time user meets at the first start.
+## Beta gate (directive conditions)
 
-## What the beta would ship with, if the P0 and the P1s were fixed
+| Condition | State | Evidence |
+|-----------|-------|----------|
+| No known P0 | **fail** | P0: the packaged exe rejects the workspace its own launcher prepared inside it (QA-03) |
+| No known P1 | **fail** | F-03 unreadable workspace metadata; F-05 read-only or used export destination |
+| Fresh-user workflow end to end | **blocked** | First start cannot open a workspace; the rest of the path is proven (QA-20, QA-25, exports) |
+| One verified executable | **fail** | The newest file is `93bd5d8a…` and it carries the P0; no fix has landed |
+| Offline use | **partial** | Frames, decoders and exports run from the file and the workspace; no network call was seen in the measured paths. Not proven with the network cable out |
+| Workspace confinement | **pass** | The guard refuses a workspace that holds the app's program folder; the P0 is the opposite fault, a guard that is too strict for the launcher layout |
+| Working previews and exports | **pass (folder build)** | Texture, map, audio and all-files pages drew; glTF, PNG, WAV, MP4 and CSV were read back by other programs. Not yet proven on the artifact |
+| Documented limits | **pass** | Public pack and this statement |
+| QA approval | **not given** | Not given while a P0 and two P1s are open |
+| Owner publication decision | pending | Owner's call after QA approval |
 
-| Area | Evidence | State |
-|------|----------|-------|
-| ROM-free gate | 119 suites, 119 pass, 0 fail, 4 skip reports | pass |
-| Data-bound gate | 12 suites: 4 pass, 8 deferred, 0 fail | pass on what ran |
-| Launcher behaviour | `Test-DqixSingleFileLaunch.ps1`: 20 checks, 0 failed, 7.4 s | pass |
-| glTF export | 3 nodes, 2 meshes, 1 skin, 20 vertices, 2 materials, 2 of 2 textured; parses as glTF 2.0 | pass |
-| PNG export | 32x32 and 32x16 sRGB, decoded by ImageMagick | pass |
-| WAV export | 983,084 bytes, `pcm_s16le 32768 Hz mono 15.00 s`, VLC exit 0 | pass |
-| MP4 export | 133,143 bytes, 256x192, 15 fps, 19.00 s, VLC exit 0 | pass |
-| CSV export | 79,366 rows x 14 columns read in Excel | pass |
-| JSON text | glTF has no BOM; checkpoint parses in PowerShell | pass with P3 |
-| First run | blocked: the artifact cannot open a workspace | blocked |
-| Visual, 1280x720 and 1920x1080 | both clean, status `9416 / 9416 unique PNGs` | pass (folder build) |
-| Visual, 125 and 150 percent | `-ScaleProbe` on `v1/04-shell` @ `e8d56d5`: 45 lines, 0 findings | supporting only, not the artifact |
-| Visual, 2560x1440 | the screen is 1920x1080; the window was clamped to 1940x1100 | blocked |
-| Blender import | no Blender on this machine; download refused | blocked, owner batch |
-| Public testing pack | read as a tester; two wrong instructions fixed | pass |
+## What a beta would ship with, and on which build
+
+| Area | Evidence | Build | Delivered on the artifact? |
+|------|----------|-------|----------------------------|
+| ROM-free gate | 119 suites, 4 skip reports, `exit=0` (`public-gate-2026-12-12.txt`) | source tree | n/a |
+| Data-bound gate | 12 suites: 4 passed, 8 deferred, 0 failed (`data-bound-gate-2026-12-12.txt`) | source tree | n/a |
+| Launcher behaviour | 20 checks, 0 failed (`launch-suite-2026-12-12.txt`) | **artifact** | yes |
+| glTF export | 3 nodes, 2 meshes, 20 vertices, 2 materials, 2 of 2 textured; hash `fb928a42…` | folder build | **no** |
+| PNG export | 32x32 and 32x16 sRGB, decoded by ImageMagick | folder build | **no** |
+| WAV export | 983,084 bytes, `pcm_s16le 32768 Hz mono 15.00 s` | folder build | **no** |
+| MP4 export | 133,143 bytes, 256x192, 15 fps, 19.00 s | folder build | **no** |
+| CSV export | `EXCEL rows=79366 cols=14` | folder build | **no** |
+| JSON text | glTF has no BOM; checkpoint has a BOM (P3) | folder build | **no** |
+| First run and reuse | blocked by the P0 | — | **no** |
+| Visual 1280x720, 1920x1080 | pictures show `9416 / 9416 unique PNGs`, no clipping | folder build | **no** |
+| Visual 125/150 percent | 45 page lines, 0 findings on `v1/04-shell` @ `e8d56d5` | shell build | **no** |
+| Visual 2560x1440 | window clamped to 1940x1100 by a 1920x1080 screen | — | **no** |
+| Blender import | not tested: no Blender on this machine | — | **no** |
+| Public testing pack | read as a tester, two wrong instructions fixed | — | yes (document) |
 
 ## Rows that block a public beta
 
-| ID | Severity | Row | Evidence |
-|----|----------|-----|----------|
-| QA-03 | **P0** | The artifact refuses every prepared workspace because the launcher puts its runtime inside the workspace and the guard rejects it. | Refused twice; screenshot `v1-acceptance\evidence\1280x720.png`; same workspace opens with the folder build. |
-| F-03 | **P1** | An unreadable `prepared-workspace.json` or checkpoint throws `UnauthorizedAccessException`, exit 127, with no plain refusal. | Two files, two runs. |
-| QA-23 / F-05 | **P1** | An export into a folder that cannot be written, or that already holds files, throws an unhandled exception with a stack trace, exit 127. | `-Gltf -Out <denied folder>`; second export into a used folder. |
+| ID | Severity | Row |
+|----|----------|-----|
+| QA-03 | **P0** | The artifact refuses every prepared workspace because the launcher puts its runtime inside the workspace and the guard rejects it. |
+| F-03 | **P1** | An unreadable `prepared-workspace.json` or checkpoint throws `UnauthorizedAccessException`, exit 127. |
+| QA-23 / F-05 | **P1** | An export into a folder that cannot be written, or that already holds files, throws an unhandled exception with a stack trace, exit 127. |
 
-These three stay open until a new artifact shows them gone. No row is closed on the strength of a
-source change alone.
+## Known issues a tester could accept
 
-## Known issues a tester could accept in a beta
-
-| ID | Severity | Issue | Why a tester can live with it |
-|----|----------|-------|-------------------------------|
-| F-01 | P2 | A workspace on the Desktop cannot receive the launcher payload. | Use a folder outside the Desktop; the app says so. |
-| F-02 | P2 | A workspace with an inherited access rule for another local group is refused as not private. | A workspace made by the tool itself does not carry that rule. |
-| F-06 | P2 | After preparation the window asks the user to restart. | The pack says what to do; the wait is paid once. |
-| F-04 | P3 | `checkpoint\viewer-checkpoint.json` starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. | The file is app-internal and the app reads it. |
-| F-07 | P2 | A model with damaged bytes stops `-Gltf` with an unhandled `InvalidDataException` and exit 127; no partial export is written. | The sentence names the fault, and a ROM from a normal dump does not carry it. It should be one plain sentence, so fix it with the P1 exception work. |
+| ID | Severity | Issue |
+|----|----------|-------|
+| F-01 | P2 | A workspace on the Desktop cannot receive the launcher payload. |
+| F-02 | P2 | A workspace with an inherited access rule for another group is refused as not private; a plain copy needs the cache ACL set. |
+| F-06 | P2 | After preparation the window says to restart. |
+| F-07 | P2 | A model with damaged bytes stops the export with a stack trace; no partial export is written. |
+| F-04 | P3 | `checkpoint\viewer-checkpoint.json` starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
 
 ## Limits of this statement
 
-- Every artifact-dependent row is **blocked, not passed**: fresh-user flow (4 rows), artifact
-  exports, artifact visuals, and both P1 re-tests.
-- The 125 and 150 percent numbers come from a build of `v1/04-shell`, not from the artifact.
-  The 2560x1440 size was clamped by the screen, and 125/150 percent captures need a sign-out.
-- The Blender import is in the owner's single test batch.
-- `-ExportChecks` is broken (silent, no output, no temp folder in three runs); it is reported to
-  Agent 3 and is not used as evidence.
-- The self-test reports `A wait of 120000 ms ended before its condition arrived.` That is the map
-  picker's two-minute limit, not a proven hang.
-- **The self-test is unexplained.** Five runs after the 02:23 run printed nothing and wrote no
-  `SELFTEST.txt`, on two workspaces, with and without another instance. The bisect did not answer:
-  a build at `b29cadf` (before `711abf6` added `AutoFlush = true`) answers
-  `SELFTEST FAIL: no prepared workspace`, exit 2, on both workspaces, because it does not know this
-  workspace layout. A build of the shell head with and without `AutoFlush = false` also refused the
-  same way, and the integration tree at `437244b` has no `AutoFlush` line at all while its build is
-  the silent one, so that line is excluded. Nobody should read this row as passed.
-- One viewer from 2026-12-11 14:37 is still open on the owner's desktop: process 20916, elevated,
-  waiting on a `Browse For Folder` dialog, with no readable command line. A normal stop is denied and
-  the elevation request timed out, so a clean self-test run is still owed.
-- The launch suite passes 20 checks, not the 22 the matrix row first expected; the suite contains 20.
+- Every artifact-dependent row is **blocked, not passed**.
+- The scaling numbers come from a shell build, not the artifact.
+- The self-test is **unexplained**: seven runs printed nothing and wrote no `SELFTEST.txt`. A build at
+  `b29cadf` refuses the workspace (`no prepared workspace`, exit 2), and the integration tree has no
+  `AutoFlush` line while its build is silent, so that line is excluded. This row is not passed.
+- `-ExportChecks` is silent in three bounded runs; it is reported to Agent 3 and is not evidence.
+- One screen size was clamped by the monitor; Blender import is in the owner's test batch.
+- The machine had 0 bytes free at one point, which stopped a gate run; with space cleared the gates
+  pass. A fresh preparation needs about 10 GB, which is not free now.
 
 ## Counts
 
-26 rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. P0 open: 1. P1 open: 2. P2 open: 2
-(F-01, F-06, plus F-07), P3 open: 1.
-
-`v1/04-qa` head at the time of writing is recorded in the commit that adds this file.
+26 rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. P0 open: 1. P1 open: 2.
+Receipts: `C:\Users\johnn\Desktop\v1-acceptance\evidence`, indexed in `EVIDENCE_INDEX.md`.
