@@ -1034,3 +1034,21 @@ per-material table are written into the worktree's ignored `untexprobe/` folder:
   models are the pairing-dictionary stubs and 160 are node trees with no mesh.
 - **Blender 5.3.1** imported five exports with counts that match the glTF exactly, including the one
   animated clip.
+
+## Named reader limits (Phase 0, 2026-12-12)
+
+A family claim is only as good as the rows the reader accepts. Where the reader refuses a real
+resource, the refusal is written here in plain words, and those rows stay in `failed`.
+
+### Wide version-4 sprites without the layout approval record
+
+- Reader sentence: `Wide version-4 sprite selectors >=5 require exact-source caller layout approval.`
+- What it means: a wide version-4 sprite uses a selector layout that the reader accepts only when
+  the caller also holds the approval record for that exact source file. In the window the record
+  arrives with the sprite. In the headless export path 12 of the 1,381 catalog rows arrived
+  without it, so the export refused them instead of guessing.
+- Count on the export path: 1,369 sprites exported (4,411 PNG files), 12 refused, sum 1,381 of
+  1,381. Exit code compared, rule 13.
+- Status: not a pass. The sprite family cannot be called export-complete until the approval record
+  travels with every catalog row.
+- Evidence: `docs/workbench/phase0-a2-2026-12-12.md`, section 3.
