@@ -4,7 +4,9 @@ ROM-free Windows regression gate; each suite runs in a fresh PowerShell process.
 [CmdletBinding()]
 param(
     # A suite that never returns is a failed gate, not a reason to wait forever.
-    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20
+    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20,
+    # Run every suite and report all failures. Without this switch the gate stops at the first.
+    [switch]$KeepGoing
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -12,7 +14,6 @@ $suites=@(
     @{File='Test-DqixExportDestination.ps1';Args=@()},
     @{File='Test-DqixHelperDrift.ps1';Args=@()},
     @{File='Test-DqixGameplayData.ps1';Args=@()},
-    @{File='Test-DqixFontSealedExport.ps1';Args=@()},
     @{File='Test-DqixSdatSampleDecode.ps1';Args=@()},
     @{File='Test-DqixSseqRender.ps1';Args=@()},
     @{File='Test-DqixMapGeometryContract.ps1';Args=@()},
@@ -26,7 +27,6 @@ $suites=@(
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
     @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
     @{File='Test-DqixGp2Extractor.ps1';Args=@()},
-    @{File='Test-DqixGpcVerifier.ps1';Args=@()},
     @{File='Test-DqixAudioBrowser.ps1';Args=@()},
     @{File='Test-DqixAudioWavPlayback.ps1';Args=@()},
     @{File='Test-DqixCoverageBaseline.ps1';Args=@()},
@@ -44,7 +44,6 @@ $suites=@(
     @{File='Test-DqixAssetCoverageSchemas.ps1';Args=@()},
     @{File='Test-DqixCandidateContext.ps1';Args=@()},
     @{File='Test-DqixCandidatePerformanceContract.ps1';Args=@()},
-    @{File='Test-DqixPreviewBackground.ps1';Args=@()},
     @{File='Test-DqixDecompReference.ps1';Args=@()},
     @{File='Test-DqixDecompUpstreamFormats.ps1';Args=@()},
     @{File='Test-DqixDependenciesDefaults.ps1';Args=@()},
@@ -55,18 +54,15 @@ $suites=@(
     @{File='Test-DqixExplicitMeshProvider.ps1';Args=@()},
     @{File='Test-DqixExternalDriveSimulation.ps1';Args=@()},
     @{File='Test-DqixExternalPathBundle.ps1';Args=@()},
-    @{File='Test-DqixLanguageEvidence.ps1';Args=@()},
     @{File='Test-DqixLibraryPipeline.ps1';Args=@()},
     @{File='Test-DqixModelValidation.ps1';Args=@()},
     @{File='Test-DqixModelViewportResize.ps1';Args=@()},
     @{File='Test-DqixMonsterAnimationSweep.ps1';Args=@()},
     @{File='Test-DqixMonsterNamingPilot.ps1';Args=@()},
     @{File='Test-DqixMonsterRelationshipProvider.ps1';Args=@()},
-    @{File='Test-DqixDarkMode.ps1';Args=@()},
     @{File='Test-DqixKeyboardEditing.ps1';Args=@()},
     @{File='Test-DqixNavigationDpi.ps1';Args=@()},
     @{File='Test-DqixObg.ps1';Args=@()},
-    @{File='Test-DqixOverlayEvidence.ps1';Args=@()},
     @{File='Test-DqixPackagedStartup.ps1';Args=@()},
     @{File='Test-DqixPlayerAnimationCapture.ps1';Args=@()},
     @{File='Test-DqixPlayerCompatibilityReport.ps1';Args=@()},
@@ -76,13 +72,11 @@ $suites=@(
     @{File='Test-DqixModelThumbnails.ps1';Args=@()},
     @{File='Test-DqixOptionalFonts.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewIntegratedContract.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewRealSample.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewRenderAdapter.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewRenderService.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewSamplesWorkspace.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewSession.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewUiContract.ps1';Args=@()},
-    @{File='Test-DqixPlayerPreviewWorkspaceInventory.ps1';Args=@()},
     @{File='Test-DqixPreparationCache.ps1';Args=@()},
     @{File='Test-DqixProjectReconnect.ps1';Args=@()},
     @{File='Test-DqixRelocationSimulation.ps1';Args=@()},
@@ -97,7 +91,6 @@ $suites=@(
     @{File='Test-DqixRawNitroNames.ps1';Args=@()},
     @{File='Test-DqixSymbolNativeAudit.ps1';Args=@()},
     @{File='Test-DqixTextureCoverage.ps1';Args=@()},
-    @{File='Test-DqixTextureEvidence.ps1';Args=@()},
     @{File='Test-DqixTextureLibrary.ps1';Args=@()},
     @{File='Test-DqixTextureGapAnalysis.ps1';Args=@()},
     @{File='Test-DqixTransactionPathBudget.ps1';Args=@()},
@@ -184,14 +177,44 @@ function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
         $process.Dispose()
     }
 }
+$script:results = @()
+$script:failed = @()
 foreach($suite in $suites){
     Write-Host "Running $($suite.File)"
     $code = Invoke-Suite $suite.File $suite.Args
-    if($code -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $code)."}
+    $script:results += [pscustomobject]@{ File = $suite.File; Code = $code }
+    if($code -ne 0){
+        if ($KeepGoing) {
+            $script:failed += [pscustomobject]@{ File = $suite.File; Code = $code }
+            Write-Output ('FAILED: ' + $suite.File + ' (exit ' + $code + ')')
+        }
+        else { throw "ROM-free release gate failed: $($suite.File) (exit $code)." }
+    }
+}
+if ($KeepGoing) {
+    foreach ($result in $script:results) { Write-Output ('SUITE|' + $result.File + '|' + $result.Code) }
+    Write-Output ('RESULT: ' + $script:results.Count + ' suite(s); ' + ($script:results.Count - $script:failed.Count) + ' passed; ' + $script:failed.Count + ' failed.')
+    if ($script:failed.Count -gt 0) { exit 1 }
 }
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)
     Write-Output "SKIPS: $($script:skips.Count) skip report(s) from $($skipSuites.Count) suite(s). A skip is not a verified case:"
     foreach($skip in $script:skips){ Write-Output ('  ' + $skip.Suite + ': ' + $skip.Line) }
 }
+# These suites need ROM-derived input that a clean machine does not have. They are not in this
+# gate and are never counted as passed here; Test-DqixDataBoundReadiness.ps1 runs them and defers
+# each one whose input is missing, naming the file.
+$deferred = @(
+    'Test-DqixFontSealedExport.ps1',
+    'Test-DqixPreviewBackground.ps1',
+    'Test-DqixGpcVerifier.ps1',
+    'Test-DqixOverlayEvidence.ps1',
+    'Test-DqixTextureEvidence.ps1',
+    'Test-DqixLanguageEvidence.ps1',
+    'Test-DqixDarkMode.ps1',
+    'Test-DqixPlayerPreviewRealSample.ps1',
+    'Test-DqixPlayerPreviewWorkspaceInventory.ps1'
+)
+Write-Output ("DEFERRED: " + $deferred.Count + " data-bound suite(s) did not run here and are not passes. Test-DqixDataBoundReadiness.ps1 runs them:")
+foreach ($name in $deferred) { Write-Output ('  ' + $name) }
 Write-Output "PASS: all $($suites.Count) ROM-free readiness suites with $($script:skips.Count) skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate."

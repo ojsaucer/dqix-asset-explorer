@@ -369,8 +369,10 @@
                   {
                       "Name":  "Test-DqixFontSealedExport.ps1",
                       "Area":  "fonts",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "FONT_MASK_LIBRARY\\manifest.json" ],
                       "Prerequisites":  [
 
                                         ],
@@ -1080,8 +1082,10 @@
                   {
                       "Name":  "Test-DqixDarkMode.ps1",
                       "Area":  "shell",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "apicula-latest-windows\\apicula.exe" ],
                       "Prerequisites":  [
 
                                         ],
@@ -1461,8 +1465,10 @@
                   {
                       "Name":  "Test-DqixGpcVerifier.ps1",
                       "Area":  "archive",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "UNPACKED\\data\\data\\effect\\ev99_liner.gp1" ],
                       "Prerequisites":  [
 
                                         ],
@@ -1524,8 +1530,10 @@
                   {
                       "Name":  "Test-DqixLanguageEvidence.ps1",
                       "Area":  "research",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "TEXTURE_2D\\files.csv" ],
                       "Prerequisites":  [
 
                                         ],
@@ -2124,8 +2132,10 @@
                   {
                       "Name":  "Test-DqixOverlayEvidence.ps1",
                       "Area":  "research",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "UNPACKED\\y9.bin" ],
                       "Prerequisites":  [
 
                                         ],
@@ -2326,8 +2336,10 @@
                   {
                       "Name":  "Test-DqixPlayerPreviewRealSample.ps1",
                       "Area":  "player",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "DQIX_DATA\\evidence\\player-model-samples-full-v2\\manifest.json", "DQIX_DATA\\evidence\\index\\equipment-inventory-index.json" ],
                       "Prerequisites":  [
 
                                         ],
@@ -2452,8 +2464,10 @@
                   {
                       "Name":  "Test-DqixPlayerPreviewWorkspaceInventory.ps1",
                       "Area":  "workspace",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "DQIX_DATA\\evidence\\index\\equipment-inventory-index.json" ],
                       "Prerequisites":  [
 
                                         ],
@@ -2666,8 +2680,10 @@
                   {
                       "Name":  "Test-DqixPreviewBackground.ps1",
                       "Area":  "graphics",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "FONT_MASK_LIBRARY\\manifest.json" ],
                       "Prerequisites":  [
 
                                         ],
@@ -2834,7 +2850,14 @@
                                      "UiSwitch":  false
                                  },
                       "Note":  "This is the ROM-free gate runner itself, not a suite: it executes every gated suite. It must never be audited as an unverified suite."
-                  },
+                  },
+                      {
+                      "Name":  "Test-DqixDataBoundReadiness.ps1",
+                      "Area":  "release",
+                      "Classification":  "retired",
+                      "Gate":  false,
+                      "Note":  "This is the data-bound gate runner itself, not a suite: it runs only the suites that need ROM-derived input and defers a suite whose input is absent, naming the file. A deferred suite is not a pass."
+                      },
                   {
                       "Name":  "Test-DqixRawNitroNames.ps1",
                       "Area":  "archive",
@@ -3690,8 +3713,10 @@
                   {
                       "Name":  "Test-DqixTextureEvidence.ps1",
                       "Area":  "graphics",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "UNPACKED\\data\\data\\ani\\arrow0.spr" ],
                       "Prerequisites":  [
 
                                         ],

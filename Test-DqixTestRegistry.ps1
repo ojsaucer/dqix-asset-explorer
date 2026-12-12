@@ -92,4 +92,20 @@ $registryGate=New-Object 'System.Collections.Generic.HashSet[string]' ([StringCo
 foreach($entry in $entries){ if($entry.Gate){ Assert ($registryGate.Add([string]$entry.Name)) "Registry marks $($entry.Name) as a gate entry twice." } }
 foreach($suite in $gateSet){ Assert ($registryGate.Contains($suite)) "Gate runs an unregistered suite: $suite" }
 foreach($suite in $registryGate){ Assert ($gateSet.Contains($suite)) "Registry claims gate coverage the gate does not run: $suite" }
-Write-Output ("PASS: $checks test registry checks ({0} scripts, {1} drivers, {2} gate suites, {3} unverified)." -f $entries.Count,$drivers.Count,$gateSet.Count,@($entries|Where-Object{$_.Classification -ceq 'unverified'}).Count)
+# The data-bound gate is the second half of the split: its suites need ROM-derived input, so they
+# must not run in the ROM-free gate and they must name the input they need.
+$dataBoundText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DqixDataBoundReadiness.ps1'))
+$dataBoundSuites=@([regex]::Matches($dataBoundText,"File\s*=\s*'(?<name>Test-Dqix[^']+\.ps1)'")|ForEach-Object{$_.Groups['name'].Value})
+Assert ($dataBoundSuites.Count -eq 9) "Data-bound gate lists $($dataBoundSuites.Count) suites, expected 9."
+$dataBoundSet=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+foreach($suite in $dataBoundSuites){ Assert ($dataBoundSet.Add($suite)) "Data-bound gate runs $suite twice." }
+foreach($suite in $dataBoundSet){ Assert (!$gateSet.Contains($suite)) "Data-bound suite $suite also runs in the ROM-free gate." }
+$registryDataBound=@($entries|Where-Object{$_.PSObject.Properties['DataBound'] -and $_.DataBound})
+Assert ($registryDataBound.Count -eq $dataBoundSuites.Count) "Registry marks $($registryDataBound.Count) data-bound suites, gate runs $($dataBoundSuites.Count)."
+foreach($entry in $registryDataBound){
+    Assert ($dataBoundSet.Contains([string]$entry.Name)) "Registry marks $($entry.Name) data-bound, but the data-bound gate does not run it."
+    Assert (!$entry.Gate) "Data-bound entry $($entry.Name) is also a ROM-free gate entry."
+    Assert ($null -ne $entry.PSObject.Properties['RequiredInput']) "Data-bound entry $($entry.Name) has no required-input record."
+}
+foreach($suite in $dataBoundSet){ Assert (@($registryDataBound|Where-Object{$_.Name -ceq $suite}).Count -eq 1) "Data-bound gate runs a suite the registry does not mark data-bound: $suite" }
+Write-Output ("PASS: $checks test registry checks ({0} scripts, {1} drivers, {2} ROM-free gate suites, {3} data-bound gate suites, {4} unverified)." -f $entries.Count,$drivers.Count,$gateSet.Count,$dataBoundSet.Count,@($entries|Where-Object{$_.Classification -ceq 'unverified'}).Count)
