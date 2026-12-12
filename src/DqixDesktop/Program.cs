@@ -406,7 +406,6 @@ namespace Dqix
                     // far off screen and hidden again at the end. Nothing appears on the owner's display.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     System.Collections.Generic.List<Dqix.Working.NavigationAudit.SectionReport> reports =
@@ -549,7 +548,6 @@ namespace Dqix
                     // area, and the controls that share its parent.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     int problems = 0;
@@ -628,7 +626,6 @@ namespace Dqix
                     // thing and the state after the call is compared with the state before it.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     int problems = 0;
@@ -703,8 +700,10 @@ namespace Dqix
                                 if (walked >= 80) break;
                                 if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
                                 walked++;
+                                long openStart = Environment.TickCount;
                                 model.SelectContext(candidate.Id);
                                 Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                                Console.Out.WriteLine("MODELS open " + walked + ": " + (Environment.TickCount - openStart) + " ms for " + candidate.NativePath);
                                 Control[] clipBoxes = viewer.Controls.Find("AnimationClip", true);
                                 ComboBox clipChooserNow = clipBoxes.Length > 0 ? clipBoxes[0] as ComboBox : null;
                                 if (clipChooserNow != null && clipChooserNow.Items.Count > 1) { clipChooserNow.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
@@ -823,8 +822,10 @@ namespace Dqix
                                         if (looked >= 40) break;
                                         if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
                                         looked++;
+                                        long clipStart = Environment.TickCount;
                                         model.SelectContext(candidate.Id);
                                         Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                                        Console.Out.WriteLine("MODELS open " + (looked + 1) + ": " + (Environment.TickCount - clipStart) + " ms for " + candidate.NativePath);
                                         Control[] boxes2 = viewer.Controls.Find("AnimationClip", true);
                                         ComboBox box2 = boxes2.Length > 0 ? boxes2[0] as ComboBox : null;
                                         if (box2 != null && box2.Items.Count > 1) { box2.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
@@ -836,6 +837,7 @@ namespace Dqix
                                         if (model.CanPlay && (moving.ChannelKinds.IndexOf("rotation", StringComparison.Ordinal) >= 0 || moving.ChannelKinds.IndexOf("translation", StringComparison.Ordinal) >= 0))
                                         {
                                             Console.Out.WriteLine("MODELS skinned and moving: " + moving.GltfPath + " channels " + moving.ChannelKinds + " (tried " + tried + " model(s), " + skinnedTried + " with a skin table)");
+                                            foundBoth = true;
                                             break;
                                         }
                                         if (!String.IsNullOrEmpty(moving.ChannelKinds) && moving.ChannelKinds.IndexOf("rotation", StringComparison.Ordinal) >= 0 && moving.ChannelKinds.IndexOf("translation", StringComparison.Ordinal) >= 0)
