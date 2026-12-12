@@ -499,3 +499,23 @@ Reproducible test: `Test-DqixGltfExternalTexture.ps1`, 21 checks, including
 `Under a proved chain two identical banks bind and carry the count`,
 `The unique-name fallback stamps its provenance and its identical-copy count`, and
 `Two banks carry the name with different texels, so no image is written`.
+
+## The 95-frame action against 120 sampler frames (2026-12-12)
+
+The 95 was a measurement error, not missing data. `ev_i_star` exports 120 keyframes over 0.0000 to
+3.9667 s, which is 119 intervals at 30 fps; Blender imports glTF times as seconds and converts them to
+frames at the scene's rate, which is 24 fps in a factory-startup file. 3.9667 s at 24 fps is 95.2 frames,
+and the old check printed `int(range_end - range_start)` without the +1, so it printed 95. The exporter
+and the sampler are right; the check compared frames from two rates.
+
+Reproducible check (Blender 5.3.1):
+
+```
+blender.exe --background --factory-startup --python blender/frames.py -- <clip>.gltf
+# FPS 24  action ev_i_star range 0.000..95.200 count 96  keypoints [120]
+# FPS 30  action ev_i_star range 0.000..119.000 count 120 keypoints [120]
+```
+
+The validation harness now sets the scene rate to the glTF's own rate (30 fps, `DQIX_GLTF_FPS`) before it
+imports, and counts keypoints rather than the range difference: `ev_i_star` reports
+`action_frames 120`, 1 action, 13 meshes, 382 triangles, 13 bones, 169 vertex groups, 6 images.
