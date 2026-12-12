@@ -702,6 +702,26 @@ namespace Dqix
                         if (!String.IsNullOrEmpty(viewer.LastExportDirectory)) textureFolder = viewer.LastExportDirectory;
                     }
                     catch (Exception error) { Console.Out.WriteLine("TEXTURES export threw: " + error.Message); problems++; }
+                    // The export writes export-report.json last. Wait for Completed true, then take the count from it.
+                    string report = null;
+                    Pump(180000, delegate
+                    {
+                        if (!Directory.Exists(textureFolder)) return false;
+                        string[] reports = Directory.GetFiles(textureFolder, "export-report.json", SearchOption.AllDirectories);
+                        if (reports.Length == 0) return false;
+                        Array.Sort(reports, StringComparer.OrdinalIgnoreCase);
+                        string text = File.ReadAllText(reports[reports.Length - 1]);
+                        if (!text.Replace(" ", "").Replace("\r", "").Replace("\n", "").Contains("\"Completed\":true")) return false;
+                        report = text; return true;
+                    });
+                    if (report != null)
+                    {
+                        string flat = report.Replace(" ", "");
+                        Console.Out.WriteLine("TEXTURES report: completed=true " +
+                            "assetCount=" + Between(flat, "\"AssetCount\":", ",") +
+                            " occurrenceCount=" + Between(flat, "\"OccurrenceCount\":", ","));
+                    }
+                    else { Console.Out.WriteLine("TEXTURES report: no completed export-report.json after 180 s"); problems++; }
                     string[] pngs = Directory.Exists(textureFolder) ? Directory.GetFiles(textureFolder, "*.png", SearchOption.AllDirectories) : new string[0];
                     Array.Sort(pngs, StringComparer.OrdinalIgnoreCase);
                     Console.Out.WriteLine("TEXTURES export: " + pngs.Length + " PNG file(s) in " + textureFolder);
@@ -714,56 +734,80 @@ namespace Dqix
                             Console.Out.WriteLine("TEXTURES export hash: " + BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(pngs[0]))).Replace("-", "").ToLowerInvariant());
                     }
                     else problems++;
-                    // Sprites: choose a source, step a frame, export the current PNG.
-                    viewer.NavigateTo("Sprites");
-                    Control[] sources = viewer.Controls.Find("SpriteSource", true);
-                    ComboBox spriteSource = sources.Length > 0 ? sources[0] as ComboBox : null;
-                    if (spriteSource != null && spriteSource.Items.Count > 0)
+                    // Sprites: count the sources, count the multi-frame ones, then prove a step and an export.
+                    Console.Out.WriteLine("SPRITES workspace: " + viewer.SpriteSourceCount + " source(s)");
+                    int scanned = 0, multiFrame = 0; string multiName = null;
+                    DateTime scanStart = DateTime.UtcNow;
+                    foreach (DqixViewerSource candidate in viewer.AllSpriteSources)
                     {
-                        spriteSource.SelectedIndex = 0;
-                        Application.DoEvents();
-                        Pump(180000, delegate
+                        if (scanned >= 1500 || (DateTime.UtcNow - scanStart).TotalSeconds > 300) break;
+                        scanned++;
+                        try
                         {
-                            Control[] found = viewer.Controls.Find("SpriteResults", true);
-                            DataGridView grid = found.Length > 0 ? found[0] as DataGridView : null;
-                            return grid != null && grid.Rows.Count > 1;
+                            DqixSpritePreviewDocument doc = DqixSpritePreview.Load(File.ReadAllBytes(candidate.Path), candidate.SHA256, candidate.WideLayoutApproved);
+                            if (doc.Sprite.Frames.Count > 1) { multiFrame++; if (multiName == null) multiName = candidate.Source; }
+
+                        }
+                        catch { }
+                    }
+                    Console.Out.WriteLine("SPRITES frames: scanned " + scanned + " of " + viewer.SpriteSourceCount + ", multi-frame " + multiFrame + ", first multi-frame source: " + (multiName ?? "none"));
+                    viewer.NavigateTo("Sprites");
+                    Pump(120000, delegate
+                    {
+                        Control[] found = viewer.Controls.Find("SpriteResults", true);
+                        DataGridView grid = found.Length > 0 ? found[0] as DataGridView : null;
+                        return grid != null && grid.Rows.Count > 1;
+                    });
+                    Control[] spriteGrids = viewer.Controls.Find("SpriteResults", true);
+                    DataGridView spriteGrid = spriteGrids.Length > 0 ? spriteGrids[0] as DataGridView : null;
+                    Control[] workspaceLabels = viewer.Controls.Find("SpriteWorkspaceCount", true);
+                    Label workspaceLabel = workspaceLabels.Length > 0 ? workspaceLabels[0] as Label : null;
+                    Console.Out.WriteLine("SPRITES page line: " + (workspaceLabel == null ? "(no count line)" : workspaceLabel.Text));
+                    Console.Out.WriteLine("SPRITES page rows: " + (spriteGrid == null ? "none" : (spriteGrid.Rows.Count - 1).ToString()));
+                    int pick = -1;
+                    for (int pageTurn = 0; pageTurn < 16 && spriteGrid != null && pick < 0; pageTurn++)
+                    {
+                        for (int row = 1; row < spriteGrid.Rows.Count; row++)
+                        {
+                            DqixViewerSource tagged = spriteGrid.Rows[row].Tag as DqixViewerSource;
+                            if (tagged != null && multiName != null && tagged.Source == multiName) { pick = row; break; }
+                        }
+                        if (pick >= 0) break;
+                        Control[] nextPage = viewer.Controls.Find("NextPage", true);
+                        Button nextButton = nextPage.Length > 0 ? nextPage[0] as Button : null;
+                        if (nextButton == null || !nextButton.Enabled) break;
+                        nextButton.PerformClick();
+                        Application.DoEvents();
+                        Pump(60000, delegate
+                        {
+                            Control[] again = viewer.Controls.Find("SpriteResults", true);
+                            DataGridView fresh = again.Length > 0 ? again[0] as DataGridView : null;
+                            return fresh != null && fresh.Rows.Count > 1;
                         });
+                        Control[] pageGrids = viewer.Controls.Find("SpriteResults", true);
+                        spriteGrid = pageGrids.Length > 0 ? pageGrids[0] as DataGridView : null;
+                    }
+                    Console.Out.WriteLine("SPRITES chosen row: " + pick);
+                    if (spriteGrid != null && pick >= 0)
+                    {
+                        spriteGrid.CurrentCell = spriteGrid.Rows[pick].Cells[Math.Min(1, spriteGrid.Columns.Count - 1)];
+                        Application.DoEvents();
+                        Pump(120000, delegate { Control[] f = viewer.Controls.Find("Frame", true); return f.Length > 0 && ((NumericUpDown)f[0]).Maximum >= 1; });
                     }
                     Control[] frameBoxes2 = viewer.Controls.Find("Frame", true);
                     NumericUpDown frameRange = frameBoxes2.Length > 0 ? frameBoxes2[0] as NumericUpDown : null;
-                    for (int attempt = 1; attempt < 20 && spriteSource != null && frameRange != null && frameRange.Maximum < 1; attempt++)
-                    {
-                        if (spriteSource.Items.Count <= attempt) break;
-                        spriteSource.SelectedIndex = attempt;
-                        Application.DoEvents();
-                        Pump(30000, delegate { return true; });
-                        frameBoxes2 = viewer.Controls.Find("Frame", true);
-                        frameRange = frameBoxes2.Length > 0 ? frameBoxes2[0] as NumericUpDown : null;
-                    }
                     Console.Out.WriteLine("SPRITES frame range: " + (frameRange == null ? "no frame box" : "0 to " + frameRange.Maximum));
-                    Control[] spriteGrids = viewer.Controls.Find("SpriteResults", true);
-                    DataGridView spriteGrid = spriteGrids.Length > 0 ? spriteGrids[0] as DataGridView : null;
-                    Console.Out.WriteLine("SPRITES sources: " + (spriteSource == null ? "no chooser" : spriteSource.Items.Count + " source(s)") + ", rows " + (spriteGrid == null ? "none" : (spriteGrid.Rows.Count - 1).ToString()));
-                    if (spriteGrid != null && spriteGrid.Rows.Count > 1)
-                    {
-                        spriteGrid.CurrentCell = spriteGrid.Rows[1].Cells[Math.Min(1, spriteGrid.Columns.Count - 1)];
-                        Application.DoEvents();
-                    }
                     Control[] spriteCanvases = viewer.Controls.Find("AssembledSpritePreview", true);
                     DqixPixelCanvas spriteCanvas = spriteCanvases.Length > 0 ? spriteCanvases[0] as DqixPixelCanvas : null;
                     Console.Out.WriteLine("SPRITES preview: " + (spriteCanvas == null || spriteCanvas.Image == null ? "no image" : spriteCanvas.Image.Width + "x" + spriteCanvas.Image.Height + " image"));
                     try
                     {
-                        Control[] frameBoxes = viewer.Controls.Find("Frame", true);
-                        NumericUpDown range = frameBoxes.Length > 0 ? frameBoxes[0] as NumericUpDown : null;
-                        int stepTo = range == null ? 0 : (range.Maximum >= 1 ? 1 : 0);
-                        viewer.InspectFrame(stepTo);
+                        viewer.InspectFrame(1);
                         Application.DoEvents();
                         Control[] frames = viewer.Controls.Find("Frame", true);
                         NumericUpDown frameBox = frames.Length > 0 ? frames[0] as NumericUpDown : null;
                         Console.Out.WriteLine("SPRITES frame step EXERCISED: frame box " + (frameBox == null ? "missing" : frameBox.Value + " of " + frameBox.Maximum));
-                        string spriteFolder = Path.Combine(root, "sprites");
-                        string written = viewer.ExportCurrentSpritePng(spriteFolder);
+                        string written = viewer.ExportCurrentSpritePng(Path.Combine(root, "sprites"));
                         Console.Out.WriteLine("SPRITES export said: " + written);
                     }
                     catch (Exception error) { Console.Out.WriteLine("SPRITES: cannot step or export - " + error.Message); }
@@ -2660,6 +2704,15 @@ namespace Dqix
         }
 
         // The camera as text, so the check never needs the geometry type by name.
+        static string Between(string text, string open, string close)
+        {
+            int start = text.IndexOf(open, StringComparison.Ordinal);
+            if (start < 0) return "?";
+            start += open.Length;
+            int end = text.IndexOf(close, start, StringComparison.Ordinal);
+            return end < 0 ? text.Substring(start) : text.Substring(start, end - start);
+        }
+
         static string TextureStatusText(Control root)
         {
             Control[] found = root.Controls.Find("TextureStatus", true);

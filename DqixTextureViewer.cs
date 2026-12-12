@@ -1255,6 +1255,7 @@ public sealed class DqixTextureViewer : Form
     private Label navigationHint;
     private bool applyingNavigationMetrics;
     private readonly Label status = new Label { Name = "TextureStatus" }, nativeStatus = new Label(), spriteStatus = new Label();
+    private readonly Label spritesWorkspace = new Label();
     private readonly Label mapping = new Label(), selectionStatus = new Label(), animationDetails = new Label(), previewSpeed = new Label();
     private readonly TextBox provenance = new TextBox();
     private readonly DqixPixelCanvas nativeCanvas = new DqixPixelCanvas(), spriteCanvas = new DqixPixelCanvas();
@@ -1350,6 +1351,8 @@ public sealed class DqixTextureViewer : Form
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
     public int CurrentPage { get { return page; } }
+    public int SpriteSourceCount { get { return library.Sprites.Count; } }
+    public List<DqixViewerSource> AllSpriteSources { get { return library.FilterSprites("", "", "", ""); } }
     public bool PageReady
     {
         get
@@ -2788,6 +2791,9 @@ public sealed class DqixTextureViewer : Form
         FlowLayoutPanel advancedTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         AddLabel(advancedTools, "Source frame (starts at 0)");
         frame.Width = 65; frame.Minimum = 0; frame.Name = "Frame"; frame.AccessibleName = "Source frame"; advancedTools.Controls.Add(frame);
+        advancedAnimation.Controls.Add(spritesWorkspace, 0, 1); spritesWorkspace.AutoSize = true; spritesWorkspace.Name = "SpriteWorkspaceCount";
+        spritesWorkspace.AccessibleName = "Sprites in this workspace";
+        spritesWorkspace.Text = "Sprites in this workspace: loading...";
         AddLabel(advancedTools, "Inspection ticks/s (Normal 60; up to 8x)");
         speed.Minimum = 15; speed.Maximum = 480; speed.Value = 60; speed.DecimalPlaces = 2; speed.Width = 70; speed.Name = "PreviewUpdateRate"; speed.AccessibleName = "Inspection ticks per second";
         advancedTools.Controls.Add(speed); advancedAnimation.Controls.Add(advancedTools, 0, 0);
@@ -3627,6 +3633,11 @@ public sealed class DqixTextureViewer : Form
         previous.Enabled = page > 0; next.Enabled = end < MatchCount;
         ApplyResultsLayout();
         PublishShellChrome();
+        if (BrowsingSprites)
+        {
+            spritesWorkspace.Text = "Sprites in this workspace: " + library.Sprites.Count + " sources; this page shows " + Math.Min(MatchCount, PageSize) + " of " + MatchCount + " matches.";
+
+        }
         status.Text = MatchCount + " / " + (BrowsingSprites ? library.Sprites.Count + " sprite sources" : library.Items.Count + " unique PNGs") +
             " | page " + (page + 1) + " of " + Math.Max(1, (MatchCount + PageSize - 1) / PageSize) + " | private, no uploads";
         UpdateSelection();
@@ -4152,6 +4163,13 @@ public sealed class DqixTextureViewer : Form
         {
             if (activeSection >= 2 || document == null || currentSource == null || spriteCanvas.Image == null)
                 throw new InvalidOperationException("Choose a ready source-bound assembled SPR frame; no blank or tile-sheet fallback is available.");
+            // A folder the user picked may not exist yet. Make it, or say plainly why not.
+            try { Directory.CreateDirectory(Path.GetFullPath(parent)); }
+            catch (Exception folderError)
+            {
+                spriteStatus.Text = "Cannot create the export folder " + parent + ": " + folderError.Message + ". Nothing was exported.";
+                return "";
+            }
             LastExportDirectory = library.ExportSpriteFrame(currentSource, (int)frame.Value, parent,
                 SymbolWorkspace ?? FontWorkspace ?? Environment.CurrentDirectory, DqixTextureExport.NativeRgbaHash(spriteCanvas.Image));
             status.Text = "Native assembled frame PNG + source/bounds metadata exported (no display background/zoom): " + LastExportDirectory;
@@ -4239,7 +4257,12 @@ public sealed class DqixTextureViewer : Form
     }
     public void InspectFrame(int index)
     {
-        if (document == null) throw new InvalidOperationException("No source sprite is loaded.");
+        if (document == null) { spriteStatus.Text = "No sprite is open, so there is no frame to show."; return; }
+        if (index < 0 || index >= document.Sprite.Frames.Count)
+        {
+            spriteStatus.Text = "This sprite has " + document.Sprite.Frames.Count + " frame(s); frame " + index + " does not exist. Nothing changed.";
+            return;
+        }
         Pause(); RenderSpriteFrame(index);
     }
     public void InspectClip(string name, int updatesPerSecond)
