@@ -104,7 +104,26 @@ if ($WorkspaceRoot -ne '') {
             $u = @(Get-ChildItem -LiteralPath $unpacked -Recurse -File -ErrorAction SilentlyContinue)
             $unpackedFiles = $u.Count
             $reconciliation = 'compared'
-            if ($unpackedFiles -ne $physical.Count) { $failures.Add("R6 UNPACKED holds $unpackedFiles files, the census names $($physical.Count) physical ROM files") }
+            # Compare by path, not by count: every file under UNPACKED/data must be a file-table
+            # entry, and every file-table entry must be on disk. Files outside data/ are the five
+            # boot files the extractor writes from ROM header fields plus its own member index;
+            # each is named here, so an unknown extra fails instead of passing as a round number.
+            $declaredRootFiles = @('header.bin', 'arm9.bin', 'arm7.bin', 'y7.bin', 'y9.bin', 'catalog-members-1.tsv')
+            $censusPaths = New-Object 'System.Collections.Generic.HashSet[string]'
+            foreach ($p in $physical) { [void]$censusPaths.Add(([string]$p.path).Replace('\', '/')) }
+            $onDisk = New-Object 'System.Collections.Generic.HashSet[string]'
+            $rootExtras = New-Object System.Collections.Generic.List[string]
+            foreach ($f in $u) {
+                $rel = $f.FullName.Substring($unpacked.Length).TrimStart([char]'\', [char]'/')
+                $rel = $rel.Replace('\', '/')
+                if ($declaredRootFiles -contains $rel) { $rootExtras.Add($rel) }
+                else { [void]$onDisk.Add($rel) }
+            }
+            $extraNotInCensus = @($onDisk | Where-Object { -not $censusPaths.Contains($_) })
+            $missingFromDisk = @($censusPaths | Where-Object { -not $onDisk.Contains($_) })
+            if ($extraNotInCensus.Count -ne 0) { $failures.Add("R6 $($extraNotInCensus.Count) UNPACKED files are not file-table entries; first: $($extraNotInCensus[0])") }
+            if ($missingFromDisk.Count -ne 0) { $failures.Add("R6 $($missingFromDisk.Count) file-table entries are not in UNPACKED; first: $(@($missingFromDisk)[0])") }
+            $limitations.Add("R6 declared extras written beside the file table: $($rootExtras.Count) ($(($rootExtras | Sort-Object) -join ', '))")
         }
         else { $limitations.Add("R6 workspace has no UNPACKED directory") }
     }

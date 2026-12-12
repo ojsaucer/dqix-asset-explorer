@@ -13,7 +13,9 @@ whose members are images and screen data: `.bncg` (tiles), `.bncl` (palette), `.
 80-byte header.
 
 This is the same container the application already reads with `DqixGraphics.ReadPac`, and the same
-one `TwoDStage` extracts in preparation. 127 PAC files exist in the ROM.
+one `TwoDStage` extracts in preparation. The ROM holds **126 `.pac` files** in the file table
+and **375 `.pac` members** inside `.gp2` archives. The two are counted apart: the members are a
+different byte pattern (see the re-measure below), not this chain.
 
 ## Record layout (one record per member)
 
@@ -52,9 +54,17 @@ A correct reader returns 4 members with those names and sizes and consumes the w
 
 ## What the run proved across the ROM
 
-- 127 PAC files. 117 open with this spec (504 members). 10 are refused by the application's reader and
-  keep their own layout: `bg_qm.pac`, `bg_lv5.pac`, and the `tdata_<language>.pac` language packs
-  (the app already names these as unsupported).
+- **Re-measured 2026-12-12** (`tests/readers/coverage/Invoke-DqixPacMeasure.ps1`): of the 126
+  physical `.pac` files, **123 open with this spec, giving 541 members**. **3 stay refused** by the
+  chain rule: `data/data/event_lv5/inevent.pac` (the word at +64 is 1953391990, not 80),
+  `data/data/scenario/flditem.pac` (1904), and `data/data/tmap/param.pac` (12097). Their bytes are
+  not this chain, so they keep their own layout.
+- `bg_qm.pac` and `bg_lv5.pac` **now open** (3 records each). The earlier reading refused them
+  because it did not accept zero padding after the terminator; with the padding rule they pass.
+  The old "10 refused" list is therefore out of date and must not be quoted.
+- The 375 `.pac` **members inside `.gp2`** do not open with this rule at offset 0 or 5. Their first
+  `u32` holds file size x 8 in its top bits, then flags and a name
+  (`docs/specs/refusals.md`, class `bit-length-prefixed`). They are not PAC files.
 - Members found inside PACs: texture-member, cell (`.NCER`), screen-layer, model (`.nsbmd`), sprite.
   Their bytes are the member's own bytes; the PAC adds no compression.
 - The browser's structural check does not know PAC. It reports all 127 as "refused: no NARC or
@@ -74,8 +84,8 @@ A correct reader returns 4 members with those names and sizes and consumes the w
 
 ## Open items for this family
 
-- The 10 refused files need their own layout note: `tdata_*.pac` is a language pack, and
-  `bg_qm.pac` / `bg_lv5.pac` are the two the app already labels as not-the-archive.
+- The 3 refused physical files need their own layout note: `inevent.pac`, `flditem.pac` and
+  `param.pac`. `param.pac` is named in the master plan, so its own note comes first.
 - The application needs two small changes, handed to the master:
   - `DqixGraphics.ReadPac`: accept zero padding after the terminator (rule above).
   - `DqixAllFilesBrowser.cs` structure check: route `.pac` to a PAC header check, not to NARC/GPC.

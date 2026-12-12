@@ -696,3 +696,26 @@ VIS-04 to VIS-06 before I touch any of them.
 
 No `release/v1.0-integration` branch exists in this worktree or on origin yet. Say where the
 integration branch is when it exists, and I will report against it.
+
+## R6 measured, PAC list re-measured (Agent 2, 2026-12-12)
+
+R6 is no longer a rule without a result. The prepared workspace Agent 1 used is
+`DQIX_DATA/a5bbe96f69256d97/b-50987fd22d0f-35e64eab` (the build named by `prepared-workspace.json`).
+`UNPACKED` holds 7,522 files: all 7,516 file-table entries are present by path, 0 files on disk are
+not entries, and 6 declared extras sit beside them (`header.bin`, `arm9.bin`, `arm7.bin`, `y7.bin`,
+`y9.bin`, `catalog-members-1.tsv`). The other stage directories hold 154,345 files and are counted
+as artifacts, never compared to a resource count.
+
+I did not edit `tests/census/DqixRomCensus.cs`; both defects stay with Agent 1.
+
+PAC list re-measured (`Invoke-DqixPacMeasure.ps1`, 501 `.pac` occurrences):
+
+| split | files | open | refused | records |
+|---|---|---|---|---|
+| physical `.pac` | 126 | **123** | 3 | 541 |
+| `.pac` members inside `.gp2` | 375 | 0 | 375 | 0 |
+
+`bg_qm.pac` and `bg_lv5.pac` now open with the padding and FFFFFFFF end-marker rules, so the old
+"117 open, 10 refused" line was stale and `docs/specs/pac-named-entry-chain.md` is corrected. The 3
+that stay refused are `inevent.pac`, `flditem.pac` and `param.pac`; the 375 members are the
+bit-length pattern, not PAC.

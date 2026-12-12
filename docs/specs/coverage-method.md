@@ -1,9 +1,9 @@
 # Coverage method: eight populations, kept apart
 
 Reader: `tests/readers/coverage/Invoke-DqixCoverageCensus.ps1` (read-only).
-Status: the direct ROM census is measured; the prepared-workspace comparison is a written rule
-that the reader enforces when a workspace is named, and **not run here**, because no prepared
-workspace exists on this machine.
+Status: **both halves measured.** The direct ROM census gives the populations below, and the
+prepared workspace at `DQIX_DATA/a5bbe96f69256d97/b-50987fd22d0f-35e64eab` gives R6: 7,522 files
+in `UNPACKED`, which is 7,516 file-table entries on disk plus 6 declared extras.
 
 A single "coverage" number is meaningless, because one file, one container member and one
 decompressed resource are different things. This method counts six measurable populations and
@@ -34,7 +34,7 @@ does not measure coverage of resources.
 | 2 nested archive members | **62,695** |
 | 3 resource occurrences | **70,211** |
 | 4 unique contents | **54,463** |
-| 5 workspace artifacts | not measured (no prepared workspace on this machine) |
+| 5 workspace artifacts | **154,345** files across all stage directories of that build |
 | 6 code and metadata | **91** files in the release allowlist on this branch, all present |
 | 7 refused containers | **1,141** |
 | 8 duplicate contents | **21,625 rows** in 5,877 groups, 48,666,134 repeated bytes |
@@ -99,14 +99,33 @@ are reported and are the two that need a prepared workspace.
 | R3 | every refused row names a container, a member and a reason | holds |
 | R4 | `ok` + `wrapped` + `refused` + `unchecked` = occurrences | holds |
 | R5 | the release allowlist is readable and holds at least one file | holds (91, none missing here) |
-| R6 | with a workspace named, the `UNPACKED` directory holds exactly one file per physical ROM file | not run |
+| R6 | with a workspace named, every `UNPACKED` file is a file-table entry and every entry is on disk, by path | **holds**: 7,516 entries, 0 missing, 0 extra, plus 6 declared extras |
 
 **The rule for R6 in words.** The prepared `UNPACKED` tree is the ROM re-written file by file:
-one file per ROM file table entry, same stored bytes. Therefore `UNPACKED` file count must equal
-population 1, not population 3, and no member count enters the comparison. A workspace's other
-directories (`TEXTURE_EXPORT`, `TEXTURE_2D`, `TEXTURE_MAPS`, `TEXTURE_CANDIDATES`,
-`TEXTURE_CONTEXT`, `TEXTURE_METADATA`, `TEXTURE_LIBRARY`, `SYMBOL_LIBRARY_ROM`,
-`FONT_MASK_LIBRARY`, `checkpoint`) are population 5 and are never compared to a resource count.
+one file per ROM file table entry, same stored bytes. Therefore `UNPACKED` is compared **by path**
+with population 1, not by a round number, and no member count enters the comparison.
+
+Measured on `b-50987fd22d0f-35e64eab` on 2026-12-12:
+
+| item | count |
+|---|---|
+| `UNPACKED` files | 7,522 |
+| file-table entries, by path | 7,516 — all present |
+| files on disk that are not file-table entries | **0** |
+| declared extras written beside the file table | **6** |
+
+The six extras are named, so an unknown one fails instead of passing as a round number:
+`header.bin` (512 B, the ROM header), `arm9.bin` (638,208 B), `arm7.bin` (167,876 B),
+`y7.bin` (0 B), `y9.bin` (1,120 B) — all five come from ROM header fields, not from the file
+table — and `catalog-members-1.tsv` (4,209,736 B), the extractor's own member index.
+
+The 35 `overlay/overlay_NNNN.bin` files **are** file-table entries and are compared as such; an
+earlier reading of this rule treated them as extras, and the path check corrected it.
+
+A workspace's other directories (`TEXTURE_EXPORT`, `TEXTURE_2D`, `TEXTURE_MAPS`,
+`TEXTURE_CANDIDATES`, `TEXTURE_CONTEXT`, `TEXTURE_METADATA`, `TEXTURE_LIBRARY`,
+`SYMBOL_LIBRARY_ROM`, `FONT_MASK_LIBRARY`, `checkpoint`) are population 5: 154,345 files, and
+never compared to a resource count.
 
 ## Exclusions, each with its reason
 
@@ -124,6 +143,8 @@ directories (`TEXTURE_EXPORT`, `TEXTURE_2D`, `TEXTURE_MAPS`, `TEXTURE_CANDIDATES
 6. **Population 6 is code, not content.** The 91 allowlisted files on this branch ship with the
    program; they are not ROM content. The main repo's list holds 94 entries because it carries
    three files this branch does not, and that difference is a release-tree fact, not coverage.
+8. **Six files in `UNPACKED` are not file-table entries**: five boot files and one generated
+   index. They are named in R6, counted apart, and never added to population 1.
 7. **No fabricated entries.** A member that a container's own table does not list is not
    counted anywhere, even if bytes look like a resource.
 
