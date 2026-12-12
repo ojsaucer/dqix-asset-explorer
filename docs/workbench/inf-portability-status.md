@@ -9,8 +9,8 @@ Every number below was measured on this machine. The command that produced it is
 Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
-- The download is **136,662,016 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `c98c21caca313fe30b4276f8f9f91bf90884ab5647b41892b8c8932b938ff651` for the build of this date.
+- The download is **136,663,552 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
+  `746529a9885a15f18d8d02d9e19b47ceea7a0e715766fd6e2f110c6e08a89d91` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -24,17 +24,19 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
   notices are installed into `Runtime\tools`; the .NET notices are installed into
   `Runtime\tools\dotnet`. Apicula has no source-availability condition; its source URL is still
   supplied. FFmpeg's notice names its source commit.
-- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 5.4 s. The guard
+- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 7.5 s. The guard
   checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools, APPDATA and the
   user profile.
-- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **20 checks, 0 failed**, 6.7 s. The first start
+- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **22 checks, 0 failed**, 6.5 s. The first start
   materialises the application and the tools; the second start exits 0, keeps the same application
   folder and adds no second one.
 - A second open of the retail prepared build through the one file cannot run on this machine: the
   launcher is denied the write to `Runtime\app\.incoming-<hash>` (the sandbox ACL grants read and
   execute only). This is a limit of this machine, not of the build. The owner's
-  `docs\workbench\owner-fresh-machine-test.md` step 5 (second start) covers it. The launcher prints
-  the failure but still exits 0; that misleading exit code is a remaining defect.
+  `docs\workbench\owner-fresh-machine-test.md` step 5 (second start) covers it. The launcher exits
+  **1** and prints one `launcher: The application could not start: ...` line on this failure; the new
+  check in `Test-DqixSingleFileLaunch.ps1` proves both. An earlier report of exit 0 was a shell
+  measurement error, not a launcher defect.
 - Not certified: no fresh-machine test, no Windows 10 test, no offline network trace, and the
   application still materialises nine loose `.cs` files **into the workspace** (the user supplies
   only the one exe). That is the existing model-code identity design, not a user-facing loose file.
@@ -221,12 +223,13 @@ operation is printed as a gap.
 ## Gate
 
 `Test-DqixPublicReadiness.ps1` on this branch: **FAIL** at `Test-DqixHelperDrift.ps1`.
-`DqixModelResources.cs` differs between the shipped root copy and the compiled
-`src\DqixDesktop` copy by **106 lines in 8 hunks**; the reviewed record expects 0. The divergence
-came with `c76e9a2` (PAC, count-offset and prefixed-container dispatch in `src` only), before this
-cycle. The gate stops at that failure, so the suites after it did not run. This is a real gate
-failure, not a pass. The next task is to port those hunks into the root copy (or record a reviewed
-difference with `-EmitBaseline` and a named waiver), then run the gate again.
+`DqixModelResources.cs` now matches its compiled copy with **0 differing lines**: the 8 hunks
+(PAC, count-offset and prefixed-container dispatch, the `Kind` setter and the export folder order)
+were copied from `src\DqixDesktop` into the root copy with no other change. `DqixTextureExport.cs`
+kept the stop cleanup in both copies. The suite still fails on `DqixTextureViewer.cs`: **2029 lines
+in 88 hunks** against a reviewed **2020 in 86**. That is a pre-existing batch-load difference from
+`c76e9a2`, not this cycle. The gate stops at that failure, so the suites after it did not run. This
+is a real gate failure, not a pass.
 
 ## Reproduce
 

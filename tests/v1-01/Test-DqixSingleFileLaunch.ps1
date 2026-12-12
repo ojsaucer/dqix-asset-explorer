@@ -94,6 +94,14 @@ Check 'a second start exits 0' ($again.Code -eq 0) ($again.Text + ' exit ' + $ag
 Check 'a second start keeps the same application' ((Get-Item $appExe).LastWriteTimeUtc -eq $stamp) 'rewritten'
 Check 'a second start adds no second application' ((@(Get-ChildItem $apps -Directory | Where-Object { $_.Name -notlike '.*' })).Count -eq 1) 'a second folder appeared'
 
+# A workspace it cannot write must fail loudly: a non-zero exit and one clear reason. System32 is
+# refused to an unelevated user on every supported Windows install.
+$denied = Join-Path $env:SystemRoot ('System32\dqix-launch-denied-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+$bad = RunLauncher @('-ConverterProbe', '-Workspace', $denied)
+$launcherLines = @(($bad.Text -split "`r?`n") | Where-Object { $_ -match '^launcher:' -and $_.Trim().Length -gt 0 })
+Check 'a workspace it cannot write exits non-zero' ($bad.Code -ne 0) ("exit " + $bad.Code + ": " + $bad.Text)
+Check 'the failure prints one clear reason' ($launcherLines.Count -eq 1 -and $launcherLines[0] -match 'could not start' -and $launcherLines[0] -match 'denied') ($launcherLines -join ' | ')
+
 Write-Host ("checks " + $checks + " failed " + $failed + " elapsed_ms " + $watch.ElapsedMilliseconds)
 if ($failed -ne 0) { exit 1 }
 exit 0

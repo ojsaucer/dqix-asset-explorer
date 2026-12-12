@@ -548,6 +548,14 @@ public static class DqixTextureExport
         }
         catch (Exception error)
         {
+            // A stopped or failed export must not leave partial data behind. The report stays as the
+            // record of the attempt; every other file in this folder is this attempt's output.
+            if (Directory.Exists(output))
+            {
+                foreach (string file in Directory.GetFiles(output, "*", SearchOption.AllDirectories))
+                    if (!String.Equals(file, reportPath, StringComparison.OrdinalIgnoreCase)) File.Delete(file);
+                DeleteEmptyFolders(output);
+            }
             report["Completed"] = false;
             report["Status"] = error is OperationCanceledException ? "cancelled" : "failed";
             report["Error"] = error.GetType().FullName + ": " + error.Message;
@@ -555,6 +563,18 @@ public static class DqixTextureExport
             string verificationPath = Path.Combine(output, "verification.json");
             if (File.Exists(verificationPath)) WriteJson(verificationPath, report);
             throw;
+        }
+    }
+
+    // Empty folders are not data, but a stop must leave the folder as tidy as a completed run.
+    // The output folder itself stays, because the report lives in it.
+    static void DeleteEmptyFolders(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        foreach (string child in Directory.GetDirectories(folder))
+        {
+            DeleteEmptyFolders(child);
+            if (Directory.GetFileSystemEntries(child).Length == 0) Directory.Delete(child);
         }
     }
 }
