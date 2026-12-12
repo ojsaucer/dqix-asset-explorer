@@ -1254,7 +1254,7 @@ public sealed class DqixTextureViewer : Form
     private TableLayoutPanel navigationLayout;
     private Label navigationHint;
     private bool applyingNavigationMetrics;
-    private readonly Label status = new Label(), nativeStatus = new Label(), spriteStatus = new Label();
+    private readonly Label status = new Label { Name = "TextureStatus" }, nativeStatus = new Label(), spriteStatus = new Label();
     private readonly Label mapping = new Label(), selectionStatus = new Label(), animationDetails = new Label(), previewSpeed = new Label();
     private readonly TextBox provenance = new TextBox();
     private readonly DqixPixelCanvas nativeCanvas = new DqixPixelCanvas(), spriteCanvas = new DqixPixelCanvas();

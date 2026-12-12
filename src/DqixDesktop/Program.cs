@@ -690,12 +690,15 @@ namespace Dqix
                     try
                     {
                         viewer.ExportParent = root;
+                        Console.Out.WriteLine("TEXTURES export: about to call BeginExport into " + textureFolder);
                         viewer.BeginExport(textureFolder);
+                        Console.Out.WriteLine("TEXTURES export: the call returned; page says: " + TextureStatusText(viewer));
                         Pump(180000, delegate
                         {
                             if (!String.IsNullOrEmpty(viewer.LastExportDirectory) && Directory.Exists(viewer.LastExportDirectory)) return true;
                             return Directory.Exists(textureFolder) && Directory.GetFiles(textureFolder, "*.png", SearchOption.AllDirectories).Length > 0;
                         });
+                        Console.Out.WriteLine("TEXTURES export: after the wait; page says: " + TextureStatusText(viewer));
                         if (!String.IsNullOrEmpty(viewer.LastExportDirectory)) textureFolder = viewer.LastExportDirectory;
                     }
                     catch (Exception error) { Console.Out.WriteLine("TEXTURES export threw: " + error.Message); problems++; }
@@ -2657,6 +2660,13 @@ namespace Dqix
         }
 
         // The camera as text, so the check never needs the geometry type by name.
+        static string TextureStatusText(Control root)
+        {
+            Control[] found = root.Controls.Find("TextureStatus", true);
+            Label label = found.Length > 0 ? found[0] as Label : null;
+            return label == null ? "(no status line)" : label.Text;
+        }
+
         static bool Click(Control root, string name)
         {
             Control[] found = root.Controls.Find(name, true);
