@@ -282,6 +282,8 @@ function Capture-Png([IntPtr]$handle, [string]$name) {
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $viewer = [IntPtr]::Zero
 $dialog = [IntPtr]::Zero
+# The app's own process, kept so its own exit code is the one reported, not a launcher's.
+$appProcess = $null
 # The launcher hands over to a restarted child and exits, so the window is awaited by time and by the
 # presence of any DQIXAssetExplorer process, not by the pid this run started.
 while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
@@ -289,12 +291,18 @@ while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
     $dialog = [DqixWindowProbe]::FirstDialog($desktop)
     $viewer = [DqixWindowProbe]::Viewer($desktop)
     if ($dialog -ne [IntPtr]::Zero -or $viewer -ne [IntPtr]::Zero) { break }
-    if (@(Get-Process -Name 'DQIXAssetExplorer' -ErrorAction SilentlyContinue).Count -eq 0) { Say 'APP: no DQIXAssetExplorer process is alive'; break }
+    $alive = @(Get-Process -Name 'DQIXAssetExplorer' -ErrorAction SilentlyContinue)
+    if ($alive.Count -eq 0) { Say 'APP: no DQIXAssetExplorer process is alive'; break }
+    if ($appProcess -eq $null) { $appProcess = $alive[0] }
 }
 Say ("AFTER " + [Math]::Round($watch.Elapsed.TotalSeconds, 1) + " s: DIALOG=" + $dialog + " VIEWER=" + $viewer)
 if ($dialog -eq [IntPtr]::Zero -and $viewer -eq [IntPtr]::Zero) {
-    $exitCode = [DqixWindowProbe]::WaitExit(8000)
-    Say ("APP EXIT CODE: " + $(if ($exitCode -ge 0) { $exitCode } else { 'still running' }))
+    $launcherCode = [DqixWindowProbe]::WaitExit(8000)
+    $appCode = $null
+    if ($appProcess -ne $null) { try { $appProcess.Refresh(); if ($appProcess.HasExited) { $appCode = $appProcess.ExitCode } } catch { $appCode = $null } }
+    if ($appCode -ne $null) { Say ("APP EXIT CODE: " + $appCode) }
+    elseif (![string]::IsNullOrEmpty($StartExe)) { Say "APP EXIT CODE: not observed; the app was started through " + [IO.Path]::GetFileName($StartExe) }
+    if (![string]::IsNullOrEmpty($StartExe)) { Say ("LAUNCHER EXIT CODE: " + $(if ($launcherCode -ge 0) { $launcherCode } else { 'still running' }) + " (" + [IO.Path]::GetFileName($StartExe) + ")") }
 }
 Say 'WINDOW LIST (pid, class, title):'
 foreach ($line in [DqixWindowProbe]::Windows($desktop)) { Say ("  " + $line) }

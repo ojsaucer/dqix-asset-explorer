@@ -4107,14 +4107,50 @@ public sealed class DqixNsbtxLibrary
         }
     }
 
+    // A recursive *.pattern walk that stops at a reparse point and skips what it cannot read. It does
+    // the same work as EnumerationOptions did, without that .NET Core type, because the gate compiles
+    // this file under .NET Framework. Order is not promised: both callers sort after the walk.
+    static IEnumerable<string> WalkFiles(string root, string pattern, System.Threading.CancellationToken token)
+    {
+        if (!Directory.Exists(root)) yield break;
+        Stack<string> pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
+        {
+            if (token.IsCancellationRequested) yield break;
+            string folder = pending.Pop();
+            string[] files = null;
+            try { files = Directory.GetFiles(folder, pattern); }
+            catch (Exception) { files = null; }
+            if (files != null)
+                foreach (string file in files)
+                {
+                    bool linked = false;
+                    try { linked = (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0; }
+                    catch (Exception) { linked = true; }
+                    if (!linked) yield return file;
+                }
+            string[] folders = null;
+            try { folders = Directory.GetDirectories(folder); }
+            catch (Exception) { folders = null; }
+            if (folders == null) continue;
+            foreach (string child in folders)
+            {
+                bool linked = false;
+                try { linked = (File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0; }
+                catch (Exception) { linked = true; }
+                if (!linked) pending.Push(child);
+            }
+        }
+    }
+
     // A fingerprint of the bank list: every bank's path relative to the build and its size, in a
     // stable order, hashed. Three figures (count, bytes, newest time) can match after a rebuild that
     // changed which banks are there; this cannot.
     static string BankFingerprint(string full, System.Threading.CancellationToken token)
     {
         List<string> lines = new List<string>();
-        EnumerationOptions walk = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        foreach (string file in Directory.EnumerateFiles(full, "*.nsbtx", walk))
+        foreach (string file in WalkFiles(full, "*.nsbtx", token))
         {
             token.ThrowIfCancellationRequested();
             string relative = Path.GetRelativePath(full, file).Replace(System.IO.Path.DirectorySeparatorChar, (char)47).ToLowerInvariant();
@@ -4252,8 +4288,7 @@ public sealed class DqixNsbtxLibrary
             // token is checked while the list is still being found and the count is reported as it
             // grows. GetFiles would put both the stop and the count behind the whole walk.
             List<string> found = new List<string>();
-            EnumerationOptions walk = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
-            foreach (string file in Directory.EnumerateFiles(full, "*.nsbtx", walk))
+            foreach (string file in WalkFiles(full, "*.nsbtx", token))
             {
                 if (token.IsCancellationRequested) throw new OperationCanceledException(token);
                 found.Add(file);
@@ -4488,6 +4523,39 @@ public sealed class DqixZoneBankIndex
         return banks.TryGetValue(bank, out cached) ? cached : null;
     }
 
+    // A depth-limited folder search that stops at a reparse point. Each level is one directory read,
+    // nothing goes deeper than maxDepth, and this needs no EnumerationOptions, which the gate's .NET
+    // Framework compile does not have.
+    static IEnumerable<string> WalkDirectories(string root, string pattern, int maxDepth)
+    {
+        if (!Directory.Exists(root)) yield break;
+        List<string> level = new List<string>();
+        level.Add(root);
+        for (int depth = 0; depth < maxDepth && level.Count > 0; depth++)
+        {
+            List<string> next = new List<string>();
+            foreach (string folder in level)
+            {
+                string[] children = null;
+                try { children = Directory.GetDirectories(folder, pattern); }
+                catch (Exception error) { if (error is OperationCanceledException) throw; children = null; }
+                if (children != null)
+                    foreach (string child in children)
+                    {
+                        bool linked = false;
+                        try { linked = (File.GetAttributes(child) & FileAttributes.ReparsePoint) != 0; }
+                        catch (Exception) { linked = true; }
+                        if (!linked) yield return child;
+                    }
+                string[] deeper = null;
+                try { deeper = Directory.GetDirectories(folder); }
+                catch (Exception error) { if (error is OperationCanceledException) throw; deeper = null; }
+                if (deeper != null) next.AddRange(deeper);
+            }
+            level = next;
+        }
+    }
+
     // Where the map folder is. A path is computed, not searched: the known places are tested in
     // order, and only a build that keeps its maps somewhere else pays for a short, depth-limited
     // search. The old version walked the whole workspace (17.1 s, measured, before anything else
@@ -4498,15 +4566,10 @@ public sealed class DqixZoneBankIndex
         string text = Path.GetFullPath(root);
         foreach (string candidate in MapRootCandidates(text))
             if (HasAreas(candidate)) return candidate;
-        EnumerationOptions options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.ReparsePoint
-        };
         List<string> maps = new List<string>();
         try
         {
-            foreach (string dir in Directory.EnumerateDirectories(text, "map", options))
+            foreach (string dir in WalkDirectories(text, "map", 3))
                 if (HasAreas(dir)) maps.Add(dir);
         }
         catch (Exception error) { if (error is OperationCanceledException) throw; }

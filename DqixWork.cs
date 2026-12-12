@@ -160,6 +160,8 @@ public static class DqixCatalogLoad
     // The stage table of the last build, in ms. Every number is a wall-clock measure of one named
     // step, so a slow catalog can be blamed on a step instead of a guess.
     public static string LastStageTable = "not run";
+    // How many source-control leftovers this load left out of the list, for the All Files footer.
+    public static int LastLeftoverCount;
 
     public static List<DqixAllFileEntry> Build(string root, Func<bool> cancelled)
     {
@@ -176,11 +178,16 @@ public static class DqixCatalogLoad
         System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
         int seen = 0;
+        int leftovers = 0;
         foreach (DqixAllFileEntry entry in DqixAllFiles.EnumerateLazy(root))
         {
             if (++seen % 256 == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
+            // A copy the source-control tool left behind is not part of the game. It stays out of the
+            // list and is counted in the footer instead, so a user is never invited to open one.
+            if (DqixCatalogPopulation.LeftoverOf(entry.RelativePath) != null) { leftovers++; continue; }
             entries.Add(entry);
         }
+        LastLeftoverCount = leftovers;
         long walkMs = watch.ElapsedMilliseconds;
         TimeSpan cpuAfterWalk = self.TotalProcessorTime;
         int gen0Before = GC.CollectionCount(0), gen1Before = GC.CollectionCount(1), gen2Before = GC.CollectionCount(2);

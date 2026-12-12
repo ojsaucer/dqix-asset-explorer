@@ -480,6 +480,8 @@ public sealed class DqixAllFilesBrowser : UserControl
     private readonly TextBox searchBox = new TextBox();
     private readonly ComboBox familyFilter = new ComboBox();
     private string duplicateLeafNote = String.Empty;
+    // Leftover copies are not listed; the footer says how many the build holds and what they are.
+    private string leftoverNote = String.Empty;
     // Archive members are indexed once per workspace and merged into the same search, so a
     // model or texture name inside a package is findable from the catalog box.
     private readonly List<DqixCatalogMember> memberIndex = new List<DqixCatalogMember>();
@@ -1231,6 +1233,8 @@ public sealed class DqixAllFilesBrowser : UserControl
         allEntries.Clear(); allEntries.AddRange(loaded);
         int duplicateLeaves = DqixResourceIdentity.DuplicateLeafCount(allEntries);
         duplicateLeafNote = duplicateLeaves > 0 ? " " + duplicateLeaves + " duplicated file name(s) are distinct resources by full source path." : String.Empty;
+        int leftovers = DqixCatalogLoad.LastLeftoverCount;
+        leftoverNote = leftovers > 0 ? " " + leftovers + " source-control leftover(s) are not listed: copies the source-control tool left behind, not game files." : String.Empty;
         if (allEntries.Count == 0)
         {
             entries.Clear(); rows.Items.Clear();
@@ -1592,7 +1596,7 @@ public string SelectMemberMatch(int index)
             + (memberMatches.Count > 0 ? "; " + memberMatches.Count + " member(s) inside packages"
                 + (MemberPageCount > 1 ? " (page " + (memberPageIndex + 1) + " of " + MemberPageCount + ", " + MemberPageText + ")" : String.Empty) : String.Empty)
             + (memberFailures.Count > 0 ? "; " + memberFailures.Count + " archive(s) refused" : String.Empty)
-            + duplicateLeafNote;
+            + duplicateLeafNote + leftoverNote;
     }
 
     private void UpdateSelection()
