@@ -920,3 +920,18 @@ permissive (<=1e6, not NaN) passes 101 of 102, strict (0 or 1e-3..1e5, 10 percen
 **0 of 102**. Three files is under the three-example rule. **0 promoted.**
 
 Docs: `docs/specs/nat-beff-study.md`.
+
+## `scenario-script` strings extracted (Agent 2, 2026-12-12)
+
+`tests/readers/scripts/DqixScenarioStrings.cs` reads all 15,071 rows as 8-byte cells: **13,457 rows
+carry at least one string**, **94,797 strings**, **801,046 characters**, 1,614 rows none, longest 216.
+Markup (`<ADD>`, `<SHOP=15>`, `<:u>` = ü, `<^e>` = ê, `\n`) is kept as written. Longest read-back:
+` Flegming// Plut<^o>t que de sortir de la ville<`.
+
+**No row promoted.** A padded cell ends a line but a sentence continues later, so the line break is not
+proved and joining would invent a boundary. The strings are a measured reading aid, not a decode.
+
+**Opcode table**: first byte of every non-text cell — `0x00` 193,119 cells/14,999 rows (padding), and
+the only non-printable bytes that recur widely are `0x01` (12,904 rows), `0x10` (12,704) and `0xFF`
+(8,303). **No opcode is named**: a cell's first byte is not an argument count, and no source names
+these codes. Doc: `docs/specs/scenario-strings.md`.
