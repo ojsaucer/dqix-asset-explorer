@@ -41,6 +41,7 @@ $script:DqixLegacySources = [ordered]@{
             'Add-DqixVerifiedRawMetadata.ps1')
         library    = @('DqixPreparationStages.ps1', 'Build-DqixTextureLibrary.ps1',
             'DqixCatalogIntegrity.ps1', 'DqixGraphicsAdmission.ps1')
+        strings    = @('DqixPreparationStages.ps1', 'Export-DqixScriptStrings.ps1', 'DqixScriptStrings.cs')
         checkpoint = @('DqixPreparationStages.ps1', 'New-DqixRomCheckpoint.ps1',
             'DqixCatalogIntegrity.ps1', 'DqixFileSafety.ps1', 'DqixResourcePackages.ps1')
     }
@@ -162,7 +163,7 @@ function Get-DqixPreparationApplicationFiles {
         'DqixRuntimeResourceRoles.cs', 'DqixModelGeometry.cs', 'DqixModelResources.cs',
         'DqixModelPreview.cs', 'DqixModelRaster.cs', 'DqixPlayerAnimationSampler.cs',
         'DqixPreviewExport.cs', 'DqixAnimatedExport.cs', 'DqixPaletteContexts.cs', 'DqixAssetLinks.cs',
-        'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixExportRules.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
+        'DqixAreaScenes.cs','DqixMapGeometryExport.cs', 'DqixDiagnostics.cs', 'DqixAssetCapability.cs',
         'DqixAssetCapabilityAdapter.cs', 'DqixAudioInventory.cs', 'DqixMovieTools.cs', 'DqixMobiclip.cs', 'DqixNitroCell.cs', 'DqixCollision.cs', 'DqixCollisionView.cs', 'DqixPlayerAssemblyEvidence.cs',
         'DqixPlayerPreview.cs', 'DqixAssetCoverage.cs', 'DqixEquipmentInventoryModel.cs',
         'DqixEquipmentInventoryJson.cs', 'DqixPlayerPreviewSession.cs', 'DqixPlayerCompatibilityReport.cs',
