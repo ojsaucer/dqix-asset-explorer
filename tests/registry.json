@@ -2916,7 +2916,7 @@
                       "Note":  "A build must account for every stage folder. Real-folder proof: a folder with no receipt and a receipt from another stage key are both refused by name, and an accounted folder is accepted. 4 checks, PASS 2026-12-12."
                   },                  {
                       "Name":  "Test-DqixRowOwnership.ps1",
-                      "Area":  "ui",
+                      "Area":  "shell",
                       "Classification":  "rom-free",
                       "Gate":  true,
                       "Prerequisites":  [

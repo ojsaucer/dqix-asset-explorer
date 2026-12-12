@@ -180,7 +180,18 @@ try{
     $archiveBefore=@(Get-ChildItem -LiteralPath $archivePath -Filter '*.json').Count
     $refused=$sessionA.ApplyImport($draftA2,$null)
     Check (!$refused.valid -and @($refused.errors | Where-Object {$_ -match 'Unresolved import conflict'}).Count -ge 1) 'unresolved conflicting apply is refused with a clear error'
-    Check (([DqixResearchStore]::ExportJson($sessionA.Store) -ceq $beforeJson) -and @(Get-ChildItem -LiteralPath $archivePath -Filter '*.json').Count -eq $archiveBefore) 'refused apply mutates nothing and archives nothing'
+    $afterJson=[DqixResearchStore]::ExportJson($sessionA.Store)
+    $archiveAfter=@(Get-ChildItem -LiteralPath $archivePath -Filter '*.json').Count
+    if ($afterJson -cne $beforeJson -or $archiveAfter -ne $archiveBefore) {
+        # Name the difference, so a one-off is a fact and not a mystery.
+        $at=0; $limit=[Math]::Min($afterJson.Length,$beforeJson.Length)
+        while ($at -lt $limit -and $afterJson[$at] -eq $beforeJson[$at]) { $at++ }
+        Write-Host ("before: " + $beforeJson.Length + " chars; after: " + $afterJson.Length + " chars; first difference at char " + $at)
+        Write-Host ("before around: " + $beforeJson.Substring([Math]::Max(0,$at-40), [Math]::Min(120,$beforeJson.Length-[Math]::Max(0,$at-40))))
+        Write-Host ("after around:  " + $afterJson.Substring([Math]::Max(0,$at-40), [Math]::Min(120,$afterJson.Length-[Math]::Max(0,$at-40))))
+        Write-Host ("archive files before: " + $archiveBefore + "; after: " + $archiveAfter)
+    }
+    Check (($afterJson -ceq $beforeJson) -and $archiveAfter -eq $archiveBefore) 'refused apply mutates nothing and archives nothing'
     $choices2=[Collections.Generic.Dictionary[string,bool]]::new()
     foreach($conflict in $draftA2.Conflicts){$choices2[[DqixResearchStore]::ConflictKey($conflict.recordType,$conflict.recordId)]=$true}
     $appliedA2=$sessionA.ApplyImport($draftA2,$choices2)
