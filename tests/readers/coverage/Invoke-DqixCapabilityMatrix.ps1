@@ -196,7 +196,11 @@ foreach ($r in $rows) {
             'bstr' { $decoded = 'yes'; $decodeBasis = 'bstr framing (text at +12), the framing the text export reads, 8421 rows' }
             'count-text-offset' { $decoded = 'yes'; $decodeBasis = 'count + text-offset header proved, 434 rows' }
             'size-x8-wrapper' { $decoded = 'not proved'; $decodeBasis = 'size-x8 wrapper proved; payload not decoded' }
-            default { $decodeBasis = 'no text framing fits; scenario/event script bytes, 193 of 200 sampled carry a short printable run' }
+            default {
+                # The name must say what the bytes are: these are scenario/event scripts, not text banks.
+                $f = 'scenario-script'
+                $decodeBasis = 'no text framing fits; opcode stream with inline strings (200-row sample)'
+            }
         }
     }
     # the old `unknown` family: the name must say what the bytes are, so it splits in two.

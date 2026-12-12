@@ -36,6 +36,26 @@ First u32 is larger than the row itself (`C01M0001.MBK` 14,444 B, u32@0 = 115,55
 manifest with names. **0 of 3 rows pass.** They stay `unchecked`. The family name is a guess from
 the file names and should not be read as a proved container.
 
+## Exact-fit search (second pass)
+
+`Invoke-DqixFitSearch.ps1` searches every row for a counted record table: header `h` of 0 to 32
+bytes, u32 count at `h`, `count` records of stride `s`, then an optional text tail, with
+`h + 4 + count * s` equal to the row end or to the text start. This is the shape the owner described
+for `.beff` (fixed records of shorts or floats).
+
+| family | rows | a fit | no fit | shapes found |
+|---|---|---|---|---|
+| `effect-table` | 102 | **9** | 93 | `h12 s4`, `h0 s12`, `h0 s16` — three different layouts |
+| `data-table` | 303 | **6** | 297 | `h0 s4`, `h0 s8`, `h0 s44`, `h0 s64`, `h8 s34` — five different layouts |
+
+The fits do not agree with each other, so none of them is the family layout. One file matching
+`count * stride == size` is arithmetic, not a proof: a 428-byte row divides by many pairs. **No row is
+promoted.**
+
+The three fits that are worth naming as single files, because the numbers are round:
+`em0200.beff`, `em0210.beff`, `em0220.beff` — 36 records of 16 bytes, no header, no text tail.
+Three files in one name group is under the rule for a family claim, so they stay `unchecked` too.
+
 ## Rule kept
 
 A failed reader is a result too. All three readers ran over every row of their family and passed

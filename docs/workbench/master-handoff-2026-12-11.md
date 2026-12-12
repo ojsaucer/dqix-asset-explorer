@@ -876,3 +876,25 @@ data. Shapes in `docs/specs/table-readers.md`.
 **Matrix**: 75,342 rows; identified yes **74,906**; decoded **56,407**; not proved **1,465**; no 656;
 unchecked **16,814**; 34 families. No family rests on fewer than three rows: the smallest are
 `minimap-manifest` 3, `audio` 3 and `sound-defines` 4, all measured over every row.
+
+## `scenario-script` named; `.nat` and `.beff` refuse (Agent 2, 2026-12-12)
+
+**15,071 `text` rows are now `scenario-script`.** Basis: no text framing fits, opcode marker `0xFF` at
++4 on all 200 sampled rows, inline text in 193, and the paths are scenario/event/evspt_lv5. `text` is
+8,938 rows (8,855 decoded, 83 wrappers); families 35.
+
+**The event-script check did not save a reader.** `event-script` 736 rows all carry `SB2\0` with a
+fixed `0x40` header and an id/offset table; no `scenario-script` row has the magic, and its head is
+`01 <u16> 00 00`. So the family needs its own reader; `docs/specs/scenario-script.md` records the
+difference in a table.
+
+**`.nat` width rule**: the body divides by a stride on 127 of 290 names, but the u24 count does not
+relate to the body (actname: count 4,770, body 5,450), so divisibility alone proves nothing. The
+exact-fit search found 6 of 303 rows, with five different `(h, stride)` pairs. **0 promoted.**
+
+**`.beff`**: exact-fit search found 9 of 102 rows with three different layouts (`h12 s4`, `h0 s12`,
+`h0 s16`), so no layout is the family rule. `em0200/em0210/em0220.beff` are 36 records of 16 bytes —
+three files, under the three-example rule. **0 promoted.**
+
+**Matrix**: 75,342 rows; identified 74,906; decoded **56,407**; not proved **1,465**; no 656;
+unchecked **16,814**; 35 families.

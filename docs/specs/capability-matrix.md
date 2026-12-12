@@ -48,7 +48,7 @@ The `structurally_decoded` rule:
 | `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
 | `standard_format_exportable` = no | 15,930 |
-| families | **34** |
+| families | **35** |
 
 ## By family
 
@@ -207,12 +207,30 @@ So a wrapper is now counted as what it is: `not proved`, never `decoded`.
   printable run. They are **script bytes with inline strings**, so they stay `unchecked` as text,
   and their `decode_basis` says so.
 
+## `scenario-script`: the 15,071 rows are script bytes, not text
+
+The 15,071 `text` rows that no framing fits are renamed **`scenario-script`**. They all sit under
+`scenario/` 12,089, `event/` 1,798, `evspt_lv5/` 552, `pack/` 295, `bin/` 217, `pack_lv5/` 98. On a
+200-row sample every row has an opcode marker `0xFF` at +4 and 193 carry a short printable run.
+
+They are **not** the `event-script` shape. `event-script` 736 rows all start with `SB2\0` and use a
+fixed `0x40` header with an id/offset table; no `scenario-script` row has the magic, and its head is
+the 4 bytes `01 <u16> 00 00`. The existing `event-script` reader refuses them, so this family needs
+its own reader. The check did **not** save a reader. See `docs/specs/scenario-script.md`.
+
+`text` is now 8,938 rows (8,855 decoded, 83 wrappers) and `scenario-script` is 15,071 `unchecked`.
+
 ## Table families: three readers, no row promoted
 
 `Invoke-DqixTableReaders.ps1` ran over every row of `data-table` (303), `effect-table` (102) and
 `minimap-manifest` (3). **No row passed.** The shapes are written in `docs/specs/table-readers.md`:
 `.nat` is a u24 count + flag byte + fixed records + a text block; `.beff` is a fixed-record table
 with a small header; the two `.MBK`/`.MAP` rows are raw tile and map data.
+
+A second pass (`Invoke-DqixFitSearch.ps1`) searched every row for a counted record table (header `h`,
+u32 count, `count` records of stride `s`, optional text tail). A fit was found for **9 of 102**
+effect rows and **6 of 303** data rows, but with three and five different `(h, stride)` pairs, so no
+pair is the family layout. Arithmetic fit is not proof and nothing was promoted.
 
 ## Refusal total
 
