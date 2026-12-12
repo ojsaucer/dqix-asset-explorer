@@ -103,7 +103,28 @@ owner's ROM exists for it.
 No agent pushes to `release/v1.0-integration` except Agent 1. A branch is merged only by Agent 1, only
 by its tip commit, and only after the ROM-free gate passes on the merge result.
 
-## 7. Merge journal
+## 7. Acceptance workspace and refusal split
+
+One workspace serves every agent and the owner; no second preparation is run.
+`C:\Users\johnn\Desktop\v1-acceptance\ws-clean`, build `a5bbe96f69256d97/b-251d452f2153`, ROM
+`C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`.
+
+Census structure refusals after the LZ10 and probe fixes, from `census.csv` (total 1,105):
+
+| Structure detail | Rows |
+|---|---:|
+| declared decoded size does not exceed the packed payload length | 444 |
+| no NARC, GPC1/GPC2 (plain or prefixed) or PAC magic | 347 |
+| type byte is not LZ10 | 307 |
+| declared decoded size below the payload header | 4 |
+| shorter than a GPC header (32 bytes) | 2 |
+| no `#def` header | 1 |
+
+Rows now accepted as PAC named-record chains: **121**. The five named chains are `battleaction.dat`
+(53 records), `spell.dat` (14), `spell2.dat` (14), `bg_qm.pac` (3) and `bg_lv5.pac` (3).
+A separate `ok (prefixed GPC)` label was added after this run, so its count is not measured yet.
+
+## 8. Merge journal
 
 | Step | Tip | Result |
 |---|---|---|
@@ -111,7 +132,7 @@ by its tip commit, and only after the ROM-free gate passes on the merge result.
 | v1/03-census | `9e8c780` | merged `ccca477`; automatic, no conflict |
 | v1/01-infrastructure | `734ff45` | **not merged in this pass.** Nine conflicted files, two of them whole-file rewrites (`DqixAllFilesBrowser.cs` +4,046 lines here against +32 there). Merging it needs a dedicated pass that replays its small cancel patches onto the rewritten files. Listed below. |
 
-## 8. Open integration items
+## 9. Open integration items
 
 1. Merge `v1/01` (`734ff45`) in its own pass. Its cancel work is small and its file list is large:
    `DqixAllFilesBrowser.cs`, `DqixWork.cs`, `DqixMovieTools.cs`, `DqixAudioInventory.cs`, the two

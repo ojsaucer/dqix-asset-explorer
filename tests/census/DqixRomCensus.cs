@@ -246,7 +246,7 @@ public static class DqixCensusRules
             return length < 0x20 ? "refused: shorter than a GPC header (32 bytes)." : "ok";
         // A GPC whose magic sits five bytes in: the container is real, and the prefix is part of it.
         if (head != null && head.Length >= 9 && (MagicAt(head, 5, "GPC1") || MagicAt(head, 5, "GPC2")))
-            return length < 0x25 ? "refused: shorter than a prefixed GPC header (37 bytes)." : "ok";
+            return length < 0x25 ? "refused: shorter than a prefixed GPC header (37 bytes)." : "ok (prefixed GPC)";
         // A PAC named-record chain: a PAC header, then records with names.
         if (head != null && head.Length >= 4 && (Magic(head, "PAC ") || Magic(head, "PAC\0")))
             return length < 0x10 ? "refused: shorter than a PAC header (16 bytes)." : "ok";

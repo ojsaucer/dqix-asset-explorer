@@ -6,12 +6,23 @@ Base commit: `d7acc36` (`csharp-migration`, gate green).
 Integration commit: `d170b84` (this branch's first commit; the gate ran on it).
 Owner: not yet accepted. Nothing is published.
 
+## Acceptance workspace
+
+Both Agent 4 and the owner use this one folder; nobody runs a second preparation:
+
+- Root: `C:\Users\johnn\Desktop\v1-acceptance\ws-clean`
+- ROM SHA-256 prefix: `a5bbe96f69256d97`
+- Build: `b-251d452f2153`
+- ROM file: `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`
+- Sound archives: `<build>\UNPACKED\data\data\sound\se_norm.sdat`, `se_btl.sdat`
+
 ## Artifact
 
-- Name: `DQIXAssetExplorer.exe` (single file, release build).
-- Built: not yet on this branch. The desktop project builds with 0 errors.
-- SHA-256: not yet. No artifact is quoted before it is built and hashed.
-- Contents audit: not done.
+- Name: `DQIXAssetExplorer.exe` (single-file publish of the desktop app).
+- Built: `Publish-DqixSingleFile.ps1` on 2026-12-12, from head `8afbd4c` plus the working tree.
+- Size: 158,995,346 bytes (151.6 MiB).
+- SHA-256: `77692386d4c0bb93620bd393ce9ea067357377a1b58771ce28eb8022136d500f`.
+- Contents audit: **not a single file yet.** The publish folder holds 18 files: the exe, `apicula-latest-windows\apicula.exe`, `tools\ffmpeg\ffmpeg.exe`, three JSON rule files, two licence texts, and nine `.cs` helper copies that the build copies but the app does not read at run time.
 
 ## Build
 
