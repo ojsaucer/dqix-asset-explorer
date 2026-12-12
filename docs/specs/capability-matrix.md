@@ -40,45 +40,54 @@ The `structurally_decoded` rule:
 | field | count |
 |---|---|
 | rows | 75,342 (70,211 census + 5,131 SDAT) |
-| `identified` = yes | 74,785 |
-| `structurally_decoded` = yes | **56,286** |
+| `identified` = yes | 74,906 |
+| `structurally_decoded` = yes | **56,407** |
 | `structurally_decoded` = not proved | **7,031** (wrapers proved, payload not decoded: 6,112 text, 664 map, 132 + 91 texture-member, 2 PAC-shaped `.pac`, 30 NARC-at-5) |
 | `structurally_decoded` = no | 656 |
-| `structurally_decoded` = unchecked | **16,935** |
+| `structurally_decoded` = unchecked | **16,814** |
 | `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
 | `standard_format_exportable` = no | 15,930 |
-| families | **33** |
+| families | **34** |
 
 ## By family
 
 | family | rows | decoded yes | not proved | no | unchecked | std format |
 |---|---|---|---|---|---|---|
-| text | 24,009 | 0 | 0 | 0 | 24,009 | yes (177 files) |
-| animation | 14,846 | 14,846 | 0 | 0 | 0 | not tested (Agent 4) |
-| model | 8,787 | 8,787 | 0 | 0 | 0 | not tested (Agent 3) |
-| package | 8,089 | 7,587 | 32 | 349 | 121 | no |
-| texture-member | 4,865 | 24 (sampled) | 0 | 0 | 4,841 | not tested |
-| script | 1,724 | 1,416 | 0 | 308 | 0 | no |
-| sprite | 1,526 | 0 | 0 | 0 | 1,526 | not tested |
-| texture | 1,492 | 1,492 | 0 | 0 | 0 | yes (1 checked) |
-| collision | 1,178 | 1,178 | 0 | 0 | 0 | no |
-| battle-action | 930 | **930** (reader parsed all) | 0 | 0 | 0 | no |
+| text | 24009 | 8855 | 83 | 0 | 15071 | not tested |
+| animation | 14846 | 14846 | 0 | 0 | 0 | not tested |
+| model | 8787 | 8787 | 0 | 0 | 0 | not tested |
+| package | 8089 | 7587 | 32 | 347 | 123 | no |
+| audio-entry | 5131 | 5131 | 0 | 0 | 0 | yes |
+| texture-member-table | 2519 | 2519 | 0 | 0 | 0 | not tested |
+| script | 1724 | 1416 | 0 | 308 | 0 | no |
+| sprite | 1526 | 1448 | 0 | 0 | 78 | not tested |
+| texture | 1492 | 1492 | 0 | 0 | 0 | yes |
+| collision | 1178 | 1178 | 0 | 0 | 0 | no |
+| texture-member-no-shape | 1136 | 0 | 463 | 0 | 673 | not tested |
+| battle-action | 930 | 930 | 0 | 0 | 0 | no |
 | event-script | 736 | 736 | 0 | 0 | 0 | no |
-| map | 664 | 24 (sampled, LZ10) | 0 | 0 | 640 | no |
-| unknown | 557 | 0 | 0 | 0 | 557 | no |
-| data-table | 303 | 0 | 0 | 0 | 303 | yes (5,050 records) |
+| map | 664 | 0 | 664 | 0 | 0 | no |
+| texture-member-narc | 595 | 595 | 0 | 0 | 0 | not tested |
+| unnamed-bytes | 436 | 0 | 0 | 0 | 436 | no |
+| data-table | 303 | 0 | 0 | 0 | 303 | yes |
 | minimap | 268 | 268 | 0 | 0 | 0 | no |
+| texture-screen | 147 | 147 | 0 | 0 | 0 | not tested |
+| texture-member-lz10 | 132 | 0 | 132 | 0 | 0 | not tested |
+| text-unnamed | 121 | 121 | 0 | 0 | 0 | no |
 | effect-table | 102 | 0 | 0 | 0 | 102 | no |
+| texture-char | 95 | 95 | 0 | 0 | 0 | not tested |
+| texture-member-wrapper | 91 | 0 | 91 | 0 | 0 | not tested |
+| texture-palette | 82 | 82 | 0 | 0 | 0 | not tested |
+| texture-rect | 68 | 68 | 0 | 0 | 0 | not tested |
 | screen-layer | 38 | 38 | 0 | 0 | 0 | no |
 | cell | 33 | 33 | 0 | 0 | 0 | no |
 | font | 25 | 0 | 0 | 0 | 25 | no |
 | cell-animation | 23 | 23 | 0 | 0 | 0 | no |
 | movie | 6 | 6 | 0 | 0 | 0 | no |
 | sound-defines | 4 | 3 | 0 | 1 | 0 | no |
+| audio | 3 | 3 | 0 | 0 | 0 | no |
 | minimap-manifest | 3 | 0 | 0 | 0 | 3 | no |
-| audio | 3 | 3 | 0 | 0 | 0 | yes (WAV, 3 renders) |
-| audio-entry | **5,131** | 5,131 | 0 | 0 | 0 | yes (WAV render; containers no) |
 
 ## Sampled three per family
 
@@ -185,6 +194,25 @@ So a wrapper is now counted as what it is: `not proved`, never `decoded`.
   See `docs/specs/no-shape-tests.md`.
 - **small families**: `unknown` 557 is **printable text 23 of 24** — a naming defect, not a byte
   problem. `font` and `package` are mostly wrappers. `data-table` and `effect-table` fit no probe.
+
+## The old `unknown` family, and the rows that are not text at all
+
+- **`unknown` 557 is now split.** The text framing proved **121** rows (`bstr` 80, count + text
+  offset 41) and they carry the family name **`text-unnamed`**, decoded. The other **436** fit no
+  framing and carry **`unnamed-bytes`**, `unchecked`: the name says only that the bytes are unnamed,
+  so `identified` is `no` for them.
+- **The 15,071 `text` rows with no fit are not text.** Every one of them sits under `scenario/`
+  (12,089), `event/` (1,798), `evspt_lv5/` (552), `pack/` (295), `bin/` (217) or `pack_lv5/` (98).
+  On a sample of 200, the u32 at +4 ends in `0xFF` (an opcode marker), and 193 of 200 carry a short
+  printable run. They are **script bytes with inline strings**, so they stay `unchecked` as text,
+  and their `decode_basis` says so.
+
+## Table families: three readers, no row promoted
+
+`Invoke-DqixTableReaders.ps1` ran over every row of `data-table` (303), `effect-table` (102) and
+`minimap-manifest` (3). **No row passed.** The shapes are written in `docs/specs/table-readers.md`:
+`.nat` is a u24 count + flag byte + fixed records + a text block; `.beff` is a fixed-record table
+with a small header; the two `.MBK`/`.MAP` rows are raw tile and map data.
 
 ## Refusal total
 

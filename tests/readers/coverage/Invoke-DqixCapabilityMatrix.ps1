@@ -18,6 +18,7 @@ param(
     [string]$TextShapeCsv,
     [string]$TextBankCsv,
     [string]$NoShapeCsv,
+    [string]$UnnamedCsv,
     [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,10 @@ if ($TextBankCsv -and (Test-Path -LiteralPath $TextBankCsv)) {
 $noShapeFit = @{}
 if ($NoShapeCsv -and (Test-Path -LiteralPath $NoShapeCsv)) {
     foreach ($s in (Import-Csv -LiteralPath $NoShapeCsv)) { $noShapeFit[$s.path] = [string]$s.fit }
+}
+$unnamed = @{}
+if ($UnnamedCsv -and (Test-Path -LiteralPath $UnnamedCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $UnnamedCsv)) { $unnamed[$s.path] = $s }
 }
 
 # Whole families where a reader was run over every row and parsed all of them.
@@ -191,7 +196,16 @@ foreach ($r in $rows) {
             'bstr' { $decoded = 'yes'; $decodeBasis = 'bstr framing (text at +12), the framing the text export reads, 8421 rows' }
             'count-text-offset' { $decoded = 'yes'; $decodeBasis = 'count + text-offset header proved, 434 rows' }
             'size-x8-wrapper' { $decoded = 'not proved'; $decodeBasis = 'size-x8 wrapper proved; payload not decoded' }
-            default { }
+            default { $decodeBasis = 'no text framing fits; scenario/event script bytes, 193 of 200 sampled carry a short printable run' }
+        }
+    }
+    # the old `unknown` family: the name must say what the bytes are, so it splits in two.
+    if ($f -eq 'unknown' -and $unnamed.ContainsKey($r.path)) {
+        $u = $unnamed[$r.path]
+        switch ([string]$u.shape) {
+            'bstr' { $f = 'text-unnamed'; $decoded = 'yes'; $decodeBasis = 'bstr framing (text at +12) proved on this row' }
+            'count-text-offset' { $f = 'text-unnamed'; $decoded = 'yes'; $decodeBasis = 'count + text-offset header proved on this row' }
+            default { $f = 'unnamed-bytes'; $decoded = 'unchecked'; $decodeBasis = 'no framing fits; name says only that the bytes are unnamed' }
         }
     }
     # texture-member rows with no stamp: the layout tests say which, if any, fits.
@@ -207,7 +221,7 @@ foreach ($r in $rows) {
             path                       = $r.path
             family                     = $f
             discovered                 = 'yes'
-            identified                 = $(if ($f -eq 'unknown') { 'no' } else { 'yes' })
+            identified                 = $(if ($f -eq 'unknown' -or $f -eq 'unnamed-bytes') { 'no' } else { 'yes' })
             structurally_decoded       = $decoded
             decode_basis               = $decodeBasis
             previewable                = $(if ($previewNeverTested -contains $f) { 'not tested' } else { 'no' })

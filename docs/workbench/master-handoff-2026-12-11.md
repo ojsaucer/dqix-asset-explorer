@@ -854,3 +854,25 @@ stored bytes; my reports use it.
 
 **Matrix**: 75,342 rows; decoded **56,286**; not proved **1,465**; no 656; unchecked **16,935**;
 33 families.
+
+## `unknown` split, the script finding, the table readers (Agent 2, 2026-12-12)
+
+**`unknown` 557 is gone.** The text framing proved **121** rows (`bstr` 80, count + text offset 41);
+they are `text-unnamed`, decoded. The other **436** are `unnamed-bytes`, `unchecked`, and
+`identified = no` because the name says only that the bytes have no name. Families 34.
+
+**The 15,071 `text` rows with no fit are script bytes.** All sit under `scenario/` 12,089, `event/`
+1,798, `evspt_lv5/` 552, `pack/` 295, `bin/` 217, `pack_lv5/` 98. On 200 sampled rows the u32 at +4
+ends in `0xFF` and 193 of 200 hold a short printable run: an opcode stream with inline strings, not a
+text bank. They stay `unchecked`; the basis says `scenario/event script bytes`. **Owner ruling
+needed** if they should become a `scenario-script` family (that would move 15,071 rows, family count
+unchanged).
+
+**Three table readers, 0 rows promoted.** `data-table` 303: `.nat` is a u24 count + flag byte +
+fixed records + text block (`actname.nat` count 4,770, 337 strings). `effect-table` 102: `.beff` is a
+fixed-record table with a 10-value header, not a string table. `minimap-manifest` 3: raw tile/map
+data. Shapes in `docs/specs/table-readers.md`.
+
+**Matrix**: 75,342 rows; identified yes **74,906**; decoded **56,407**; not proved **1,465**; no 656;
+unchecked **16,814**; 34 families. No family rests on fewer than three rows: the smallest are
+`minimap-manifest` 3, `audio` 3 and `sound-defines` 4, all measured over every row.
