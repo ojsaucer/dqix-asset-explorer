@@ -22,6 +22,9 @@ namespace Dqix
         [STAThread]
         static int Main(string[] args)
         {
+            // Auto-flushed, so a run cut off at a time cap still shows every line it reached.
+            try { Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true }); }
+            catch { }
             // Shift-JIS names appear in GPC archives; register the provider before any decode.
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             Application.EnableVisualStyles();
@@ -403,7 +406,7 @@ namespace Dqix
                     // far off screen and hidden again at the end. Nothing appears on the owner's display.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    viewer.ShowInTaskbar = false;
+                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     System.Collections.Generic.List<Dqix.Working.NavigationAudit.SectionReport> reports =
@@ -446,7 +449,7 @@ namespace Dqix
                     // back. A grey button and a passing check are not the same thing.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    viewer.ShowInTaskbar = false;
+                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     int problems = 0;
@@ -456,6 +459,7 @@ namespace Dqix
                     System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create();
                     viewer.NavigateTo("Gameplay Data");
                     if (viewer.GameplayPage != null) viewer.GameplayPage.SetDestination(Path.Combine(exportRoot, "gameplay"));
+                    Console.Out.WriteLine("EXPORT CHECKS: waiting up to 120 s for the Gameplay table rows");
                     bool ready = Pump(120000, delegate { return viewer.GameplayPage != null && viewer.GameplayPage.CheckRows > 0; });
                     Console.Out.WriteLine("GAMEPLAY rows " + (viewer.GameplayPage == null ? 0 : viewer.GameplayPage.CheckRows) + (ready ? "" : " (the read did not finish in 120 s)"));
                     if (viewer.GameplayPage == null || viewer.GameplayPage.CheckRows == 0) { Console.Out.WriteLine("GAMEPLAY: SKIP, no row to save in this workspace"); }
@@ -545,7 +549,7 @@ namespace Dqix
                     // area, and the controls that share its parent.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    viewer.ShowInTaskbar = false;
+                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     int problems = 0;
@@ -624,7 +628,7 @@ namespace Dqix
                     // thing and the state after the call is compared with the state before it.
                     viewer.StartPosition = FormStartPosition.Manual;
                     viewer.Location = new Point(-6000, -6000);
-                    viewer.ShowInTaskbar = false;
+                    Console.Out.WriteLine("EXPORT CHECKS: start, opening the window off screen");
                     viewer.Show();
                     Application.DoEvents();
                     int problems = 0;
@@ -806,7 +810,32 @@ namespace Dqix
                             {
                                 DqixGltfExport.Result written = model.ExportGltf(exportRoot);
                                 bool there = !String.IsNullOrEmpty(written.GltfPath) && File.Exists(written.GltfPath) && new FileInfo(written.GltfPath).Length > 0;
-                                Console.Out.WriteLine("MODELS glTF export EXERCISED: " + there + " (" + written.GltfPath + ", " + written.Triangles + " triangles) " + written.Summary);
+                                Console.Out.WriteLine("MODELS glTF export EXERCISED: " + there + " (" + written.GltfPath + ", " + written.Triangles + " triangles) channels: " + written.ChannelKinds + " " + written.Summary);
+                                if (written.ChannelKinds.IndexOf("rotation", StringComparison.Ordinal) < 0)
+                                {
+                                    // A scale-only clip proves little. Walk the clip-carrying contexts until one
+                                    // exports translation and rotation channels, and say what was found.
+                                    int looked = 0;
+                                    foreach (DqixModelContext candidate in model.Index.Contexts)
+                                    {
+                                        if (looked >= 12) break;
+                                        if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
+                                        looked++;
+                                        model.SelectContext(candidate.Id);
+                                        Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                                        Control[] boxes2 = viewer.Controls.Find("AnimationClip", true);
+                                        ComboBox box2 = boxes2.Length > 0 ? boxes2[0] as ComboBox : null;
+                                        if (box2 != null && box2.Items.Count > 1) { box2.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
+                                        string folder = Path.Combine(exportRoot, "clip-" + looked.ToString(CultureInfo.InvariantCulture));
+                                        DqixGltfExport.Result moving = model.ExportGltf(folder);
+                                        Console.Out.WriteLine("MODELS clip " + looked + ": " + moving.ChannelKinds + " (" + candidate.Id + ")");
+                                        if (!String.IsNullOrEmpty(moving.ChannelKinds) && moving.ChannelKinds.IndexOf("rotation", StringComparison.Ordinal) >= 0 && moving.ChannelKinds.IndexOf("translation", StringComparison.Ordinal) >= 0)
+                                        {
+                                            Console.Out.WriteLine("MODELS moving clip: " + moving.GltfPath + " channels " + moving.ChannelKinds);
+                                            break;
+                                        }
+                                    }
+                                }
                                 if (!there) problems++;
                             }
                             catch (Exception error) { problems++; Console.Out.WriteLine("MODELS glTF export FAILED: " + error.Message); }

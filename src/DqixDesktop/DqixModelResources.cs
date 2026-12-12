@@ -1697,6 +1697,7 @@ public sealed class DqixModelResources
             merged.JointRestLocal = only.JointRestLocal;
             merged.JointStaticAbove = only.JointStaticAbove;
             merged.JointInverseBind = only.JointInverseBind;
+            merged.JointNames = only.JointNames;
             merged.InfluenceCount = only.InfluenceCount;
             merged.InfluenceJoint = only.InfluenceJoint;
             merged.InfluenceWeight = only.InfluenceWeight;
@@ -6612,6 +6613,7 @@ public static class DqixGltfExport
         public string GltfPath, BinPath, Summary;
         public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms, UnskinnedShapes, SkinnedShapes;
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
+        public string ChannelKinds;
         public string SkinSkip;
         public long GltfBytes, BinBytes;
     }
@@ -6721,6 +6723,7 @@ public static class DqixGltfExport
     {
         readonly DqixNsbmdModel model;
         public DqixModelMesh SkinSource;
+        public bool SawTranslation, SawRotation, SawScale;
         public string SkinSkip;
         readonly double[][] world;
         readonly List<byte[]> blobs = new List<byte[]>();
@@ -6900,6 +6903,7 @@ public static class DqixGltfExport
             result.Shapes = meshes.Count;
             result.Vertices = vertices;
             result.Triangles = triangles;
+            result.ChannelKinds = ((SawTranslation ? "translation " : "") + (SawRotation ? "rotation " : "") + (SawScale ? "scale" : "")).Trim();
             return result;
         }
 
@@ -7388,6 +7392,7 @@ public static class DqixGltfExport
                     if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
                     int accessor = AddAccessor("VEC3", frames, 5126, true, "", values, "translations");
                     channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "translation"));
+                    SawTranslation = true;
                     channels++;
                 }
                 if (track.HasRotation)
@@ -7410,6 +7415,7 @@ public static class DqixGltfExport
                         if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
                         int accessor = AddAccessor("VEC4", frames, 5126, true, "", values, "rotations");
                         channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "rotation"));
+                        SawRotation = true;
                         channels++;
                     }
                 }
@@ -7425,6 +7431,7 @@ public static class DqixGltfExport
                     if (timesAccessor < 0) timesAccessor = AddAccessor("SCALAR", frames, 5126, true, "", times, "times");
                     int accessor = AddAccessor("VEC3", frames, 5126, true, "", values, "scales");
                     channelsOut.Add(ChannelJson(samplers, timesAccessor, accessor, node, "scale"));
+                    SawScale = true;
                     channels++;
                 }
             }
