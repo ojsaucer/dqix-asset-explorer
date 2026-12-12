@@ -18,7 +18,7 @@
     "DqixResearchStore.cs", "DqixMonsterRelationshipProvider.cs", "DqixBrowserShellModel.cs",
     "DqixPreparationCache.cs", "DqixResearchWorkflow.cs", "DqixResearchSession.cs", "DqixResearchPanel.cs", "DqixResearchWindow.cs",
     "DqixOverlayEvidence.cs", "DqixMonsterNamingPilot.cs",
-    "DqixCitationCheck.cs",
+    "DqixCitationCheck.cs", "DqixScriptStrings.cs",
     "dqix-monster-naming-pilot-sources.json",
     "dqix-sprite-layout-evidence.json", "dqix-language-evidence.json", "dqix-context-rules.json",
     "dqix-runtime-resource-evidence.json", "dqix-decomp-leads.json", "dqix-asset-links.json"
