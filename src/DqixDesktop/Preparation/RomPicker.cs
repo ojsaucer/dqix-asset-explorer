@@ -23,6 +23,10 @@ namespace Dqix.Preparation
         readonly ListBox stages = new ListBox();
         readonly string sourceRoot;
         readonly string workspaceRoot;
+        readonly Label elapsed = new Label();
+        readonly Label recovery = new Label();
+        readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer();
+        DateTime started;
         CancellationTokenSource cancel;
 
         public string PreparedBuildDirectory { get; private set; }
@@ -62,14 +66,41 @@ namespace Dqix.Preparation
 
             close.Text = "Close"; close.Dock = DockStyle.Bottom; close.Height = 32;
             close.Click += delegate { cancel?.Cancel(); Close(); };
+            // The current step, how long the run has taken, and what to do when it stops. A user needs
+            // the elapsed time to tell a slow run from a stuck one, so it ticks while a run is live.
             status.Dock = DockStyle.Bottom; status.Height = 46; status.Padding = new Padding(10, 4, 10, 0);
             status.Text = "No ROM selected. The workspace is " + workspaceRoot;
+            elapsed.Dock = DockStyle.Bottom; elapsed.Height = 24; elapsed.Padding = new Padding(10, 2, 10, 0);
+            elapsed.Name = "Elapsed"; elapsed.AccessibleName = "Elapsed time";
+            elapsed.Text = "Elapsed: not started";
+            clock.Interval = 1000;
+            clock.Tick += delegate
+            {
+                if (cancel == null) return;
+                TimeSpan span = DateTime.UtcNow - started;
+                elapsed.Text = "Elapsed: " + ((int)span.TotalMinutes).ToString(CultureInfo.InvariantCulture) + " min " +
+                    span.Seconds.ToString("00", CultureInfo.InvariantCulture) + " s. Press Cancel to stop; the workspace stays safe.";
+            };
+            recovery.Dock = DockStyle.Bottom; recovery.Height = 62; recovery.Padding = new Padding(10, 2, 10, 0);
+            recovery.Name = "Recovery"; recovery.AccessibleName = "If preparation fails";
+            recovery.Text = "If preparation stops: check that the drive has free space, that the folder is not read only, " +
+                "and that the game file is the USA version. Fix that, then choose the ROM again. Nothing is lost.";
 
             Controls.Add(stages);
+            Controls.Add(recovery);
+            Controls.Add(elapsed);
             Controls.Add(status);
             Controls.Add(close);
             Controls.Add(pick);
             Controls.Add(intro);
+        }
+
+        /// <summary>Fills the ROM path from another screen, exactly as if it had been typed.</summary>
+        public void Preselect(string romPath)
+        {
+            if (String.IsNullOrEmpty(romPath)) return;
+            pathBox.Text = romPath;
+            Inspect(romPath);
         }
 
         void Browse()
@@ -111,6 +142,9 @@ namespace Dqix.Preparation
             string romPath = pathBox.Text;
             cancel = new CancellationTokenSource();
             prepare.Enabled = false;
+            started = DateTime.UtcNow;
+            elapsed.Text = "Elapsed: 0 min 00 s. Press Cancel to stop; the workspace stays safe.";
+            clock.Start();
             stages.Items.Clear();
             status.Text = "Preparing. The ROM is read only; nothing is written beside the program.";
             CancellationToken token = cancel.Token;
@@ -128,7 +162,7 @@ namespace Dqix.Preparation
                 if (task.IsFaulted && !IsDisposed)
                 {
                     Exception failure = task.Exception.GetBaseException();
-                    BeginInvoke((Action)delegate { status.Text = "Preparation stopped: " + failure.Message; prepare.Enabled = true; cancel = null; });
+                    BeginInvoke((Action)delegate { status.Text = "Preparation stopped: " + failure.Message; prepare.Enabled = true; cancel = null; clock.Stop(); });
                 }
             }, TaskScheduler.Default);
         }
@@ -145,6 +179,9 @@ namespace Dqix.Preparation
             PreparedBuildDirectory = run.BuildDirectory;
             prepare.Enabled = true;
             cancel = null;
+            clock.Stop();
+            TimeSpan done = DateTime.UtcNow - started;
+            elapsed.Text = "Finished in " + ((int)done.TotalMinutes).ToString(CultureInfo.InvariantCulture) + " min " + done.Seconds.ToString("00", CultureInfo.InvariantCulture) + " s.";
             if (run.Complete)
             {
                 // A finished preparation is the whole first launch: hand back to the start path, which

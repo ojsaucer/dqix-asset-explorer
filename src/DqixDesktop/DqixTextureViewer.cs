@@ -1372,7 +1372,7 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
     // One row per family in the navigation column, with its group header. The six original sections
     // keep their two-line measured rows; the data and research families use one-line rows so the
@@ -1427,7 +1427,7 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[activeSection]; } }
+    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }[activeSection]; } }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -1457,7 +1457,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }, section);
+        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1558,7 +1558,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1623,6 +1623,18 @@ public sealed class DqixTextureViewer : Form
                 if (textDetailTabs != null) textDetailTabs.SelectedTab = textDetailTabs.TabPages["StringsPage"];
                 status.Text = TextBrowser.StatusText;
                 TextBrowser.Focus();
+            }
+            else if (index == 10)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["AnimationsTab"];
+                if (AnimationsPage != null) { AnimationsPage.EnsureLoaded(); AnimationsPage.Focus(); }
+                status.Text = "Animations: every native clip with its decoded summary and a clip JSON export.";
+            }
+            else if (index == 11)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["MoviesTab"];
+                if (MoviesPage != null) { MoviesPage.EnsureLoaded(); MoviesPage.Focus(); }
+                status.Text = "Movies: MODS containers, the in-app player and MP4 export.";
             }
             else
             {
@@ -1924,6 +1936,10 @@ public sealed class DqixTextureViewer : Form
     public DqixAudioBrowser AudioBrowser { get; private set; }
     public DqixAllFilesBrowser AllFilesBrowser { get; private set; }
     public DqixFontBrowser FontBrowser { get; private set; }
+    // The two viewers that had no page of their own. Both read through the readers the Models tab and
+    // All Files already use, so one reader serves every page and no viewer is a dead end.
+    public Dqix.Working.AnimationsPage AnimationsPage { get; private set; }
+    public Dqix.Working.MoviesPage MoviesPage { get; private set; }
     public string FontWorkspace { get; set; }
     public string FontManifestSHA256 { get; set; }
     public DqixSymbolBrowser SymbolBrowser { get; private set; }
@@ -3821,6 +3837,18 @@ public sealed class DqixTextureViewer : Form
             };
         }
         tabs.TabPages.Add(textTab);
+        TabPage animationsTab = new TabPage("Animations") { Name = "AnimationsTab" };
+        AnimationsPage = new Dqix.Working.AnimationsPage { Dock = DockStyle.Fill };
+        animationsTab.Controls.Add(AnimationsPage);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            AnimationsPage.SetWorkspace(library.ModelOptions.Workspace);
+        tabs.TabPages.Add(animationsTab);
+        TabPage moviesTab = new TabPage("Movies") { Name = "MoviesTab" };
+        MoviesPage = new Dqix.Working.MoviesPage { Dock = DockStyle.Fill };
+        moviesTab.Controls.Add(MoviesPage);
+        if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
+            MoviesPage.SetWorkspace(library.ModelOptions.Workspace);
+        tabs.TabPages.Add(moviesTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
@@ -4140,7 +4168,7 @@ public sealed class DqixTextureViewer : Form
         for (int section = 0; section < sectionStates.Length; section++)
         {
             string saved;
-            if (shellLayout.Queries.TryGetValue(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" }[section], out saved))
+            if (shellLayout.Queries.TryGetValue(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }[section], out saved))
                 sectionStates[section].Query = saved ?? "";
         }
         // The remembered search is in the shared box before the first query runs, so the page that
@@ -4178,7 +4206,7 @@ public sealed class DqixTextureViewer : Form
         shellLayout.Section = ActiveSection;
         shellLayout.AssetId = InspectedAssetId ?? "";
         shellLayout.Queries.Clear();
-        string[] names = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text" };
+        string[] names = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" };
         for (int section = 0; section < sectionStates.Length && section < names.Length; section++)
             if (!String.IsNullOrEmpty(sectionStates[section].Query)) shellLayout.Queries[names[section]] = sectionStates[section].Query;
         // The box on screen is what the user sees, so it is what is saved, even when the section state
@@ -4389,6 +4417,8 @@ public sealed class DqixTextureViewer : Form
         AddNavHeader("World", "Maps, models and player parts");
         AddNavFamily("SectionMaps", "Maps", "Game maps", "M&aps", true, "Maps");
         AddNavFamily("SectionModels", "Models", "Static models", "M&odels", true, "Models");
+        AddNavFamily("SectionAnimations", "Animations", "Native clips", "A&nimations", false, "Animations");
+        AddNavFamily("SectionMovies", "Movies", "MODS player and MP4", "Mo&vies", false, "Movies");
         AddNavFamily("SectionPlayerPreview", "Player Preview", "Controlled samples", "&Player preview", true, "Player Preview");
         AddNavHeader("Interface and sound", "Fonts, battle UI and audio");
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
@@ -4459,6 +4489,8 @@ public sealed class DqixTextureViewer : Form
         AddNavigationItem(navigate, "Symbols", "Ctrl+6");
         AddNavigationItem(navigate, "Audio", "");
         AddNavigationItem(navigate, "Player Preview", "");
+        AddNavigationItem(navigate, "Animations", "");
+        AddNavigationItem(navigate, "Movies", "");
         navigate.DropDownItems.Add(new ToolStripSeparator());
         AddNavigationItem(navigate, "All Files", "");
         AddNavigationItem(navigate, "Text", "");

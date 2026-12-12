@@ -115,7 +115,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -130,6 +130,20 @@ namespace Dqix
                 }
                 else MessageBox.Show(text, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
+            }
+        }
+
+        // Prints every control of a screen with its visible text, so a headless run can prove what a
+        // user would read without a person looking at a window.
+        static void PrintControls(Control parent, int depth)
+        {
+            foreach (Control control in parent.Controls)
+            {
+                string text = control.Text;
+                if (text != null) text = text.Replace("\r", " ").Replace("\n", " ").Trim();
+                if (!String.IsNullOrEmpty(text) && text.Length > 90) text = text.Substring(0, 90) + "...";
+                Console.Out.WriteLine(new string(' ', depth * 2) + control.GetType().Name + (String.IsNullOrEmpty(control.Name) ? "" : " " + control.Name) + ": " + text);
+                if (control.HasChildren) PrintControls(control, depth + 1);
             }
         }
 
@@ -252,6 +266,60 @@ namespace Dqix
                 }
                 return 0;
             }
+            // The welcome screen, headless: built off screen, painted into a picture, and its controls
+            // printed. It is the first screen a new user sees, so it has to appear in evidence.
+            if (HasSwitch(args, "-WelcomeShot"))
+            {
+                string picture = String.IsNullOrEmpty(Value(args, "-Out"))
+                    ? Path.Combine(Path.GetTempPath(), "dqix-welcome.png")
+                    : Path.GetFullPath(Value(args, "-Out"));
+                using (Dqix.Working.DqixWelcomeForm welcome = new Dqix.Working.DqixWelcomeForm(SourceRoot(args), resolved.Workspace))
+                {
+                    welcome.StartPosition = FormStartPosition.Manual;
+                    welcome.Location = new Point(-6000, -6000);
+                    welcome.ShowInTaskbar = false;
+                    welcome.Show();
+                    Application.DoEvents();
+                    using (Bitmap bitmap = new Bitmap(welcome.Width, welcome.Height))
+                    {
+                        welcome.DrawToBitmap(bitmap, new Rectangle(0, 0, welcome.Width, welcome.Height));
+                        bitmap.Save(picture, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    Console.Out.WriteLine("Welcome: " + welcome.Width.ToString(CultureInfo.InvariantCulture) + "x" + welcome.Height.ToString(CultureInfo.InvariantCulture));
+                    PrintControls(welcome, 0);
+                    welcome.Hide();
+                }
+                Console.Out.WriteLine("Picture: " + picture);
+                return 0;
+            }
+            // The preparation screen, headless: the same dialog a first launch opens, with a real ROM
+            // already chosen, so the compatibility line and the cancel controls appear in evidence.
+            string prepareShot = Value(args, "-PrepareShot");
+            if (!String.IsNullOrEmpty(prepareShot))
+            {
+                string picture = String.IsNullOrEmpty(Value(args, "-Out"))
+                    ? Path.Combine(Path.GetTempPath(), "dqix-prepare.png")
+                    : Path.GetFullPath(Value(args, "-Out"));
+                using (RomPicker picker = new RomPicker(SourceRoot(args), resolved.Workspace))
+                {
+                    picker.Preselect(prepareShot);
+                    picker.StartPosition = FormStartPosition.Manual;
+                    picker.Location = new Point(-6000, -6000);
+                    picker.ShowInTaskbar = false;
+                    picker.Show();
+                    Application.DoEvents();
+                    using (Bitmap bitmap = new Bitmap(picker.Width, picker.Height))
+                    {
+                        picker.DrawToBitmap(bitmap, new Rectangle(0, 0, picker.Width, picker.Height));
+                        bitmap.Save(picture, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    Console.Out.WriteLine("Prepare: " + picker.Width.ToString(CultureInfo.InvariantCulture) + "x" + picker.Height.ToString(CultureInfo.InvariantCulture));
+                    PrintControls(picker, 0);
+                    picker.Hide();
+                }
+                Console.Out.WriteLine("Picture: " + picture);
+                return 0;
+            }
             // Repair a moved build's recorded paths, or report that a valid build needs nothing.
             if (HasSwitch(args, "-Repair"))
             {
@@ -279,10 +347,14 @@ namespace Dqix
                                  "Prepare the ROM once, then start this program again:" + Environment.NewLine + Environment.NewLine +
                                  "  DQIXAssetExplorer.exe -Prepare \"<rom>\" -Workspace \"" + resolved.Workspace + "\"";
                 if (validateOnly || selfCheck) { Console.Error.WriteLine(message); return 2; }
-                using (RomPicker picker = new RomPicker(SourceRoot(args), resolved.Workspace))
+                // A first launch has no workspace. The welcome screen offers the three things a new user
+                // needs, in plain words, and only then hands back to this start path.
+                using (Dqix.Working.DqixWelcomeForm welcome = new Dqix.Working.DqixWelcomeForm(SourceRoot(args), resolved.Workspace))
                 {
-                    picker.ShowDialog();
-                    if (String.IsNullOrEmpty(picker.PreparedBuildDirectory)) return 2;
+                    welcome.ShowDialog();
+                    if (String.IsNullOrEmpty(welcome.ChosenWorkspace)) return 2;
+                    if (!String.Equals(welcome.ChosenWorkspace, resolved.Workspace, StringComparison.OrdinalIgnoreCase))
+                        resolved = WorkspaceLocator.Resolve(welcome.ChosenWorkspace, AppDomain.CurrentDomain.BaseDirectory);
                 }
                 // The picker prepared a complete workspace and closed itself. Find the checkpoint it
                 // wrote and carry on down the normal start path, so a first launch ends in the viewer.
