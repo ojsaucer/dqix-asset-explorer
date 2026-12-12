@@ -824,6 +824,18 @@ public sealed class DqixModelResources
     // Admitted occurrence rows grouped by source identity (OriginalId/Source/SourceSHA256/SourcePath).
     // The running admitted count is reported through the callback so callers that need the total do
     // not require a second pass. Kind is read from the compact projection only; nothing is resolved.
+    // True when any path segment is .svn. A Subversion backup can carry a valid model signature, so
+    // a reader check alone lets it into a page. The owner's rule: never shown as a resource, in any
+    // family. It is tested here, at admission, so every page inherits it.
+    internal static bool HasSourceControlSegment(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return false;
+        string[] segments = path.Split(new char[] { (char)47, System.IO.Path.DirectorySeparatorChar });
+        foreach (string segment in segments)
+            if (String.Equals(segment.Trim(), ".svn", StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
     static Dictionary<string, List<DqixCatalogRow>> OccurrenceGroups(IEnumerable<DqixCatalogRow> occurrences, CancellationToken token, Action<int> admitted)
     {
         Check(occurrences != null, "Occurrence records are required.");
@@ -833,6 +845,7 @@ public sealed class DqixModelResources
         {
             token.ThrowIfCancellationRequested();
             if (row.Field("Kind") != "nitro-texture") continue;
+            if (HasSourceControlSegment(row.Field("Source")) || HasSourceControlSegment(row.Field("SourcePath"))) continue;
             if (admitted == null) count++; else admitted(++count);
             string group = row.Field("OriginalId") + "\0" + row.Field("Source") + "\0" + row.Field("SourceSHA256") + "\0" + row.Field("SourcePath");
             List<DqixCatalogRow> records;
