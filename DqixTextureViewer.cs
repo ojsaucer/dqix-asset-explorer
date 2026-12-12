@@ -2951,10 +2951,25 @@ public sealed class DqixTextureViewer : Form
         previous.Name = "PreviousPage"; next.Name = "NextPage";
         controls.Controls.Add(previous); controls.Controls.Add(next);
         Button selectMatches = MakeButton("Select a&ll matches", delegate {
+            int seen = 0;
+            foreach (DataGridViewRow row in grid.Rows)
+            {
+                DqixViewerAsset asset = row.Tag as DqixViewerAsset;
+                if (asset != null) { selection.Set(asset.Id, true); seen++; continue; }
+                DqixViewerSource source = row.Tag as DqixViewerSource;
+                if (source == null) continue;
+                foreach (string id in source.AssetIds) selection.Set(id, true);
+                seen++;
+            }
+            RenderPage();
+            status.Text = "Selected " + seen + " of " + MatchCount + " matches: this page only. Change the page or the filter to reach the rest.";
+        }); selectMatches.Name = "SelectAllMatches"; controls.Controls.Add(selectMatches);
+        Button selectCatalog = MakeButton("Select e&ntire catalog", delegate {
             if (BrowsingSprites) foreach (DqixViewerSource source in spriteMatches) foreach (string id in source.AssetIds) selection.Set(id, true);
             else foreach (DqixViewerAsset item in matches) selection.Set(item.Id, true);
             RenderPage();
-        }); selectMatches.Name = "SelectAllMatches"; controls.Controls.Add(selectMatches);
+            status.Text = "Selected all " + MatchCount + " matches, not just this page.";
+        }); selectCatalog.Name = "SelectCatalog"; controls.Controls.Add(selectCatalog);
         Button clear = MakeButton("&Clear selection", delegate { selection.Clear(); RenderPage(); }); clear.Name = "ClearPicks"; controls.Controls.Add(clear);
         selectSpriteParts.Text = "Select images used by this sprite"; selectSpriteParts.AutoSize = true; selectSpriteParts.Enabled = false;
         selectSpriteParts.Visible = false;
@@ -4270,7 +4285,7 @@ public sealed class DqixTextureViewer : Form
                     Console.Out.WriteLine("DIAG export: wrote " + result.AssetCount + " asset(s), " + result.OccurrenceCount + " occurrence(s) into " + result.OutputDirectory);
                     status.Text = result.AssetCount == 0
                         ? "Nothing was exported: the selection named no original PNGs that could be written."
-                        : "Verified export complete: " + result.AssetCount + " original PNGs, " + result.OccurrenceCount + " occurrences. " + result.OutputDirectory;
+                        : "Verified export complete: " + result.AssetCount + " of " + ids.Length + " selected original PNGs, " + result.OccurrenceCount + " occurrences. " + result.OutputDirectory;
                 });
             }
             catch (OperationCanceledException error) { Console.Out.WriteLine("DIAG export: cancelled - " + error.Message); OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = "Export cancelled: " + error.Message + " Partial output is marked incomplete."; }); }
