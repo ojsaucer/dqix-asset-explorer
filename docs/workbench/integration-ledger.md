@@ -70,5 +70,6 @@ newer whole-file copy never replaces newer work.
   rows are `not measured: needs window`: cold start to first window visible, first frame of a model
   preview, one texture page. Runs vary with machine load; the earlier run of the same build gave
   4,464/6,374/21/10/125 ms.
-- `-StartupProbe` did not return inside 300 s on 2026-12-12. It is not used by any suite; the cause is
-  recorded here and not yet fixed.
+- `-StartupProbe` hung for 400 s with an empty log on 2026-12-12 and no suite used it, so it is
+  retired: the code is removed and `-PerformanceProbe` is the one measurement path. The cause was not
+  pursued, by owner decision.

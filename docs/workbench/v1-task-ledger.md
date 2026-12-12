@@ -276,7 +276,9 @@ target, and classify is now the largest stage.
 
 ### 5.4 Startup table, 2026-12-11 03:18 (load: 308 processes, loaded run)
 
-`-StartupProbe` prints each step from process start to a shown section:
+`-StartupProbe` printed each step from process start to a shown section. **Retired 2026-12-12:** it hung
+for 400 s with an empty log, and `-PerformanceProbe` replaced it. The table is kept as the last
+reading, not as a command to run:
 
 | Step | Value | Above 3,000 ms target |
 | --- | --- | --- |

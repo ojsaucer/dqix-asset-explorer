@@ -95,7 +95,6 @@ namespace Dqix
             // the click chose and the hex length, and writes a picture of the panel.
             if (HasSwitch(args, "-PerformanceProbe")) return PerformanceProbe(args);
             if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
-            if (HasSwitch(args, "-StartupProbe")) return StartupProbe(args);
             if (HasSwitch(args, "-ResolveProbe")) return ResolveProbe(args);
             // The gameplay tables, typed: the text panel on a real workspace, then the same rows as
             // CSV and JSON with a schema note, read back and compared field by field.
@@ -1134,63 +1133,6 @@ namespace Dqix
                 Console.Out.WriteLine("cache file " + (DqixHeadCache.Shared == null ? "none" : DqixHeadCache.Shared.CachePath));
                 Console.Out.WriteLine("picked " + picked + " selection(s); worst uncached " + worstUncached + " ms, worst cached " + worstCached + " ms; cache records " + (DqixHeadCache.Shared == null ? 0 : DqixHeadCache.Shared.RecordCount));
             }
-            return 0;
-        }
-
-        // Startup table: process start, the startup open, the window, the first paint, and the catalog.
-        // Every line names this probe and the process count, so a slow figure has its load beside it.
-        static int StartupProbe(string[] args)
-        {
-            long toEntry = (long)(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds;
-            WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
-            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
-            Console.Out.WriteLine("startup process to probe entry " + toEntry + " ms");
-            var located = CheckpointLocator.Find(resolved.Workspace);
-            if (located == null) { Console.Error.WriteLine("No checkpoint under " + resolved.Workspace); return 3; }
-            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-            StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
-            long openMs = watch.ElapsedMilliseconds;
-            watch.Restart();
-            DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
-            viewer.SuppressErrorDialogs = true;
-            long windowMs = watch.ElapsedMilliseconds;
-            // The constructor's own scopes, from the viewer's trace. Enabled by DQIX_VIEWER_PROFILE=1;
-            // the dump below is the proof of what the window construction really spends.
-            if (DqixViewerTrace.Enabled)
-            {
-                Dictionary<string, double> totals = new Dictionary<string, double>();
-                Dictionary<string, int> counts = new Dictionary<string, int>();
-                foreach (DqixViewerTrace.Sample sample in DqixViewerTrace.Snapshot())
-                {
-                    double sum;
-                    int count;
-                    totals.TryGetValue(sample.Phase, out sum); counts.TryGetValue(sample.Phase, out count);
-                    totals[sample.Phase] = sum + sample.Milliseconds; counts[sample.Phase] = count + 1;
-                }
-                List<KeyValuePair<string, double>> ordered = new List<KeyValuePair<string, double>>(totals);
-                ordered.Sort(delegate(KeyValuePair<string, double> left, KeyValuePair<string, double> right) { return right.Value.CompareTo(left.Value); });
-                Console.Out.WriteLine("trace scopes " + ordered.Count + ", dropped " + DqixViewerTrace.Dropped);
-                for (int i = 0; i < ordered.Count && i < 14; i++)
-                    Console.Out.WriteLine("trace " + ordered[i].Key + " " + (long)ordered[i].Value + " ms x " + counts[ordered[i].Key]);
-            }
-            else Console.Out.WriteLine("trace off: set DQIX_VIEWER_PROFILE=1 to dump the scopes");
-            viewer.StartPosition = FormStartPosition.Manual;
-            viewer.Location = new Point(-20000, -20000);
-            viewer.ShowInTaskbar = false;
-            watch.Restart();
-            viewer.Show();
-            Application.DoEvents();
-            long paintMs = watch.ElapsedMilliseconds;
-            watch.Restart();
-            viewer.NavigateTo("All Files");
-            Application.DoEvents();
-            long sectionMs = watch.ElapsedMilliseconds;
-            Console.Out.WriteLine("startup open (warm cache, state " + startup.CacheState + ") " + openMs + " ms");
-            Console.Out.WriteLine("startup window created " + windowMs + " ms");
-            Console.Out.WriteLine("startup first paint " + paintMs + " ms");
-            Console.Out.WriteLine("startup All Files section shown " + sectionMs + " ms; the catalog fill itself is the CatalogProbe's stage table");
-            Console.Out.WriteLine("load: this probe only; " + System.Diagnostics.Process.GetProcesses().Length + " process(es) on this machine, workspace " + resolved.Workspace);
-            viewer.Dispose();
             return 0;
         }
 
