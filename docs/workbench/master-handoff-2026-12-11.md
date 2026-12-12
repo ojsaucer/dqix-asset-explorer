@@ -904,3 +904,19 @@ unchecked **16,814**; 35 families.
 `Invoke-DqixScenarioPass.ps1` ran over all 15,071 rows: `SB2` magic **0**, markup tag **13,550** (90%),
 printable run of 8 or more **14,619** (97%), head `01 <u16> 00 00` 6,661 (44%). The content is one
 thing; the head is not a proved field. The matrix `decode_basis` for the family now says this.
+
+## `.nat` field study and `.beff` 16-byte test (Agent 2, 2026-12-12)
+
+**`.nat`**: on `itemplace2.nat` (17,566 B) and `itemdt_d_en.nat` (4,171 B) the first three bytes are
+**8 x size + 1** (140,529 and 33,369), which is a size relation, not a record count. Their text tail is
+not text (`A$'moG$/B/`, `catho`); `actname.nat` has flag 1 and a real tail (`Attack`, `Defend`). So the
+family holds at least a text table and a bit-packed table, and the u24 gives no record width.
+**0 of 303 promoted.**
+
+**`.beff`**: `em0200/em0210/em0220.beff` are 580 B = 4-byte head + **36 records of 16 bytes**. As 8
+u16 the record is the same rising list (36, 52, 100, ...). As 4 floats every record is 0 except the
+last: **0.52, 0, 1, 1** (`em0200`) and **0.52, 0, 0.8, 0.8** (`em0220`). Whole-family float tests:
+permissive (<=1e6, not NaN) passes 101 of 102, strict (0 or 1e-3..1e5, 10 percent non-zero) passes
+**0 of 102**. Three files is under the three-example rule. **0 promoted.**
+
+Docs: `docs/specs/nat-beff-study.md`.
