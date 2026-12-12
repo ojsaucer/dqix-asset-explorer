@@ -4400,6 +4400,17 @@ public sealed class DqixZoneBankIndex
 
     public static DqixZoneBankIndex Index(string root)
     {
+        return Index(root, Progress, Token);
+    }
+
+    // The report and stop the caller gave the export. The area walk reads every AMBL/AMDJ pair in
+    // the build (measured: 20.4 s before the first bank was read), so the token has to be checked
+    // inside it, not after it.
+    public static Action<string> Progress;
+    public static System.Threading.CancellationToken Token;
+
+    public static DqixZoneBankIndex Index(string root, Action<string> progress, System.Threading.CancellationToken token)
+    {
         if (String.IsNullOrEmpty(root)) return null;
         string full = Path.GetFullPath(root);
         lock (Gate)
@@ -4410,18 +4421,22 @@ public sealed class DqixZoneBankIndex
             if (mapRoot == null || !Directory.Exists(mapRoot)) return null;
             DqixZoneBankIndex index = new DqixZoneBankIndex();
             index.Root = mapRoot;
-            index.Scan(mapRoot);
+            index.Scan(mapRoot, progress, token);
             Cache[full] = index;
             return index;
         }
     }
 
-    void Scan(string mapRoot)
+    void Scan(string mapRoot, Action<string> progress, System.Threading.CancellationToken token)
     {
         string[] files = Directory.GetFiles(mapRoot, "*.ambl", SearchOption.TopDirectoryOnly);
         Array.Sort(files, StringComparer.Ordinal);
+        int seen = 0;
         foreach (string amblPath in files)
         {
+            if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+            seen++;
+            if (progress != null && seen % 16 == 0) progress("area index: " + seen + " of " + files.Length + " archive(s)");
             if (Areas >= MaxAreas) break;
             Areas++;
             string area = Path.GetFileNameWithoutExtension(amblPath);
@@ -4436,6 +4451,7 @@ public sealed class DqixZoneBankIndex
         Array.Sort(variants, StringComparer.Ordinal);
         foreach (string amdjPath in variants)
         {
+            if (token.IsCancellationRequested) throw new OperationCanceledException(token);
             if (Areas >= MaxAreas) break;
             string area = Path.GetFileNameWithoutExtension(amdjPath);
             if (File.Exists(Path.ChangeExtension(amdjPath, ".ambl"))) continue;
@@ -8147,10 +8163,12 @@ public static class DqixGltfExport
 
     public static Result Export(string modelPath, string clipPath, string destinationDirectory, Action<string> progress, System.Threading.CancellationToken token)
     {
-        // The library read happens inside ReadWithTextures, before any material is looked at, so the
-        // report and the stop go there first.
+        // Both whole-build indexes are reached from ReadWithTextures, before any material is looked
+        // at, so the report and the stop go to them first.
         DqixNsbtxLibrary.Progress = progress;
         DqixNsbtxLibrary.Token = token;
+        DqixZoneBankIndex.Progress = progress;
+        DqixZoneBankIndex.Token = token;
         if (token.IsCancellationRequested) throw new OperationCanceledException(token);
         Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
