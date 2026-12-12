@@ -1,0 +1,101 @@
+# Integration ledger, V1.0
+
+Branch: `release/v1.0-integration`.
+Base: `d7acc36`, the tip of `csharp-migration` on 2026-12-12.
+Role: Agent 1, integration authority.
+
+**Integrated** means the feature compiles, is reachable in the app and passes its tests. A feature that
+only compiles is `built`, not `integrated`. A feature that only ran on the owner's ROM is `real-ROM`,
+not `integrated`.
+
+## 1. Why this start
+
+`csharp-migration` at `d7acc36` is the start because it is the only branch where all of these are true
+at once on 2026-12-12:
+
+- the ROM-free gate ran green: 131 suites, 622 PASS lines, 0 fail, 1 skip report, exit 0;
+- the two newest branch merges (`4168048`, `e59261b`) are inside it and the gate was re-run after them;
+- the desktop app builds with 0 errors and `-SelfCheck` opens every section;
+- the performance probe and its script exist and write eight named numbers.
+
+The newest commit in the repository is not the start: `v1/07-multimedia` (`716938d`) adds no commit
+that is not already in this tree, and `v1/01`, `v1/02` and `v1/03` have moved past the tips merged
+here. Their new commits are listed below as open integration items, not as the base.
+
+## 2. Branch inventory, 2026-12-12
+
+Counts are `git rev-list --count release/v1.0-integration...<branch>` (behind/ahead).
+
+| Branch | Tip | Behind | Ahead | State | Reason |
+|---|---|---:|---:|---|---|
+| `master` | `715a28a` | 298 | 0 | superseded | No commit here is missing from the integration tree. Keep as the public base only. |
+| `csharp-migration` | `d7acc36` | 0 | 0 | current | The chosen base. Gate green. |
+| `dotnet10-compat` | `24484d1` | 291 | 1 | experimental | One commit: the .NET 10 build compiles with WFO1000 suppressed. Not merged: the shipped app builds on .NET 10 here, but the suppression is unreviewed. |
+| `gui-consolidation` | `cf1c59d` | 216 | 0 | duplicated | Fully inside the integration tree. |
+| `research/unidentified` | `7f0c996` | 220 | 6 | conflicting, partial | Six research commits that decode `.col2` sections and triangles. They conflict in meaning with the census work in `v1/03`; the code in the integration tree wins, and the notes stay as documentation. |
+| `v1/01-infrastructure` | `a8eeb82` | 165 | 5 | missing from integration | Bounded cancel of four exports, Apicula wait end, archive dispatch in the shipped PowerShell copy, texture-write containment proof. Moved after the merge of `8312f4d`. |
+| `v1/02-catalog` | `e0b97aa` | 173 | 5 | missing from integration | Material clip export, frame-rate correction, decoded-bank cache by name, VIS-04 to VIS-06 handoff. Moved after `4168048`. |
+| `v1/03-census` | `b86e698` | 158 | 3 | missing from integration | Collision meshes from the scene script, map extent from `.col2`, mesh-scale shift. Moved after `e59261b`. |
+| `v1/04-shell` | `e25d5d5` | 167 | 0 | duplicated | Inside the integration tree. |
+| `v1/05-audio-port` | `a832ea0` | 183 | 0 | duplicated | Inside the integration tree. |
+| `v1/05-multimedia` | `96d5bb6` | 202 | 0 | duplicated | Inside the integration tree. |
+| `v1/06-desktop` | `cee818a` | 201 | 0 | duplicated | Inside the integration tree. |
+| `v1/07-multimedia` | `716938d` | 74 | 0 | duplicated | Inside the integration tree. |
+
+No branch was merged without a check of its content. Nothing is marked `integrated` from a branch tip
+that is only reachable by name.
+
+## 3. Features
+
+`Tests` names the suite that proves the feature on the tree. `Real-ROM` says whether a run on the
+owner's ROM exists for it.
+
+| Feature | Source | Commit | Location | Depends on | State | Conflicting implementation | Resolution | Tests | Real-ROM | Limits |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Workspace contract and adoption | `csharp-migration` | `a34053d` | `Workspace/WorkspaceContract.cs` | `AtomicFile` | integrated | none | keep | `tests/v1-01/Test-DqixWorkspaceContract.ps1`, 73 checks | read-only on the accepted workspace | Legacy map names only |
+| Theme in `workspace.json` | `csharp-migration` | `ec96781` | `WorkspaceContract.cs`, `DqixTextureViewer.cs` | contract | integrated | older `viewer-preferences.json` | workspace file wins; old file read and migrated | contract suite | not run | Viewer write path untested on a real window |
+| Preparation pipeline | `master` | `d515f8c` | `Prepare-DqixWorkspace.ps1`, `DqixPreparationStages.ps1` | ROM | integrated | none | keep | Preparation suites, gate | owner's ROM prepared | Cache identity is per stage |
+| Catalog build and rows | `csharp-migration` | `8ff19ea` | `StartupService`, `DqixTextureViewer` library | checkpoint | integrated | `v1/02` `e0b97aa` adds bank cache | merged `4168048`; the five newer `v1/02` commits stay open | gate suites | accepted workspace, 9,416 rows | Cold build 6,520 ms measured |
+| Model and animation load | `csharp-migration` | `8ff19ea` | `DqixModelResources.cs` | textures | integrated | `research/unidentified` notes | code wins | gate suites, 0 fail | not run | Unmeasured on new ROMs |
+| Texture resolution | `csharp-migration` | `d515f8c` | `DqixTextureExport.cs`, `DqixModelResources.cs` | NARC, NSBTX | integrated | none | keep | gate suites | owner's ROM exports | — |
+| Audio list and SSEQ walk | `csharp-migration` | `a8e0c8c`, `fbb336d` | `DqixAudioInventory.cs` | SDAT | integrated | — | entry-bounded with followed targets | `Test-DqixAudioBrowser.ps1`, 38 checks; walk proof driver | 1,900 used records, 14,329 notes | Rendered 6,188,127 ms from the audit |
+| Movie playback | `v1/05-audio-port` | `a832ea0` | MP4 worker in `DqixTextureViewer.cs` | FFmpeg | built | — | keep | gate suites | not run | Worker cancel timing not re-measured |
+| Map geometry and collision | `csharp-migration` | `eb68e2e` | `DqixMapGeometryExport.cs`, `DqixCollision` | `.amdj`, `.col2` | integrated | `v1/03` `b86e698` places collision meshes from the scene script | collision export kept; scene placement open | `Test-DqixAreaScenes.ps1`, 11 checks | C01M14: 9 parts, 1,536 vertices, 512 triangles | Scene placement not integrated |
+| Placement dialects in the manifest | `csharp-migration` | `fbb336d` | `DqixAreaModelManifest.cs` | census | integrated | — | both counts, never one | manifest run | C01M14: 27 + 21 = 48 | — |
+| Export baskets and guards | `csharp-migration` | `d515f8c` | `DqixTextureExport.cs`, `DqixExportRules` | workspace | integrated | — | keep | gate suites | owner's ROM | — |
+| Worker cancellation | `v1/01-infrastructure` | `a8eeb82` | export workers | — | built | — | open: five commits not merged | not proved here | not run | Merge pending |
+| GUI navigation and shell | `v1/04-shell` | `e25d5d5` | `Shell/*`, `DqixTextureViewer.cs` | — | integrated | — | keep | gate suites, `-SelfCheck` | `-SelfCheck` all sections | Windowed acceptance is in the owner's batch |
+| Splitter guard | `csharp-migration` | `ec96781` | `Shell/DqixThemedSplit.cs` | — | integrated | — | keep | `tests/ui/Test-DqixThemedSplit.ps1`, 13 checks | no window | Real-window run pending |
+| Decoders | `csharp-migration` | `3a08bba`, `eb68e2e` | `DqixRefusedFamilies.cs`, readers | census | integrated | `research/unidentified` `.col2` decode | reference kept, reader wins | reader suites | corpus reads | 1,093 distinct families not all wired |
+| Performance measurement | `release/v1.0-integration` | this branch | `Program.cs` `-PerformanceProbe`, `Test-DqixPerformance.ps1` | workspace | integrated | `-StartupProbe` (retired) | one measurement path | script run, 8 rows | accepted workspace | 3 rows need a window |
+| Dependency packaging | `gui-consolidation` | `cf1c59d` | `Build-DqixRelease.ps1`, `dqix-release-files.json` | — | built | — | open | release suites | not run | Single-file contents not yet audited |
+
+## 4. One implementation per service
+
+| Service | Chosen implementation | Other sources | State |
+|---|---|---|---|
+| Catalog | `StartupService` + `DqixViewerLibrary` | `v1/02` bank cache (merged part only) | one |
+| Preparation | `Prepare-DqixWorkspace.ps1` chain | none | one |
+| Model and animation load | `DqixModelResources.cs` | research notes | one |
+| Texture resolution | `DqixTextureExport.cs` | none | one |
+| Audio | `DqixAudioInventory.cs` | `v1/05-*` branches are inside it | one |
+| Movie | MP4 worker in the viewer, FFmpeg external | `v1/05-multimedia` inside | one |
+| Export | `DqixExportRules` + family exporters | `-FamilyProbe` uses the same code | one |
+| Worker cancellation | existing cancel tokens | `v1/01` newer commits | open |
+| GUI navigation | `Shell/*` | `v1/04` inside | one |
+| Decoders | census readers | research notes | one |
+| Dependency packaging | `Build-DqixRelease.ps1` | none | unproved |
+
+## 5. Retirement
+
+`-StartupProbe` is retired on 2026-12-12. It hung for 400 s with an empty log and no suite used it.
+`-PerformanceProbe` is the one measurement path, and it prints the eight agreed numbers.
+
+## 6. Open integration items
+
+1. Merge the five newer `v1/01` commits (`a8eeb82`) after the gate passes on them alone.
+2. Merge the five newer `v1/02` commits (`e0b97aa`), watching the bank cache and the manifest.
+3. Merge the three newer `v1/03` commits (`b86e698`), resolving collision placement against the
+   existing collision export so no mesh is counted twice.
+4. Decide the `dotnet10-compat` suppression: keep the .NET 10 build or drop the branch.
+5. Audit the single-file artifact for contents, dependencies and notices.

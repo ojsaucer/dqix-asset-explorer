@@ -92,6 +92,9 @@ C5_RELEASE_*/
 VIEWER_USER_DATA/
 UNPACKED/
 Release/
+# The authored release record lives under docs, not in the build output folder.
+!/docs/release/
+!/docs/release/**
 Narchive-1.0.2/
 DSBuff/
 .venv/
