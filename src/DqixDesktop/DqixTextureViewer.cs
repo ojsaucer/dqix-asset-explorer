@@ -1372,7 +1372,7 @@ public sealed class DqixTextureViewer : Form
             Thumbnails.Clear(); Document = null; Captured = false;
         }
     }
-    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
+    private readonly SectionState[] sectionStates = { new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState(), new SectionState() };
     private readonly Button[] sectionButtons = new Button[6];
     // One row per family in the navigation column, with its group header. The six original sections
     // keep their two-line measured rows; the data and research families use one-line rows so the
@@ -1427,7 +1427,7 @@ public sealed class DqixTextureViewer : Form
     private readonly HashSet<Control> deferredLayouts = new HashSet<Control>();
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
-    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }[activeSection]; } }
+    public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies", "Overview", "Gameplay Data", "Unidentified Resources" }[activeSection]; } }
     // The line under the page. It reports the last action and it is the empty state when a page lists
     // nothing, so a reader and the audit both read it here instead of hunting for the label.
     public string StatusText { get { return status.Text; } }
@@ -1460,7 +1460,7 @@ public sealed class DqixTextureViewer : Form
     {
         using (DqixViewerTrace.Begin("navigation.total"))
         {
-        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }, section);
+        int index = Array.IndexOf(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies", "Overview", "Gameplay Data", "Unidentified Resources" }, section);
         if (index < 0) throw new ArgumentException("Unknown library section.", "section");
         if (navigating || activeSection == index) return;
         List<Control> layouts = new List<Control>();
@@ -1561,7 +1561,7 @@ public sealed class DqixTextureViewer : Form
              if (previewBackgroundLabel != null) previewBackgroundLabel.Visible = index < 2;
              gridLayoutToggle.Visible = index < 6;
              UpdateSectionButtons();
-             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
+             sectionHeading.Text = index == 5 ? "Battle UI - explicit palette contexts" : index == 6 ? "Audio - metadata and bounded WAV" : index == 7 ? "Player Preview - controlled samples" : index == 8 ? "All Files - searchable catalog and export" : index == 9 ? "Text - strings with encoding evidence" : index == 10 ? "Animations - native clips with decoded summaries" : index == 11 ? "Movies - MODS container, player and MP4 export" : index == 12 ? "Overview - this workspace at a glance" : index == 13 ? "Gameplay Data - typed tables" : index == 14 ? "Unidentified Resources - files no reader claims" : section + " - " + new string[] { "original images", "assembled sprites", "game maps", "static models", "inspection masks (not game colors)", "explicit palette contexts" }[index];
             }
             if (index < 2)
             {
@@ -1638,6 +1638,25 @@ public sealed class DqixTextureViewer : Form
                 inspectorTabs.SelectedTab = inspectorTabs.TabPages["MoviesTab"];
                 if (MoviesPage != null) { MoviesPage.EnsureLoaded(); MoviesPage.Focus(); }
                 status.Text = "Movies: MODS containers, the in-app player and MP4 export.";
+            }
+            else if (index == 12)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["OverviewTab"];
+                Guard(delegate { RefreshOverview(); });
+                if (OverviewPage != null) OverviewPage.Focus();
+                status.Text = "Overview: what this workspace holds and the way into each section.";
+            }
+            else if (index == 13)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["GameplayDataTab"];
+                if (GameplayPage != null) { GameplayPage.EnsureLoaded(); GameplayPage.Focus(); }
+                status.Text = "Gameplay Data: typed tables with a search, a row detail and CSV with JSON.";
+            }
+            else if (index == 14)
+            {
+                inspectorTabs.SelectedTab = inspectorTabs.TabPages["UnidentifiedTab"];
+                if (UnidentifiedPage != null) { UnidentifiedPage.EnsureLoaded(); UnidentifiedPage.Focus(); }
+                status.Text = "Unidentified Resources: files no reader claims, with the reason in plain words.";
             }
             else
             {
@@ -1942,6 +1961,9 @@ public sealed class DqixTextureViewer : Form
     // The two viewers that had no page of their own. Both read through the readers the Models tab and
     // All Files already use, so one reader serves every page and no viewer is a dead end.
     public Dqix.Working.AnimationsPage AnimationsPage { get; private set; }
+    public Dqix.Working.OverviewPanel OverviewPage { get; private set; }
+    public Dqix.Working.GameplayDataPanel GameplayPage { get; private set; }
+    public Dqix.Working.UnidentifiedPanel UnidentifiedPage { get; private set; }
     public Dqix.Working.MoviesPage MoviesPage { get; private set; }
     public string FontWorkspace { get; set; }
     public string FontManifestSHA256 { get; set; }
@@ -3852,6 +3874,22 @@ public sealed class DqixTextureViewer : Form
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
             MoviesPage.SetWorkspace(library.ModelOptions.Workspace);
         tabs.TabPages.Add(moviesTab);
+        TabPage overviewTab = new TabPage("Overview") { Name = "OverviewTab" };
+        OverviewPage = new Dqix.Working.OverviewPanel { Dock = DockStyle.Fill };
+        string overviewRoot = library.ModelOptions == null ? null : library.ModelOptions.Workspace;
+        OverviewPage.Navigate = delegate(string section) { Guard(delegate { NavigateTo(section); }); };
+        overviewTab.Controls.Add(OverviewPage);
+        tabs.TabPages.Add(overviewTab);
+        TabPage gameplayDataTab = new TabPage("Gameplay Data") { Name = "GameplayDataTab" };
+        GameplayPage = new Dqix.Working.GameplayDataPanel { Dock = DockStyle.Fill };
+        if (!String.IsNullOrEmpty(overviewRoot)) GameplayPage.SetWorkspace(overviewRoot);
+        gameplayDataTab.Controls.Add(GameplayPage);
+        tabs.TabPages.Add(gameplayDataTab);
+        TabPage unidentifiedTab = new TabPage("Unidentified Resources") { Name = "UnidentifiedTab" };
+        UnidentifiedPage = new Dqix.Working.UnidentifiedPanel { Dock = DockStyle.Fill };
+        if (!String.IsNullOrEmpty(overviewRoot)) UnidentifiedPage.SetWorkspace(overviewRoot);
+        unidentifiedTab.Controls.Add(UnidentifiedPage);
+        tabs.TabPages.Add(unidentifiedTab);
         TabPage playerPreviewTab = new TabPage("Player Preview") { Name = "PlayerPreviewTab" };
         PlayerPreviewBrowser = new DqixPlayerPreviewBrowser();
         playerPreviewTab.Controls.Add(PlayerPreviewBrowser);
@@ -4173,7 +4211,7 @@ public sealed class DqixTextureViewer : Form
         for (int section = 0; section < sectionStates.Length; section++)
         {
             string saved;
-            if (shellLayout.Queries.TryGetValue(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }[section], out saved))
+            if (shellLayout.Queries.TryGetValue(new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies", "Overview", "Gameplay Data", "Unidentified Resources" }[section], out saved))
                 sectionStates[section].Query = saved ?? "";
         }
         // The remembered search is in the shared box before the first query runs, so the page that
@@ -4429,7 +4467,10 @@ public sealed class DqixTextureViewer : Form
         AddNavFamily("SectionFonts", "Fonts", "Inspection masks", "&Fonts", true, "Fonts");
         AddNavFamily("SectionSymbols", "Battle UI", "Palette contexts", "&Battle UI", true, "Symbols");
         AddNavFamily("SectionAudio", "Audio", "Metadata / PCM WAV", "&Audio", true, "Audio");
+        AddNavFamily("SectionOverview", "Overview", "Workspace summary", "O&verview", false, "Overview");
         AddNavHeader("Data and research", "Every file, the text tables and packages");
+        AddNavFamily("SectionGameplayData", "Gameplay Data", "Typed tables", "&Gameplay data", false, "Gameplay Data");
+        AddNavFamily("SectionUnidentified", "Unidentified Resources", "Files no reader claims", "&Unidentified", false, "Unidentified Resources");
         AddNavFamily("SectionAllFiles", "All Files", "Searchable catalog", "A&ll files", false, "All Files");
         AddNavFamily("SectionText", "Text", "Strings with evidence", "&Text", false, "Text");
         AddNavFamily("SectionGameplay", "Gameplay", "Typed string rows", "&Gameplay", false, "Gameplay");
@@ -4500,6 +4541,9 @@ public sealed class DqixTextureViewer : Form
         AddNavigationItem(navigate, "All Files", "");
         AddNavigationItem(navigate, "Text", "");
         AddNavigationItem(navigate, "Gameplay", "");
+        AddNavigationItem(navigate, "Overview", "");
+        AddNavigationItem(navigate, "Gameplay Data", "");
+        AddNavigationItem(navigate, "Unidentified Resources", "");
         AddNavigationItem(navigate, "Packages", "");
         AddNavigationItem(navigate, "Game fonts", "");
         navigate.DropDownItems.Add(new ToolStripSeparator());
@@ -5334,6 +5378,55 @@ public sealed class DqixTextureViewer : Form
         if (current == inspectorTabs.TabPages[0] || current == inspectorTabs.TabPages[1]) browserShell.ResumePreviews();
         else browserShell.PauseInactivePreviews();
     }
+    // The summary page reads the workspace once, on a worker, inside a time and file cap, and says
+    // which cap it met. Nothing here opens a file for writing.
+    private int overviewVersion;
+    private void RefreshOverview()
+    {
+        if (OverviewPage == null || library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return;
+        string root = library.ModelOptions.Workspace;
+        int version = ++overviewVersion;
+        System.Threading.Tasks.Task.Run(delegate
+        {
+            List<KeyValuePair<string, string>> facts = new List<KeyValuePair<string, string>>();
+            Dictionary<string, int> kinds = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            long bytes = 0; int files = 0; DateTime newest = DateTime.MinValue; bool capped = false;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+            EnumerationOptions options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 12 };
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(root, "*", options))
+                {
+                    if (DateTime.UtcNow > deadline || files >= 400000) { capped = true; break; }
+                    FileInfo info = new FileInfo(path);
+                    if (!info.Exists) continue;
+                    files++; bytes += info.Length;
+                    if (info.LastWriteTimeUtc > newest) newest = info.LastWriteTimeUtc;
+                    string kind = info.Extension.Length > 1 ? info.Extension.Substring(1).ToLowerInvariant() : "no extension";
+                    int count; kinds.TryGetValue(kind, out count); kinds[kind] = count + 1;
+                }
+            }
+            catch (Exception) { }
+            facts.Add(new KeyValuePair<string, string>("Workspace", root));
+            facts.Add(new KeyValuePair<string, string>("Files on disk", files.ToString("N0") + (capped ? " (stopped at the cap)" : "")));
+            facts.Add(new KeyValuePair<string, string>("Size on disk", (bytes / (1024.0 * 1024.0 * 1024.0)).ToString("0.0") + " GB"));
+            facts.Add(new KeyValuePair<string, string>("Newest file", newest == DateTime.MinValue ? "not read" : newest.ToLocalTime().ToString("yyyy-MM-dd HH:mm")));
+            facts.Add(new KeyValuePair<string, string>("Catalog rows", library.Assets.Length.ToString("N0")));
+            facts.Add(new KeyValuePair<string, string>("Shared occurrences", library.OccurrenceCount.ToString("N0")));
+            List<KeyValuePair<string, int>> counts = new List<KeyValuePair<string, int>>();
+            foreach (KeyValuePair<string, int> pair in kinds) counts.Add(pair);
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (version != overviewVersion || OverviewPage == null) return;
+                    OverviewPage.SetFacts(facts, counts);
+                });
+            }
+            catch (InvalidOperationException) { }
+        });
+    }
+
     private void PublishShellChrome()
     {
         // Every greyed control learns its reason here, so a page never shows one without an answer.

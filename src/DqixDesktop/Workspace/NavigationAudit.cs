@@ -38,13 +38,13 @@ namespace Dqix.Working
         public static readonly string[] Sections = new string[]
         {
             "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview",
-            "All Files", "Text", "Animations", "Movies"
+            "All Files", "Text", "Animations", "Movies", "Overview", "Gameplay Data", "Unidentified Resources"
         };
 
         // Directive category -> the page that carries it, or null when no page does.
         public static readonly string[,] DirectiveMap = new string[,]
         {
-            { "Overview", null },
+            { "Overview", "Overview" },
             { "All Files", "All Files" },
             { "Models", "Models" },
             { "Animations", "Animations" },
@@ -53,12 +53,12 @@ namespace Dqix.Working
             { "Maps", "Maps" },
             { "Characters and NPCs", "Player Preview" },
             { "Text and Dialogue", "Text" },
-            { "Gameplay Data", null },
+            { "Gameplay Data", "Gameplay Data" },
             { "Audio", "Audio" },
             { "Movies", "Movies" },
             { "Fonts", "Fonts" },
             { "Archives", "All Files" },
-            { "Unidentified Resources", null }
+            { "Unidentified Resources", "Unidentified Resources" }
         };
 
         public static List<SectionReport> Run(DqixTextureViewer viewer, string csvPath)
