@@ -5381,6 +5381,25 @@ public sealed class DqixTextureViewer : Form
     // The summary page reads the workspace once, on a worker, inside a time and file cap, and says
     // which cap it met. Nothing here opens a file for writing.
     private int overviewVersion;
+    // A kind from a name. This is a name test, not a decode: a file named as a texture is counted as a
+    // texture even if its bytes refuse to open. The page says so next to the block.
+    private static string ResourceKindOf(string extension)
+    {
+        switch (extension)
+        {
+            case "bmd0": case "nsbmd": case "bmd": return "model";
+            case "btx0": case "btx": case "png": case "bmp": return "texture";
+            case "ncer": case "nanr": case "ncgr": case "nscr": case "nclr": return "sprite";
+            case "nsbca": case "bca0": case "nsbta": case "bta0": case "nsbtp": case "btp0": case "nsbma": case "bma0": return "animation";
+            case "str": case "txt": return "text";
+            case "sdat": case "swav": case "swar": case "sseq": case "sbnk": case "wav": return "audio";
+            case "mods": case "mp4": return "movie";
+            case "map": return "map";
+            case "nftr": case "nfp": case "fnt": return "font";
+            default: return "unknown";
+        }
+    }
+
     private void RefreshOverview()
     {
         if (OverviewPage == null || library.ModelOptions == null || String.IsNullOrEmpty(library.ModelOptions.Workspace)) return;
@@ -5415,12 +5434,25 @@ public sealed class DqixTextureViewer : Form
             facts.Add(new KeyValuePair<string, string>("Shared occurrences", library.OccurrenceCount.ToString("N0")));
             List<KeyValuePair<string, int>> counts = new List<KeyValuePair<string, int>>();
             foreach (KeyValuePair<string, int> pair in kinds) counts.Add(pair);
+            // The same files read a second way: a kind for each population the census uses. A kind comes
+            // from the file name here, so a file with no useful name lands in "unknown".
+            Dictionary<string, int> kindsByName = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (string name in new string[] { "model", "texture", "sprite", "animation", "text", "gameplay table", "audio", "movie", "map", "font", "unknown" })
+                kindsByName[name] = 0;
+            foreach (KeyValuePair<string, int> pair in kinds)
+            {
+                string kind = ResourceKindOf(pair.Key);
+                kindsByName[kind] = kindsByName[kind] + pair.Value;
+            }
+            List<KeyValuePair<string, int>> kindCounts = new List<KeyValuePair<string, int>>();
+            foreach (string name in new string[] { "model", "texture", "sprite", "animation", "text", "gameplay table", "audio", "movie", "map", "font", "unknown" })
+                kindCounts.Add(new KeyValuePair<string, int>(name, kindsByName[name]));
             try
             {
                 BeginInvoke((Action)delegate
                 {
                     if (version != overviewVersion || OverviewPage == null) return;
-                    OverviewPage.SetFacts(facts, counts);
+                    OverviewPage.SetFacts(facts, counts, kindCounts);
                 });
             }
             catch (InvalidOperationException) { }

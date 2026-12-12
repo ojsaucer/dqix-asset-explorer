@@ -18,6 +18,10 @@ namespace Dqix.Working
         protected readonly Label details = new Label { Name = "PageDetails", Dock = DockStyle.Bottom, AutoSize = true, ForeColor = Color.Silver };
         protected readonly TextBox search = new TextBox { Dock = DockStyle.Top, AccessibleName = "Search" };
         protected readonly Button export = new Button { Name = "Export", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, Height = 28, Enabled = false };
+        protected readonly Button chooseFolder = new Button { Name = "ChooseExportFolder", Text = "Choose export folder...", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowOnly, Height = 28 };
+        // Where the save goes. It must be outside the ROM, the workspace and the app folder, so the user
+        // picks it; the app never writes into the places it protects.
+        public string Destination { get; protected set; }
         protected readonly DataGridView grid = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
@@ -37,8 +41,11 @@ namespace Dqix.Working
             search.TextChanged += delegate { ApplyFilter(); };
             grid.SelectionChanged += delegate { UpdateDetails(); };
             export.Click += delegate { OnExport(); };
+            chooseFolder.Click += delegate { OnChooseFolder(); };
             bar.Controls.Add(export);
+            bar.Controls.Add(chooseFolder);
             export.Location = new Point(0, 3);
+            chooseFolder.Location = new Point(export.Width + 220, 3);
             bottom.Controls.Add(details);
             Controls.Add(grid); Controls.Add(status); Controls.Add(search); Controls.Add(heading); Controls.Add(bar); Controls.Add(bottom);
             // Dock order is last added first, so the heading and status sit above the search box.
@@ -49,6 +56,27 @@ namespace Dqix.Working
         protected abstract void ApplyFilter();
         protected abstract void OnExport();
         protected abstract void UpdateDetails();
+
+        protected virtual void OnChooseFolder()
+        {
+            using (FolderBrowserDialog dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose a folder outside the game data. Nothing in the game folder is changed.";
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                SetDestination(dialog.SelectedPath);
+            }
+        }
+
+        public void SetDestination(string path)
+        {
+            Destination = String.IsNullOrEmpty(path) ? null : Path.GetFullPath(path);
+            status.Text = Destination == null ? "No export folder chosen; nothing will be saved." : "Exports go to " + Destination + ".";
+            ExplainExport(Destination == null ? "Choose an export folder first." : "");
+            if (Destination != null) ExplainExport(ExportBlockedReason);
+        }
+
+        // A page says why its save cannot run yet, beyond the folder. Empty means it can.
+        protected virtual string ExportBlockedReason { get { return ""; } }
 
         // The plain reason a grey export button gives, so it never looks usable while it cannot work.
         protected void ExplainExport(string reason)
@@ -67,24 +95,30 @@ namespace Dqix.Working
         protected override void UpdateDetails() { }
 
         // Facts arrive as caption/value pairs so the page never formats a number itself.
-        public void SetFacts(List<KeyValuePair<string, string>> facts, List<KeyValuePair<string, int>> counts)
+        // Two count blocks. A file type comes from the name a file has; a resource kind comes from what
+        // the file is. A file can appear in both blocks and the two sums can differ, so the page says
+        // which block each number belongs to instead of adding them together.
+        public void SetFacts(List<KeyValuePair<string, string>> facts, List<KeyValuePair<string, int>> counts, List<KeyValuePair<string, int>> kinds)
         {
             grid.Columns.Clear(); grid.Rows.Clear();
             grid.Columns.Add("Caption", "Item"); grid.Columns.Add("Value", "Value");
             foreach (KeyValuePair<string, string> fact in facts) grid.Rows.Add(fact.Key, fact.Value);
             if (counts != null && counts.Count > 0)
             {
-                grid.Rows.Add("", "");
+                grid.Rows.Add("Files by type", "");
                 foreach (KeyValuePair<string, int> count in counts.OrderByDescending(pair => pair.Value))
-                    grid.Rows.Add(count.Key, count.Value.ToString("N0"));
+                    grid.Rows.Add("  " + count.Key, count.Value.ToString("N0"));
+            }
+            if (kinds != null && kinds.Count > 0)
+            {
+                grid.Rows.Add("Files by resource kind", "");
+                foreach (KeyValuePair<string, int> kind in kinds)
+                    grid.Rows.Add("  " + kind.Key, kind.Value.ToString("N0"));
+                grid.Rows.Add("  A kind is read from the file name", "not from its content");
             }
             StringBuilder line = new StringBuilder("Overview: ");
-            line.Append(counts == null ? 0 : counts.Count).Append(" resource kinds listed.");
-            if (counts != null)
-            {
-                int total = 0; foreach (KeyValuePair<string, int> count in counts) total += count.Value;
-                line.Append(" ").Append(total.ToString("N0")).Append(" rows in all.");
-            }
+            line.Append(kinds == null ? 0 : kinds.Count).Append(" resource kind(s) counted, and ")
+                .Append(counts == null ? 0 : counts.Count).Append(" file type(s). The two blocks count different things.");
             status.Text = line.ToString();
             // One button per main section, so the summary is also the way in.
             int left = 0;
@@ -110,7 +144,9 @@ namespace Dqix.Working
         bool loaded;
         public const int MaxTables = 400;
 
-        public GameplayDataPanel() : base("Gameplay Data - typed tables", "Gameplay Data: no table read yet.") { export.Name = "ExportGameplay"; ExplainExport("Nothing is listed yet."); }
+        public GameplayDataPanel() : base("Gameplay Data - typed tables", "Gameplay Data: no table read yet.") { export.Name = "ExportGameplay"; ExplainExport("Choose an export folder first."); }
+
+        protected override string ExportBlockedReason { get { return rows.Count == 0 ? "There is nothing to save yet." : ""; } }
 
         public void SetWorkspace(string path) { workspace = path; }
 
@@ -143,7 +179,7 @@ namespace Dqix.Working
                         status.Text = task.Status == TaskStatus.RanToCompletion
                             ? "Gameplay Data: " + rows.Count.ToString("N0") + " typed row(s) from " + sources.Count + " table(s)."
                             : "Gameplay Data: the read did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
-                        ExplainExport(rows.Count == 0 ? "There is nothing to save yet." : "");
+                        ExplainExport(Destination == null ? "Choose an export folder first." : ExportBlockedReason);
                     });
                 }
                 catch (InvalidOperationException) { }
@@ -172,11 +208,13 @@ namespace Dqix.Working
             return found;
         }
 
-        // One row as one sentence. The typed row carries its own words; this keeps them together.
-        static string Describe(object typed)
+        // One row as one readable line, from the typed fields themselves, never from a type name.
+        static string Describe(DqixGameplayRow row)
         {
-            string text = typed == null ? "" : typed.ToString();
-            return text == null ? "" : text.Replace("\r", " ").Replace("\n", " ").Trim();
+            if (row == null) return "";
+            string meaning = String.IsNullOrEmpty(row.ParameterMeaning) ? "meaning not known" : row.ParameterMeaning;
+            string text = row.Text == null ? "" : row.Text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return meaning + " - " + text;
         }
 
         void Fill()
@@ -188,6 +226,24 @@ namespace Dqix.Working
                 foreach (KeyValuePair<string, string> line in table) { grid.Rows.Add(line.Key, line.Value); index++; if (index >= 2000) break; }
             if (grid.Rows.Count > 0) grid.Rows[0].Selected = true;
             ApplyFilter();
+        }
+
+        // What the off-screen check reads. A grey button proves nothing; these methods choose a row,
+        // run the same save the user runs, and hand back where the files went.
+        public int CheckRows { get { return grid.Rows.Count; } }
+        public string CheckFolder { get { return String.IsNullOrEmpty(workspace) ? null : Path.Combine(workspace, "EXPORTS", "GAMEPLAY"); } }
+        public string CheckRowText(int index)
+        {
+            if (index < 0 || index >= grid.Rows.Count) return "";
+            return Convert.ToString(grid.Rows[index].Cells[0].Value) + " | " + Convert.ToString(grid.Rows[index].Cells[1].Value);
+        }
+        public string CheckExportFirstRow()
+        {
+            if (grid.Rows.Count == 0) return "no rows to save";
+            grid.ClearSelection();
+            grid.Rows[0].Selected = true;
+            OnExport();
+            return status.Text;
         }
 
         protected override void ApplyFilter()
@@ -211,12 +267,12 @@ namespace Dqix.Working
 
         protected override void OnExport()
         {
-            if (String.IsNullOrEmpty(workspace)) { status.Text = "Gameplay Data: no workspace is open."; return; }
+            if (String.IsNullOrEmpty(Destination)) { status.Text = "Gameplay Data: choose an export folder first."; return; }
+            if (typed.Count == 0) { status.Text = "Gameplay Data: there is nothing to save yet."; return; }
             try
             {
-                string folder = Path.Combine(workspace, "EXPORTS", "GAMEPLAY");
-                string written = DqixGameplayData.Export(typed, folder, "gameplay");
-                status.Text = "Gameplay Data: saved to " + written + ".";
+                string written = DqixGameplayData.Export(typed, Destination, "gameplay");
+                status.Text = "Gameplay Data: saved " + typed.Count.ToString("N0") + " row(s) to " + written + ".";
             }
             catch (Exception error) { status.Text = "Gameplay Data: the save failed: " + error.Message; }
         }
@@ -230,7 +286,9 @@ namespace Dqix.Working
         readonly List<Finding> rows = new List<Finding>();
         string workspace;
         bool loaded;
-        public UnidentifiedPanel() : base("Unidentified Resources - files no reader claims", "Unidentified Resources: no scan yet.") { export.Name = "ExportOriginalBytes"; }
+        public UnidentifiedPanel() : base("Unidentified Resources - files no reader claims", "Unidentified Resources: no scan yet.") { export.Name = "ExportOriginalBytes"; ExplainExport("Choose an export folder first."); }
+
+        protected override string ExportBlockedReason { get { return rows.Count == 0 ? "There is nothing to save yet." : ""; } }
         public void SetWorkspace(string path) { workspace = path; }
 
         // The formats this app reads, by their first bytes. A file that starts with none of these is the
@@ -258,7 +316,7 @@ namespace Dqix.Working
                             ? (rows.Count == 0 ? "Unidentified Resources: every file in this workspace starts with a format the app reads."
                                 : "Unidentified Resources: " + rows.Count.ToString("N0") + " file(s) start with no format the app reads." + (capped ? " The scan stopped at the cap." : ""))
                             : "Unidentified Resources: the scan did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
-                        ExplainExport(rows.Count == 0 ? "There is nothing to save yet." : "");
+                        ExplainExport(Destination == null ? "Choose an export folder first." : ExportBlockedReason);
                     });
                 }
                 catch (InvalidOperationException) { }
@@ -269,6 +327,10 @@ namespace Dqix.Working
         {
             List<Finding> found = new List<Finding>();
             bool capped = false;
+            // Only the game's own tree is read. Logs and receipts beside it are the app's own writing,
+            // not resources of the game, so they are never listed here.
+            string tree = Path.Combine(root, "UNPACKED");
+            if (Directory.Exists(tree)) root = tree;
             DateTime deadline = DateTime.UtcNow.AddSeconds(20);
             EnumerationOptions options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 12 };
             byte[] head = new byte[4];
@@ -319,6 +381,20 @@ namespace Dqix.Working
             ApplyFilter();
         }
 
+        // The check reads these: how many files were found, where the first one sits, and what the
+        // save said after it ran. The compare of the bytes is done by the check, not here.
+        public int CheckRows { get { return rows.Count; } }
+        public string CheckFolder { get { return String.IsNullOrEmpty(workspace) ? null : Path.Combine(workspace, "EXPORTS", "UNIDENTIFIED"); } }
+        public string CheckFirstSource { get { return rows.Count == 0 ? null : rows[0].Full; } }
+        public string CheckExportFirstRow()
+        {
+            if (rows.Count == 0) return "nothing to save";
+            grid.ClearSelection();
+            grid.Rows[0].Selected = true;
+            OnExport();
+            return status.Text;
+        }
+
         protected override void ApplyFilter()
         {
             string needle = search.Text == null ? "" : search.Text.Trim();
@@ -338,14 +414,13 @@ namespace Dqix.Working
         protected override void OnExport()
         {
             if (grid.SelectedRows.Count == 0) { status.Text = "Unidentified Resources: choose a file first."; return; }
-            if (String.IsNullOrEmpty(workspace)) { status.Text = "Unidentified Resources: no workspace is open."; return; }
+            if (String.IsNullOrEmpty(Destination)) { status.Text = "Unidentified Resources: choose an export folder first."; return; }
             int index = grid.SelectedRows[0].Index;
             if (index < 0 || index >= rows.Count) return;
             try
             {
-                string folder = Path.Combine(workspace, "EXPORTS", "UNIDENTIFIED");
-                Directory.CreateDirectory(folder);
-                string target = Path.Combine(folder, Path.GetFileName(rows[index].Full));
+                Directory.CreateDirectory(Destination);
+                string target = Path.Combine(Destination, Path.GetFileName(rows[index].Full));
                 File.Copy(rows[index].Full, target, true);
                 status.Text = "Unidentified Resources: saved the original bytes to " + target + ".";
             }

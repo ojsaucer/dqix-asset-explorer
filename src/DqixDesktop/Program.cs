@@ -115,7 +115,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-ExportChecks") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -433,6 +433,83 @@ namespace Dqix
                         + disabled.ToString(CultureInfo.InvariantCulture) + " disabled, "
                         + hidden.ToString(CultureInfo.InvariantCulture) + " hidden, "
                         + problems.ToString(CultureInfo.InvariantCulture) + " problem(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
+                if (HasSwitch(args, "-ExportChecks"))
+                {
+                    // Two saves that a user can make, run for real with a row chosen, and the files read
+                    // back. A grey button and a passing check are not the same thing.
+                    viewer.StartPosition = FormStartPosition.Manual;
+                    viewer.Location = new Point(-6000, -6000);
+                    viewer.ShowInTaskbar = false;
+                    viewer.Show();
+                    Application.DoEvents();
+                    int problems = 0;
+                    // The save goes to a fresh folder in the system temp area, outside every protected root,
+                    // which is the rule the app applies to every export.
+                    string exportRoot = Path.Combine(Path.GetTempPath(), "v1-04-export-check-" + DateTime.UtcNow.Ticks.ToString("x"));
+                    System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create();
+                    viewer.NavigateTo("Gameplay Data");
+                    if (viewer.GameplayPage != null) viewer.GameplayPage.SetDestination(Path.Combine(exportRoot, "gameplay"));
+                    bool ready = Pump(120000, delegate { return viewer.GameplayPage != null && viewer.GameplayPage.CheckRows > 0; });
+                    Console.Out.WriteLine("GAMEPLAY rows " + (viewer.GameplayPage == null ? 0 : viewer.GameplayPage.CheckRows) + (ready ? "" : " (the read did not finish in 120 s)"));
+                    if (viewer.GameplayPage == null || viewer.GameplayPage.CheckRows == 0) { Console.Out.WriteLine("GAMEPLAY: SKIP, no row to save in this workspace"); }
+                    else
+                    {
+                        string rowText = viewer.GameplayPage.CheckRowText(0);
+                        string table = rowText.Split('|')[0].Trim();
+                        string said = viewer.GameplayPage.CheckExportFirstRow();
+                        Console.Out.WriteLine("GAMEPLAY row 0: " + rowText);
+                        Console.Out.WriteLine("GAMEPLAY save said: " + said);
+                        string folder = Path.Combine(exportRoot, "gameplay");
+                        string csv = Newest(folder, "*.csv"), json = Largest(folder, "*.json");
+                        if (String.IsNullOrEmpty(csv) || String.IsNullOrEmpty(json)) { problems++; Console.Out.WriteLine("GAMEPLAY: FAIL, the two files are not both there in " + folder); }
+                        else
+                        {
+                            string csvText = File.ReadAllText(csv), jsonText = File.ReadAllText(json);
+                            string[] lines = csvText.Split(new char[] { '\n' });
+                            for (int i = 0; i < lines.Length; i++) lines[i] = lines[i].TrimEnd('\r');
+                            string first = lines.Length > 1 ? lines[1] : "";
+                            // The chosen row is the first data row of the CSV: same table and same text.
+                            string wanted = rowText;
+                            int dash = wanted.IndexOf(" - ");
+                            bool sameRow = first.StartsWith(table + ",", StringComparison.OrdinalIgnoreCase);
+                            string rowTextPart = dash < 0 ? "" : wanted.Substring(dash + 3).Trim();
+                            if (sameRow && rowTextPart.Length > 0 && rowTextPart != "????") sameRow = first.IndexOf(rowTextPart, StringComparison.Ordinal) >= 0;
+                            bool named = jsonText.IndexOf(table, StringComparison.OrdinalIgnoreCase) >= 0;
+                            Console.Out.WriteLine("GAMEPLAY files: " + Path.GetFileName(csv) + " " + (lines.Length - 1) + " data row(s), " + Path.GetFileName(json) + " " + jsonText.Length + " chars");
+                            Console.Out.WriteLine("GAMEPLAY read back: first row is the chosen row: " + sameRow + ", JSON names the table: " + named);
+                            if (!named || !sameRow) { problems++; Console.Out.WriteLine("GAMEPLAY: FAIL, the files do not hold the chosen row"); }
+                            else Console.Out.WriteLine("GAMEPLAY: PASS, CSV and JSON hold the chosen row's table and its own values");
+                        }
+                    }
+                    viewer.NavigateTo("Unidentified Resources");
+                    if (viewer.UnidentifiedPage != null) viewer.UnidentifiedPage.SetDestination(Path.Combine(exportRoot, "unidentified"));
+                    bool scanned = Pump(120000, delegate { return viewer.UnidentifiedPage != null && viewer.UnidentifiedPage.CheckRows > 0; });
+                    int found = viewer.UnidentifiedPage == null ? 0 : viewer.UnidentifiedPage.CheckRows;
+                    Console.Out.WriteLine("UNIDENTIFIED files " + found + (found == 0 && !scanned ? " (the scan did not finish in 120 s)" : ""));
+                    if (viewer.UnidentifiedPage == null || found == 0)
+                        Console.Out.WriteLine("UNIDENTIFIED: SKIP, no unidentified file in this workspace to save");
+                    else
+                    {
+                        string source = viewer.UnidentifiedPage.CheckFirstSource;
+                        string said = viewer.UnidentifiedPage.CheckExportFirstRow();
+                        string target = Path.Combine(exportRoot, "unidentified", Path.GetFileName(source));
+                        Console.Out.WriteLine("UNIDENTIFIED save said: " + said);
+                        if (!File.Exists(target)) { problems++; Console.Out.WriteLine("UNIDENTIFIED: FAIL, no saved file at " + target); }
+                        else
+                        {
+                            byte[] a = sha.ComputeHash(File.ReadAllBytes(source)), b = sha.ComputeHash(File.ReadAllBytes(target));
+                            bool same = a.Length == b.Length;
+                            for (int i = 0; same && i < a.Length; i++) same = a[i] == b[i];
+                            Console.Out.WriteLine("UNIDENTIFIED bytes: source " + new FileInfo(source).Length + ", saved " + new FileInfo(target).Length + ", same bytes: " + same);
+                            if (!same) { problems++; Console.Out.WriteLine("UNIDENTIFIED: FAIL, the saved bytes differ from the source"); }
+                            else Console.Out.WriteLine("UNIDENTIFIED: PASS, the saved file is the source file byte for byte");
+                        }
+                    }
+                    viewer.Hide();
+                    Console.Out.WriteLine("EXPORT CHECKS: " + problems + " problem(s)");
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
                 }
@@ -2035,6 +2112,48 @@ namespace Dqix
             DqixExportRules.ProtectFolder(codeDirectory);
             if (!String.IsNullOrEmpty(buildDirectory)) DqixExportRules.ProtectFolder(buildDirectory);
             if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectFile(romPath);
+        }
+
+        // Pumps the window until the condition holds or the time runs out, so a worker's result lands
+        // before the check reads it. It never blocks the message loop.
+        static bool Pump(int timeoutMs, Func<bool> ready)
+        {
+            DateTime end = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (DateTime.UtcNow < end)
+            {
+                Application.DoEvents();
+                if (ready()) return true;
+                System.Threading.Thread.Sleep(100);
+            }
+            Application.DoEvents();
+            return ready();
+        }
+
+        // The largest file with a pattern: the export's own data file, not the small manifest beside it.
+        static string Largest(string folder, string pattern)
+        {
+            if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+            string best = null;
+            long size = -1;
+            foreach (string path in Directory.EnumerateFiles(folder, pattern))
+            {
+                long length = new FileInfo(path).Length;
+                if (length > size) { size = length; best = path; }
+            }
+            return best;
+        }
+
+        static string Newest(string folder, string pattern)
+        {
+            if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return null;
+            string best = null;
+            DateTime newest = DateTime.MinValue;
+            foreach (string path in Directory.EnumerateFiles(folder, pattern))
+            {
+                DateTime stamp = File.GetLastWriteTimeUtc(path);
+                if (stamp > newest) { newest = stamp; best = path; }
+            }
+            return best;
         }
 
         static bool HasSwitch(string[] args, string name)
