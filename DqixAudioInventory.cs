@@ -1255,6 +1255,9 @@ public sealed class DqixSseq
     // Counts of control-flow instructions actually followed, and whether a loop was left after its
     // bounded number of passes. Nothing is repeated forever: one extra pass is the limit.
     public int JumpsFollowed, CallsFollowed, Returns;
+    // A shared-area track is one opened outside the entry's own record. Its notes are reported here as a
+    // diagnostic and are never part of an export.
+    public int SharedAreaTracks, SharedAreaNotes;
     public bool LoopBoundReached;
     public long TickRange;
     public readonly List<DqixSseqTrack> TrackList = new List<DqixSseqTrack>();
@@ -1302,7 +1305,14 @@ public sealed class DqixSseq
         return ReadArchiveEntry(DqixSseqArchive.Read(sdat, archiveIndex, source), entryIndex, source);
     }
 
+    // The default is entry-bounded: a stream that runs on stops at its own record, while a track or jump
+    // target outside it is still followed. The shared-area variant is a diagnostic mode only.
     public static DqixSseq ReadArchiveEntry(DqixSseqArchive archive, int entryIndex, string source)
+    {
+        return ReadArchiveEntry(archive, entryIndex, source, false);
+    }
+
+    public static DqixSseq ReadArchiveEntry(DqixSseqArchive archive, int entryIndex, string source, bool followSharedArea)
     {
         if (archive == null) throw new InvalidDataException("No sequence archive was read: " + source);
         if (entryIndex < 0 || entryIndex >= archive.EntryList.Count)
@@ -1311,7 +1321,7 @@ public sealed class DqixSseq
         // An all-ones record is a hole, not a sequence. Refuse it by name here as well, so a caller
         // that reads an entry directly cannot turn a hole into a silent zero-length sequence.
         if (!entry.Used) throw new InvalidDataException("SE " + entryIndex + " of " + archive.Source + " is an unused record.");
-        DqixSseq sseq = Parse(archive.Bytes, entry.Start, archive.CommandOffset, entry.End, source + " SE" + entryIndex);
+        DqixSseq sseq = Parse(archive.Bytes, entry.Start, archive.CommandOffset, entry.End, source + " SE" + entryIndex, followSharedArea);
         sseq.Bank = archive.EntryList[entryIndex].Bank;
         return sseq;
     }
@@ -1359,6 +1369,11 @@ public sealed class DqixSseq
     // own record but its offsets count from the shared command area, so the two differ.
     static DqixSseq Parse(byte[] bytes, int startBase, int dataBase, int end, string source)
     {
+        return Parse(bytes, startBase, dataBase, end, source, false);
+    }
+
+    static DqixSseq Parse(byte[] bytes, int startBase, int dataBase, int end, string source, bool followSharedArea)
+    {
         DqixSseq sseq = new DqixSseq { Source = source };
         Queue<int[]> opened = new Queue<int[]>();
         Dictionary<int, int> starts = new Dictionary<int, int> { { 0, startBase } };
@@ -1369,7 +1384,10 @@ public sealed class DqixSseq
             foreach (KeyValuePair<int, int> pair in starts) { index = pair.Key; start = pair.Value; break; }
             starts.Remove(index);
             DqixSseqTrack track = new DqixSseqTrack { Index = index, OpenedAt = start };
-            DecodeTrack(bytes, dataBase, start, end, track, opened, sseq);
+            bool shared = start >= end;
+            if (shared) sseq.SharedAreaTracks++;
+            DecodeTrack(bytes, dataBase, start, end, track, opened, sseq, followSharedArea);
+            if (shared) sseq.SharedAreaNotes += track.Notes;
             sseq.TrackList.Add(track);
             sseq.TickRange = Math.Max(sseq.TickRange, track.EndTick);
             sseq.NotesDecoded += track.Notes;
@@ -1408,12 +1426,12 @@ public sealed class DqixSseq
 
     // One track's event walk. A command whose width is unproven is only kept when the byte after it is
     // a legal opcode inside this track; otherwise it is counted and the track stops.
-    static void DecodeTrack(byte[] bytes, int dataStart, int start, int end, DqixSseqTrack track, Queue<int[]> opened, DqixSseq sseq)
+    static void DecodeTrack(byte[] bytes, int dataStart, int start, int end, DqixSseqTrack track, Queue<int[]> opened, DqixSseq sseq, bool followSharedArea)
     {
         if (start < dataStart || start >= bytes.Length) { Skip(sseq, track, -1); return; }
-        // A track that was opened outside the entry lives in the shared pool, so its own stream is read
-        // to the end of the area; a track inside the entry stops at the entry boundary.
-        int limit = start >= end ? bytes.Length : end;
+        // A track that was opened outside the entry lives in the shared pool. In the diagnostic mode its
+        // stream is read to the end of the area; otherwise every stream stops at the entry boundary.
+        int limit = followSharedArea && start >= end ? bytes.Length : end;
         int at = start;
         long ticks = 0;
         int lastNote = -1;
@@ -1438,7 +1456,9 @@ public sealed class DqixSseq
                 int offset = bytes[at + 2] | bytes[at + 3] << 8 | bytes[at + 4] << 16;
                 int target = dataStart + offset;
                 if (index < 0 || index > 15 || target < 0 || target >= bytes.Length) { Skip(sseq, track, opcode); break; }
-                if (target >= limit) limit = bytes.Length;
+                // The target is still followed, but only the diagnostic mode lets it widen this stream's
+                // own limit; the bounded walk keeps stopping at the record boundary.
+                if (followSharedArea && target >= limit) limit = bytes.Length;
                 opened.Enqueue(new int[] { index, target });
                 at += 5; track.Events++; sseq.CommandsDecoded++; continue;
             }
@@ -1507,7 +1527,7 @@ public sealed class DqixSseq
                 int offset = bytes[at + 1] | bytes[at + 2] << 8 | bytes[at + 3] << 16;
                 int target = dataStart + offset;
                 if (target < dataStart || target >= bytes.Length) { Skip(sseq, track, opcode); break; }
-                if (target >= limit) limit = bytes.Length;
+                if (followSharedArea && target >= limit) limit = bytes.Length;
                 track.Events++; sseq.CommandsDecoded++;
                 if (opcode == 0x95)
                 {
