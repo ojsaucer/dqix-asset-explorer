@@ -815,3 +815,19 @@ both byte orders.
   promoted. That is the honest blocker for that family.
 
 Matrix: 75,342 rows; decoded yes 42,525 (+978); unchecked 32,129; not proved 32; no 656.
+
+## Sprite loader run, full texture and text passes, map decoded (Agent 2, 2026-12-12)
+
+- **sprite**: `DqixSpritePreview.Load` at commit `ae419aa` loaded **1,448 of 1,526**. The 78 that
+  refused are all wrapped (size-x8 prefix); 75 hit the loader's own exponent bound, 3 kept a SHA
+  mismatch. Note for the census: for those 78 rows the census SHA-256 is the payload hash, not the
+  stored-bytes hash.
+- **texture-member** full pass over 4,865 corrects my 24-row sample: it is not three payloads. NARC@5
+  595, SCRN 147, CHAR 95, PALT 82, RLCN/RGCN 68, LZ10 132, wrapper 91, **no shape 3,655**. Split into
+  seven matrix families with their own counts; total unchanged.
+- **text** 24,009 rows: only **31** pass a string-bank test, 6,112 are wrappers, **17,866 have no
+  proved shape**.
+- **map**: **664 of 664 are LZ10** and decode; payload is a u32 table (`9, 144, 18, 2`, sizes
+  160-400 B). Family stays `not proved` for the payload.
+- Matrix: 75,342 rows; decoded **44,943**; not proved **7,031**; unchecked **22,712**; no 656;
+  32 families. `unchecked` is **not** under 10,000: 21,521 rows sit in two shapes that need readers.

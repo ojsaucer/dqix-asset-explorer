@@ -41,14 +41,14 @@ The `structurally_decoded` rule:
 |---|---|
 | rows | 75,342 (70,211 census + 5,131 SDAT) |
 | `identified` = yes | 74,785 |
-| `structurally_decoded` = yes | 42,525 |
-| `structurally_decoded` = not proved | **32** (2 PAC-shaped `.pac` + 30 NARC-at-offset-5 members) |
+| `structurally_decoded` = yes | **44,943** |
+| `structurally_decoded` = not proved | **7,031** (wrapers proved, payload not decoded: 6,112 text, 664 map, 132 + 91 texture-member, 2 PAC-shaped `.pac`, 30 NARC-at-5) |
 | `structurally_decoded` = no | 656 |
-| `structurally_decoded` = unchecked | 32,129 |
+| `structurally_decoded` = unchecked | **22,712** |
 | `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
 | `standard_format_exportable` = no | 15,930 |
-| families | 25 |
+| families | **32** |
 
 ## By family
 
@@ -158,6 +158,21 @@ whose standard-format claim still rests on a single checked file.
   **0 of 1,526** rows are promoted.
 
 A sampled row is promoted on its own probe only. That is why `map` shows 24 of 664 and not 664.
+
+## Full passes, not samples, for four families
+
+`docs/specs/family-deep-samples.md`:
+
+- **sprite**: the app loader (`ae419aa`) loaded **1,448 of 1,526**. The 78 that refused are wrapped;
+  75 hit the loader's own exponent bound and 3 kept a SHA mismatch.
+- **texture-member** is split by its real payload: `NARC`@5 595, `SCRN` 147, `CHAR` 95, `PALT` 82,
+  `RLCN`/`RGCN` 68, LZ10 132, wrapper 91, **no shape 3,655**.
+- **text**: only **31 of 24,009** rows pass a string-bank test; 6,112 are wrappers; **17,866 have no
+  shape the tests prove**.
+- **map**: **664 of 664 are LZ10** and decode; the payload is a small u32 table (`9, 144, 18, 2`,
+  decoded sizes 160–400 B). Wrapper proved, payload **not proved**.
+
+So a wrapper is now counted as what it is: `not proved`, never `decoded`.
 
 ## Refusal total
 

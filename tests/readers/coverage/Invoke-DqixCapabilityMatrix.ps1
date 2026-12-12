@@ -13,6 +13,9 @@ param(
     [string]$ChainRefusedCsv,
     [string]$SdatCsv,
     [string]$SampleCsv,
+    [string]$SpriteCsv,
+    [string]$TextureKindCsv,
+    [string]$TextShapeCsv,
     [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -30,6 +33,20 @@ $sampleProbe = @{}
 if ($SampleCsv -and (Test-Path -LiteralPath $SampleCsv)) {
     foreach ($s in (Import-Csv -LiteralPath $SampleCsv)) { if (-not $sampleProbe.ContainsKey($s.path)) { $sampleProbe[$s.path] = $s.probe } }
 }
+# Rows a reader loaded, rows split by their measured stamp, and text rows by their proved shape.
+$spriteLoad = @{}
+if ($SpriteCsv -and (Test-Path -LiteralPath $SpriteCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $SpriteCsv)) { $spriteLoad[$s.path] = $s }
+}
+$textureKind = @{}
+if ($TextureKindCsv -and (Test-Path -LiteralPath $TextureKindCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $TextureKindCsv)) { $textureKind[$s.path] = [string]$s.probe }
+}
+$textShape = @{}
+if ($TextShapeCsv -and (Test-Path -LiteralPath $TextShapeCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $TextShapeCsv)) { $textShape[$s.path] = $s }
+}
+
 # Whole families where a reader was run over every row and parsed all of them.
 $familyEvidence = @{
     'battle-action' = @{ decoded = 'yes'; basis = 'reader: 930 of 930 parsed, 1,868 sections, 115,107 records' }
@@ -46,7 +63,7 @@ if ($ChainRefusedCsv -and (Test-Path -LiteralPath $ChainRefusedCsv)) {
 
 # Measured export evidence, 2026-12-12. Each entry names the run and the count it produced.
 $fmt = @{
-    'text'           = @{ std = 'yes'; limit = 'Strings only. The CSV and JSON carry the decoded text and its address; the original string framing, ordering bytes and any control codes are not preserved.'; basis = '177 of 303 files read, 16,888 strings, re-read 6,245/6,245 rows (Invoke-DqixTextExport)'; evidence = 'texts.csv, texts.json' }
+    'text'           = @{ std = 'not tested'; limit = 'The text export read 177 of 303 files (16,888 strings, re-read 6,245/6,245 rows), but which of the 24,009 rows those files are is not proved, so no row is claimed here.'; basis = '177 of 303 files read (Invoke-DqixTextExport); row mapping not proved'; evidence = 'texts.csv, texts.json' }
     'data-table'     = @{ std = 'yes'; limit = 'Typed records only. Rows are widened to named columns; fields whose meaning is unproved are exported as raw numbers.'; basis = '5,050 records, 0 failures (Invoke-DqixItemSideExport)'; evidence = 'item-side-tables.csv, item-side-tables.json' }
     'texture'        = @{ std = 'yes'; limit = 'PNG replaces the NDS palette and tile bytes. The original NCLR/NSCR bytes and palette order are lost; alpha is inferred from the NDS color mode.'; basis = '11,326 PNG in TEXTURE_2D, 31,922 in TEXTURE_LIBRARY in the prepared build; 1 checked (PNG signature, IHDR 8x8 RGBA)'; evidence = 'prepared build TEXTURE_2D / TEXTURE_LIBRARY' }
     'texture-member' = @{ std = 'not tested'; limit = 'PNG export is claimed for the texture family only. A member texture was not checked here.'; basis = 'not checked by this agent'; evidence = '' }
@@ -129,6 +146,43 @@ foreach ($r in $rows) {
     if ($familyEvidence.ContainsKey($f)) {
         $decoded = $familyEvidence[$f].decoded
         $decodeBasis = $familyEvidence[$f].basis
+    }
+    # map: the LZ10 layer is proved, the payload is not. The family stays `not proved` for it.
+    if ($f -eq 'map') {
+        $decoded = 'not proved'
+        $decodeBasis = 'LZ10 wrapper proved on 24 of 24; payload not decoded'
+    }
+    # sprite: promoted only where the app loader returned.
+    if ($spriteLoad.ContainsKey($r.path)) {
+        $s = $spriteLoad[$r.path]
+        if ([string]$s.status -eq 'loaded' -or [string]$s.status -eq 'loaded-after-wrapper') {
+            $decoded = 'yes'; $decodeBasis = 'parsed by the app sprite loader, 1448 of 1526'
+        }
+    }
+    # texture-member: split by the stamp the row really carries, not by the family name.
+    if ($textureKind.ContainsKey($r.path)) {
+        $k = $textureKind[$r.path]
+        switch ($k) {
+            'NARC@5' { $f = 'texture-member-narc'; $decoded = 'yes'; $decodeBasis = 'sampled here (NARC at offset 5, all rows measured)' }
+            'stamp=SCRN' { $f = 'texture-screen'; $decoded = 'yes'; $decodeBasis = 'sampled here (stamp SCRN, all rows measured)' }
+            'stamp=CHAR' { $f = 'texture-char'; $decoded = 'yes'; $decodeBasis = 'sampled here (stamp CHAR, all rows measured)' }
+            'stamp=PALT' { $f = 'texture-palette'; $decoded = 'yes'; $decodeBasis = 'sampled here (stamp PALT, all rows measured)' }
+            'stamp=RLCN' { $f = 'texture-rect'; $decoded = 'yes'; $decodeBasis = 'sampled here (stamp RLCN, all rows measured)' }
+            'stamp=RGCN' { $f = 'texture-rect'; $decoded = 'yes'; $decodeBasis = 'sampled here (stamp RGCN, all rows measured)' }
+            'LZ10 decodes' { $f = 'texture-member-lz10'; $decoded = 'not proved'; $decodeBasis = 'LZ10 wrapper proved; payload not decoded' }
+            'size-x8-wrapper' { $f = 'texture-member-wrapper'; $decoded = 'not proved'; $decodeBasis = 'size-x8 wrapper proved; payload not decoded' }
+            default { $f = 'texture-member-no-shape'; $decoded = 'unchecked'; $decodeBasis = '-' }
+        }
+    }
+    # text: only a proved shape changes the row, and a wrapper is not content.
+    if ($textShape.ContainsKey($r.path)) {
+        $t = $textShape[$r.path]
+        if ([string]$t.shape -eq 'string-bank' -and [string]$t.proved -eq 'True') {
+            $decoded = 'yes'; $decodeBasis = 'sampled here (string bank proved: offsets inside the row)'
+        }
+        elseif ([string]$t.shape -eq 'size-x8-wrapper') {
+            $decoded = 'not proved'; $decodeBasis = 'size-x8 wrapper proved; payload not decoded'
+        }
     }
     $rowsOut.Add([pscustomobject]@{
             occurrence_id              = $r.occurrence_id
