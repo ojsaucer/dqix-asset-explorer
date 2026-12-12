@@ -83,7 +83,7 @@ public static class DqixMapGeometryExport
             // The collision layer is the area's own .col2 resources, read by DqixCollision. The toggle
             // turns that layer off; the file then says so and never repeats the model geometry.
             if (includeCollision)
-                WriteCollisionObj(result.CollisionPath, Path.GetDirectoryName(scene.AmblPath), token,
+                WriteCollisionObj(result.CollisionPath, Path.GetDirectoryName(scene.AmblPath), mapId, token,
                     out result.CollisionParts, out result.CollisionVertices, out result.CollisionTriangles,
                     out cMinX, out cMinY, out cMinZ, out cMaxX, out cMaxY, out cMaxZ);
             else
@@ -157,29 +157,35 @@ public static class DqixMapGeometryExport
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(false, true));
     }
 
-    // One OBJ for every .col2 beside the area script. Each file becomes its own object group, and the
-    // vertices are the reader's world-space triangles, so the file carries real collision geometry.
-    static void WriteCollisionObj(string path, string folder, CancellationToken token,
+    // One OBJ for every .col2 member of the area's .amdj archive. Each member becomes its own object
+    // group, and the vertices are the reader's world-space triangles, so the file carries real
+    // collision geometry from the same archive that names it.
+    static void WriteCollisionObj(string path, string folder, string mapId, CancellationToken token,
         out int writtenParts, out int vertices, out int triangles, out double minX, out double minY, out double minZ,
         out double maxX, out double maxY, out double maxZ)
     {
         writtenParts = 0; vertices = 0; triangles = 0;
         minX = minY = minZ = Double.MaxValue; maxX = maxY = maxZ = Double.MinValue;
         StringBuilder text = new StringBuilder();
-        text.Append("# DQIX area collision surface, read from the area's .col2 resources.\r\n");
+        text.Append("# DQIX area collision surface, read from the area's .col2 members.\r\n");
         text.Append("# Units follow DqixCollision.Unit: vertex * 2^shift / 4096.\r\n");
-        if (!String.IsNullOrEmpty(folder) && Directory.Exists(folder))
+        if (!String.IsNullOrEmpty(folder) && !String.IsNullOrEmpty(mapId))
         {
-            string[] files = Directory.GetFiles(folder, "*.col2");
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            foreach (string file in files)
+            string amdj = Path.Combine(folder, mapId + ".amdj");
+            if (!File.Exists(amdj)) amdj = Path.Combine(folder, mapId + ".AMDJ");
+            if (File.Exists(amdj))
             {
-                token.ThrowIfCancellationRequested();
-                DqixCollision collision;
-                try { collision = DqixCollision.Read(File.ReadAllBytes(file), file); }
-                catch (InvalidDataException) { continue; }
-                if (collision.Triangles.Count == 0) continue;
-                text.Append("o ").Append(Safe(Path.GetFileNameWithoutExtension(file))).Append("\r\n");
+                DqixArchiveView archive = DqixArchiveView.Read(File.ReadAllBytes(amdj), amdj);
+                foreach (DqixArchiveMember member in archive.MemberList)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string name = member.Name ?? "";
+                    if (name.IndexOf(".col2", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    DqixCollision collision;
+                    try { collision = DqixCollision.Read(member.Data, amdj + " > " + name); }
+                    catch (InvalidDataException) { continue; }
+                    if (collision.Triangles.Count == 0) continue;
+                    text.Append("o ").Append(Safe(Path.GetFileNameWithoutExtension(name))).Append("\r\n");
                 int start = vertices;
                 int written = 0;
                 foreach (DqixCollisionTriangle triangle in collision.Triangles)
@@ -205,8 +211,9 @@ public static class DqixMapGeometryExport
                         .Append((b + 1).ToString(CultureInfo.InvariantCulture)).Append(' ')
                         .Append((b + 2).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
                 }
-                triangles += written;
-                if (written > 0) writtenParts++;
+                    triangles += written;
+                    if (written > 0) writtenParts++;
+                }
             }
         }
         if (writtenParts == 0)
