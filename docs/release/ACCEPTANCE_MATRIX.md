@@ -260,4 +260,5 @@ so the artifact rows stay blocked. Agent 1 has the P0 and the P1 (see `TO-AGENT1
 | F-02 | P2 | workspace guard | An inherited ACL for another local group is refused as not private. |
 | F-04 | P3 | checkpoint JSON | The file starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
 | F-06 | P2 | first run | After preparation the window says `Prepared the workspace. Close and start the viewer again to open it.` A first-time user must restart to see the result. Sent to Agent 3. |
-| F-07 | P2 | damaged model | `-Gltf` on a model with 16 damaged bytes prints an unhandled `InvalidDataException` and exits 127; no partial export is written. |
+| F-07 | P2 | damaged model | `-Gltf` on a model with 16 damaged bytes prints an unhandled `InvalidDataException` and exits 127; no partial export is written. On `437244b` it exits 2 with the F-08 sentence. |
+| F-08 | P2 | refusals | A used export folder and a damaged model both read `Cannot use <path>. Its contents are not readable as a prepared workspace or checkpoint.`; the real cause is dropped. |

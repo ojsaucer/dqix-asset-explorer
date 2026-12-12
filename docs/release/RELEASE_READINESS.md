@@ -99,6 +99,7 @@ workflow cannot run until the P0 is fixed.
 ## Counts
 
 26 real-input rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. Synthetic rows: **3 pass,
-1 fail** (SYN-1 to SYN-4). P0 open: 1. P1 open: 2 on the artifact, 1 on the newest folder build
-(F-03's wording remains, its crash is fixed). P2 open: F-01, F-02, F-06, F-07, F-08.
+1 fail** (SYN-1 to SYN-4). P0 open: 1 (artifact). P1 open: 2 (artifact). On the newest folder
+build the read-only half of F-05 is fixed and F-03 no longer crashes; both keep a wording fault
+(F-08). P2 open: F-01, F-02, F-06, F-07, F-08.
 Receipts: `C:\Users\johnn\Desktop\v1-acceptance\evidence`, indexed in `EVIDENCE_INDEX.md`.
