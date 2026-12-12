@@ -3,7 +3,7 @@
 Date: 2026-12-12.
 Branch: `release/v1.0-integration`.
 Base commit: `d7acc36` (`csharp-migration`, gate green).
-Integration commit: `d170b84` (this branch's first commit; the gate ran on it).
+Integration commit: `7625390` (newest head; the gate ran on it). Earlier green: `d170b84`, `8afbd4c`.
 Owner: not yet accepted. Nothing is published.
 
 ## Acceptance workspace
@@ -36,14 +36,14 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 
 | Run | Result |
 |---|---|
-| ROM-free gate at `d170b84` | 131 suites, 622 PASS, 0 fail, 1 skip report, exit 0 |
+| ROM-free gate at `7625390` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | Skip report | `Test-DqixObg.ps1`: research CSV not accessible. A skip is not a pass. |
 | Workspace contract | 73 checks, pass |
 | Audio browser | 38 checks, pass |
 | Splitter guard | 13 checks, pass, no window |
 | Performance probe | 8 rows written, 5 measured, 3 need a window |
 
-The gate ran on this branch at `d170b84` after the `-StartupProbe` removal and stayed green.
+The gate ran on the head `7625390` and stayed green. A green gate on an older commit is not used as the head's result.
 
 ## Real-ROM results
 
