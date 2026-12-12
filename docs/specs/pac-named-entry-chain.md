@@ -55,20 +55,23 @@ A correct reader returns 4 members with those names and sizes and consumes the w
 ## What the run proved across the ROM
 
 - **Re-measured 2026-12-12** (`tests/readers/coverage/Invoke-DqixPacMeasure.ps1`): of the 126
-  physical `.pac` files, **123 open with this spec, giving 541 members**. **3 stay refused** by the
-  chain rule: `data/data/event_lv5/inevent.pac` (the word at +64 is 1953391990, not 80),
-  `data/data/scenario/flditem.pac` (1904), and `data/data/tmap/param.pac` (12097). Their bytes are
-  not this chain, so they keep their own layout.
-- `bg_qm.pac` and `bg_lv5.pac` **now open** (3 records each). The earlier reading refused them
-  because it did not accept zero padding after the terminator; with the padding rule they pass.
-  The old "10 refused" list is therefore out of date and must not be quoted.
-- The 375 `.pac` **members inside `.gp2`** do not open with this rule at offset 0 or 5. Their first
-  `u32` holds file size x 8 in its top bits, then flags and a name
-  (`docs/specs/refusals.md`, class `bit-length-prefixed`). They are not PAC files.
+  physical `.pac` files, **121 are proved**, **2 pass the field checks only**, and **3 are not this
+  shape**. 541 members in total.
+- The 3 that are not this shape are **NARC archives**: `data/data/event_lv5/inevent.pac`,
+  `data/data/scenario/flditem.pac`, `data/data/tmap/param.pac`. Each starts with `4e 41 52 43`
+  (`NARC`) then `BTAF` (`docs/specs/decoder-cross-check.md` D3). The extension `.pac` does not mean
+  this chain.
+- `bg_qm.pac` and `bg_lv5.pac` **pass the field checks** (3 records each) but the first record name
+  starts with non-text bytes (`71 74 82 8c` then `_01.bncg`). They are **not proved** and stay
+  `not decoded`. The earlier "10 refused" list must not be quoted.
+- Of the 375 `.pac` **members inside `.gp2`**, **345** have the bit-length pattern (first `u32`
+  holds file size x 8 in its top bits, then flags and a name) and **30** hold `NARC` at offset 5.
+  Neither set is this chain.
 - Members found inside PACs: texture-member, cell (`.NCER`), screen-layer, model (`.nsbmd`), sprite.
   Their bytes are the member's own bytes; the PAC adds no compression.
-- The browser's structural check does not know PAC. It reports all 127 as "refused: no NARC or
-  GPC1/GPC2 magic", so the archive panel offers no member list for them even though a reader exists.
+- The browser's structural check does not know PAC. It reports the chain files as "refused: no NARC
+  or GPC1/GPC2 magic", so the archive panel offers no member list for them even though a reader
+  exists (2 of the 126 physical files are the exception, because those two the census refuses).
 
 ## Reader implementation rules
 

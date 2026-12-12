@@ -16,7 +16,8 @@ is only a byte pattern, it is called a pattern.
 | 478 | `lz10-decoded` and `lz10-decoded-is-file-size` | **valid LZ10.** The reader decodes each one to its declared size. 469 are `.nsbta` with a declared size different from the file size; 9 are `.nsbta` whose declared size equals the file size. |
 | 628 | `bit-length-prefixed` | the first `u32` holds **file size × 8** in its top bits, with 1 to 3 low bits of flags, then a zero byte and a name: **345 `.pac`** and **283 `.bmmp`**. |
 | 12 | `plain-table` | `.bmed`: four little-endian fields and no wrapper. |
-| 5 | `pac-chain` | the project's PAC named-record chain opens them: **3 `.dat`** (`battleaction.dat`, `spell.dat`, `spell2.dat`, 81 records of `.bact`) and **2 `.pac`** (`bg_qm.pac`, `bg_lv5.pac`). |
+| 3 | `pac-chain` | the project's PAC named-record chain decodes them: `battleaction.dat`, `spell.dat`, `spell2.dat`, 81 records of `.bact`. |
+| 2 | `pac-shaped-only` | `bg_qm.pac`, `bg_lv5.pac`: the field checks pass (header size 80, stride, terminator, 3 records each) but the first record name starts with non-text bytes, so the meaning is **not proved** (`docs/specs/decoder-cross-check.md` D2). |
 | 4 | `gpc-prefixed` | `GPC1`/`GPC2` magic at **offset 5**, not at offset 0: 2 `.gp1`, 2 `.gp2`. |
 | 14 | `unexplained` | 13 `.dat` and 1 `.sadl`. Recorded with their first bytes; nothing is claimed. |
 
@@ -37,9 +38,10 @@ is only a byte pattern, it is called a pattern.
 
 ## What stays refused, and why that is right
 
-- **628 `bit-length-prefixed`** are described, not decoded. The 345 `.pac` rows have a name after
-  the prefix, and the 283 `.bmmp` rows do not, so the bytes are two shapes of one pattern; no
-  reader exists and none is invented. They stay refused, with a counted reason.
+- **628 `bit-length-prefixed`** are described, not decoded. The 345 `.pac` rows are **members
+  inside `.gp2`** and carry a name after the prefix; the 283 `.bmmp` rows do not, so the bytes are
+  two shapes of one pattern. No reader exists and none is invented. They stay refused, with a
+  counted reason.
 - **12 `.bmed`** are plain tables: no length field, no name. They stay refused until their field
   meaning is proved.
 - **14 `unexplained`**: `sound_data.sadl` is ASCII text (`#pragma once`), which the census tried
@@ -50,19 +52,20 @@ is only a byte pattern, it is called a pattern.
 | group | rows | resolution |
 |---|---|---|
 | "declared decoded size does not exceed the packed length" | 478 | **false refusal**: valid LZ10 |
-| "no NARC or GPC1/GPC2 magic" | 349 | 345 bit-length pattern, 2 PAC chain, 2 GPC at offset 5 |
-| "type byte is not LZ10" | 307 | 279 bit-length pattern (`.bmmp`), 12 plain table, 3 PAC chain, 13 unexplained |
+| "no NARC or GPC1/GPC2 magic" | 349 | 345 bit-length pattern, 2 PAC-shaped only, 2 GPC at offset 5 |
+| "type byte is not LZ10" | 307 | 279 bit-length pattern (`.bmmp`), 12 plain table, 3 PAC chain (decoded), 13 unexplained |
 | "declared decoded size is below the payload header" | 4 | 4 bit-length pattern |
 | "shorter than a GPC header" | 2 | 2 GPC at offset 5 |
 | "no `#def` header" | 1 | 1 unexplained (ASCII text) |
-| **total** | **1,141** | **487 explained as readable content, 640 described but not decoded, 14 unexplained** |
+| **total** | **1,141** | **481 decoded (478 LZ10 + 3 `.dat` chains), 6 identified but not decoded (4 GPC magic, 2 PAC-shaped), 640 described, 14 unexplained** |
 
 ## Hand to master
 
 1. `tests/census/DqixRomCensus.cs`: compare the declared size to the payload length, not the
    file length. That alone turns 478 refused rows into decoded rows and changes no other count.
 2. The container probe should try PAC (`docs/specs/pac-named-entry-chain.md`) and accept a magic
-   word inside the first 64 bytes, not only at offset 0.
+   word within the first 16 bytes, not only at offset 0: 30 `.pac` members hold `NARC` at offset 5
+   (`docs/specs/decoder-cross-check.md` D3).
 
 ## Reproduce
 

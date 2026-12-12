@@ -719,3 +719,23 @@ PAC list re-measured (`Invoke-DqixPacMeasure.ps1`, 501 `.pac` occurrences):
 "117 open, 10 refused" line was stale and `docs/specs/pac-named-entry-chain.md` is corrected. The 3
 that stay refused are `inevent.pac`, `flditem.pac` and `param.pac`; the 375 members are the
 bit-length pattern, not PAC.
+
+## Decoder cross-check and the three `.pac` shapes (Agent 2, 2026-12-12)
+
+`docs/specs/decoder-cross-check.md` names every disagreement between readers.
+
+- **478 rows**: the census refuses valid LZ10 by comparing the declared size to the file length.
+  The LZ10 rule is right.
+- **33 rows**: the chain rule refuses NARCs. 3 physical (`inevent.pac`, `flditem.pac`,
+  `param.pac`, `NARC` at offset 0) and 30 `.gp2` members (`NARC` at offset 5). The census is right
+  to leave them open; the chain rule is wrong.
+- **2 rows**: `bg_qm.pac` and `bg_lv5.pac` pass the chain field checks but their first record name
+  starts with non-text bytes. Neither side is proved; both stay `not decoded`. My earlier "they
+  open" claim is corrected.
+
+The `.pac` extension covers three byte shapes: chain (121 proved + 2 unproved), NARC (33), and the
+bit-length pattern (345 members). 375 = 345 + 30.
+
+The animation sweep and its tests from `v1/02-catalog` are **not run**: they need a built app, a
+validation snapshot and a checkpoint. Nothing is claimed from them; the population they walk is
+counted instead (`.nsbca` 10,301, `.nsbta` 1,678, `.nsbma` 2,299, `.nsbmd` 8,782).
