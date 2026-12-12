@@ -30,12 +30,18 @@ inherited-ACL refusal, still blocked. P0 and P1 block a public beta.
 
 The counts are updated at the end of every QA run. The detail rows below are the record.
 
+A row whose input is the synthetic dataset says `(synthetic)` and is counted in its own table, not
+in the 26 real-input rows. Synthetic evidence never turns a real-ROM, artifact or GUI row into a
+pass. See **QA-05 synthetic acceptance dataset** below.
+
 Probe status (2026-12-12): `-ScaleProbe` from `v1/04-shell` @ `e8d56d5` ran on the clean workspace
 and printed 45 page lines with `SCALE CHECKS: 0 finding(s)`. `-ExportChecks` from the same build
 **did not finish**: three runs (600 s, 420 s and 240 s caps) printed nothing and made no
 `v1-04-export-check-*` folder, so the mode cannot serve as QA evidence yet. Its waits are not
 changed. The export evidence in QA-30 to QA-33 stays the folder-build checks with ImageMagick,
-Excel, ffmpeg and VLC.
+Excel, ffmpeg and VLC. On folder build `292fc04e…` (source `437244b`) the mode is **no longer
+silent**: it printed `Data workspace: … (parameter)` and 442 characters in total, then did not
+finish in 300 s. It never reached the `GAMEPLAY rows` line, so it is still not evidence.
 
 ## Artifact identity (Master Directive QA-01)
 
@@ -53,6 +59,73 @@ Rule: evidence from one executable never counts for another. Every row that came
 build says `(folder build)` in its evidence cell. The folder build is
 `v1-acceptance\app\DQIXAssetExplorer.exe`, 162,816 bytes, SHA-256
 `78340cd3dde15af2ee4d0b93cf6be17caae5c8592cf51598dcc92d0c354f56cf`.
+
+## Newest folder build: integration 437244b
+
+Built here from the integration worktree (`release/v1.0-integration` @ `437244b`) with
+`Build-DqixBundle.ps1`, so the newest code could be retested while the artifact is pending.
+
+| Item | Value |
+|------|-------|
+| Path | `C:\Users\johnn\Desktop\v1-acceptance\builds\DQIXAssetExplorer-437244b-437244b\DQIXAssetExplorer.exe` |
+| Size | 162,816 bytes |
+| SHA-256 | `292fc04eabb1f9a86759a17da76cbfec7d0b0bbdbe7d9919965096ac2079dcb8` |
+| Source | `437244b`, `net10.0-windows`, 355 files, 295 MB |
+| Receipt | `known-defects-437244b-2026-12-12.txt` |
+
+Defect retest with the committed synthetic model (`tests\qa\Check-DqixKnownDefects.ps1`):
+
+| Defect | State | Fact |
+|--------|-------|------|
+| D-2 unreadable workspace metadata | **MISNAMED** | exit 2, one sentence, no stack: `Cannot write to ...prepared-workspace.json. That folder is read-only or another program holds it.` A denied read is reported as a write. The crash (F-03) is gone. |
+| D-3 read-only export destination | **ABSENT** | exit 2, one sentence: `Cannot write to ...\readonly. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.` F-05(a) is fixed on this build. |
+| D-4 used export destination | **MISNAMED** | exit 2: `Cannot use ...\used. Its contents are not readable as a prepared workspace or checkpoint.` The real sentence, `already holds files`, is dropped. F-08. |
+| D-5 corrupt model | **MISNAMED** | exit 2, destination absent, `Cannot use the path in the message below...`. The cause is dropped. F-08. |
+| D-6 silent self-test | **REPRODUCED** | 60 s, no output, no report, killed. Still open. |
+| D-7 export checks | **INCOMPLETE** | no longer silent: 442 characters, first line `Data workspace: … (parameter)`, then no completion in 300 s. It does not print the `GAMEPLAY rows` line, so it is still not evidence. |
+
+This build is **not** the artifact. Nothing in this table changes an artifact row, and the artifact
+rows stay blocked until a new hash lands.
+
+### What changed between the two folder builds
+
+- A read-only export destination is now refused in one sentence instead of a stack trace (F-05a).
+- An unreadable workspace pointer now gives one sentence instead of a crash (F-03).
+- The glTF writer now binds the texture of the synthetic model: the Dec 10 build wrote `0 image(s)
+  and 0 material(s)`, this build writes `1 image(s) and 1 material(s), 1 of 1 mesh(es) textured`.
+  Both runs used the same committed dataset, so the difference is in the build. No retail asset was
+  re-exported, so this is a build-to-build observation, not a withdrawn pass.
+- Both new sentences in the export path are wrong for their case. See F-08.
+
+## QA-05 synthetic acceptance dataset
+
+A dataset of my own making, with no game content, committed with its generator and a manifest:
+`tests\qa\synthetic\` (5 files, 2,868 bytes). It goes through the real readers and writers, so the
+checks run with no ROM and no prepared workspace and finish in seconds. It supplements real-ROM
+acceptance and never replaces it.
+
+One line:
+
+```
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File tests\qa\Run-DqixSyntheticAcceptance.ps1 -Exe <build>\DQIXAssetExplorer.exe
+```
+
+Result on the newest folder build (`292fc04e…`): **14 of 16 checks pass**. The two failures are one
+cause, F-08 (a damaged model and a used folder both get the workspace sentence). Receipt:
+`synthetic-acceptance-2026-12-12.txt`.
+
+| ID | Requirement | Test | Actual | Status |
+|----|-------------|------|--------|--------|
+| SYN-1 | The committed bytes decode through the real readers: model, sibling bank, clip. | `Run-DqixSyntheticAcceptance.ps1` | 1 node, 1 shape, 4 vertices, 6 indices; texture `unit` 8x8 bound; clip 4 frames, 1 track. | pass (synthetic) |
+| SYN-2 | The real writers produce files another program can read: glTF, PNG, OBJ, text. | same | glTF 2.0: 2 nodes, 1 mesh, 2 triangles, 1 image, 1 material, 1 animation with 3 channels; PNG 8x8 decodes to 128,128,128 with 2 transparent texels; OBJ 4 `v` and 2 `f` lines plus MTL and skeleton; text 2 rows in TXT, JSON and CSV. | pass (synthetic) |
+| SYN-3 | The package reader lists named members and extracts one byte for byte. | same | NARC: 4 members, 4 named; member 0 equals `unit.nsbmd` (SHA-256 `a0c69c03…`). | pass (synthetic) |
+| SYN-4 | A damaged model and a used destination are refused by name, with no destination written. | same | Both refused, exit 2, no destination; both sentences name a workspace, not the cause. | fail (F-08) |
+
+Synthetic rows: **3 pass, 1 fail**.
+
+What the dataset can and cannot support is listed in `tests\qa\synthetic\README.md`. In short: it
+supports the export and refusal rows above; it cannot support a GUI preview, a map, a sequence, a
+movie, the fresh-user flow or the artifact.
 
 ## Environment and tools
 
@@ -149,6 +222,7 @@ Excel. See QA-30 to QA-33.
 | F-02 | A workspace whose cache carries an inherited access rule for another local group is refused: `Cache is not private/current-user owned.` | Copy the clean workspace to a normal folder and start. | The clean workspace on this Desktop inherits a `CodexSandboxUsers` read rule. The app refuses it by name. On a normal user Desktop the rule does not exist, so this may be sandbox-only. **P3** until reproduced on a normal machine. | blocked: sandbox ACL, not proven a product defect. |
 | F-03 | An unreadable workspace pointer file crashes the app instead of a clear refusal. | Damage the access rule of `a5bbe96f69256d97\prepared-workspace.json`, then start with `-SelfTest`. | `Unhandled exception. System.UnauthorizedAccessException ... prepared-workspace.json is denied`, and the same for `checkpoint\viewer-checkpoint.json`; exit 127. The recovery rule says a damaged or unreadable workspace must be explained. **P1** by the class definition; sent to Agent 1 with the P0. | fail (P1) |
 | F-04 | A product JSON file starts with a UTF-8 BOM. | Read the first bytes of `checkpoint\viewer-checkpoint.json`. | `EF BB BF` before `{`. The glTF exporter writes no BOM, so the rule is not consistent. **P3.** | fail (P3) |
+| F-08 | A refusal replaces the real cause with a workspace sentence. | `-Gltf` into a folder that already holds files; `-Gltf` on a model with 16 damaged bytes. | Both on build `292fc04e…`: exit 2, no stack, but the line is `Cannot use <path>. Its contents are not readable as a prepared workspace or checkpoint.` The writer's own sentence (`Export refused: "..." already holds files`) and the reader's cause (`MDL0 dictionary at 32 declares 0-byte entries`) are both dropped, and the advice points at the workspace. Cause: `Program.Refuse` prints a fixed sentence per exception type and discards the message. **P2**: a tester is sent to repair a workspace that is fine. | fail (P2) |
 
 ## Public testing pack
 

@@ -31,7 +31,7 @@ workflow cannot run until the P0 is fixed.
 | Condition | State | Evidence |
 |-----------|-------|----------|
 | No known P0 | **fail** | P0: the packaged exe rejects the workspace its own launcher prepared inside it (QA-03) |
-| No known P1 | **fail** | F-03 unreadable workspace metadata; F-05 read-only or used export destination |
+| No known P1 | **fail** | F-03 unreadable workspace metadata; F-05 read-only or used export destination. On folder build `292fc04e…` (source `437244b`) the read-only half is fixed and the crash is gone; the artifact still has both. |
 | Fresh-user workflow end to end | **blocked** | First start cannot open a workspace; the rest of the path is proven (QA-20, QA-25, exports) |
 | One verified executable | **fail** | The newest file is `93bd5d8a…` and it carries the P0; no fix has landed |
 | Offline use | **partial** | Frames, decoders and exports run from the file and the workspace; no network call was seen in the measured paths. Not proven with the network cable out |
@@ -60,6 +60,7 @@ workflow cannot run until the P0 is fixed.
 | Visual 2560x1440 | window clamped to 1940x1100 by a 1920x1080 screen | — | **no** |
 | Blender import | not tested: no Blender on this machine | — | **no** |
 | Public testing pack | read as a tester, two wrong instructions fixed | — | yes (document) |
+| Synthetic dataset (QA-05) | 14 of 16 checks; 5 files, 2,868 bytes; real decode, glTF/PNG/OBJ/text and package paths | folder build `292fc04e…` | **no** (needs the artifact run) |
 
 ## Rows that block a public beta
 
@@ -76,7 +77,8 @@ workflow cannot run until the P0 is fixed.
 | F-01 | P2 | A workspace on the Desktop cannot receive the launcher payload. |
 | F-02 | P2 | A workspace with an inherited access rule for another group is refused as not private; a plain copy needs the cache ACL set. |
 | F-06 | P2 | After preparation the window says to restart. |
-| F-07 | P2 | A model with damaged bytes stops the export with a stack trace; no partial export is written. |
+| F-07 | P2 | A model with damaged bytes stops the export with a stack trace; no partial export is written. On build `292fc04e…` it exits 2 with one sentence, but the sentence names a workspace, not the damaged file (see F-08). |
+| F-08 | P2 | A refusal replaces the real cause with a fixed workspace sentence: a used export folder and a damaged model both read `Cannot use <path>. Its contents are not readable as a prepared workspace or checkpoint.` A denied read is reported as `Cannot write to …`. |
 | F-04 | P3 | `checkpoint\viewer-checkpoint.json` starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
 
 ## Limits of this statement
@@ -89,9 +91,14 @@ workflow cannot run until the P0 is fixed.
 - `-ExportChecks` is silent in three bounded runs; it is reported to Agent 3 and is not evidence.
 - One screen size was clamped by the monitor; Blender import is in the owner's test batch.
 - The machine had 0 bytes free at one point, which stopped a gate run; with space cleared the gates
-  pass. A fresh preparation needs about 10 GB, which is not free now.
+  pass. A fresh preparation needs about 10 GB; 43 GB is free now, but no new artifact exists.
+- The synthetic dataset proves decode and export paths only. It holds no game asset, no map, no
+  sequence, no movie and no window, so it cannot support QA-03, QA-10 to QA-13, QA-32, QA-40 or any
+  artifact row.
 
 ## Counts
 
-26 rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. P0 open: 1. P1 open: 2.
+26 real-input rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. Synthetic rows: **3 pass,
+1 fail** (SYN-1 to SYN-4). P0 open: 1. P1 open: 2 on the artifact, 1 on the newest folder build
+(F-03's wording remains, its crash is fixed). P2 open: F-01, F-02, F-06, F-07, F-08.
 Receipts: `C:\Users\johnn\Desktop\v1-acceptance\evidence`, indexed in `EVIDENCE_INDEX.md`.

@@ -32,6 +32,13 @@ What QA needs:
 
 QA does not change your code or the waits. QA calls the mode as it is.
 
+**Update, build `292fc04e…` (source `437244b`): the silence is gone.** The same command printed 442
+characters, the first line is `Data workspace: C:\Users\johnn\AppData\Local\v1-acceptance\ws-clean
+(parameter)`, and it did not finish in 300 s (D-7 reports `INCOMPLETE`). It never reached
+`GAMEPLAY rows`, so the mode still cannot stand in for the export evidence. No folder
+`%TEMP%\v1-04-export-check-*` was reported. Receipt:
+`known-defects-437244b-2026-12-12.txt`.
+
 ## P2: after preparation the window asks the user to start it again
 
 When preparation ends, the window says, word for word:

@@ -20,6 +20,9 @@ not by memory. Receipts live outside the repository, in
 | QA-33 | `csv-excel-2026-12-12.txt`, `export-sweep-2026-12-12.txt` | `EXCEL rows=79366 cols=14`, `A1=Id`, `A2=d0000001`; checkpoint starts `efbbbf`, glTF starts `{"a` |
 | QA-40 (partial) | `folder-1280x720.png` (1280x720), `folder-1920x1080.png` (1920x1080), `folder-2560x1440.png` (1940x1100), `1280x720.png` | The 1280x720 picture was opened again: texture list, `jr_sub_chara_en` 256x96 preview, status `9416 / 9416 unique PNGs`, page 1 of 95, no clipped control |
 | QA-50 | `docs/release/PUBLIC_TESTING_PACK.md` in the repository | The pack at 6,016 B; read as a tester and the two wrong instructions fixed |
+| SYN-1 to SYN-3 (synthetic) | `synthetic-acceptance-2026-12-12.txt` | `PASS dataset matches its manifest :: 5 files, 2868 bytes`; model `nodes=1 shapes=1 indices=6 vertices=4`; bank `texture=unit bank=1 width=8 height=8`; clip `frames=4 tracks=1`; glTF `1 image(s) and 1 material(s), 1 of 1 mesh(es) textured`; PNG `pixel=128,128,128`; NARC `members: 4 named: 4` |
+| SYN-4 (fail, F-08) | `synthetic-acceptance-2026-12-12.txt` | `FAIL a damaged model is refused by name` and `FAIL a second export into a used folder is refused`; both read `not readable as a prepared workspace or checkpoint`; `SYNTHETIC ACCEPTANCE: FAIL (2 of 16 checks)` |
+| D-2 to D-6 retest on `437244b` | `known-defects-437244b-2026-12-12.txt` | `D-3 ... ABSENT`, `D-2 ... MISNAMED`, `D-4 ... MISNAMED`, `D-5 ... MISNAMED`, `D-6 ... REPRODUCED`; executable SHA-256 `292fc04e…` |
 
 ## What the sweep changed
 
@@ -42,6 +45,10 @@ not by memory. Receipts live outside the repository, in
   `csv-excel-2026-12-12.txt` now records `rows=79366 cols=14`.
 - The visual row keeps one picture that was opened again by eye; the other two were measured by
   ImageMagick only.
+- QA-05 added two receipts: `synthetic-acceptance-2026-12-12.txt` (16 checks, 14 pass) and
+  `known-defects-437244b-2026-12-12.txt` (defect retest on the newest folder build). The dataset
+  itself is committed at `tests/qa/synthetic/` with its manifest and generator, so the evidence for
+  the synthetic rows is in the repository as well as in the receipt.
 
 ## Not evidence
 

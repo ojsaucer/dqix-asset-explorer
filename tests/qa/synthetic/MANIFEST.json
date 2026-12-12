@@ -1,0 +1,35 @@
+﻿{
+    "schemaVersion":  1,
+    "kind":  "dqix-synthetic-acceptance-dataset",
+    "containsGameData":  false,
+    "generator":  "tests/qa/New-DqixSyntheticDataset.ps1",
+    "regenerate":  "powershell -NoProfile -File tests/qa/New-DqixSyntheticDataset.ps1 -Force",
+    "verify":  "powershell -NoProfile -File tests/qa/New-DqixSyntheticDataset.ps1 -Verify",
+    "files":  [
+                  {
+                      "path":  "unit.nsbmd",
+                      "bytes":  480,
+                      "sha256":  "a0c69c03ccd1ccd8a27aa749ae6eefdaa9c288e33583b24ba56fdd892eeb740b"
+                  },
+                  {
+                      "path":  "unit.nsbtx",
+                      "bytes":  708,
+                      "sha256":  "9041fff0e028c2ef04222805aa0dc88f03f69ec4cd3630b9cf181d59267d12f2"
+                  },
+                  {
+                      "path":  "unit.nsbca",
+                      "bytes":  136,
+                      "sha256":  "19fa8ba61e8a5a8a0fd200b4de3a550355371bb82d3cc0ada344432bfb223814"
+                  },
+                  {
+                      "path":  "strings.bin",
+                      "bytes":  44,
+                      "sha256":  "ab04ac5f1728be8ec43bd87ed263084e3561a0b7aebb790e057605cddc195ec8"
+                  },
+                  {
+                      "path":  "pack.narc",
+                      "bytes":  1500,
+                      "sha256":  "f614c3eb9dd51e6a37a8701500cb164e7c29bb7dc46474b8dc74aecda4aed060"
+                  }
+              ]
+}

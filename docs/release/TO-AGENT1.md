@@ -64,6 +64,11 @@ protected folder such as `Program Files`, another user's folder, or a read-only 
 result. A GUI export into such a folder needs the same check. **P1 candidate** (a named export does
 not work at all and the app crashes).
 
+**Update, same day, build `292fc04e…` (source `437244b`): fixed.** The same command now prints one
+sentence, `Cannot write to ...\readonly. That folder is read-only or another program holds it.
+Choose an empty folder you can write to, then run again.`, and exits 2. D-3 reports `ABSENT`. The
+artifact still carries the old build, so the P1 row stays open for the artifact.
+
 ## 4. Correction: the WAV report is withdrawn
 
 A first WAV attempt with `-SequenceWav bgm.sdat -Sequence 0` threw `Sequence 0 is an unused list
@@ -73,7 +78,37 @@ it as `pcm_s16le, 32768 Hz, mono, 15.00 s`; sequences 2, 3 and 4 have the same s
 hashes. `se_btl.sdat` refuses with `SDAT declares no sequence list.` because it holds sound effects,
 not music. There is **no music-rendering defect** to chase; do not spend time on it.
 
-## 5. What QA needs
+## 5. F-08: a refusal drops the real cause (new, P2)
+
+On a folder build of `437244b` (`292fc04e…`) the stack traces are gone, which is progress. The
+replacement sentence is wrong for the case, because `Program.Refuse` prints a fixed sentence per
+exception type and never includes `error.Message`.
+
+```
+-Gltf <folder that already holds files> -Out ...\used
+  Cannot use ...\used. Its contents are not readable as a prepared workspace or checkpoint.
+  Prepare the workspace again, or choose a different one.
+
+-Gltf <model with 16 damaged bytes> -Out ...\out
+  Cannot use the path in the message below. Its contents are not readable as a prepared
+  workspace or checkpoint. Prepare the workspace again, or choose a different one.
+```
+
+Both exit 2 and neither writes a destination, so the behaviour is safe. The writer's own sentence
+(`Export refused: "..." already holds files; choose an empty folder.`) and the reader's cause
+(`MDL0 dictionary at 32 declares 0-byte entries.`) are lost. A tester is told to repair a workspace
+that is fine. Please print the original sentence when it already names the problem, and keep the
+fixed sentences for exceptions that carry no message.
+
+The same mapping reports a denied **read** as `Cannot write to ...prepared-workspace.json. That
+folder is read-only or another program holds it.` The crash is fixed; the direction of the sentence
+is not.
+
+Reproduction is one line, with no ROM: `tests\qa\Run-DqixSyntheticAcceptance.ps1` and
+`tests\qa\Check-DqixKnownDefects.ps1` (`D-2`, `D-3`, `D-4`, `D-5`). Receipts:
+`synthetic-acceptance-2026-12-12.txt`, `known-defects-437244b-2026-12-12.txt`.
+
+## 6. What QA needs
 
 The fixed artifact, with its path, size and SHA-256, so the fresh-user, export and visual checks can
 run on it. Until then those rows stay blocked, not passed. The owner also asks for one Blender
