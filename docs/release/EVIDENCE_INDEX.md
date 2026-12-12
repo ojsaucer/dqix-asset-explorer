@@ -25,6 +25,9 @@ not by memory. Receipts live outside the repository, in
 | P0 start paths, artifact | `start-paths-artifact-2026-12-12.txt` | Dialog body `Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.`; `-SelfTest` exit 1 with `SELFTEST FAIL: A wait of 120000 ms…`, report written this run |
 | P0 start paths, source head `d8624d7` | `start-paths-head-2026-12-12.txt` | Viewer window `DQIX private library - original images and previews` created; dialog `Thread exception mode cannot be changed once any Controls are created on the thread.`; self-test 120 s wait |
 | F-08 refusal rule (P1) | `refusal-wording-head-2026-12-12.txt` | `1 of 5 cases meet the rule; 4 fail`, each with its sentence; `cache restored protected=True` |
+| Fresh-user run on `437244b` | `freshuser-437244b-2026-12-12.txt` | 2 pass, 0 fail, 7 blocked, exit 2; first window is `prepare a workspace` |
+| Fresh-user run on `d8624d7` | `freshuser-head-2026-12-12.txt` | 2 pass, 0 fail, 7 blocked, exit 2; same first window |
+| Fresh-user run, silence proof | `freshuser-silence-2026-12-12.txt` | `[FAIL] 3 window start: no window with text within 12 s (process alive)`, exit 1 |
 | D-9 in the release safety test | `release-safety-d9-2026-12-12.txt` | `-Release -Build … -Workspace …` exits 1 at the first different sentence, with `SEEN:` and `EXPECTED:` |
 | `-SelfCheck` on the F-09 build | `selfcheck-head-2026-12-12.txt` | 29 lines, last `SELF-CHECK: all sections opened`, `EXIT=0`, on the same exe and workspace whose window dies |
 | F-09 call site | `docs/release/F-09-CALL-SITE.md` in the repository, read against `src/DqixDesktop/Program.cs` at `d8624d7` | 726 creates the viewer, 775 throws, 786 is `Application.Run`; 321 and 802 set the mode in the right order; `-SelfCheck` returns at 750 |

@@ -107,6 +107,10 @@ same workspace. A green `-SelfCheck` or `-SelfTest` is not that test.
 - One screen size was clamped by the monitor; Blender import is in the owner's test batch.
 - The machine had 0 bytes free at one point, which stopped a gate run; with space cleared the gates
   pass. A fresh preparation needs about 10 GB; 43 GB is free now, but no new artifact exists.
+- The fresh-user run is ready but **not passing**: `Run-DqixFreshUser.ps1` gives 2 pass, 0 fail and
+  7 blocked on both folder builds, because the first window (`DQIX Asset Explorer - prepare a
+  workspace`) needs a click. Needs from Agent 1: `-RomPath` skips the picker and prepares in the
+  window, and one switch per user step (open model, open texture, play sound, export all).
 - The synthetic dataset proves decode and export paths only. It holds no game asset, no map, no
   sequence, no movie and no window, so it cannot support QA-03, QA-10 to QA-13, QA-32, QA-40 or any
   artifact row.

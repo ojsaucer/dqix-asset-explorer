@@ -96,6 +96,18 @@ The wording rule is now a number per build, not a reading: `Check-DqixKnownDefec
 `DEFECT D-9 ... => REPRODUCED` while any case fails. `Check-DqixRefusalWording.ps1` runs the same
 five cases from the same file, `DqixRefusalCases.ps1`, and writes a receipt.
 
+### The fresh-user path, as one script
+
+`Run-DqixFreshUser.ps1` makes a new empty workspace and a new ROM copy (SHA-256 checked), starts the
+build on a private desktop, and prints one line per first-user step with a budget. On `437244b` and
+on `d8624d7` alike: **2 pass, 0 fail, 7 blocked**, exit 2. The first window a new user gets is
+`DQIX Asset Explorer - prepare a workspace`, and it needs a click, so the run stops there.
+
+A step that prints nothing inside its budget fails with its own name. Proof, with an exe that never
+opens a window: `[FAIL] 3 window start: no window with text within 12 s (process alive)`, exit 1
+(receipt `freshuser-silence-2026-12-12.txt`). Exit 0 means all nine steps passed, 1 means a failure,
+2 means a step was blocked, so a blocked run cannot read as a pass.
+
 ### What changed between the two folder builds
 
 - A read-only export destination is now refused in one sentence instead of a stack trace (F-05a).

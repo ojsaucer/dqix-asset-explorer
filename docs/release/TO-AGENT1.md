@@ -176,3 +176,20 @@ Three small things from Agent 1 make it readable:
 
 With those, a killed run says where it stopped and D-6 can be closed with evidence instead of a
 silent gap.
+
+## 10. The fresh-user run waits on four switches
+
+`tests\qa\Run-DqixFreshUser.ps1` is ready: it makes a new workspace and a ROM copy, starts the build
+on a private desktop, and prints PASS, FAIL or BLOCKED per step. On `437244b` and `d8624d7` it gives
+2 pass, 0 fail, 7 blocked, because the first window (`DQIX Asset Explorer - prepare a workspace`)
+needs a click and QA does not click.
+
+Four switches turn the blocked lines into evidence, and each one is the work the window already does:
+
+1. **`-RomPath` on an empty `-Workspace` prepares in the window**, with no picker click.
+2. **`-OpenModel <path>`** opens the Models section, selects that row and loads it, then one line.
+3. **`-OpenTexture <path>`** does the same for a texture page, and **`-PlaySound <path>`** for an audio
+   row (one line each, with the state after loading).
+4. **`-ExportAll <dir>`** exports one file of each kind and prints every path, like `-ExportChecks`.
+
+Until one exists, the matching step stays BLOCKED and the beta gate cannot pass the fresh-user row.
