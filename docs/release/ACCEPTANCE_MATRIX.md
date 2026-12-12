@@ -14,7 +14,9 @@ later run or another agent must supply the input).
 | Area | Pass | Fail | Blocked | Deferred |
 |------|------|------|---------|----------|
 | Automated gates | 3 | 0 | 0 | 0 |
+| Converter-bound suites | 1 | 0 | 0 | 0 |
 | Build and launch artifact | 0 | 0 | 1 | 1 |
+| Artifact runtime findings | 0 | 2 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
 | Failure and recovery | 0 | 0 | 0 | 6 |
 | Export in other software | 0 | 0 | 4 | 0 |
@@ -31,8 +33,8 @@ The counts are updated at the end of every QA run. The detail rows below are the
 | ID | Requirement | Test | Steps | Expected | Actual | Status |
 |----|-------------|------|-------|----------|--------|--------|
 | QA-01 | The registry agrees with both gates: every suite classified once, no doubled entry, no unregistered suite. | `tests\registry.json`, `Test-DqixTestRegistry.ps1` | `powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixTestRegistry.ps1` | PASS: 240 scripts, 119 ROM-free suites, 12 data-bound suites, 5 unverified. | PASS: 2756 checks, 240 scripts, 119 ROM-free, 12 data-bound, 5 unverified. | pass |
-| QA-02 | A suite that needs ROM-derived input never runs in the ROM-free gate, and a missing input is named, not counted as a pass. | `Test-DqixPublicReadiness.ps1`, `Test-DqixDataBoundReadiness.ps1` | Run both gates. | ROM-free gate lists its deferred suites by name and never counts them. Data-bound gate prints `DEFERRED: <suite>: missing <file>` and exits 0 only when all pass or defer. | Data-bound gate: 12 suites, 1 passed (`Test-DqixDarkMode.ps1`, 33 assertions), 11 deferred with the missing file named, 0 failed, exit 0. ROM-free gate result recorded below. | pass |
-| QA-03 | No suite in the ROM-free gate needs an external tool that a clean checkout does not contain. | `Test-DqixPublicReadiness.ps1 -KeepGoing` | Run the gate on a clean checkout with no Apicula and no ROM data. | 119 suites pass; no suite fails for a missing input. | First run at `d170b84`: 122 suites, 119 passed, 3 failed: `Test-DqixModelViewportResize.ps1`, `Test-DqixModelAutoLoad.ps1`, `Test-DqixModelThumbnails.ps1`, all with `The verified Apicula converter is not beside the application`. Moved to the data-bound gate with `apicula-latest-windows\apicula.exe` as their named input. Rerun: **119 suites, 119 passed, 0 failed, 4 skip reports, exit 0**; the gate printed the 12 deferred names. | pass |
+| QA-02 | A suite that needs ROM-derived input never runs in the ROM-free gate, and a missing input is named, not counted as a pass. | `Test-DqixPublicReadiness.ps1`, `Test-DqixDataBoundReadiness.ps1` | Run both gates. | ROM-free gate lists its deferred suites by name and never counts them. Data-bound gate prints `DEFERRED: <suite>: missing <file>` and exits 0 only when all pass or defer. | After the converter was added to the test image: **12 suites, 4 passed, 8 deferred, 0 failed, exit 0**. The passes are `Test-DqixDarkMode.ps1`, `Test-DqixModelViewportResize.ps1`, `Test-DqixModelAutoLoad.ps1`, `Test-DqixModelThumbnails.ps1` (147 checks). | pass |
+| QA-06 | No suite in the ROM-free gate needs an external tool that a clean checkout does not contain. | `Test-DqixPublicReadiness.ps1 -KeepGoing` | Run the gate on a clean checkout with no Apicula and no ROM data. | 119 suites pass; no suite fails for a missing input. | First run at `d170b84`: 122 suites, 119 passed, 3 failed: `Test-DqixModelViewportResize.ps1`, `Test-DqixModelAutoLoad.ps1`, `Test-DqixModelThumbnails.ps1`, all with `The verified Apicula converter is not beside the application`. Moved to the data-bound gate with `apicula-latest-windows\apicula.exe` as their named input, then the converter was copied from the repository into the QA worktree, as the owner directed. Rerun: **119 suites, 119 passed, 0 failed, 4 skip reports, exit 0**; the gate printed the 12 deferred names. | pass |
 
 ## Build and launch artifact
 
@@ -76,6 +78,14 @@ The counts are updated at the end of every QA run. The detail rows below are the
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
 | QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Manual, screenshots | For each size and scale, open every section and take a screenshot. | No clipped control, no overlap, readable text. | blocked: no artifact, no workspace, and this sandbox cannot show a window on the owner's desktop. |
+
+## Findings from the first artifact run (severity per the classes below)
+
+| ID | Finding | Steps | Actual | Status |
+|----|---------|-------|--------|--------|
+| F-01 | The launcher cannot materialise its payload into a workspace that sits on the Desktop. | Start the artifact with `-Workspace C:\Users\johnn\Desktop\v1-acceptance\ws-clean`. | Repeated at two runs: `launcher: The application could not start: Access to the path '...\ws-clean\Runtime\app\.incoming-<hash>' is denied.` Exit 1, one clear line. A workspace under `%LOCALAPPDATA%` starts. The refusal is clear, but the wizard offers the Desktop as a normal place. **P2** (workaround: choose another folder) until the cause is proven on a normal machine. | fail (P2) |
+| F-02 | A workspace whose cache carries an inherited access rule for another local group is refused: `Cache is not private/current-user owned.` | Copy the clean workspace to a normal folder and start. | The clean workspace on this Desktop inherits a `CodexSandboxUsers` read rule. The app refuses it by name. On a normal user Desktop the rule does not exist, so this may be sandbox-only. **P3** until reproduced on a normal machine. | blocked: sandbox ACL, not proven a product defect. |
+| F-03 | An unreadable workspace pointer file crashes the app instead of a clear refusal. | Damage the access rule of `a5bbe96f69256d97\prepared-workspace.json`, then start with `-SelfTest`. | `Unhandled exception. System.UnauthorizedAccessException ... prepared-workspace.json is denied`, and the same for `checkpoint\viewer-checkpoint.json`; exit 127. The recovery rule says a damaged or unreadable workspace must be explained. **P1** if a normal user can reach it through a partial copy or a permission fault; no ordinary user path is proved yet. | fail (P1 candidate, needs a product fix or a proof that it is unreachable) |
 
 ## Public testing pack
 
