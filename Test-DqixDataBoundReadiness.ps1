@@ -24,7 +24,12 @@ $suites = @(
     # converter file, so it declares none and always runs in this gate.
     @{ File = 'Test-DqixDarkMode.ps1'; Inputs = @() },
     @{ File = 'Test-DqixPlayerPreviewRealSample.ps1'; Inputs = @('DQIX_DATA\evidence\player-model-samples-full-v2\manifest.json', 'DQIX_DATA\evidence\index\equipment-inventory-index.json') },
-    @{ File = 'Test-DqixPlayerPreviewWorkspaceInventory.ps1'; Inputs = @('DQIX_DATA\evidence\index\equipment-inventory-index.json') }
+    @{ File = 'Test-DqixPlayerPreviewWorkspaceInventory.ps1'; Inputs = @('DQIX_DATA\evidence\index\equipment-inventory-index.json') },
+    # These construct the model resource layer, which refuses to start without the reviewed
+    # Apicula converter. The converter is a build input, not part of a clean repository checkout.
+    @{ File = 'Test-DqixModelViewportResize.ps1'; Inputs = @('apicula-latest-windows\apicula.exe') },
+    @{ File = 'Test-DqixModelAutoLoad.ps1'; Inputs = @('apicula-latest-windows\apicula.exe') },
+    @{ File = 'Test-DqixModelThumbnails.ps1'; Inputs = @('apicula-latest-windows\apicula.exe') }
 )
 
 function Invoke-Suite([string]$File) {

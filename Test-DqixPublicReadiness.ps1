@@ -56,7 +56,6 @@ $suites=@(
     @{File='Test-DqixExternalPathBundle.ps1';Args=@()},
     @{File='Test-DqixLibraryPipeline.ps1';Args=@()},
     @{File='Test-DqixModelValidation.ps1';Args=@()},
-    @{File='Test-DqixModelViewportResize.ps1';Args=@()},
     @{File='Test-DqixMonsterAnimationSweep.ps1';Args=@()},
     @{File='Test-DqixMonsterNamingPilot.ps1';Args=@()},
     @{File='Test-DqixMonsterRelationshipProvider.ps1';Args=@()},
@@ -68,8 +67,6 @@ $suites=@(
     @{File='Test-DqixPlayerCompatibilityReport.ps1';Args=@()},
     @{File='Test-DqixPlayerModelContextResolver.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewComposition.ps1';Args=@()},
-    @{File='Test-DqixModelAutoLoad.ps1';Args=@()},
-    @{File='Test-DqixModelThumbnails.ps1';Args=@()},
     @{File='Test-DqixOptionalFonts.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewIntegratedContract.ps1';Args=@()},
     @{File='Test-DqixPlayerPreviewRenderAdapter.ps1';Args=@()},
@@ -213,7 +210,10 @@ $deferred = @(
     'Test-DqixLanguageEvidence.ps1',
     'Test-DqixDarkMode.ps1',
     'Test-DqixPlayerPreviewRealSample.ps1',
-    'Test-DqixPlayerPreviewWorkspaceInventory.ps1'
+    'Test-DqixPlayerPreviewWorkspaceInventory.ps1',
+    'Test-DqixModelViewportResize.ps1',
+    'Test-DqixModelAutoLoad.ps1',
+    'Test-DqixModelThumbnails.ps1'
 )
 Write-Output ("DEFERRED: " + $deferred.Count + " data-bound suite(s) did not run here and are not passes. Test-DqixDataBoundReadiness.ps1 runs them:")
 foreach ($name in $deferred) { Write-Output ('  ' + $name) }

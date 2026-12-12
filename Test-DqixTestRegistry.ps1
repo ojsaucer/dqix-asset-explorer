@@ -96,7 +96,7 @@ foreach($suite in $registryGate){ Assert ($gateSet.Contains($suite)) "Registry c
 # must not run in the ROM-free gate and they must name the input they need.
 $dataBoundText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DqixDataBoundReadiness.ps1'))
 $dataBoundSuites=@([regex]::Matches($dataBoundText,"File\s*=\s*'(?<name>Test-Dqix[^']+\.ps1)'")|ForEach-Object{$_.Groups['name'].Value})
-Assert ($dataBoundSuites.Count -eq 9) "Data-bound gate lists $($dataBoundSuites.Count) suites, expected 9."
+Assert ($dataBoundSuites.Count -eq 12) "Data-bound gate lists $($dataBoundSuites.Count) suites, expected 12."
 $dataBoundSet=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
 foreach($suite in $dataBoundSuites){ Assert ($dataBoundSet.Add($suite)) "Data-bound gate runs $suite twice." }
 foreach($suite in $dataBoundSet){ Assert (!$gateSet.Contains($suite)) "Data-bound suite $suite also runs in the ROM-free gate." }

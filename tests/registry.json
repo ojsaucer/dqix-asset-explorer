@@ -1747,8 +1747,10 @@
                   {
                       "Name":  "Test-DqixModelAutoLoad.ps1",
                       "Area":  "model",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "apicula-latest-windows\\apicula.exe" ],
                       "Prerequisites":  [
 
                                         ],
@@ -1822,8 +1824,10 @@
                   {
                       "Name":  "Test-DqixModelThumbnails.ps1",
                       "Area":  "model",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "apicula-latest-windows\\apicula.exe" ],
                       "Prerequisites":  [
 
                                         ],
@@ -1864,8 +1868,10 @@
                   {
                       "Name":  "Test-DqixModelViewportResize.ps1",
                       "Area":  "model",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "dependency-blocked",
+                      "Gate":  false,
+                      "DataBound":  true,
+                      "RequiredInput":  [ "apicula-latest-windows\\apicula.exe" ],
                       "Prerequisites":  [
 
                                         ],
