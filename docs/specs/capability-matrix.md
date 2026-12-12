@@ -41,10 +41,10 @@ The `structurally_decoded` rule:
 |---|---|
 | rows | 75,342 (70,211 census + 5,131 SDAT) |
 | `identified` = yes | 74,785 |
-| `structurally_decoded` = yes | 41,547 |
+| `structurally_decoded` = yes | 42,525 |
 | `structurally_decoded` = not proved | **32** (2 PAC-shaped `.pac` + 30 NARC-at-offset-5 members) |
 | `structurally_decoded` = no | 656 |
-| `structurally_decoded` = unchecked | 33,107 |
+| `structurally_decoded` = unchecked | 32,129 |
 | `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
 | `standard_format_exportable` = no | 15,930 |
@@ -58,14 +58,14 @@ The `structurally_decoded` rule:
 | animation | 14,846 | 14,846 | 0 | 0 | 0 | not tested (Agent 4) |
 | model | 8,787 | 8,787 | 0 | 0 | 0 | not tested (Agent 3) |
 | package | 8,089 | 7,587 | 32 | 349 | 121 | no |
-| texture-member | 4,865 | 0 | 0 | 0 | 4,865 | not tested |
+| texture-member | 4,865 | 24 (sampled) | 0 | 0 | 4,841 | not tested |
 | script | 1,724 | 1,416 | 0 | 308 | 0 | no |
 | sprite | 1,526 | 0 | 0 | 0 | 1,526 | not tested |
 | texture | 1,492 | 1,492 | 0 | 0 | 0 | yes (1 checked) |
 | collision | 1,178 | 1,178 | 0 | 0 | 0 | no |
-| battle-action | 930 | 0 | 0 | 0 | 930 | no |
+| battle-action | 930 | **930** (reader parsed all) | 0 | 0 | 0 | no |
 | event-script | 736 | 736 | 0 | 0 | 0 | no |
-| map | 664 | 0 | 0 | 0 | 664 | no |
+| map | 664 | 24 (sampled, LZ10) | 0 | 0 | 640 | no |
 | unknown | 557 | 0 | 0 | 0 | 557 | no |
 | data-table | 303 | 0 | 0 | 0 | 303 | yes (5,050 records) |
 | minimap | 268 | 268 | 0 | 0 | 0 | no |
@@ -143,6 +143,21 @@ extended from one case: `texture` says **yes** on the strength of one checked PN
 says so instead of implying a family-wide proof. Since the sampling pass, every one of these now
 has **three sampled rows** with a named probe result (see above); `texture` is the only family
 whose standard-format claim still rests on a single checked file.
+
+## Five families, sampled in depth
+
+`docs/specs/family-deep-samples.md`: 24 rows each for `sprite`, `texture-member`, `map`,
+`battle-action` and `cell`.
+
+- `battle-action` is **fully decoded**: the existing reader parsed **930 of 930** rows (1,868
+  sections, 115,107 records).
+- `map` is **LZ10 24/24**; the payload under the LZ10 layer is not decoded.
+- `texture-member` is **three Nitro 2D payloads under one name**: `SCRN` 14, `PALT` 5, `CHAR` 5.
+- `cell` is `NCER` 24/24 and already `ok` in the census.
+- `sprite` has a 16-bit header and **no stamp**; the app loader exists but I did not run it, so
+  **0 of 1,526** rows are promoted.
+
+A sampled row is promoted on its own probe only. That is why `map` shows 24 of 664 and not 664.
 
 ## Refusal total
 

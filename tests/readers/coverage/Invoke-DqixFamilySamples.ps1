@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Census,
     [Parameter(Mandatory = $true)][string]$RomPath,
     [int]$PerFamily = 3,
+    [string[]]$Families,
     [string]$Out = (Join-Path $env:TEMP 'a03-samples')
 )
 $ErrorActionPreference = 'Stop'
@@ -55,7 +56,13 @@ function AbsOffset([string]$path, [int]$guard) {
     $memo[$path] = $o; return $o
 }
 
-$picked = foreach ($grp in ($rows | Group-Object family)) {
+$pool = $rows
+if ($Families -and $Families.Count -gt 0) {
+    $wanted = @($Families | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $pool = @($rows | Where-Object { $wanted -contains [string]$_.family })
+    if ($pool.Count -eq 0) { throw "No census row matched: $($wanted -join ', ')" }
+}
+$picked = foreach ($grp in ($pool | Group-Object family)) {
     $grp.Group | Sort-Object path | Select-Object -First $PerFamily
 }
 $rom = [IO.File]::Open($RomPath, 'Open', 'Read', 'ReadWrite')
@@ -96,16 +103,30 @@ foreach ($r in $picked) {
         $u = U32 $head 0
         if ((([long]$u -shr 3) -eq $size) -and ($head[4] -eq 0)) { $bitLen = 'size-x8-wrapper' }
     }
+    # A four-byte stamp is read in both byte orders, because Nitro files keep some magics reversed.
+    $stamp = ''
+    if ($n -ge 4) {
+        $a = [Text.Encoding]::ASCII.GetString($head, 0, 4)
+        $rev = -join @([char]$head[3], [char]$head[2], [char]$head[1], [char]$head[0])
+        $known = @('CHAR', 'PALT', 'SCRN', 'NCER', 'NANR', 'NFTR', 'BMD0', 'BCA0', 'BTA0', 'BMA0', 'BTX0', 'SDAT', 'SBNK', 'SSEQ', 'SWAR', 'STRM', 'RLCN', 'SPRT')
+        foreach ($cand in @($a, $rev)) { if ($known -contains $cand) { $stamp = 'stamp=' + $cand; break } }
+        if (-not $stamp -and $a -match '^[A-Z]{4}$') { $stamp = 'stamp=' + $a }
+    }
     $verdict = 'no probe fits'
     if ($lzOut) { $verdict = 'LZ10 decodes' }
     elseif ($narc) { $verdict = $narc }
     elseif ($bitLen) { $verdict = $bitLen }
     elseif ($gpc) { $verdict = $gpc }
+    elseif ($stamp) { $verdict = $stamp }
     elseif ($ratio -ge 90) { $verdict = 'printable text' }
+    $first = ($head[0..([Math]::Min(15, $n - 1))] | ForEach-Object { $_.ToString('x2') }) -join ' '
     $res.Add([pscustomobject]@{
             family = $r.family; layer = $r.layer; path = $r.path; size = $size
             layer_structure = $r.structure; probe = $verdict; ascii_percent = $ratio
             lz10 = $lzOut; narc = $narc; gpc = $gpc; bit_length_wrapper = $bitLen
+            first_bytes = $first
+            stamp = $stamp
+            extension = [IO.Path]::GetExtension([string]$r.path)
         })
 }
 $rom.Dispose()
@@ -116,6 +137,12 @@ $summary = $res | Group-Object family, probe | Sort-Object Count -Descending | F
 $summary | Export-Csv -LiteralPath (Join-Path $Out 'family-samples-summary.csv') -NoTypeInformation -Encoding UTF8
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("sampled rows: $($res.Count) over $(@($res | Group-Object family).Count) families")
-foreach ($s in $summary) { $lines.Add(("  {0,-16} {1,-20} {2,3}" -f $s.family, $s.probe, $s.rows)) }
+$lines.Add('')
+$lines.Add('first bytes of the first three rows per family:')
+foreach ($g in ($res | Group-Object family)) {
+    $lines.Add("  $($g.Name):")
+    foreach ($row in ($g.Group | Select-Object -First 3)) { $lines.Add("    $($row.path) size=$($row.size) ext=$($row.extension) probe=$($row.probe)") ; $lines.Add("      $($row.first_bytes)") }
+}
+        if (-not $Families) { foreach ($s in $summary) { $lines.Add(("  {0,-16} {1,-20} {2,3}" -f $s.family, $s.probe, $s.rows)) } }
 $lines | ForEach-Object { Write-Output $_ }
 exit 0

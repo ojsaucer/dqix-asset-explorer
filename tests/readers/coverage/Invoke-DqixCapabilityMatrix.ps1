@@ -12,6 +12,7 @@ param(
     [string]$PacCsv,
     [string]$ChainRefusedCsv,
     [string]$SdatCsv,
+    [string]$SampleCsv,
     [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,16 @@ $pac = @{}
 if ($PacCsv -and (Test-Path -LiteralPath $PacCsv)) {
     foreach ($p in (Import-Csv -LiteralPath $PacCsv)) { if (-not $pac.ContainsKey($p.path)) { $pac[$p.path] = $p } }
 }
+# Sampled rows carry a measured probe. Only a probe that proves a structure promotes the row.
+$sampleProbe = @{}
+if ($SampleCsv -and (Test-Path -LiteralPath $SampleCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $SampleCsv)) { if (-not $sampleProbe.ContainsKey($s.path)) { $sampleProbe[$s.path] = $s.probe } }
+}
+# Whole families where a reader was run over every row and parsed all of them.
+$familyEvidence = @{
+    'battle-action' = @{ decoded = 'yes'; basis = 'reader: 930 of 930 parsed, 1,868 sections, 115,107 records' }
+}
+
 # `.pac` rows the census reads and the chain rule refuses: NARC at offset 5 (members) or 0 (physical).
 $narcAt5 = New-Object 'System.Collections.Generic.HashSet[string]'
 $narcAt0 = New-Object 'System.Collections.Generic.HashSet[string]'
@@ -107,6 +118,17 @@ foreach ($r in $rows) {
     if ([string]$r.structure -eq 'refused' -and $ref.ContainsKey($r.path)) {
         $cls = [string]$ref[$r.path].class
         if ($cls -like 'lz10-decoded*' -or $cls -eq 'pac-chain') { $decodeBasis = 'measured here' }
+    }
+    # A sampled row is promoted on its own probe and nothing else. It never promotes a family.
+    if ($sampleProbe.ContainsKey($r.path)) {
+        $p = [string]$sampleProbe[$r.path]
+        if ($p -eq 'LZ10 decodes') { $decoded = 'yes'; $decodeBasis = 'sampled here (LZ10 decodes)' }
+        elseif ($p -eq 'stamp=CHAR' -or $p -eq 'stamp=PALT' -or $p -eq 'stamp=SCRN' -or $p -eq 'stamp=NCER') { $decoded = 'yes'; $decodeBasis = 'sampled here (' + $p + ')' }
+    }
+    # A whole family is promoted only when a reader was run over every row and parsed all of them.
+    if ($familyEvidence.ContainsKey($f)) {
+        $decoded = $familyEvidence[$f].decoded
+        $decodeBasis = $familyEvidence[$f].basis
     }
     $rowsOut.Add([pscustomobject]@{
             occurrence_id              = $r.occurrence_id

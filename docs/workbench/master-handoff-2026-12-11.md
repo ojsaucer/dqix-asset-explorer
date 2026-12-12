@@ -798,3 +798,20 @@ records exactly.
 unsupported; program 0 leaves 88 keys empty, 19 leaves 103, 21 leaves 122, 22 leaves 124. The notes
 fall in those gaps, so the DS would be silent too. The 1,075,884 ms sequence is 17.9 min and 67 MB —
 real, and the ceiling is not raised.
+
+## Five families sampled in depth (Agent 2, 2026-12-12)
+
+24 rows each for `sprite`, `texture-member`, `map`, `battle-action`, `cell`
+(`Invoke-DqixFamilySamples.ps1 -Families ... -PerFamily 24`), with a four-byte stamp probe that reads
+both byte orders.
+
+- **battle-action is fully decoded**: the existing reader parsed 930 of 930 (1,868 sections, 115,107
+  records). Whole family promoted.
+- **map is LZ10 24/24** — the census marks it `unchecked`. LZ10 over an unproved payload, so 24 rows
+  promoted, not 664.
+- **texture-member is three payloads under one name**: `SCRN` 14, `PALT` 5, `CHAR` 5.
+- **cell is `NCER` 24/24**, already `ok`.
+- **sprite has no stamp** (16-bit header). The app loader exists; I did not run it, so 0 of 1,526 is
+  promoted. That is the honest blocker for that family.
+
+Matrix: 75,342 rows; decoded yes 42,525 (+978); unchecked 32,129; not proved 32; no 656.
