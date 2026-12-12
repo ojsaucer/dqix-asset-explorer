@@ -71,7 +71,9 @@ source change alone.
   `SELFTEST.txt`, on two workspaces, with and without another instance. The bisect did not answer:
   a build at `b29cadf` (before `711abf6` added `AutoFlush = true`) answers
   `SELFTEST FAIL: no prepared workspace`, exit 2, on both workspaces, because it does not know this
-  workspace layout. Nobody should read this row as passed.
+  workspace layout. A build of the shell head with and without `AutoFlush = false` also refused the
+  same way, and the integration tree at `437244b` has no `AutoFlush` line at all while its build is
+  the silent one, so that line is excluded. Nobody should read this row as passed.
 - One viewer from 2026-12-11 14:37 is still open on the owner's desktop: process 20916, elevated,
   waiting on a `Browse For Folder` dialog, with no readable command line. A normal stop is denied and
   the elevation request timed out, so a clean self-test run is still owed.
