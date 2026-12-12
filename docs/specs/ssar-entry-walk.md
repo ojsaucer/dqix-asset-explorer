@@ -44,12 +44,27 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File tests\audio\Invoke-
   0 ms over 1,900 records.
 - The 1,800,000 ms ceiling is unchanged and no record exceeds it.
 
-## Open discrepancy against the certified table
+## Reconciliation of the totals
 
-The certified table records 15,070 notes over the same 1,900 rows (9,766 over its 1,092 distinct
-records) and 6,188,127 ms of rendered duration. Today's reader gives 14,329 notes and 5,429,173 ms
-by the sequence's own tempo. The gap is 741 notes and 758,954 ms, and it is the same under both walk
-rules, so it does not come from the walk. The table's `length_ms` column sums to 2,193,197,103 and
-holds one value of 87,037,733 ms, so that column is not a rendered duration and cannot be compared
-directly. The note gap stays an open defect of the reader against that table until it is explained;
-it is not hidden and the table was not edited.
+The committed `docs/workbench/sound-effects-2026-12-11.csv` is the listing from *before* the
+2026-12-11 tick-walk fix; its own work note says so. Its `length_ms` column sums to 2,193,197,103
+with one value of 87,037,733 ms, and its `notes` column sums to 15,070. Both are the old reading:
+one 8-bit operand shift and one base for the record start and the shared command area.
+
+- **15,070 notes was wrong.** It came from the stale listing, not from the fixed reader.
+- **The correct note total is 14,329**, measured today on all 1,900 used records under both rules.
+- **6,188,127 ms stays correct as a rendered-duration figure**, because it was re-measured after the
+  fix by the audit's own render (1,900 records, 0 over the ceiling). It is not a sum of `length_ms`.
+- Today's tick-to-millisecond conversion gives 5,429,173 ms for the same records. That figure is a
+  tempo-derived length and differs from the rendered length, which includes sample release tails. It
+  is not used for any claim.
+
+So the committed table must not be quoted for note counts or durations. The number in use is the one
+measured here: 1,900 used records, 14,329 notes, 0 refusals, 0 over the 1,800,000 ms ceiling.
+
+## Opcode `0x00`
+
+`0x00` appears 1,135 times as a command in the 1,900 used retail records. It decodes as a note event:
+key 0, velocity from the next byte, then a variable-length duration. It is read, not refused, and no
+refusal was added. The three `0` notes in the synthetic pool of `Test-DqixAudioBrowser.ps1` are that
+same note event on bytes inside the fixture's last record, not a decoder fault.

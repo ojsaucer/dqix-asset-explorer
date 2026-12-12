@@ -83,6 +83,11 @@ public static class DqixAreaModelManifest
         public readonly List<Declaration> Declarations = new List<Declaration>();
         public readonly List<MemberIdentity> Unattached = new List<MemberIdentity>();
         public readonly List<string> Blockers = new List<string>();
+        // Two placement dialects exist. Dialect A is one 0x6F record in the .amdj scene script; dialect B
+        // is a 0x73 record immediately followed by a 0x74 record in the .ambl BMBL script. Each is
+        // counted apart from the other, and the total is their sum.
+        public int Placements6F, PlacementPairs73;
+        public int PlacementTotal { get { return Placements6F + PlacementPairs73; } }
         public bool Supported { get { return Blockers.Count == 0; } }
     }
 
@@ -101,6 +106,16 @@ public static class DqixAreaModelManifest
         if (ambl == null) throw new ArgumentNullException("ambl");
         if (amdj == null) throw new ArgumentNullException("amdj");
         var result = new Result();
+
+        // Dialect B: count each 0x73 that is immediately followed by a 0x74 in the AMBL BMBL script.
+        foreach (var member in Ordered(ambl))
+        {
+            token.ThrowIfCancellationRequested();
+            if (!member.Name.EndsWith(".bmbl", StringComparison.Ordinal) || member.Data == null) continue;
+            var instructions = DqixAreaScenes.ReadScript(member.Data);
+            for (int i = 0; i + 1 < instructions.Count; i++)
+                if (instructions[i].Opcode == 0x73 && instructions[i + 1].Opcode == 0x74) result.PlacementPairs73++;
+        }
 
         // AMBL BMBL groups and shared texture-bank names, mirroring Load's member/opcode scan.
         var bankNames = new SortedSet<string>(StringComparer.Ordinal);
@@ -231,6 +246,7 @@ public static class DqixAreaModelManifest
 
         // Stored models no declaration reaches, in archive order.
         var declared = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var script in result.Scripts) result.Placements6F += script.Placements.Count;
         foreach (var declaration in result.Declarations) if (declaration.Kind != "collision") declared.Add(declaration.Name);
         foreach (var member in Ordered(amdj))
         {

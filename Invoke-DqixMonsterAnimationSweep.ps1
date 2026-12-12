@@ -110,7 +110,7 @@ if(Test-Path -LiteralPath $OutputDirectory){
 foreach($name in @('items','frames','logs')){[void][IO.Directory]::CreateDirectory((Join-Path $OutputDirectory $name))}
 $sourceNames=@('DqixGraphics.cs','DqixNarc.cs','DqixTextureCatalog.cs','DqixViewerStartup.cs','DqixTextureViewer.cs','DqixNitroCell.cs','DqixNitroCellView.cs','DqixAllFilesBrowser.cs','DqixExportRules.cs','DqixDurableJson.cs','DqixPortableProject.cs','DqixResearchStore.cs','DqixResearchWorkflow.cs','DqixResearchSession.cs','DqixBrowserShellModel.cs','DqixCitationCheck.cs','DqixResearchPanel.cs','DqixPreviewTiming.cs',
     'DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs',
-    'DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelRaster.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1',
+    'DqixModelGeometry.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixModelRaster.cs','DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','Initialize-DqixViewerStartup.ps1','DqixGraphicsAdmission.ps1',
     'dqix-language-evidence.json','dqix-sprite-layout-evidence.json','Test-DqixMonsterSweepChecks.cs','apicula-latest-windows\apicula.exe')
 $sourceNames += @('DqixOverlayEvidence.cs','DqixMonsterNamingPilot.cs')
 if($snapshotState){$sourceNames=@($snapshotState.Files|Where-Object {$_.Path.StartsWith('code\',[StringComparison]::OrdinalIgnoreCase)}|ForEach-Object {$_.Path.Substring(5)})}

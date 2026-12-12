@@ -65,6 +65,7 @@ foreach ($file in @('se_norm.sdat', 'se_btl.sdat')) {
                     $result[$mode.Name + '_ms'] = [Math]::Round((Milliseconds $sequence), 1)
                     $result[$mode.Name + '_shared_notes'] = $sequence.SharedAreaNotes
                     $result[$mode.Name + '_shared_tracks'] = $sequence.SharedAreaTracks
+                    if ($mode.Name -eq 'bounded') { $result['zero_opcodes'] = $sequence.ZeroOpcodeCount }
                 }
                 catch {
                     $result[$mode.Name + '_error'] = $_.Exception.Message
@@ -98,6 +99,7 @@ $summary = [ordered]@{
     shared_errors = @($rows | Where-Object { $null -ne $_.shared_error }).Count
     bounded_without_notes = @($rows | Where-Object { $null -ne $_.bounded_notes -and $_.bounded_notes -eq 0 }).Count
     shared_only_notes = [int](Total 'bounded_shared_notes')
+    zero_opcode_commands = [int](Total 'zero_opcodes')
 }
 $summary['verified_rows'] = @($rows | Where-Object { $null -ne $_.certified_notes }).Count
 if ($summary.verified_rows -gt 0) {

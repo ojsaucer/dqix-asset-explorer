@@ -207,3 +207,21 @@ The committed `sound-effects-2026-12-11.csv` is the listing from before this fix
 `length_ms` column is the old reading. The live listing is
 `%TEMP%\a03-se-final\sound-effects.csv`. The CSV was not regenerated into the repository
 because it carries ROM-derived rows.
+## 9. Correction to the note total (2026-12-12)
+
+The `notes` column of `sound-effects-2026-12-11.csv` is the stale pre-fix reading, like its
+`length_ms` column. Do not quote 15,070 notes: it is wrong.
+
+Re-measured on all 1,900 used records with the bounded walk
+(`tests/audio/Invoke-DqixSseqWalkProof.ps1`, result in `docs/specs/ssar-entry-walk.md`):
+
+| Measure | Value |
+|---|---:|
+| Used records | 1,900 |
+| Notes decoded | **14,329** |
+| Refusals | 0 |
+| Records over the 1,800,000 ms ceiling | 0 |
+| Rendered duration (after-fix render) | **6,188,127 ms** |
+
+The 6,188,127 ms figure stands: it came from the post-fix render. The note total above is the count
+in use. `0x00` is a legal note opcode and appears 1,135 times, so no refusal was added for it.

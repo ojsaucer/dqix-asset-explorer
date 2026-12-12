@@ -1252,6 +1252,8 @@ public sealed class DqixSseq
     public const long MaxTrackTicks = 200000;
     public string Source;
     public int Tracks, CommandsDecoded, NotesDecoded, SkippedCommands, Jumps, Calls;
+    // A count of raw opcode 0x00 bytes seen as commands, so a corpus can say whether that opcode exists.
+    public int ZeroOpcodeCount;
     // Counts of control-flow instructions actually followed, and whether a loop was left after its
     // bounded number of passes. Nothing is repeated forever: one extra pass is the limit.
     public int JumpsFollowed, CallsFollowed, Returns;
@@ -1444,6 +1446,7 @@ public sealed class DqixSseq
         {
             if (++steps > MaxTrackSteps || ticks > MaxTrackTicks) { sseq.LoopBoundReached = true; Skip(sseq, track, -2); break; }
             int opcode = bytes[at];
+            if (opcode == 0x00) sseq.ZeroOpcodeCount++;
             if (opcode == 0xFE)
             {
                 if (at + 3 > bytes.Length) { Skip(sseq, track, opcode); break; }

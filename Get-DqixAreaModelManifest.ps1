@@ -98,6 +98,7 @@ function Convert-ManifestArea($area,$amblPath,$ambl,$amdjPath,$amdj,$result){
             BmdjScripts=$scriptCount;MatchedScripts=$matchedScripts
             Declarations=$result.Declarations.Count;Models=$models;Packages=$packages;Collisions=$collisions
             MissingModelMembers=$missing;UnavailableRecords=$unavailable;PlacementLinks=$placementLinks
+            Placements6F=$result.Placements6F;PlacementPairs73=$result.PlacementPairs73;PlacementTotal=$result.PlacementTotal
             StoredModels=$stored;UnattachedModels=$result.Unattached.Count
         }
     }
@@ -184,7 +185,7 @@ foreach($receipt in $receipts){
 }
 
 $supportedAreas=0;$declarations=0;$models=0;$packages=0;$collisions=0;$missing=0;$unavailableRecords=0
-$storedModels=0;$unattachedModels=0;$declaredStoredModels=0
+$storedModels=0;$unattachedModels=0;$declaredStoredModels=0;$placements6F=0;$placementPairs73=0
 foreach($entry in $areasList){
     if($entry.Supported){$supportedAreas++}
     if($null -eq $entry.Counts){continue}
@@ -192,6 +193,7 @@ foreach($entry in $areasList){
     $missing+=$entry.Counts.MissingModelMembers;$unavailableRecords+=$entry.Counts.UnavailableRecords
     $storedModels+=$entry.Counts.StoredModels;$unattachedModels+=$entry.Counts.UnattachedModels
     $declaredStoredModels+=($entry.Counts.Models+$entry.Counts.Packages-$entry.Counts.MissingModelMembers)
+    $placements6F+=$entry.Counts.Placements6F;$placementPairs73+=$entry.Counts.PlacementPairs73
 }
 $sharedModelHashes=0
 foreach($indexEntry in $modelIndex.Values){
@@ -232,6 +234,7 @@ $manifest=[ordered]@{
         AreasSurveyed=$areasList.Count;SupportedAreas=$supportedAreas;BlockedAreas=($areasList.Count-$supportedAreas)
         Declarations=$declarations;DeclaredModels=$models;DeclaredPackages=$packages;DeclaredCollisions=$collisions
         MissingModelMembers=$missing;UnavailableRecords=$unavailableRecords
+        Placements6F=$placements6F;PlacementPairs73=$placementPairs73;PlacementTotal=($placements6F+$placementPairs73)
         StoredModels=$storedModels;DeclaredStoredModels=$declaredStoredModels;UnattachedModels=$unattachedModels
         UniqueModelHashes=$modelIndex.Count;SharedModelHashes=$sharedModelHashes
     }

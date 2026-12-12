@@ -4767,6 +4767,12 @@
                         "Area":  "general",
                         "Classification":  "fresh-rom",
                         "Note":  "Placement-pass invoker for the spell and skill tables. Reads census columns by header name and writes only to -Out."
+                    },
+                    {
+                        "Name":  "tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1",
+                        "Area":  "maps",
+                        "Classification":  "fresh-rom",
+                        "Note":  "ROM-reading placement driver. Reads every .amdj and .ambl occurrence through the census by header name, never unpacks to disk, and writes the instruction, opcode and summary CSVs to -Out."
                     }
                 ],
     "AuditDate":  "2026-12-08"
