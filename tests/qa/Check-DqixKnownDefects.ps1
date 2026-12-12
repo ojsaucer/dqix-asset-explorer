@@ -219,10 +219,12 @@ if ($SkipWorkspaceChecks) {
     $wordingRan = @($cases | Where-Object { !$_.Skipped })
     foreach ($case in $cases) {
         $caseState = if ($case.Skipped) { 'SKIPPED' } elseif ($case.Pass) { 'PASS' } else { 'FAIL' }
-        Write-Output ("WORDING " + $case.Id + " " + $case.Name + " => " + $caseState + " :: path=" + $case.PathNamed + " attempt=" + $case.AttemptNamed + " reason=" + $case.ReasonNamed + " :: " + $case.Sentence)
+        Write-Output ("WORDING " + $case.Id + " " + $case.Name + " => " + $caseState + " :: match=" + $case.Matches + " path=" + $case.PathNamed + " attempt=" + $case.AttemptNamed + " reason=" + $case.ReasonNamed)
+        Write-Output ("  SEEN:     " + $case.Sentence)
+        Write-Output ("  EXPECTED: " + $case.Expected)
         if ($case.Note) { Write-Output ("  NOTE: " + $case.Note) }
     }
-    Write-Output ("WORDING: " + ($wordingRan.Count - $wordingFailed.Count) + " of " + $wordingRan.Count + " refusals meet the rule.")
+    Write-Output ("WORDING: " + ($wordingRan.Count - $wordingFailed.Count) + " of " + $wordingRan.Count + " refusals match the expected sentence.")
     $state9 = if ($wordingFailed.Count -eq 0) { 'ABSENT' } else { 'REPRODUCED' }
     Say-State 'D-9' 'refusal wording' $state9 ($wordingFailed.Count.ToString() + " of " + $wordingRan.Count + " fail: " + (($wordingFailed | ForEach-Object { $_.Id }) -join ', '))
 }

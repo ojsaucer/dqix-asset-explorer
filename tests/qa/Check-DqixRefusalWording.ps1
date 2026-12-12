@@ -43,7 +43,8 @@ foreach ($case in $cases) {
     Say "CASE $($case.Id) $($case.Name) => $verdict"
     Say "  EXIT: $($case.Exit)"
     Say "  SENTENCE: $($case.Sentence)"
-    Say ("  NAMES PATH: " + $case.PathNamed + "   NAMES ATTEMPT: " + $case.AttemptNamed + "   NAMES REASON: " + $case.ReasonNamed)
+    Say "  EXPECTED: $($case.Expected)"
+    Say ("  MATCH: " + $case.Matches + "   NAMES PATH: " + $case.PathNamed + "   NAMES ATTEMPT: " + $case.AttemptNamed + "   NAMES REASON: " + $case.ReasonNamed)
     if ($case.Note) { Say "  NOTE: $($case.Note)" }
     Say ''
 }

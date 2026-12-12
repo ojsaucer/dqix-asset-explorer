@@ -95,9 +95,12 @@ same workspace. A green `-SelfCheck` or `-SelfTest` is not that test.
 
 - Every artifact-dependent row is **blocked, not passed**.
 - The scaling numbers come from a shell build, not the artifact.
-- The self-test is **unexplained**: seven runs printed nothing and wrote no `SELFTEST.txt`. A build at
-  `b29cadf` refuses the workspace (`no prepared workspace`, exit 2), and the integration tree has no
-  `AutoFlush` line while its build is silent, so that line is excluded. This row is not passed.
+- The self-test **stops with no diagnostics**: seven runs printed nothing and wrote no
+  `SELFTEST.txt`. A build at `b29cadf` refuses the workspace (`no prepared workspace`, exit 2), and
+  the integration tree has no `AutoFlush` line while its build is silent, so that line is excluded.
+  This is a fault (D-6), not an unknown: a run that dies without a line cannot be told from a
+  deadlock. Needs from Agent 1: one flushed line before each wait, the wait's condition and budget,
+  and the elapsed time on timeout. This row is not passed.
 - `-ExportChecks` is not evidence: on the newest build it prints five lines, then nothing for 15
   minutes (`Resolved rows: 268, map rows: 268`, no save folder, killed at the 900 s budget). Reported
   to Agent 3.

@@ -66,6 +66,37 @@ powershell -NoProfile -File tests\qa\Check-DqixRefusalWording.ps1 -Exe <build>\D
 It prints the five sentences and `SUMMARY: n of 5 cases meet the rule`, and exits non-zero while any
 case fails.
 
+## The expected sentence, word for word
+
+`tests\qa\DqixRefusalCases.ps1` holds these five texts. `<path>` is the path the case uses. A case
+passes only when the sentence the user sees equals the expected one, after whitespace is collapsed
+and case is ignored. The flags (path, attempt, reason) are printed as diagnostics, not as the verdict.
+Each text uses the reason the writer or reader already produces.
+
+| Case | Expected sentence |
+|------|-------------------|
+| F-05a read-only destination | `Cannot write to <path>. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.` |
+| F-05b used destination | `Cannot write to <path>. It already holds files. Choose an empty folder, then run again.` |
+| F-07 damaged model | `Cannot read <path>. The model is damaged: MDL0 dictionary at 32 declares 0-byte entries.` |
+| F-03 unreadable pointer | `Cannot read <path>. Access is denied.` |
+| F-02 cache not private | `Cannot use the cache <path>. It is not private or current-user owned.` |
+
+F-05a is the sentence the build already prints, so it is the model for the other four. The reasons
+`already holds files`, `MDL0 dictionary at 32 declares 0-byte entries` and `Cache is not private/
+current-user owned` are the writer's own words, which the current mapping drops.
+
+On `d8624d7`, **1 of 5 matches**: F-05a to the character; the other four differ, and each run prints
+`SEEN:` and `EXPECTED:` so the gap is not an opinion.
+
+The beta sign-off is a hard check, not a warning:
+
+```
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File Test-DqixReleaseSafety.ps1 -Release -Build <folder> -Workspace <prepared ws>
+```
+
+It exits 1 on the first sentence that differs, and `-Release` without `-Build` throws. Without
+`-Build` (CI) it prints `D-9 refusal rule: NOT MEASURED here` and the beta gate stays red.
+
 ## The same rule in the defect driver
 
 `Check-DqixKnownDefects.ps1` runs D-9 with the same five cases from `tests\qa\DqixRefusalCases.ps1`,

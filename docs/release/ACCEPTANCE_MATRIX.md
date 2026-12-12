@@ -84,9 +84,9 @@ Defect retest with the committed synthetic model (`tests\qa\Check-DqixKnownDefec
 | D-3 read-only export destination | **ABSENT** | exit 2, one sentence: `Cannot write to ...\readonly. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.` F-05(a) is fixed on this build. |
 | D-4 used export destination | **MISNAMED** | exit 2: `Cannot use ...\used. Its contents are not readable as a prepared workspace or checkpoint.` The real sentence, `already holds files`, is dropped. F-08. |
 | D-5 corrupt model | **MISNAMED** | exit 2, destination absent, `Cannot use the path in the message below...`. The cause is dropped. F-08. |
-| D-6 silent self-test | **REPRODUCED** | 60 s, no output, no report, killed. Still open. |
+| D-6 self-test stops with no diagnostics | **REPRODUCED** | 60 s: no stdout, no stderr, no `SELFTEST.txt`, no report; killed. This is a fault, not an unknown: the run stops before it prints its first stage line. What Agent 1 must add: one flushed line before each wait, the wait's condition and budget at the start, and the elapsed time on timeout. |
 | D-7 export checks | **FAIL (no completion)** | 900 s budget: killed at the budget. 5 lines, 444 characters; last line `Resolved rows: 268, map rows: 268`; no `GAMEPLAY rows` line and no save folder. The mode resolves the rows and then prints nothing for 15 minutes. |
-| D-9 refusal wording (F-08) | **REPRODUCED** | Machine check, same five cases every build: **1 of 5** names the path, the attempt and the reason. F-05a passes. F-05b names the path but its attempt and reason are the workspace sentence; F-07 names no path (`the path in the message below`) and no cause; F-03 reports a denied read as `Cannot write to`; F-02 never names the cache. |
+| D-9 refusal wording (F-08) | **REPRODUCED** | Exact sentence check, five cases, every build: **1 of 5 matches the expected text**. F-05a matches to the character. F-05b, F-07, F-03 and F-02 differ; `SEEN:` and `EXPECTED:` print for each. `Test-DqixReleaseSafety.ps1 -Release -Build … -Workspace …` exits 1 on the first difference, so 1 of 5 cannot sign off. |
 
 This build is **not** the artifact. Nothing in this table changes an artifact row, and the artifact
 rows stay blocked until a new hash lands.

@@ -144,15 +144,35 @@ folder, the damaged model, the unreadable workspace pointer and the non-private 
 wrong action or reason, or drop them. The real sentences already exist in the writer and reader; the
 mapping drops them. Raised from P2 to **P1**.
 
-It is now a machine check, so each build has a number: `Check-DqixKnownDefects.ps1` runs D-9 and
-prints `WORDING: 1 of 5 refusals meet the rule` on `d8624d7` (`DEFECT D-9 ... => REPRODUCED ::
-4 of 5 fail: F-05b, F-07, F-03, F-02`), with one line per case saying which of path, attempt and
-reason is missing. The five cases live in `tests\qa\DqixRefusalCases.ps1`; both the defect driver
-and `Check-DqixRefusalWording.ps1` use it, so they cannot drift. When the mapping passes the real
-sentence through, this line turns green without a code change in QA.
+It is now an exact check, so each build has a number: the expected sentence for every case is written
+in `tests\qa\DqixRefusalCases.ps1` and in `REFUSAL_RULE.md`, word for word. A case passes only when
+the sentence the user sees equals it (whitespace collapsed, case ignored); every difference prints
+`SEEN:` and `EXPECTED:`. On `d8624d7`: **1 of 5 matches**. F-05a is the sentence the build already
+prints and is the model for the other four. The reasons are the writer's own words (`already holds
+files`, `MDL0 dictionary at 32 declares 0-byte entries`, `Cache is not private/current-user owned`).
+
+Four of the five expected texts differ from what the build says today, so the first fix pass will
+change the mapping, not the writer. The five cases live in one file used by the defect driver,
+`Check-DqixRefusalWording.ps1` and the release safety test, so the three cannot drift.
 
 ## 8. What QA needs
 
 The fixed artifact, with its path, size and SHA-256, so the fresh-user, export and visual checks can
 run on it. Until then those rows stay blocked, not passed. The owner also asks for one Blender
 import in the owner's single test batch; the glTF side is verified by export, structure and parse.
+
+## 9. D-6 is a fault with no diagnostics, not an unknown
+
+The self-test stops with nothing to read: 60 s, no stdout, no stderr, no `SELFTEST.txt`, no report,
+killed. A run that dies without a line is a defect, because a tester cannot tell a slow wait from a
+deadlock. The 120 s map wait in `-SelfTest` and the 900 s `-ExportChecks` run both stop after a row
+count, which points at the first long wait.
+
+Three small things from Agent 1 make it readable:
+
+1. One line, flushed, before each wait: the stage name and the condition it waits for.
+2. The condition and the budget printed when the wait starts.
+3. The elapsed time printed when the budget ends, before the exit.
+
+With those, a killed run says where it stopped and D-6 can be closed with evidence instead of a
+silent gap.
