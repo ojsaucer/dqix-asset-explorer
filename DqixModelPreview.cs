@@ -3639,6 +3639,50 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     bool Poseable(DqixModelMesh mesh) { return mesh != null && !legacyWpf && DqixModelSkin.Supported(mesh); }
 
+    // True when this page can really play: a chosen clip and a mesh whose skin weights let it move.
+    public bool CanPlay
+    {
+        get
+        {
+            var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+            return mesh != null && clipIndex >= 0 && clipIndex < mesh.Clips.Count && Poseable(mesh);
+        }
+    }
+
+    // Measures what a played clip does to the vertices the viewport draws: pose at the first frame,
+    // pose at the last, and count the vertices that moved. Used by -ControlChecks to prove play does
+    // something rather than only flipping a button.
+    public string PoseProbe()
+    {
+        var mesh = CurrentResult == null ? null : CurrentResult.Mesh;
+        if (mesh == null) return "no model loaded";
+        if (!Poseable(mesh)) return "not poseable: this model has no skin weights";
+        int clip = clipIndex;
+        if (clip < 0 || clip >= mesh.Clips.Count) return "no clip chosen";
+        int frames = DqixModelSkin.Frames(mesh.Clips[clip]);
+        double rate = DqixModelSkin.SampleRate(mesh.Clips[clip]);
+        if (frames < 2 || rate <= 0) return "the clip has one frame";
+        List<Point3D> first = null;
+        DqixModelSkin.Pose(mesh, clip, 0.0, false);
+        foreach (var part in mesh.Parts) if (part != null && part.Positions != null && part.Positions.Count > 0) { first = new List<Point3D>(part.Positions); break; }
+        if (first == null) return "the model has no vertices to measure";
+        DqixModelSkin.Pose(mesh, clip, (frames - 1) / rate, false);
+        List<Point3D> last = null;
+        foreach (var part in mesh.Parts) if (part != null && part.Positions != null && part.Positions.Count == first.Count) { last = new List<Point3D>(part.Positions); break; }
+        if (last == null) return "the model has no vertices to measure";
+        int moved = 0; double max = 0;
+        for (int i = 0; i < first.Count; i++)
+        {
+            double dx = last[i].X - first[i].X, dy = last[i].Y - first[i].Y, dz = last[i].Z - first[i].Z;
+            double d = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+            if (d > 1e-4) moved++;
+            if (d > max) max = d;
+        }
+        ShowAnimationFrame(CurrentFrame(mesh));
+        return moved + " of " + first.Count + " vertices moved between frame 0 and frame " + (frames - 1)
+            + ", largest move " + max.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     int CurrentFrame(DqixModelMesh mesh)
 
     {

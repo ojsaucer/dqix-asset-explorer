@@ -6848,7 +6848,6 @@ public static class DqixGltfExport
                 // A shape with no usable skin blend is written without JOINTS_0 and WEIGHTS_0, as a static
                 // mesh, and counted, so the export says how much of the model is unskinned.
                 if (weights.Count == 0) { weights = new Dictionary<int, double>(); unskinnedShapes++; }
-                else unskinnedShapes += 0;
                 meshes.Add(MeshJson(shape, weights, s));
                 meshByShape[s] = meshes.Count - 1;
                 vertices += shape.Positions.Count;

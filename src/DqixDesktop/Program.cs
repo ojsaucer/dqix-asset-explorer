@@ -640,6 +640,27 @@ namespace Dqix
                         Console.Out.WriteLine("MODELS status: " + model.StatusText);
                         if (!String.IsNullOrEmpty(model.LastError)) Console.Out.WriteLine("MODELS error: " + model.LastError);
                     }
+                        // -ModelCensus: count contexts per source, to explain 8,806 against 13,114.
+                        Dictionary<string, int> censusContexts = new Dictionary<string, int>(StringComparer.Ordinal);
+                        Dictionary<string, HashSet<string>> censusPaths = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                        Dictionary<string, int> censusOccurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+                        HashSet<string> allPaths = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (DqixModelContext counted in model.Index.Contexts)
+                        {
+                            string key = String.IsNullOrEmpty(counted.Source) ? "(no source)" : counted.Source;
+                            int n; censusContexts.TryGetValue(key, out n); censusContexts[key] = n + 1;
+                            HashSet<string> paths; if (!censusPaths.TryGetValue(key, out paths)) { paths = new HashSet<string>(StringComparer.Ordinal); censusPaths[key] = paths; }
+                            if (!String.IsNullOrEmpty(counted.NativePath)) { paths.Add(counted.NativePath); allPaths.Add(counted.NativePath); }
+                            int o; censusOccurrences.TryGetValue(key, out o); censusOccurrences[key] = o + counted.AssetIds.Count;
+                        }
+                        Console.Out.WriteLine("CENSUS contexts " + model.Index.Contexts.Count + ", distinct model files " + allPaths.Count
+                            + ", occurrence rows admitted " + model.Index.AdmittedOccurrenceRows
+                            + ", metadata rows resolved " + model.Index.MetadataRowsResolved + ", sources " + censusContexts.Count);
+                        List<KeyValuePair<string, int>> censusRows = new List<KeyValuePair<string, int>>(censusContexts);
+                        censusRows.Sort(delegate (KeyValuePair<string, int> a, KeyValuePair<string, int> b) { int byCount = b.Value.CompareTo(a.Value); return byCount != 0 ? byCount : String.CompareOrdinal(a.Key, b.Key); });
+                        foreach (KeyValuePair<string, int> row in censusRows)
+                            Console.Out.WriteLine("CENSUS " + row.Key + " contexts=" + row.Value + " files=" + censusPaths[row.Key].Count + " assets=" + censusOccurrences[row.Key]);
+                        Console.Out.WriteLine("CENSUS DONE");
                     string exportRoot = Path.Combine(Path.GetTempPath(), "v1-04-model-check-" + DateTime.UtcNow.Ticks.ToString("x"));
                     Directory.CreateDirectory(exportRoot);
                     if (model == null) { problems++; Console.Out.WriteLine("MODELS: FAIL, no model browser"); }
@@ -669,12 +690,32 @@ namespace Dqix
                             // instead of reported from a model that has nothing to animate.
                             model.SelectContext(model.Index.Contexts[0].Id);
                             Pump(240000, delegate { return model.CurrentResult != null; });
+                            // Play needs two things: a clip and skin weights. The first context with a
+                            // clip is not always skinned, so walk the clips until the page can really play.
+                            DqixModelContext playable = null;
+                            int walked = 0;
                             foreach (DqixModelContext candidate in model.Index.Contexts)
                             {
+                                if (walked >= 80) break;
                                 if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
+                                walked++;
                                 model.SelectContext(candidate.Id);
-                                Pump(120000, delegate { return model.CurrentResult != null && model.CurrentContext != null && model.CurrentContext.Animations.Count > 0; });
-                                break;
+                                Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                                Control[] clipBoxes = viewer.Controls.Find("AnimationClip", true);
+                                ComboBox clipChooserNow = clipBoxes.Length > 0 ? clipBoxes[0] as ComboBox : null;
+                                if (clipChooserNow != null && clipChooserNow.Items.Count > 1) { clipChooserNow.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
+                                if (model.CanPlay) { playable = candidate; break; }
+                            }
+                            Console.Out.WriteLine("MODELS skinned model with a clip: " + (playable == null ? "none in this workspace" : playable.Source + " / " + playable.Id) + " after " + walked + " clip-carrying context(s)");
+                            if (playable == null)
+                            {
+                                foreach (DqixModelContext candidate in model.Index.Contexts)
+                                {
+                                    if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
+                                    model.SelectContext(candidate.Id);
+                                    Pump(120000, delegate { return model.CurrentResult != null && model.CurrentContext != null && model.CurrentContext.Animations.Count > 0; });
+                                    break;
+                                }
                             }
                             DqixModelContext chosen = model.CurrentContext;
                             Console.Out.WriteLine("MODELS clips on the chosen model: " + (chosen == null ? 0 : chosen.Animations.Count)
@@ -723,32 +764,22 @@ namespace Dqix
                             Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
                         }
                         Console.Out.WriteLine("MODELS clip chosen: " + (clipChooser == null ? "no chooser" : Convert.ToString(clipChooser.SelectedIndex)) + " of " + (clipChooser == null ? 0 : clipChooser.Items.Count - 1));
-                        // A model with a clip but no skin weights cannot play. The check moves to the next
-                        // candidate that carries a clip until Play is enabled, and reports when none is.
-                        bool played = Click(viewer, "PlayAnimation");
-                        if (!played && hasModel)
-                        {
-                            int tried = 0;
-                            foreach (DqixModelContext candidate in model.Index.Contexts)
-                            {
-                                if (tried >= 8) break;
-                                if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
-                                tried++;
-                                model.SelectContext(candidate.Id);
-                                Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
-                                Control[] boxes = viewer.Controls.Find("AnimationClip", true);
-                                ComboBox chooser = boxes.Length > 0 ? boxes[0] as ComboBox : null;
-                                if (chooser != null && chooser.Items.Count > 1) { chooser.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
-                                if (Click(viewer, "PlayAnimation")) { played = true; Console.Out.WriteLine("MODELS play tried " + tried + " model(s) before one could play"); break; }
-                            }
-                        }
+                        // What the clip does to the vertices the viewport draws, measured before Play.
+                        Console.Out.WriteLine("MODELS pose motion: " + model.PoseProbe());
+                        // The page's own tree is searched first: a second control with the same name in the
+                        // shell must not stand in for the Play button.
+                        Control[] playButtons = model.Controls.Find("PlayAnimation", true);
+                        Console.Out.WriteLine("MODELS play button: " + playButtons.Length + " found, enabled="
+                            + (playButtons.Length == 0 ? "no" : Convert.ToString(playButtons[0].Enabled))
+                            + ", can play=" + model.CanPlay);
+                        bool played = Click(model, "PlayAnimation") || Click(viewer, "PlayAnimation");
                         Console.Out.WriteLine("MODELS idle before the click: " + !model.IsBusy);
                         bool pauseShown = played && model.ControlReport().IndexOf("pause=True", StringComparison.Ordinal) >= 0;
                         Console.Out.WriteLine("MODELS play EXERCISED: " + played + ", now showing pause: " + pauseShown);
                         if (played && !pauseShown && model.CurrentResult != null) problems++;
                         if (played)
                         {
-                            Click(viewer, "PlayAnimation");
+                            Click(model, "PlayAnimation");
                             bool paused = model.ControlReport().IndexOf("pause=False", StringComparison.Ordinal) >= 0;
                             Console.Out.WriteLine("MODELS pause EXERCISED: " + paused);
                         }
@@ -765,7 +796,7 @@ namespace Dqix
                         }
                         else Console.Out.WriteLine("MODELS frame step: not exercised, this model has no clip frames");
                         string speedBefore = model.ControlReport();
-                        bool faster = Click(viewer, "FasterAnimation");
+                        bool faster = Click(model, "FasterAnimation") || Click(viewer, "FasterAnimation");
                         bool speedChanged = faster && model.ControlReport() != speedBefore;
                         Console.Out.WriteLine("MODELS speed EXERCISED: " + faster + ", speed now " + model.AnimationMultiplier.ToString("0.##", CultureInfo.InvariantCulture));
                         if (faster && !speedChanged) problems++;
