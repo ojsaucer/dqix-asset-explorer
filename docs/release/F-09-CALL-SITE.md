@@ -55,6 +55,11 @@ It never calls `SetUnhandledExceptionMode`, so the fault cannot occur on that pa
 works. `-SelfTest` creates the mode early (line 802), so it is green for the same reason: it takes a
 different order, not the user's.
 
+**Seen, not inferred:** on this same exe and workspace, `-SelfCheck` printed 29 lines ending
+`SELF-CHECK: all sections opened` and exited 0, while the normal start on the same exe and workspace
+stopped at `Thread exception mode cannot be changed once any Controls are created on the thread.`
+Receipt: `selfcheck-head-2026-12-12.txt`.
+
 The normal start is the only path that calls the mode **after** a control exists. That path has no
 switch, so it can only be tested by starting the window.
 
