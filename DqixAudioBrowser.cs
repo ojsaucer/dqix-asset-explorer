@@ -209,7 +209,10 @@ public sealed class DqixAudioBrowser : UserControl
         Controls.Add(layout);
     }
 
+    // Set when a selection change stops a sound, so the line can say so after the label is written.
+    private bool stoppedBySelection;
     public int EntryCount { get { return entries.Count; } }
+    public string EntryPathAt(int index) { return index < 0 || index >= entries.Count ? null : entries[index].Path; }
     // What the panel is saying now, so a headless run can read the same sentence a user sees.
     public string StatusText { get { return status.Text; } }
 
@@ -484,15 +487,15 @@ public sealed class DqixAudioBrowser : UserControl
     {
         // A new row is a new decision: queued renders for the old row must not start audio, and a
         // render that belongs to the old row is cancelled.
-        bool wasPlaying = session.IsPlaying || session.IsPaused;
+        if (session.IsPlaying || session.IsPaused) stoppedBySelection = true;
         StopJob();
         session.Invalidate();
         Part part = SelectedPart;
+        string stopped = stoppedBySelection ? ". The previous sound stopped when the selection changed." : "";
         if (part != null && part.Raw != null)
-            status.Text = part.Label + ". " + DqixSsbr.Describe(SliceOf(part.Raw));
-        else if (part != null) status.Text = part.Label;
-        // The page says what the selection change did, not only what is selected now.
-        if (wasPlaying) status.Text = (part == null ? "Selection cleared" : part.Label) + ". The previous sound stopped when the selection changed.";
+            status.Text = part.Label + ". " + DqixSsbr.Describe(SliceOf(part.Raw)) + stopped;
+        else if (part != null) status.Text = part.Label + stopped;
+
         UpdateButtons();
     }
 
@@ -673,6 +676,7 @@ public sealed class DqixAudioBrowser : UserControl
         if (part == null && partRows.Count > 0) part = partRows[0];
         if (part == null) { PlayEntryWav(); return; }
         Part chosen = part;
+        stoppedBySelection = false;
         string kind = chosen.Stream != null ? "stream" : "sample";
         // The generation is captured before the work starts: a selection change or a Stop during the
         // decode makes the session refuse the playback instead of starting it late.
@@ -731,6 +735,7 @@ public sealed class DqixAudioBrowser : UserControl
     {
         StopJob();
         session.Stop();
+        stoppedBySelection = false;
         status.Text = "Audio stopped.";
         UpdateButtons();
     }
@@ -890,6 +895,7 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedSequenceWavTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         string full = Path.GetFullPath(destination);
         DqixSequenceRenderResult render = RenderSelectedSequenceFull();
@@ -911,6 +917,7 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedSequenceNativeTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         byte[] bytes = SelectedSequenceNativeBytes();
         File.WriteAllBytes(Path.GetFullPath(destination), bytes);
@@ -925,6 +932,7 @@ public sealed class DqixAudioBrowser : UserControl
     public void StartSequenceWavExport(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         string full = Path.GetFullPath(destination);
         SequenceChoice choice = CaptureChoice();
@@ -957,6 +965,7 @@ public sealed class DqixAudioBrowser : UserControl
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
         if (exportMidi.Enabled == false || sequenceBox.SelectedIndex < 0 || archive == null) throw new InvalidOperationException("Select a sequence first.");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         SequenceChoice choice = CaptureChoice();
         if (choice == null) throw new InvalidOperationException("Select a sequence first.");
@@ -972,6 +981,7 @@ public sealed class DqixAudioBrowser : UserControl
     public void StartMidiExport(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         string full = Path.GetFullPath(destination);
         SequenceChoice choice = CaptureChoice();
@@ -1038,6 +1048,7 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedWavTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         byte[] wav = SelectedWav();
         File.WriteAllBytes(destination, wav);
@@ -1048,11 +1059,27 @@ public sealed class DqixAudioBrowser : UserControl
     public string ExportSelectedNativeTo(string destination)
     {
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
+        PrepareDestination(destination);
         DqixExportRules.RequireNewFile(destination, "audio file name");
         byte[] bytes = SelectedNativeBytes();
+        // A row with no native bytes must not report a successful zero-byte export.
+        if (bytes == null || bytes.Length == 0)
+            throw new InvalidOperationException("This row stores no native bytes of its own, so nothing was exported. Select a stream or an SSBR row.");
         File.WriteAllBytes(destination, bytes);
         status.Text = "Exported native " + Path.GetFileName(destination) + " (" + bytes.Length + " bytes).";
         return Hash(bytes);
+    }
+
+    // An export must work into a folder the user typed that does not exist yet, or say plainly why not.
+    static void PrepareDestination(string destination)
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(destination));
+        if (String.IsNullOrEmpty(folder)) return;
+        try { Directory.CreateDirectory(folder); }
+        catch (Exception error)
+        {
+            throw new InvalidOperationException("Cannot create the export folder " + folder + ": " + error.Message + ". Nothing was exported.", error);
+        }
     }
 
     static string Hash(byte[] data)

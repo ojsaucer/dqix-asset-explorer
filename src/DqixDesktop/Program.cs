@@ -868,7 +868,7 @@ namespace Dqix
                         if (audio.IsPlaying) problems++;
                         audio.SelectPart(playable);
                         Application.DoEvents();
-                        string wavPath = Path.Combine(audioRoot, "selected.wav");
+                        string wavPath = Path.Combine(audioRoot, "new", "selected.wav");
                         try
                         {
                             string hash = audio.ExportSelectedWavTo(wavPath);
@@ -885,7 +885,111 @@ namespace Dqix
                             if (wav.Length < 44 || channels < 1 || rate < 1) problems++;
                         }
                         catch (Exception error) { Console.Out.WriteLine("AUDIO export threw: " + error.Message); problems++; }
-                    }
+                                        // Pause and resume on a playing sound.
+                        audio.PlaySelectedSound();
+                        Application.DoEvents();
+                        Pump(60000, delegate { return audio.IsPlaying; });
+                        DqixAudioPreviewResult paused = audio.TogglePause();
+                        Application.DoEvents();
+                        Pump(20000, delegate { return audio.IsPaused || !audio.IsPlaying; });
+                        Console.Out.WriteLine("AUDIO pause EXERCISED: paused=" + audio.IsPaused + " state=" + audio.PlaybackState + "; " + audio.StatusText);
+                        if (!audio.IsPaused) problems++;
+                        DqixAudioPreviewResult resumed = audio.TogglePause();
+                        Application.DoEvents();
+                        Pump(20000, delegate { return audio.IsPlaying; });
+                        Console.Out.WriteLine("AUDIO resume EXERCISED: playing=" + audio.IsPlaying + " state=" + audio.PlaybackState + "; " + audio.StatusText);
+                        if (!audio.IsPlaying) problems++;
+                        audio.StopPlayback();
+                        Application.DoEvents();
+                        // Native bytes export: only a raw (SSBR) row stores its own bytes.
+                        int rawRow = -1;
+                        for (int entry = 0; entry < audio.EntryCount && rawRow < 0; entry++)
+                        {
+                            string path = audio.EntryPathAt(entry);
+                            if (path == null) continue;
+                            audio.SelectEntry(Path.GetFileName(path));
+                            Application.DoEvents();
+                            Pump(60000, delegate { return true; });
+                            for (int part = 0; part < audio.PartCount; part++)
+                            {
+                                audio.SelectPart(part);
+                                Application.DoEvents();
+                                string label = audio.SelectedPartLabel ?? "";
+                                if (label.StartsWith("SSBR", StringComparison.OrdinalIgnoreCase)) { rawRow = part; break; }
+                            }
+                        }
+                        if (rawRow < 0) Console.Out.WriteLine("AUDIO native export NOT AVAILABLE: these archives hold no SSBR row, so there are no native bytes to export.");
+                        else
+                        {
+                            try
+                            {
+                                string nativePath = Path.Combine(audioRoot, "native", "selected.bin");
+                                string nativeHash = audio.ExportSelectedNativeTo(nativePath);
+                                long nativeBytes = new FileInfo(nativePath).Length;
+                                Console.Out.WriteLine("AUDIO native export EXERCISED: row " + rawRow + " - " + audio.StatusText + " " + nativeBytes + " bytes, hash " + nativeHash);
+                            }
+                            catch (Exception error) { Console.Out.WriteLine("AUDIO native export refused: " + error.Message); problems++; }
+                        }
+                        // Sequences: only an SDAT archive has them.
+                        int sequenceArchive = -1;
+                        for (int entry = 0; entry < audio.EntryCount && sequenceArchive < 0; entry++)
+                        {
+                            string path = audio.EntryPathAt(entry);
+                            if (path == null) continue;
+                            audio.SelectEntry(Path.GetFileName(path));
+                            Application.DoEvents();
+                            Pump(60000, delegate { return true; });
+                            if (audio.SequenceCount > 0) sequenceArchive = entry;
+                        }
+                        Console.Out.WriteLine("AUDIO sequences: archive " + sequenceArchive + " has " + audio.SequenceCount + " sequence row(s); play enabled " + audio.SequencePlaybackEnabled + ", MIDI enabled " + audio.MidiExportEnabled);
+                        if (sequenceArchive < 0) { Console.Out.WriteLine("AUDIO: no sequence to exercise"); problems++; }
+                        else
+                        {
+                            int playedSequence = -1;
+                            for (int seq = 0; seq < audio.SequenceCount && playedSequence < 0; seq++)
+                            {
+                                audio.SelectSequence(seq);
+                                Application.DoEvents();
+                                try { audio.PlaySelectedSequence(); } catch { continue; }
+                                Application.DoEvents();
+                                Pump(120000, delegate { return audio.IsPlaying; });
+                                if (audio.IsPlaying) playedSequence = seq; else audio.StopPlayback();
+                            }
+                            Console.Out.WriteLine("AUDIO sequence chosen: " + playedSequence + " of " + audio.SequenceCount);
+                            audio.SelectSequence(playedSequence < 0 ? 0 : playedSequence);
+                            Application.DoEvents();
+                            audio.PlaySelectedSequence();
+                            Application.DoEvents();
+                            Pump(120000, delegate { return audio.IsPlaying; });
+                            Console.Out.WriteLine("AUDIO sequence play EXERCISED: playing=" + audio.IsPlaying + " state=" + audio.PlaybackState + "; " + audio.StatusText);
+                            if (!audio.IsPlaying) problems++;
+                            audio.StopPlayback();
+                            Application.DoEvents();
+                            try
+                            {
+                                string seqWav = Path.Combine(audioRoot, "sequence", "sequence.wav");
+                                string detail = audio.ExportSelectedSequenceWavTo(seqWav);
+                                byte[] wav = File.ReadAllBytes(seqWav);
+                                int channels = BitConverter.ToInt16(wav, 22), rate = BitConverter.ToInt32(wav, 24), bits = BitConverter.ToInt16(wav, 34);
+                                int dataAt = 0;
+                                for (int at2 = 12; at2 + 8 < wav.Length; at2 += 8 + BitConverter.ToInt32(wav, at2 + 4))
+                                    if (BitConverter.ToInt32(wav, at2) == 0x61746164) { dataAt = at2; break; }
+                                int dataBytes = dataAt == 0 ? 0 : BitConverter.ToInt32(wav, dataAt + 4);
+                                double seconds = channels > 0 && rate > 0 && bits > 0 ? (double)dataBytes / (channels * (bits / 8) * rate) : 0;
+                                Console.Out.WriteLine("AUDIO sequence WAV EXERCISED: " + Path.GetFileName(seqWav) + " " + wav.Length + " bytes, " + channels + " channel(s), " + rate + " Hz, " + bits + "-bit, " + seconds.ToString("0.000") + " s; " + detail);
+                                Console.Out.WriteLine("AUDIO sequence WAV hash: " + audio.ExportSelectedSequenceWavTo(Path.Combine(audioRoot, "sequence2", "sequence.wav")));
+                            }
+                            catch (Exception error) { Console.Out.WriteLine("AUDIO sequence WAV refused: " + error.Message); problems++; }
+                            try
+                            {
+                                string midi = Path.Combine(audioRoot, "midi", "sequence.mid");
+                                string detail = audio.ExportSelectedMidiTo(midi);
+                                byte[] bytes = File.ReadAllBytes(midi);
+                                Console.Out.WriteLine("AUDIO MIDI EXERCISED: " + Path.GetFileName(midi) + " " + bytes.Length + " bytes, first four " + System.Text.Encoding.ASCII.GetString(bytes, 0, 4) + "; " + detail);
+                            }
+                            catch (Exception error) { Console.Out.WriteLine("AUDIO MIDI refused: " + error.Message); problems++; }
+                        }
+    }
                     Console.Out.WriteLine("AUDIO CHECKS: " + problems + " problem(s)");
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
