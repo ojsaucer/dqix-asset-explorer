@@ -6,8 +6,8 @@ Driver: `tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1`.
 
 It reads the census by header name, copies only the named byte range of every `.amdj` and
 `.ambl` occurrence into memory, decodes the NARC, the LZ10/LZ11 member and the scene script,
-and writes `area-script-instructions.csv` (`area, source, member, index, opcode, argc, kinds,
-args, texts`), `area-script-opcodes.csv` and `area-script-summary.json`.
+and writes `area-script-instructions.csv`, `link-regions.csv`, `link-transitions.csv`,
+`map-start-points.csv` and `area-script-summary.json`.
 
 Nothing is unpacked to disk and no ROM-derived file is committed. Two areas had owner
 approval for unpacking (`B01M05`, `C01M14`); this pass reads every area in memory instead,

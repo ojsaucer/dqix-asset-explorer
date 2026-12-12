@@ -555,3 +555,48 @@ in its own script.
   carry a character id or name; `0x74` has 16 argument shapes and no single id column.
   Missing measurement: a decoded table or opcode that pairs a placement, or its model name,
   with a character id or name.
+## Manifest request, fifth pass (2026-12-12): count both placement dialects, apart
+
+Owner decision: `DqixAreaModelManifest` must count both dialects and report each one.
+
+Fields to add to the area summary and to each area, with these names:
+
+| field | meaning |
+|---|---|
+| `placements_scene` | placements read from the `.bmdj` scene script, tag `0x6F` |
+| `placements_link` | placements read from the `.bmbl` link table, the `0x73` records |
+| `placements_total` | the two added |
+| `link_regions_by_type` | for each region type, how many the area holds |
+| `map_transitions` | doorways the area names, from `0x72` and the doorway `0x74` shapes |
+| `start_point` | the `.bmbl`'s `0x6E` four floats, or null when the archive has no `.bmbl` |
+
+**Expected counts to check the change against** (measured on the USA release by
+`tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1`, exit 0):
+
+| area | `placements_scene` | `placements_link` | `placements_total` |
+|---|---:|---:|---:|
+| `C01M14` | 27 | 21 | **48** |
+| `B01M05` | 9 | 0 | **9** |
+
+Corpus totals for a whole-ROM regression: **1,350** area files, **669** areas with a placement,
+**5,652** scene placements, **2,301** link placements, **7,953** in total, **2,301** regions,
+**667** start points. A manifest that reports 27 for `C01M14` after the change has not read the
+link table.
+
+## Link-table columns, typed (same driver)
+
+The `.bmbl` link table now has a spec: `docs/specs/map-link-table.md`. Columns, by name:
+
+- `link-regions.csv`: `area, source, member, index, region_type, centre_x, centre_y, centre_z,
+  size_x, size_y, size_z, angle, angle_2`.
+- `link-transitions.csv`: `area, source, member, index, form, shape_argc, destination,
+  arrival_x, arrival_y, arrival_z, arrival_facing, tail_present`.
+- `map-start-points.csv`: `area, source, member, x, y, z, facing`.
+
+Proved and ready for the viewer: region type (2 a doorway, 3 an area, 8 a bookcase; the other
+nine types unnamed), the centre and the whole size, the first angle, the destination, and the
+arrival with its facing. Unnamed and to stay raw: the second angle, slots 0-3 and 5-6 of a
+doorway `0x74`, the 1,861 `0x74` records with no destination, and the tail of both forms.
+
+Registry: the driver is ROM-reading and is not a root `Test-Dqix*.ps1`, so it needs an entry
+only if the registry lists every reader driver.

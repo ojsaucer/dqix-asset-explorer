@@ -2,14 +2,19 @@
 # decoded from the ROM byte range the census names. Nothing is unpacked to disk, nothing is
 # written outside -Out, and the ROM is opened read-only.
 #
-# It proves the placement dialects that carry positions:
-#   0x6F  in the AMDJ scene script      the placement record the area manifest reads
-#   0x73  in the AMBL scene script      the placement position record
-#   0x74  in the AMBL scene script      the record that always follows 0x73
-#   0x72  in the AMBL scene script      a record that names another area and carries positions
+# It proves the placement and link-table dialects that carry positions:
+#   0x6F  in the AMDJ scene script   the placement record the area manifest reads
+#   0x73  in the AMBL scene script   a region: a type, a centre, a size and two angles
+#   0x74  in the AMBL scene script   the record that always follows 0x73
+#   0x72  in the AMBL scene script   the other doorway form: a volume, a destination, an arrival
+#   0x6E  in the AMBL scene script   the map's start point, four floats
 #
-# Exit 0 only when every file parses, both 0x73 and 0x74 close as one adjacent pair each, and
-# every 0x73 record has nine arguments.
+# The meanings written into docs/specs/map-link-table.md come from the public reading of the
+# consumer code in DQIX/wiki (commit 35ff9d3ef01aa51256568e4b4e45460b9ab316d8). This driver
+# checks the shape the code implies: which slot is a string, which slots are floats, and the
+# counts those rules produce on this ROM.
+#
+# Exit 0 only when every file parses and every shape rule holds.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$RomPath,
@@ -109,10 +114,14 @@ function Read-NarcMembers([byte[]]$b, [ref]$names) {
 }
 
 $rows = New-Object System.Collections.Generic.List[object]
+$regions = New-Object System.Collections.Generic.List[object]
+$transitions = New-Object System.Collections.Generic.List[object]
+$starts = New-Object System.Collections.Generic.List[object]
 $ops = @{}
 $refusals = New-Object System.Collections.Generic.List[string]
 $aki = [Text.Encoding]::GetEncoding(932)
 $rom = [IO.File]::Open($RomPath, 'Open', 'Read', 'ReadWrite')
+$badShapes = New-Object System.Collections.Generic.List[string]
 
 function Read-Range([long]$offset, [int]$size) {
     $buf = New-Object byte[] $size
@@ -122,9 +131,15 @@ function Read-Range([long]$offset, [int]$size) {
     return $buf
 }
 
+function Num([string[]]$values, [int]$i) {
+    if ($i -ge $values.Count -or [string]::IsNullOrEmpty($values[$i])) { return $null }
+    $d = 0.0
+    if ([double]::TryParse($values[$i], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$d)) { return $d }
+    return $null
+}
+
 try {
     $censusRows = Import-Csv -LiteralPath $Census
-    Write-Output "census rows: $($censusRows.Count)"
     $areas = [ordered]@{}
     foreach ($row in $censusRows) {
         if ($row.path -notmatch '\.(amdj|ambl)$') { continue }
@@ -133,7 +148,7 @@ try {
         $areas[$row.path] = $row
     }
     $fileCount = 0
-    Write-Output "area files found: $($areas.Count)"
+    $bmblFiles = 0; $bmblStartPoints = 0
     foreach ($path in @($areas.Keys)) {
         $row = $areas[$path]
         $fileCount++
@@ -148,6 +163,8 @@ try {
             for ($i = 0; $i -lt $members.Count; $i++) {
                 $name = if ($i -lt $names.Count) { $names[$i] } else { "member_$i" }
                 if ($name -notmatch '\.(bmdj|bmbl)$') { continue }
+                if ($name -like '*.bmbl') { $bmblFiles++ }
+                $fileStarts = 0
                 $data = $members[$i]
                 if ($data.Length -ge 4 -and ($data[0] -eq 0x10 -or $data[0] -eq 0x11)) { $data = Expand-Lz $data }
                 $count = U32 $data 0; $start = U32 $data 4; $length = U32 $data 8
@@ -163,10 +180,11 @@ try {
                     if ($argsAt + $argc * 4 -gt $start) { throw "arguments cross strings in $name" }
                     $nums = New-Object System.Collections.Generic.List[string]
                     $texts = New-Object System.Collections.Generic.List[string]
-                    $kinds = New-Object System.Text.StringBuilder
+                    $kindList = New-Object System.Collections.Generic.List[int]
+                    $textAt = @{}
                     for ($k = 0; $k -lt $argc; $k++) {
                         $kind = ([int]$data[$pos + 3 + ($k -shr 2)] -shr (2 * ($k -band 3))) -band 3
-                        [void]$kinds.Append($kind)
+                        $kindList.Add($kind)
                         $v = I32 $data ($argsAt + $k * 4)
                         if ($kind -eq 2) { $nums.Add(([BitConverter]::ToSingle($data, $argsAt + $k * 4)).ToString('R')) }
                         else { $nums.Add($v.ToString([Globalization.CultureInfo]::InvariantCulture)) }
@@ -174,7 +192,8 @@ try {
                             $at = $start + $v; $stop = $at
                             if ($at -lt $data.Length) {
                                 while ($stop -lt $start + $length -and $data[$stop] -ne 0) { $stop++ }
-                                $texts.Add($aki.GetString($data, $at, $stop - $at))
+                                $text = $aki.GetString($data, $at, $stop - $at)
+                                $texts.Add($text); $textAt[$k] = $text
                             } else { $texts.Add('<out of range>') }
                         }
                     }
@@ -183,11 +202,64 @@ try {
                     if (-not $entry) { $entry = @{ Count = 0; Argcs = @{} }; $ops[$key] = $entry }
                     $entry.Count++
                     $entry.Argcs["$argc"] = 1
+                    $kinds = -join ($kindList | ForEach-Object { $_ })
                     $rows.Add([pscustomobject]@{
                         area = $area; source = $ext; member = $name; index = $j; opcode = $key
-                        argc = $argc; kinds = $kinds.ToString(); args = ($nums -join '|'); texts = ($texts -join '|')
+                        argc = $argc; kinds = $kinds; args = ($nums -join '|'); texts = ($texts -join '|')
                     })
+
+                    # Region: type, centre, size, two angles. The rule the consumer code implies.
+                    if ($key -eq '0x0073') {
+                        if ($kinds -ne '122222222') { $badShapes.Add("${area}:${name}:$j 0x73 kinds $kinds") }
+                        $a = $nums.ToArray()
+                        $regions.Add([pscustomobject]@{
+                            area = $area; source = $ext; member = $name; index = $j
+                            region_type = $a[0]
+                            centre_x = $a[1]; centre_y = $a[2]; centre_z = $a[3]
+                            size_x = $a[4]; size_y = $a[5]; size_z = $a[6]
+                            angle = $a[7]; angle_2 = $a[8]
+                        })
+                    }
+                    # Transition: the destination is a string slot, the arrival four slots from 7.
+                    if ($key -eq '0x0074' -or $key -eq '0x0072') {
+                        $stringSlots = @($textAt.Keys | Sort-Object)
+                        $destSlot = $null
+                        if ($key -eq '0x0072') { $destSlot = 8 } elseif ($stringSlots.Count -eq 1 -and $stringSlots[0] -eq 4) { $destSlot = 4 }
+                        if ($stringSlots.Count -gt 1) { $badShapes.Add("${area}:${name}:$j $key has $($stringSlots.Count) string slots") }
+                        if ($key -eq '0x0074' -and $stringSlots.Count -eq 1 -and $stringSlots[0] -ne 4) {
+                            $badShapes.Add("${area}:${name}:$j 0x74 destination at slot $($stringSlots[0])")
+                        }
+                        if ($key -eq '0x0074' -and $stringSlots.Count -eq 1) {
+                            if ($argc -lt 11) { $badShapes.Add("${area}:${name}:$j 0x74 argc $argc carries a destination") }
+                            for ($k = 7; $k -le 10; $k++) {
+                                if ($k -ge $kindList.Count -or $kindList[$k] -ne 2) { $badShapes.Add("${area}:${name}:$j 0x74 arrival slot $k is not a float"); break }
+                            }
+                        }
+                        if ($key -eq '0x0072' -and $kinds -ne '2222222101122221222222222') {
+                            $badShapes.Add("${area}:${name}:$j 0x72 type map $kinds")
+                        }
+                        $arrAll = $nums.ToArray()
+                        $arr = @((Num $arrAll 7), (Num $arrAll 8), (Num $arrAll 9), (Num $arrAll 10))
+                        $dest = $null; if ($destSlot -ne $null -and $textAt.ContainsKey($destSlot)) { $dest = $textAt[$destSlot] }
+                        $transitions.Add([pscustomobject]@{
+                            area = $area; source = $ext; member = $name; index = $j
+                            form = $key; shape_argc = $argc; destination = $dest
+                            arrival_x = $arr[0]; arrival_y = $arr[1]; arrival_z = $arr[2]; arrival_facing = $arr[3]
+                            tail_present = ($argc -gt 11)
+                        })
+                    }
+                    # Start point: four floats.
+                    if ($key -eq '0x006E' -and $argc -eq 4) {
+                        if ($kinds -ne '2222') { $badShapes.Add("${area}:${name}:$j 0x6E kinds $kinds") }
+                        $fileStarts++
+                        $a = $nums.ToArray()
+                        $starts.Add([pscustomobject]@{ area = $area; source = $ext; member = $name; x = $a[0]; y = $a[1]; z = $a[2]; facing = $a[3] })
+                    }
                     $pos = $argsAt + $argc * 4
+                }
+                if ($name -like '*.bmbl') {
+                    if ($fileStarts -ne 1) { $badShapes.Add("${area}:${name} has $fileStarts start points") }
+                    $bmblStartPoints += $fileStarts
                 }
             }
         } catch {
@@ -198,25 +270,26 @@ try {
     $rom.Dispose()
 }
 
-$csv = Join-Path $Out 'area-script-instructions.csv'
-$rows | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8
+$rows | Export-Csv -LiteralPath (Join-Path $Out 'area-script-instructions.csv') -NoTypeInformation -Encoding UTF8
+$regions | Export-Csv -LiteralPath (Join-Path $Out 'link-regions.csv') -NoTypeInformation -Encoding UTF8
+$transitions | Export-Csv -LiteralPath (Join-Path $Out 'link-transitions.csv') -NoTypeInformation -Encoding UTF8
+$starts | Export-Csv -LiteralPath (Join-Path $Out 'map-start-points.csv') -NoTypeInformation -Encoding UTF8
 
 # Invariants.
 $count73 = @($rows | Where-Object { $_.opcode -eq '0x0073' }).Count
 $count74 = @($rows | Where-Object { $_.opcode -eq '0x0074' }).Count
-$pairs = 0; $badNext = 0; $orphan74 = 0; $badArgc73 = 0
+$pairs = 0; $badNext = 0; $orphan74 = 0
 foreach ($g in ($rows | Group-Object area, source, member)) {
     $list = $g.Group
     for ($i = 0; $i -lt $list.Count; $i++) {
         if ($list[$i].opcode -eq '0x0073') {
-            if ([int]$list[$i].argc -ne 9) { $badArgc73++ }
             if ($i + 1 -lt $list.Count -and $list[$i+1].opcode -eq '0x0074') { $pairs++ } else { $badNext++ }
         } elseif ($list[$i].opcode -eq '0x0074' -and ($i -eq 0 -or $list[$i-1].opcode -ne '0x0073')) { $orphan74++ }
     }
 }
 $wrongSource = @($rows | Where-Object {
     ($_.opcode -eq '0x006F' -and $_.source -ne 'amdj') -or
-    (($_.opcode -eq '0x0073' -or $_.opcode -eq '0x0074' -or $_.opcode -eq '0x0072') -and $_.source -ne 'ambl')
+    (@('0x0073','0x0074','0x0072') -contains $_.opcode -and $_.source -ne 'ambl')
 }).Count
 
 if ($fileCount -le 0) { $script:failures.Add('no area files scanned') }
@@ -224,17 +297,17 @@ if ($refusals.Count -ne 0) { $script:failures.Add("$($refusals.Count) files refu
 if ($count73 -eq 0 -or $count73 -ne $count74) { $script:failures.Add("0x73 and 0x74 disagree: $count73 / $count74") }
 if ($pairs -ne $count73) { $script:failures.Add("0x73 not always followed by 0x74: $pairs of $count73") }
 if ($badNext -ne 0 -or $orphan74 -ne 0) { $script:failures.Add("broken pairs: $badNext / $orphan74") }
-if ($badArgc73 -ne 0) { $script:failures.Add("0x73 records without nine arguments: $badArgc73") }
 if ($wrongSource -ne 0) { $script:failures.Add("dialect found in the wrong script: $wrongSource") }
+if ($badShapes.Count -ne 0) { $script:failures.Add("$($badShapes.Count) records break a published shape rule") }
 
-$opcodeRows = foreach ($k in ($ops.Keys | Sort-Object)) {
-    [pscustomobject]@{
-        opcode = $k
-        count = $ops[$k].Count
-        argument_counts = (($ops[$k].Argcs.Keys | Sort-Object { [int]$_ }) -join '/')
-    }
-}
-$opcodeRows | Export-Csv -LiteralPath (Join-Path $Out 'area-script-opcodes.csv') -NoTypeInformation -Encoding UTF8
+$typeCounts = [ordered]@{}
+foreach ($g in ($regions | Group-Object region_type | Sort-Object { [int]$_.Name })) { $typeCounts[$g.Name] = $g.Count }
+$dest74 = @($transitions | Where-Object { $_.form -eq '0x0074' -and $_.destination -ne $null -and $_.destination -ne '' })
+$dest72 = @($transitions | Where-Object { $_.form -eq '0x0072' -and $_.destination -ne $null -and $_.destination -ne '' })
+$shapeCounts = [ordered]@{}
+foreach ($g in ($transitions | Where-Object { $_.form -eq '0x0074' } | Group-Object shape_argc | Sort-Object { [int]$_.Name })) { $shapeCounts[$g.Name] = $g.Count }
+$namedShapes = [ordered]@{}
+foreach ($g in ($dest74 | Group-Object shape_argc | Sort-Object { [int]$_.Name })) { $namedShapes[$g.Name] = $g.Count }
 
 $summary = [ordered]@{
     schema = 'dqix-area-script-inventory-1'
@@ -251,13 +324,30 @@ $summary = [ordered]@{
     pairs_0x73_0x74 = $pairs
     records_0x72 = @($rows | Where-Object { $_.opcode -eq '0x0072' }).Count
     areas_with_placements = @($rows | Where-Object { $_.opcode -eq '0x006F' -or $_.opcode -eq '0x0073' } | Select-Object -ExpandProperty area -Unique).Count
+    region_types = $typeCounts
+    regions_with_type_3 = $typeCounts['3']
+    areas_with_type_3 = @($regions | Where-Object { $_.region_type -eq '3' } | Select-Object -ExpandProperty area -Unique).Count
+    shape_0x74_records = $shapeCounts
+    shape_0x74_transitions = $namedShapes
+    transitions_0x74 = $dest74.Count
+    transitions_0x72 = $dest72.Count
+    transitions_total = $dest74.Count + $dest72.Count
+    destinations_distinct_0x74 = @($dest74 | Select-Object -ExpandProperty destination -Unique).Count
+    destinations_distinct_0x72 = @($dest72 | Select-Object -ExpandProperty destination -Unique).Count
+    bmbl_files = $bmblFiles
+    start_points = $bmblStartPoints
+    shape_failures = @($badShapes)
     closed = ($script:failures.Count -eq 0)
     failures = @($script:failures)
 }
-$summary | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Out 'area-script-summary.json') -Encoding UTF8
+$summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Out 'area-script-summary.json') -Encoding UTF8
 
-Write-Output ("files={0} instructions={1} opcodes={2} refusals={3} placements_0x6f={4} pairs_0x73_0x74={5} closed={6}" -f `
+Write-Output ("files={0} instructions={1} opcodes={2} refusals={3} placements_0x6f={4} pairs_0x73_0x74={5} regions={6} transitions={7} start_points={8} closed={9}" -f `
     $summary.files, $summary.instructions, $summary.opcodes, $summary.refusals, $summary.placements_scene_0x6f,
-    $summary.pairs_0x73_0x74, $summary.closed)
-if ($script:failures.Count -ne 0) { foreach ($f in $script:failures) { Write-Output "FAIL: $f" }; exit 1 }
+    $summary.pairs_0x73_0x74, $count73, $summary.transitions_total, $summary.start_points, $summary.closed)
+if ($script:failures.Count -ne 0) {
+    foreach ($f in @($script:failures)) { Write-Output "FAIL: $f" }
+    foreach ($s in @($badShapes | Select-Object -First 10)) { Write-Output "  shape: $s" }
+    exit 1
+}
 exit 0
