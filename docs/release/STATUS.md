@@ -109,7 +109,8 @@ thread-exception-mode crash (F-09) and made the package page follow the checkpoi
 
 | Run | Result |
 |---|---|
-| ROM-free gate at `6b230a2` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0. The head after it adds only this record. |
+| ROM-free gate at `3da8350` | 132 suites, 630 PASS, 0 fail, 1 skip report, exit 0. The head after it adds only this record. |
+| ROM-free gate at `6b230a2` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | ROM-free gate at `c1902e4` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | ROM-free gate at `d8624d7` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | Skip report | `Test-DqixObg.ps1`: research CSV not accessible. A skip is not a pass. |
