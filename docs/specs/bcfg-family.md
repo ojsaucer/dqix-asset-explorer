@@ -56,3 +56,29 @@ consumer function decompiled before any field is named.
 
 Nothing yet. The rows are counted, named and given a refusal reason ("binary config, head not proved").
 The next pass decides whether a `.bcfg` can be opened as an animation.
+
+## The BCA0 test was run and the reading failed (2026-12-12)
+
+The reading was: if a `.bcfg` payload is a raw Nitro `BCA0` file, the magic is at byte 0 and the header
+must agree with the file size. All 3,714 census rows whose name ends `.bcfg` were read from the ROM:
+
+| result | rows |
+|---|---|
+| `BCA0` at offset 0 | **0** |
+| `BCA0` somewhere later in the file | 29 |
+| no `BCA0` at all | 3,685 |
+
+**The reading is refuted.** No `.bcfg` row starts with the magic, so none of them is a raw BCA0 file
+that can be opened by a standard Nitro reader.
+
+The 29 in-file hits do not rescue it. They sit at the same offsets in different files (25 and 65 appear
+more than once), which means the bytes are copies of one another, not a per-file header. Over 3,714 small
+files a four-byte match would also be far too frequent for chance. What they are is **not proved**.
+
+Consequence: no field is named, the family stays `unchecked`, and the `.bcfg` rows carry the reason
+"binary config, head not proved; not a raw BCA0 file". A user still cannot open one.
+
+## Row count
+
+3,714 census rows end in `.bcfg`: 640 of them are the `bcfg-config` family in the matrix, and the rest are
+members already counted under other families (for example inside `.chr` model archives).

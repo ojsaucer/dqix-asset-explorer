@@ -307,3 +307,16 @@ The report never adds these numbers into one claim. Each is counted once, in its
 The 139 `.svn` occurrences are in the total because they are really in the archive, but they are named
 `svn-metadata` and carry the refusal reason "not a game resource". Executable code and metadata are
 counted in the census as their own families and never as game assets.
+
+## Units table, kept as rows move (2026-12-12)
+
+| kind | count | state |
+|---|---|---|
+| rows in the matrix | 75,342 | 70,211 census occurrences + 5,131 SDAT entries |
+| decoded | 56,407 | unchanged this turn |
+| not proved | 1,469 | unchanged |
+| no | 656 | unchanged |
+| unchecked | 16,810 | unchanged |
+| families | 37 | unchanged |
+| refused archive reads | 1,105 | largest class bit-length-prefixed 628, header law proved |
+| `.bcfg` census rows | 3,714 | 29 contain `BCA0` inside, 0 start with it; no field named |
