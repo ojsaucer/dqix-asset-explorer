@@ -91,7 +91,19 @@ owner's ROM exists for it.
 `-StartupProbe` is retired on 2026-12-12. It hung for 400 s with an empty log and no suite used it.
 `-PerformanceProbe` is the one measurement path, and it prints the eight agreed numbers.
 
-## 6. Open integration items
+## 6. Branch rule
+
+| Agent | Scope | Branch |
+|---|---|---|
+| Agent 1 (integration authority) | integration, release engineering, packaging, CI | `release/v1.0-integration` |
+| Agent 2 | decoders, exports, capability matrix | `v1/02-catalog` |
+| Agent 3 | desktop, onboarding, viewers | `v1/04-shell` |
+| Agent 4 | independent QA and acceptance | `qa/acceptance` (no code changes) |
+
+No agent pushes to `release/v1.0-integration` except Agent 1. A branch is merged only by Agent 1, only
+by its tip commit, and only after the ROM-free gate passes on the merge result.
+
+## 7. Open integration items
 
 1. Merge the five newer `v1/01` commits (`a8eeb82`) after the gate passes on them alone.
 2. Merge the five newer `v1/02` commits (`e0b97aa`), watching the bank cache and the manifest.
