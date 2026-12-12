@@ -953,3 +953,28 @@ read as text, and every one rebuilds a word: `ata cou`+`ld not b` = `ata could n
 
 **Matrix**: 75,342 rows; identified 74,906; decoded 56,407; not proved **1,469**; no 656; unchecked
 **16,810**; 35 families.
+
+## SCRIPT_STRINGS stage, cell-type census, 456-byte group (Agent 2, 2026-12-12)
+
+**For Agent 1 (census / Text page)**: a new preparation stage `strings` writes the workspace directory
+**`SCRIPT_STRINGS`** (registered in `DqixPreparationStages.ps1`, run from `Invoke-DqixRomPreparation.ps1`,
+upstream `extraction`). It runs `Export-DqixScriptStrings.ps1` over `UNPACKED` and writes:
+`cells.csv` (source_path, member, row, cell_index, text), `joined-lines.csv` (source_path, member, row,
+start_cell, end_cell, text), `refusals.csv`, `summary.json`. The Text page and the export can offer
+these two files as they are: the text is the delivered part, and the opcode meaning is not proved.
+No ROM prep was run for this; the stage output was measured against the existing workspace
+`ws/a5bbe96f69256d97/b-251d452f2153/UNPACKED`: 1,570 sources, 45,915 members, 267,583 cells, 307,080
+joined lines, 2 refusals (`D06G0.gp2`, `X04P0.gp2`: package with no members).
+
+**For Agent 3 (viewers)**: `cells.csv` and `joined-lines.csv` are RFC-4180 CSVs, UTF-8, comma, quoted
+when needed. `row` is 1-based within its source. `cell_index`/`start_cell`/`end_cell` are 0-based 8-byte
+cell numbers. `text` keeps the markup `<ADD>`, `<SHOP=15>`, `<END>`, `<PAGE>`, `<:u>`, `<^e>`, `<1>`,
+and the two-character `\n`. A joined line stops after 64 cells; a raw run after 512 characters.
+
+**Cell-type census (15,071 rows, 2,754,508 cells)**: text 132,115 (4.8%), `0x01` 60,488 (2.2%), `0x10`
+51,392 (1.9%), `0xFF` 45,116 (1.6%), **other 2,465,397 (89.5%)**. The three candidates cover only 5.7%
+of cells, so the opcode meaning stays unproved. Strings are this family's deliverable.
+
+**456-byte `.beff` group (79 rows)**: all rows are the same size, so every `(head, stride)` that divides
+456 fits all 79 — the test cannot choose, and `456 - 4` is not divisible by 16, so the proved 580-byte
+shape does not hold. **0 promoted**; the 79 stay `unchecked`.

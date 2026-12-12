@@ -106,3 +106,54 @@ The highest share is `0x10` at **23.8 percent**, so **no layout holds on 90 perc
 the measurement stops here. The rest of each byte's layouts are scattered: `0x01` has 8 layouts under
 4 percent each, and `0xFF` has `0x30 0x01` at 5.7 percent and `0x70 0x01` at 4.6 percent. Nothing is
 named, and no argument width is claimed.
+
+## Cell-type census (all 15,071 rows)
+
+Every 8-byte cell in every row, by what it starts with:
+
+| cell type | cells | share |
+|---|---|---|
+| text | 132,115 | **4.8%** |
+| `0x01`-led | 60,488 | 2.2% |
+| `0x10`-led | 51,392 | 1.9% |
+| `0xFF`-led | 45,116 | 1.6% |
+| **other** | **2,465,397** | **89.5%** |
+| total | 2,754,508 | 100% |
+
+The three leads I measured cover only 5.7% of the cells: **89.5% of cells start with some other byte**,
+so the opcode space is wider than the three candidates. That is the reason the opcode meaning is left
+unproved, and it is the last measurement this family gets.
+
+## Delivered part of this family: the text
+
+The strings are the deliverable. `cells.csv` and `joined-lines.csv` carry 94,797 and 78,489 readable
+lines with markup kept as written, and 13,457 and 13,491 of the 15,071 rows produce at least one line.
+**The opcode meaning is not proved** and is not claimed anywhere in this document or in the matrix.
+
+## In the prepared workspace: `SCRIPT_STRINGS`
+
+Stage `strings` (directory `SCRIPT_STRINGS`, upstream `extraction`) runs
+`Export-DqixScriptStrings.ps1` over `UNPACKED` and writes:
+
+| file | columns | basis |
+|---|---|---|
+| `cells.csv` | `source_path, member, row, cell_index, text` | measured: a cell run ends at a padded cell |
+| `joined-lines.csv` | `source_path, member, row, start_cell, end_cell, text` | not proved: a line runs across padded cells |
+| `refusals.csv` | `source_path, member, reason` | the sources this pass could not open |
+| `summary.json` | counts, and the basis line for each output | — |
+
+`source_path` is relative to `UNPACKED` (`data/data/scenario/C01B0.gp2`), `member` is the member name
+inside the package (`120_it.bin`), and `row` is 1-based. Markup is kept as written. A joined line stops
+after 64 cells and a raw run after 512 characters, so one row is one screen of text, not a whole table.
+
+Scope: the stage reads `.gp2` packages and loose `.bin` files under `scenario`, `event` and
+`evspt_lv5`, and takes only members whose name ends in a language tag (`_en`, `_fr`, `_de`, `_it`,
+`_es`) before `.bin`. That is the name shape of every census `scenario-script` row. The 632 rows under
+`pack`, `bin` and `pack_lv5` are left out: those folders also hold text banks, and only the census
+separates them.
+
+Measured on a prepared workspace (`b-251d452f2153`): 1,570 sources, 1,477 packages, 45,915 members
+read, 91 loose files, **2 sources refused** (`D06G0.gp2`, `X04P0.gp2`: a package with no members),
+267,583 raw cells and 307,080 joined lines. Read-back from the workspace output:
+`..<END>*: Ma tu riesci a vedermi...?\nSenti<,> non <`e> che per caso t<1>interessi di alchimia...?<PAGE>*: ...`
+— the Italian shopkeeper text, with `<PAGE>` and `<END>` kept.

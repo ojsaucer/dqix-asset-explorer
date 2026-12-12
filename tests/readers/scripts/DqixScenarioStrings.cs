@@ -174,6 +174,7 @@ public static class DqixScenarioStrings
             rowsWithLead[(int)lead] = 0;
         }
 
+        long cellText = 0, cell01 = 0, cell10 = 0, cellFF = 0, cellOther = 0;
         int checkedRows = 0, cellRows = 0, cellStrings = 0, cellChars = 0, maxCellLine = 0;
         int joinedRows = 0, joinedLLines = 0, joinedChars = 0, maxJoined = 0, joins = 0, joinCount = 0;
         List<string> cells = new List<string>();
@@ -209,6 +210,12 @@ public static class DqixScenarioStrings
                 string t = Cell(b, c, out full);
                 if (t == null)
                 {
+                    // cell-type census: what this cell is
+                    byte type = b[c];
+                    if (type == 0x01) cell01++;
+                    else if (type == 0x10) cell10++;
+                    else if (type == 0xFF) cellFF++;
+                    else cellOther++;
                     if (current.Length >= minLength && IsLine(current)) cells.Add(current);
                     if (sentence.Length >= minLength && IsLine(sentence)) joined.Add(sentence);
                     current = "";
@@ -233,6 +240,7 @@ public static class DqixScenarioStrings
                     continue;
                 }
                 textCells++;
+                cellText++;
                 current += t;
                 if (lastWasPadded)
                 {
@@ -316,6 +324,15 @@ public static class DqixScenarioStrings
                .Append(", chars ").Append(joinedChars).Append(", longest ").Append(maxJoined).Append('\n');
         summary.Append("  joins (padded cell followed by a text cell): ").Append(joins).Append('\n');
         summary.Append("  joins where both sides read as text (sampled): ").Append(joinCount).Append('\n');
+        long allCells = cellText + cell01 + cell10 + cellFF + cellOther;
+        summary.Append("  CELL TYPES: text ").Append(cellText).Append(", 0x01 ").Append(cell01)
+               .Append(", 0x10 ").Append(cell10).Append(", 0xFF ").Append(cellFF)
+               .Append(", other ").Append(cellOther).Append(", total ").Append(allCells).Append('\n');
+        summary.Append("  CELL SHARES: text ").Append(allCells == 0 ? 0 : Math.Round(100.0 * cellText / allCells, 1))
+               .Append("%, 0x01 ").Append(allCells == 0 ? 0 : Math.Round(100.0 * cell01 / allCells, 1))
+               .Append("%, 0x10 ").Append(allCells == 0 ? 0 : Math.Round(100.0 * cell10 / allCells, 1))
+               .Append("%, 0xFF ").Append(allCells == 0 ? 0 : Math.Round(100.0 * cellFF / allCells, 1))
+               .Append("%, other ").Append(allCells == 0 ? 0 : Math.Round(100.0 * cellOther / allCells, 1)).Append("%\n");
         foreach (byte lead in Leads)
         {
             summary.Append("  lead 0x").Append(lead.ToString("X2", Inv)).Append(": rows ").Append(rowsWithLead[(int)lead]).Append('\n');

@@ -3,7 +3,7 @@
   "Files": [
     "LICENSE", "THIRD-PARTY-NOTICES.txt", "README.md", "DEPENDENCIES.md",
     "dqix-release-files.json", "Open-DqixTextureViewer.cmd", "Open-DqixTextureViewer.vbs",
-    "DqixFontMaskExtractor.cs", "DqixRomSymbolExtractor.cs",
+    "DqixFontMaskExtractor.cs", "DqixRomSymbolExtractor.cs", "DqixScriptStrings.cs", "Export-DqixScriptStrings.ps1",
     "DqixGraphics.cs", "DqixTextureCatalog.cs", "DqixSpritePreview.cs", "DqixTextureExport.cs",
     "DqixTextureViewer.cs", "DqixBrowserAdapter.cs", "DqixPreviewTiming.cs", "DqixSavedSelections.cs",
     "DqixViewerStartup.cs", "DqixTextureEvidence.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs",

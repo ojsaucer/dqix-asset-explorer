@@ -134,6 +134,13 @@ function Get-DqixPreparationRegistry {
         Files     = @($declared + @('DqixTextureCatalog.cs', 'dqix-language-evidence.json',
             'dqix-sprite-layout-evidence.json'))
     }
+    # The readable script text. It reads UNPACKED only, so it depends on extraction and nothing else.
+    $stages['strings'] = [pscustomobject]@{
+        Directory = 'SCRIPT_STRINGS'
+        Upstream  = @('extraction')
+        Files     = @($declared + @('DqixScriptStrings.cs', 'Export-DqixScriptStrings.ps1', 'DqixGpcVerifier.cs', 'DqixExportRules.cs',
+            'DqixLzDecompressor.cs'))
+    }
     $stages['checkpoint'] = [pscustomobject]@{
         Directory = 'checkpoint'
         Upstream  = @('library', 'fonts', 'symbols')

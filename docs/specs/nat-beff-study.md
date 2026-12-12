@@ -67,3 +67,13 @@ The owner asked for a search across all 102 `.beff` rows for another 580-byte fi
 The layout `4 + 36 * 16 = 580` holds on **4 of 4** 580-byte rows, so the record boundary is proved for
 those rows and they move from `unchecked` to **`not proved`**: the fields inside a record are still
 not shown to mean anything. The 98 other `.beff` rows are not 580 bytes and stay `unchecked`.
+
+## The 456-byte group (79 rows): the boundary test is underdetermined
+
+The owner asked for the same boundary test on the largest `.beff` group. All 79 rows are **exactly 456
+bytes**, so every `(head, stride)` pair that divides 456 fits all 79 rows: `h16 s8 n55`, `h0 s8 n57`,
+`h16 s20 n22`, `h24 s16 n27`, `h24 s24 n18` and more, each on 79 of 79.
+
+Equal sizes mean the test cannot choose. The shape that was proved on 580-byte rows was **head 4 +
+records of 16**; for 456 bytes, `456 - 4 = 452` is not divisible by 16, so the same shape does **not**
+hold. **No row of this group is promoted**; all 79 stay `unchecked`.
