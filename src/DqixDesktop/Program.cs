@@ -387,6 +387,10 @@ namespace Dqix
                 Console.Out.WriteLine("Checkpoint: " + checkpoint);
                 Console.Out.WriteLine("Manifests: " + startup.ManifestDirectory);
                 Console.Out.WriteLine("Cache: " + startup.CacheDirectory + " state=" + startup.CacheState);
+                // The three numbers that must agree with the catalog files: asset rows, occurrence rows and
+                // the map rows. "Resolved rows" is a lazy counter, not a total, so it is printed last.
+                Console.Out.WriteLine("Catalog rows: assets " + startup.Library.Assets.Length.ToString(CultureInfo.InvariantCulture)
+                    + ", occurrences " + startup.Library.OccurrenceCount.ToString(CultureInfo.InvariantCulture));
                 Console.Out.WriteLine("Resolved rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
 
                 if (HasSwitch(args, "-NavigationAudit"))
@@ -631,6 +635,11 @@ namespace Dqix
                     if (model != null && !model.IndexReady) model.StartIndex();
                     Pump(300000, delegate { return model != null && model.IndexReady; });
                     Console.Out.WriteLine("MODELS index " + (model == null ? 0 : model.IndexCount) + " context(s)");
+                    if (model != null)
+                    {
+                        Console.Out.WriteLine("MODELS status: " + model.StatusText);
+                        if (!String.IsNullOrEmpty(model.LastError)) Console.Out.WriteLine("MODELS error: " + model.LastError);
+                    }
                     string exportRoot = Path.Combine(Path.GetTempPath(), "v1-04-model-check-" + DateTime.UtcNow.Ticks.ToString("x"));
                     Directory.CreateDirectory(exportRoot);
                     if (model == null) { problems++; Console.Out.WriteLine("MODELS: FAIL, no model browser"); }
@@ -648,13 +657,26 @@ namespace Dqix
                         bool treePresent = Directory.Exists(Path.Combine(modelTree, "chara")) || Directory.Exists(Path.Combine(modelTree, "enemy"));
                         if (!hasModel && treePresent)
                         {
+                            // An index that threw is a different fault from an index that found nothing, and
+                            // the message says which. A missing converter is named as such.
                             problems++;
-                            Console.Out.WriteLine("MODELS: FAIL P1, the workspace holds chara/enemy but the index found no model: the Models page is empty for a user");
+                            string why = String.IsNullOrEmpty(model.LastError) ? "the index ran and found no model" : "the index threw: " + model.LastError;
+                            Console.Out.WriteLine("MODELS: FAIL P1, the workspace holds chara/enemy but no model was listed - " + why);
                         }
                         if (hasModel)
                         {
+                            // A model with a clip is chosen, so play, pause, step and speed can be exercised
+                            // instead of reported from a model that has nothing to animate.
                             model.SelectContext(model.Index.Contexts[0].Id);
                             Pump(240000, delegate { return model.CurrentResult != null; });
+                            foreach (DqixModelContext candidate in model.Index.Contexts)
+                            {
+                                if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
+                                model.SelectContext(candidate.Id);
+                                Pump(120000, delegate { return model.CurrentResult != null && model.CurrentContext != null && model.CurrentContext.Animations.Count > 0; });
+                                break;
+                            }
+                            Console.Out.WriteLine("MODELS clips on the chosen model: " + (model.CurrentContext == null ? 0 : model.CurrentContext.Animations.Count));
                         }
                         Console.Out.WriteLine("MODELS loaded a model: " + (model.CurrentResult != null) + (hasModel ? "" : " (no context in this workspace)"));
                         // Orbit and zoom are exercised, then read back from the camera.
@@ -680,7 +702,11 @@ namespace Dqix
                         bool background = model.BackgroundName != backgroundBefore;
                         Console.Out.WriteLine("MODELS background EXERCISED changes: " + backgroundBefore + " to " + model.BackgroundName);
                         if (!background) problems++;
-                        // The seven animation and export controls, clicked on the real buttons.
+                        // The seven animation and export controls, clicked on the real buttons. The page
+                        // greys its animation buttons while a model is still being prepared, so the check
+                        // waits for that work to end before it clicks.
+                        Pump(240000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                        Console.Out.WriteLine("MODELS idle before the click: " + !model.IsBusy);
                         bool played = Click(viewer, "PlayAnimation");
                         bool pauseShown = played && model.ControlReport().IndexOf("pause=True", StringComparison.Ordinal) >= 0;
                         Console.Out.WriteLine("MODELS play EXERCISED: " + played + ", now showing pause: " + pauseShown);
