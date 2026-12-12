@@ -122,7 +122,8 @@ Census structure refusals after the LZ10 and probe fixes, from `census.csv` (tot
 
 Rows now accepted as PAC named-record chains: **121**. The five named chains are `battleaction.dat`
 (53 records), `spell.dat` (14), `spell2.dat` (14), `bg_qm.pac` (3) and `bg_lv5.pac` (3).
-A separate `ok (prefixed GPC)` label was added after this run, so its count is not measured yet.
+Rows accepted as containers with the GPC magic five bytes in: **2** (label `ok (prefixed GPC)`).
+The second census run on 2026-12-12 gave the same total, 1,105, with the same six-way split.
 
 ## 8. Merge journal
 
@@ -141,5 +142,15 @@ A separate `ok (prefixed GPC)` label was added after this run, so its count is n
    integration tree's strict tests.
 2. Decide the `dotnet10-compat` suppression: keep the .NET 10 build or drop the branch.
 3. Audit the single-file artifact for contents, dependencies and notices.
-4. Census: the LZ10 payload comparison is fixed, and the PAC and prefixed-GPC probes are added. Re-run
-   the census and publish the real refusal count.
+4. Single-file artifact. Approved design, not started:
+   - embed `apicula.exe`, `ffmpeg.exe`, `dqix-context-rules.json`, `dqix-language-evidence.json` and
+     `dqix-preparation-manifest.json` as `EmbeddedResource`;
+   - add one tool cache that extracts to `Runtime\tools\<tool>\<version>\` with a version stamp and its
+     SHA-256, writes to a `.part` file, verifies the hash, keeps a good file, deletes a bad one, and
+     throws one plain sentence when the workspace cannot be written;
+   - point `DqixRuntimeLayout.FindConverter` and the movie tool at that cache before any beside-exe
+     path, and stop copying the nine `.cs` helpers into publish;
+   - register the new helper in `CompileAll2.ps1`, `dqix-release-files.json`, the startup fingerprint
+     and `DqixPreparationStages.ps1`, then prove it by running the exe alone in an empty folder with a
+     model export and a movie conversion.
+5. `v1/01` replay with the cancel sweep.
