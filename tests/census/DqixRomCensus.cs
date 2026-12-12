@@ -183,8 +183,13 @@ public static class DqixCensusRules
 
     static bool Magic(byte[] head, string text)
     {
-        if (head == null || head.Length < text.Length) return false;
-        for (int i = 0; i < text.Length; i++) if (head[i] != (byte)text[i]) return false;
+        return MagicAt(head, 0, text);
+    }
+
+    static bool MagicAt(byte[] head, int at, string text)
+    {
+        if (head == null || at < 0 || head.Length < at + text.Length) return false;
+        for (int i = 0; i < text.Length; i++) if (head[at + i] != (byte)text[i]) return false;
         return true;
     }
 
@@ -205,7 +210,11 @@ public static class DqixCensusRules
             long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
             if (decoded <= 0) return "refused: declared decoded size is not a positive size.";
             if (decoded > 0x10000000) return "refused: declared decoded size is larger than any G3D member.";
-            if (decoded <= length) return "refused: declared decoded size does not exceed the packed length.";
+            // The header is four bytes, so the packed payload is the file minus those four. Comparing
+            // the declared size with the whole file refused every valid wrapper whose payload is
+            // exactly one header shorter (420-byte example: header says 420, payload is 416).
+            long payload = length - 4;
+            if (decoded <= payload) return "refused: declared decoded size does not exceed the packed payload length.";
             return "wrapped: LZ10 wrapper";
         }
         bool bigMark = head[4] == 0xFF && head[5] == 0xFE;
@@ -235,8 +244,14 @@ public static class DqixCensusRules
         }
         if (Magic(head, "GPC1") || Magic(head, "GPC2"))
             return length < 0x20 ? "refused: shorter than a GPC header (32 bytes)." : "ok";
+        // A GPC whose magic sits five bytes in: the container is real, and the prefix is part of it.
+        if (head != null && head.Length >= 9 && (MagicAt(head, 5, "GPC1") || MagicAt(head, 5, "GPC2")))
+            return length < 0x25 ? "refused: shorter than a prefixed GPC header (37 bytes)." : "ok";
+        // A PAC named-record chain: a PAC header, then records with names.
+        if (head != null && head.Length >= 4 && (Magic(head, "PAC ") || Magic(head, "PAC\0")))
+            return length < 0x10 ? "refused: shorter than a PAC header (16 bytes)." : "ok";
         if (head != null && head.Length > 0 && head[0] == 0x10) return "ok";
-        return "refused: no NARC or GPC1/GPC2 magic.";
+        return "refused: no NARC, GPC1/GPC2 (plain or prefixed) or PAC magic.";
     }
 
     static string NitroCell(byte[] head, long length)

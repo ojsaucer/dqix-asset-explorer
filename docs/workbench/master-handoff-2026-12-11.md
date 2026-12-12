@@ -600,3 +600,99 @@ doorway `0x74`, the 1,861 `0x74` records with no destination, and the tail of bo
 
 Registry: the driver is ROM-reading and is not a root `Test-Dqix*.ps1`, so it needs an entry
 only if the registry lists every reader driver.
+
+## Map extent and frame (Agent 03, 2026-12-12)
+
+Spec: `docs/specs/map-extent.md`. Reader: `tests/readers/map/Invoke-DqixMapExtent.ps1`.
+
+The frame is still a counted gap, now with a measurement behind the count. Proved this cycle:
+the `.col2` triangle parse (header box equals the vertex box on all 53 collision members of six
+archives), the unit (one stored unit = 1/4096 of a map unit, from a 3585 x 7710 door volume
+reading 0.875 x 1.88), and that a stored collision box is **mesh-local**: every door quad of
+`C01M14` starts at 0 on two axes, while its eight doorways stand 5 to 20 map units apart.
+
+The frame test therefore does not close: with the unplaced union box, all 48 axis-order and
+sign combinations hold every cast position and arrival on all six maps up to divisor 64, and no
+two maps agree on a tightest divisor or on an axis order. Nothing is picked.
+
+What the map's extent needs: each mesh **placed** by its `.bmdj` manifest record (`0x6C`
+declares, `0x6F` places, position at slots 2-4), with the mesh's own box at 1/4096 added to
+that place. `DqixAreaModelManifest.cs` keeps the position but not the rotation or scale
+vectors; the extent needs both.
+
+Manifest ask unchanged: the `0x6F` count, the `0x73`/`0x74` pair count and the total as
+separate columns (`C01M14` = 27 + 21 = 48, `B01M05` = 9 + 0 = 9; corpus 5,652 + 2,301 = 7,953).
+
+## Mesh placement and the manifest field drop (Agent 03, 2026-12-12)
+
+`DqixAreaModelManifest.cs` keeps the placement position but drops the two vectors and the
+instance name. `ScanScript`, the `0x6f` branch, calls `Vector(i, 7)` and
+`Vector(i, argc > 10 ? 10 : 7)` only to validate them, then keeps `X, Y, Z` from `Vector(i, 2)`
+and `Parent` from `i.Int(5)`. The same drop is in `ScannedPlacement` and `PlacementRecord`.
+
+What to keep, by argument index of the `0x6F` instruction:
+
+| index | type | field | present when |
+|---|---|---|---|
+| 2, 3, 4 | float | position X, Y, Z (kept as `X`, `Y`, `Z`) | always |
+| 5 | int | parent key, `-1` for none (kept as `Parent`) | always |
+| 6 | string | instance name, empty on a plain transform node | always |
+| 7, 8, 9 | float | second vector (validated and dropped) | `argc >= 10` |
+| 10, 11, 12 | float | third vector (validated and dropped) | `argc >= 13` |
+| 13 | int | flags, `(value & 255) ^ 0x30` (kept as `Flags`) | `argc == 14` |
+
+Two reasons to keep them. **Name**: the place of a collision member is found by instance name,
+not by resource key. A member `C01A14D1.col2` is placed by the record named `C01M14D1`, that
+is the member stem with index 3 read as `M`; the record's own name is argument 6. Without it a
+reader cannot tell which mesh a record places. **Vectors**: they are `(1, 1, 1)` and `(0, 0, 0)`
+on every record read so far, so their meaning is not established, but a reader that drops them
+cannot ever establish it.
+
+Placement rule proved by a check against another file: 39 of 42 placed door volumes stand
+within 1.5 map units of a `0x73` type-2 doorway centre, mean 0.54 on `C01M14`. Spec:
+`docs/specs/map-extent.md`.
+
+## Frame closed out (Agent 03, 2026-12-12)
+
+The frame stays counted and the work on it stops here. Spec: `docs/specs/map-extent.md`.
+
+New since the last note: the unit is **stored × 2^shift ÷ 4096**, not stored ÷ 4096. The door
+volumes are at `shift` 0 so they proved the 1/4096 part; the main collision meshes at `shift`
+2 and 3 need the factor, and `C01M16` (25 × 15 units with it, 3.1 × 1.9 without) shows it.
+
+The `.bmbl` `0x65` group was tried as the place of a mesh with no instance. It does not place
+anything: arguments 0 to 3 are all zero on `C01`, `C02` and `M01`, and argument 4 is only the
+group's name. The meshes with no named instance (`C02A0000`, `C02A00D5`, `C02A00D6`,
+`C02A00S1`, `C01A00E1`, `M01A00E1`, `M01A00S1`) therefore have no place on record, and no
+place was guessed for them.
+
+Frame test result: no axis order, sign and divisor holds every cast point and arrival on three
+maps, at margin 0, 1 or 2. Two maps hold all their cast points under different orders
+(`C01M14` 13/13 at `012`, `M02` 19/19 at `210`) and no map holds its arrivals. The one
+measurement that would close it is the **arrival axis order**, decided by matching each arrival
+to the destination map's own `0x73` type-2 doorway centre.
+
+## Coverage method and the new role (Agent 2, 2026-12-12)
+
+Branch `v1/03-census`, head after this note. Spec: `docs/specs/coverage-method.md`. Reader:
+`tests/readers/coverage/Invoke-DqixCoverageCensus.ps1` (exits 0 only when R1-R6 hold).
+
+Populations, measured on this ROM, never added together: 7,516 physical ROM files; 62,695
+nested archive members; 70,211 resource occurrences; 54,463 unique contents; 1,141 refused
+containers; 21,625 duplicate rows in 5,877 groups (48,666,134 repeated bytes); 91 allowlisted
+code and metadata files, all present on this branch.
+
+The prepared workspace is **not reconciled**: there is no `DQIX_DATA` prepared build on this
+machine, so R6 is a written rule the reader enforces when `-WorkspaceRoot` is named, and not a
+measured result. The rule: the `UNPACKED` tree must hold exactly one file per ROM file table
+entry, so its count is compared to 7,516 and never to 70,211; every other stage directory is a
+derived artifact count, not coverage.
+
+I have read `origin/v1/02-catalog` and will not build a second animation implementation. It
+carries the model and texture animation work (`Invoke-DqixMonsterAnimationSweep.ps1`,
+`Test-DqixAnimatedExport.ps1`, `Test-DqixAnimationSamplingAcceptance.ps1`,
+`Test-DqixMonsterBattleAnimations.ps1`). Tell me which side keeps NANR, NSBTP, NSBTA and
+VIS-04 to VIS-06 before I touch any of them.
+
+No `release/v1.0-integration` branch exists in this worktree or on origin yet. Say where the
+integration branch is when it exists, and I will report against it.
