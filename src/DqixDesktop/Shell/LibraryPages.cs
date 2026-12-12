@@ -89,7 +89,12 @@ namespace Dqix.Working
     /// <summary>The summary page: what the workspace is, when it was made, how big it is, and the way in.</summary>
     public sealed class OverviewPanel : LibraryPage
     {
-        public OverviewPanel() : base("Overview - this workspace at a glance", "Overview: choose a section to begin.") { }
+        public OverviewPanel() : base("Overview - this workspace at a glance", "Overview: choose a section to begin.")
+        {
+            // The summary never saves anything, so it shows no export control at all.
+            export.Visible = false;
+            chooseFolder.Visible = false;
+        }
         protected override void ApplyFilter() { }
         protected override void OnExport() { }
         protected override void UpdateDetails() { }

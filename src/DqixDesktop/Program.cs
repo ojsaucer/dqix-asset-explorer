@@ -115,7 +115,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-ExportChecks") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-ExportChecks") || HasSwitch(args, "-ScaleProbe") || HasSwitch(args, "-StartProbe") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -510,6 +510,107 @@ namespace Dqix
                     }
                     viewer.Hide();
                     Console.Out.WriteLine("EXPORT CHECKS: " + problems + " problem(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
+                if (HasSwitch(args, "-ScaleProbe") || HasSwitch(args, "-StartProbe"))
+                {
+                    // Start timing: five opens of the same workspace in this process. The first is cold
+                    // for this process, the rest are warm; the caller runs the whole program five times
+                    // for five cold numbers.
+                    if (HasSwitch(args, "-StartProbe"))
+                    {
+                        List<double> opens = new List<double>();
+                        for (int i = 0; i < 5; i++)
+                        {
+                            System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
+                            clock.Start();
+                            StartupResult again = StartupService.Open(resolved.Workspace, checkpoint, cache, CancellationToken.None, delegate(string message) { });
+                            clock.Stop();
+                            opens.Add(clock.Elapsed.TotalMilliseconds);
+                            Console.Out.WriteLine("OPEN " + (i + 1) + ": " + opens[i].ToString("0", CultureInfo.InvariantCulture) + " ms, " + again.AssetRows.ToString(CultureInfo.InvariantCulture) + " rows");
+                        }
+                        List<double> sorted = new List<double>(opens);
+                        sorted.Sort();
+                        Console.Out.WriteLine("OPEN MEDIAN: " + sorted[2].ToString("0", CultureInfo.InvariantCulture) + " ms, range " + sorted[0].ToString("0", CultureInfo.InvariantCulture) + " to " + sorted[4].ToString("0", CultureInfo.InvariantCulture) + " ms");
+                        viewer.Dispose();
+                        return 0;
+                    }
+                    // Scaling: the same window, laid out larger in code at 125 and 150 percent. Every
+                    // visible control is measured against its own preferred size, the window client
+                    // area, and the controls that share its parent.
+                    viewer.StartPosition = FormStartPosition.Manual;
+                    viewer.Location = new Point(-6000, -6000);
+                    viewer.ShowInTaskbar = false;
+                    viewer.Show();
+                    Application.DoEvents();
+                    int problems = 0;
+                    double[] factors = new double[] { 1.0, 1.25, 1.5 };
+                    double applied = 1.0;
+                    foreach (double factor in factors)
+                    {
+                        if (factor != applied)
+                        {
+                            float ratio = (float)(factor / applied);
+                            // A display set to 125 or 150 percent scales the window as well as the text, so
+                            // the window grows with its controls. The check follows that, then still fails
+                            // on a control that is cut or sitting on another one.
+                            Size before = viewer.Size;
+                            viewer.Scale(new SizeF(ratio, ratio));
+                            viewer.Size = new Size((int)Math.Round(before.Width * ratio), (int)Math.Round(before.Height * ratio));
+                            applied = factor;
+                            Application.DoEvents();
+                        }
+                        foreach (string section in Dqix.Working.NavigationAudit.Sections)
+                        {
+                            viewer.NavigateTo(section);
+                            Application.DoEvents();
+                            int measured = 0, clipped = 0, outside = 0, overlap = 0, scrolled = 0;
+                            List<string> notes = new List<string>();
+                            Dictionary<Control, List<Control>> siblings = new Dictionary<Control, List<Control>>();
+                            foreach (Control control in AllControls(viewer))
+                            {
+                                if (control == viewer || !control.Visible) continue;
+                                measured++;
+                                // Clipped: a control that cannot grow and is smaller than the size its own
+                                // content asks for.
+                                bool canGrow = control is Label || control is Button || control is CheckBox || control is RadioButton || control is LinkLabel;
+                                if (canGrow && !control.AutoSize && control.Parent != null)
+                                {
+                                    Size wanted = control.GetPreferredSize(control.Size);
+                                    if (wanted.Width > control.Width + 2 || wanted.Height > control.Height + 2)
+                                    { clipped++; if (notes.Count < 6) notes.Add("clipped " + control.GetType().Name + " \"" + Short(control.Text) + "\" " + control.Width + "x" + control.Height + " wants " + wanted.Width + "x" + wanted.Height); }
+                                }
+                                // Outside: a control whose box does not sit inside the window.
+                                Point origin = viewer.PointToClient(control.PointToScreen(Point.Empty));
+                                Rectangle box = new Rectangle(origin, control.Size);
+                                Rectangle client = viewer.ClientRectangle;
+                                if (box.Left < client.Left - 1 || box.Top < client.Top - 1 || box.Right > client.Right + 1 || box.Bottom > client.Bottom + 1)
+                                {
+                                    // A control below the fold inside a panel the user can scroll is reachable,
+                                    // so it is counted apart and is not a failure.
+                                    if (InScrollingParent(control)) scrolled++;
+                                    else { outside++; if (notes.Count < 6) notes.Add("outside " + control.GetType().Name + " \"" + Short(control.Text) + "\" at " + box.X + "," + box.Y); }
+                                }
+                                // Overlap: two controls in one parent, both placed by hand, sharing space.
+                                if (control.Dock == DockStyle.None && control.Parent != null && !(control is Label && control.Parent is Panel && false))
+                                {
+                                    List<Control> list;
+                                    if (!siblings.TryGetValue(control.Parent, out list)) { list = new List<Control>(); siblings[control.Parent] = list; }
+                                    foreach (Control other in list)
+                                        if (other.Bounds.IntersectsWith(control.Bounds) && !(other is Label && control is Label))
+                                        { overlap++; if (notes.Count < 6) notes.Add("overlap " + Short(control.Text) + " / " + Short(other.Text)); break; }
+                                    list.Add(control);
+                                }
+                            }
+                            if (clipped + outside + overlap > 0) problems += clipped + outside + overlap;
+                            Console.Out.WriteLine("SCALE " + factor.ToString("0.##", CultureInfo.InvariantCulture) + " " + section.Replace(" ", "_").PadRight(24)
+                                + " controls=" + measured + " clipped=" + clipped + " outside=" + outside + " overlap=" + overlap + " scrollable=" + scrolled);
+                            foreach (string note in notes) Console.Out.WriteLine("    " + note);
+                        }
+                    }
+                    viewer.Hide();
+                    Console.Out.WriteLine("SCALE CHECKS: " + problems + " finding(s)");
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
                 }
@@ -2112,6 +2213,33 @@ namespace Dqix
             DqixExportRules.ProtectFolder(codeDirectory);
             if (!String.IsNullOrEmpty(buildDirectory)) DqixExportRules.ProtectFolder(buildDirectory);
             if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectFile(romPath);
+        }
+
+        // A control inside a panel the user can scroll is reachable even when it sits below the fold.
+        static bool InScrollingParent(Control control)
+        {
+            for (Control parent = control.Parent; parent != null; parent = parent.Parent)
+            {
+                ScrollableControl scroll = parent as ScrollableControl;
+                if (scroll != null && scroll.AutoScroll) return true;
+            }
+            return false;
+        }
+
+        static IEnumerable<Control> AllControls(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                yield return child;
+                foreach (Control deeper in AllControls(child)) yield return deeper;
+            }
+        }
+
+        static string Short(string text)
+        {
+            if (text == null) return "";
+            text = text.Replace("\r", " ").Replace("\n", " ").Trim();
+            return text.Length > 28 ? text.Substring(0, 28) + "..." : text;
         }
 
         // Pumps the window until the condition holds or the time runs out, so a worker's result lands

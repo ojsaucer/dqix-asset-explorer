@@ -2013,7 +2013,7 @@ public sealed class DqixTextureViewer : Form
         DqixFontBrowser browser = new DqixFontBrowser(FontWorkspace ?? String.Empty, library, FontManifestSHA256);
         browser.Canvas.Appearance = previewAppearance;
         FontBrowser = browser;
-        TabPage tab = new TabPage("Fonts") { Name = "FontTab" };
+        TabPage tab = new TabPage("Fonts") { Name = "FontTab", AutoScroll = true };
         tab.Controls.Add(browser); inspectorTabs.TabPages.Add(tab);
         theme.Apply(tab);
     }
@@ -3149,7 +3149,7 @@ public sealed class DqixTextureViewer : Form
         if (GameFontView != null) return;
         TabControl tabs = (TabControl)Controls.Find("InspectorTabs", true)[0];
         GameFontView = new DqixGameFontPanel(workspace);
-        TabPage tab = new TabPage("Game fonts") { Name = "GameFontTab" };
+        TabPage tab = new TabPage("Game fonts") { Name = "GameFontTab", AutoScroll = true };
         tab.Controls.Add(GameFontView); tabs.TabPages.Add(tab);
         theme.Apply(tab);
     }
@@ -3804,7 +3804,9 @@ public sealed class DqixTextureViewer : Form
         researchPanel.SourceRepairRequested += delegate { Guard(delegate { OpenSourceRepairDialog(); }); };
         researchTab.Controls.Add(researchPanel);
         tabs.TabPages.Add(researchTab);
-        TabPage audioTab = new TabPage("Audio") { Name = "AudioTab" };
+        // A wider window is not the answer when a display is scaled up: the page scrolls instead, so
+        // every control stays reachable at 125 and 150 percent.
+        TabPage audioTab = new TabPage("Audio") { Name = "AudioTab", AutoScroll = true };
         AudioBrowser = new DqixAudioBrowser();
         audioTab.Controls.Add(AudioBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
@@ -3814,7 +3816,7 @@ public sealed class DqixTextureViewer : Form
         }
         tabs.TabPages.Add(audioTab);
         // P1-03: every prepared-workspace file in one read-only surface.
-        TabPage allFilesTab = new TabPage("All Files") { Name = "AllFilesTab" };
+        TabPage allFilesTab = new TabPage("All Files") { Name = "AllFilesTab", AutoScroll = true };
         AllFilesBrowser = new DqixAllFilesBrowser();
         AllFilesBrowser.ClipSummaryProvider = DqixAnimationClipActions.Summary;
         AllFilesBrowser.ClipExporter = DqixAnimationClipActions.Export;
@@ -3837,7 +3839,7 @@ public sealed class DqixTextureViewer : Form
         }
         tabs.TabPages.Add(allFilesTab);
         // Readable text: the tables, their strings with per-record encoding evidence, search and export.
-        TabPage textTab = new TabPage("Text") { Name = "TextTab" };
+        TabPage textTab = new TabPage("Text") { Name = "TextTab", AutoScroll = true };
         // Two readings of the same tables, side by side so the old formatted line stays as it was:
         // Strings is the list view, Typed rows is the grid with one column per typed field.
         textDetailTabs = new TabControl { Dock = DockStyle.Fill, Name = "TextViews" };
