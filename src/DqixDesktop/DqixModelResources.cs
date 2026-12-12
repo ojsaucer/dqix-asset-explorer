@@ -5341,7 +5341,17 @@ public static class DqixNsbmd
         Need(dictionaryOffset >= 0 && list + dictionaryOffset <= b.Length - 8, "Pairing dictionary offset " + dictionaryOffset + " is outside the file.");
         int at = list + dictionaryOffset;
         int count = U8(b, at + 1);
-        Need(count > 0 && count <= 256, "Pairing dictionary at " + at + " declares " + count + " entries.");
+        // A zero-entry pairing dictionary is a legal Nitro dictionary, not damage: it means the
+        // materials take no texture (or palette) name. Four flat-coloured models here carry 16
+        // bytes at this offset, and the next structure starts exactly 16 bytes later. The block
+        // must still hold the fixed part, and a non-zero count that does not fit the block stays
+        // suspect: a wrong pass there would be worse than a named refusal.
+        if (count == 0)
+        {
+            Need(U16(b, at + 2) >= 16, "Pairing dictionary at " + at + " declares 0 entries and " + U16(b, at + 2) + " bytes.");
+            return;
+        }
+        Need(count <= 256, "Pairing dictionary at " + at + " declares " + count + " entries.");
         Dictionary dictionary = ReadDictionary(b, at, "Pairing");
         Need(dictionary.Count == count, "Pairing dictionary at " + at + " disagrees with its own count.");
         int entriesAt = dictionary.EntriesAt;
