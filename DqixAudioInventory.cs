@@ -1271,6 +1271,11 @@ public static class DqixSbnk
     }
     public static List<DqixSbnkInstrument> Read(byte[] sdat, int bankIndex, DqixSbnkReport report)
     {
+        return Read(sdat, bankIndex, report, CancellationToken.None);
+    }
+
+    public static List<DqixSbnkInstrument> Read(byte[] sdat, int bankIndex, DqixSbnkReport report, CancellationToken token)
+    {
         DqixSdatBank bank = ReadBank(sdat, bankIndex);
         Need(bank.Bytes >= 0x40 && bank.Bytes <= MaxBytes, "SBNK " + bank.FileId + " is " + bank.Bytes + " bytes.");
         byte[] bytes = DqixSdatIndex.FileBytes(sdat, bank.FileId);
@@ -1282,6 +1287,7 @@ public static class DqixSbnk
         List<DqixSbnkInstrument> instruments = new List<DqixSbnkInstrument>();
         for (int program = 0; program < count; program++)
         {
+            token.ThrowIfCancellationRequested();
             int recordType = bytes[table + program * 4];
             int offset = U16(bytes, table + program * 4 + 1);
             if (recordType == 0 || offset == 0) continue;
@@ -1403,7 +1409,7 @@ public static class DqixSequenceAudio
         Need(maxMilliseconds > 0 && maxMilliseconds <= limit, (preview ? "Preview" : "Export") + " length " + maxMilliseconds + " ms is outside 1.." + limit + ".");
         DqixSdatBank bank = DqixSbnk.ReadBank(sdat, bankIndex);
         DqixSbnkReport bankReport = new DqixSbnkReport();
-        List<DqixSbnkInstrument> instruments = DqixSbnk.Read(sdat, bankIndex, bankReport);
+        List<DqixSbnkInstrument> instruments = DqixSbnk.Read(sdat, bankIndex, bankReport, token);
         Need(instruments.Count > 0, "Bank " + bankIndex + " holds no playable instrument.");
 
         // Tempo map: the value in force at a tick, starting from the default 120 BPM at tick 0.

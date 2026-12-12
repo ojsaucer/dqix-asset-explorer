@@ -9,8 +9,8 @@ Every number below was measured on this machine. The command that produced it is
 Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
-- The download is **136,659,968 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `5913aecdfa0040e7d8ac85539fa333cfbe46727f7c8f69bdcef53f9bf61054ca` for the build of this date.
+- The download is **136,662,016 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
+  `c98c21caca313fe30b4276f8f9f91bf90884ab5647b41892b8c8932b938ff651` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -24,16 +24,17 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
   notices are installed into `Runtime\tools`; the .NET notices are installed into
   `Runtime\tools\dotnet`. Apicula has no source-availability condition; its source URL is still
   supplied. FFmpeg's notice names its source commit.
-- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 6.4 s. The guard
+- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 5.4 s. The guard
   checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools, APPDATA and the
   user profile.
-- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **20 checks, 0 failed**, 5.5 s. The first start
+- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **20 checks, 0 failed**, 6.7 s. The first start
   materialises the application and the tools; the second start exits 0, keeps the same application
   folder and adds no second one.
-- A second open of the retail prepared build through the one file could not be run on this machine:
-  the sandbox denies the launcher write access to `Runtime\app` in that workspace (the folder's ACL
-  grants `CodexSandboxUsers` read and execute only). The fresh-workspace guard and the two-start
-  launch test pass; the owner's fresh-machine test covers the prepared-build second open.
+- A second open of the retail prepared build through the one file cannot run on this machine: the
+  launcher is denied the write to `Runtime\app\.incoming-<hash>` (the sandbox ACL grants read and
+  execute only). This is a limit of this machine, not of the build. The owner's
+  `docs\workbench\owner-fresh-machine-test.md` step 5 (second start) covers it. The launcher prints
+  the failure but still exits 0; that misleading exit code is a remaining defect.
 - Not certified: no fresh-machine test, no Windows 10 test, no offline network trace, and the
   application still materialises nine loose `.cs` files **into the workspace** (the user supplies
   only the one exe). That is the existing model-code identity design, not a user-facing loose file.
@@ -159,15 +160,15 @@ the prefixed GPC1 case is the reader test's `ev99_liner.gp1` (2 members, both NA
 
 ## Cancellation
 
-`-CancelSweep` and `tests\v1-01\Test-DqixCancelSweep.ps1`: **70 checks, 0 failed** on the last clean
-run. Each operation is asked to stop; the acknowledgement is the measured time from the request to
+`-CancelSweep` and `tests\v1-01\Test-DqixCancelSweep.ps1`: **75 checks, 0 failed** on the last clean
+run and on the loaded run (eight CPU loops). Each operation is asked to stop; the acknowledgement is the measured time from the request to
 the operation's own stop.
 
 | Operation | Acknowledgement (ms) | Files before | Files after |
 | --- | ---: | ---: | ---: |
 | catalog build | 46 to 549; **known limit** | 0 | 0 |
 | preparation | 0 to 1 | 0 | 0 |
-| extraction (Apicula child) | 81 to 144 | 0 | 0 |
+| extraction (Apicula child) | 81 to 162; 198 under load | 0 | 0 |
 | video conversion (FFmpeg child) | 18 to 37 | 0 | 0 |
 | texture export | 2 to 17 | 0 | 0 |
 | gameplay export | 11 to 69 | 0 | 0 |
@@ -175,6 +176,7 @@ the operation's own stop.
 | glTF export | 1 to 22 | 0 | 0 |
 | font mask package | 9 to 27 | 0 | 0 |
 | package member copy | 3 to 12 | 0 | 0 |
+| map writer (CLI path) | 8 to 17 | 0 | 0 |
 | model decode | completed in 119 to 158 | 0 | 0 |
 | texture decode | completed in 33 to 67 | 0 | 0 |
 | thumbnail | completed in 12 to 14 | 0 | 0 |
@@ -194,9 +196,11 @@ FFmpeg stop: the export no longer blocks in `ReadToEnd` and no longer waits for 
 `WaitForExit(25)`, kills FFmpeg on a stop and throws at once. A deliberate loaded run (eight CPU
 loops) measured the video stop at **13 ms**; the previous 632 ms defect is gone.
 
-One limit remains: extraction measured **276 ms** once in that loaded run, above 250 ms. The Apicula
-stop kills the child and waits up to 2 s for it before deleting its output. It is printed as `OVER`
-and fails the test; it is a remaining defect, not a pass.
+The Apicula stop no longer waits for the child. It kills the converter, retries the delete of its
+fresh output for at most 500 ms, and returns as soon as the files are gone. The loaded run measured
+**198 ms**, below 250 ms. If the child cannot be killed at once, the operating system has not yet
+released a file it holds; the bounded retry then returns with that file still on disk, and the
+sweep would print a non-zero file count.
 
 New tokens in this cycle: `DqixSequenceAudio.RenderFullWav(..., token)` checks each track and every
 4096 samples; `DqixGltfExport.Export(..., token)` checks each shape and each animation and deletes a
@@ -210,8 +214,19 @@ The probe prints `NOTE|texture-export|a stop leaves no asset files; the report s
 `CHECK|texture-export|report-only`; the test requires both. The rule is implemented in
 `DqixTextureExport.Export` with `DeleteEmptyFolders`.
 
-Gap, printed by the probe and not counted as a pass: the CLI map writer accepts a token but no
-headless call reaches it here.
+The CLI map writer is now called from the sweep: `-MapId` runs `DqixMapGeometryExport.Export` with
+the probe's token, and a stop deletes its fresh folder. It measured 8 to 17 ms and left 0 files. No
+operation is printed as a gap.
+
+## Gate
+
+`Test-DqixPublicReadiness.ps1` on this branch: **FAIL** at `Test-DqixHelperDrift.ps1`.
+`DqixModelResources.cs` differs between the shipped root copy and the compiled
+`src\DqixDesktop` copy by **106 lines in 8 hunks**; the reviewed record expects 0. The divergence
+came with `c76e9a2` (PAC, count-offset and prefixed-container dispatch in `src` only), before this
+cycle. The gate stops at that failure, so the suites after it did not run. This is a real gate
+failure, not a pass. The next task is to port those hunks into the root copy (or record a reviewed
+difference with `-EmitBaseline` and a named waiver), then run the gate again.
 
 ## Reproduce
 

@@ -1800,9 +1800,7 @@ namespace Dqix
             {
                 string audioFolder = Path.Combine(root, "audio");
                 Directory.CreateDirectory(audioFolder);
-                // The bank parse runs before the first token check, so the request is later than the
-                // other operations: the stop must land in the sample loop, not in the parse.
-                emit(SweepRun("audio-render", Math.Max(1600, after * 4), delegate(CancellationToken token) {
+                emit(SweepRun("audio-render", after, delegate(CancellationToken token) {
                     DqixSequenceAudio.RenderFullWav(audioBytes, audioArchive, audioSequence, audioBank, token);
                 }, delegate { return CountFiles(audioFolder); }));
             }
@@ -1851,7 +1849,26 @@ namespace Dqix
             }
             else Console.Out.WriteLine("SKIP|package-export|no large member to copy");
 
-            Console.Out.WriteLine("GAP|map-export|the CLI map writer accepts a token but no headless call reaches it here");
+            // Map writer: the same checkpoint build and options the -MapGeometry command uses.
+            string mapId = Value(args, "-MapId");
+            if (!String.IsNullOrEmpty(mapId))
+            {
+                DqixModelOptions mapOptions = MapOptionsFor(workspace, args);
+                if (mapOptions == null) Console.Out.WriteLine("SKIP|map-export|no prepared checkpoint");
+                else
+                {
+                    // The build itself is protected; Exports is the one folder the contract allows.
+                    string mapParent = Path.Combine(workspace, "Exports", "cancel-sweep-map-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                    Directory.CreateDirectory(mapParent);
+                    cleanup.Add(mapParent);
+                    string mapFolder = Path.Combine(mapParent, "map");
+                    emit(SweepRun("map-export", Math.Max(100, after), delegate(CancellationToken token) {
+                        DqixMapGeometryExport.Export(mapOptions, mapId, mapFolder, token);
+                    }, delegate { return CountFiles(mapFolder); }));
+                }
+            }
+            else Console.Out.WriteLine("SKIP|map-export|no -MapId");
+
             foreach (KeyValuePair<string, long> pair in worst)
                 Console.Out.WriteLine("WORST|" + pair.Key + "|" + pair.Value);
             }
@@ -2306,6 +2323,27 @@ namespace Dqix
             }
             if (options.HelperHashes.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four files.");
             return options;
+        }
+
+        // The checkpoint build that holds the map files, with the same protection the command applies.
+        static DqixModelOptions MapOptionsFor(string workspace, string[] args)
+        {
+            string build = null;
+            Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(workspace);
+            if (located != null)
+            {
+                Dictionary<string, object> checkpoint = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
+                object recorded;
+                build = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
+                if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) build = Path.GetDirectoryName(Path.GetDirectoryName(located.Checkpoint));
+            }
+            // The sweep may run on a prepared build whose checkpoint was not activated (this machine's
+            // build has none). Its own UNPACKED tree is then the data workspace.
+            if (String.IsNullOrEmpty(build) && Directory.Exists(Path.Combine(workspace, "UNPACKED"))) build = workspace;
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) return null;
+            try { ProtectExports(workspace, AppDomain.CurrentDomain.BaseDirectory, Value(args, "-RomPath"), build); }
+            catch (InvalidOperationException) { }
+            return ModelOptionsFor(build, AppDomain.CurrentDomain.BaseDirectory);
         }
 
         static int MapGeometry(string[] args, string mapId)

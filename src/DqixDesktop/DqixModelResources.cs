@@ -1573,10 +1573,11 @@ public sealed class DqixModelResources
             }
             catch (Exception error)
             {
-                stopped = error.Message; if (!process.HasExited) process.Kill(); process.WaitForExit(2000);
-                // A stop, a failure or a timeout must not leave half a conversion behind. The output
-                // folder is fresh, so the whole of it is removed.
-                try { if (Directory.Exists(output)) Directory.Delete(output, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                stopped = error.Message;
+                if (!process.HasExited) process.Kill();
+                // No wait for the child: Windows closes its handles while it ends, so the folder is
+                // retried until it can be removed. The stop returns as soon as the files are gone.
+                DeleteConverted(output);
                 throw;
             }
             finally
@@ -1588,6 +1589,23 @@ public sealed class DqixModelResources
             }
         }
     }
+    // A killed converter may hold its output for a few milliseconds after the kill. Retry the delete
+    // for a short, bounded time so the caller returns when the files are gone, not when the process
+    // object is finally reaped.
+    static void DeleteConverted(string output)
+    {
+        if (!Directory.Exists(output)) return;
+        Stopwatch clock = Stopwatch.StartNew();
+        while (true)
+        {
+            try { Directory.Delete(output, true); return; }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            if (clock.ElapsedMilliseconds >= 500) return;
+            Thread.Sleep(5);
+        }
+    }
+
     static void ValidateConversionOutput(string directory, bool required)
     {
         if (!Directory.Exists(directory)) { Check(!required, "Converter produced no output directory."); return; }

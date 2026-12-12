@@ -72,6 +72,7 @@ if (-not (Test-Path $rom)) { $rom = ''; Write-Host 'NOTE: no ROM, so preparation
 $arguments = @((Q $App), '-CancelSweep', '-Workspace', (Q $Workspace), '-CancelAfter', '400', '-Model', (Q $model), '-Movie', (Q $Movie))
 # The extracted rigged model is the one the glTF family export already accepts.
 $arguments += @('-GltfModel', (Q $model))
+$arguments += @('-MapId', 'B01M05')
 if ($daePath) { $arguments += @('-Dae', (Q $daePath)) }
 if ($rom) { $arguments += @('-RomPath', (Q $rom)) }
 
@@ -94,7 +95,7 @@ foreach ($match in [regex]::Matches($sweep.Text, '(?m)^RESULT\|([^|]+)\|ack=(-?[
         Total = [int]$match.Groups[7].Value
     }
 }
-$required = @('catalog', 'preparation', 'extraction', 'model-decode', 'video', 'texture-export', 'gameplay-export', 'texture-decode', 'thumbnail', 'audio-render', 'gltf-export', 'font-export', 'package-export')
+$required = @('catalog', 'preparation', 'extraction', 'model-decode', 'video', 'texture-export', 'gameplay-export', 'texture-decode', 'thumbnail', 'audio-render', 'gltf-export', 'font-export', 'package-export', 'map-export')
 foreach ($name in $required) {
     Assert ("the sweep reports " + $name) ($results.ContainsKey($name)) (($results.Keys | Sort-Object) -join ',')
 }
@@ -134,7 +135,7 @@ Assert 'a stopped texture export left only its report or no folder' (`
     $textureCheck.Success -and ($textureCheck.Groups[1].Value -eq 'report-only' -or $textureCheck.Groups[1].Value -eq 'no-folder')) $textureCheck.Groups[1].Value
 $gaps = @([regex]::Matches($sweep.Text, '(?m)^GAP\|([^|]+)\|') | ForEach-Object { $_.Groups[1].Value })
 Write-Host ('reported gaps: ' + ($gaps -join ', '))
-$known = @('map-export')
+$known = @()
 $unknown = @($gaps | Where-Object { $known -notcontains $_ })
 Assert 'every gap has a known cause' ($unknown.Count -eq 0) ($unknown -join ',')
 

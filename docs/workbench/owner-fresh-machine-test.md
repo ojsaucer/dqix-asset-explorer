@@ -45,7 +45,8 @@ Expected: `5913aecdfa0040e7d8ac85539fa333cfbe46727f7c8f69bdcef53f9bf61054ca`.
    Expected: the folder holds `*.gltf`, `*.bin` and `images\` if the model has textures.
 5. **Second start.** Close the window. Start the same command again.
    Expected: exit 0; `Runtime\app` still holds one application folder with the same hash; no second
-   folder appears.
+   folder appears. This step also covers the second open of a prepared build through the one file:
+   this machine's sandbox blocks that write to `Runtime\app`, so only the owner can check it.
 6. **Offline.** Disconnect the network. Repeat steps 3 and 4.
    Expected: the window opens and the export writes the same files; no download and no network error.
 7. **Stop a movie export.** Start an MP4 export of one `.mods` file, then stop it.
