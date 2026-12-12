@@ -4153,6 +4153,13 @@ public sealed class DqixModelBrowser : Forms.UserControl
         clipBox.Enabled = hasClips;
 
         playAnimation.Enabled = poseable;
+        // A grey Play button never says why. This model has a clip but no skin weights to move.
+        playAnimation.AccessibleDescription = poseable ? "" : (hasClips
+            ? "This model has no skin weights, so its clip cannot be played."
+            : "Choose a model that carries an animation clip first.");
+        slowerAnimation.Enabled = normalAnimation.Enabled = fasterAnimation.Enabled = poseable;
+        slowerAnimation.AccessibleDescription = normalAnimation.AccessibleDescription = fasterAnimation.AccessibleDescription =
+            poseable ? "" : "The speed only applies to a playable clip.";
 
         playAnimation.Text = animating ? "Pause" : "Play";
 

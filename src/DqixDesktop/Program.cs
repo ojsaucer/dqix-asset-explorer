@@ -676,7 +676,14 @@ namespace Dqix
                                 Pump(120000, delegate { return model.CurrentResult != null && model.CurrentContext != null && model.CurrentContext.Animations.Count > 0; });
                                 break;
                             }
-                            Console.Out.WriteLine("MODELS clips on the chosen model: " + (model.CurrentContext == null ? 0 : model.CurrentContext.Animations.Count));
+                            DqixModelContext chosen = model.CurrentContext;
+                            Console.Out.WriteLine("MODELS clips on the chosen model: " + (chosen == null ? 0 : chosen.Animations.Count)
+                                + ", withheld=" + (chosen == null ? 0 : chosen.WithheldAnimations)
+                                + ", materialClips=" + (chosen == null ? 0 : chosen.MaterialAnimations.Count)
+                                + ", patternClips=" + (chosen == null ? 0 : chosen.PatternAnimations.Count));
+                            if (chosen != null && !String.IsNullOrEmpty(chosen.AnimationIndexWarning)) Console.Out.WriteLine("MODELS clip warning: " + chosen.AnimationIndexWarning);
+                            Pump(240000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                            Console.Out.WriteLine("MODELS clips loaded by the preview: " + model.Clips.Count);
                         }
                         Console.Out.WriteLine("MODELS loaded a model: " + (model.CurrentResult != null) + (hasModel ? "" : " (no context in this workspace)"));
                         // Orbit and zoom are exercised, then read back from the camera.
@@ -706,8 +713,36 @@ namespace Dqix
                         // greys its animation buttons while a model is still being prepared, so the check
                         // waits for that work to end before it clicks.
                         Pump(240000, delegate { return !model.IsBusy && model.CurrentResult != null; });
-                        Console.Out.WriteLine("MODELS idle before the click: " + !model.IsBusy);
+                        // The clip chooser starts on "no clip"; the first clip is the second entry.
+                        Control[] choosers = viewer.Controls.Find("AnimationClip", true);
+                        ComboBox clipChooser = choosers.Length > 0 ? choosers[0] as ComboBox : null;
+                        if (clipChooser != null && clipChooser.Items.Count > 1 && clipChooser.SelectedIndex != 1)
+                        {
+                            clipChooser.SelectedIndex = 1;
+                            Application.DoEvents();
+                            Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                        }
+                        Console.Out.WriteLine("MODELS clip chosen: " + (clipChooser == null ? "no chooser" : Convert.ToString(clipChooser.SelectedIndex)) + " of " + (clipChooser == null ? 0 : clipChooser.Items.Count - 1));
+                        // A model with a clip but no skin weights cannot play. The check moves to the next
+                        // candidate that carries a clip until Play is enabled, and reports when none is.
                         bool played = Click(viewer, "PlayAnimation");
+                        if (!played && hasModel)
+                        {
+                            int tried = 0;
+                            foreach (DqixModelContext candidate in model.Index.Contexts)
+                            {
+                                if (tried >= 8) break;
+                                if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
+                                tried++;
+                                model.SelectContext(candidate.Id);
+                                Pump(120000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                                Control[] boxes = viewer.Controls.Find("AnimationClip", true);
+                                ComboBox chooser = boxes.Length > 0 ? boxes[0] as ComboBox : null;
+                                if (chooser != null && chooser.Items.Count > 1) { chooser.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
+                                if (Click(viewer, "PlayAnimation")) { played = true; Console.Out.WriteLine("MODELS play tried " + tried + " model(s) before one could play"); break; }
+                            }
+                        }
+                        Console.Out.WriteLine("MODELS idle before the click: " + !model.IsBusy);
                         bool pauseShown = played && model.ControlReport().IndexOf("pause=True", StringComparison.Ordinal) >= 0;
                         Console.Out.WriteLine("MODELS play EXERCISED: " + played + ", now showing pause: " + pauseShown);
                         if (played && !pauseShown && model.CurrentResult != null) problems++;

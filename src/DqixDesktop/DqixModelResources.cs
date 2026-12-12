@@ -436,6 +436,11 @@ public sealed class DqixModelResources
     private void VerifyCode(CancellationToken token)
     {
         foreach (var entry in options.HelperHashes) Check(Same(Hash(LocalPath(codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        // A missing converter is the one fault a user can fix by reinstalling, so it says that plainly
+        // instead of "the model list could not load".
+        if (!File.Exists(tool))
+            throw new FileNotFoundException("The model converter is missing from the application folder: " + tool +
+                ". The Models page needs it to read a model. Reinstalling the application restores it.");
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
     }
     public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
@@ -6605,7 +6610,7 @@ public static class DqixGltfExport
     public sealed class Result
     {
         public string GltfPath, BinPath, Summary;
-        public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms;
+        public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms, UnskinnedShapes;
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
         public long GltfBytes, BinBytes;
     }
@@ -6644,6 +6649,7 @@ public static class DqixGltfExport
             + result.Animations + " animation(s) with " + result.AnimationChannels + " channel(s)"
             + (result.SkippedChannels > 0 ? " (" + result.SkippedChannels + " channel(s) skipped as undecodable or off-skeleton)" : String.Empty)
             + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
+            + (result.UnskinnedShapes > 0 ? " (" + result.UnskinnedShapes + " shape(s) written without skin weights: no JOINTS_0 or WEIGHTS_0)" : String.Empty)
             + ", " + result.Images + " image(s) and " + result.Materials + " material(s), "
             + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"
             + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
@@ -6833,18 +6839,23 @@ public static class DqixGltfExport
             skinsJson.Add(skin);
 
             Dictionary<int, int> meshByShape = new Dictionary<int, int>();
+            int unskinnedShapes = 0;
             for (int s = 0; s < model.Shapes.Count; s++)
             {
                 DqixNsbmdShape shape = model.Shapes[s];
                 if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
                 Dictionary<int, double> weights = WeightsFor(s);
-                if (weights.Count == 0) throw new InvalidDataException("Shape " + s + " has no usable skin blend, so JOINTS_0 cannot be written.");
+                // A shape with no usable skin blend is written without JOINTS_0 and WEIGHTS_0, as a static
+                // mesh, and counted, so the export says how much of the model is unskinned.
+                if (weights.Count == 0) { weights = new Dictionary<int, double>(); unskinnedShapes++; }
+                else unskinnedShapes += 0;
                 meshes.Add(MeshJson(shape, weights, s));
                 meshByShape[s] = meshes.Count - 1;
                 vertices += shape.Positions.Count;
                 triangles += shape.Triangles.Count / 3;
             }
             Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
+            result.UnskinnedShapes = unskinnedShapes;
 
             // One extra node per written mesh, parented to the bone its skin draws with and carrying
             // mesh and skin, so a reader instantiates the geometry under the skeleton. These nodes are
@@ -7018,6 +7029,26 @@ public static class DqixGltfExport
                     Array.Copy(BitConverter.GetBytes(1.0f - shape.Texcoords[i][1] / height), 0, uvs, i * 8 + 4, 4);
                 }
                 attributes += ",\"TEXCOORD_0\":" + AddAccessor("VEC2", count, 5126, true, "", uvs, "texture coordinates");
+            }
+            if (weights.Count == 0)
+            {
+                int bareTarget = shape.Triangles.Count;
+                byte[] bareIndexBlob = new byte[bareTarget * 4];
+                for (int i = 0; i < bareTarget; i++)
+                {
+                    int index = shape.Triangles[i];
+                    Need(index >= 0 && index < count, "Shape " + shapeIndex + " triangle index " + index + " is outside " + count + " vertices.");
+                    Array.Copy(BitConverter.GetBytes((uint)index), 0, bareIndexBlob, i * 4, 4);
+                }
+                int bareIndex = AddAccessor("SCALAR", bareTarget, 5125, false, "", bareIndexBlob, "indices");
+                int bareMaterial = MaterialFor(shape);
+                if (bareMaterial >= 0) TexturedMeshes++; else UntexturedMeshes++;
+                StringBuilder bare = new StringBuilder();
+                bare.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(shape.Name) ? "shape" + shapeIndex.ToString(Inv) : shape.Name)).Append('"');
+                bare.Append(",\"primitives\":[{\"attributes\":{").Append(attributes).Append("},\"indices\":").Append(bareIndex);
+                if (bareMaterial >= 0) bare.Append(",\"material\":").Append(bareMaterial.ToString(Inv));
+                bare.Append(",\"mode\":4}]}");
+                return bare.ToString();
             }
             List<int> joints = new List<int>(weights.Keys);
             joints.Sort();
