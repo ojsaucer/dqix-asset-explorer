@@ -2872,7 +2872,28 @@
                                  },
                       "Note":  "Requires the owner\u0027s prepared workspace checkpoint."
                   },
-                  {
+                                    {
+                      "Name":  "Test-DqixFileOwnership.ps1",
+                      "Area":  "release",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixFileOwnership.ps1 < /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-12",
+                                       "DurationSeconds":  3
+                                   },
+                      "Note":  "Phase 0 ownership check: every production file carries exactly one owner from the per-file map dqix-file-owners.json, no map entry is stale, both copies of a paired source carry one owner, and a second copy of a component that is not a named pair fails the suite. 334 checks, PASS 2026-12-12."
+                  },{
                       "Name":  "Test-DqixReleaseSafety.ps1",
                       "Area":  "release",
                       "Classification":  "rom-free",
