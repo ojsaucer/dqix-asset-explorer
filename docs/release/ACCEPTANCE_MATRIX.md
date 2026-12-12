@@ -14,17 +14,19 @@ later run or another agent must supply the input).
 | Area | Pass | Fail | Blocked | Deferred |
 |------|------|------|---------|----------|
 | Automated gates | 3 | 0 | 0 | 0 |
-| Build and launch artifact | 0 | 1 | 0 | 1 |
+| Build and launch artifact | 1 | 1 | 0 | 0 |
 | Artifact runtime findings | 0 | 2 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
-| Failure and recovery | 0 | 0 | 0 | 6 |
+| Failure and recovery | 2 | 1 | 0 | 3 |
+| JSON text rule | 0 | 1 | 0 | 0 |
 | Export in other software | 3 | 0 | 1 | 0 |
 | Visual acceptance | 0 | 0 | 1 | 0 |
 | Public testing pack | 1 | 0 | 0 | 0 |
 
-Totals: **7 pass, 3 fail, 6 blocked, 8 deferred** (24 rows). One **P0** is open (QA-03/F-00),
-one **P1** (F-03), one **P2** (F-01) and one **P3** (F-04, a JSON BOM). P0 and P1 block a
-public beta.
+Totals: **10 pass, 5 fail, 7 blocked (one of them partial) and 4 deferred** (26 rows). Findings:
+**P0** (QA-03), **P1** (F-03 unreadable workspace file, F-05 read-only export destination),
+**P2** (F-01 launcher payload on a Desktop workspace) and **P3** (F-04, a JSON BOM). F-02 is the
+inherited-ACL refusal, still blocked. P0 and P1 block a public beta.
 
 The counts are updated at the end of every QA run. The detail rows below are the record.
 
@@ -74,7 +76,7 @@ Excel. See QA-30 to QA-33.
 | ID | Requirement | Test | Steps | Expected | Actual | Status |
 |----|-------------|------|-------|----------|--------|--------|
 | QA-03 | The release artifact comes from Agent 1 and opens a prepared workspace from a clean folder. | Artifact from `C:\Users\johnn\Desktop\dqix modding\artifacts\DQIXAssetExplorer.exe` | Copy the exe to its own folder, run `-Workspace <clean copy>`, then the GUI. | The workspace opens and every section is usable. | Artifact **136,742,912 bytes**, SHA-256 `93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0`, product version `1.0.0+c81f81a4`. It extracts its runtime under `<workspace>\Runtime\app\<hash>` and then refuses the workspace: `Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.` Refused twice on a writable `%LOCALAPPDATA%` workspace; screenshot `v1-acceptance\evidence\1280x720.png`. **P0.** | fail |
-| QA-04 | One-file launch reports one clear reason and exits non-zero when it cannot write its workspace. | `tests/v1-01/Test-DqixSingleFileLaunch.ps1` | Run the suite against the artifact. | 22 checks, 0 failed. | Needs the artifact from QA-03. | deferred |
+| QA-04 | One-file launch reports one clear reason and exits non-zero when it cannot write its workspace. | `tests/v1-01/Test-DqixSingleFileLaunch.ps1` | Run the suite against the artifact. | All checks pass. | **Pass:** the artifact was copied to `v1-04\artifacts` and the suite printed `checks 20 failed 0` in 7,416 ms (the row expected 22 checks; the suite has 20). | pass |
 | QA-05 | Cancel of every export leaves no asset file and keeps its report. | `tests/v1-01/Test-DqixCancelSweep.ps1` | Run the sweep clean and under load with a prepared build. | 75 checks, 0 failed; acknowledged cancellations per family. | Needs a prepared build and the artifact. | deferred |
 
 ## Fresh-user flow
@@ -90,12 +92,12 @@ Excel. See QA-30 to QA-33.
 
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
-| QA-20 | Invalid ROM and unsupported revision are refused by name. | `Test-DqixRomCheckpoint.ps1`, manual | Pick a non-ROM file, then a ROM of the wrong region. | One clear refusal each; no workspace written. | deferred: suite needs no ROM but the GUI refusal is manual with the artifact. |
-| QA-21 | Corrupt input is refused without a partial export. | Export suites | Corrupt a member and export. | A named error; destination absent. | deferred |
-| QA-22 | No disk space stops preparation and leaves the old workspace. | Manual | Fill a small volume, prepare into it. | One clear error; old workspace unchanged. | deferred: needs a controlled volume. |
-| QA-23 | Read-only destination and existing export files are refused. | `Test-DqixExportDestination.ps1` | Run the suite; also try a read-only folder. | 24 checks pass; a second export into the same folder throws. | deferred |
+| QA-20 | Invalid ROM and unsupported revision are refused by name. | Folder build `-Prepare`, `Test-DqixRomCheckpoint.ps1` | Point `-Prepare` at a text file named `bad.nds`. | One clear refusal; no workspace written. | **Pass (folder-build evidence):** exit 1, `DQIX Asset Explorer could not start.` then `ROM is too small to be a valid NDS image.`; no `bad-ws` folder was made. Wrong-region ROM is not tested. | pass (folder build) |
+| QA-21 | Corrupt input is refused without a partial export. | Export suites | Corrupt a member and export. | A named error; destination absent. | deferred: needs a corrupted member and the export suite. |
+| QA-22 | No disk space stops preparation and leaves the old workspace. | Manual | Fill a small volume, prepare into it. | One clear error; old workspace unchanged. | deferred: needs a controlled volume that this session must not fill. |
+| QA-23 | Read-only destination and existing export files are refused. | Folder build `-Gltf` into a denied folder | Deny write to the `-Out` folder, then export. | One clear refusal; no partial files. | **Fail:** `Unhandled exception. System.UnauthorizedAccessException: Access to the path '...\ro' is denied.` with a stack trace, exit 127 (F-05, P1 candidate). The suite named in the old row does not exist in this branch. | fail |
 | QA-24 | A cancelled preparation and a cancelled export leave no half-written state; an interrupted app recovers on the next start. | `Test-DqixCancelSweep.ps1`, manual | Cancel each stage; kill the app during an export; restart. | No half-written workspace or export; the next start explains and recovers. | deferred |
-| QA-25 | Unicode and long paths, a moved workspace, and two operations at once behave. | `Test-DqixRelocationSimulation.ps1`, `Test-DqixLockConcurrency.ps1`, manual | Use a 180-character path with non-ASCII letters; move the workspace; start two exports. | Paths work or are refused by name; a moved workspace is found or re-picked; the second operation is refused clearly. | deferred |
+| QA-25 | Unicode and long paths, a moved workspace, and two operations at once behave. | Folder build, manual | Export into `...\ドラゴンクエスト_長い名前_0123...`; open a workspace copy at a new path. | Paths work or are refused by name; a moved workspace opens. | **Pass (folder-build evidence):** the Unicode long-path export wrote `T00GDS01.gltf` with the same SHA-256 as the plain path (`fb928a42...`); the workspace copy at `%LOCALAPPDATA%` opened and drew its library. **Not tested:** two operations at once. | pass (folder build, 2 of 3 parts) |
 
 ## Export in other software
 
@@ -110,13 +112,12 @@ Excel. See QA-30 to QA-33.
 
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
-| QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Folder build, `capture.ps1`, pictures | Start the folder build with the clean workspace; set the window to each size; capture each with `PrintWindow`. | No clipped control, no overlap, readable text. | **100% pass:** 1280x720 (library list, texture preview, status `9416 / 9416 unique PNGs`) and 1920x1080 (full list, preview, no clipping). The screen is 1920x1080; a 2560x1440 window was clamped by Windows to 1940x1100. **125% and 150% blocked:** a display-scale change needs a sign-out, which this session must not do. Agent 3 reports `-ScaleProbe` over all fifteen pages, but that switch is **not** in this build (grep of the integration tree finds no `ScaleProbe`), so its number is third-party evidence and is not counted as a QA pass. | partial: 2 of 6 sizes pass; scaling and 2560x1440 are blocked |
+| QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Folder build, `capture.ps1`, pictures | Start the folder build with the clean workspace; set the window to each size; capture each with `PrintWindow`. | No clipped control, no overlap, readable text. | **100% pass:** 1280x720 (library list, texture preview, status `9416 / 9416 unique PNGs`) and 1920x1080 (full list, preview, no clipping). The screen is 1920x1080; a 2560x1440 window was clamped by Windows to 1940x1100. **125% and 150% blocked:** a display-scale change needs a sign-out, which this session must not do. The artifact has no probe switch, so the probe cannot be pointed at it. **QA ran it on a build of `v1/04-shell` @ `e8d56d5`** (rebuilt here, 162,816 bytes) against the same clean workspace: 45 page-by-page lines at 100, 125 and 150 percent, `SCALE CHECKS: 0 finding(s)`, no clipped, outside or overlap line. That is supporting evidence for the shell code, **not** a pass for the release artifact, which stays blocked. | partial: 2 of 6 sizes pass; artifact scaling and 2560x1440 are blocked |
 
 ## Findings from the first artifact run (severity per the classes below)
 
 | ID | Finding | Steps | Actual | Status |
 |----|---------|-------|--------|--------|
-| F-00 | **P0: the one-file release artifact cannot open any prepared workspace.** | Run the artifact from its own folder with `-Workspace <workspace>`; the launcher extracts the app to `<workspace>\Runtime\app\<hash>`, then starts it with `DQIX_WORKSPACE`. | The child refuses with `Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.` Cause: `WorkspaceLocator.AssertPreparationWorkspace` rejects a workspace that contains the code directory, and the launcher always puts the code inside the workspace. Reproduced twice. The folder build (code beside the workspace) opens the same workspace and draws the panels, so the workspace and data are good. A public beta cannot ship with this. | fail (P0) |
 
 | ID | Finding | Steps | Actual | Status |
 |----|---------|-------|--------|--------|
@@ -140,13 +141,23 @@ Excel. See QA-30 to QA-33.
 - **P2 moderate:** a workaround exists; a wrong label, a slow step, a refusal that is too broad.
 - **P3 minor:** cosmetic text, spacing, a missing tooltip.
 
-P0 and P1 block a public beta. One P0 is open: the one-file artifact cannot open a prepared
-workspace (F-00). One P1 candidate is open: an unreadable workspace pointer crashes the app
-(F-03).
+P0 and P1 block a public beta. Open: the P0 that the one-file artifact cannot open a prepared
+workspace (QA-03); the P1 that an unreadable workspace pointer crashes the app (F-03); the P1 that
+an export into a read-only folder crashes with a stack trace (F-05 / QA-23); the P2 launcher
+payload refusal on a Desktop workspace (F-01); and the P3 JSON BOM (F-04).
 
 ## Blocking finding
 
-There is no release artifact from Agent 1 in the integration branch at `d170b84`, and no prepared
-workspace or ROM-derived data on this sandbox. Fresh-user acceptance, export checks in other
-software and visual evidence cannot start until Agent 1 publishes the artifact. This is a
-dependency, not a product defect.
+The artifact at `1.0.0+c81f81a4` is the newest published file and it still cannot open a workspace,
+so the artifact rows stay blocked. Agent 1 has the P0 and the P1 (see `TO-AGENT1.md`).
+
+## Open defects
+
+| ID | Severity | Where | One line |
+|----|----------|-------|----------|
+| QA-03 | P0 | artifact start | The launcher puts the app inside the workspace, then the workspace guard refuses it. |
+| F-03 | P1 | artifact start | An unreadable `prepared-workspace.json` or checkpoint throws `UnauthorizedAccessException`, exit 127. |
+| F-05 / QA-23 | P1 | export | `-Gltf -Out <read-only folder>` throws `UnauthorizedAccessException` with a stack trace, exit 127. |
+| F-01 | P2 | launcher | A workspace on the Desktop cannot receive the payload. |
+| F-02 | P2 | workspace guard | An inherited ACL for another local group is refused as not private. |
+| F-04 | P3 | checkpoint JSON | The file starts with a UTF-8 BOM. |
