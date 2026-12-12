@@ -30,6 +30,13 @@ inherited-ACL refusal, still blocked. P0 and P1 block a public beta.
 
 The counts are updated at the end of every QA run. The detail rows below are the record.
 
+Probe status (2026-12-12): `-ScaleProbe` from `v1/04-shell` @ `e8d56d5` ran on the clean workspace
+and printed 45 page lines with `SCALE CHECKS: 0 finding(s)`. `-ExportChecks` from the same build
+**did not finish**: three runs (600 s, 420 s and 240 s caps) printed nothing and made no
+`v1-04-export-check-*` folder, so the mode cannot serve as QA evidence yet. Its waits are not
+changed. The export evidence in QA-30 to QA-33 stays the folder-build checks with ImageMagick,
+Excel, ffmpeg and VLC.
+
 ## Environment and tools
 
 - Artifact tested: 136,742,912 bytes, SHA-256 `93bd5d8a…`, product version `1.0.0+c81f81a4`.
