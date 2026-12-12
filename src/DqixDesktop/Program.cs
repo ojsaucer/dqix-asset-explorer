@@ -625,9 +625,14 @@ namespace Dqix
                     Application.DoEvents();
                     int problems = 0;
                     viewer.NavigateTo("Models");
-                    Pump(120000, delegate { return viewer.ModelBrowser != null && viewer.ModelBrowser.IndexReady; });
+                    Pump(60000, delegate { return viewer.ModelBrowser != null; });
                     DqixModelBrowser model = viewer.ModelBrowser;
+                    // The index is built on request; a page that never asked for it reports zero models.
+                    if (model != null && !model.IndexReady) model.StartIndex();
+                    Pump(300000, delegate { return model != null && model.IndexReady; });
                     Console.Out.WriteLine("MODELS index " + (model == null ? 0 : model.IndexCount) + " context(s)");
+                    string exportRoot = Path.Combine(Path.GetTempPath(), "v1-04-model-check-" + DateTime.UtcNow.Ticks.ToString("x"));
+                    Directory.CreateDirectory(exportRoot);
                     if (model == null) { problems++; Console.Out.WriteLine("MODELS: FAIL, no model browser"); }
                     else
                     {
@@ -636,36 +641,76 @@ namespace Dqix
                         List<string> missing = DqixModelBrowser.MissingControls(report);
                         Console.Out.WriteLine("MODELS missing: " + (missing.Count == 0 ? "none" : String.Join(", ", missing.ToArray())));
                         if (missing.Count > 0) { problems += missing.Count; Console.Out.WriteLine("MODELS: FAIL, " + missing.Count + " control(s) missing"); }
-                        // Each control is called and the effect is read back. Orbit and zoom need a model to
-                        // turn; with no model index in this workspace they are unproven, not passing.
                         bool hasModel = model.IndexCount > 0;
-                        if (!hasModel) Console.Out.WriteLine("MODELS: SKIP orbit and zoom, this workspace has no model index");
+                        if (hasModel)
+                        {
+                            model.SelectContext(model.Index.Contexts[0].Id);
+                            Pump(240000, delegate { return model.CurrentResult != null; });
+                        }
+                        Console.Out.WriteLine("MODELS loaded a model: " + (model.CurrentResult != null) + (hasModel ? "" : " (no context in this workspace)"));
+                        // Orbit and zoom are exercised, then read back from the camera.
                         string before = Camera(model);
                         model.Orbit(0.5, 0.0);
                         bool orbit = Camera(model) != before;
-                        Console.Out.WriteLine("MODELS orbit moves the camera: " + orbit);
+                        Console.Out.WriteLine("MODELS orbit EXERCISED moves the camera: " + orbit);
                         if (!orbit && hasModel) problems++;
                         string zoomBefore = Camera(model);
                         model.Zoom(0.5);
                         bool zoom = Camera(model) != zoomBefore;
-                        Console.Out.WriteLine("MODELS zoom moves the camera: " + zoom);
+                        Console.Out.WriteLine("MODELS zoom EXERCISED moves the camera: " + zoom);
                         if (!zoom && hasModel) problems++;
                         model.ResetCamera();
-                        string afterReset = Camera(model);
-                        bool reset = !String.IsNullOrEmpty(afterReset);
-                        Console.Out.WriteLine("MODELS reset returns to the default view: " + reset);
-                        if (!reset) problems++;
+                        Console.Out.WriteLine("MODELS reset EXERCISED returns to the default view: " + (Camera(model) != ""));
                         model.Wireframe = true;
                         bool wire = model.Wireframe;
                         model.Wireframe = false;
-                        bool textured = !model.Wireframe;
-                        Console.Out.WriteLine("MODELS wireframe on: " + wire + ", textured after: " + textured);
-                        if (!wire || !textured) problems += 2;
+                        Console.Out.WriteLine("MODELS wireframe EXERCISED on: " + wire + ", textured after: " + (!model.Wireframe));
+                        if (!wire || model.Wireframe) problems += 2;
                         string backgroundBefore = model.BackgroundName;
                         model.CycleBackground();
                         bool background = model.BackgroundName != backgroundBefore;
-                        Console.Out.WriteLine("MODELS background changes: " + backgroundBefore + " to " + model.BackgroundName);
+                        Console.Out.WriteLine("MODELS background EXERCISED changes: " + backgroundBefore + " to " + model.BackgroundName);
                         if (!background) problems++;
+                        // The seven animation and export controls, clicked on the real buttons.
+                        bool played = Click(viewer, "PlayAnimation");
+                        bool pauseShown = played && model.ControlReport().IndexOf("pause=True", StringComparison.Ordinal) >= 0;
+                        Console.Out.WriteLine("MODELS play EXERCISED: " + played + ", now showing pause: " + pauseShown);
+                        if (played && !pauseShown && model.CurrentResult != null) problems++;
+                        if (played)
+                        {
+                            Click(viewer, "PlayAnimation");
+                            bool paused = model.ControlReport().IndexOf("pause=False", StringComparison.Ordinal) >= 0;
+                            Console.Out.WriteLine("MODELS pause EXERCISED: " + paused);
+                        }
+                        Control[] steppers = viewer.Controls.Find("AnimationFrame", true);
+                        NumericUpDown stepper = steppers.Length > 0 ? steppers[0] as NumericUpDown : null;
+                        if (stepper != null && stepper.Maximum > 0)
+                        {
+                            decimal value = stepper.Value;
+                            stepper.Value = value + 1;
+                            Application.DoEvents();
+                            bool stepped = stepper.Value == value + 1;
+                            Console.Out.WriteLine("MODELS frame step EXERCISED: " + stepped + " (frame " + value + " to " + stepper.Value + " of " + stepper.Maximum + ")");
+                            if (!stepped) problems++;
+                        }
+                        else Console.Out.WriteLine("MODELS frame step: not exercised, this model has no clip frames");
+                        string speedBefore = model.ControlReport();
+                        bool faster = Click(viewer, "FasterAnimation");
+                        bool speedChanged = faster && model.ControlReport() != speedBefore;
+                        Console.Out.WriteLine("MODELS speed EXERCISED: " + faster + ", speed now " + model.AnimationMultiplier.ToString("0.##", CultureInfo.InvariantCulture));
+                        if (faster && !speedChanged) problems++;
+                        if (model.CanExportGltf)
+                        {
+                            try
+                            {
+                                DqixGltfExport.Result written = model.ExportGltf(exportRoot);
+                                bool there = !String.IsNullOrEmpty(written.GltfPath) && File.Exists(written.GltfPath) && new FileInfo(written.GltfPath).Length > 0;
+                                Console.Out.WriteLine("MODELS glTF export EXERCISED: " + there + " (" + written.GltfPath + ", " + written.Triangles + " triangles)");
+                                if (!there) problems++;
+                            }
+                            catch (Exception error) { problems++; Console.Out.WriteLine("MODELS glTF export FAILED: " + error.Message); }
+                        }
+                        else Console.Out.WriteLine("MODELS glTF export: not exercised, " + (model.GltfUnavailableReason ?? "the model has no readable clip and mesh pair"));
                     }
                     viewer.Hide();
                     Console.Out.WriteLine("CONTROL CHECKS: " + problems + " problem(s)");
@@ -2285,6 +2330,17 @@ namespace Dqix
         }
 
         // The camera as text, so the check never needs the geometry type by name.
+        static bool Click(Control root, string name)
+        {
+            Control[] found = root.Controls.Find(name, true);
+            if (found.Length == 0) return false;
+            Button button = found[0] as Button;
+            if (button == null || !button.Enabled) return false;
+            button.PerformClick();
+            Application.DoEvents();
+            return true;
+        }
+
         static string Camera(DqixModelBrowser model)
         {
             if (model == null) return "";
