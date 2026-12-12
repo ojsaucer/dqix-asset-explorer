@@ -4585,7 +4585,7 @@
                   {
                       "Name":  "tests/v1-01/Test-DqixWorkspaceContract.ps1",
                       "Area":  "workspace",
-                      "Classification":  "unverified",
+                      "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
 
@@ -4596,7 +4596,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Run on csharp-migration 2026-12-11 against the accepted workspace: 51 checks passed, then the settings folder check failed. The contract maps legacy Settings to a workspace-level preferences folder and writes a flat name in workspace.json; the accepted workspace keeps preferences inside VIEWER_USER_DATA, and it was not modified.",
+                      "Note":  "One workspace contract. Reads an old workspace without writing, adopts in place with one file and no moved bytes, and now moves the theme into workspace.json: a legacy VIEWER_USER_DATA\\preferences file is read and migrated by Upgrade, and the field survives deletion of the old file. Measured 2026-12-12: 73 checks.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
                   },
                   {

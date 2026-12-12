@@ -31,9 +31,10 @@ newer whole-file copy never replaces newer work.
 
 - Collision has no panel of its own: the Maps geometry export writes the area `.col2` as a separate
   OBJ and its standing line says the surface is not decoded (GUI-01 note).
-- `Test-DqixWorkspaceContract.ps1` stays `unverified`: the accepted workspace keeps `preferences`
-  inside `VIEWER_USER_DATA`, the contract maps legacy `Settings` to a workspace-level folder, and a
-  nested map name is refused. The workspace was not changed (read-only).
+- `Test-DqixWorkspaceContract.ps1` passed on 2026-12-12 with 73 checks. The theme moved into
+  `workspace.json` (`Preferences.DarkMode`): a legacy `VIEWER_USER_DATA\preferences` file is read as it
+  is and migrated by `Upgrade`, and the viewer reads and writes the workspace file when it exists.
+  The accepted workspace was not changed.
 - The model index cache is in `<workspace>\Cache\ModelIndex` and now hits: 1.4 s from the saved index
   against 32.6-39.1 s rebuilds before the footer fix (2026-12-11). A cold workspace still pays one
   build (PERF-02).
@@ -59,6 +60,9 @@ newer whole-file copy never replaces newer work.
   encodes the older entry-bounded rule. The gate stops there (exit 1) and was not widened.
 - Not implemented: the settings move into `workspace.json`. The tree is red on a gate suite and the
   move changes two tests and the workspace contract, so it needs its own green baseline first.
-- PERF-02 has no numbers: `-SelfTest` fails in this session with a GDI+ error while a splitter paints
-  (`SplitContainer.RepaintSplitterRect`). `-SelfCheck` passes all sections, so the control contract is
-  proved without a window; every timing needs a visible window and stays unmeasured.
+- The splitter GDI+ error is guarded: `DqixThemedSplit` drops a resize with no room and records a
+  refused paint instead of showing the error. `tests/ui/Test-DqixThemedSplit.ps1` proves it with 13
+  checks and no window shown.
+- PERF-02 still has no numbers. `-ShellProbe` reports layout only, and `-StartupProbe` did not return
+  inside 300 s on the accepted workspace, so no probe emits the eight timings yet. Nothing is quoted
+  until a probe writes them to a file.
