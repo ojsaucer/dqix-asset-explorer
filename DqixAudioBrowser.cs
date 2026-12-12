@@ -484,12 +484,15 @@ public sealed class DqixAudioBrowser : UserControl
     {
         // A new row is a new decision: queued renders for the old row must not start audio, and a
         // render that belongs to the old row is cancelled.
+        bool wasPlaying = session.IsPlaying || session.IsPaused;
         StopJob();
         session.Invalidate();
         Part part = SelectedPart;
         if (part != null && part.Raw != null)
             status.Text = part.Label + ". " + DqixSsbr.Describe(SliceOf(part.Raw));
         else if (part != null) status.Text = part.Label;
+        // The page says what the selection change did, not only what is selected now.
+        if (wasPlaying) status.Text = (part == null ? "Selection cleared" : part.Label) + ". The previous sound stopped when the selection changed.";
         UpdateButtons();
     }
 

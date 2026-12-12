@@ -815,6 +815,81 @@ namespace Dqix
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
                 }
+                if (HasSwitch(args, "-AudioChecks"))
+                {
+                    int problems = 0;
+                    string audioRoot = Path.Combine(Path.GetTempPath(), "v1-04-audio-check-" + Guid.NewGuid().ToString("N").Substring(0, 12));
+                    Directory.CreateDirectory(audioRoot);
+                    viewer.NavigateTo("Audio");
+                    Application.DoEvents();
+                    DqixAudioBrowser audio = viewer.AudioBrowser;
+                    Pump(120000, delegate { return audio != null && audio.EntryCount > 0; });
+                    if (audio == null) { Console.Out.WriteLine("AUDIO: no audio panel"); viewer.Dispose(); return 1; }
+                    Console.Out.WriteLine("AUDIO page: " + audio.EntryCount + " archive(s), " + audio.StreamCount + " stream(s), " + audio.SampleCount + " sample(s), " + audio.BankCount + " bank(s), " + audio.PartCount + " row(s)");
+                    int playable = -1;
+                    for (int index = 0; index < audio.PartCount && playable < 0; index++)
+                    {
+                        try
+                        {
+                            audio.SelectPart(index);
+                            Application.DoEvents();
+                            byte[] probe = audio.SelectedWav();
+                            if (DqixAudioPreviewSession.ValidatePcmWav(probe).Success) playable = index;
+                        }
+                        catch { }
+                    }
+                    Console.Out.WriteLine("AUDIO selected: row " + playable + " of " + audio.PartCount + " - " + (audio.SelectedPartLabel ?? "(none)") + "; " + audio.StatusText);
+                    if (playable < 0) { Console.Out.WriteLine("AUDIO: no playable PCM WAV in this archive"); }
+                    else
+                    {
+                        DateTime started = DateTime.UtcNow;
+                        audio.PlaySelectedSound();
+                        Application.DoEvents();
+                        Pump(60000, delegate { return audio.IsPlaying; });
+                        Pump(500, delegate { return true; });
+                        Console.Out.WriteLine("AUDIO play EXERCISED: playing=" + audio.IsPlaying + " state=" + audio.PlaybackState + " after " + (int)(DateTime.UtcNow - started).TotalMilliseconds + " ms; " + audio.StatusText);
+                        if (!audio.IsPlaying) problems++;
+                        Pump(700, delegate { return true; });
+                        DateTime stopping = DateTime.UtcNow;
+                        audio.StopPlayback();
+                        Application.DoEvents();
+                        Pump(60000, delegate { return !audio.IsPlaying; });
+                        Console.Out.WriteLine("AUDIO stop EXERCISED: playing=" + audio.IsPlaying + " state=" + audio.PlaybackState + " stop took " + (int)(DateTime.UtcNow - stopping).TotalMilliseconds + " ms; " + audio.StatusText);
+                        if (audio.IsPlaying) problems++;
+                        // A new selection while playing must leave nothing running.
+                        audio.PlaySelectedSound();
+                        Application.DoEvents();
+                        Pump(60000, delegate { return audio.IsPlaying; });
+                        int other = playable == 0 ? 1 : 0;
+                        if (audio.PartCount > 1) audio.SelectPart(other);
+                        Application.DoEvents();
+                        Pump(60000, delegate { return !audio.IsPlaying; });
+                        Console.Out.WriteLine("AUDIO selection change while playing EXERCISED: playing=" + audio.IsPlaying + " state=" + audio.PlaybackState + "; " + audio.StatusText);
+                        if (audio.IsPlaying) problems++;
+                        audio.SelectPart(playable);
+                        Application.DoEvents();
+                        string wavPath = Path.Combine(audioRoot, "selected.wav");
+                        try
+                        {
+                            string hash = audio.ExportSelectedWavTo(wavPath);
+                            Console.Out.WriteLine("AUDIO export EXERCISED: " + audio.StatusText);
+                            byte[] wav = File.ReadAllBytes(wavPath);
+                            int channels = BitConverter.ToInt16(wav, 22), rate = BitConverter.ToInt32(wav, 24), bits = BitConverter.ToInt16(wav, 34);
+                            int dataAt = 0;
+                            for (int at = 12; at + 8 < wav.Length; at += 8 + BitConverter.ToInt32(wav, at + 4))
+                                if (BitConverter.ToInt32(wav, at) == 0x61746164) { dataAt = at; break; }
+                            int dataBytes = dataAt == 0 ? 0 : BitConverter.ToInt32(wav, dataAt + 4);
+                            double seconds = channels > 0 && rate > 0 && bits > 0 ? (double)dataBytes / (channels * (bits / 8) * rate) : 0;
+                            Console.Out.WriteLine("AUDIO export file: " + Path.GetFileName(wavPath) + " " + wav.Length + " bytes, " + channels + " channel(s), " + rate + " Hz, " + bits + "-bit, " + seconds.ToString("0.000") + " s");
+                            Console.Out.WriteLine("AUDIO export hash: " + hash);
+                            if (wav.Length < 44 || channels < 1 || rate < 1) problems++;
+                        }
+                        catch (Exception error) { Console.Out.WriteLine("AUDIO export threw: " + error.Message); problems++; }
+                    }
+                    Console.Out.WriteLine("AUDIO CHECKS: " + problems + " problem(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
                 if (HasSwitch(args, "-ModelOpen"))
                 {
                     // One model, opened by the page and timed. No other check runs, so one number

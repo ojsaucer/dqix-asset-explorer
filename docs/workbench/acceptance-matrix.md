@@ -158,3 +158,21 @@ correctly requires relocation.
 Release flatness: the bundle is intentionally directory-free. The reviewed monster-pilot
 manifest ships as top-level `dqix-monster-naming-pilot-sources.json`; the release verifier
 and `Test-DqixExternalPathBundle.ps1` reject nested paths and extra directories.
+
+## Sprite sources: three counted figures, each with its rule
+
+The same word "sprite source" has been counted three ways. Each figure is true of its own rule, and
+none should replace another.
+
+| figure | rule that produced it | workspace |
+|---|---|---|
+| **1,381 sources; 264 with more than one frame** | every `*.spr`/`*.swar`-bound source read through `DqixSpritePreview.Load`, frames counted one by one; 1,381 of 1,381 scanned | prepared build `b-7cba6c682658` (`dqix-ws-nops2/a5bbe96f69256d97`) |
+| **1,526 sprites, 1,448 decode** | earlier census of the sprite catalogue, before the page was rebuilt | a different, earlier prepared workspace |
+| **1,446 sprite sources** | occurrence census recorded in the gate entry above (line 130) | earlier gate workspace |
+
+The three cannot be reconciled from the records I hold: two of them come from workspaces that are no
+longer on disk, and the census rule for 1,446 is not written down next to its number. One line says
+why: **different workspaces and different rules, and the older rules are not recorded.**
+
+A user quoting a sprite count should quote **1,381** for the current build, with the multi-frame count
+**264** beside it.
