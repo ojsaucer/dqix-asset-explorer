@@ -3095,6 +3095,9 @@ public sealed class DqixArchiveView
         Need(bytes.Length <= MaxArchiveBytes, "Archive size " + bytes.Length + " exceeds " + MaxArchiveBytes + " bytes.");
         string signature = DqixAssetContainers.Signature(bytes);
         DqixArchiveView view;
+        List<DqixGraphics.PacEntry> pac;
+        int countOffsetEntries, countOffsetHeader;
+        byte[] prefixed;
         bool alreadyClassified = false;
         if (signature == "NARC")
         {
@@ -3104,19 +3107,19 @@ public sealed class DqixArchiveView
         {
             view = FromGpc(bytes, source, signature);
         }
-        else if (TryPac(bytes, out List<DqixGraphics.PacEntry> pac))
+        else if (TryPac(bytes, out pac))
         {
             view = FromPac(bytes, source, pac);
         }
-        else if (TryCountOffset(bytes, out int entries, out int header))
+        else if (TryCountOffset(bytes, out countOffsetEntries, out countOffsetHeader))
         {
-            view = FromCountOffset(bytes, source, entries, header);
+            view = FromCountOffset(bytes, source, countOffsetEntries, countOffsetHeader);
         }
-        else if (TryPrefixed(bytes, out byte[] decoded))
+        else if (TryPrefixed(bytes, out prefixed))
         {
             // A 4-byte compression header in front of a GPC1/GPC2/NARC stream, measured on the two
             // effect .gp1 files. The decoded bytes are the container; the prefix is not a member.
-            view = Read(decoded, source + " > decoded");
+            view = Read(prefixed, source + " > decoded");
             view.Kind = "prefixed-" + view.Kind;
             alreadyClassified = true;
         }

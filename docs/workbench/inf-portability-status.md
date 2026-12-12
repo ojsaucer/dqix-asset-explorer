@@ -9,8 +9,8 @@ Every number below was measured on this machine. The command that produced it is
 Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
-- The download is **136,663,552 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `746529a9885a15f18d8d02d9e19b47ceea7a0e715766fd6e2f110c6e08a89d91` for the build of this date.
+- The download is **136,664,064 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
+  `d9fd78ebc8cb8ba1a55291df2ef8f1707a9692ddbfc86f0c595c7094a2a41187` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -24,7 +24,7 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
   notices are installed into `Runtime\tools`; the .NET notices are installed into
   `Runtime\tools\dotnet`. Apicula has no source-availability condition; its source URL is still
   supplied. FFmpeg's notice names its source commit.
-- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 7.5 s. The guard
+- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 6.5 s. The guard
   checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools, APPDATA and the
   user profile.
 - `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **22 checks, 0 failed**, 6.5 s. The first start
@@ -225,8 +225,9 @@ operation is printed as a gap.
 `Test-DqixPublicReadiness.ps1` on this branch: **FAIL** at `Test-DqixHelperDrift.ps1`.
 `DqixModelResources.cs` now matches its compiled copy with **0 differing lines**: the 8 hunks
 (PAC, count-offset and prefixed-container dispatch, the `Kind` setter and the export folder order)
-were copied from `src\DqixDesktop` into the root copy with no other change. `DqixTextureExport.cs`
-kept the stop cleanup in both copies. The suite still fails on `DqixTextureViewer.cs`: **2029 lines
+were copied from `src\DqixDesktop` into the root copy with no other change. Both copies use
+pre-declared locals for the dispatch, because Windows PowerShell 5.1 compiles the root copy with an
+older C# compiler. `DqixTextureExport.cs` kept the stop cleanup in both copies. The suite still fails on `DqixTextureViewer.cs`: **2029 lines
 in 88 hunks** against a reviewed **2020 in 86**. That is a pre-existing batch-load difference from
 `c76e9a2`, not this cycle. The gate stops at that failure, so the suites after it did not run. This
 is a real gate failure, not a pass.
