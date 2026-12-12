@@ -41,14 +41,14 @@ The `structurally_decoded` rule:
 |---|---|
 | rows | 75,342 (70,211 census + 5,131 SDAT) |
 | `identified` = yes | 74,785 |
-| `structurally_decoded` = yes | **44,943** |
+| `structurally_decoded` = yes | **56,286** |
 | `structurally_decoded` = not proved | **7,031** (wrapers proved, payload not decoded: 6,112 text, 664 map, 132 + 91 texture-member, 2 PAC-shaped `.pac`, 30 NARC-at-5) |
 | `structurally_decoded` = no | 656 |
-| `structurally_decoded` = unchecked | **22,712** |
+| `structurally_decoded` = unchecked | **16,935** |
 | `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
 | `standard_format_exportable` = no | 15,930 |
-| families | **32** |
+| families | **33** |
 
 ## By family
 
@@ -173,6 +173,18 @@ A sampled row is promoted on its own probe only. That is why `map` shows 24 of 6
   decoded sizes 160–400 B). Wrapper proved, payload **not proved**.
 
 So a wrapper is now counted as what it is: `not proved`, never `decoded`.
+
+## Text banks, no-stamp rows, and the small families
+
+- **text bank reader** (`Invoke-DqixTextBankReader.ps1`): four framings tested on all 24,009 rows.
+  `bstr` **8,421**, count + text offset **434**, wrapper 83, **none 15,071**. The bin layout's text is
+  real: `apinfo.bin` → `2009/04/13 …`, `btlsys.bin` → `data/bin/lev…`, `charaview4.bin` → `Load…`.
+  See `docs/specs/text-bank-reader.md`.
+- **no-stamp rows** (`Invoke-DqixNoShapeTests.ps1`): of the 3,655 texture-member rows with no stamp,
+  **2,519** are a count-at-zero table (decoded), 461 a u16 table, 670 nothing, 1 an offset table.
+  See `docs/specs/no-shape-tests.md`.
+- **small families**: `unknown` 557 is **printable text 23 of 24** — a naming defect, not a byte
+  problem. `font` and `package` are mostly wrappers. `data-table` and `effect-table` fit no probe.
 
 ## Refusal total
 

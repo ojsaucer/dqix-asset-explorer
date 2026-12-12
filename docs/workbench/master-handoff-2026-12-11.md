@@ -831,3 +831,26 @@ Matrix: 75,342 rows; decoded yes 42,525 (+978); unchecked 32,129; not proved 32;
   160-400 B). Family stays `not proved` for the payload.
 - Matrix: 75,342 rows; decoded **44,943**; not proved **7,031**; unchecked **22,712**; no 656;
   32 families. `unchecked` is **not** under 10,000: 21,521 rows sit in two shapes that need readers.
+
+## Text banks proved, no-stamp rows fitted, sprite list for Agent 3 (Agent 2, 2026-12-12)
+
+**Text bank reader** (`Invoke-DqixTextBankReader.ps1`, four framings on 24,009 rows): `bstr` 8,421
+(string at +12), count + text offset **434** (`apinfo.bin` -> `2009/04/13 ...`, `btlsys.bin` ->
+`data/bin/lev...`, `charaview4.bin` -> `Load...`), wrapper 83, **none 15,071**. `string-bank` and
+`item_tmn` fit nothing in this family, which shows the family name covers at least three shapes.
+`bstr` rows have no exact length, so the string is proved, not the whole record layout.
+
+**No-stamp rows** (`Invoke-DqixNoShapeTests.ps1`): of 3,655 texture-member rows with no stamp,
+**2,519** are a count-at-zero table (decoded, first two offsets checked), 461 a u16 table, 670
+nothing, 1 an offset table.
+
+**Agent 3, sprite exponent bound**: 78 refused rows; **60 carry `wx = 15`**, **15 carry `hy = 9`**,
+3 did not walk. 75 are wrapped. The loader code is untouched. List: `sprite-exponents.csv`.
+
+**Agent 1, census SHA defect**: for all 78 wrapped sprite rows the census SHA-256 matches neither the
+stored bytes nor the payload at +5. Case `sg13_fr.spr` (782 B): census
+`12146d49...f266c8`, stored `f9ab1ec8...e7cf0f`, payload `0d8777f3...45cb41`. Identity must be the
+stored bytes; my reports use it.
+
+**Matrix**: 75,342 rows; decoded **56,286**; not proved **1,465**; no 656; unchecked **16,935**;
+33 families.

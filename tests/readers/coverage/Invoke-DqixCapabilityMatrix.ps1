@@ -16,6 +16,8 @@ param(
     [string]$SpriteCsv,
     [string]$TextureKindCsv,
     [string]$TextShapeCsv,
+    [string]$TextBankCsv,
+    [string]$NoShapeCsv,
     [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +47,14 @@ if ($TextureKindCsv -and (Test-Path -LiteralPath $TextureKindCsv)) {
 $textShape = @{}
 if ($TextShapeCsv -and (Test-Path -LiteralPath $TextShapeCsv)) {
     foreach ($s in (Import-Csv -LiteralPath $TextShapeCsv)) { $textShape[$s.path] = $s }
+}
+$textBank = @{}
+if ($TextBankCsv -and (Test-Path -LiteralPath $TextBankCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $TextBankCsv)) { $textBank[$s.path] = $s }
+}
+$noShapeFit = @{}
+if ($NoShapeCsv -and (Test-Path -LiteralPath $NoShapeCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $NoShapeCsv)) { $noShapeFit[$s.path] = [string]$s.fit }
 }
 
 # Whole families where a reader was run over every row and parsed all of them.
@@ -174,15 +184,22 @@ foreach ($r in $rows) {
             default { $f = 'texture-member-no-shape'; $decoded = 'unchecked'; $decodeBasis = '-' }
         }
     }
-    # text: only a proved shape changes the row, and a wrapper is not content.
-    if ($textShape.ContainsKey($r.path)) {
-        $t = $textShape[$r.path]
-        if ([string]$t.shape -eq 'string-bank' -and [string]$t.proved -eq 'True') {
-            $decoded = 'yes'; $decodeBasis = 'sampled here (string bank proved: offsets inside the row)'
+    # text: the bank reader decides, and a wrapper is not content.
+    if ($textBank.ContainsKey($r.path)) {
+        $b = $textBank[$r.path]
+        switch ([string]$b.shape) {
+            'bstr' { $decoded = 'yes'; $decodeBasis = 'bstr framing (text at +12), the framing the text export reads, 8421 rows' }
+            'count-text-offset' { $decoded = 'yes'; $decodeBasis = 'count + text-offset header proved, 434 rows' }
+            'size-x8-wrapper' { $decoded = 'not proved'; $decodeBasis = 'size-x8 wrapper proved; payload not decoded' }
+            default { }
         }
-        elseif ([string]$t.shape -eq 'size-x8-wrapper') {
-            $decoded = 'not proved'; $decodeBasis = 'size-x8 wrapper proved; payload not decoded'
-        }
+    }
+    # texture-member rows with no stamp: the layout tests say which, if any, fits.
+    if ($textureKind.ContainsKey($r.path) -and $f -eq 'texture-member-no-shape' -and $noShapeFit.ContainsKey($r.path)) {
+        $fit = $noShapeFit[$r.path]
+        if ($fit -like 'count-at-zero*') { $f = 'texture-member-table'; $decoded = 'yes'; $decodeBasis = 'count-at-zero table fits; first two offsets inside the row' }
+        elseif ($fit -eq 'u16-table') { $decoded = 'not proved'; $decodeBasis = 'u16 table (many distinct values, no offset structure)' }
+        elseif ($fit -eq 'offset-table') { $decoded = 'not proved'; $decodeBasis = 'offset table fits; records not decoded' }
     }
     $rowsOut.Add([pscustomobject]@{
             occurrence_id              = $r.occurrence_id
