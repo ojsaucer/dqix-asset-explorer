@@ -6,9 +6,9 @@ not by memory. Receipts live outside the repository, in
 
 | Row | Evidence file | The fact that was re-read |
 |-----|---------------|----------------------------|
-| QA-01 | `public-gate-2026-12-12.txt` | ROM-free gate result line (filled when the run ends) |
-| QA-02 | `data-bound-gate-2026-12-12.txt` | 12 suites: pass and DEFERRED lines (filled when the run ends) |
-| QA-06 | `public-gate-2026-12-12.txt` | registry agreement suite passed inside the gate |
+| QA-01 | `public-gate-2026-12-12.txt` | `PASS: all 119 ROM-free readiness suites with 4 skip report(s)`, `exit=0`, run 2026-12-12 |
+| QA-02 | `data-bound-gate-2026-12-12.txt` | `RESULT: 12 data-bound suite(s); 4 passed; 8 deferred; 0 failed.`, `exit=0`, run 2026-12-12 |
+| QA-06 | `public-gate-2026-12-12.txt` | `Test-DqixTestRegistry.ps1` passed inside the gate; standalone it prints `PASS: 2756 test registry checks (240 scripts, 10 drivers, 119 ROM-free gate suites, 12 data-bound gate suites, 5 unverified)` |
 | QA-04 | `launch-suite-2026-12-12.txt` | `checks 20 failed 0 elapsed_ms 5409`, `exit=0` |
 | QA-20 | `invalid-rom-2026-12-12.log` | `could not start.` + `ROM is too small to be a valid NDS image.`, exit 1 |
 | QA-23 (fail, F-05) | `readonly-dest-2026-12-12.log` | `Unhandled exception. System.UnauthorizedAccessException ...`, exit 127 |
@@ -31,6 +31,12 @@ not by memory. Receipts live outside the repository, in
   `2756 test registry checks (240 scripts, 10 drivers, 119 ROM-free gate suites, 12 data-bound gate
   suites, 5 unverified)`. The failed gate receipt is kept as
   `public-gate-failed-2026-12-12.txt`; a fresh run writes `public-gate-2026-12-12.txt`.
+- **A disk that was 100% full stopped a gate run.** The second run failed at
+  `Test-DqixEndToEndWorkflow.ps1` because `Add-Type` could not write its temporary assembly:
+  `There is not enough space on the disk.` That is an environment fault, not a product fault. I
+  removed my 5 GB `ws-selftest` copy and the scratch builds in `/tmp`, which left 6.7 GB free; the
+  suite then passed alone (45 checks) and the whole gate passed. Receipts: `df` showed `0` free
+  before, and the failed run is `public-gate-failed-2026-12-12.txt`.
 - No pass row lost its evidence. Every file above exists and was read again today.
 - The CSV row needed a new receipt: the Excel row count had lived only in the QA run, so
   `csv-excel-2026-12-12.txt` now records `rows=79366 cols=14`.
