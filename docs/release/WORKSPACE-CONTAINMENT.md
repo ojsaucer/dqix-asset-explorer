@@ -1,44 +1,73 @@
 # Workspace containment audit
 
-Scope: every write the app makes. Source: `src/DqixDesktop`, 142 write calls found by name
-(`Directory.CreateDirectory`, `File.WriteAllText`, `File.WriteAllBytes`, `File.Move`, `File.Copy`,
-`File.Delete`, `Directory.Delete`, `File.Replace`), plus every path root in the tree
-(`GetTempPath`, `CurrentDirectory`, `BaseDirectory`, `SpecialFolder`).
+Goal: every generated resource, cache, runtime support file and diagnostic stays inside the user's
+workspace. Only an export the user asked for goes to a destination the user chose.
 
-## Write groups and verdict
+## Method
 
-| Group | Where the path comes from | Verdict |
-|---|---|---|
-| Stage output (`Preparation/*Stage.cs`, `StageManifest.cs`, `AtomicFile.cs`) | the build folder the wrapper passes as `--out` | inside the workspace |
-| Texture and 2D work folders | `context.Output` under the same build | inside the workspace |
-| Candidate staging (`CandidateStage.cs`, `AtomicFile.cs`) | build folder, `.staging-*` beside the target | inside the workspace |
-| Model cache and pending conversion (`DqixModelResources.cs` 1253, 1623–1625, 1683, 1801, 1821–1861, 2158) | `Paths.CacheRoot`, `PendingOf`, `ReceiptOf` — the workspace layout | inside the workspace |
-| Ship-set cache copies (2158–2247) | `CacheRoot` under the workspace | inside the workspace |
-| Viewer user data (`DqixViewerStartup.cs` 220–376, `DqixTextureViewer.cs` 2148, 2740, 2936, 3120, 5123, 7253–7293) | `Paths.ViewerUserData`, a workspace child that holds locks and the atomic-write part files | inside the workspace |
-| Diagnostics (`Program.cs` 48, 583, 270–303, 506–507) | `Paths.Diagnostics`, `Runtime\tools` | inside the workspace |
-| Export (`DqixTextureExport.cs` 61–385, `DqixTextureViewer.cs` 2515, 3195, `Program.cs` 393, 1109) | the destination the user chose in the save dialog or `-Out` | the user's choice; allowed |
-| ROM read and unpack (`Program.cs` 464) | read only | no write |
+1. Source scan: every `Directory.*` and `File.*` write call in `src/DqixDesktop` (211 calls, 22 files),
+   each read with the variable that supplies its path.
+2. One observed run: the exe started windowed against a prepared workspace, left open for 31 s with the
+   catalog loaded, then closed. A snapshot of every outside folder was taken before and after.
 
-## Rules that hold in code today
+## The observed run (2026-12-12, worktree `dqix-wt-a1`)
+
+| Place | Before | After | Verdict |
+|---|---|---|---|
+| Exe folder (`bin\Release\net10.0-windows`) | 19 files, 4,579,056 bytes | 19 files, 4,579,056 bytes | unchanged |
+| Desktop | 72 entries | 72 entries, same names | unchanged |
+| Documents | 74 entries | 74 entries, same names | unchanged |
+| `%LOCALAPPDATA%\DQIXAssetExplorer` | 3 files, 5,350 bytes | 3 files, 5,350 bytes | unchanged |
+| `<workspace>\Diagnostics` | absent | absent | nothing written |
+| `<workspace>\Runtime\tools` | - | 2 files, 141,149,184 bytes | inside the workspace |
+| `<workspace>\Runtime\bundle` | - | 15 files, 24,647,736 bytes | inside the workspace |
+| `<workspace>\Staging` | - | 0 files | inside the workspace |
+| New folders in `%TEMP%` | - | `v1-a3-shell` | not this app (another agent's shell probe) |
+
+The window painted during that run: handle 11274166, title `DQIX private library - original images and
+previews`, no early exit.
+
+## Every write site, by file
+
+| File | Sites | Path comes from | Verdict |
+|---|---:|---|---|
+| `DqixModelResources.cs` | 47 | `Paths.CacheRoot`, `PendingOf`, `ReceiptOf`, the workspace layout | inside the workspace |
+| `Program.cs` | 38 | `Paths.Diagnostics`, `Runtime\tools`, the export destination named by the user | inside, or the user's choice |
+| `DqixTextureViewer.cs` | 19 | `Paths.ViewerUserData`, the export folder picked in the dialog | inside, or the user's choice |
+| `Preparation/PreparationTransaction.cs` | 16 | the build folder and its `.staging-*` siblings | inside the workspace |
+| `Preparation/TextureStage.cs` | 13 | `outputRoot`, a stage folder of the build | inside the workspace |
+| `Preparation/LibraryStage.cs` | 9 | the stage output folder | inside the workspace |
+| `Preparation/TwoDStage.cs` | 8 | `context.Output` | inside the workspace |
+| `Preparation/PrepareService.cs` | 8 | the scope and build folders | inside the workspace |
+| `Workspace/RuntimeLayout.cs` | 7 | `<workspace>\Runtime\tools` | inside the workspace |
+| `DqixViewerStartup.cs` | 7 | `Paths.ViewerUserData` (locks, atomic part files) | inside the workspace |
+| `DqixTextureExport.cs` | 7 | the export folder, plus `INCOMPLETE.txt` marker inside it | the user's choice |
+| `Shell/DqixShellLayout.cs` | 6 | the workspace layout | inside the workspace |
+| `Preparation/CheckpointStage.cs` | 4 | the checkpoint folder of the build | inside the workspace |
+| `Preparation/CandidateStage.cs` | 4 | the candidates folder and `images/`, `logs/` | inside the workspace |
+| `Preparation/AtomicFile.cs` | 4 | the target file and its `.part`/`.tmp` sibling | inside the workspace |
+| `DqixResearchStore.cs` | 4 | the project folder beside the research store | inside the workspace |
+| `Preparation/MapStage.cs` | 3 | the maps stage folder | inside the workspace |
+| `Preparation/ContextStage.cs` | 3 | the context stage folder | inside the workspace |
+| `Preparation/StageManifest.cs` | 1 | the manifest path given on the command line | the caller's path; the build passes the build folder |
+| `Preparation/ResourceStages.cs` | 1 | the font package folder | inside the workspace |
+| `Preparation/MetadataStage.cs` | 1 | the metadata stage folder | inside the workspace |
+| `Preparation/CandidateNitro.cs` | 1 | the candidates work folder | inside the workspace |
+
+211 sites in 22 files. No site writes beside the exe, into the current directory, into the system TEMP
+root, into Documents or onto the Desktop unless the user chose that folder as an export destination.
+
+## Rules that hold in code
 
 - `ProtectExports` refuses an export destination inside the code folder, the app folder or the ROM
   folder, so a user cannot overwrite the shipped exe or the source ROM.
 - The guarded library (My Documents, Desktop, the app folder, the current folder, the workspace) is
   compared against the export destination and refused when it matches.
-- `-SelfCheck` reports workspace, layout, cache and diagnostics folders; none is created outside the
-  workspace.
-
-## Measured this cycle
-
-- The published exe wrote only two files for the movie probe, both in the destination given with `-Out`:
-  `xenlon_OP_A.mp4` (8,453,544 bytes) and `player.png` (115,446 bytes).
-- Runtime tools land in `<workspace>\Runtime\tools`, not beside the exe: the movie probe printed that
-  path.
-- Nothing was written beside the exe in the publish folder during the window run.
+- The single-file bundle extracts into `<workspace>\Runtime\bundle`, never the system TEMP root.
 
 ## Open
 
-The per-site table names each file and line, but the audit did not yet walk every one of the 142 calls
-with a running app to watch the file system. That walk is the remaining step, and it needs a real
-workspace on a machine where the test may run. Until then this audit states the roots, the rules and
-the three measured runs, not a complete proof.
+The scan gives each site a file and a line and names the variable that supplies its path. Two sites read
+a path from an argument (`-Out`, `-WritePreparationManifest`); both are the caller's choice by design, and
+the build passes a folder inside the build. Not yet done: an observed run for each of the 22 files'
+paths, which needs a full preparation on this machine and is the remaining part of this audit.
