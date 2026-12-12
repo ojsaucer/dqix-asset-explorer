@@ -46,6 +46,31 @@ windowed start is still unmeasured here.
 not one file: it needs its `.cs` copies beside it. That is the embedding item, still open.
 - Contents audit: **not a single file yet.** The publish folder holds 18 files: the exe, `apicula-latest-windows\apicula.exe`, `tools\ffmpeg\ffmpeg.exe`, three JSON rule files, two licence texts, and nine `.cs` helper copies that the build copies but the app does not read at run time.
 
+## Clean preparation run of record, 2026-12-12
+
+The pipeline prepared the owner's ROM again from the tree, with no script run and no hand edit of stage
+output. It finished every stage and validated the launcher in a fresh process:
+
+| Field | Value |
+|---|---|
+| Build | `C:\Users\johnn\Desktop\v1-acceptance\ws-prep3\a5bbe96f69256d97\b-1d73e6bb6acf` |
+| Result | `Preparation complete: launcher validated textures, fonts and candidate-only symbols generated from this ROM.` exit 0 |
+| `assets.csv` | 15,961 data rows |
+| `occurrences.csv` | 20,954 data rows |
+| `.nsbmd` occurrence rows | 9,221 (7,877 distinct source paths). The accepted build `b-251d452f2153` holds 0. |
+| Checkpoint | `checkpoint\viewer-checkpoint.json`, SHA-256 `09B2060C7DA7975E5375CE7B8A1DE58343CD3EE3408143F07BB6A3345ABE27FC` |
+| Recovery stage | examined 4,658 wrappers, recovered 0, 344 review items |
+
+Zero recovery is a true result, not a broken scan. `TEXTURE_EXPORT` already resolves every Nitro payload,
+so no wrapper is left to unwrap. The stage writes `resources.csv`, `review.csv` and `summary.json` with
+the counts. A reader must read zero rows there as "this stage found nothing left to unwrap", never as
+"the ROM has no models". Model rows come from the texture export, and the library stage still stops the
+run when `.nsbmd` rows are 0.
+
+Two defects blocked this run and are fixed: the recovery stage compiled its helper types in two calls
+(so `DqixGraphics` could not see `NarcReader`), and `Initialize-DqixViewerStartup.ps1` line 118 held two
+merged statements, a syntax error that no suite parsed. All 333 root scripts parse now.
+
 ## Build
 
 | Check | Result |
@@ -96,12 +121,21 @@ branch. The owner's test batch holds it, with the three window performance rows.
 
 ## Open tasks
 
-1. Re-run the gate on this branch after the `-StartupProbe` removal.
-2. Merge the newer `v1/01`, `v1/02` and `v1/03` commits, one branch at a time, gate each time.
-3. Build the single-file artifact and audit its contents, dependencies and notices.
-4. Prove workspace confinement by path audit.
-5. Triage the CI workflows.
-6. Tag `v1.0.0-alpha.1` only when its gate passes.
+1. Fix the build-identity defect (notes 55, 56): a build can hold a stage folder with no receipt, and a
+   reused stage is accepted without proof that the current code would write the same output. Before any
+   consumer reads a build, assert for every stage folder that a receipt exists, its key matches, and its
+   files verify; refuse the build and name the folder otherwise. Decide whether `INCOMPLETE.txt` blocks a
+   consumer or only warns.
+2. Single-file identity and embedding: the four-file stop and the tools that must ride inside the exe.
+3. `SCRIPT_STRINGS` in the Text page and the export.
+4. The two refusal proofs on a damaged model and a used export folder.
+5. Merge candidates, not merged and not gated: A3's `-ExportAll`/`-ExportTextures`/`-ExportMusic`
+   (`v1/04-shell` `265d8ac`, `00af047`, `61239b6`), the movie pacing pair (`555cbae`, `89037d2`), the
+   unused-entry skip rule, and the Cancel rule (refuse a cut file, always allow the press).
+6. Merge the newer `v1/01`, `v1/02` and `v1/03` commits, one branch at a time, gate each time.
+7. Prove workspace confinement by path audit.
+8. Triage the CI workflows.
+9. Tag `v1.0.0-alpha.1` only when its gate passes.
 
 ## Model count units
 

@@ -115,7 +115,8 @@ try {
     foreach($name in @('DqixTextureEvidence.cs','DqixAssetContainers.cs','DqixGpcVerifier.cs','DqixGp2Extractor.cs','DqixRuntimeResourceRoles.cs','DqixRawMaterialContext.cs','DqixModelGeometry.cs','DqixModelResources.cs','DqixModelPreview.cs','DqixModelRaster.cs')){$modelOptions.HelperHashes.Add($name,$hashes[$name])}
     $library.ModelOptions=$modelOptions
     $modelOptions.HelperHashes.Add('DqixAreaScenes.cs',$hashes['DqixAreaScenes.cs'])
-    $modelOptions.HelperHashes.Add('DqixMapGeometryExport.cs','DqixCollision.cs',$hashes['DqixMapGeometryExport.cs','DqixCollision.cs'])
+    $modelOptions.HelperHashes.Add('DqixMapGeometryExport.cs',$hashes['DqixMapGeometryExport.cs'])
+    $modelOptions.HelperHashes.Add('DqixCollision.cs',$hashes['DqixCollision.cs'])
     $CancellationToken.ThrowIfCancellationRequested()
     if($library.Items.Count -ne $checkpoint.CanonicalAssets -or $library.OccurrenceCount -ne $checkpoint.Occurrences){throw 'Catalog counts differ from validated checkpoint.'}
     $maps=[Management.Automation.PSObject[]]@()

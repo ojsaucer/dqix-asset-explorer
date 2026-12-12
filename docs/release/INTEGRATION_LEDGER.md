@@ -240,3 +240,63 @@ Paired sources stay as they are, each with a reason, and the release gate now fa
 the root copies bind `PSObject` for the PowerShell host, the `src\DqixDesktop` copies bind `DqixRow`
 for the app. Deleting either side means changing that binding model, which is a design change, not a
 tidy-up.
+
+## 12. Clean preparation run of record
+
+Run 2026-12-12 from the tree, no script run by hand, no stage output edited by hand. Every stage executed
+or verified under its own receipt, then the launcher was validated in a fresh process.
+
+| Field | Value |
+|---|---|
+| Build | `C:\Users\johnn\Desktop\v1-acceptance\ws-prep3\a5bbe96f69256d97\b-1d73e6bb6acf` |
+| Result | `Preparation complete: launcher validated textures, fonts and candidate-only symbols generated from this ROM.` exit 0 |
+| `TEXTURE_LIBRARY\assets.csv` | 15,961 data rows |
+| `TEXTURE_LIBRARY\occurrences.csv` | 20,954 data rows |
+| `.nsbmd` occurrence rows | 9,221, from 7,877 distinct source paths |
+| Checkpoint | `checkpoint\viewer-checkpoint.json`, SHA-256 `09B2060C7DA7975E5375CE7B8A1DE58343CD3EE3408143F07BB6A3345ABE27FC` |
+| Recovery | examined 4,658, recovered 0, 344 review items |
+
+The accepted build `b-251d452f2153` holds 0 `.nsbmd` occurrence rows. This one holds 9,221, so the
+model rows now reach the library. The difference is the texture export: `TEXTURE_EXPORT\files.csv`
+resolves 8,789 `.nsbmd` rows as `nitro-input` and 4,321 as `compressed-expanded`, so the model textures
+are candidates and the library keeps their occurrences.
+
+### What zero recovery means
+
+The recovery stage looks for one narrow kind: an unresolved row whose bytes are a Nitro payload behind
+LZ10 or NARC. On this ROM nothing is left in that state, so it examines 4,658 wrappers, recovers 0 and
+reviews 344. That is a true result and must never read as "the ROM has no such resources". The stage
+writes `resources.csv` (header only), `review.csv` and `summary.json` with the counts, and the log line
+names them. It stopped throwing because a broken scan and an honest zero must not look the same. The
+library stage still throws when `.nsbmd` rows are 0, so a real gap cannot pass.
+
+### Two defects this run found and fixed
+
+1. The recovery stage compiled `DqixAssetContainers` and `DqixGraphics` in two `Add-Type` calls, and the
+   first list left out `DqixGp2Extractor`. A resumed run verifies the earlier stages instead of running
+   them, so no other script had compiled the types first, and the stage died at `Preparing: recovery`.
+   One call now compiles the seven files the texture export compiles, which defines all three types.
+2. `Initialize-DqixViewerStartup.ps1` line 118 held two `HelperHashes.Add` statements merged into one
+   malformed line (`$hashes['a.cs','b.cs']`). The launcher could not parse the file, so the build failed
+   its last check. It is now two calls. All 333 root `*.ps1` files parse.
+
+### Defect that outranks the embedding
+
+Notes 55 and 56 describe a release defect in the preparation identity: a build can carry a stage folder
+with no receipt, and a reused stage is accepted without proof that the current code would write the same
+output. The acceptance build `b-251d452f2153` is exactly that shape: `preparation-identity.json` names a
+`textures` key, three receipts say `Mode: reused` from `b-8cfaa7e078e8`, and `TEXTURE_EXPORT` holds
+12,893 `files.csv` rows, which the note records as 1,009 short of what the current code writes. The fix, endorsed for this pass:
+before any consumer reads a build, assert for every stage folder that exists that (1) a receipt exists,
+(2) its `StageKey` equals the identity's key, and (3) `StageReceipt.Verify` names no problem; refuse the
+build and name the unaccounted folder otherwise. Decide whether `INCOMPLETE.txt` blocks a consumer or
+only warns, and make every viewer say which one it is.
+
+### Merge candidates named, not merged
+
+A3's export work is the candidate for the merge: `v1/04-shell` `265d8ac` (`-ExportAll`, refuse protected
+folders, ask before writing into a folder that holds files, dated subfolder, counts read from disk, stop
+on Cancel), plus `00af047` and `61239b6`. The movie pacing pair `555cbae` and `89037d2` is also a
+candidate. Rules to keep with them: an unused music list entry is skipped and counted, never a refusal
+(note 52, `265d8ac`); a single file write is never cut in half, and Cancel must be pressable at any time
+and stop before the next item (note 59). None of this is merged here, and no gate has run on it.

@@ -265,13 +265,19 @@ Stage 'context' 'TEXTURE_CONTEXT' { & "$PSScriptRoot\Set-DqixCandidateContext.ps
 # discovery script that the library pipeline can call is not part of the release, so a prepared
 # workspace could not depend on it.
 Stage 'recovery' 'TEXTURE_WRAPPED' {
-    if (!('DqixAssetContainers' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
-    if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+    # A resumed run verifies the earlier stages instead of executing them, so this stage cannot count on
+    # another script having compiled these types first. The list is the one the texture export compiles.
+    # One compile call: DqixGraphics needs NarcReader from DqixNarc.cs, and a type added in one call is not
+    # visible to the next.
+    if (!('DqixAssetContainers' -as [type]) -or !('DqixGraphics' -as [type])) {
+        Add-Type -Path @('DqixAssetContainers.cs','DqixNarc.cs','DqixGpcVerifier.cs','DqixExportRules.cs','DqixGp2Extractor.cs','DqixLzDecompressor.cs','DqixGraphics.cs' | ForEach-Object { Join-Path $PSScriptRoot $_ }) -ReferencedAssemblies System.Drawing, System.Core
+    }
     $wrappedRoot = Join-Path $data 'TEXTURE_WRAPPED'
     [IO.Directory]::CreateDirectory((Join-Path $wrappedRoot 'decoded')) | Out-Null
     $records = [Collections.Generic.List[object]]::new()
+    $reviews = [Collections.Generic.List[object]]::new()
     $script:recovered = 0
-    $unresolved = 0
+    $examined = 0
     function Find-WrappedNitro([byte[]]$Bytes, $Root, [string]$Source, [string]$Chain, [string]$Context, [int]$Depth) {
         if ($Depth -gt 8) { throw 'Wrapper nesting exceeds the configured limit.' }
         $magic = [DqixAssetContainers]::Signature($Bytes)
@@ -314,13 +320,26 @@ Stage 'recovery' 'TEXTURE_WRAPPED' {
         }
         if ($bytes.Length -ge 4 -and $bytes[0] -eq 16 -and !$validSprite) {
             # One wrapper that does not decode is a review item, not the end of the whole stage.
+            $examined++
             try { Find-WrappedNitro $bytes $row $row.Source '' ('TEXTURE_EXPORT:' + $row.Parent) 0 }
-            catch { $unresolved++ }
+            catch {
+                $reviews.Add([pscustomobject]@{ Source = $row.Source; SourcePath = $row.Path
+                    OriginalId = 'TEXTURE_EXPORT:' + $row.Id; Reason = 'Wrapper recovery failed: ' + $_.Exception.Message })
+            }
         }
     }
-    if ($records.Count -eq 0) { throw 'No Nitro resources recovered; inspect source selection and headers.' }
-    $records | Export-Csv -LiteralPath (Join-Path $wrappedRoot 'resources.csv') -NoTypeInformation -Encoding UTF8
-    Write-Host ('Wrapper recovery rows: ' + $records.Count + '; unresolvable wrappers: ' + $unresolved)
+    # Zero recovered is a valid result on a ROM whose export already resolved every Nitro payload: the
+    # manifest then carries no row. The counts are written down, so this is a recorded empty result,
+    # never a silent pass. The library stage still has to find the model rows itself.
+    $resourcesPath = Join-Path $wrappedRoot 'resources.csv'
+    if ($records.Count -gt 0) { $records | Export-Csv -LiteralPath $resourcesPath -NoTypeInformation -Encoding UTF8 }
+    else { '"Key","Source","Path","Decoded","Parent","Status","Canonical","Context","IsNitro","WrapperChain","RootOriginalId","DecodedSHA256"' | Set-Content -LiteralPath $resourcesPath -Encoding UTF8 }
+    $reviewPath = Join-Path $wrappedRoot 'review.csv'
+    if ($reviews.Count -gt 0) { $reviews | Export-Csv -LiteralPath $reviewPath -NoTypeInformation -Encoding UTF8 }
+    else { '"Source","SourcePath","OriginalId","Reason"' | Set-Content -LiteralPath $reviewPath -Encoding UTF8 }
+    [ordered]@{ WrapperSourcesExamined = $examined; NitroResources = $records.Count; ReviewItems = $reviews.Count
+        FullGameCompletenessClaimed = $false } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $wrappedRoot 'summary.json') -Encoding UTF8
+    Write-Host ('Wrapper recovery: examined ' + $examined + '; recovered ' + $records.Count + '; unresolved ' + $reviews.Count)
 }
 # The recovery manifest must reach this stage: this is the difference that made a workspace hold zero
 # .nsbmd occurrences while Invoke-DqixLibraryPipeline.ps1 made one that holds them.
