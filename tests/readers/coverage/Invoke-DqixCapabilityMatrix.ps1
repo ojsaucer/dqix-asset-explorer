@@ -19,6 +19,7 @@ param(
     [string]$TextBankCsv,
     [string]$NoShapeCsv,
     [string]$UnnamedCsv,
+    [string]$BeffShapeCsv,
     [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
 )
 $ErrorActionPreference = 'Stop'
@@ -60,6 +61,10 @@ if ($NoShapeCsv -and (Test-Path -LiteralPath $NoShapeCsv)) {
 $unnamed = @{}
 if ($UnnamedCsv -and (Test-Path -LiteralPath $UnnamedCsv)) {
     foreach ($s in (Import-Csv -LiteralPath $UnnamedCsv)) { $unnamed[$s.path] = $s }
+}
+$beffShape = @{}
+if ($BeffShapeCsv -and (Test-Path -LiteralPath $BeffShapeCsv)) {
+    foreach ($s in (Import-Csv -LiteralPath $BeffShapeCsv)) { $beffShape[$s.path] = $s }
 }
 
 # Whole families where a reader was run over every row and parsed all of them.
@@ -211,6 +216,11 @@ foreach ($r in $rows) {
             'count-text-offset' { $f = 'text-unnamed'; $decoded = 'yes'; $decodeBasis = 'count + text-offset header proved on this row' }
             default { $f = 'unnamed-bytes'; $decoded = 'unchecked'; $decodeBasis = 'no framing fits; name says only that the bytes are unnamed' }
         }
+    }
+    # .beff: a 4-byte head and 36 records of 16 bytes, proved on 4 of 4 580-byte rows.
+    if ($beffShape.ContainsKey($r.path)) {
+        $decoded = 'not proved'
+        $decodeBasis = 'head 4 bytes + 36 records of 16 bytes, proved on 4 of 4 580-byte rows; fields not proved'
     }
     # texture-member rows with no stamp: the layout tests say which, if any, fits.
     if ($textureKind.ContainsKey($r.path) -and $f -eq 'texture-member-no-shape' -and $noShapeFit.ContainsKey($r.path)) {

@@ -42,9 +42,9 @@ The `structurally_decoded` rule:
 | rows | 75,342 (70,211 census + 5,131 SDAT) |
 | `identified` = yes | 74,906 |
 | `structurally_decoded` = yes | **56,407** |
-| `structurally_decoded` = not proved | **7,031** (wrapers proved, payload not decoded: 6,112 text, 664 map, 132 + 91 texture-member, 2 PAC-shaped `.pac`, 30 NARC-at-5) |
+| `structurally_decoded` = not proved | **1,469** (map 664, texture-member-no-shape 463, texture-member-lz10 132, texture-member-wrapper 91, text 83, package 32, effect-table 4) |
 | `structurally_decoded` = no | 656 |
-| `structurally_decoded` = unchecked | **16,814** |
+| `structurally_decoded` = unchecked | **16,810** |
 | `standard_format_exportable` = yes | 29,388 |
 | `standard_format_exportable` = not tested | 30,024 |
 | `standard_format_exportable` = no | 15,930 |
@@ -220,6 +220,13 @@ the 4 bytes `01 <u16> 00 00`. The existing `event-script` reader refuses them, s
 its own reader. The check did **not** save a reader. See `docs/specs/scenario-script.md`.
 
 `text` is now 8,938 rows (8,855 decoded, 83 wrappers) and `scenario-script` is 15,071 `unchecked`.
+
+## `.beff`: four 580-byte rows carry the same record shape
+
+A search of all 102 `.beff` rows for another 580-byte file found **`z023120.beff`**. The layout
+`4 + 36 * 16 = 580` now holds on **4 of 4** 580-byte rows, so those 4 move from `unchecked` to
+**`not proved`** (record boundary proved, fields not). The other 98 rows are other sizes and stay
+`unchecked`. See `docs/specs/nat-beff-study.md`.
 
 ## Table families: three readers, no row promoted
 

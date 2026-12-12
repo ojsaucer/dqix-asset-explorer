@@ -52,3 +52,18 @@ under the three-example rule, so nothing is promoted. The family stays `unchecke
 
 **What would settle it:** one more file in the same name group with the same 580-byte shape and the
 same last-record floats, or a source that names the effect fields. Neither exists in this tree.
+
+## Fourth file found: `z023120.beff` (580 B)
+
+The owner asked for a search across all 102 `.beff` rows for another 580-byte file, and there is one:
+
+| row | size | head | records | last record (4 floats) |
+|---|---|---|---|---|
+| `em0200.beff` | 580 | 4 bytes | 36 × 16 | `0.52, 0, 1, 1` |
+| `em0210.beff` | 580 | 4 bytes | 36 × 16 | `0.52, 0, 1, 1` |
+| `em0220.beff` | 580 | 4 bytes | 36 × 16 | `0.52, 0, 0.8, 0.8` |
+| **`z023120.beff`** | **580** | **4 bytes** | **36 × 16** | **`0, 1.3, 1, 1`** |
+
+The layout `4 + 36 * 16 = 580` holds on **4 of 4** 580-byte rows, so the record boundary is proved for
+those rows and they move from `unchecked` to **`not proved`**: the fields inside a record are still
+not shown to mean anything. The 98 other `.beff` rows are not 580 bytes and stay `unchecked`.

@@ -935,3 +935,21 @@ proved and joining would invent a boundary. The strings are a measured reading a
 the only non-printable bytes that recur widely are `0x01` (12,904 rows), `0x10` (12,704) and `0xFF`
 (8,303). **No opcode is named**: a cell's first byte is not an argument count, and no source names
 these codes. Doc: `docs/specs/scenario-strings.md`.
+
+## Cell joins, opcode leads, fourth .beff (Agent 2, 2026-12-12)
+
+**Two string outputs.** `cells.csv` (raw, 94,797 lines, 801,046 chars, 13,457 rows) and
+`joined-lines.csv` (line runs across padded cells, 78,489 lines, 852,128 chars, 13,491 rows, basis
+`not proved`). Joins measured: **23,561** padded-cell-then-text borders; 200 sampled where both sides
+read as text, and every one rebuilds a word: `ata cou`+`ld not b` = `ata could not b`,
+`reen. W`+`ho knows` = `reen. Who knows`, `enza pe`+`rdere or` = `enza perdere or`.
+
+**Opcode lead layouts: no byte reaches 90 percent.** `0x01` top `0x0A 0x00` 3.3% of 12,904 rows;
+`0x10` top `0x0B 0x01` **23.8%** of 12,704; `0xFF` top `0xFF 0xFF` **14.7%** of 8,303. The highest is
+23.8%, so the measurement stops and **nothing is named**.
+
+**Fourth 580-byte `.beff`**: `z023120.beff` exists. `4 + 36*16` holds on 4 of 4 580-byte rows, so those
+4 move to `not proved` (fields not proved). Its last record reads `0, 1.3, 1, 1` as floats.
+
+**Matrix**: 75,342 rows; identified 74,906; decoded 56,407; not proved **1,469**; no 656; unchecked
+**16,810**; 35 families.

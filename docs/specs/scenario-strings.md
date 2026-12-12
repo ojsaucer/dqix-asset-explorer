@@ -65,3 +65,44 @@ thousands of files are **`0x01`, `0x10` and `0xFF`**.
 
 **No opcode is named.** A first byte of a cell is not an argument count, and no source consulted names
 these codes. Naming them needs the argument layout, which this pass does not have.
+
+## Two outputs, two names
+
+| output | file | what it is | basis |
+|---|---|---|---|
+| raw cells | `cells.csv` | one line per cell run, broken at every padded cell | **measured**: 94,797 cells lines from 13,457 rows, 801,046 characters |
+| joined lines | `joined-lines.csv` | a line runs across padded cells until a non-text cell | **not proved**: 78,489 lines from 13,491 rows, 852,128 characters |
+
+The user can see which one is a reading aid: `cells.csv` never invents a join, `joined-lines.csv` does.
+
+## The join, measured
+
+A **join** is a padded cell followed by another text cell: **23,561 joins** across the family. Of those,
+sample size 200 where **both** sides already read as text, read back:
+
+| left | right | joined |
+|---|---|---|
+| `ata cou` | `ld not b` | `ata could not b` |
+| `reen. W` | `ho knows` | `reen. Who knows` |
+| `enza pe` | `rdere or` | `enza perdere or` |
+| `ch dein` | ` Gl<:u>c` | `ch dein Gl<:u>c` |
+| `'e> sur` | ` la cart` | `'e> sur la cart` |
+
+Every sampled join rebuilds a word or a phrase, so the join is a **real boundary inside a cell**, not a
+guess between unrelated data. It stays `not proved` because the join is measured, not explained: no
+field says where a cell ends.
+
+## Opcode lead layouts: no byte reaches 90 percent
+
+For each lead byte, the two bytes that follow it, over every non-text cell:
+
+| lead | top layout | cells | rows with that layout | rows with the lead | share |
+|---|---|---|---|---|---|
+| `0x01` | `0x0A 0x00` | 544 | 424 | 12,904 | **3.3%** |
+| `0x10` | `0x0B 0x01` | 4,285 | 3,023 | 12,704 | **23.8%** |
+| `0xFF` | `0xFF 0xFF` | 19,392 | 1,221 | 8,303 | **14.7%** |
+
+The highest share is `0x10` at **23.8 percent**, so **no layout holds on 90 percent of the rows** and
+the measurement stops here. The rest of each byte's layouts are scattered: `0x01` has 8 layouts under
+4 percent each, and `0xFF` has `0x30 0x01` at 5.7 percent and `0x70 0x01` at 4.6 percent. Nothing is
+named, and no argument width is claimed.

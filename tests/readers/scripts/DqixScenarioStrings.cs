@@ -1,10 +1,16 @@
-// Read-only string extraction for the `scenario-script` family (15,071 census rows).
+// Read-only string extraction and opcode-lead measurement for the `scenario-script` family.
 //
 // The row is a stream of 8-byte cells. A cell is text when every byte is printable ASCII (0x20..0x7E),
-// or when a printable run of 2 or more bytes starts the cell, holds a letter, and the rest of the cell
-// is 0x00 padding. A full cell (8 printable bytes) continues into the next cell, so cells are joined
-// until a padded cell ends the line. Markup (<ADD>, <SHOP=15>, <END>, <:u>, <^e>, <,c>) and the two-byte
-// escape \n are kept as written: no character is invented for them.
+// or when a printable run of 2 or more bytes starts the cell, holds a letter, and the rest is 0x00
+// padding. A full cell continues into the next cell.
+//
+// Two outputs, two names:
+//   cells        - one line per cell run, broken at every padded cell (the raw reading).
+//   joined-lines - a line runs across padded cells until a non-text cell, so a sentence cut by a cell
+//                  boundary is put back together. basis: not proved.
+//
+// The opcode table counts the bytes that FOLLOW each candidate lead byte (0x01, 0x10, 0xFF) inside a
+// non-text cell. No opcode is named: only the layouts are measured.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -60,14 +66,8 @@ public static class DqixScenarioStrings
 
     static bool IsText(byte b) { return b >= 0x20 && b <= 0x7E; }
 
-    static bool HasLetter(string s)
-    {
-        for (int i = 0; i < s.Length; i++) if (char.IsLetter(s[i])) return true;
-        return false;
-    }
-
-    // A line must read as text: three letters, a space, a markup tag or an escape, and no long run of
-    // one repeated character (a padding table such as "UUUUUUUUTU" is not text).
+    // A line must read as text: three letters, a space or a markup tag or a backslash escape, and no
+    // long run of one repeated character (a padding table such as "UUUUUUUUTU" is not text).
     static bool IsLine(string s)
     {
         if (s.Length < 4) return false;
@@ -83,7 +83,13 @@ public static class DqixScenarioStrings
         return s.IndexOf(' ') >= 0 || s.IndexOf('<') >= 0 || s.IndexOf('\\') >= 0;
     }
 
-    // Returns the text of one cell, or null. `full` says the cell had no padding, so the line goes on.
+    static bool HasLetter(string s)
+    {
+        for (int i = 0; i < s.Length; i++) if (char.IsLetter(s[i])) return true;
+        return false;
+    }
+
+    // Returns the text of one cell, or null. `full` says the cell had no padding, so the cell run goes on.
     static string Cell(byte[] b, int at, out bool full)
     {
         full = false;
@@ -98,15 +104,18 @@ public static class DqixScenarioStrings
         return t;
     }
 
+    static readonly byte[] Leads = new byte[] { 0x01, 0x10, 0xFF };
+
     public static int Main(string[] args)
     {
         if (args == null || args.Length < 4)
         {
-            Console.Error.WriteLine("usage: DqixScenarioStrings <rom> <census.csv> <text-banks.csv> <outDir> [minLength]");
+            Console.Error.WriteLine("usage: DqixScenarioStrings <rom> <census.csv> <text-banks.csv> <outDir> [minLength] [joinSample]");
             return 2;
         }
         string romPath = args[0], censusPath = args[1], bankPath = args[2], outDir = args[3];
         int minLength = args.Length > 4 ? int.Parse(args[4], Inv) : 4;
+        int joinSample = args.Length > 5 ? int.Parse(args[5], Inv) : 200;
         if (!File.Exists(romPath)) { Console.Error.WriteLine("ROM not found: " + romPath); return 2; }
         Directory.CreateDirectory(outDir);
 
@@ -115,7 +124,6 @@ public static class DqixScenarioStrings
         Dictionary<string, int> col = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int c = 0; c < rows[0].Length; c++) col[rows[0][c]] = c;
 
-        // Only the rows the text bank reader could not fit are scenario scripts.
         HashSet<string> wanted = new HashSet<string>(StringComparer.Ordinal);
         string[][] banks = ReadCsv(bankPath);
         Dictionary<string, int> bcol = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -126,7 +134,6 @@ public static class DqixScenarioStrings
             if (banks[i][bcol["shape"]] == "none") wanted.Add(banks[i][bcol["path"]]);
         }
 
-        // path -> absolute offset, by walking the container chain.
         Dictionary<string, string[]> byPath = new Dictionary<string, string[]>(StringComparer.Ordinal);
         for (int i = 1; i < rows.Length; i++)
         {
@@ -148,18 +155,30 @@ public static class DqixScenarioStrings
             return o;
         };
 
-        // For the opcode table: the first byte of every cell that is NOT text, counted over cells and
-        // over the rows that carry it. A byte is only reported; nothing is named.
-        long[] opCells = new long[256];
-        int[] opRows = new int[256];
-        bool[] rowHas = new bool[256];
-
-        StringBuilder csv = new StringBuilder();
-        csv.Append("path,size,cells,text_cells,strings,total_chars,max_line,first\n");
+        StringBuilder cellsCsv = new StringBuilder();
+        cellsCsv.Append("path,size,cells,text_cells,cells_lines,total_chars,max_cell_line,first\n");
+        StringBuilder joinedCsv = new StringBuilder();
+        joinedCsv.Append("path,size,joined_lines,joined_chars,max_joined,joins,first\n");
         StringBuilder sample = new StringBuilder();
-        int checkedRows = 0, withText = 0, totalStrings = 0, totalChars = 0, noText = 0, maxLine = 0;
+        StringBuilder joinSamples = new StringBuilder();
+        StringBuilder ops = new StringBuilder();
+
+        // lead byte -> layout (second and third byte) -> cell count, and row coverage
+        Dictionary<int, Dictionary<int, long>> layoutCells = new Dictionary<int, Dictionary<int, long>>();
+        Dictionary<int, Dictionary<int, int>> layoutRows = new Dictionary<int, Dictionary<int, int>>();
+        Dictionary<int, int> rowsWithLead = new Dictionary<int, int>();
+        foreach (byte lead in Leads)
+        {
+            layoutCells[(int)lead] = new Dictionary<int, long>();
+            layoutRows[(int)lead] = new Dictionary<int, int>();
+            rowsWithLead[(int)lead] = 0;
+        }
+
+        int checkedRows = 0, cellRows = 0, cellStrings = 0, cellChars = 0, maxCellLine = 0;
+        int joinedRows = 0, joinedLLines = 0, joinedChars = 0, maxJoined = 0, joins = 0, joinCount = 0;
+        List<string> cells = new List<string>();
+        List<string> joined = new List<string>();
         HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
-        List<string> buffer = new List<string>();
 
         for (int i = 1; i < rows.Length; i++)
         {
@@ -176,76 +195,133 @@ public static class DqixScenarioStrings
             Array.Copy(rom, at, b, 0, size);
             checkedRows++;
 
-            buffer.Clear();
-            int cellsText = 0;
-            int cells = (size + 7) / 8;
-            string current = "";
-            for (int k = 0; k < 256; k++) rowHas[k] = false;
+            cells.Clear();
+            joined.Clear();
+            int textCells = 0, rowJoins = 0;
+            string current = "";      // the cell run
+            string sentence = "";     // the joined run
+            bool lastWasPadded = false;
+            HashSet<int> rowLeads = new HashSet<int>();
+
             for (int c = 0; c + 1 < size; c += 8)
             {
                 bool full;
                 string t = Cell(b, c, out full);
                 if (t == null)
                 {
-                    byte first = b[c];
-                    opCells[first]++;
-                    rowHas[first] = true;
-                    if (current.Length >= minLength && IsLine(current)) buffer.Add(current);
+                    if (current.Length >= minLength && IsLine(current)) cells.Add(current);
+                    if (sentence.Length >= minLength && IsLine(sentence)) joined.Add(sentence);
                     current = "";
+                    sentence = "";
+                    lastWasPadded = false;
+                    // opcode lead measurement
+                    byte lead = b[c];
+                    if (Array.IndexOf(Leads, lead) >= 0 && c + 2 < size)
+                    {
+                        int layout = (b[c + 1] << 8) | b[c + 2];
+                        long n;
+                        layoutCells[(int)lead].TryGetValue(layout, out n);
+                        layoutCells[(int)lead][layout] = n + 1;
+                        if (!rowLeads.Contains((int)lead))
+                        {
+                            rowLeads.Add((int)lead);
+                            int m;
+                            layoutRows[(int)lead].TryGetValue(layout, out m);
+                            layoutRows[(int)lead][layout] = m + 1;
+                        }
+                    }
                     continue;
                 }
-                cellsText++;
+                textCells++;
                 current += t;
+                if (lastWasPadded)
+                {
+                    rowJoins++;
+                    // Only a join where BOTH sides read as text is a sample worth reading back.
+                    if (joinCount < joinSample && sentence.Length >= 4 && IsLine(sentence) && t.Length >= 4 && IsLine(t))
+                    {
+                        joinCount++;
+                        joinSamples.Append("left: [").Append(sentence).Append("] right: [").Append(t).Append("] joined: [").Append(sentence).Append(t).Append("]\n");
+                    }
+                }
+                sentence += t;
+                lastWasPadded = false;
                 if (!full)
                 {
-                    if (current.Length >= minLength && IsLine(current)) buffer.Add(current);
+                    if (current.Length >= minLength && IsLine(current)) cells.Add(current);
                     current = "";
+                    lastWasPadded = true;
                 }
             }
-            if (current.Length >= minLength && IsLine(current)) buffer.Add(current);
-            for (int k = 0; k < 256; k++) if (rowHas[k]) opRows[k]++;
+            if (current.Length >= minLength && IsLine(current)) cells.Add(current);
+            if (sentence.Length >= minLength && IsLine(sentence)) joined.Add(sentence);
+            foreach (int lead in rowLeads) rowsWithLead[lead]++;
 
             int chars = 0, longest = 0;
-            foreach (string s in buffer) { chars += s.Length; if (s.Length > longest) longest = s.Length; }
-            if (longest > maxLine) maxLine = longest;
-            if (buffer.Count > 0) withText++; else noText++;
-            totalStrings += buffer.Count;
-            totalChars += chars;
+            foreach (string s in cells) { chars += s.Length; if (s.Length > longest) longest = s.Length; }
+            if (longest > maxCellLine) maxCellLine = longest;
+            if (cells.Count > 0) cellRows++;
+            cellStrings += cells.Count; cellChars += chars;
+            cellsCsv.Append(Quote(path)).Append(',').Append(size).Append(',').Append((size + 7) / 8).Append(',').Append(textCells)
+                .Append(',').Append(cells.Count).Append(',').Append(chars).Append(',').Append(longest)
+                .Append(',').Append(Quote(cells.Count > 0 ? cells[0] : "")).Append('\n');
 
-            csv.Append(Quote(path)).Append(',').Append(size).Append(',').Append(cells).Append(',').Append(cellsText)
-               .Append(',').Append(buffer.Count).Append(',').Append(chars).Append(',').Append(longest)
-               .Append(',').Append(Quote(buffer.Count > 0 ? buffer[0] : "")).Append('\n');
+            int jchars = 0, jlongest = 0;
+            foreach (string s in joined) { jchars += s.Length; if (s.Length > jlongest) jlongest = s.Length; }
+            if (jlongest > maxJoined) maxJoined = jlongest;
+            if (joined.Count > 0) joinedRows++;
+            joinedLLines += joined.Count; joinedChars += jchars; joins += rowJoins;
+            joinedCsv.Append(Quote(path)).Append(',').Append(size).Append(',').Append(joined.Count).Append(',').Append(jchars)
+                .Append(',').Append(jlongest).Append(',').Append(rowJoins)
+                .Append(',').Append(Quote(joined.Count > 0 ? joined[0] : "")).Append('\n');
 
-            if (withText <= 12 && buffer.Count >= 3 && sample.Length < 4000)
+            if (joinedRows <= 12 && joined.Count > 0 && sample.Length < 4000)
             {
-                sample.Append("--- ").Append(path).Append(" (").Append(size).Append(" B, ").Append(buffer.Count).Append(" strings)\n");
-                for (int k = 0; k < buffer.Count && k < 6; k++) sample.Append("   ").Append(buffer[k]).Append('\n');
+                sample.Append("--- ").Append(path).Append(" (").Append(size).Append(" B, ").Append(joined.Count).Append(" joined lines)\n");
+                for (int k = 0; k < joined.Count && k < 5; k++) sample.Append("   ").Append(joined[k]).Append('\n');
             }
         }
 
-        StringBuilder ops = new StringBuilder();
-        ops.Append("first_byte,cells,rows\n");
-        List<int> order = new List<int>();
-        for (int k = 0; k < 256; k++) if (opCells[k] > 0) order.Add(k);
-        order.Sort(delegate (int a, int b2) { return opCells[b2].CompareTo(opCells[a]); });
-        for (int i = 0; i < order.Count; i++)
+        ops.Append("lead_byte,byte2,byte3,cells,rows_with_this_layout,rows_with_lead,share\n");
+        foreach (byte lead in Leads)
         {
-            int k = order[i];
-            ops.Append("0x").Append(k.ToString("X2", Inv)).Append(',').Append(opCells[k]).Append(',').Append(opRows[k]).Append('\n');
+            Dictionary<int, long> lc = layoutCells[(int)lead];
+            List<int> order = new List<int>(lc.Keys);
+            order.Sort(delegate (int a, int b2) { return lc[b2].CompareTo(lc[a]); });
+            for (int i = 0; i < order.Count && i < 8; i++)
+            {
+                int lay = order[i];
+                int rnum;
+                layoutRows[(int)lead].TryGetValue(lay, out rnum);
+                int total = rowsWithLead[(int)lead];
+                double share = total == 0 ? 0 : Math.Round(100.0 * rnum / total, 1);
+                ops.Append("0x").Append(lead.ToString("X2", Inv))
+                   .Append(",").Append("0x").Append(((lay >> 8) & 0xFF).ToString("X2", Inv))
+                   .Append(",").Append("0x").Append((lay & 0xFF).ToString("X2", Inv))
+                   .Append(",").Append(lc[lay]).Append(',').Append(rnum).Append(',').Append(total).Append(',').Append(share).Append('\n');
+            }
         }
-        File.WriteAllText(Path.Combine(outDir, "opcode-first-bytes.csv"), ops.ToString(), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(outDir, "scenario-strings.csv"), csv.ToString(), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(outDir, "scenario-strings-sample.txt"), sample.ToString(), new UTF8Encoding(false));
-        string summary =
-            "rows read " + checkedRows + "\n" +
-            "  rows with at least one string : " + withText + "\n" +
-            "  strings extracted             : " + totalStrings + "\n" +
-            "  characters extracted          : " + totalChars + "\n" +
-            "  rows with no string           : " + noText + "\n" +
-            "  longest string                : " + maxLine + "\n" +
-            "  strings per row (average)     : " + (checkedRows == 0 ? 0 : Math.Round((double)totalStrings / checkedRows, 2)) + "\n";
-        File.WriteAllText(Path.Combine(outDir, "scenario-strings-summary.txt"), summary, new UTF8Encoding(false));
-        Console.Write(summary);
+
+        File.WriteAllText(Path.Combine(outDir, "cells.csv"), cellsCsv.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, "joined-lines.csv"), joinedCsv.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, "joined-lines-sample.txt"), sample.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, "joins-sample.txt"), joinSamples.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(outDir, "opcode-leads.csv"), ops.ToString(), new UTF8Encoding(false));
+
+        StringBuilder summary = new StringBuilder();
+        summary.Append("rows read ").Append(checkedRows).Append('\n');
+        summary.Append("  CELLS (raw): rows ").Append(cellRows).Append(", strings ").Append(cellStrings)
+               .Append(", chars ").Append(cellChars).Append(", longest ").Append(maxCellLine).Append('\n');
+        summary.Append("  JOINED-LINES: rows ").Append(joinedRows).Append(", lines ").Append(joinedLLines)
+               .Append(", chars ").Append(joinedChars).Append(", longest ").Append(maxJoined).Append('\n');
+        summary.Append("  joins (padded cell followed by a text cell): ").Append(joins).Append('\n');
+        summary.Append("  joins where both sides read as text (sampled): ").Append(joinCount).Append('\n');
+        foreach (byte lead in Leads)
+        {
+            summary.Append("  lead 0x").Append(lead.ToString("X2", Inv)).Append(": rows ").Append(rowsWithLead[(int)lead]).Append('\n');
+        }
+        File.WriteAllText(Path.Combine(outDir, "scenario-strings-summary.txt"), summary.ToString(), new UTF8Encoding(false));
+        Console.Write(summary.ToString());
         return 0;
     }
 
