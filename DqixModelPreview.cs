@@ -1403,7 +1403,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             int unavailable = index.Contexts.Count(c => c.LastDisposition.StartsWith("Unavailable", StringComparison.Ordinal));
 
-            SetStatus(matchingContextCount + " matching / " + index.Contexts.Count + " model files | page " + (modelPage + 1) + " of " + PageCount + ". Requested previews: " +
+            SetStatus(matchingContextCount + " matching / " + index.Contexts.Count + " model files (one entry per file named by a texture occurrence) | page " + (modelPage + 1) + " of " + PageCount + ". Requested previews: " +
 
                 verified + " with all textures, " + unavailable + " unavailable. Unopened files are not verified previews. Selecting a file starts its preview.");
 
@@ -3145,7 +3145,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             clipPath = CurrentContext.Animations[clipIndex].Path;
 
-        DqixGltfExport.Result result = DqixGltfExport.Export(CurrentContext.NativePath, clipPath, destinationDirectory);
+        DqixGltfExport.Result result = DqixGltfExport.Export(CurrentContext.NativePath, clipPath, destinationDirectory,
+            CurrentResult == null ? null : CurrentResult.Mesh);
 
         SetStatus(result.Summary);
 

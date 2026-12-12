@@ -77,6 +77,7 @@ public sealed class DqixModelMesh
     public Matrix3D InstanceWorld;
     public Point3D[] BindPositions;
     public int[] JointParent;
+    public string[] JointNames;
     public Matrix3D[] JointRestLocal;
     public Matrix3D[] JointStaticAbove;
     public Matrix3D[] JointInverseBind;
@@ -423,6 +424,7 @@ public static class DqixModelGeometry
                 var inverse = Source(resolve(A(jointInputs.Single(e => A(e, "semantic") == "INV_BIND_MATRIX"), "source")), 16);
                 Check(inverse.Length == names.Length * 16, "Inverse-bind count mismatch.");
                 jointNames = names;
+                result.JointNames = names;
                 jointNodes = new XElement[names.Length];
                 result.JointParent = new int[names.Length];
                 result.JointRestLocal = new Matrix3D[names.Length];

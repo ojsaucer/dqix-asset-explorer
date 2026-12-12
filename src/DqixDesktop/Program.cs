@@ -806,7 +806,7 @@ namespace Dqix
                             {
                                 DqixGltfExport.Result written = model.ExportGltf(exportRoot);
                                 bool there = !String.IsNullOrEmpty(written.GltfPath) && File.Exists(written.GltfPath) && new FileInfo(written.GltfPath).Length > 0;
-                                Console.Out.WriteLine("MODELS glTF export EXERCISED: " + there + " (" + written.GltfPath + ", " + written.Triangles + " triangles)");
+                                Console.Out.WriteLine("MODELS glTF export EXERCISED: " + there + " (" + written.GltfPath + ", " + written.Triangles + " triangles) " + written.Summary);
                                 if (!there) problems++;
                             }
                             catch (Exception error) { problems++; Console.Out.WriteLine("MODELS glTF export FAILED: " + error.Message); }

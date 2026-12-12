@@ -6610,8 +6610,9 @@ public static class DqixGltfExport
     public sealed class Result
     {
         public string GltfPath, BinPath, Summary;
-        public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms, UnskinnedShapes;
+        public int Nodes, Meshes, Skins, Joints, Shapes, Vertices, Triangles, AnimationChannels, SkippedChannels, Animations, Frames, SubstitutedIbms, UnskinnedShapes, SkinnedShapes;
         public int Images, Materials, TexturedMeshes, UntexturedMeshes;
+        public string SkinSkip;
         public long GltfBytes, BinBytes;
     }
 
@@ -6649,14 +6650,16 @@ public static class DqixGltfExport
             + result.Animations + " animation(s) with " + result.AnimationChannels + " channel(s)"
             + (result.SkippedChannels > 0 ? " (" + result.SkippedChannels + " channel(s) skipped as undecodable or off-skeleton)" : String.Empty)
             + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
+            + (result.SkinnedShapes > 0 ? " (" + result.SkinnedShapes + " shape(s) skinned from the preview's own blend)" : String.Empty)
             + (result.UnskinnedShapes > 0 ? " (" + result.UnskinnedShapes + " shape(s) written without skin weights: no JOINTS_0 or WEIGHTS_0)" : String.Empty)
+            + (String.IsNullOrEmpty(result.SkinSkip) ? String.Empty : " (preview skin not used: " + result.SkinSkip + ")")
             + ", " + result.Images + " image(s) and " + result.Materials + " material(s), "
             + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"
             + ", " + result.GltfBytes + " byte(s) of JSON and " + result.BinBytes + " byte(s) of binary.";
     }
 
     // A new directory is required, as with every other export here: no file is overwritten.
-    public static Result Export(string modelPath, string clipPath, string destinationDirectory)
+    public static Result Export(string modelPath, string clipPath, string destinationDirectory, DqixModelMesh skinSource = null)
     {
         Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
@@ -6677,7 +6680,7 @@ public static class DqixGltfExport
             animations.AddRange(DqixNsbca.Read(File.ReadAllBytes(clipPath), clipPath));
         }
 
-        Builder builder = new Builder(model);
+        Builder builder = new Builder(model); builder.SkinSource = skinSource;
         Result result = builder.Build(animations);
         Directory.CreateDirectory(full);
         if (builder.Images.Count > 0)
@@ -6717,6 +6720,8 @@ public static class DqixGltfExport
     sealed class Builder
     {
         readonly DqixNsbmdModel model;
+        public DqixModelMesh SkinSource;
+        public string SkinSkip;
         readonly double[][] world;
         readonly List<byte[]> blobs = new List<byte[]>();
         readonly List<string> accessors = new List<string>();
@@ -6840,21 +6845,30 @@ public static class DqixGltfExport
 
             Dictionary<int, int> meshByShape = new Dictionary<int, int>();
             int unskinnedShapes = 0;
+            int skinnedShapes = 0;
+            int vertexOffset = 0;
             for (int s = 0; s < model.Shapes.Count; s++)
             {
                 DqixNsbmdShape shape = model.Shapes[s];
                 if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
                 Dictionary<int, double> weights = WeightsFor(s);
+                // The viewer's own per-vertex table is preferred: when the preview can pose this model,
+                // the export writes the same blend, so the file is skinned wherever the viewport is.
+                PerVertex perVertex = PerVertexFor(shape, vertexOffset);
+                vertexOffset += shape.Positions.Count;
+                if (perVertex != null) skinnedShapes++;
                 // A shape with no usable skin blend is written without JOINTS_0 and WEIGHTS_0, as a static
                 // mesh, and counted, so the export says how much of the model is unskinned.
-                if (weights.Count == 0) { weights = new Dictionary<int, double>(); unskinnedShapes++; }
-                meshes.Add(MeshJson(shape, weights, s));
+                else if (weights.Count == 0) { weights = new Dictionary<int, double>(); unskinnedShapes++; }
+                meshes.Add(MeshJson(shape, weights, perVertex, s));
                 meshByShape[s] = meshes.Count - 1;
                 vertices += shape.Positions.Count;
                 triangles += shape.Triangles.Count / 3;
             }
             Need(meshes.Count > 0, "No shape of \"" + model.ModelName + "\" could be written as a mesh.");
             result.UnskinnedShapes = unskinnedShapes;
+            result.SkinSkip = SkinSkip;
+            result.SkinnedShapes = skinnedShapes;
 
             // One extra node per written mesh, parented to the bone its skin draws with and carrying
             // mesh and skin, so a reader instantiates the geometry under the skeleton. These nodes are
@@ -6986,7 +7000,7 @@ public static class DqixGltfExport
             return new double[] { x / length, y / length, z / length, w / length };
         }
 
-        string MeshJson(DqixNsbmdShape shape, Dictionary<int, double> weights, int shapeIndex)
+        string MeshJson(DqixNsbmdShape shape, Dictionary<int, double> weights, PerVertex perVertex, int shapeIndex)
         {
             List<float[]> positions = shape.Positions;
             int count = positions.Count;
@@ -7029,26 +7043,25 @@ public static class DqixGltfExport
                 }
                 attributes += ",\"TEXCOORD_0\":" + AddAccessor("VEC2", count, 5126, true, "", uvs, "texture coordinates");
             }
-            if (weights.Count == 0)
+            if (perVertex != null)
             {
-                int bareTarget = shape.Triangles.Count;
-                byte[] bareIndexBlob = new byte[bareTarget * 4];
-                for (int i = 0; i < bareTarget; i++)
+                byte[] jointsBlob = new byte[count * 8];
+                byte[] weightsBlob = new byte[count * 16];
+                for (int i = 0; i < count; i++)
                 {
-                    int index = shape.Triangles[i];
-                    Need(index >= 0 && index < count, "Shape " + shapeIndex + " triangle index " + index + " is outside " + count + " vertices.");
-                    Array.Copy(BitConverter.GetBytes((uint)index), 0, bareIndexBlob, i * 4, 4);
+                    for (int c = 0; c < 4; c++)
+                    {
+                        int joint = perVertex.Joint[i * 4 + c];
+                        Need(joint >= 0 && joint < model.Nodes.Count, "Joint index " + joint + " is outside the node list.");
+                        Array.Copy(BitConverter.GetBytes((ushort)joint), 0, jointsBlob, i * 8 + c * 2, 2);
+                        Array.Copy(BitConverter.GetBytes((float)perVertex.Weight[i * 4 + c]), 0, weightsBlob, i * 16 + c * 4, 4);
+                    }
                 }
-                int bareIndex = AddAccessor("SCALAR", bareTarget, 5125, false, "", bareIndexBlob, "indices");
-                int bareMaterial = MaterialFor(shape);
-                if (bareMaterial >= 0) TexturedMeshes++; else UntexturedMeshes++;
-                StringBuilder bare = new StringBuilder();
-                bare.Append("{\"name\":\"").Append(Escape(String.IsNullOrEmpty(shape.Name) ? "shape" + shapeIndex.ToString(Inv) : shape.Name)).Append('"');
-                bare.Append(",\"primitives\":[{\"attributes\":{").Append(attributes).Append("},\"indices\":").Append(bareIndex);
-                if (bareMaterial >= 0) bare.Append(",\"material\":").Append(bareMaterial.ToString(Inv));
-                bare.Append(",\"mode\":4}]}");
-                return bare.ToString();
+                attributes += ",\"JOINTS_0\":" + AddAccessor("VEC4", count, 5123, false, "", jointsBlob, "joint indices");
+                attributes += ",\"WEIGHTS_0\":" + AddAccessor("VEC4", count, 5126, false, "", weightsBlob, "skin weights");
+                return MeshTail(shape, shapeIndex, attributes);
             }
+            if (weights.Count == 0) return MeshTail(shape, shapeIndex, attributes);
             List<int> joints = new List<int>(weights.Keys);
             joints.Sort();
             byte[] jointBlob = new byte[count * 8];
@@ -7066,7 +7079,13 @@ public static class DqixGltfExport
             }
             attributes += ",\"JOINTS_0\":" + AddAccessor("VEC4", count, 5123, false, "", jointBlob, "joint indices");
             attributes += ",\"WEIGHTS_0\":" + AddAccessor("VEC4", count, 5126, false, "", weightBlob, "skin weights");
+            return MeshTail(shape, shapeIndex, attributes);
+        }
 
+        // Indices, material and the mesh object, shared by the skinned, uniform-skin and static paths.
+        string MeshTail(DqixNsbmdShape shape, int shapeIndex, string attributes)
+        {
+            int count = shape.Positions.Count;
             int target = shape.Triangles.Count;
             byte[] indexBlob = new byte[target * 4];
             for (int i = 0; i < target; i++)
@@ -7087,6 +7106,122 @@ public static class DqixGltfExport
             return json.ToString();
         }
 
+        // Per-vertex skin taken from the viewer's own table, so a model the preview can pose also
+        // exports skinned instead of falling back to one blend for the whole shape.
+        sealed class PerVertex
+        {
+            public int[] Joint;
+            public double[] Weight;
+        }
+
+        int[] jointMatrixMap;
+
+        // A cached preview mesh can lack joint names, so the joints are matched by inverse bind matrix:
+        // each joint's matrix is compared with the inverse of the node's rest world matrix.
+        int[] JointMatrixMap()
+        {
+            if (jointMatrixMap != null) return jointMatrixMap;
+            DqixModelMesh source = SkinSource;
+            if (source == null || source.JointInverseBind == null || source.JointInverseBind.Length == 0) return null;
+            int[] map = new int[source.JointInverseBind.Length];
+            for (int j = 0; j < map.Length; j++)
+            {
+                double[] want = Flat(source.JointInverseBind[j]);
+                int best = -1; double bestDelta = double.MaxValue;
+                for (int n = 0; n < model.Nodes.Count; n++)
+                {
+                    double delta = Delta(want, Inverse3(world[n]));
+                    if (delta < bestDelta) { bestDelta = delta; best = n; }
+                }
+                if (best < 0 || bestDelta > 1e-5)
+                {
+                    SkinSkip = "inverse bind matrix " + j + " matches no node (closest difference " + bestDelta.ToString("0.#########", Inv) + ")";
+                    return null;
+                }
+                map[j] = best;
+            }
+            jointMatrixMap = map;
+            return map;
+        }
+
+        static double[] Flat(Matrix3D m)
+        {
+            return new double[] { m.M11, m.M12, m.M13, m.M21, m.M22, m.M23,
+                                  m.M31, m.M32, m.M33 };
+        }
+
+        // The rotation and scale block of a row-vector 4x4 inverse, in the same order as Flat.
+        static double[] Inverse3(double[] m)
+        {
+            double[] inv = Invert(m);
+            return new double[] { inv[0], inv[1], inv[2], inv[4], inv[5], inv[6], inv[8], inv[9], inv[10] };
+        }
+
+        static double Delta(double[] a, double[] b)
+        {
+            double worst = 0;
+            for (int i = 0; i < 9; i++) worst = Math.Max(worst, Math.Abs(a[i] - b[i]));
+            return worst;
+        }
+        int[] jointNameMap;
+
+        // DAE joint ordinals mapped to node ordinals by joint name. Null when a name has no node.
+        int[] JointNameMap()
+        {
+            if (jointNameMap != null) return jointNameMap;
+            DqixModelMesh source = SkinSource;
+            if (source == null) return null;
+            if (source.JointNames == null || source.JointNames.Length == 0) return null;
+            int[] map = new int[source.JointNames.Length];
+            for (int j = 0; j < map.Length; j++)
+            {
+                int found = -1;
+                for (int n = 0; n < model.Nodes.Count; n++) if (model.Nodes[n].Name == source.JointNames[j]) { found = n; break; }
+                if (found < 0) return null;
+                map[j] = found;
+            }
+            jointNameMap = map;
+            return map;
+        }
+
+        PerVertex PerVertexFor(DqixNsbmdShape shape, int vertexOffset)
+        {
+            DqixModelMesh source = SkinSource;
+            if (source == null) { SkinSkip = "the page had no mesh when it exported"; return null; }
+            if (!DqixModelSkin.Supported(source) || source.InfluenceCount == null) { SkinSkip = "the preview mesh carries no skin table"; return null; }
+            if (source.BindPositions == null) { SkinSkip = "the preview mesh has no bind positions"; return null; }
+            if (vertexOffset + shape.Positions.Count > source.BindPositions.Length) { SkinSkip = "vertex count differs: " + source.BindPositions.Length + " in the preview, " + (vertexOffset + shape.Positions.Count) + " in the shapes"; return null; }
+            int[] map = JointNameMap();
+            if (map == null) map = JointMatrixMap();
+            if (map == null) return null;
+            int count = shape.Positions.Count;
+            PerVertex per = new PerVertex { Joint = new int[count * 4], Weight = new double[count * 4] };
+            for (int v = 0; v < count; v++)
+            {
+                int src = vertexOffset + v;
+                int influences = source.InfluenceCount[src];
+                List<KeyValuePair<int, double>> pairs = new List<KeyValuePair<int, double>>();
+                for (int i = 0; i < influences && i < 5; i++)
+                {
+                    double weight = source.InfluenceWeight[src * 5 + i];
+                    if (weight <= 0) continue;
+                    int joint = source.InfluenceJoint[src * 5 + i];
+                    if (joint < 0 || joint >= map.Length) return null;
+                    pairs.Add(new KeyValuePair<int, double>(map[joint], weight));
+                }
+                pairs.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
+                double total = 0;
+                for (int i = 0; i < pairs.Count && i < 4; i++) total += pairs[i].Value;
+                if (total <= 0) return null;
+                for (int i = 0; i < 4; i++)
+                {
+                    bool has = i < pairs.Count;
+                    per.Joint[v * 4 + i] = has ? pairs[i].Key : 0;
+                    per.Weight[v * 4 + i] = has ? pairs[i].Value / total : 0;
+                }
+            }
+            return per;
+        }
         // The bone a shape is drawn with, from the render script's own skin record. A blended draw has
         // no single bone; the first bone its terms name is used, so the mesh still hangs under the
         // skeleton it belongs to.
