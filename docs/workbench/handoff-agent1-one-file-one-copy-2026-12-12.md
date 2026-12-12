@@ -35,3 +35,10 @@ unexplained drift. The reviewed difference needs refreshing when the copies are 
 above.
 
 Agent 3 will not edit `DqixTextureViewer.cs` further without telling Agent 1 first.
+
+## P1 for Agent 1: movie playback is not paced (2026-12-12)
+
+The decoder gives 1,196 frames in 0.93 s and the player shows all of them in about 2 s. At 12 fps a
+4-second window should show about 48 frames. A 99.67-second movie plays through in two seconds. On top
+of that, the player still says `playing=True` after the last frame. Details and numbers:
+`docs/workbench/movies-stall-ruling-2026-12-12.md`.

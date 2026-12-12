@@ -846,7 +846,7 @@ namespace Dqix
                         audio.PlaySelectedSound();
                         Application.DoEvents();
                         Pump(60000, delegate { return audio.IsPlaying; });
-                        Pump(500, delegate { return true; });
+                        System.Threading.Thread.Sleep(500);
                         Console.Out.WriteLine("AUDIO play EXERCISED: playing=" + audio.IsPlaying + " state=" + audio.PlaybackState + " after " + (int)(DateTime.UtcNow - started).TotalMilliseconds + " ms; " + audio.StatusText);
                         if (!audio.IsPlaying) problems++;
                         Pump(700, delegate { return true; });
@@ -1078,6 +1078,63 @@ namespace Dqix
                     Console.Out.WriteLine("MOVIE CHECKS: " + problems + " problem(s)");
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
+                }
+                if (HasSwitch(args, "-MoviePace"))
+                {
+                    viewer.NavigateTo("Movies");
+                    Application.DoEvents();
+                    Control[] pages = viewer.Controls.Find("MoviesPage", true);
+                    Control page = pages.Length > 0 ? pages[0] : null;
+                    Control[] lists = page == null ? new Control[0] : page.Controls.Find("MovieList", true);
+                    ListBox list = lists.Length > 0 ? lists[0] as ListBox : null;
+                    Pump(120000, delegate { return list != null && list.Items.Count > 0; });
+                    if (list == null) { Console.Out.WriteLine("PACE: no movie list"); viewer.Dispose(); return 1; }
+                    string moviePath = list.Items[0].ToString();
+                    DqixModsMovie container = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
+                    int frameBytes = container.Width * container.Height * 3 / 2;
+                    // The decoder alone: how fast does the pipe really produce frames?
+                    System.Diagnostics.ProcessStartInfo info = new System.Diagnostics.ProcessStartInfo(DqixMovieTools.Locate(),
+                        "-v error -hide_banner -nostdin -i \"" + moviePath + "\" -f rawvideo -pix_fmt yuv420p -")
+                    { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+                    int piped = 0; double pipedSeconds = 0;
+                    using (System.Diagnostics.Process child = System.Diagnostics.Process.Start(info))
+                    {
+                        DateTime begin = DateTime.UtcNow;
+                        byte[] buffer = new byte[frameBytes];
+                        while ((DateTime.UtcNow - begin).TotalSeconds < 3)
+                        {
+                            int read = 0;
+                            while (read < frameBytes)
+                            {
+                                int step = child.StandardOutput.BaseStream.Read(buffer, read, frameBytes - read);
+                                if (step <= 0) break;
+                                read += step;
+                            }
+                            if (read < frameBytes) break;
+                            piped++;
+                        }
+                        pipedSeconds = (DateTime.UtcNow - begin).TotalSeconds;
+                        try { if (!child.HasExited) child.Kill(); } catch (Exception) { }
+                    }
+                    Console.Out.WriteLine("PACE pipe: " + piped + " frame(s) in " + pipedSeconds.ToString("0.00") + " s (" + (piped / pipedSeconds).ToString("0.0") + " fps); container says " + container.Fps + " fps at " + container.Width + "x" + container.Height);
+                    // The player: how many frames does it show in four seconds?
+                    DqixMoviePlayer player = new DqixMoviePlayer();
+                    string started = player.Play(moviePath);
+                    DateTime run = DateTime.UtcNow;
+                    for (int tick = 1; tick <= 8; tick++)
+                    {
+                        System.Threading.Thread.Sleep(500);
+                        Application.DoEvents();
+                        Console.Out.WriteLine("PACE player " + (int)(DateTime.UtcNow - run).TotalMilliseconds + " ms: frames=" + player.FramesShown + " playing=" + player.Playing);
+                    }
+                    DateTime stopping = DateTime.UtcNow;
+                    player.Stop();
+                    Application.DoEvents();
+                    Console.Out.WriteLine("PACE player stop: playing=" + player.Playing + " in " + (int)(DateTime.UtcNow - stopping).TotalMilliseconds + " ms");
+                    Console.Out.WriteLine("PACE player status: " + started);
+                    Console.Out.WriteLine("PACE expected: " + container.Fps + " fps means 4 s shows about " + (int)(container.Fps * 4) + " frames");
+                    viewer.Dispose();
+                    return 0;
                 }
                 if (HasSwitch(args, "-ModelOpen"))
                 {
