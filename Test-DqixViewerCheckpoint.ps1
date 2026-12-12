@@ -7,8 +7,7 @@ if(Test-Path -LiteralPath $root){throw 'Test output must be fresh.'}
 foreach($name in @('base','next','images')){[IO.Directory]::CreateDirectory((Join-Path $root $name))|Out-Null}
 Add-Type -AssemblyName System.Drawing
 if(!('DqixTextureCatalog' -as [type])){
-    # The catalog checks its destination with DqixExportRules, so both sources compile as one unit.
-    Add-Type -Path @("$PSScriptRoot\DqixTextureCatalog.cs", "$PSScriptRoot\DqixExportRules.cs") -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
 }
 $imagePath=Join-Path $root 'images\native.png'
 $bitmap=[Drawing.Bitmap]::new(2,2)
