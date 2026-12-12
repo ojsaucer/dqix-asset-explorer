@@ -7614,6 +7614,241 @@ public static class DqixTextRecords
 // expression, and the animation samplers are the clip's per-frame samples with the clip's own frame
 // rate. A channel the reader could not decode, or one whose target leaves the node list, is counted
 // and left out: nothing is invented to fill a gap.
+// VIS-04: same-container material animation. A model's NSBTA (BTA0/UV SRT tracks) and NSBTP
+// (BTP0/pattern frames) live in the archive the model came from, so a clip binds when it sits in the
+// model's own folder: that is the container the game loads the model from, the same membership rule the
+// texture chain uses. glTF 2.0 has no portable UV-SRT animation channel, so the clip is written beside
+// the glTF as a frame table: the raw channel values and the decoded rotation are proved data, and the
+// transform is not applied to the glTF's texture coordinates.
+public static class DqixMaterialAnimation
+{
+    public const int MaxBytes = 4194304, MaxClips = 64, MaxFrames = 4096;
+
+    public sealed class Track
+    {
+        public string Source, Material;
+        public int Frames;
+        public int[][] Channels;
+        public bool UV, Bound;
+    }
+
+    public sealed class PatternKey
+    {
+        public int Frame;
+        public string Texture, Palette;
+        public bool Resolved;
+        // The PNG written for this key beside the glTF, so a viewer can flip the pattern frames.
+        public string Image;
+    }
+
+    public sealed class PatternTrack
+    {
+        public string Source, Material;
+        public int Frames;
+        public bool Bound;
+        public readonly List<PatternKey> Keys = new List<PatternKey>();
+    }
+
+    public sealed class Clip
+    {
+        public readonly List<Track> Tracks = new List<Track>();
+        public readonly List<PatternTrack> Patterns = new List<PatternTrack>();
+        public readonly List<string> Refused = new List<string>();
+        public int Frames, Keys;
+    }
+
+    // A BTA0/BTP0 track names a material, so the track binds when that material name is in the model's
+    // material dictionary. A name that is not there is kept but marked unbound: the record proves the
+    // target name, not that this model has that material.
+    static bool Names(DqixNsbmdModel model, string name)
+    {
+        if (String.IsNullOrEmpty(name)) return false;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+            if (String.Equals(material.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // A pattern key names a texture and a palette. The model carries the texels when that name is in its
+    // own TEX0, which is what a preview needs; the export says so per key instead of guessing at a file.
+    static bool Carries(DqixNsbmdModel model, string name)
+    {
+        return model != null && !String.IsNullOrEmpty(name) && model.FindTexture(name.Trim()) != null;
+    }
+
+    // Reads every NSBTA and NSBTP beside the model. A file that does not decode is refused by name and
+    // never guessed at; a clip whose material name matches no material of the model is kept but marked
+    // unbound, because the name proves which material it targets and nothing else.
+    public static Clip Scan(string modelPath, DqixNsbmdModel model)
+    {
+        Clip clip = new Clip();
+        string folder = Path.GetDirectoryName(Path.GetFullPath(modelPath));
+        if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return clip;
+        foreach (string path in Directory.GetFiles(folder, "*.nsbta"))
+        {
+            if (clip.Tracks.Count >= MaxClips) break;
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length == 0 || bytes.Length > MaxBytes) throw new InvalidDataException("NSBTA size " + bytes.Length + " is outside the reader's limit.");
+                foreach (DqixAreaScenes.MaterialTrack track in DqixAreaScenes.ReadMaterialTracks(bytes, true))
+                {
+                    if (clip.Tracks.Count >= MaxClips) break;
+                    if (track.Frames <= 0 || track.Frames > MaxFrames) throw new InvalidDataException("NSBTA track declares " + track.Frames + " frames.");
+                    clip.Tracks.Add(new Track
+                    {
+                        Source = Path.GetFileName(path), Material = track.Material, Frames = track.Frames,
+                        Channels = track.Channels, UV = track.UV, Bound = Names(model, track.Material)
+                    });
+                    clip.Frames += track.Frames;
+                }
+            }
+            catch (InvalidDataException) { clip.Refused.Add(Path.GetFileName(path)); }
+            catch (IOException) { clip.Refused.Add(Path.GetFileName(path)); }
+        }
+        foreach (string path in Directory.GetFiles(folder, "*.nsbtp"))
+        {
+            if (clip.Patterns.Count >= MaxClips) break;
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length == 0 || bytes.Length > MaxBytes) throw new InvalidDataException("NSBTP size " + bytes.Length + " is outside the reader's limit.");
+                foreach (DqixAreaScenes.Pattern pattern in DqixAreaScenes.ReadPatterns(bytes))
+                {
+                    if (pattern.Frames <= 0 || pattern.Frames > MaxFrames) throw new InvalidDataException("NSBTP pattern declares " + pattern.Frames + " frames.");
+                    foreach (DqixAreaScenes.PatternTrack source in pattern.Tracks)
+                    {
+                        if (clip.Patterns.Count >= MaxClips) break;
+                        PatternTrack track = new PatternTrack
+                        {
+                            Source = Path.GetFileName(path), Material = source.Material, Frames = pattern.Frames,
+                            Bound = Names(model, source.Material)
+                        };
+                        foreach (DqixAreaScenes.PatternKey key in source.Keys)
+                        {
+                            track.Keys.Add(new PatternKey { Frame = key.Frame, Texture = key.Texture, Palette = key.Palette, Resolved = Carries(model, key.Texture) });
+                            clip.Keys++;
+                        }
+                        clip.Patterns.Add(track);
+                    }
+                }
+            }
+            catch (InvalidDataException) { clip.Refused.Add(Path.GetFileName(path)); }
+            catch (IOException) { clip.Refused.Add(Path.GetFileName(path)); }
+        }
+        return clip;
+    }
+
+    // Writes one PNG per pattern key the model carries, so the flipbook can be looked at without the app.
+    public static int ResolveImages(Clip clip, DqixNsbmdModel model, string imageDirectory)
+    {
+        if (clip == null || model == null || clip.Patterns.Count == 0) return 0;
+        Directory.CreateDirectory(imageDirectory);
+        int written = 0;
+        foreach (PatternTrack track in clip.Patterns)
+            foreach (PatternKey key in track.Keys)
+            {
+                if (!key.Resolved || String.IsNullOrEmpty(key.Texture)) continue;
+                DqixNsbmdTexture texture = model.FindTexture(key.Texture.Trim());
+                if (texture == null || texture.Rgba == null) { key.Resolved = false; continue; }
+                string file = "pattern_" + key.Texture.Trim() + ".png";
+                DqixNsbmdExport.WritePng(Path.Combine(imageDirectory, file), texture.Rgba, texture.Width, texture.Height);
+                key.Image = "images/" + file;
+                written++;
+            }
+        return written;
+    }
+
+    public static bool Any(Clip clip)
+    {
+        return clip != null && (clip.Tracks.Count > 0 || clip.Patterns.Count > 0 || clip.Refused.Count > 0);
+    }
+
+    static void Numbers(StringBuilder text, int[] values)
+    {
+        text.Append('[');
+        if (values != null) for (int i = 0; i < values.Length; i++) { if (i > 0) text.Append(','); text.Append(values[i].ToString(CultureInfo.InvariantCulture)); }
+        text.Append(']');
+    }
+
+    static void Text(StringBuilder text, string value)
+    {
+        text.Append('"');
+        foreach (char c in value ?? "") text.Append(c == '"' || c == '\\' ? "\\" + c : c.ToString());
+        text.Append('"');
+    }
+
+    // Writes the frame table beside the glTF. Returns the path, or null when the model carries no clip.
+    public static string Write(Clip clip, string directory, string stem)
+    {
+        if (!Any(clip)) return null;
+        string path = Path.Combine(directory, stem + ".materials.json");
+        StringBuilder text = new StringBuilder();
+        text.Append("{\n  \"model\": "); Text(text, stem);
+        text.Append(",\n  \"rule\": \"a clip binds when it sits in the model's own folder, the container the game loads the model from\",\n");
+        text.Append("  \"proved\": [\"track material name, frame count and every channel value are the stored BTA0/BTP0 values\", \"rotation is sin in the low 16 bits and cos in the high 16 bits, 4096 = 1.0\"],\n");
+        text.Append("  \"raw\": [\"the UV transform is not applied to the glTF: glTF 2.0 has no portable UV-SRT animation channel, so a viewer shows the rest UVs\"],\n");
+        text.Append("  \"materialTracks\": [");
+        for (int t = 0; t < clip.Tracks.Count; t++)
+        {
+            Track track = clip.Tracks[t];
+            if (t > 0) text.Append(',');
+            text.Append("\n    {\"source\": "); Text(text, track.Source);
+            text.Append(", \"material\": "); Text(text, track.Material);
+            text.Append(", \"frames\": ").Append(track.Frames.ToString(CultureInfo.InvariantCulture));
+            text.Append(", \"bound\": ").Append(track.Bound ? "true" : "false");
+            text.Append(", \"uv\": ").Append(track.UV ? "true" : "false");
+            text.Append(", \"scaleX\": "); Numbers(text, track.Channels.Length > 0 ? track.Channels[0] : null);
+            text.Append(", \"scaleY\": "); Numbers(text, track.Channels.Length > 1 ? track.Channels[1] : null);
+            text.Append(", \"translateX\": "); Numbers(text, track.Channels.Length > 3 ? track.Channels[3] : null);
+            text.Append(", \"translateY\": "); Numbers(text, track.Channels.Length > 4 ? track.Channels[4] : null);
+            text.Append(", \"rotationSin\": [");
+            int[] rotation = track.Channels.Length > 2 ? track.Channels[2] : null;
+            for (int f = 0; rotation != null && f < rotation.Length; f++)
+            {
+                if (f > 0) text.Append(',');
+                int sinRaw = rotation[f] & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+                text.Append(sinRaw.ToString(CultureInfo.InvariantCulture));
+            }
+            text.Append("], \"rotationCos\": [");
+            for (int f = 0; rotation != null && f < rotation.Length; f++)
+            {
+                if (f > 0) text.Append(',');
+                int cosRaw = (rotation[f] >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+                text.Append(cosRaw.ToString(CultureInfo.InvariantCulture));
+            }
+            text.Append("]}");
+        }
+        text.Append("],\n  \"patternTracks\": [");
+        for (int t = 0; t < clip.Patterns.Count; t++)
+        {
+            PatternTrack track = clip.Patterns[t];
+            if (t > 0) text.Append(',');
+            text.Append("\n    {\"source\": "); Text(text, track.Source);
+            text.Append(", \"material\": "); Text(text, track.Material);
+            text.Append(", \"frames\": ").Append(track.Frames.ToString(CultureInfo.InvariantCulture));
+            text.Append(", \"bound\": ").Append(track.Bound ? "true" : "false");
+            text.Append(", \"keys\": [");
+            for (int k = 0; k < track.Keys.Count; k++)
+            {
+                if (k > 0) text.Append(',');
+                PatternKey key = track.Keys[k];
+                text.Append("{\"frame\": ").Append(key.Frame.ToString(CultureInfo.InvariantCulture));
+                text.Append(", \"texture\": "); Text(text, key.Texture);
+                text.Append(", \"palette\": "); Text(text, key.Palette);
+                text.Append(", \"resolved\": ").Append(key.Resolved ? "true" : "false");
+                if (!String.IsNullOrEmpty(key.Image)) { text.Append(", \"image\": "); Text(text, key.Image); }
+                text.Append('}');
+            }
+            text.Append("]}");
+        }
+        text.Append("],\n  \"refused\": [");
+        for (int i = 0; i < clip.Refused.Count; i++) { if (i > 0) text.Append(", "); Text(text, clip.Refused[i]); }
+        text.Append("]\n}\n");
+        File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
+        return path;
+    }
+}
+
 public static class DqixGltfExport
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
@@ -7630,6 +7865,9 @@ public static class DqixGltfExport
         // One row per material, so a caller can tell a model with every material textured from one
         // with a single image. A mesh count alone hides that difference.
         public readonly List<MaterialOutcome> MaterialOutcomes = new List<MaterialOutcome>();
+        // VIS-04: the same-container material clip written beside the glTF, and what it holds.
+        public string MaterialClipPath;
+        public int MaterialTracks, BoundMaterialTracks, PatternTracks, MaterialFrames, PatternKeys, RefusedMaterialClips, PatternImages;
         public int TexturedMaterials { get { int n = 0; foreach (MaterialOutcome outcome in MaterialOutcomes) if (outcome.Textured) n++; return n; } }
     }
 
@@ -7737,6 +7975,17 @@ public static class DqixGltfExport
         result.GltfPath = gltfPath; result.BinPath = binPath;
         result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
         result.Summary = Summary(result);
+        // VIS-04: the model's own container may hold NSBTA/NSBTP clips. They are read from the model's
+        // folder and written beside the glTF as a frame table; the summary says what was bound.
+        DqixMaterialAnimation.Clip materialAnimation = DqixMaterialAnimation.Scan(modelPath, model);
+        result.PatternImages = DqixMaterialAnimation.ResolveImages(materialAnimation, model, Path.Combine(full, "images"));
+        result.MaterialClipPath = DqixMaterialAnimation.Write(materialAnimation, full, stem);
+        result.MaterialTracks = materialAnimation.Tracks.Count;
+        result.PatternTracks = materialAnimation.Patterns.Count;
+        result.MaterialFrames = materialAnimation.Frames;
+        result.PatternKeys = materialAnimation.Keys;
+        result.RefusedMaterialClips = materialAnimation.Refused.Count;
+        foreach (DqixMaterialAnimation.Track track in materialAnimation.Tracks) if (track.Bound) result.BoundMaterialTracks++;
         return result;
     }
 

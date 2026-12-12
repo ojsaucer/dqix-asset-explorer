@@ -406,6 +406,41 @@ try {
     $twiceModel = [DqixNsbmd]::Read($unit, 'TST0000.nsbmd')
     Assert 'A label two area archives store with no record is refused' ($null -eq $two.ChainAreaFor('TST0000') -and $two.Attach($twiceModel, 'TST0000') -eq 0 -and $two.AreaConflict -eq 0)
 
+    # VIS-04: the material clip a model's own container holds. The rule is the same membership rule as
+    # the texture chain (a clip binds in the model's folder), and the frame table is the stored values.
+    $clip = New-Object 'DqixMaterialAnimation+Clip'
+    $track = New-Object 'DqixMaterialAnimation+Track'
+    $track.Source = 'TST0000.nsbta'; $track.Material = 'fixture'; $track.Frames = 2; $track.UV = $true; $track.Bound = $true
+    $scaleX = New-Object 'int[]' 2; $scaleX[0] = 4096; $scaleX[1] = 2048
+    $scaleY = New-Object 'int[]' 2; $scaleY[0] = 4096; $scaleY[1] = 4096
+    $rotation = New-Object 'int[]' 2; $rotation[0] = 0x10000000; $rotation[1] = 0x10001FFF
+    $translateX = New-Object 'int[]' 2; $translateX[0] = 0; $translateX[1] = 0
+    $translateY = New-Object 'int[]' 2; $translateY[0] = 0; $translateY[1] = -2048
+    $track.Channels = @($scaleX, $scaleY, $rotation, $translateX, $translateY)
+    $clip.Tracks.Add($track)
+    $clipPath = [DqixMaterialAnimation]::Write($clip, $run, 'fixture')
+    $clipJson = Get-Content -LiteralPath $clipPath -Raw
+    Assert 'A material track writes its stored channels beside the glTF' ($clipJson -match '"scaleX": \[4096,2048\]' -and $clipJson -match '"translateY": \[0,-2048\]')
+    # sin is the low 16 bits and cos the high 16 bits: 0x10000000 is sin 0, cos 1.0, and 0x10001FFF is
+    # sin 0x1FFF (8191) and cos 0x1000 (4096).
+    Assert 'The SRT0 rotation is decoded as sin and cos, 4096 = 1.0' ($clipJson -match '"rotationSin": \[0,8191\]' -and $clipJson -match '"rotationCos": \[4096,4096\]')
+    Assert 'The frame table says the UV transform stays raw' ($clipJson -match 'no portable UV-SRT animation channel')
+
+    # A pattern key the model's own TEX0 carries writes its PNG; a key it does not carry writes none.
+    $patternClip = New-Object 'DqixMaterialAnimation+Clip'
+    $pattern = New-Object 'DqixMaterialAnimation+PatternTrack'
+    $pattern.Source = 'TST0000.nsbtp'; $pattern.Material = 'fixture'; $pattern.Frames = 3; $pattern.Bound = $true
+    $key1 = New-Object 'DqixMaterialAnimation+PatternKey'; $key1.Frame = 0; $key1.Texture = 'fixture'; $key1.Palette = 'fixture'; $key1.Resolved = $true
+    $key2 = New-Object 'DqixMaterialAnimation+PatternKey'; $key2.Frame = 2; $key2.Texture = 'MISSING'; $key2.Palette = 'MISSING'; $key2.Resolved = $false
+    $pattern.Keys.Add($key1); $pattern.Keys.Add($key2)
+    $patternClip.Patterns.Add($pattern)
+    $imageDir = Join-Path $run 'images'
+    $written = [DqixMaterialAnimation]::ResolveImages($patternClip, $fallbackModel, $imageDir)
+    $patternPath = [DqixMaterialAnimation]::Write($patternClip, $run, 'pattern')
+    $patternJson = Get-Content -LiteralPath $patternPath -Raw
+    Assert 'A pattern key the model carries writes its pattern image' ($written -eq 1 -and (Test-Path (Join-Path $imageDir 'pattern_fixture.png')))
+    Assert 'A pattern key the model does not carry writes no image' ($patternJson -match '"texture": "MISSING", "palette": "MISSING", "resolved": false')
+
     Write-Host "PASS: glTF external texture resolution and zone-chain selection; $checks check(s)."
 }
 finally {

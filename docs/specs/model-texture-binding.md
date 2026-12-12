@@ -519,3 +519,66 @@ blender.exe --background --factory-startup --python blender/frames.py -- <clip>.
 The validation harness now sets the scene rate to the glTF's own rate (30 fps, `DQIX_GLTF_FPS`) before it
 imports, and counts keypoints rather than the range difference: `ev_i_star` reports
 `action_frames 120`, 1 action, 13 meshes, 382 triangles, 13 bones, 169 vertex groups, 6 images.
+
+## VIS-04: material animation, NSBTA and NSBTP (2026-12-12)
+
+**The rule.** A material clip binds when it sits in the model's own folder. That folder is the container
+the game loads the model from, so this is the same membership rule the texture chain uses. A track binds
+to a material when the track's material name is in the model's material dictionary; a name that is not
+there is kept and marked `"bound": false`, because the record proves the target name and nothing else.
+A pattern key binds to a texture when that name is in the model's own TEX0; a key without it is marked
+`"resolved": false` and writes no image.
+
+**What is proved.** The track material name, the frame count and every channel value are the stored
+BTA0/BTP0 values, decoded by `DqixAreaScenes.ReadMaterialTracks` and `ReadPatterns`, which the model
+preview already uses. The rotation channel is sin in the low 16 bits and cos in the high 16 bits, 4096 =
+1.0. The pattern key's texture and palette names are the stored PAT0 names.
+
+**What stays raw.** The UV transform is not applied to the glTF. glTF 2.0 has no portable UV-SRT
+animation channel, so a viewer shows the rest UVs and the frame table beside the glTF says what each
+frame holds. Applying the SRT needs the material's wrap and address rule, which is the same limit
+`DqixModelResources.MaterialFrame` records for the preview. NSBMA colour tracks are decoded by the same
+reader but not in this pass. NANR cell animation is not in this pass: the prepared build holds 108
+`.NANR` files under `TEXTURE_2D/pac`, and none is decoded yet.
+
+**Export.** Each export writes `<model>.materials.json` beside the glTF:
+
+```json
+{"model": "b003000", "rule": "a clip binds when it sits in the model's own folder, ...",
+ "proved": [...], "raw": [...],
+ "materialTracks": [{"source": "b003000.nsbta", "material": "Material355", "frames": 17, "bound": true,
+   "uv": true, "scaleX": [...], "scaleY": [...], "translateX": [...], "translateY": [...],
+   "rotationSin": [...], "rotationCos": [...]}],
+ "patternTracks": [{"source": "eb0420.nsbtp", "material": "para_obj2", "frames": 9, "bound": true,
+   "keys": [{"frame": 1, "texture": "eb0420_21", "palette": "eb0420_21", "resolved": true,
+   "image": "images/pattern_eb0420_21.png"}]}],
+ "refused": []}
+```
+
+A model's pattern frames are also written as PNGs under `images/`, so the flipbook can be looked at
+without the app.
+
+**Corpus, prepared build `b-7cba6c682658`** (`animbin/animcensus.exe`, 105 s):
+
+| Measure | Count |
+| --- | --- |
+| Model folders / models | 7,592 / 13,162 |
+| Clip files inside a model folder | 2,186 |
+| Models that read a clip | 718 |
+| Folders with NSBTA / NSBTP | 692 / 48 |
+| NSBTA tracks (bound to a material) | 3,397 (3,392) |
+| NSBTA frames | 171,620 |
+| NSBTP tracks / keys (texels in the model) | 244 / 5,172 (5,172) |
+| Refused clips | 0 |
+| Clip files with no model in their folder | 1,461 |
+
+Two exports were checked by hand: `b003000` (8 NSBTA tracks, 136 frames, `translateY` moves 0 to -2804
+and `scaleY` 2048 to 6827) and `eb0420` (1 NSBTP track, 9 frames, 8 keys alternating `eb0420_21` and
+`eb0420_22`, both PNGs written).
+
+**Reproducible test.** `Test-DqixGltfExternalTexture.ps1` now has 26 checks, five of them VIS-04:
+`A material track writes its stored channels beside the glTF`,
+`The SRT0 rotation is decoded as sin and cos, 4096 = 1.0`,
+`The frame table says the UV transform stays raw`,
+`A pattern key the model carries writes its pattern image`, and
+`A pattern key the model does not carry writes no image`.

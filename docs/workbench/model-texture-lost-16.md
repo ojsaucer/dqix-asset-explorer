@@ -43,7 +43,11 @@ a picture that the owner refused:
 Census at this state: 12,996 models with a mesh, 12,911 with an image, 85 open (24 name in no bank, 61
 two-bank with different content). Before the rule: 12,900 with an image and 97 open.
 
-**What still needs an owner check.** For the 6 models whose candidates were listed as different, open the
-texture in the explorer and confirm the picture matches the model: the rule proves the banks hold the
-same data, not that this bank is the model's own. The other 10 need no check; their labels say the copy
-count and every copy is byte-identical.
+**The six, labelled `differs outside texture bytes`.** The owner's answer on 2026-12-12: these six bind
+and need no owner check, and the label says why. Their texture data is byte-identical once the area
+archive copies are candidate banks too; the difference between their old candidate list and the binding
+is outside the texel bytes, the format, the size and the pixel data. The six are `S04M0003`,
+`X03M0901`, `X03M0902`, `a033751`, `a035042` and `a035043`. Evidence per model: the census reason moved
+from `two-bank, different content` to `has image`, and the exported provenance carries the identical-copy
+count. If any of them ever binds on data that is not byte-identical, the rule refuses it and it returns
+to the open list.
