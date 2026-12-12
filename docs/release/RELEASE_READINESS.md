@@ -22,9 +22,12 @@ folder build does not prove the artifact.
 
 ## Verdict
 
-**Not ready for a public beta.** The beta gate below has three unmet conditions: the packaged
-artifact does not open a prepared workspace (P0), two P1 defects remain open, and the fresh-user
-workflow cannot run until the P0 is fixed.
+One-page sign-off sheet: `BETA-SIGN-OFF.md` (gate RED, 2 of 9, 2026-12-12).
+
+**Not ready for a public beta.** The gate is red: 2 of 9 conditions pass. The packaged artifact does
+not open a prepared workspace (P0), one P1 defect group remains open (F-08, with F-03 and F-05b), no
+executable is verified, and the artifact's exports are not proven. The fresh-user run, offline use
+and QA approval are blocked.
 
 ## Beta gate (directive conditions)
 
