@@ -67,6 +67,11 @@ source change alone.
   Agent 3 and is not used as evidence.
 - The self-test reports `A wait of 120000 ms ended before its condition arrived.` That is the map
   picker's two-minute limit, not a proven hang.
+- **The self-test is unexplained.** Five runs after the 02:23 run printed nothing and wrote no
+  `SELFTEST.txt`, on two workspaces, with and without another instance. The bisect did not answer:
+  a build at `b29cadf` (before `711abf6` added `AutoFlush = true`) answers
+  `SELFTEST FAIL: no prepared workspace`, exit 2, on both workspaces, because it does not know this
+  workspace layout. Nobody should read this row as passed.
 - One viewer from 2026-12-11 14:37 is still open on the owner's desktop: process 20916, elevated,
   waiting on a `Browse For Folder` dialog, with no readable command line. A normal stop is denied and
   the elevation request timed out, so a clean self-test run is still owed.
