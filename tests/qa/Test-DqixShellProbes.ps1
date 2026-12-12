@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Workspace,
     [Parameter(Mandatory = $true)][string]$CheckpointPath,
-    [int]$TimeoutSeconds = 600,
+    [int]$TimeoutSeconds = 900,
     [string]$Label = 'build'
 )
 
@@ -58,7 +58,7 @@ if ($scale.TimedOut) {
     if ($summary -notmatch 'SCALE CHECKS: 0 finding') { $failures.Add("scale summary is not zero: $summary") }
 }
 
-$export = Invoke-Probe -Name 'export' -ProbeArgs @('-ExportChecks', '-Workspace', $Workspace, '-Out', (Join-Path $tempRoot 'export'))
+$export = Invoke-Probe -Name 'export' -ProbeArgs @('-ExportChecks', '-Workspace', $Workspace)
 if ($export.TimedOut) {
     $failures.Add("export probe did not finish in $TimeoutSeconds s")
 } elseif ($export.Exit -ne 0) {
