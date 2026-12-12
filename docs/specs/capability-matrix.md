@@ -75,7 +75,55 @@ The `structurally_decoded` rule:
 | movie | 6 | 6 | 0 | 0 | 0 | no |
 | sound-defines | 4 | 3 | 0 | 1 | 0 | no |
 | minimap-manifest | 3 | 0 | 0 | 0 | 3 | no |
-| audio | 3 | 3 | 0 | 0 | 0 | no |
+| audio | 3 | 3 | 0 | 0 | 0 | yes (WAV, 3 renders) |
+
+## Sampled three per family
+
+Reader: `tests/readers/coverage/Invoke-DqixFamilySamples.ps1`. It takes up to three rows per
+family (sorted by path, so the choice is repeatable), reads the first 4,096 bytes at the true ROM
+offset, and applies the same four probes to every row: LZ10 decode, `NARC` at 0/3/5, `GPC1`/`GPC2`
+at 0/5, and the size-x8 wrapper. **72 rows over 24 families.**
+
+| family | probe result (3 rows unless noted) |
+|---|---|
+| map | **LZ10 decodes (3/3)** |
+| event-script | size-x8 wrapper (3/3) |
+| collision | LZ10 decodes (2), no probe fits (1) |
+| text | size-x8 wrapper (2), no probe fits (1) |
+| font | size-x8 wrapper (2), no probe fits (1) |
+| unknown | printable text (2), no probe fits (1) |
+| package | `GPC2`@0 (1), size-x8 wrapper (1), no probe fits (1) |
+| minimap-manifest | no probe fits (2), size-x8 wrapper (1) |
+| data-table, effect-table, battle-action, script, model, animation, audio, movie, sound-defines, texture, minimap, sprite, texture-member, cell, cell-animation, screen-layer | no probe fits (3/3) |
+
+What this adds and what it does not:
+
+- **The size-x8 wrapper is wider than `.pac` and `.bmmp`**: it also covers text, font, event-script
+  and one package row. This is a pointer for the next pass, not a decode claim.
+- **`map` and `collision` rows are LZ10-packed**, which the census marks `unchecked`. That is a
+  rule the census is missing, not a property of a single file (3 of 3 and 2 of 3 rows).
+- **"no probe fits" is a result, not a failure.** For `audio` the first bytes are an SDAT header, for
+  `script`/`model`/`animation` they are a packed or structured head that these four probes do not
+  test. The rows stay `unchecked`.
+- These 72 rows are **not** promoted to `decoded`. They change `claim_basis` from "one example" to
+  "three sampled rows", which is the point of the exercise.
+
+## Text family first pass
+
+Reader: `tests/readers/coverage/Invoke-DqixTextFamilyPass.ps1`, all **24,009** `text` rows:
+
+| class | rows |
+|---|---|
+| no probe fits (first 8 bytes are neither text nor the wrapper) | **17,857** |
+| size-x8 wrapper | **6,112** |
+| mostly printable | 30 |
+| LZ10 head (`0x10`) | 6 |
+| printable | 4 |
+
+Extensions: `.bin` 23,215, `.mes` 504, `.nat` 290. The 17,857 are mostly id/offset pairs inside a
+string bank, which is the shape the text export already reads (177 of 303 files); this pass proves
+that most text rows are **bank records, not strings**, which is why the family counted as "24,009
+resources" is really a much smaller number of string-bearing files.
 
 ## Families whose claim rests on fewer than three measured examples
 
@@ -89,7 +137,16 @@ The 20 thin families are: `model`, `texture-member`, `script`, `sprite`, `textur
 
 For these, the row states the census rule's result and nothing more. A family claim is not
 extended from one case: `texture` says **yes** on the strength of one checked PNG, and the spec
-says so instead of implying a family-wide proof.
+says so instead of implying a family-wide proof. Since the sampling pass, every one of these now
+has **three sampled rows** with a named probe result (see above); `texture` is the only family
+whose standard-format claim still rests on a single checked file.
+
+## Refusal total
+
+This branch measured its class table on the **pre-fix census**, where the total was **1,141**. After
+Agent 1's two fixes the census total is **1,105**. The 36-row difference is not yet attributed
+because I do not have the new census CSV; when it is available the class study is re-run and both
+repos quote one number.
 
 ## What this matrix does not say
 

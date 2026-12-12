@@ -4,7 +4,11 @@ Reader: `tests/readers/coverage/Invoke-DqixRefusalStudy.ps1` (read-only).
 Measured on the USA release, ROM SHA-256 `a5bbe96f…59b32`. Exit 0 only when every refused row
 has a class with its own evidence and the classes sum to the refused count.
 
-The census refuses 1,141 rows for six reasons. Each row is read at its true ROM offset (member
+**Current census total: 1,105 refusals** (Agent 1 applied the two fixes this study asked for: payload
+length for LZ10, and PAC plus prefixed-magic probes). The six-reason table below was measured on the
+**pre-fix** census and sums to **1,141**; the 36-row difference is not yet attributed, because the
+class study must be re-run on the new census CSV before the two repos quote one number. Use 1,105
+for any headline count. Each row is read at its true ROM offset (member
 offsets are relative to their container, so the reader sums the chain) and put through named
 tests. **No class is a format name unless the project already has that format.** Where a class
 is only a byte pattern, it is called a pattern.

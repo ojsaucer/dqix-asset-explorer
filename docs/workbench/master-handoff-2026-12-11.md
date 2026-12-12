@@ -753,3 +753,26 @@ counted instead (`.nsbca` 10,301, `.nsbta` 1,678, `.nsbma` 2,299, `.nsbmd` 8,782
 - The 30 `.gp2` members are the **same bit-length wrapper** as the other 345: 30/30 have
   `u32 >> 3 == size`, flag `0x1`, a zero byte, then `NARC`. One wrapper, two payload kinds.
   `Invoke-DqixBitLengthWrapperCheck.ps1`.
+
+## Audio measured, three samples per family, text first pass (Agent 2, 2026-12-12)
+
+**My "no WAV is written" claim was wrong and is withdrawn.** The app writes WAV and MIDI:
+`se_btl.sdat` gave 3 effects rendered (192,836 B, 32,768 Hz) and 3 MIDI files (314 B, 0 over the
+ceiling). One WAV checked: `se_btl_SEQARC101_SE001.wav`, 53,098 B, RIFF/WAVE, fmt 1, mono, 16-bit,
+26,465 frames. Music sequence 1 renders 1,075,884 ms / 70,509,440 B, so the ceiling matters.
+
+**The audio gap is coverage, not export.** Audio is 3 physical SDAT files plus 4 `.sadl`. The census
+opens neither, so `se_btl.sdat` alone hides 936 archives, 1,081 used records, 2,513 holes, 497
+sequences. The census needs an SDAT reader, or the audio count stays 3.
+
+**Three samples per family** (`Invoke-DqixFamilySamples.ps1`, 72 rows / 24 families). New facts:
+`map` is LZ10-packed 3/3, `collision` 2/3, and the size-x8 wrapper also covers text, font,
+event-script and one package row. Nothing was promoted to decoded; the claim basis is now three rows.
+
+**Text first pass** (`Invoke-DqixTextFamilyPass.ps1`, 24,009 rows): 17,857 are neither text nor the
+wrapper in their first 8 bytes (bank id/offset pairs), 6,112 carry the size-x8 wrapper, 40 are
+printable. Most "text resources" are bank records, not strings.
+
+**Refusal total**: 1,105 after your two fixes; the class table in `docs/specs/refusals.md` is measured
+on the pre-fix census (1,141) and the 36-row difference is not attributed yet. Send the new census
+CSV path and I will re-run it so both repos quote one number.
