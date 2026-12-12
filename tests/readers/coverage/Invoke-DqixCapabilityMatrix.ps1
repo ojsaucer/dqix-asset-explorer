@@ -229,6 +229,14 @@ foreach ($r in $rows) {
         elseif ($fit -eq 'u16-table') { $decoded = 'not proved'; $decodeBasis = 'u16 table (many distinct values, no offset structure)' }
         elseif ($fit -eq 'offset-table') { $decoded = 'not proved'; $decodeBasis = 'offset table fits; records not decoded' }
     }
+    # Names that say what the bytes are, measured by extension on the unchecked remainder. These run
+    # last so a row promoted by a layout test keeps its proved name.
+    if ($decoded -eq 'unchecked' -and $f -eq 'texture-member-no-shape' -and [string]$r.path -match '\.bcfg$') {
+        $f = 'bcfg-config'; $decodeBasis = 'binary config, head 01 xx 00 00; no framing fits'
+    }
+    if ($decoded -eq 'unchecked' -and $f -eq 'unnamed-bytes' -and [string]$r.path -match '\.svn/') {
+        $f = 'svn-metadata'; $decodeBasis = 'SVN repository file inside the archive (.svn/), not a game resource'
+    }
     $rowsOut.Add([pscustomobject]@{
             occurrence_id              = $r.occurrence_id
             layer                      = $r.layer

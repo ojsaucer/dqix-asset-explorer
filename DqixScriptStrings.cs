@@ -27,8 +27,7 @@ public static class DqixScriptStrings
         "scenario", "event", "evspt_lv5"
     };
 
-    // A joined line stops after this many cells: a join that runs across a whole table is not a line.
-    const int MaxJoinCells = 64;
+
 
     static bool IsText(byte b) { return b >= 0x20 && b <= 0x7E; }
 
@@ -107,7 +106,7 @@ public static class DqixScriptStrings
         int row = 0;
         string current = "";
         string sentence = "";
-        int currentStart = 0, sentenceStart = 0, joinCells = 0;
+        int currentStart = 0, sentenceStart = 0;
         bool lastWasPadded = false;
         int at = 0;
         for (; at + 1 < size; at += 8)
@@ -137,32 +136,7 @@ public static class DqixScriptStrings
             if (sentence.Length == 0) sentenceStart = cellIndex;
             current += t;
             sentence += t;
-            joinCells++;
-            // A raw run also stops at 64 cells: a printable run that goes on for a whole file is not a line.
-            if (current.Length >= MaxJoinCells * 8)
-            {
-                if (current.Length >= 4 && IsLine(current))
-                {
-                    row++;
-                    cells.Append(Quote(sourcePath)).Append(',').Append(Quote(member)).Append(',').Append(row)
-                         .Append(',').Append(currentStart).Append(',').Append(Quote(current)).Append('\n');
-                    cellCount++; chars += current.Length;
-                }
-                current = "";
-            }
             if (lastWasPadded) { row++; }
-            if (joinCells >= MaxJoinCells)
-            {
-                if (sentence.Length >= 4 && IsLine(sentence))
-                {
-                    lines.Append(Quote(sourcePath)).Append(",").Append(Quote(member)).Append(",").Append(row + 1)
-                         .Append(",").Append(sentenceStart).Append(",").Append(cellIndex).Append(",").Append(Quote(sentence)).Append('\n');
-                    lineCount++;
-                }
-                sentence = "";
-                joinCells = 0;
-                lastWasPadded = false;
-            }
             lastWasPadded = false;
             if (!full)
             {

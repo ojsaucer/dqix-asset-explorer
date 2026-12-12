@@ -143,8 +143,9 @@ Stage `strings` (directory `SCRIPT_STRINGS`, upstream `extraction`) runs
 | `summary.json` | counts, and the basis line for each output | — |
 
 `source_path` is relative to `UNPACKED` (`data/data/scenario/C01B0.gp2`), `member` is the member name
-inside the package (`120_it.bin`), and `row` is 1-based. Markup is kept as written. A joined line stops
-after 64 cells and a raw run after 512 characters, so one row is one screen of text, not a whole table.
+inside the package (`120_it.bin`), and `row` is 1-based. Markup is kept as written. **No cap is applied.** A raw run holds every character up to the padded cell that ends it, and a
+joined line runs to the end of its source. A display limit belongs in the page, not in the data: if a
+line is long, the page wraps it.
 
 Scope: the stage reads `.gp2` packages and loose `.bin` files under `scenario`, `event` and
 `evspt_lv5`, and takes only members whose name ends in a language tag (`_en`, `_fr`, `_de`, `_it`,
@@ -154,6 +155,18 @@ separates them.
 
 Measured on a prepared workspace (`b-251d452f2153`): 1,570 sources, 1,477 packages, 45,915 members
 read, 91 loose files, **2 sources refused** (`D06G0.gp2`, `X04P0.gp2`: a package with no members),
-267,583 raw cells and 307,080 joined lines. Read-back from the workspace output:
+212,991 raw cells (**69,246,996 characters**) and 193,158 joined lines. Read-back from the workspace output:
 `..<END>*: Ma tu riesci a vedermi...?\nSenti<,> non <`e> che per caso t<1>interessi di alchimia...?<PAGE>*: ...`
 — the Italian shopkeeper text, with `<PAGE>` and `<END>` kept.
+## File sizes after the caps were removed
+
+Measured with the same 1,570 sources and the caps removed:
+
+| file | bytes |
+|---|---|
+| `cells.csv` | 80,693,802 |
+| `joined-lines.csv` | 80,350,445 |
+| `refusals.csv` | 182 |
+| `summary.json` | 524 |
+
+The two CSVs are large because they now hold every character. No text is truncated.

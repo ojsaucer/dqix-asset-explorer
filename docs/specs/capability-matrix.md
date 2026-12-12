@@ -259,3 +259,34 @@ said "audio: 3 rows", which was three files standing for the whole soundtrack.
 - It does not say a preview exists. `previewable` is **not tested** wherever a viewer surface
   exists, because I did not look at one image.
 - It does not add the populations together. 70,211 is occurrences; physical files are 7,516.
+## Names measured on the two biggest unchecked blocks (2026-12-12)
+
+Both blocks were sampled by extension and by head bytes: 120 rows each, read from the ROM.
+
+`texture-member-no-shape`, 673 unchecked rows. The extension says what they are:
+
+| extension | rows | what the sample shows |
+|---|---|---|
+| `.bcfg` | 640 | head `01 03 00 00 05 05 00 00 00 50 00 03` on 111 of 120 sampled rows; a binary config, no framing fits |
+| `.bncg` | 15 | Nitro cell graphics, unstamped |
+| `.bnsc` | 12 | Nitro cell screen, unstamped |
+| `.bncl` | 6 | Nitro cell palette, unstamped |
+
+The 640 `.bcfg` rows now carry the family name **`bcfg-config`**, still `unchecked`, with the basis
+"binary config, head 01 xx 00 00; no framing fits". The name comes from the extension in the census
+and the head measured in the ROM. No field is named.
+
+`unnamed-bytes`, 436 unchecked rows:
+
+| path shape | rows | what the sample shows |
+|---|---|---|
+| `.svn/` inside the archive | 139 | SVN repository files (`svn:mime-type`, `.svn/entries`), not game resources |
+| `.bin` under `evspt_lv5` | 291 | event script bytes; head `84 00 00 00 81 00 00 10` on the sample, no text framing fits |
+| no extension | 6 | unnamed |
+
+The 139 SVN rows now carry the family name **`svn-metadata`**, still `unchecked`, with the basis
+"SVN repository file inside the archive (.svn/), not a game resource". The 291 `.bin` rows keep the
+name `unnamed-bytes`: their framing is not proved, so nothing is promoted.
+
+Family count: 35 to **37**. Rows 75,342, totals unchanged: decoded 56,407, not proved 1,469, no 656,
+unchecked 16,810.

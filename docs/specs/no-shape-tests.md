@@ -62,3 +62,17 @@ payload at +5. One row:
 All 78 were checked: **0 match the stored bytes, 0 match the payload.** So the census identity for
 those rows is not the bytes on disk. That breaks the rule that identity is the stored bytes, and two
 rows with different stored bytes could compare equal. My own reports use the stored-byte SHA-256.
+## The 673-row remainder, sampled (2026-12-12)
+
+120 rows taken at random from `texture-member-no-shape`, read from the ROM at their census offsets.
+640 of the 673 rows are `.bcfg`. Head bytes of the sample: `01 03 00 00 05 05 00 00 00 50 00 03`, and
+`01 15 00 00` on the others: the same `01 xx 00 00` head as the scenario scripts. Sizes cluster at
+160 B (42 of 120), then 176, 240, 272, 224 and 96 B. **No framing fits**, so the rows stay `unchecked`
+and the family is renamed `bcfg-config`.
+
+## The 436-row remainder, sampled (2026-12-12)
+
+120 rows taken at random from `unnamed-bytes`. 70 are `.bin` under `evspt_lv5` with head
+`84 00 00 00 81 00 00 10`, size 16 on most; 40 are `.svn-base` files with the text `K 13 / svn:mime-ty`;
+1 is `.svn/entries`, printable text. The SVN rows are **not game resources** and are renamed
+`svn-metadata`. The `.bin` rows stay `unnamed-bytes`: no framing is proved.

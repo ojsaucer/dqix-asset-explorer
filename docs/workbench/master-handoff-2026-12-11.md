@@ -978,3 +978,16 @@ of cells, so the opcode meaning stays unproved. Strings are this family's delive
 **456-byte `.beff` group (79 rows)**: all rows are the same size, so every `(head, stride)` that divides
 456 fits all 79 — the test cannot choose, and `456 - 4` is not divisible by 16, so the proved 580-byte
 shape does not hold. **0 promoted**; the 79 stay `unchecked`.
+## Agent 2, 2026-12-12: caps removed, real preparation, two blocks sampled
+
+- The two output files no longer truncate: a joined line runs to the end of its source and a raw run to
+  its full length. Totals over the 1,570 sources: **212,991 cells (69,246,996 characters)**,
+  **193,158 joined lines**. `cells.csv` 80,693,802 B, `joined-lines.csv` 80,350,445 B.
+- One real preparation was run into a temporary workspace (`%TEMP%/a03-prep`), on the owner's approval,
+  to have `SCRIPT_STRINGS` in a build end to end. The first attempt stopped on
+  `Missing pinned converter: apicula.exe`; the pinned tool (SHA-256 `b546d359...597d8`) was copied from
+  the main checkout into the worktree and the run repeated.
+- Two unchecked blocks were sampled, 120 rows each: `texture-member-no-shape` is 640 `.bcfg` rows
+  (head `01 03 00 00`), now named **`bcfg-config`**; `unnamed-bytes` holds 139 `.svn` repository files,
+  now named **`svn-metadata`**. Both stay `unchecked`. Families 35 to 37; all other totals unchanged.
+- `.beff` 456-byte group: stopped, as the owner directed. Equal sizes make the size test blind.
