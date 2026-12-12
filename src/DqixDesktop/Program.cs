@@ -767,14 +767,21 @@ namespace Dqix
             }
             if (HasSwitch(args, "-Identity"))
                 return Identity(args, prepareRom);
+            CheckpointLocator.Scan scan = null;
             if (String.IsNullOrEmpty(checkpoint))
             {
-                located = CheckpointLocator.Find(resolved.Workspace);
+                scan = CheckpointLocator.ScanWorkspace(resolved.Workspace);
+                located = scan.Located;
                 if (located != null) checkpoint = located.Checkpoint;
             }
             if (String.IsNullOrEmpty(checkpoint))
             {
+                // A refusal the user cannot read is a dead end, so the locator's own words are printed.
+                string why = scan != null && scan.Rejected.Count > 0
+                    ? "Why: " + String.Join(" ", scan.Rejected.ToArray()) + Environment.NewLine + Environment.NewLine
+                    : "";
                 string message = "No prepared workspace was found." + Environment.NewLine + Environment.NewLine +
+                                 why +
                                  "Data workspace: " + resolved.Workspace + " (" + resolved.Source + ")" + Environment.NewLine + Environment.NewLine +
                                  "Prepare the ROM once, then start this program again:" + Environment.NewLine + Environment.NewLine +
                                  "  DQIXAssetExplorer.exe -Prepare \"<rom>\" -Workspace \"" + resolved.Workspace + "\"";
@@ -2278,8 +2285,16 @@ namespace Dqix
         static int ShellProbe(string[] args, string sizes)
         {
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
-            CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
-            if (located == null) { Console.Error.WriteLine("No prepared workspace was found under " + resolved.Workspace); return 2; }
+            CheckpointLocator.Scan probeScan = CheckpointLocator.ScanWorkspace(resolved.Workspace);
+            CheckpointLocator.Located located = probeScan.Located;
+            if (located == null)
+            {
+                Console.Error.WriteLine("No prepared workspace was found under " + resolved.Workspace);
+                foreach (string rejected in probeScan.Rejected) Console.Error.WriteLine("Why: " + rejected);
+                if (probeScan.Rejected.Count == 0) Console.Error.WriteLine("Why: no checkpoint was found under a build folder.");
+                return 2;
+            }
+            Console.Out.WriteLine("Build state: " + probeScan.Located.Activation);
             string pictures = Value(args, "-Screenshots");
             if (!String.IsNullOrEmpty(pictures)) Directory.CreateDirectory(pictures);
             StartupResult startup = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });

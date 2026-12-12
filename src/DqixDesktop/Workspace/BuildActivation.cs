@@ -24,7 +24,7 @@ namespace Dqix.Working
         /// <summary>Size bound for one build record, in characters. Above this a record is refused and named.</summary>
         public const int RecordMaxLength = 64 * 1024 * 1024;
 
-        /// <summary>complete, incomplete, damaged, unrecorded or invalid.</summary>
+        /// <summary>complete, stale, incomplete, damaged, unrecorded or invalid.</summary>
         public string State;
         public string Reason;
         public string Build;
@@ -34,8 +34,13 @@ namespace Dqix.Working
         /// A build may be opened when nothing says it is unfinished. A build with no preparation records
         /// at all (a fixture, or a workspace made by another tool) is allowed and named as unrecorded: its
         /// checkpoint is the only evidence there is, so calling it complete would be a claim.
+        ///
+        /// A stage record from older code (state stale) is allowed too, and named. Every stage finished and
+        /// the file is on disk; what moved is the code that wrote it, which happens on any update. Startup
+        /// re-hashes every file it reads, so a stale record is a sentence for the user, not a lock-out.
+        /// A missing record, an unfinished marker and a failed run stay refusals.
         /// </summary>
-        public bool Usable { get { return State == "complete" || State == "unrecorded"; } }
+        public bool Usable { get { return State == "complete" || State == "unrecorded" || State == "stale"; } }
 
         public static BuildActivation Evaluate(string buildDirectory)
         {
@@ -92,10 +97,8 @@ namespace Dqix.Working
                 string recorded = Text(stage, "StageKey"), found = Text(receipt, "StageKey");
                 if (!String.IsNullOrEmpty(recorded) && !String.IsNullOrEmpty(found) && !String.Equals(recorded, found, StringComparison.Ordinal))
                 {
-                    result.State = "damaged";
-                    result.Reason = "Stage " + name + " has a record for different code: its stage key does not match the build's identity.";
+                    // The stage finished, its output is on disk, and only its recorded code version moved.
                     result.Problems.Add("stage key differs: " + name);
-                    return result;
                 }
             }
             if (checkedStages == 0)
@@ -106,6 +109,19 @@ namespace Dqix.Working
             }
             result.State = result.Problems.Count == 0 ? "complete" : "damaged";
             result.Reason = result.State == "complete" ? "Every stage has a record that matches the build's identity." : result.Problems[0];
+            if (result.Problems.Count > 0)
+            {
+                // Refuse only what makes the build unreadable. A stage record from older code is named,
+                // and the build still opens: the preparation finished, so the data is whole.
+                bool unfinished = false;
+                foreach (string problem in result.Problems) if (problem.StartsWith("missing stage record", StringComparison.Ordinal)) unfinished = true;
+                if (!unfinished)
+                {
+                    result.State = "stale";
+                    result.Reason = "This build finished under older code: " + String.Join("; ", result.Problems.ToArray())
+                        + ". Its files are read as they are on disk, and every file the library reads is checked again.";
+                }
+            }
             return result;
         }
 
