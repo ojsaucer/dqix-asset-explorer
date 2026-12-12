@@ -991,3 +991,22 @@ shape does not hold. **0 promoted**; the 79 stay `unchecked`.
   (head `01 03 00 00`), now named **`bcfg-config`**; `unnamed-bytes` holds 139 `.svn` repository files,
   now named **`svn-metadata`**. Both stay `unchecked`. Families 35 to 37; all other totals unchanged.
 - `.beff` 456-byte group: stopped, as the owner directed. Equal sizes make the size test blind.
+
+## Agent 2, 2026-12-12 (continued): reuse cost measured and fixed, first real strings build
+
+- **Reuse cost.** An incremental run decided every finished stage was a hit, then spent the whole build
+  time verifying it: `DqixPreparationFiles.Verify` re-hashes every output file and then walks the whole
+  stage again, and `Hash` re-walked the whole ancestor directory chain for every single file. On this
+  machine one full build does 4,408 s (73.5 min) of stage action over 154,000 files and 1.6 GB.
+- **Fix, measured:** the ancestor check is now done once per directory per Verify/Capture call. Every
+  file is still hashed and every ancestor is still refused if it is a reparse point; no check is dropped.
+  Same stage, same hashes, measured twice in one sitting: **89.81 s before, 29.51 s after** (stage `2d`,
+  13,337 files, 170,477,871 B). `Test-DqixPreparationIncremental.ps1` still passes: 422 checks.
+- `DqixPreparationFiles.cs` is a declared dependency of the `checkpoint` stage only, so this change
+  invalidates the checkpoint stage and nothing else.
+- **First real SCRIPT_STRINGS build:** stage time 56.4 s, 4 files, 161,044,953 B
+  (`cells.csv` 80,693,802, `joined-lines.csv` 80,350,445, `refusals.csv` 182, `summary.json` 524).
+  Counts match the measured run: 212,991 cells, 69,246,996 characters, 193,158 joined lines.
+- New spec `docs/specs/bcfg-family.md`: the consumer symbol is
+  `Object3D::LoadFromCCHROrCMOTArchive(..., BCFG::AnimationRecord*)`, 29 of 640 `.bcfg` rows contain the
+  raw `BCA0` magic, 532 are high-entropy with no magic, and no field is named.

@@ -290,3 +290,20 @@ name `unnamed-bytes`: their framing is not proved, so nothing is promoted.
 
 Family count: 35 to **37**. Rows 75,342, totals unchanged: decoded 56,407, not proved 1,469, no 656,
 unchecked 16,810.
+
+## Resource kinds kept apart (RES-01)
+
+The report never adds these numbers into one claim. Each is counted once, in its own unit:
+
+| kind | count | unit |
+|---|---|---|
+| physical stored files in the ROM | 7,516 | file path |
+| census occurrences (nested members included) | 70,211 | occurrence |
+| SDAT audio entries | 5,131 | sound entry |
+| source-control remnants inside the archives (`.svn/`) | 139 | occurrence |
+| archive reads the census refuses | 1,105 | occurrence |
+| generated workspace output | not a ROM resource | stage output |
+
+The 139 `.svn` occurrences are in the total because they are really in the archive, but they are named
+`svn-metadata` and carry the refusal reason "not a game resource". Executable code and metadata are
+counted in the census as their own families and never as game assets.

@@ -170,3 +170,25 @@ Measured with the same 1,570 sources and the caps removed:
 | `summary.json` | 524 |
 
 The two CSVs are large because they now hold every character. No text is truncated.
+
+## First real preparation build (2026-12-12)
+
+A full preparation was run into a temporary workspace (`%TEMP%\a03-prep`, build `b-8cfaa7e078e8`) and the
+stage wrote `SCRIPT_STRINGS` end to end, through the application's own preparation path.
+
+| item | value |
+|---|---|
+| stage time | **56.4 s** (action), 56.5 s total |
+| `cells.csv` | 80,693,802 B |
+| `joined-lines.csv` | 80,350,445 B |
+| `refusals.csv` | 182 B |
+| `summary.json` | 524 B |
+| total | 161,044,953 B in 4 files |
+
+The counts in that build are the same as the measured run: 1,570 sources, 1,477 packages, 45,915
+members, 91 loose files, 2 refused, 212,991 cells, 69,246,996 characters, 193,158 joined lines.
+
+The stage first failed in a real build with `Cannot add type. The type name 'DqixExportRules' already
+exists.` The preparation runs every stage in one PowerShell session, so a type another stage compiled is
+already loaded. The script now compiles only the types that are absent; two runs in one session were
+proved to work.
