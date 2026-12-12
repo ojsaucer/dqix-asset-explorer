@@ -91,7 +91,8 @@ COVERAGE_TEST_*/
 C5_RELEASE_*/
 VIEWER_USER_DATA/
 UNPACKED/
-Release/
+# The root release staging folder, not the authored docs/release folder.
+/Release/
 Narchive-1.0.2/
 DSBuff/
 .venv/
