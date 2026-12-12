@@ -1489,7 +1489,7 @@ namespace Dqix
             if (!thread.Join(30000)) return name + "|ack=timeout|state=hung|before=" + before + "|after=" + left() + "|left=" + left() + "|total=-1";
             long endTicks = System.Threading.Interlocked.Read(ref stopped);
             long ack = running ? (long)(new DateTime(endTicks, DateTimeKind.Utc) - asked).TotalMilliseconds : -1;
-            string state = running ? (error == null ? "cancelled" : "failed:" + error.GetType().Name) : "completed";
+            string state = error != null ? "failed:" + error.GetType().Name : running ? "cancelled" : "completed";
             int after = left();
             string line = name + "|ack=" + ack + "|state=" + state + "|before=" + before + "|after=" + after + "|left=" + after +
                 "|total=" + (long)(new DateTime(endTicks, DateTimeKind.Utc) - started).TotalMilliseconds;
@@ -1553,6 +1553,21 @@ namespace Dqix
                 if (lower.Contains("texture_library")) return path;
             }
             return null;
+        }
+
+        // The largest file of a kind, so a stop can land inside a copy or a render that is not
+        // already finished before the request.
+        static string FindLargeFile(string workspace, string pattern, long minimumBytes)
+        {
+            string found = null; long size = minimumBytes;
+            foreach (string path in Directory.EnumerateFiles(workspace, pattern, SearchOption.AllDirectories))
+            {
+                long length;
+                try { length = new FileInfo(path).Length; } catch (IOException) { continue; }
+                if (length < size) continue;
+                found = path; size = length;
+            }
+            return found;
         }
 
         static string FindTextureLibrary(string workspace)
@@ -1631,11 +1646,25 @@ namespace Dqix
             Directory.CreateDirectory(root);
             List<string> cleanup = new List<string>();
             cleanup.Add(root);
+            // The worst stop of each operation in this run. A stop above 250 ms is a known limit
+            // only when the operating system blocks the call; it is printed, never hidden.
+            Dictionary<string, long> worst = new Dictionary<string, long>();
+            Action<string> emit = delegate(string line)
+            {
+                Console.Out.WriteLine("RESULT|" + line);
+                string[] parts = line.Split('|');
+                long ack;
+                if (parts.Length < 2 || !parts[1].StartsWith("ack=") || !Int64.TryParse(parts[1].Substring(4), out ack)) return;
+                long old;
+                if (ack < 0) return;
+                if (!worst.TryGetValue(parts[0], out old) || ack > old) worst[parts[0]] = ack;
+                if (ack > 250) Console.Out.WriteLine("OVER|" + parts[0] + "|" + ack + "|above 250 ms");
+            };
             Console.Out.WriteLine("root: " + root);
             try
             {
 
-            Console.Out.WriteLine("RESULT|" + SweepRun("catalog", after, delegate(CancellationToken token) {
+            emit(SweepRun("catalog", after, delegate(CancellationToken token) {
                 DqixCatalogLoad.Build(workspace, delegate { return token.IsCancellationRequested; });
             }, delegate { return 0; }));
 
@@ -1644,7 +1673,7 @@ namespace Dqix
             {
                 string prepare = Path.Combine(root, "prepare");
                 Directory.CreateDirectory(prepare);
-                Console.Out.WriteLine("RESULT|" + SweepRun("preparation", after, delegate(CancellationToken token) {
+                emit(SweepRun("preparation", after, delegate(CancellationToken token) {
                     PrepareService.Run(SourceRoot(args), rom, prepare, token, delegate(string message) { });
                 }, delegate { return 0; }));
             }
@@ -1659,7 +1688,7 @@ namespace Dqix
                 string source = Path.Combine(stage, Path.GetFileName(model));
                 File.Copy(model, source);
                 string output = Path.Combine(stage, "converted");
-                Console.Out.WriteLine("RESULT|" + SweepRun("extraction", Math.Max(50, after / 8), delegate(CancellationToken token) {
+                emit(SweepRun("extraction", Math.Max(50, after / 8), delegate(CancellationToken token) {
                     DqixModelResources.ConvertBounded(converter, source, null, output, token, delegate(string message) { });
                 }, delegate { return CountFiles(output); }));
             }
@@ -1668,7 +1697,7 @@ namespace Dqix
             string dae = Value(args, "-Dae");
             if (!String.IsNullOrEmpty(dae) && File.Exists(dae))
             {
-                Console.Out.WriteLine("RESULT|" + SweepRun("model-decode", after, delegate(CancellationToken token) {
+                emit(SweepRun("model-decode", after, delegate(CancellationToken token) {
                     DqixModelGeometry.Read(dae, token);
                 }, delegate { return 0; }));
             }
@@ -1679,7 +1708,7 @@ namespace Dqix
             {
                 string movieFolder = Path.Combine(root, "movie");
                 Directory.CreateDirectory(movieFolder);
-                Console.Out.WriteLine("RESULT|" + SweepRun("video", after, delegate(CancellationToken token) {
+                emit(SweepRun("video", after, delegate(CancellationToken token) {
                     DqixMovieTools.ExportMp4(movie, Path.Combine(movieFolder, "sweep.mp4"), token);
                 }, delegate { return CountFiles(movieFolder); }));
             }
@@ -1695,9 +1724,20 @@ namespace Dqix
                 string parent = Path.Combine(workspace, "Exports", "cancel-sweep-" + Guid.NewGuid().ToString("N").Substring(0, 8));
                 Directory.CreateDirectory(parent);
                 cleanup.Add(parent);
-                Console.Out.WriteLine("RESULT|" + SweepRun("texture-export", after, delegate(CancellationToken token) {
+                emit(SweepRun("texture-export", after, delegate(CancellationToken token) {
                     DqixTextureExport.Export(assets, occurrences, library, allIds.ToArray(), parent, null, delegate { return token.IsCancellationRequested; });
                 }, delegate { return CountDataFiles(parent); }));
+                // The one file a stop may leave is the record, not asset data. Empty folders are gone.
+                string state = "no-folder";
+                foreach (string child in Directory.GetDirectories(parent))
+                {
+                    bool onlyReport = Directory.GetDirectories(child).Length == 0
+                        && Directory.GetFiles(child).Length == 1
+                        && File.Exists(Path.Combine(child, "export-report.json"));
+                    state = onlyReport ? "report-only" : "other-files";
+                }
+                Console.Out.WriteLine("NOTE|texture-export|a stop leaves no asset files; the report stays");
+                Console.Out.WriteLine("CHECK|texture-export|" + state);
             }
             else Console.Out.WriteLine("SKIP|texture-export|no texture library manifest");
 
@@ -1715,7 +1755,7 @@ namespace Dqix
                 for (int i = 0; i < 20000; i++) many.Add(rows[i % rows.Count]);
                 rows = many;
                 string gameplay = Path.Combine(root, "gameplay");
-                Console.Out.WriteLine("RESULT|" + SweepRun("gameplay-export", Math.Max(50, after / 4), delegate(CancellationToken token) {
+                emit(SweepRun("gameplay-export", Math.Max(50, after / 4), delegate(CancellationToken token) {
                     DqixGameplayData.Export(rows, gameplay, "gameplay", delegate { return token.IsCancellationRequested; });
                 }, delegate { return CountFiles(gameplay); }));
             }
@@ -1724,17 +1764,96 @@ namespace Dqix
             string png = FindTexturePng(workspace);
             if (png != null)
             {
-                Console.Out.WriteLine("RESULT|" + SweepWhole("texture-decode", delegate { DqixTextureCatalog.Read(png); }));
+                emit(SweepWhole("texture-decode", delegate { DqixTextureCatalog.Read(png); }));
                 string thumbnail = Path.Combine(root, "thumb.png");
-                Console.Out.WriteLine("RESULT|" + SweepWhole("thumbnail", delegate { DqixTextureCatalog.Thumbnail(png, thumbnail, 160); }));
+                emit(SweepWhole("thumbnail", delegate { DqixTextureCatalog.Thumbnail(png, thumbnail, 160); }));
             }
             else Console.Out.WriteLine("SKIP|texture-decode|no texture PNG");
 
-            Console.Out.WriteLine("GAP|audio-render|the WAV render accepts no cancel token");
-            Console.Out.WriteLine("GAP|gltf-export|the glTF export accepts no cancel token");
+            // Audio WAV render: a stop leaves no file, because the WAV is written after the render.
+            // Prefer the prepared sound folder: staging copies of other archives are not SDAT files.
+            string sdat = FindLargeFile(Path.Combine(workspace, "UNPACKED", "data", "data", "sound"), "*.sdat", 4L * 1024 * 1024);
+            if (sdat == null) sdat = FindLargeFile(workspace, "*.sdat", 4L * 1024 * 1024);
+            DqixSseq audioSequence = null; byte[] audioBytes = null; DqixSdatArchive audioArchive = null; int audioBank = -1;
+            if (sdat != null)
+            {
+                // The archive is read before the sweep, so the measured stop lands in the render loop
+                // and not in the one-time file read.
+                try
+                {
+                    audioBytes = File.ReadAllBytes(sdat);
+                    audioArchive = DqixSdat.Read(audioBytes, sdat);
+                    // Retail files keep a leading unused row (offset 0) in every list, so the first
+                    // used sequence is not always index 0.
+                    int index = -1;
+                    int count = DqixSdatIndex.ListFileIds(audioBytes, 0).Length;
+                    for (int i = 0; i < count; i++)
+                    {
+                        try { int found = DqixSdatIndex.SequenceBank(audioBytes, i); if (found >= 0) { index = i; audioBank = found; break; } }
+                        catch (InvalidDataException) { }
+                    }
+                    if (index >= 0) audioSequence = DqixSseq.ReadSdatSequence(audioBytes, index, sdat);
+                }
+                catch (InvalidDataException) { }
+            }
+            if (audioSequence != null)
+            {
+                string audioFolder = Path.Combine(root, "audio");
+                Directory.CreateDirectory(audioFolder);
+                // The bank parse runs before the first token check, so the request is later than the
+                // other operations: the stop must land in the sample loop, not in the parse.
+                emit(SweepRun("audio-render", Math.Max(1600, after * 4), delegate(CancellationToken token) {
+                    DqixSequenceAudio.RenderFullWav(audioBytes, audioArchive, audioSequence, audioBank, token);
+                }, delegate { return CountFiles(audioFolder); }));
+            }
+            else Console.Out.WriteLine("SKIP|audio-render|no -Sdat and no large SDAT");
+
+            // glTF export: a stop deletes the fresh folder it made.
+            string gltfModel = Value(args, "-GltfModel");
+            if (String.IsNullOrEmpty(gltfModel)) gltfModel = model;
+            if (!String.IsNullOrEmpty(gltfModel) && File.Exists(gltfModel))
+            {
+                string gltfFolder = Path.Combine(root, "gltf");
+                emit(SweepRun("gltf-export", Math.Max(20, after / 20), delegate(CancellationToken token) {
+                    DqixGltfExport.Export(gltfModel, null, gltfFolder, token);
+                }, delegate { return CountFiles(gltfFolder); }));
+            }
+            else Console.Out.WriteLine("SKIP|gltf-export|no -GltfModel and no -Model");
+
+            // Font mask package: the extract runs first, so the stop lands in the PNG write.
+            string unpacked = Path.Combine(workspace, "UNPACKED");
+            if (Directory.Exists(Path.Combine(unpacked, "data", "data", "pack_lv5")))
+            {
+                DqixFontMaskExtractor.FontMaskLibrary fontLibrary = null;
+                try { fontLibrary = DqixFontMaskExtractor.Extract(unpacked, Path.Combine(root, "font-extract")); }
+                catch (InvalidDataException) { }
+                if (fontLibrary != null)
+                {
+                    string fontFolder = Path.Combine(root, "font-package");
+                    emit(SweepRun("font-export", Math.Max(100, after / 2), delegate(CancellationToken token) {
+                        DqixFontMaskExtractor.WritePackage(fontLibrary, fontFolder, token);
+                    }, delegate { return CountFiles(fontFolder); }));
+                }
+                else Console.Out.WriteLine("SKIP|font-export|font sources did not parse");
+            }
+            else Console.Out.WriteLine("SKIP|font-export|no UNPACKED font sources");
+
+            // Package member: a stop deletes the copied part file.
+            string member = FindLargeFile(workspace, "*.narc", 8L * 1024 * 1024);
+            if (member == null) member = FindLargeFile(workspace, "*.sdat", 8L * 1024 * 1024);
+            if (member != null)
+            {
+                string packageFolder = Path.Combine(root, "package");
+                Directory.CreateDirectory(packageFolder);
+                emit(SweepRun("package-export", Math.Max(20, after / 10), delegate(CancellationToken token) {
+                    DqixAllFiles.CopyVerified(member, Path.Combine(packageFolder, Path.GetFileName(member)), token);
+                }, delegate { return CountFiles(packageFolder); }));
+            }
+            else Console.Out.WriteLine("SKIP|package-export|no large member to copy");
+
             Console.Out.WriteLine("GAP|map-export|the CLI map writer accepts a token but no headless call reaches it here");
-            Console.Out.WriteLine("GAP|font-export|the font mask export accepts no cancel token");
-            Console.Out.WriteLine("GAP|package-export|the package member export accepts no cancel token");
+            foreach (KeyValuePair<string, long> pair in worst)
+                Console.Out.WriteLine("WORST|" + pair.Key + "|" + pair.Value);
             }
             finally
             {

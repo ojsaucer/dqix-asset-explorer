@@ -253,6 +253,13 @@ public static class DqixAllFiles
     // memory. An existing destination is refused rather than overwritten.
     public static string CopyVerified(string sourcePath, string destinationPath)
     {
+        return CopyVerified(sourcePath, destinationPath, CancellationToken.None);
+    }
+
+    // The same copy with the caller's stop. A stopped copy deletes the file it made, so the
+    // destination folder never holds half a member.
+    public static string CopyVerified(string sourcePath, string destinationPath, CancellationToken token)
+    {
         if (String.IsNullOrEmpty(destinationPath)) throw new ArgumentException("A destination path is required.", "destinationPath");
         string destination = Path.GetFullPath(destinationPath);
         string source = Path.GetFullPath(sourcePath);
@@ -265,20 +272,29 @@ public static class DqixAllFiles
         if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
         byte[] buffer = new byte[CopyBuffer];
         string hash;
-        using (SHA256 sha = SHA256.Create())
-        using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBuffer, FileOptions.SequentialScan))
-        using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBuffer))
+        try
         {
-            int read;
-            while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, CopyBuffer, FileOptions.SequentialScan))
+            using (FileStream output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, CopyBuffer))
             {
-                sha.TransformBlock(buffer, 0, read, null, 0);
-                output.Write(buffer, 0, read);
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    token.ThrowIfCancellationRequested();
+                    sha.TransformBlock(buffer, 0, read, null, 0);
+                    output.Write(buffer, 0, read);
+                }
+                sha.TransformFinalBlock(buffer, 0, 0);
+                StringBuilder text = new StringBuilder(sha.Hash.Length * 2);
+                foreach (byte value in sha.Hash) text.Append(value.ToString("X2"));
+                hash = text.ToString();
             }
-            sha.TransformFinalBlock(buffer, 0, 0);
-            StringBuilder text = new StringBuilder(sha.Hash.Length * 2);
-            foreach (byte value in sha.Hash) text.Append(value.ToString("X2"));
-            hash = text.ToString();
+        }
+        catch (Exception)
+        {
+            try { if (File.Exists(destination)) File.Delete(destination); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
         }
         return hash;
     }
@@ -304,6 +320,11 @@ public static class DqixAllFiles
     public static string ExportRaw(string sourcePath, string destinationPath)
     {
         return CopyVerified(sourcePath, destinationPath);
+    }
+
+    public static string ExportRaw(string sourcePath, string destinationPath, CancellationToken token)
+    {
+        return CopyVerified(sourcePath, destinationPath, token);
     }
 
     public static string ReadHexRange(string path, long offset, int length)

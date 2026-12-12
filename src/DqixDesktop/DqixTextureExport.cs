@@ -560,8 +560,7 @@ public static class DqixTextureExport
             {
                 foreach (string file in Directory.GetFiles(output, "*", SearchOption.AllDirectories))
                     if (!String.Equals(file, reportPath, StringComparison.OrdinalIgnoreCase)) File.Delete(file);
-                foreach (string empty in Directory.GetDirectories(output))
-                    if (Directory.GetFileSystemEntries(empty).Length == 0) Directory.Delete(empty);
+                DeleteEmptyFolders(output);
             }
             report["Completed"] = false;
             report["Status"] = error is OperationCanceledException ? "cancelled" : "failed";
@@ -570,6 +569,18 @@ public static class DqixTextureExport
             string verificationPath = Path.Combine(output, "verification.json");
             if (File.Exists(verificationPath)) WriteJson(verificationPath, report);
             throw;
+        }
+    }
+
+    // Empty folders are not data, but a stop must leave the folder as tidy as a completed run.
+    // The output folder itself stays, because the report lives in it.
+    static void DeleteEmptyFolders(string folder)
+    {
+        if (!Directory.Exists(folder)) return;
+        foreach (string child in Directory.GetDirectories(folder))
+        {
+            DeleteEmptyFolders(child);
+            if (Directory.GetFileSystemEntries(child).Length == 0) Directory.Delete(child);
         }
     }
 }

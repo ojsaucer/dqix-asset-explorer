@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Media;
+using System.Threading;
 
 // Worker B: audio inventory and preview spike schemas.
 
@@ -1375,17 +1376,27 @@ public static class DqixSequenceAudio
 
     public static DqixSequenceRenderResult RenderWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds)
     {
-        return Render(sdat, archive, sseq, bankIndex, maxMilliseconds, true);
+        return Render(sdat, archive, sseq, bankIndex, maxMilliseconds, true, CancellationToken.None);
+    }
+
+    public static DqixSequenceRenderResult RenderWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds, CancellationToken token)
+    {
+        return Render(sdat, archive, sseq, bankIndex, maxMilliseconds, true, token);
     }
 
     // The full-length export. It uses the sequence's own end, so nothing is cut off, and a ten-minute
     // ceiling keeps a damaged file from filling memory if the reader ever reported a huge tick range.
     public static DqixSequenceRenderResult RenderFullWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex)
     {
-        return Render(sdat, archive, sseq, bankIndex, MaxExportMilliseconds, false);
+        return Render(sdat, archive, sseq, bankIndex, MaxExportMilliseconds, false, CancellationToken.None);
     }
 
-    static DqixSequenceRenderResult Render(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds, bool preview)
+    public static DqixSequenceRenderResult RenderFullWav(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, CancellationToken token)
+    {
+        return Render(sdat, archive, sseq, bankIndex, MaxExportMilliseconds, false, token);
+    }
+
+    static DqixSequenceRenderResult Render(byte[] sdat, DqixSdatArchive archive, DqixSseq sseq, int bankIndex, int maxMilliseconds, bool preview, CancellationToken token)
     {
         Need(sdat != null && archive != null && sseq != null, "A sequence, its SDAT and the parsed archive are required.");
         int limit = preview ? MaxMilliseconds : MaxExportMilliseconds;
@@ -1429,6 +1440,7 @@ public static class DqixSequenceAudio
         HashSet<int> missingPrograms = new HashSet<int>();
         foreach (DqixSseqTrack track in sseq.TrackList)
         {
+            token.ThrowIfCancellationRequested();
             List<DqixSseqInstrument> changes = new List<DqixSseqInstrument>();
             foreach (DqixSseqInstrument change in sseq.Instruments) if (change.Track == track.Index) changes.Add(change);
             int changeAt = 0;
@@ -1494,6 +1506,7 @@ public static class DqixSequenceAudio
                 double position = 0;
                 for (int i = 0; i < length; i++)
                 {
+                    if ((i & 4095) == 0) token.ThrowIfCancellationRequested();
                     int at = (int)position;
                     if (at >= loopEnd)
                     {

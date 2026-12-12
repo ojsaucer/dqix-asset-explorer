@@ -6536,6 +6536,14 @@ public static class DqixGltfExport
     // A new directory is required, as with every other export here: no file is overwritten.
     public static Result Export(string modelPath, string clipPath, string destinationDirectory)
     {
+        return Export(modelPath, clipPath, destinationDirectory, CancellationToken.None);
+    }
+
+    // A stopped export deletes the folder it made. The folder is always fresh, so nothing else
+    // can be inside it.
+    public static Result Export(string modelPath, string clipPath, string destinationDirectory, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
         string full = Path.GetFullPath(destinationDirectory);
@@ -6543,6 +6551,7 @@ public static class DqixGltfExport
         FileInfo info = new FileInfo(modelPath);
         Need(info.Length > 0 && info.Length <= DqixNsbmd.MaxBytes, "Model size " + info.Length + " is outside the reader's limit.");
         DqixNsbmdModel model = DqixNsbmd.Read(File.ReadAllBytes(modelPath), modelPath);
+        token.ThrowIfCancellationRequested();
         Need(model.Nodes.Count > 0, "Model \"" + modelPath + "\" declares no nodes, so it is not rigged.");
         Need(model.Shapes.Count > 0, "Model \"" + modelPath + "\" declares no shapes.");
 
@@ -6556,14 +6565,28 @@ public static class DqixGltfExport
         }
 
         Builder builder = new Builder(model);
-        Result result = builder.Build(animations);
-        Directory.CreateDirectory(full);
-        if (builder.Images.Count > 0)
+        builder.Token = token;
+        Result result;
+        try
         {
-            string imageDirectory = Path.Combine(full, "images");
-            Directory.CreateDirectory(imageDirectory);
-            foreach (ImageFile image in builder.Images)
-                DqixNsbmdExport.WritePng(Path.Combine(imageDirectory, Path.GetFileName(image.Uri)), image.Rgba, image.Width, image.Height);
+            result = builder.Build(animations);
+            token.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(full);
+            if (builder.Images.Count > 0)
+            {
+                string imageDirectory = Path.Combine(full, "images");
+                Directory.CreateDirectory(imageDirectory);
+                foreach (ImageFile image in builder.Images)
+                {
+                    token.ThrowIfCancellationRequested();
+                    DqixNsbmdExport.WritePng(Path.Combine(imageDirectory, Path.GetFileName(image.Uri)), image.Rgba, image.Width, image.Height);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            try { if (Directory.Exists(full)) Directory.Delete(full, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
         }
         result.Images = builder.Images.Count;
         result.Materials = builder.MaterialCount;
@@ -6573,9 +6596,19 @@ public static class DqixGltfExport
         string gltfPath = Path.Combine(full, stem + ".gltf");
         string binPath = Path.Combine(full, stem + ".bin");
         byte[] binary = builder.Buffer();
-        File.WriteAllBytes(binPath, binary);
-        string json = builder.Json(Path.GetFileName(binPath), binary.Length);
-        File.WriteAllText(gltfPath, json, new UTF8Encoding(false));
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            File.WriteAllBytes(binPath, binary);
+            string json = builder.Json(Path.GetFileName(binPath), binary.Length);
+            token.ThrowIfCancellationRequested();
+            File.WriteAllText(gltfPath, json, new UTF8Encoding(false));
+        }
+        catch (Exception)
+        {
+            try { if (Directory.Exists(full)) Directory.Delete(full, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
         result.GltfPath = gltfPath; result.BinPath = binPath;
         result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
         result.Summary = Summary(result);
@@ -6687,8 +6720,13 @@ public static class DqixGltfExport
             return inv;
         }
 
+        public CancellationToken Token;
+
+        void Check() { Token.ThrowIfCancellationRequested(); }
+
         public Result Build(List<DqixNsbcaAnimation> animations)
         {
+            Check();
             Result result = new Result();
             result.Joints = model.Nodes.Count;
             result.Skins = 1;
@@ -6719,6 +6757,7 @@ public static class DqixGltfExport
             Dictionary<int, int> meshByShape = new Dictionary<int, int>();
             for (int s = 0; s < model.Shapes.Count; s++)
             {
+                Check();
                 DqixNsbmdShape shape = model.Shapes[s];
                 if (shape.Positions.Count == 0 || shape.Triangles.Count < 3) continue;
                 Dictionary<int, double> weights = WeightsFor(s);
@@ -6747,6 +6786,7 @@ public static class DqixGltfExport
             int animationIndex = 0;
             foreach (DqixNsbcaAnimation animation in animations)
             {
+                Check();
                 string json = AnimationJson(animation, animationIndex);
                 if (json != null) animationsJson.Add(json);
                 animationIndex++;

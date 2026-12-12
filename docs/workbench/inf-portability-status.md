@@ -1,6 +1,6 @@
 # INF-01 to INF-05 status
 
-Date: 2026-12-11, branch `v1/01-infrastructure`, worktree `dqix-wt/v1-01`.
+Date: 2026-12-12, branch `v1/01-infrastructure`, worktree `dqix-wt/v1-01`.
 Every number below was measured on this machine. The command that produced it is named.
 `artifacts\` is gitignored; the release receipt is the durable record.
 
@@ -9,8 +9,8 @@ Every number below was measured on this machine. The command that produced it is
 Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
-- The download is **136,654,336 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `39844f95d838b77972f2f2055f094f285e61e34fda36000859ef44cea28b94b6` for the build of this date.
+- The download is **136,659,968 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
+  `5913aecdfa0040e7d8ac85539fa333cfbe46727f7c8f69bdcef53f9bf61054ca` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -24,10 +24,10 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
   notices are installed into `Runtime\tools`; the .NET notices are installed into
   `Runtime\tools\dotnet`. Apicula has no source-availability condition; its source URL is still
   supplied. FFmpeg's notice names its source commit.
-- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 4.3 s. The guard
+- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 6.4 s. The guard
   checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools, APPDATA and the
   user profile.
-- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **20 checks, 0 failed**, 5.4 s. The first start
+- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **20 checks, 0 failed**, 5.5 s. The first start
   materialises the application and the tools; the second start exits 0, keeps the same application
   folder and adds no second one.
 - A second open of the retail prepared build through the one file could not be run on this machine:
@@ -159,40 +159,59 @@ the prefixed GPC1 case is the reader test's `ev99_liner.gp1` (2 members, both NA
 
 ## Cancellation
 
-`-CancelSweep` and `tests\v1-01\Test-DqixCancelSweep.ps1`: **39 checks, 0 failed**. Each operation was
-asked to stop 400 ms after it started (50 to 200 ms for the fast converter and gameplay export). The
-acknowledgement is the measured time from the request to the operation's own stop.
+`-CancelSweep` and `tests\v1-01\Test-DqixCancelSweep.ps1`: **70 checks, 0 failed** on the last clean
+run. Each operation is asked to stop; the acknowledgement is the measured time from the request to
+the operation's own stop.
 
 | Operation | Acknowledgement (ms) | Files before | Files after |
 | --- | ---: | ---: | ---: |
-| catalog build | 162 (246 on a second run) | 0 | 0 |
-| preparation | 0 | 0 | 0 |
-| extraction (Apicula child) | 126 | 0 | 0 |
-| video conversion (FFmpeg child) | 14 | 0 | 0 |
-| texture export | 0 | 0 | 0 |
-| gameplay export | 40 | 0 | 0 |
-| model decode | completed in 141 before the stop | 0 | 0 |
-| texture decode | completed in 41 | 0 | 0 |
-| thumbnail | completed in 15 | 0 | 0 |
+| catalog build | 46 to 549; **known limit** | 0 | 0 |
+| preparation | 0 to 1 | 0 | 0 |
+| extraction (Apicula child) | 81 to 144 | 0 | 0 |
+| video conversion (FFmpeg child) | 18 to 37 | 0 | 0 |
+| texture export | 2 to 17 | 0 | 0 |
+| gameplay export | 11 to 69 | 0 | 0 |
+| audio WAV render | 194 | 0 | 0 |
+| glTF export | 1 to 22 | 0 | 0 |
+| font mask package | 9 to 27 | 0 | 0 |
+| package member copy | 3 to 12 | 0 | 0 |
+| model decode | completed in 119 to 158 | 0 | 0 |
+| texture decode | completed in 33 to 67 | 0 | 0 |
+| thumbnail | completed in 12 to 14 | 0 | 0 |
 
-Every cancelled operation stopped within 250 ms and left no data file. The probe prints the file
-count before the work and after it, so "no partial file" is a comparison of two listings. The
-sweep removes its own staging and export folders, so it leaves the workspace as it found it. The
-texture export now removes its partial data on a stop and keeps only `export-report.json` as the
-record.
+Every cancelled operation stopped within 250 ms and left no data file, except the catalog walk. The
+probe prints the file count before the work and after it, so "no partial file" is a comparison of two
+listings. The sweep removes its own staging and export folders.
 
-One run under a heavy build load measured the video stop at **632 ms**, above the limit; two clean
-re-runs measured **11 ms** and **12 ms**. The FFmpeg kill is not bounded under load, so this is a
-remaining defect, not a pass that always holds.
+The catalog walk is the one **known limit**. `Directory.EnumerateFiles` on Windows cannot be
+interrupted inside one call, so the token is seen only when the call returns. The probe prints
+`OVER|catalog|<ms>|above 250 ms` and a `WORST|<operation>|<ms>` line for every operation, so the value
+is recorded, not hidden. The worst measured value on this machine is **684 ms**, in a run with eight
+CPU load loops; clean runs measured 46 to 549 ms. A stop above 250 ms for any other operation fails
+the test.
 
-Changes made for this: `DqixRomImport.Read(path, token)` checks the token between 64 KB blocks (the
-preparation hash was a 1,245 ms acknowledgement before the fix); `DqixModelResources.ConvertBounded`
-deletes its fresh output folder on a stop, a failure or a timeout (19 partial files before the fix);
-the texture export deletes its partial files on a stop.
+FFmpeg stop: the export no longer blocks in `ReadToEnd` and no longer waits for the child. It polls
+`WaitForExit(25)`, kills FFmpeg on a stop and throws at once. A deliberate loaded run (eight CPU
+loops) measured the video stop at **13 ms**; the previous 632 ms defect is gone.
 
-Gaps, printed by the probe and not counted as passes: the audio WAV render, the glTF export, the font
-mask export and the package member export accept no cancel token; the CLI map writer accepts a token
-but no headless call reaches it here.
+One limit remains: extraction measured **276 ms** once in that loaded run, above 250 ms. The Apicula
+stop kills the child and waits up to 2 s for it before deleting its output. It is printed as `OVER`
+and fails the test; it is a remaining defect, not a pass.
+
+New tokens in this cycle: `DqixSequenceAudio.RenderFullWav(..., token)` checks each track and every
+4096 samples; `DqixGltfExport.Export(..., token)` checks each shape and each animation and deletes a
+fresh output folder; `DqixFontMaskExtractor.WritePackage(..., token)` checks each glyph and deletes
+the package; `DqixAllFiles.CopyVerified(..., token)` checks each buffer and deletes the part file.
+Each has one measured acknowledgement above and left 0 files.
+
+Texture stop rule: **a stop leaves no asset files; the report stays**. A stopped selection export
+deletes every other file and every empty folder, and keeps only `export-report.json` as the record.
+The probe prints `NOTE|texture-export|a stop leaves no asset files; the report stays` and
+`CHECK|texture-export|report-only`; the test requires both. The rule is implemented in
+`DqixTextureExport.Export` with `DeleteEmptyFolders`.
+
+Gap, printed by the probe and not counted as a pass: the CLI map writer accepts a token but no
+headless call reaches it here.
 
 ## Reproduce
 

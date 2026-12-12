@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 // USA font formats: fi 1.1 indexes a shared fd 1.0 MSB-first bit sheet.
@@ -115,6 +116,13 @@ public static class DqixFontMaskExtractor
     static void Json(string path, object value) { File.WriteAllText(path, new JavaScriptSerializer().Serialize(value), new UTF8Encoding(false)); }
     public static void WritePackage(FontMaskLibrary library, string outputPath)
     {
+        WritePackage(library, outputPath, CancellationToken.None);
+    }
+
+    // A stopped write deletes the folder it made. The folder is fresh, so nothing else is inside it.
+    public static void WritePackage(FontMaskLibrary library, string outputPath, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
         string root = Path.GetFullPath(outputPath); DqixViewerStartup.NoLinks(root);
         Require(!Directory.Exists(root) && !File.Exists(root), "Font output must be fresh.");
         var ids = new HashSet<string>(); var slots = new HashSet<string>();
@@ -127,11 +135,14 @@ public static class DqixFontMaskExtractor
             foreach (byte value in glyph.Occupancy) Require(value <= 1, "Font occupancy must be a bit.");
         }
         Require(library.Glyphs.Count > 0 && library.Sources.Count == 5, "Incomplete font extraction.");
+        try
+        {
         Directory.CreateDirectory(root); string marker = Path.Combine(root, "INCOMPLETE.txt"); File.WriteAllText(marker, "Font package not validated.");
         Directory.CreateDirectory(Path.Combine(root, "masks")); Directory.CreateDirectory(Path.Combine(root, "evidence"));
         var entries = new List<DqixFontEntry>(); int pngs = 0;
         foreach (var glyph in library.Glyphs)
         {
+            token.ThrowIfCancellationRequested();
             var e = glyph.Entry; entries.Add(e);
             if (e.MetadataOnly) continue;
             e.Png = "masks\\" + e.Bank + "-" + e.Index.ToString("D3") + ".png";
@@ -154,5 +165,11 @@ public static class DqixFontMaskExtractor
         Json(Path.Combine(root, "manifest.json"), manifest);
         Json(Path.Combine(root, "seal.json"), new { SchemaVersion = 2, ManifestSHA256 = Hash(File.ReadAllBytes(Path.Combine(root, "manifest.json"))), Entries = entries.Count, PNGs = pngs, Spacing = library.Spacing.Count });
         File.Delete(marker);
+        }
+        catch (Exception)
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 }
