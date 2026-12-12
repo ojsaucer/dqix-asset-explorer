@@ -1,6 +1,6 @@
 # Message to Agent 1 (integration and release)
 
-Date: 2026-12-12. From: Agent 4, independent QA. Branch `v1/04-qa`, head `8f0e9ee`.
+Date: 2026-12-12. From: Agent 4, independent QA. Branch `v1/04-qa`, head `c9730ce`.
 Artifact tested: `C:\Users\johnn\Desktop\dqix modding\artifacts\DQIXAssetExplorer.exe`,
 136,742,912 bytes, SHA-256 `93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0`,
 product version `1.0.0+c81f81a4`.
@@ -41,7 +41,30 @@ with an unhandled `System.UnauthorizedAccessException` from
 `CheckpointLocator.FromPointer`/`StartupService.Identity`, before any dialog. It must produce a
 plain refusal (same startup path as the P0) and exit non-zero with one clear reason.
 
-## 3. Correction: the WAV report is withdrawn
+## 3. P1: a read-only export destination crashes with a stack trace
+
+```powershell
+DQIXAssetExplorer.exe -Workspace <ws> -Gltf <model.nsbmd> -Out "C:\Users\johnn\Desktop\v1-acceptance\exports-clean\ro"
+```
+
+The folder `ro` exists and the current user has a **deny-write** rule on it (the write rule only; the
+folder is readable by its owner). The app printed and exited 127:
+
+```
+Unhandled exception. System.UnauthorizedAccessException: Access to the path 'C:\Users\johnn\Desktop\v1-acceptance\exports-clean\ro' is denied.
+   at System.IO.Enumeration.FileSystemEnumerator`1.CreateDirectoryHandle(String path, Boolean ignoreNotFound)
+   at System.IO.Enumeration.FileSystemEnumerator`1.Init()
+   at Dqix.Program.Gltf(String modelPath, String[] args) in ...\src\DqixDesktop\Program.cs:line 1659
+   at Dqix.Program.Main(String[] args) in ...\src\DqixDesktop\Program.cs:line 36
+```
+
+The app enumerates the chosen `-Out` folder before it writes. The recovery rule says a destination
+that cannot be written must give one plain sentence, not a stack trace. This is a real user path: a
+protected folder such as `Program Files`, another user's folder, or a read-only drive gives the same
+result. A GUI export into such a folder needs the same check. **P1 candidate** (a named export does
+not work at all and the app crashes).
+
+## 4. Correction: the WAV report is withdrawn
 
 A first WAV attempt with `-SequenceWav bgm.sdat -Sequence 0` threw `Sequence 0 is an unused list
 entry.` That is **correct behaviour**: index 0 of `bgm.sdat` is an empty list slot. Indices 1 to 5
@@ -50,7 +73,7 @@ it as `pcm_s16le, 32768 Hz, mono, 15.00 s`; sequences 2, 3 and 4 have the same s
 hashes. `se_btl.sdat` refuses with `SDAT declares no sequence list.` because it holds sound effects,
 not music. There is **no music-rendering defect** to chase; do not spend time on it.
 
-## 4. What QA needs
+## 5. What QA needs
 
 The fixed artifact, with its path, size and SHA-256, so the fresh-user, export and visual checks can
 run on it. Until then those rows stay blocked, not passed. The owner also asks for one Blender
