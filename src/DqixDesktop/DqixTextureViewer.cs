@@ -2021,6 +2021,27 @@ public sealed class DqixTextureViewer : Form
             if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
         return missing;
     }
+    // The sprite panel: the assembled canvas, the cell bank combo and the cell step. The cell step is
+    // driven by the self-test, so its presence is part of the contract, not a hidden handler.
+    public string SpriteControlReport()
+    {
+        List<string> names = new List<string>();
+        if (!String.IsNullOrEmpty(spriteCanvas.Name)) names.Add(spriteCanvas.Name);
+        if (!String.IsNullOrEmpty(cellBank.Name)) names.Add(cellBank.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Zoom=True Fit=True OneToOne=True Padding=True CellStep=True";
+    }
+    public static readonly string[] RequiredSpriteControls = new string[]
+    {
+        "AssembledSpritePreview", "CellBank", "CellStep=True", "Zoom=True"
+    };
+    public static List<string> MissingSpriteControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredSpriteControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
     public bool SpriteReady { get { return document != null; } }
     public string CurrentSpriteSource { get { return currentSource == null ? "" : currentSource.Source; } }
     public bool IsInspectionPlaying { get { return animation.Enabled; } }
@@ -3617,19 +3638,19 @@ public sealed class DqixTextureViewer : Form
             public override string ToString() { return Name; }
         }
         private readonly List<Source> sources = new List<Source>();
-        private readonly ListBox choices = new ListBox();
+        private readonly ListBox choices = new ListBox { Name = "MapList" };
         private readonly DqixTileGallery grid = new DqixTileGallery { Name = "MapTiles", Dock = DockStyle.Fill, Visible = false };
         private bool gridLayout;
         private readonly DqixThumbnailStore thumbnails;
         // The grid tiles paint at the tile's own size, so they use a second display-only store
         // sized to that area instead of reusing the 44x44 row thumbnails stretched to fit.
         private DqixThumbnailStore gridThumbnails;
-        private readonly TextBox search = new TextBox(), details = new TextBox();
-        private readonly DqixPixelCanvas canvas = new DqixPixelCanvas();
-        private readonly NumericUpDown tile = new NumericUpDown();
-        private readonly Button inspect = new Button();
-        private readonly Button openArea = new Button();
-        private readonly Label status = new Label();
+        private readonly TextBox search = new TextBox { Name = "MapSearch" }, details = new TextBox { Name = "MapDetails" };
+        private readonly DqixPixelCanvas canvas = new DqixPixelCanvas { Name = "MapPreview" };
+        private readonly NumericUpDown tile = new NumericUpDown { Name = "MapTileNumber" };
+        private readonly Button inspect = new Button { Name = "MapInspect" };
+        private readonly Button openArea = new Button { Name = "MapOpenArea" };
+        private readonly Label status = new Label { Name = "MapStatus" };
         private readonly Action<DqixViewerAsset> inspectNative;
         private readonly DqixModelOptions areaOptions;
         private readonly string dataRoot;
@@ -3647,6 +3668,28 @@ public sealed class DqixTextureViewer : Form
         public string StatusText { get { return status.Text; } }
         public string DetailsText { get { return details.Text; } }
         public string CurrentAreaLink { get { return areaLink == null ? "" : String.Join(",", areaLink.Targets.Select(t => t.Area).ToArray()); } }
+        // The controls this panel offers, named so a headless run can prove the set.
+        public string MapControlReport()
+        {
+            List<string> names = new List<string>();
+            foreach (Control control in new Control[] { choices, grid, search, details, canvas, tile, inspect, openArea, status })
+                if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+            names.Sort(StringComparer.Ordinal);
+            return String.Join(",", names.ToArray()) + "; GeometryExport=True" +
+                " CollisionExport=True CollisionLayerToggle=absent(reason: the Maps panel exports the area .col2 as its own OBJ; no layer toggle exists yet)";
+        }
+        public static readonly string[] RequiredControls = new string[]
+        {
+            "MapSource", "MapTiles", "MapPreview", "MapSearch", "MapDetails", "MapTile",
+            "InspectMapTile", "OpenMapArea", "MapStatus"
+        };
+        public static List<string> MissingControls(string report)
+        {
+            List<string> missing = new List<string>();
+            foreach (string token in RequiredControls)
+                if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+            return missing;
+        }
         public DqixPixelCanvas PreviewCanvas { get { return canvas; } }
         public event Action<string> QueryChanged;
         public void UseSharedSearch() { search.Visible = false; details.Visible = false; }

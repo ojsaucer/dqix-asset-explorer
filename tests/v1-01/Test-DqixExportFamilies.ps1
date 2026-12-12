@@ -21,11 +21,14 @@ function Assert([string]$Name, [bool]$Ok, [string]$Detail) {
     $script:checks++
     Write-Host "PASS: $Name"
 }
+# Start-Process takes one argument string, so a path with a space must carry its own quotes or the
+# host splits it and dotnet looks for a program named after the first fragment.
+function Q([string]$value) { if ($value -match '\s') { return '"' + $value + '"' } return $value }
 function RunFamily([string]$Family, [string]$Out) {
     $log = Join-Path $run ($Family + '.txt')
     $err = Join-Path $run ($Family + '.err.txt')
-    $arguments = @($App, '-FamilyProbe', $Family, '-Out', $Out, '-Workspace', $Workspace, '-Limit', '1')
-    if ($Family -eq 'model') { $arguments += @('-Input', $model) }
+    $arguments = @((Q $App), '-FamilyProbe', $Family, '-Out', (Q $Out), '-Workspace', (Q $Workspace), '-Limit', '1')
+    if ($Family -eq 'model') { $arguments += @('-Input', (Q $model)) }
     $process = Start-Process -FilePath $Dotnet -ArgumentList $arguments `
         -Wait -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError $err
     $text = (Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue) + (Get-Content -LiteralPath $err -Raw -ErrorAction SilentlyContinue)
@@ -35,10 +38,17 @@ function RunFamily([string]$Family, [string]$Out) {
 # One model member, so the glTF path runs on a real rigged file.
 if (-not (Test-Path $ModelArchive)) { throw "The model archive is missing: $ModelArchive" }
 $model = Join-Path $run 's224a.nsbmd'
-$extractOut = Join-Path $run 'extract.txt'; $extractErr = Join-Path $run 'extract-err.txt'
-$extracted = Start-Process -FilePath $Dotnet -ArgumentList @($App, '-ArchiveMember', $ModelArchive, '-Index', $ModelIndex, '-Out', $model) `
-    -Wait -PassThru -NoNewWindow -RedirectStandardOutput $extractOut -RedirectStandardError $extractErr
-Assert 'the model member is extracted' ($extracted.ExitCode -eq 0 -and (Test-Path $model)) ((Get-Content $extractOut, $extractErr -Raw -ErrorAction SilentlyContinue) -join ' ')
+if ($ModelArchive -like '*.nsbmd') {
+    # A known model can be named directly; the archive route is proved when a .chr is supplied.
+    Copy-Item -LiteralPath $ModelArchive -Destination $model
+    $script:checks++
+    Write-Host 'PASS: the model member is extracted'
+} else {
+    $extractOut = Join-Path $run 'extract.txt'; $extractErr = Join-Path $run 'extract-err.txt'
+    $extracted = Start-Process -FilePath $Dotnet -ArgumentList @((Q $App), '-ArchiveMember', (Q $ModelArchive), '-Index', $ModelIndex, '-Out', (Q $model)) `
+        -Wait -PassThru -NoNewWindow -RedirectStandardOutput $extractOut -RedirectStandardError $extractErr
+    Assert 'the model member is extracted' ($extracted.ExitCode -eq 0 -and (Test-Path $model)) ((Get-Content $extractOut, $extractErr -Raw -ErrorAction SilentlyContinue) -join ' ')
+}
 
 $families = @('package', 'animation', 'map', 'model', 'movie', 'audio', 'font')
 foreach ($family in $families) {

@@ -22,7 +22,7 @@ namespace Dqix.Working
         public const int MaxClips = 6000;
         static readonly string[] Extensions = { ".nsbca", ".nsbta", ".nsbtp", ".nsbma" };
 
-        readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+        readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, Name = "AnimationList" };
         readonly TextBox details = new TextBox
         {
             Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
@@ -65,9 +65,17 @@ namespace Dqix.Working
             tools.Controls.Add(export);
             tools.Margin = new Padding(6);
 
-            SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, SplitterDistance = 520 };
+            SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             split.Panel1.Controls.Add(list);
             split.Panel2.Controls.Add(details);
+            // A splitter distance larger than the control throws during layout, so it is set when the
+            // page really has a width.
+            split.SizeChanged += delegate
+            {
+                try { if (split.Width > 700) split.SplitterDistance = Math.Min(520, split.Width - 200); }
+                catch (InvalidOperationException) { }
+                catch (ArgumentException) { }
+            };
             Controls.Add(split);
             Controls.Add(tools);
             Controls.Add(status);
@@ -76,6 +84,29 @@ namespace Dqix.Working
             export.Click += delegate { Guarded(ExportSelected); };
             reload.Click += delegate { loaded = false; EnsureLoaded(); };
             status.Text = "Animations: open this page from the navigation to scan the prepared workspace.";
+        }
+
+        // The controls this page offers, named so a headless run can prove the set.
+        public string ControlReport()
+        {
+            List<string> names = new List<string>();
+            if (!String.IsNullOrEmpty(list.Name)) names.Add(list.Name);
+            if (!String.IsNullOrEmpty(details.Name)) names.Add(details.Name);
+            foreach (Control control in new Control[] { export, reload, filter, status })
+                if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+            names.Sort(StringComparer.Ordinal);
+            return String.Join(",", names.ToArray()) + "; ExportedBy=DqixAnimationClipActions";
+        }
+        public static readonly string[] RequiredControls = new string[]
+        {
+            "AnimationList", "ExportAnimationClip", "RescanAnimations", "AnimationKindFilter"
+        };
+        public static List<string> MissingControls(string report)
+        {
+            List<string> missing = new List<string>();
+            foreach (string token in RequiredControls)
+                if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+            return missing;
         }
 
         public void SetWorkspace(string root)

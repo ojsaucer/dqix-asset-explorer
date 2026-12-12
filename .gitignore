@@ -29,6 +29,12 @@
 /tools/ffmpeg/*
 !/tools/ffmpeg/LICENSE.txt
 !/tools/ffmpeg/README.txt
+# The .NET runtime licence and notices ship with every release; they are the SDK's own text, copied
+# from the installed runtime, and they are authored licence text, not a binary build input.
+!/tools/dotnet/
+/tools/dotnet/*
+!/tools/dotnet/LICENSE.txt
+!/tools/dotnet/ThirdPartyNotices.txt
 !/THIRD-PARTY-NOTICES.txt
 !/.github/
 /.github/*

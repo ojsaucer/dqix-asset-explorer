@@ -47,7 +47,7 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNarc.ps1 < /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixNarc.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-11"
                                    },
@@ -114,7 +114,7 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10"
                                    },
-                      "Note":  "Builds the model and the bank byte by byte in a temporary folder, so no ROM and no prepared build is needed. The model has one node, one quad shape with texcoords, a render script that binds the node to the shape, a material that names an image through the material-list pairing dictionary, and no TEX0 section. Cases: the fixture reads as written; no workspace writes no image (control); one bank writes one image and one textured mesh and the glTF names that image; two banks carrying the name write nothing; a name no bank carries writes nothing. Measured 2026-12-10: 10 checks. The suite found a real defect: the writer compared a short name buffer against the bank's padded 16-byte raw name, so no external image ever resolved; the match now compares the readable names."
+                      "Note":  "Builds the model and the bank byte by byte in a temporary folder, so no ROM and no prepared build is needed. The model has one node, one quad shape with texcoords, a render script that binds the node to the shape, a material that names an image through the material-list pairing dictionary, and no TEX0 section. Cases: the fixture reads as written; no workspace writes no image (control); one bank writes one image and one textured mesh and the glTF names that image; two banks carrying the name write nothing; a name no bank carries writes nothing. Measured 2026-12-10: 10 checks. The suite found a real defect: the writer compared a short name buffer against the bank\u0027s padded 16-byte raw name, so no external image ever resolved; the match now compares the readable names."
                   },
                   {
                       "Name":  "Test-DqixExportSafety.ps1",
@@ -181,7 +181,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Validates the Nitro header and block table, reads the CEBK cell entries and ABNK arrays, and refuses each broken header with the rule named. Five fixtures match the spec's block sizes and entries, then every .ncer and .nanr in the workspace: 138 of 138 cells and 108 of 108 animations validate. 322 assertions, PASS 2026-12-11.",
+                      "Note":  "Validates the Nitro header and block table, reads the CEBK cell entries and ABNK arrays, and refuses each broken header with the rule named. Five fixtures match the spec\u0027s block sizes and entries, then every .ncer and .nanr in the workspace: 138 of 138 cells and 108 of 108 animations validate. 322 assertions, PASS 2026-12-11.",
                       "Blocker":  ""
                   },
                   {
@@ -198,7 +198,7 @@
                                      "Workspace":  false,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Reads the proven .col2 layout: 60-byte header, 28-byte triangles with their nibble box, cell counts, cell starts and the index list, world position v * 2^shift / 4096. Two files checked against the research note's world bounds, six corruption cases refused with the rule named, then every .col2 in the workspace. 48 assertions, PASS 2026-12-11: 1,178 of 1,178 files, 109,122 triangles, 158,412 cells.",
+                      "Note":  "Reads the proven .col2 layout: 60-byte header, 28-byte triangles with their nibble box, cell counts, cell starts and the index list, world position v * 2^shift / 4096. Two files checked against the research note\u0027s world bounds, six corruption cases refused with the rule named, then every .col2 in the workspace. 48 assertions, PASS 2026-12-11: 1,178 of 1,178 files, 109,122 triangles, 158,412 cells.",
                       "Blocker":  ""
                   },
                   {
@@ -206,8 +206,15 @@
                       "Area":  "export",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  ["A prepared build chosen with -App"],
-                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Prerequisites":  [
+                                            "A prepared build chosen with -App"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Agent 01 suite: proves each export basket stays separate and refuses a destination inside another basket. Runs against a prepared build passed with -App.",
                       "Blocker":  ""
                   },
@@ -216,8 +223,15 @@
                       "Area":  "workspace",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  ["A prepared build chosen with -App"],
-                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Prerequisites":  [
+                                            "A prepared build chosen with -App"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Agent 01 suite: proves the preparation identity (stage keys and fingerprint) changes only when a declared dependency changes, and is stable across a rebuild.",
                       "Blocker":  ""
                   },
@@ -226,8 +240,15 @@
                       "Area":  "workspace",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  ["A prepared build chosen with -App"],
-                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Prerequisites":  [
+                                            "A prepared build chosen with -App"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Agent 01 suite: proves a second preparation on the same build folder is refused by the build lock, and that the lock is released when the process ends.",
                       "Blocker":  ""
                   },
@@ -236,8 +257,15 @@
                       "Area":  "workspace",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  ["A prepared build chosen with -App"],
-                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Prerequisites":  [
+                                            "A prepared build chosen with -App"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Agent 01 suite: proves a build path outside the ROM scope, through a reparse point, or over the path budget is refused by name.",
                       "Blocker":  ""
                   },
@@ -246,8 +274,15 @@
                       "Area":  "workspace",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  ["A prepared build chosen with -App"],
-                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Prerequisites":  [
+                                            "A prepared build chosen with -App"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Agent 01 suite: proves an incomplete stage is retained and reported by name, and that a repair run reuses every verified earlier stage.",
                       "Blocker":  ""
                   },
@@ -256,8 +291,15 @@
                       "Area":  "workspace",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
-                      "Prerequisites":  ["A prepared build chosen with -App"],
-                      "Params":  {"RomPath":  false, "Checkpoint":  false, "Workspace":  false, "UiSwitch":  false},
+                      "Prerequisites":  [
+                                            "A prepared build chosen with -App"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
                       "Note":  "Agent 01 suite: proves a stage publishes by moving its completed folder into place, so a crash leaves the previous stage intact rather than a half-written one.",
                       "Blocker":  ""
                   },
@@ -298,7 +340,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  9.1
                                    },
-                      "Note":  "Builds an SDAT from bytes in the layouts the readers document: header, INFO with sequence, bank and wave-archive lists, a FAT, one SWAR with a PCM16 sample, one SBNK with a single playable program, and two SSEQ sequences. The first sequence holds a tempo, two instrument switches, five notes, a call with its return, a jump into a loop body, a program change the bank does not define, and a track end. Checks the tables, the bank's key resolution, tracks, notes, call/return, one followed jump and the loop bound, the tempo, both switches, the tick range, four mixed voices with one unresolved note and one unsupported program, no skip, a 2,199 ms render at 150 BPM, a valid PCM WAV, and the 600,000 ms export cap and the 15,000 ms preview bound. 32 assertions, PASS 2026-12-10.",
+                      "Note":  "Builds an SDAT from bytes in the layouts the readers document: header, INFO with sequence, bank and wave-archive lists, a FAT, one SWAR with a PCM16 sample, one SBNK with a single playable program, and two SSEQ sequences. The first sequence holds a tempo, two instrument switches, five notes, a call with its return, a jump into a loop body, a program change the bank does not define, and a track end. Checks the tables, the bank\u0027s key resolution, tracks, notes, call/return, one followed jump and the loop bound, the tempo, both switches, the tick range, four mixed voices with one unresolved note and one unsupported program, no skip, a 2,199 ms render at 150 BPM, a valid PCM WAV, and the 600,000 ms export cap and the 15,000 ms preview bound. 32 assertions, PASS 2026-12-10.",
                       "Blocker":  ""
                   },
                   {
@@ -367,7 +409,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  2.2
                                    },
-                      "Note":  "Builds a BCA0 file from bytes in the layout the reader documents: header, JNT0 with a one-name dictionary, one J.AC animation and one track whose flags carry constant translation, constant rotation and constant scale. Checks the frame count, the 60 Hz rate, eight channels with their names and target bone, the 1.5 translation value, the stored rotation index and its table flag, the description, that a matrix offset which leaves the section is refused, and that the window's own export writes the same clip as JSON and returns its hash. 27 assertions, PASS 2026-12-10.",
+                      "Note":  "Builds a BCA0 file from bytes in the layout the reader documents: header, JNT0 with a one-name dictionary, one J.AC animation and one track whose flags carry constant translation, constant rotation and constant scale. Checks the frame count, the 60 Hz rate, eight channels with their names and target bone, the 1.5 translation value, the stored rotation index and its table flag, the description, that a matrix offset which leaves the section is refused, and that the window\u0027s own export writes the same clip as JSON and returns its hash. 27 assertions, PASS 2026-12-10.",
                       "Blocker":  ""
                   },
                   {
@@ -436,7 +478,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  24.0
                                    },
-                      "Note":  "Drives the real controls: the catalog walk stops when cancelled instead of returning a short list, the async catalog load shows every row when it finishes and leaves the list and a message behind when it is cancelled, the gameplay export throws and removes its folder when it is cancelled and keeps the three delivered files plus one basket manifest when it finishes, and the manifest must name exactly those three files, pin each one by its byte length and SHA256, and leave no other file in the folder, and the panel's own Cancel stops its worker and removes the folder it made; the panel case uses a 20,000-row set so the cancel lands before the export can finish. 32 assertions, PASS 2026-12-11.",
+                      "Note":  "Drives the real controls: the catalog walk stops when cancelled instead of returning a short list, the async catalog load shows every row when it finishes and leaves the list and a message behind when it is cancelled, the gameplay export throws and removes its folder when it is cancelled and keeps the three delivered files plus one basket manifest when it finishes, and the manifest must name exactly those three files, pin each one by its byte length and SHA256, and leave no other file in the folder, and the panel\u0027s own Cancel stops its worker and removes the folder it made; the panel case uses a 20,000-row set so the cancel lands before the export can finish. 32 assertions, PASS 2026-12-11.",
                       "Blocker":  ""
                   },
                   {
@@ -584,7 +626,7 @@
                                        "Date":  "2026-12-09",
                                        "DurationSeconds":  154
                                    },
-                      "Note":  "Passes on this machine in 154 s (137 assertions, 0 failed, measured 2026-12-09). It reads local samples under UNPACKED\\data and, for the exported PAC, the prepared workspace's TEXTURE_EXPORT copy when the old EXPORT_TEST path is absent; the C# block needs the desktop build. The C# 2d block compares the compiled stage with the first prepared build's TEXTURE_2D (13,337 files both sides, 0 missing, 0 extra, 0 size or SHA256 differences, both reports equal after the folder path is normalised) and checks that a second run refuses the existing output folder and leaves it unchanged; it prints SKIP when the desktop build or a prepared build is absent.",
+                      "Note":  "Passes on this machine in 154 s (137 assertions, 0 failed, measured 2026-12-09). It reads local samples under UNPACKED\\data and, for the exported PAC, the prepared workspace\u0027s TEXTURE_EXPORT copy when the old EXPORT_TEST path is absent; the C# block needs the desktop build. The C# 2d block compares the compiled stage with the first prepared build\u0027s TEXTURE_2D (13,337 files both sides, 0 missing, 0 extra, 0 size or SHA256 differences, both reports equal after the folder path is normalised) and checks that a second run refuses the existing output folder and leaves it unchanged; it prints SKIP when the desktop build or a prepared build is absent.",
                       "Blocker":  ""
                   },
                   {
@@ -1615,12 +1657,12 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryExport.ps1 -Workspace <prepared data root> -Exe <release folder>\\DQIXAssetExplorer.exe -MapId B01M05",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapGeometryExport.ps1 -Workspace \u003cprepared data root\u003e -Exe \u003crelease folder\u003e\\DQIXAssetExplorer.exe -MapId B01M05",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  25
                                    },
-                      "Note":  "Prints SKIP without -Workspace and -Exe. Exports one map through -MapGeometry, then reads the written OBJ files and checks that their vertex and triangle counts and bounds equal the JSON record, that the record names the map id and both source archives with full SHA256 values, and that a second export into the same folder is refused. Measured 2026-12-10 on B01M05: 16 parts, 12,114 vertices, 636 triangles, bounds -140 -4.8516 -138.1328 / 140 60.625 138.1328, 24 assertions. Collision: that map names no collision resource; the collision surface is the area's .col2 file, which this tool does not decode, so the collision file says so instead of guessing.",
+                      "Note":  "Prints SKIP without -Workspace and -Exe. Exports one map through -MapGeometry, then reads the written OBJ files and checks that their vertex and triangle counts and bounds equal the JSON record, that the record names the map id and both source archives with full SHA256 values, and that a second export into the same folder is refused. Measured 2026-12-10 on B01M05: 16 parts, 12,114 vertices, 636 triangles, bounds -140 -4.8516 -138.1328 / 140 60.625 138.1328, 24 assertions. Collision: that map names no collision resource; the collision surface is the area\u0027s .col2 file, which this tool does not decode, so the collision file says so instead of guessing.",
                       "Blocker":  ""
                   },
                   {
@@ -3505,7 +3547,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  366
                                    },
-                      "Note":  "Prints SKIP without the desktop build or a prepared build that has TEXTURE_LIBRARY manifests and a checkpoint written by New-DqixRomCheckpoint.ps1. Runs the compiled checkpoint stage on that build into a fresh folder and requires viewer-checkpoint.json to be byte-identical to the script's file (15,961 assets, 20,954 occurrences). Then it builds a synthetic prepared build with one catalog asset and two resource packages and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. It also requires a map index with the wrong row count to fail with the 268-source OBG error, so the OBG check cannot be skipped silently. 18 assertions, measured 2026-12-10.",
+                      "Note":  "Prints SKIP without the desktop build or a prepared build that has TEXTURE_LIBRARY manifests and a checkpoint written by New-DqixRomCheckpoint.ps1. Runs the compiled checkpoint stage on that build into a fresh folder and requires viewer-checkpoint.json to be byte-identical to the script\u0027s file (15,961 assets, 20,954 occurrences). Then it builds a synthetic prepared build with one catalog asset and two resource packages and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. It also requires a map index with the wrong row count to fail with the 268-source OBG error, so the OBG check cannot be skipped silently. 18 assertions, measured 2026-12-10.",
                       "Blocker":  ""
                   },
                   {
@@ -3529,7 +3571,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  475
                                    },
-                      "Note":  "Prints SKIP without the desktop build or a prepared build whose TEXTURE_LIBRARY was written by Build-DqixTextureLibrary.ps1. Runs the compiled library stage on that build into a fresh folder and compares every produced file: 32,132 files in all (15,961 assets, 20,954 occurrences, 18,024 review rows, gallery, shards, README) are byte-identical to the script's. Then it builds a synthetic prepared build with two candidates and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. Two refusals the script has are required too: a candidate manifest without a required column, and a missing candidate manifest. 17 assertions, measured 2026-12-10.",
+                      "Note":  "Prints SKIP without the desktop build or a prepared build whose TEXTURE_LIBRARY was written by Build-DqixTextureLibrary.ps1. Runs the compiled library stage on that build into a fresh folder and compares every produced file: 32,132 files in all (15,961 assets, 20,954 occurrences, 18,024 review rows, gallery, shards, README) are byte-identical to the script\u0027s. Then it builds a synthetic prepared build with two candidates and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. Two refusals the script has are required too: a candidate manifest without a required column, and a missing candidate manifest. 17 assertions, measured 2026-12-10.",
                       "Blocker":  ""
                   },
                   {
@@ -3553,7 +3595,7 @@
                                        "Date":  "2026-12-10",
                                        "DurationSeconds":  23
                                    },
-                      "Note":  "Prints SKIP without the desktop build or a prepared build whose TEXTURE_METADATA was written by Add-DqixReplacementMetadata.ps1. Runs the compiled metadata stage on that build into a fresh folder and compares all three produced files (candidates.csv, review.csv, summary.json) with the script's: 21,107 rows, every one MappedReadOnly, byte-identical. Then it builds a synthetic prepared build with two candidates whose kind cannot be mapped and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. Two refusals the script has are required too: an output folder that is not fresh, and a missing candidate manifest. 21 assertions, measured 2026-12-10.",
+                      "Note":  "Prints SKIP without the desktop build or a prepared build whose TEXTURE_METADATA was written by Add-DqixReplacementMetadata.ps1. Runs the compiled metadata stage on that build into a fresh folder and compares all three produced files (candidates.csv, review.csv, summary.json) with the script\u0027s: 21,107 rows, every one MappedReadOnly, byte-identical. Then it builds a synthetic prepared build with two candidates whose kind cannot be mapped and checks the four stage paths: first run executes, second run reuses the verified record, a tampered record redoes the stage, and a broken input fails with the previous output untouched and no temporary folder left. Two refusals the script has are required too: an output folder that is not fresh, and a missing candidate manifest. 21 assertions, measured 2026-12-10.",
                       "Blocker":  ""
                   },
                   {
@@ -3613,12 +3655,12 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 -Workspace <prepared> -Model <model.nsbmd> \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixUiSmoke.ps1 -Workspace \u003cprepared\u003e -Model \u003cmodel.nsbmd\u003e \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-11",
                                        "DurationSeconds":  176
                                    },
-                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode, which opens the real window off screen, picks the first texture, waits for the preview, drives the Sprite panel's cell bank box through ShowCellBank (the first bindable .NCER, frame 0 of its first sequence) and checks that the composed cell picture has the cell's own pixel size and opaque pixels, walks the Maps, Audio and All Files panels, opens the Models tab (with -Model it opens that model), reads the map panel's standing line, exports map geometry twice into one folder and photographs each state. It writes a one-page report and a picture of each panel and checks the exit code, the report lines, that every picture is saved and different from the others, that the Models panel reports a textured part, that 06-models-render.png is a 256x192 drawing rather than a flat colour, and that the map line holds the collision standing line, the \"Model geometry only\" wording and the \"already holds\" refusal. -Workspace and -Model are optional; without them the suite uses DQIX_DATA and the first model context. 74 assertions and 10 pictures without -Model, 77 with it, measured 2026-12-11 from the source tree.",
+                      "Note":  "Prints SKIP without the desktop build or a prepared workspace with a viewer checkpoint. Runs the app in -SelfTest mode, which opens the real window off screen, picks the first texture, waits for the preview, drives the Sprite panel\u0027s cell bank box through ShowCellBank (the first bindable .NCER, frame 0 of its first sequence) and checks that the composed cell picture has the cell\u0027s own pixel size and opaque pixels, walks the Maps, Audio and All Files panels, opens the Models tab (with -Model it opens that model), reads the map panel\u0027s standing line, exports map geometry twice into one folder and photographs each state. It writes a one-page report and a picture of each panel and checks the exit code, the report lines, that every picture is saved and different from the others, that the Models panel reports a textured part, that 06-models-render.png is a 256x192 drawing rather than a flat colour, and that the map line holds the collision standing line, the \"Model geometry only\" wording and the \"already holds\" refusal. -Workspace and -Model are optional; without them the suite uses DQIX_DATA and the first model context. 74 assertions and 10 pictures without -Model, 77 with it, measured 2026-12-11 from the source tree.",
                       "Blocker":  ""
                   },
                   {
@@ -4280,7 +4322,7 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
                                    },
-                      "Note":  "P2-07 first step: the build's map-source inventory and its summary declaration reconciled against TEXTURE_2D/files.csv and the UNPACKED listing, with per-key and per-family counts and keys that have no model. Synthetic bundles in the gate; -BundlePath is the real-checkpoint use."
+                      "Note":  "P2-07 first step: the build\u0027s map-source inventory and its summary declaration reconciled against TEXTURE_2D/files.csv and the UNPACKED listing, with per-key and per-family counts and keys that have no model. Synthetic bundles in the gate; -BundlePath is the real-checkpoint use."
                   },
                   {
                       "Name":  "Test-DqixGraphicsFidelityInventory.ps1",
@@ -4302,7 +4344,7 @@
                                        "Date":  "2026-12-08",
                                        "DurationSeconds":  1.5
                                    },
-                      "Note":  "P2-06 first step: checkpoint identity rows reconciled against the library summary's declared counts and the texture pass record, with per-signature canonical counts, palette values and absent images reported. Synthetic checkpoints in the gate; -BundlePath is the real-checkpoint use."
+                      "Note":  "P2-06 first step: checkpoint identity rows reconciled against the library summary\u0027s declared counts and the texture pass record, with per-signature canonical counts, palette values and absent images reported. Synthetic checkpoints in the gate; -BundlePath is the real-checkpoint use."
                   },
                   {
                       "Name":  "Test-DqixExtensionBreakdown.ps1",
@@ -4556,7 +4598,176 @@
                                  },
                       "Note":  "Run on csharp-migration 2026-12-11 against the accepted workspace: 51 checks passed, then the settings folder check failed. The contract maps legacy Settings to a workspace-level preferences folder and writes a flat name in workspace.json; the accepted workspace keeps preferences inside VIEWER_USER_DATA, and it was not modified.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/audio/Test-DqixSoundEffectAudit.ps1",
+                      "Area":  "audio",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\audio\\Test-DqixSoundEffectAudit.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-12"
+                                   },
+                      "Note":  "Builds a synthetic SSAR in memory: four records, two used and two holes, then proves the audit binds the used records with their bank and refuses a file that is not an SSAR. 13 checks, exit 0, no ROM."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixPreparationGeneration.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Run on csharp-migration 2026-12-12: 10 generation activation checks, exit 0. A build without a checkpoint is refused and the pointer keeps its bytes; the second build activates only after its checkpoint exists."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixArchiveCensus.ps1",
+                      "Area":  "archive",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Run on csharp-migration 2026-12-12 with the accepted UNPACKED tree: 9 archive census checks, exit 0."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixArchiveReaders.ps1",
+                      "Area":  "archive",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Run on csharp-migration 2026-12-12 with the accepted UNPACKED tree: 28 archive reader checks, exit 0."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixExportFamilies.ps1",
+                      "Area":  "export",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Run on csharp-migration 2026-12-12: 25 family export checks, exit 0. Seven families refuse a junction before writing; a normal folder accepts the package export and the model export runs on a known BMD0. Argument quoting was fixed so a repository path with a space no longer splits the dotnet command."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixApiculaWrites.ps1",
+                      "Area":  "model",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Needs the Apicula converter binary in the published launcher payload; that binary is not committed and was not present on this machine.",
+                      "Blocker":  "The launcher carries no apicula-latest-windows/apicula.exe, so the Apicula write proof cannot run here. Not marked rom-free and not in the gate."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixRuntimeWrites.ps1",
+                      "Area":  "release",
+                      "Classification":  "unverified",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Ran on csharp-migration 2026-12-12 with the published launcher: the export wrote its MP4 and every watched folder outside the workspace stayed unchanged, then the tools check failed.",
+                      "Blocker":  "The check demands Runtime/tools/apicula-latest-windows/apicula.exe in the materialised workspace; the launcher payload has no Apicula binary, so the proof stops at that check. Not weakened."
                   }
               ],
+    "Drivers":  [
+                    {
+                        "Name":  "tests/census/Invoke-DqixRomCensus.ps1",
+                        "Area":  "coverage",
+                        "Classification":  "fresh-rom",
+                        "Note":  "Read-only census of one retail ROM: census.csv (occurrence_id, depth and structure_detail columns) and census-summary.json. Needs -Rom and -Out; writes nothing else."
+                    },
+                    {
+                        "Name":  "tests/census/Invoke-DqixCensusExportProof.ps1",
+                        "Area":  "export",
+                        "Classification":  "fresh-rom",
+                        "Note":  "Re-reads every census row against the ROM and writes the export proof. Reads its census columns by header name."
+                    },
+                    {
+                        "Name":  "tests/readers/refused/Invoke-DqixGpcMethod3.ps1",
+                        "Area":  "archive",
+                        "Classification":  "fresh-rom",
+                        "Note":  "ROM-reading driver for the GPC method-3 proof. Reads census columns by header name."
+                    },
+                    {
+                        "Name":  "tests/readers/refused/Invoke-DqixStrideProof.ps1",
+                        "Area":  "general",
+                        "Classification":  "fresh-rom",
+                        "Note":  "ROM-reading driver for the stride proof. Reads census columns by header name."
+                    },
+                    {
+                        "Name":  "tests/readers/refused/Invoke-DqixLooseFamilyProbe.ps1",
+                        "Area":  "general",
+                        "Classification":  "fresh-rom",
+                        "Note":  "ROM-reading driver for the loose-family probe. Reads census columns by header name."
+                    },
+                    {
+                        "Name":  "tests/readers/refused/Invoke-DqixRefusedFamilies.ps1",
+                        "Area":  "general",
+                        "Classification":  "fresh-rom",
+                        "Note":  "ROM-reading driver for the refused-family inventory. Its census reader now takes path, offset and size by header name, so the added columns cannot shift it."
+                    },
+                    {
+                        "Name":  "tests/readers/opcodes/Invoke-DqixBattleTagProbe.ps1",
+                        "Area":  "general",
+                        "Classification":  "fresh-rom",
+                        "Note":  "ROM-reading driver for the battle-tag probe."
+                    },
+                    {
+                        "Name":  "tests/readers/tables/Invoke-DqixSpellSkillTables.ps1",
+                        "Area":  "general",
+                        "Classification":  "fresh-rom",
+                        "Note":  "Placement-pass invoker for the spell and skill tables. Reads census columns by header name and writes only to -Out."
+                    }
+                ],
     "AuditDate":  "2026-12-08"
 }

@@ -3107,6 +3107,11 @@ public sealed class DqixArchiveView
         string signature = DqixAssetContainers.Signature(bytes);
         DqixArchiveView view;
         bool alreadyClassified = false;
+        // Declared before the branches: this copy is compiled by Windows PowerShell 5.1, whose
+        // Add-Type compiler has no inline out declarations (C# 7).
+        List<DqixGraphics.PacEntry> pac = null;
+        int entries = 0, header = 0;
+        byte[] decoded = null;
         if (signature == "NARC")
         {
             view = FromNarc(bytes, source);
@@ -3115,15 +3120,15 @@ public sealed class DqixArchiveView
         {
             view = FromGpc(bytes, source, signature);
         }
-        else if (TryPac(bytes, out List<DqixGraphics.PacEntry> pac))
+        else if (TryPac(bytes, out pac))
         {
             view = FromPac(bytes, source, pac);
         }
-        else if (TryCountOffset(bytes, out int entries, out int header))
+        else if (TryCountOffset(bytes, out entries, out header))
         {
             view = FromCountOffset(bytes, source, entries, header);
         }
-        else if (TryPrefixed(bytes, out byte[] decoded))
+        else if (TryPrefixed(bytes, out decoded))
         {
             // A 4-byte compression header in front of a GPC1/GPC2/NARC stream, measured on the two
             // effect .gp1 files. The decoded bytes are the container; the prefix is not a member.

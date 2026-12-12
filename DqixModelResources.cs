@@ -3031,7 +3031,7 @@ public sealed class DqixArchiveView
 {
     public const int MaxArchiveBytes = 67108864;
     public const int MaxMembers = 8192;
-    public string Kind { get; private set; }
+    public string Kind { get; set; }
     public string Source { get; private set; }
     public int Members { get { return members.Count; } }
     public int Models { get; private set; }
@@ -3107,6 +3107,12 @@ public sealed class DqixArchiveView
         Need(bytes.Length <= MaxArchiveBytes, "Archive size " + bytes.Length + " exceeds " + MaxArchiveBytes + " bytes.");
         string signature = DqixAssetContainers.Signature(bytes);
         DqixArchiveView view;
+        bool alreadyClassified = false;
+        // Declared before the branches: this copy is compiled by Windows PowerShell 5.1, whose
+        // Add-Type compiler has no inline out declarations (C# 7).
+        List<DqixGraphics.PacEntry> pac = null;
+        int entries = 0, header = 0;
+        byte[] decoded = null;
         if (signature == "NARC")
         {
             view = FromNarc(bytes, source);
@@ -3115,11 +3121,51 @@ public sealed class DqixArchiveView
         {
             view = FromGpc(bytes, source, signature);
         }
+        else if (TryPac(bytes, out pac))
+        {
+            view = FromPac(bytes, source, pac);
+        }
+        else if (TryCountOffset(bytes, out entries, out header))
+        {
+            view = FromCountOffset(bytes, source, entries, header);
+        }
+        else if (TryPrefixed(bytes, out decoded))
+        {
+            // A 4-byte compression header in front of a GPC1/GPC2/NARC stream, measured on the two
+            // effect .gp1 files. The decoded bytes are the container; the prefix is not a member.
+            view = Read(decoded, source + " > decoded");
+            view.Kind = "prefixed-" + view.Kind;
+            alreadyClassified = true;
+        }
         else
         {
-            throw new InvalidDataException("Signature \"" + signature + "\" is not a NARC or GPC1/GPC2 archive.");
+            throw new InvalidDataException("Signature \"" + signature + "\" is not a NARC, GPC1/GPC2, count+offset or prefixed GPC1 archive.");
         }
-        view.Classify();
+        if (!alreadyClassified) view.Classify();
+        return view;
+    }
+
+    // The Level-5 PAC record (80-byte header, CP932 name, 16-byte padded payload) is read by the
+    // same rule the texture path uses. The .dat spell and battleaction files use this shape too, so
+    // a .dat that is a PAC container opens here instead of being refused by its extension.
+    static bool TryPac(byte[] b, out List<DqixGraphics.PacEntry> entries)
+    {
+        entries = null;
+        if (b == null || b.Length < 160 || b.Length > MaxArchiveBytes) return false;
+        try { entries = DqixGraphics.ReadPac(b); }
+        catch (Exception) { entries = null; return false; }
+        return entries.Count > 0;
+    }
+
+    static DqixArchiveView FromPac(byte[] b, string source, List<DqixGraphics.PacEntry> entries)
+    {
+        DqixArchiveView view = new DqixArchiveView("PAC", source);
+        foreach (DqixGraphics.PacEntry entry in entries)
+        {
+            Need(entry.Data != null, "PAC member " + entry.Index + " has no data.");
+            // A PAC member's own compression is decoded by Build, exactly as for a NARC member.
+            view.members.Add(view.Build(entry.Index, entry.DataOffset, entry.Data.Length, entry.Name, entry.Data));
+        }
         return view;
     }
 
@@ -3165,6 +3211,61 @@ public sealed class DqixArchiveView
             view.members.Add(view.Build(member.Index, member.Offset, member.Data.Length, member.Name, member.Data));
         }
         return view;
+    }
+
+    // A nameless container used by the five tdata_*.pac files: a 4-byte entry count, then that
+    // many ascending 4-byte offsets that start at 4 + 4 x count. Every offset is inside the file.
+    // This is a container, not a PAC: it has no name field and no 80-byte record.
+    static bool TryCountOffset(byte[] b, out int entries, out int header)
+    {
+        entries = 0; header = 0;
+        if (b == null || b.Length < 8) return false;
+        long count = (uint)U32(b, 0);
+        if (count < 1 || count > 4096) return false;
+        header = 4 + (int)count * 4;
+        if (header > b.Length) return false;
+        int previous = header;
+        for (int i = 0; i < count; i++)
+        {
+            int value = U32(b, 4 + i * 4);
+            if (value < header || value > b.Length || value < previous) return false;
+            previous = value;
+        }
+        entries = (int)count;
+        return true;
+    }
+
+    static DqixArchiveView FromCountOffset(byte[] b, string source, int entries, int header)
+    {
+        DqixArchiveView view = new DqixArchiveView("count+offset", source);
+        for (int i = 0; i < entries; i++)
+        {
+            int start = U32(b, 4 + i * 4);
+            int end = i + 1 < entries ? U32(b, 4 + (i + 1) * 4) : b.Length;
+            Need(end >= start && end <= b.Length, "Count+offset entry " + i + " has an invalid range.");
+            byte[] data = new byte[end - start];
+            Buffer.BlockCopy(b, start, data, 0, data.Length);
+            view.members.Add(view.Build(i, start, data.Length, null, data));
+        }
+        return view;
+    }
+
+    // The measured 4-byte-prefix form: method in the low 3 bits, decoded length above, then a Level-5
+    // compression stream whose decoded bytes start with GPC1, GPC2 or NARC.
+    static bool TryPrefixed(byte[] b, out byte[] decoded)
+    {
+        decoded = null;
+        if (b == null || b.Length < 8) return false;
+        uint prefix = (uint)U32(b, 0);
+        int method = (int)(prefix & 7);
+        long length = prefix >> 3;
+        if (method < 1 || method > 4 || length < 4 || length > MaxArchiveBytes) return false;
+        try { decoded = DqixGpcVerifier.Decode(b).Data; }
+        catch (InvalidDataException) { decoded = null; return false; }
+        if (decoded == null || decoded.Length != length) { decoded = null; return false; }
+        string inner = DqixAssetContainers.Signature(decoded);
+        if (inner != "GPC1" && inner != "GPC2" && inner != "NARC") { decoded = null; return false; }
+        return true;
     }
 
     DqixArchiveMember Build(int index, int offset, int length, string name, byte[] data)
@@ -3310,8 +3411,10 @@ public static class DqixArchiveActions
         Need(!String.IsNullOrEmpty(name), "File \"" + path + "\" has no name to export under.");
         DqixExportRules.Name(name, "export file name");
         string directory = Path.GetFullPath(destination);
-        Directory.CreateDirectory(directory);
+        // The file rule runs first, so a junction at the destination is refused before any folder is
+        // created through it. The folder is then made for the file that passed.
         string target = DqixExportRules.RequireNewFile(Path.Combine(directory, name), "export file name");
+        Directory.CreateDirectory(Path.GetDirectoryName(target));
         using (FileStream stream = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             stream.Write(bytes, 0, bytes.Length);
         return "Wrote " + bytes.Length + " byte(s) of " + name + " unchanged to \"" + directory + "\" (no converter for this family).";

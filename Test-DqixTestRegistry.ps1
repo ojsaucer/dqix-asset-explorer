@@ -23,7 +23,7 @@ foreach($entry in $entries){
     Assert ($names.Add([string]$entry.Name)) "Duplicate registry entry: $($entry.Name)"
     # A suite may live under tests\v1-01\ as well as at the root; the name carries its folder so the
     # path in the registry is the path that is checked.
-    Assert ($entry.Name -match '^(tests[/\\]v1-01[/\\])?Test-Dqix[A-Za-z0-9]+\.ps1$') "Registry entry is not a test script name: $($entry.Name)"
+    Assert ((($entry.Name -replace '\\','/') -match '^(tests/[A-Za-z0-9_.-]+/)?Test-Dqix[A-Za-z0-9]+\.ps1$')) "Registry entry is not a test script name: $($entry.Name)"
     Assert (Test-Path -LiteralPath (Join-Path $PSScriptRoot $entry.Name) -PathType Leaf) "Registered test does not exist: $($entry.Name)"
     Assert ($allowedClassification -ccontains $entry.Classification) "Unknown classification for $($entry.Name): $($entry.Classification)"
     Assert ($allowedArea -ccontains $entry.Area) "Unknown area for $($entry.Name): $($entry.Area)"
@@ -58,17 +58,33 @@ foreach($entry in $entries){
 foreach($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'Test-Dqix*.ps1' -File)){
     Assert ($names.Contains($file.Name)) "Test script is not registered in tests\registry.json: $($file.Name)"
 }
-# The v1-01 preparation suites live in their own folder; none of them may stay invisible either.
-$v101 = Join-Path $PSScriptRoot 'tests\v1-01'
-if (Test-Path -LiteralPath $v101) {
-    foreach($file in @(Get-ChildItem -LiteralPath $v101 -Filter 'Test-Dqix*.ps1' -File)){
-        $relative = 'tests/v1-01/' + $file.Name
+# Suites that live in a tests\ subfolder (v1-01 preparation, audio, and later passes) must all be
+# registered too, so a suite cannot go invisible by moving out of the root.
+foreach($folder in @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'tests') -Directory -ErrorAction SilentlyContinue)){
+    foreach($file in @(Get-ChildItem -LiteralPath $folder.FullName -Filter 'Test-Dqix*.ps1' -File -ErrorAction SilentlyContinue)){
+        $relative = 'tests/' + $folder.Name + '/' + $file.Name
         Assert ($names.Contains($relative)) "Test script is not registered in tests\registry.json: $relative"
+    }
+}
+# A driver is not a suite: it reads a ROM and cannot run in the ROM-free gate. It is still listed once,
+# with its path, so the tools that read the ROM in place have a name and a classification.
+$drivers=@($registry.Drivers)
+if($null -ne $registry.PSObject.Properties['Drivers']){
+    $driverNames=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    foreach($driver in $drivers){
+        Assert ($driverNames.Add([string]$driver.Name)) "Duplicate registry driver: $($driver.Name)"
+        Assert (-not $names.Contains([string]$driver.Name)) "$($driver.Name) is listed as both a suite and a driver."
+        Assert ((($driver.Name -replace '\\','/') -match '^tests(/[A-Za-z0-9_.-]+)+/[A-Za-z0-9_.-]+\.ps1$')) "Registry driver is not a script under tests: $($driver.Name)"
+        Assert (Test-Path -LiteralPath (Join-Path $PSScriptRoot $driver.Name) -PathType Leaf) "Registered driver does not exist: $($driver.Name)"
+        Assert ($allowedClassification -ccontains $driver.Classification) "Unknown classification for $($driver.Name): $($driver.Classification)"
+        Assert ($allowedArea -ccontains $driver.Area) "Unknown area for $($driver.Name): $($driver.Area)"
+        Assert ($driver.Classification -cne 'rom-free') "Driver $($driver.Name) is classified rom-free; it reads a ROM."
+        Assert ($null -eq $driver.PSObject.Properties['Gate'] -or $driver.Gate -eq $false) "Driver $($driver.Name) claims gate coverage."
     }
 }
 # The gate and the registry must describe the same suite set.
 $gateText=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Test-DqixPublicReadiness.ps1'))
-$gateSuites=@([regex]::Matches($gateText,"File='(?<name>Test-Dqix[^']+\.ps1)'")|ForEach-Object{$_.Groups['name'].Value})
+$gateSuites=@([regex]::Matches($gateText,"File='(?<name>(?:tests/[A-Za-z0-9_.-]+/)?Test-Dqix[^']+\.ps1)'")|ForEach-Object{$_.Groups['name'].Value})
 Assert ($gateSuites.Count -ge 20) "Gate suite list could not be parsed ($($gateSuites.Count) entries)."
 $gateSet=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
 foreach($suite in $gateSuites){ Assert ($gateSet.Add($suite)) "Gate runs $suite twice." }
@@ -76,4 +92,4 @@ $registryGate=New-Object 'System.Collections.Generic.HashSet[string]' ([StringCo
 foreach($entry in $entries){ if($entry.Gate){ Assert ($registryGate.Add([string]$entry.Name)) "Registry marks $($entry.Name) as a gate entry twice." } }
 foreach($suite in $gateSet){ Assert ($registryGate.Contains($suite)) "Gate runs an unregistered suite: $suite" }
 foreach($suite in $registryGate){ Assert ($gateSet.Contains($suite)) "Registry claims gate coverage the gate does not run: $suite" }
-Write-Output ("PASS: $checks test registry checks ({0} scripts, {1} gate suites, {2} unverified)." -f $entries.Count,$gateSet.Count,@($entries|Where-Object{$_.Classification -ceq 'unverified'}).Count)
+Write-Output ("PASS: $checks test registry checks ({0} scripts, {1} drivers, {2} gate suites, {3} unverified)." -f $entries.Count,$drivers.Count,$gateSet.Count,@($entries|Where-Object{$_.Classification -ceq 'unverified'}).Count)

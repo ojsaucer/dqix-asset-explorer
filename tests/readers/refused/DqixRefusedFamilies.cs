@@ -127,20 +127,30 @@ public static class DqixRefusedFamilies
         Directory.CreateDirectory(outDir);
         byte[] rom = File.ReadAllBytes(romPath);
         string[] lines = File.ReadAllLines(censusPath);
+        // Read by header name: the census gained occurrence_id, depth and structure_detail, so a fixed
+        // column index would read the wrong field (path moved from 1 to 2, offset from 5 to 7).
+        string[] head = lines[0].Split(',');
+        int cPath = Array.IndexOf(head, "path"), cOffset = Array.IndexOf(head, "offset"), cSize = Array.IndexOf(head, "size");
+        if (cPath < 0 || cOffset < 0 || cSize < 0)
+        {
+            Console.Error.WriteLine("census lacks path/offset/size");
+            return 2;
+        }
+        int needed = Math.Max(cPath, Math.Max(cOffset, cSize));
         Dictionary<string, int> ranking = new Dictionary<string, int>(StringComparer.Ordinal);
         Dictionary<string, Dictionary<string, Occurrence>> hits = new Dictionary<string, Dictionary<string, Occurrence>>(StringComparer.Ordinal);
         foreach (string family in Unproved) hits[family] = new Dictionary<string, Occurrence>(StringComparer.Ordinal);
         for (int i = 1; i < lines.Length; i++)
         {
             string[] cells = lines[i].Split(',');
-            if (cells.Length < 7) continue;
-            string path = cells[1];
+            if (cells.Length <= needed) continue;
+            string path = cells[cPath];
             foreach (string family in Unproved)
             {
                 if (ContainerMatch(family, path) && !hits[family].ContainsKey(path))
                 {
                     Occurrence o = new Occurrence();
-                    o.Path = path; o.Offset = Int32.Parse(cells[5], Inv); o.Size = Int32.Parse(cells[6], Inv);
+                    o.Path = path; o.Offset = Int32.Parse(cells[cOffset], Inv); o.Size = Int32.Parse(cells[cSize], Inv);
                     hits[family][path] = o;
                 }
                 if (path.IndexOf(family, StringComparison.Ordinal) < 0) continue;

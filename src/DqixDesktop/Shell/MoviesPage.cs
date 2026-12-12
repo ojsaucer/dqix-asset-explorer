@@ -18,14 +18,14 @@ namespace Dqix.Working
     public sealed class MoviesPage : UserControl
     {
         public const int MaxMovies = 2000;
-        readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
+        readonly ListBox list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, Name = "MovieList" };
         readonly TextBox details = new TextBox
         {
             Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-            WordWrap = false, Font = new Font("Consolas", 9f), BackColor = Color.White
+            WordWrap = false, Font = new Font("Consolas", 9f), BackColor = Color.White, Name = "MovieDetails"
         };
         readonly Label status = new Label { Dock = DockStyle.Bottom, AutoSize = false, Height = 44, TextAlign = ContentAlignment.MiddleLeft, Name = "MovieStatus" };
-        readonly DqixMoviePlayer player = new DqixMoviePlayer { Dock = DockStyle.Fill };
+        readonly DqixMoviePlayer player = new DqixMoviePlayer { Dock = DockStyle.Fill, Name = "MoviePlayer" };
         readonly Button play = new Button { Text = "Play", AutoSize = true, Enabled = false, Name = "PlayMovie" };
         readonly Button stop = new Button { Text = "Stop", AutoSize = true, Enabled = false, Name = "StopMovie" };
         readonly Button export = new Button { Text = "Export MP4...", AutoSize = true, Enabled = false, Name = "ExportMovieMp4" };
@@ -45,12 +45,21 @@ namespace Dqix.Working
             tools.Controls.Add(export);
             tools.Controls.Add(reload);
 
-            SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal, SplitterDistance = 220 };
+            SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(list);
             split.Panel2.Controls.Add(details);
+            // The splitter of a horizontal split cannot start larger than the control it lays out, so it
+            // is set once the page has a size. A second splitter here painted a splitter into a zero-size
+            // panel and threw a GDI+ error during layout, so the stage is a plain docked panel.
+            split.SizeChanged += delegate
+            {
+                try { if (split.Height > 240) split.SplitterDistance = Math.Min(220, split.Height - 120); }
+                catch (InvalidOperationException) { }
+                catch (ArgumentException) { }
+            };
             Controls.Add(split);
-            SplitContainer stage = new SplitContainer { Dock = DockStyle.Right, Orientation = Orientation.Vertical, SplitterDistance = 320, Width = 340 };
-            stage.Panel1.Controls.Add(player);
+            Panel stage = new Panel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(4) };
+            stage.Controls.Add(player);
             Controls.Add(stage);
             Controls.Add(tools);
             Controls.Add(status);
@@ -66,6 +75,33 @@ namespace Dqix.Working
                 status.Text = "Movies: playing, " + player.FramesShown + " frame(s) shown.";
             };
             status.Text = "Movies: open this page from the navigation to scan the prepared workspace.";
+        }
+
+        // The controls this page offers, named so a headless run can prove the set and a missing one
+        // fails by name instead of leaving a gap nobody sees.
+        public string ControlReport()
+        {
+            List<string> names = new List<string>();
+            if (!String.IsNullOrEmpty(list.Name)) names.Add(list.Name);
+            if (!String.IsNullOrEmpty(details.Name)) names.Add(details.Name);
+            if (!String.IsNullOrEmpty(player.Name)) names.Add(player.Name);
+            foreach (Button button in new Button[] { play, stop, export, reload })
+                if (!String.IsNullOrEmpty(button.Name)) names.Add(button.Name);
+            if (!String.IsNullOrEmpty(status.Name)) names.Add(status.Name);
+            names.Sort(StringComparer.Ordinal);
+            return String.Join(",", names.ToArray()) + "; Player=" + (player != null) + " Exporter=" + (DqixMovieTools.Probe() != null);
+        }
+        public static readonly string[] RequiredControls = new string[]
+        {
+            "MovieList", "MovieDetails", "MoviePlayer", "PlayMovie", "StopMovie",
+            "ExportMovieMp4", "RescanMovies", "MovieStatus"
+        };
+        public static List<string> MissingControls(string report)
+        {
+            List<string> missing = new List<string>();
+            foreach (string token in RequiredControls)
+                if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+            return missing;
         }
 
         public void SetWorkspace(string root)

@@ -138,6 +138,7 @@ $suites=@(
     @{File='Test-DqixFontMasks.ps1';Args=@()},
     @{File='Test-DqixRomSymbols.ps1';Args=@()},
     @{File='Test-DqixResourcePackages.ps1';Args=@()},
+    @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
 # Suites own their lifecycle; their stdin must never be an interactive console,

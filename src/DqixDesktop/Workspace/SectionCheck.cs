@@ -160,6 +160,51 @@ namespace Dqix.Working
                 fontControls.Error = failure.ToString();
             }
             results.Add(fontControls);            results.Add(textureControls);
+            // GUI-02: the panels that had no audit before. Each one names its required controls, so a
+            // control that disappears fails by name instead of leaving a silent gap.
+            Result spriteControls = new Result { Section = "Sprite controls" };
+            try
+            {
+                string report = viewer.SpriteControlReport();
+                System.Collections.Generic.List<string> missing = DqixTextureViewer.MissingSpriteControls(report);
+                spriteControls.Opened = missing.Count == 0;
+                if (!spriteControls.Opened) spriteControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure) { spriteControls.Error = failure.ToString(); }
+            results.Add(spriteControls);
+            Result mapControls = new Result { Section = "Map controls" };
+            try
+            {
+                if (viewer.MapBrowser == null) throw new InvalidOperationException("The Maps section did not construct the map browser.");
+                string report = viewer.MapBrowser.MapControlReport();
+                System.Collections.Generic.List<string> missing = global::DqixTextureViewer.DqixMapBrowser.MissingControls(report);
+                mapControls.Opened = missing.Count == 0;
+                if (!mapControls.Opened) mapControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure) { mapControls.Error = failure.ToString(); }
+            results.Add(mapControls);
+            Result movieControls = new Result { Section = "Movie controls" };
+            try
+            {
+                if (viewer.MoviesBrowser == null) throw new InvalidOperationException("The Movies section did not construct the page.");
+                string report = viewer.MoviesBrowser.ControlReport();
+                System.Collections.Generic.List<string> missing = MoviesPage.MissingControls(report);
+                movieControls.Opened = missing.Count == 0;
+                if (!movieControls.Opened) movieControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure) { movieControls.Error = failure.ToString(); }
+            results.Add(movieControls);
+            Result animationControls = new Result { Section = "Animation controls" };
+            try
+            {
+                if (viewer.AnimationsBrowser == null) throw new InvalidOperationException("The Animations section did not construct the page.");
+                string report = viewer.AnimationsBrowser.ControlReport();
+                System.Collections.Generic.List<string> missing = AnimationsPage.MissingControls(report);
+                animationControls.Opened = missing.Count == 0;
+                if (!animationControls.Opened) animationControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
+            }
+            catch (Exception failure) { animationControls.Error = failure.ToString(); }
+            results.Add(animationControls);
             return results;
         }
     }
