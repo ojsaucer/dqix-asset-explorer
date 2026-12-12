@@ -53,6 +53,10 @@ namespace Dqix
         [STAThread]
         static int Main(string[] args)
         {
+            // F-09: the process exception mode cannot change once a control exists on this thread, and
+            // the windowed path creates its first control before it used to set the mode. Set it here,
+            // before any window code can run.
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             try { return MainCore(args); }
             catch (IOException error) { return Refuse(error, String.Join(" ", args)); }
             catch (UnauthorizedAccessException error) { return Refuse(error, String.Join(" ", args)); }
@@ -726,8 +730,10 @@ namespace Dqix
                 DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
                 viewer.SuppressErrorDialogs = true;
                 if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
-                string unpacked = Path.Combine(resolved.Workspace, "UNPACKED");
-                if (Directory.Exists(unpacked)) viewer.AttachPackages(unpacked);
+                // The unpacked ROM lives inside the prepared build, not at the workspace root. A root-only
+                // lookup found nothing and the page showed 0 packages (Phase 0 item 4).
+                string unpacked = UnpackedOf(resolved.Workspace);
+                if (unpacked != null) { viewer.AttachPackages(unpacked); Console.Out.WriteLine("Packages root: " + unpacked); }
                 viewer.AttachGameFonts(resolved.Workspace);
 
                 Console.Out.WriteLine("Data workspace: " + resolved.Workspace + " (" + resolved.Source + ")");
@@ -772,7 +778,7 @@ namespace Dqix
                 // An automated or off-screen run must never wait on a dialog: a modal message box on a
                 // window nobody can see is an unkillable hang. The exception is written to the log and
                 // the process exits non-zero.
-                Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+                // The mode is set once, in Main, before any control exists (F-09).
                 Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs failure)
                 {
                     Console.Error.WriteLine("UNHANDLED UI: " + failure.Exception);
@@ -850,8 +856,10 @@ namespace Dqix
                 viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
                 viewer.SuppressErrorDialogs = true;
                 if (startup.Maps != null && startup.Maps.Length > 0) viewer.AttachMaps(startup.Maps);
-                string unpacked = Path.Combine(resolved.Workspace, "UNPACKED");
-                if (Directory.Exists(unpacked)) viewer.AttachPackages(unpacked);
+                // The unpacked ROM lives inside the prepared build, not at the workspace root. A root-only
+                // lookup found nothing and the page showed 0 packages (Phase 0 item 4).
+                string unpacked = UnpackedOf(resolved.Workspace);
+                if (unpacked != null) { viewer.AttachPackages(unpacked); Console.Out.WriteLine("Packages root: " + unpacked); }
                 viewer.AttachGameFonts(resolved.Workspace);
                 List<DqixTextureViewer.SelfTestStep> steps = viewer.RunSelfTest(pictures, Value(args, "-Model"));
                 // A skipped step is counted on its own. It is never a pass and never a failure, and the
@@ -937,6 +945,40 @@ namespace Dqix
         static void PerfNotMeasured(string name, string reason)
         {
             Console.Out.WriteLine("PERF|" + name + "|not measured: " + reason);
+        }
+
+        // The unpacked ROM folder: the workspace root when a build put it there, otherwise the prepared
+        // build's own folder. Null when neither holds one, so a caller can say so instead of showing zero.
+        static string UnpackedOf(string workspace)
+        {
+            if (String.IsNullOrEmpty(workspace)) return null;
+            string root = Path.Combine(workspace, "UNPACKED");
+            if (Directory.Exists(root)) return root;
+            // The build of record is the one the checkpoint names, not the first folder that holds an
+            // UNPACKED tree: a second build from a -Force run must never win.
+            try
+            {
+                Dqix.Working.CheckpointLocator.Located located = Dqix.Working.CheckpointLocator.Find(workspace);
+                if (located != null && File.Exists(located.Checkpoint))
+                {
+                    Dictionary<string, object> checkpoint = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(located.Checkpoint)) as Dictionary<string, object>;
+                    object recorded = null;
+                    string data = checkpoint != null && checkpoint.TryGetValue("DataWorkspace", out recorded) && recorded != null ? Convert.ToString(recorded, CultureInfo.InvariantCulture) : null;
+                    if (!String.IsNullOrEmpty(data))
+                    {
+                        string named = Path.Combine(data, "UNPACKED");
+                        if (Directory.Exists(named)) return named;
+                    }
+                }
+            }
+            catch (Exception) { }
+            string build = PreparedBuildOf(workspace);
+            if (!String.IsNullOrEmpty(build))
+            {
+                string inside = Path.Combine(build, "UNPACKED");
+                if (Directory.Exists(inside)) return inside;
+            }
+            return null;
         }
 
         // The prepared build that holds the unpacked ROM, found from the workspace rather than guessed.
