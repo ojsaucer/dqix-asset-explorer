@@ -4241,12 +4241,14 @@ public sealed class DqixTextureViewer : Form
     {
         if (exporting) throw new InvalidOperationException("An export is already running.");
         string[] ids = selection.AssetIds();
+        Console.Out.WriteLine("DIAG export: " + ids.Length + " selected asset id(s) into " + (outputParent ?? "(no folder)"));
         if (ids.Length == 0) throw new InvalidOperationException("No original PNGs are selected.");
         // A folder the user typed or picked may not exist yet. Make it, or say plainly why not.
         string destination;
         try
         {
             destination = Path.GetFullPath(outputParent);
+            Console.Out.WriteLine("DIAG export: folder " + destination);
             Directory.CreateDirectory(destination);
         }
         catch (Exception folderError)
@@ -4265,13 +4267,18 @@ public sealed class DqixTextureViewer : Form
                 OnUi(delegate {
                     exporting = false; cancelExport.Enabled = false; UpdateSelection(); LastExportDirectory = result.OutputDirectory;
                     // An export that wrote nothing never reads as complete.
+                    Console.Out.WriteLine("DIAG export: wrote " + result.AssetCount + " asset(s), " + result.OccurrenceCount + " occurrence(s) into " + result.OutputDirectory);
                     status.Text = result.AssetCount == 0
                         ? "Nothing was exported: the selection named no original PNGs that could be written."
                         : "Verified export complete: " + result.AssetCount + " original PNGs, " + result.OccurrenceCount + " occurrences. " + result.OutputDirectory;
                 });
             }
-            catch (OperationCanceledException error) { OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = error.Message + " Partial output is marked incomplete."; }); }
-            catch (Exception error) { OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); ShowError(error); }); }
+            catch (OperationCanceledException error) { Console.Out.WriteLine("DIAG export: cancelled - " + error.Message); OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = "Export cancelled: " + error.Message + " Partial output is marked incomplete."; }); }
+            catch (Exception error)
+            {
+                Console.Out.WriteLine("DIAG export: failed - " + error.GetType().Name + ": " + error.Message);
+                OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = "Export failed: " + error.Message + " Nothing was written."; });
+            }
         });
     }
     public void SaveWindowImage(string path)
