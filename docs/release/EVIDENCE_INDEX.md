@@ -23,6 +23,14 @@ not by memory. Receipts live outside the repository, in
 
 ## What the sweep changed
 
+- **The sweep caught a real break in my own branch.** The new probe runner was called
+  `tests/qa/Test-DqixShellProbes.ps1`, and the registry rule treats every `Test-*.ps1` as a suite: the
+  first fresh gate run failed at `Test-DqixTestRegistry.ps1` with
+  `FAIL: Test script is not registered in tests\registry.json`. The runner is a QA driver, not a gate
+  suite, so I renamed it to `tests/qa/Run-DqixShellProbes.ps1`. The registry now passes with
+  `2756 test registry checks (240 scripts, 10 drivers, 119 ROM-free gate suites, 12 data-bound gate
+  suites, 5 unverified)`. The failed gate receipt is kept as
+  `public-gate-failed-2026-12-12.txt`; a fresh run writes `public-gate-2026-12-12.txt`.
 - No pass row lost its evidence. Every file above exists and was read again today.
 - The CSV row needed a new receipt: the Excel row count had lived only in the QA run, so
   `csv-excel-2026-12-12.txt` now records `rows=79366 cols=14`.
