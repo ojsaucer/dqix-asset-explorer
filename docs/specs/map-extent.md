@@ -1,109 +1,127 @@
 # Map extent and the coordinate frame
 
 Status of the frame: **counted, not closed.** This file records what was measured on the USA
-release, what it proves, and the one measurement still missing.
+release, what it proves, and the measurements still missing.
 
-Reader: `tests/readers/map/Invoke-DqixMapExtent.ps1` (read-only).
-Inputs: the ROM through the census byte ranges, `cast-placements.csv` from
-`tests/readers/cast/Invoke-DqixCastTables.ps1`, and `link-transitions.csv` from
-`tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1`.
+Reader: `tests/readers/map/Invoke-DqixMapExtent.ps1` (read-only, PowerShell 5.1).
+Inputs: the ROM through the census byte ranges (`.col2` and `.bmdj` members of
+`<area>.amdj`, `maplist9.bin`), `cast-placements.csv` from
+`tests/readers/cast/Invoke-DqixCastTables.ps1`, and `link-transitions.csv` plus
+`link-regions.csv` from `tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1`.
 
-## 1. The `.col2` parse is checked against its own header
+## 1. The collision file (`.col2`)
 
-A `.col2` member stores a header box (`s16[6]` at `+0x08`), a triangle count (`+0x14`), and an
-offset to the triangles (`+0x24`). Each triangle is 28 bytes: three `s16[3]` vertices, a
-normal, and an attribute word.
+Header: `u32` marker `3` at `+0x00`, `u32` shift at `+0x04`, `s16[6]` box at `+0x08`
+(min x, y, z then max x, y, z), triangle count at `+0x14`, triangle offset at `+0x24`.
+Each triangle is 28 bytes: three `s16[3]` vertices, a normal, an attribute word. Members are
+LZ10 (`0x10`) and always decode to whole headers and triangles.
 
-The reader computes the box of every triangle vertex and checks the header box against it. The
-header box must **enclose** every vertex; it is allowed to be snapped outward, so equality is
-counted apart from enclosure. On all **53 members** of the six archives below it encloses, and
-is **exact on 51**:
+Checked: the header box **encloses** the box of the member's own vertices on **53 of 53**
+members of the seven archives below, and is **exact on 51**. A wrong triangle offset or stride
+cannot pass this: the box is read from one place and the vertices from another.
 
-| area | map id | collision members | triangles | `shift` per member | encloses | exact |
+| area | map id | members | triangles | `shift` per member | encloses | exact |
 |---|---|---|---|---|---|---|
-| `C01` | 100 | 11 | 453 | 0 ×9, 2, 3 | 11 / 11 | 11 |
-| `C01M14` | 114 | 9 | 512 | 0 ×8, 2 | 9 / 9 | 9 |
-| `C01M15` | 115 | 4 | 105 | 0 ×3, 2 | 4 / 4 | 4 |
-| `M01` | 1100 | 13 | 475 | 0 ×10, 1, 2, 3 | 13 / 13 | 11 |
-| `M02` | 1200 | 6 | 436 | 0 ×5, 3 | 6 / 6 | 6 |
-| `C02` | 200 | 10 | 620 | 0 ×8, 1, 3 | 10 / 10 | 10 |
+| `C01` | 100 | 11 | 453 | 0 ×9, 2, 3 | 11 | 11 |
+| `C01M14` | 114 | 9 | 512 | 0 ×8, 2 | 9 | 9 |
+| `C01M15` | 115 | 4 | 105 | 0 ×3, 2 | 4 | 4 |
+| `C01M16` | 116 | 1 | 123 | 3 | 1 | 0 |
+| `M01` | 1100 | 13 | 475 | 0 ×10, 1, 2, 3 | 13 | 11 |
+| `M02` | 1200 | 6 | 436 | 0 ×5, 3 | 6 | 6 |
+| `C02` | 200 | 10 | 620 | 0 ×8, 1, 3 | 10 | 10 |
 
-A wrong triangle offset or stride cannot pass this check: the box is read from one place, the
-vertices from another, and they have to agree. The two loose boxes are in `M01` and are the
-outward snapping the earlier corpus already saw on 140 of its 1,178 files.
+## 2. The unit: one stored unit is 1/4096 map units
 
-## 2. The LZ10 members decode and the units are 1/4096
+A `C01M14` door volume is stored **3,585 × 7,710** across its two spanning axes. At **1/4096**
+that is **0.875 × 1.88** map units — a doorway. No other divisor tried puts a door in that
+range while keeping the eight doorways of the map (5 to 20 units apart) apart.
 
-Every collision member of these archives is LZ10 (`0x10`), and each decodes to a whole number
-of header plus triangles. Measured on the door volumes of `C01M14`: a quad is stored
-**3,585 × 7,710** in the two axes it spans. At **1/4096** that is **0.875 × 1.88** — a doorway.
-The same divisor puts the eight doorways of `C01M14`'s link table (centre spacing 5 to 20 map
-units) in the same range as the quads' own sizes, and it is the only divisor tried that does.
+Measured, not taken from another release: the divisor that agrees with both the door size and
+the doorway spacing is 4,096.
 
-So: **one stored unit is 1/4096 of a map unit**, the same units the cast positions and the
-doorway arrivals are written in.
+## 3. A collision mesh is local, and its place is a `0x6F` record
 
-## 3. The stored box is mesh-local, not map extent
+Every door volume of `C01M14` starts at **0** on two axes, so a stored box gives a mesh's
+**size**, not its **place**. The place is in the `.bmdj` scene script:
 
-The stored vertices do **not** sit in the map's space. Every door quad of `C01M14` starts at
-**0** on two axes and runs outwards:
-
-| member | triangles | header box (stored) |
+| argument index | type | meaning |
 |---|---|---|
-| `C01A14D1.col2` | 4 | `0,0,0 .. 3585,7710,0` |
-| `C01A14D2.col2` | 4 | `-3585,0,0 .. 0,7710,0` |
-| `C01A14D5.col2` | 2 | `-5943,0,0 .. 0,7781,0` |
-| `C01A14D6.col2` | 4 | `-2972,0,0 .. 0,7781,5147` |
-| `C01A14D7.col2` | 2 | `-4927,0,-3322 .. 0,7781,0` |
+| 0 | int | key |
+| 1 | int | resource |
+| 2, 3, 4 | float | position x, y, z, in map units |
+| 5 | int | parent key, `-1` for none |
+| 6 | string | instance name; empty on a plain transform node |
+| 7, 8, 9 | float | second vector, present when the record has 10 or more arguments |
+| 10, 11, 12 | float | third vector, present when the record has 13 or more |
+| 13 | int | flags, present when the record has 14 |
 
-Their centres land within one map unit of each other, while the eight doorway records that lead
-out of `C01M14` stand 5 to 20 units apart. A mesh's box therefore gives its **size**, not its
-**place**: the place comes from the archive's manifest, which the same cartridge reads.
+**Proved rule.** A collision member's instance is the `0x6F` record whose name equals the
+member's stem with index 3 read as `M` (`C01A14D1.col2` is placed by the record named
+`C01M14D1`). Its place is that record's own position, or its **parent's** position when the
+record names a parent. The mesh's own vertices are added at 1/4096 of a unit.
 
-## 4. The extent as the files store it (no placement applied)
+**The check: a placed door volume must stand on a doorway record.** A doorway record (`0x73`,
+type 2) holds the centre of a door in the map's own units, from a different file and a
+different table:
 
-Union of every collision member of the archive, in stored units, no transform:
+| area | door volumes placed | doorway records | within 1.5 units | mean distance | farthest |
+|---|---|---|---|---|---|
+| `C01` | 10 | 11 | 10 | 0.849 | 1.153 |
+| `C01M14` | 8 | 8 | 8 | 0.540 | 1.068 |
+| `C01M15` | 3 | 3 | 3 | 0.244 | 0.288 |
+| `M01` | 10 | 10 | 7 | 2.094 | 6.824 |
+| `M02` | 5 | 5 | 5 | 0.416 | 0.460 |
+| `C02` | 6 | 8 | 6 | 0.603 | 0.812 |
+| **total** | **42** | **45** | **39** | — | — |
 
-| map | stored x | stored y | stored z | in map units at 1/4096 |
-|---|---|---|---|---|
-| `C01` | −11229 .. 12448 | −3903 .. 7509 | −21989 .. 19430 | 5.8 × 2.8 × 10.1 |
-| `C01M14` | −20621 .. 17620 | −4096 .. 7781 | −31200 .. 16313 | 9.3 × 2.9 × 11.6 |
-| `C01M15` | −10340 .. 16918 | −4096 .. 8192 | −31792 .. 16433 | 6.7 × 3.0 × 11.8 |
-| `M01` | −17920 .. 31151 | −6144 .. 8192 | −11629 .. 25600 | 12.0 × 3.5 × 9.1 |
-| `M02` | −12288 .. 11264 | −4096 .. 10445 | −12800 .. 21504 | 5.8 × 3.5 × 8.4 |
-| `C02` | −12288 .. 13824 | −4096 .. 12288 | −28672 .. 28672 | 6.4 × 4.0 × 14.0 |
+A mean error under one map unit is under the door's own half width (0.875). The rule is
+therefore proved on **39 of 42** placed door volumes, on six maps.
 
-These are the extents of the meshes **in their own frames**, and the numbers check out as
-rooms and door sets. They are **not** one box on the ground: two meshes both start at their
-own origin, so the union mixes local frames.
+## 4. The boxes, with and without the placement
+
+Placed box = union of (instance position + local box / 4096). Unplaced box = union of the raw
+local boxes, for the record.
+
+| map | placed x | placed y | placed z | unplaced x | unplaced y | unplaced z |
+|---|---|---|---|---|---|---|
+| `C01` | −14.46 .. 16.06 | −0.10 .. 3.75 | −28.90 .. 20.30 | −2.74 .. 3.04 | −0.95 .. 1.83 | −5.37 .. 4.74 |
+| `C01M14` | −15.40 .. 15.69 | −1.00 .. 2.00 | −21.30 .. 3.98 | −5.03 .. 4.30 | −1.00 .. 1.90 | −7.62 .. 3.98 |
+| `C01M15` | −2.52 .. 9.93 | −0.90 .. 2.10 | −7.76 .. 9.72 | −2.52 .. 4.13 | −1.00 .. 2.00 | −7.76 .. 4.01 |
+| `C01M16` | −0.88 .. 2.25 | −0.25 .. 0.63 | −4.88 .. −3.00 | same | same | same |
+| `M01` | −20.53 .. 28.00 | −2.00 .. 2.00 | −13.50 .. 5.26 | −4.38 .. 7.61 | −1.50 .. 2.00 | −2.84 .. 6.25 |
+| `M02` | −13.05 .. 15.05 | −0.50 .. 5.05 | −19.18 .. 10.03 | −3.00 .. 2.75 | −1.00 .. 2.55 | −3.13 .. 5.25 |
+| `C02` | −16.19 .. 11.72 | −1.39 .. 3.40 | 4.14 .. 33.91 | −3.00 .. 3.38 | −1.00 .. 3.00 | −7.00 .. 7.00 |
+
+The placed boxes are maps: tens of units across, a few units tall.
 
 ## 5. The frame test, and why it does not close
 
-The test asks whether one axis order, one sign and one divisor puts a map's cast positions and
-the doorway arrivals that lead into it inside the collision box, on six maps at once. All six
-orders and all eight sign combinations are scored, at every divisor from 1 to 32,768.
+Every axis order (six) and sign combination (eight) is scored at every divisor from 1 to
+32,768, with the placed box grown by 0, 1 and 2 map units. A mapping "holds a map" when every
+cast position and every doorway arrival into it is inside.
 
-| result | count |
+| question | result |
 |---|---|
-| mappings that hold every point on all six maps up to divisor 64 | **48 of 48** |
-| mappings with a unique tightest divisor shared by all six maps | **0** |
-| tightest divisor per map | 256 (`C01`, `C01M14`, `M01`, `M02`), 512 (`C01M15`, `C02`) |
-| axis order that is tightest per map | not the same one on any two maps |
+| mappings that hold every point on at least three maps, divisor 1, margin 0 | **none** |
+| the same at margin 1 map unit | **none** |
+| the same at margin 2 map units | **none** |
+| best map, margin 2 | `C01`: 14 of 35 cast, 13 of 15 arrivals |
 
-**No mapping is picked.** The box is not the map's footprint (section 3), so a mapping that
-"fits" any of these boxes proves nothing. The frame stays counted.
+**No mapping is picked.** The placed box does not contain the cast cloud on any map yet, so the
+frame stays counted. Two reasons are measured, not guessed:
 
-## 6. The measurement that is missing
+1. **Not every collision mesh is placed.** `C02` places 6 of its 10 members, `C01` 9 of 11,
+   `M01` 11 of 13. The main mesh of `C02` (`C02A0000`) has no `0x6F` record named
+   `C02M0000`, so its place is unknown and the extent is short of it.
+2. **The last two vectors are not established.** All 27 `0x6F` records of `C01M14`, and every
+   record read here, carry `(1, 1, 1)` and `(0, 0, 0)`. Whether they are scale and rotation is
+   not proved, and neither is applied.
 
-The map's footprint needs each mesh **placed**: the `.bmdj` manifest declares the meshes
-(`0x6C`: key, name, flags, mask) and places them (`0x6F`: key, resource, position at slots
-2–4, then up to two more vectors). A mesh's place is its `0x6F` position, in map units; its
-extent is its own stored box at 1/4096. The union of placed boxes is the map's extent, and only
-that box can be tested against the cast and the arrivals.
+## 6. The measurement that is still missing
 
-`DqixAreaModelManifest.cs` already reads `0x6C` and `0x6F` and keeps the position; it does not
-keep the rotation and scale vectors. Both are needed for the extent, and neither is proved
-here.
+The place of a collision mesh that no named `0x6F` record reaches, and the meaning of the
+second and third vectors. With the main meshes placed, the union box would cover the map, and
+the frame test could then decide. Until then, no axis order, sign or scale earns a place here.
 
 ## Reproduce
 
@@ -113,10 +131,10 @@ powershell -NoProfile -File tests/readers/placement/Invoke-DqixAreaScriptInvento
 powershell -NoProfile -File tests/readers/map/Invoke-DqixMapExtent.ps1 -RomPath <rom> \
     -CastPlacements <cast-out>/cast-placements.csv \
     -LinkTransitions <link-out>/link-transitions.csv \
-    -Areas C01,C01M14,C01M15,M01,M02,C02 -Out <extent>
+    -LinkRegions <link-out>/link-regions.csv \
+    -Areas C01,C01M14,C01M15,C01M16,M01,M02,C02 -Out <extent>
 ```
 
-The reader writes `map-boxes.csv`, `frame-candidates.csv`, `frame-tightest.csv`,
-`frame-common.csv` and `frame-report.txt`. It exits 0 only when every area in the list has an
-archive, an archive with collision members, members whose header box equals their vertex box,
-and a maplist entry.
+The reader writes `map-boxes.csv`, `frame-candidates.csv` and `frame-report.txt`, and exits 0
+only when every area has an archive with collision and scene-script members, every collision
+header box encloses its own vertices, and every area has a maplist entry.

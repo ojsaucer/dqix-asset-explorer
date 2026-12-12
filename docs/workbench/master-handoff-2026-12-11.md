@@ -622,3 +622,32 @@ vectors; the extent needs both.
 
 Manifest ask unchanged: the `0x6F` count, the `0x73`/`0x74` pair count and the total as
 separate columns (`C01M14` = 27 + 21 = 48, `B01M05` = 9 + 0 = 9; corpus 5,652 + 2,301 = 7,953).
+
+## Mesh placement and the manifest field drop (Agent 03, 2026-12-12)
+
+`DqixAreaModelManifest.cs` keeps the placement position but drops the two vectors and the
+instance name. `ScanScript`, the `0x6f` branch, calls `Vector(i, 7)` and
+`Vector(i, argc > 10 ? 10 : 7)` only to validate them, then keeps `X, Y, Z` from `Vector(i, 2)`
+and `Parent` from `i.Int(5)`. The same drop is in `ScannedPlacement` and `PlacementRecord`.
+
+What to keep, by argument index of the `0x6F` instruction:
+
+| index | type | field | present when |
+|---|---|---|---|
+| 2, 3, 4 | float | position X, Y, Z (kept as `X`, `Y`, `Z`) | always |
+| 5 | int | parent key, `-1` for none (kept as `Parent`) | always |
+| 6 | string | instance name, empty on a plain transform node | always |
+| 7, 8, 9 | float | second vector (validated and dropped) | `argc >= 10` |
+| 10, 11, 12 | float | third vector (validated and dropped) | `argc >= 13` |
+| 13 | int | flags, `(value & 255) ^ 0x30` (kept as `Flags`) | `argc == 14` |
+
+Two reasons to keep them. **Name**: the place of a collision member is found by instance name,
+not by resource key. A member `C01A14D1.col2` is placed by the record named `C01M14D1`, that
+is the member stem with index 3 read as `M`; the record's own name is argument 6. Without it a
+reader cannot tell which mesh a record places. **Vectors**: they are `(1, 1, 1)` and `(0, 0, 0)`
+on every record read so far, so their meaning is not established, but a reader that drops them
+cannot ever establish it.
+
+Placement rule proved by a check against another file: 39 of 42 placed door volumes stand
+within 1.5 map units of a `0x73` type-2 doorway centre, mean 0.54 on `C01M14`. Spec:
+`docs/specs/map-extent.md`.
