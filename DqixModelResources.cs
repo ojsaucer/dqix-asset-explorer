@@ -4383,20 +4383,53 @@ public sealed class DqixZoneBankIndex
         return banks.TryGetValue(bank, out cached) ? cached : null;
     }
 
+    // Where the map folder is. A path is computed, not searched: the known places are tested in
+    // order, and only a build that keeps its maps somewhere else pays for a short, depth-limited
+    // search. The old version walked the whole workspace (17.1 s, measured, before anything else
+    // started, so a cancel could not be seen and no progress could be reported).
     public static string MapRootOf(string root)
     {
         if (String.IsNullOrEmpty(root)) return null;
         string text = Path.GetFullPath(root);
-        string direct = Path.Combine(text, Path.Combine("data", "data", "map"));
-        if (Directory.Exists(direct)) return direct;
-        List<string> maps = new List<string>();
-        foreach (string dir in Directory.GetDirectories(text, "map", SearchOption.AllDirectories))
+        foreach (string candidate in MapRootCandidates(text))
+            if (HasAreas(candidate)) return candidate;
+        EnumerationOptions options = new EnumerationOptions
         {
-            string marker = Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar + "data" + Path.DirectorySeparatorChar + "map" + Path.DirectorySeparatorChar;
-            if ((dir.Replace('/', Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar).IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0 && Directory.GetFiles(dir, "*.ambl").Length > 0) maps.Add(dir);
+            RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        List<string> maps = new List<string>();
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(text, "map", options))
+                if (HasAreas(dir)) maps.Add(dir);
         }
+        catch (Exception error) { if (error is OperationCanceledException) throw; }
         maps.Sort(StringComparer.OrdinalIgnoreCase);
         return maps.Count == 0 ? null : maps[0];
+    }
+
+    // The places a prepared build can keep its maps, cheapest first. Each is one directory test.
+    static IEnumerable<string> MapRootCandidates(string text)
+    {
+        yield return Path.Combine(text, "data", "data", "map");
+        yield return Path.Combine(text, "UNPACKED", "data", "data", "map");
+        string[] top;
+        try { top = Directory.GetDirectories(text); }
+        catch (Exception error) { if (error is OperationCanceledException) throw; top = new string[0]; }
+        Array.Sort(top, StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in top)
+        {
+            yield return Path.Combine(folder, "data", "data", "map");
+            yield return Path.Combine(folder, "UNPACKED", "data", "data", "map");
+            yield return Path.Combine(folder, "data", "data", "map", "map");
+        }
+    }
+
+    static bool HasAreas(string folder)
+    {
+        try { return Directory.Exists(folder) && Directory.GetFiles(folder, "*.ambl", SearchOption.TopDirectoryOnly).Length > 0; }
+        catch (Exception error) { if (error is OperationCanceledException) throw; return false; }
     }
 
     public static DqixZoneBankIndex Index(string root)
