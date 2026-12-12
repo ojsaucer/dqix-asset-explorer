@@ -96,18 +96,29 @@ owner's ROM exists for it.
 | Agent | Scope | Branch |
 |---|---|---|
 | Agent 1 (integration authority) | integration, release engineering, packaging, CI | `release/v1.0-integration` |
-| Agent 2 | decoders, exports, capability matrix | `v1/02-catalog` |
+| Agent 2 | decoders, exports, capability matrix | `v1/03-census` |
 | Agent 3 | desktop, onboarding, viewers | `v1/04-shell` |
 | Agent 4 | independent QA and acceptance | `qa/acceptance` (no code changes) |
 
 No agent pushes to `release/v1.0-integration` except Agent 1. A branch is merged only by Agent 1, only
 by its tip commit, and only after the ROM-free gate passes on the merge result.
 
-## 7. Open integration items
+## 7. Merge journal
 
-1. Merge the five newer `v1/01` commits (`a8eeb82`) after the gate passes on them alone.
-2. Merge the five newer `v1/02` commits (`e0b97aa`), watching the bank cache and the manifest.
-3. Merge the three newer `v1/03` commits (`b86e698`), resolving collision placement against the
-   existing collision export so no mesh is counted twice.
-4. Decide the `dotnet10-compat` suppression: keep the .NET 10 build or drop the branch.
-5. Audit the single-file artifact for contents, dependencies and notices.
+| Step | Tip | Result |
+|---|---|---|
+| v1/02-catalog | `e0b97aa` | merged `9abf011`; one conflict in the texture-bank index comment, resolved to the integration tree's wording plus its counters |
+| v1/03-census | `9e8c780` | merged `ccca477`; automatic, no conflict |
+| v1/01-infrastructure | `734ff45` | **not merged in this pass.** Nine conflicted files, two of them whole-file rewrites (`DqixAllFilesBrowser.cs` +4,046 lines here against +32 there). Merging it needs a dedicated pass that replays its small cancel patches onto the rewritten files. Listed below. |
+
+## 8. Open integration items
+
+1. Merge `v1/01` (`734ff45`) in its own pass. Its cancel work is small and its file list is large:
+   `DqixAllFilesBrowser.cs`, `DqixWork.cs`, `DqixMovieTools.cs`, `DqixAudioInventory.cs`, the two
+   `DqixModelResources.cs` copies, `Test-DqixSpritePreview.ps1`, `Test-DqixWorkers.ps1` and the drift
+   record. The plan is to replay each small cancel patch onto the rewritten file and keep the
+   integration tree's strict tests.
+2. Decide the `dotnet10-compat` suppression: keep the .NET 10 build or drop the branch.
+3. Audit the single-file artifact for contents, dependencies and notices.
+4. Census: the LZ10 payload comparison is fixed, and the PAC and prefixed-GPC probes are added. Re-run
+   the census and publish the real refusal count.
