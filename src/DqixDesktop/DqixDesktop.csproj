@@ -23,6 +23,12 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>DQIXAssetExplorer</AssemblyName>
+    <!-- The version names the commit the bytes came from. Publish-DqixSingleFile.ps1 passes it and
+         refuses a tree that holds uncommitted changes, so a published file can never cite a commit
+         whose content it does not contain. -->
+    <SourceCommit Condition="'$(SourceCommit)' == ''">uncommitted</SourceCommit>
+    <InformationalVersion>1.0.0+$(SourceCommit)</InformationalVersion>
+    <FileVersion>1.0.0.0</FileVersion>
     <RootNamespace>Dqix</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <StartupObject>Dqix.Program</StartupObject>

@@ -7,7 +7,15 @@ $ErrorActionPreference = 'Stop'
 $dotnet = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
 if (-not (Test-Path -LiteralPath $dotnet)) { $dotnet = 'dotnet' }
 $project = Join-Path $PSScriptRoot 'src\DqixDesktop\DqixDesktop.csproj'
+# A published file cites the commit it was built from, so the tree must be that commit and nothing else.
+$dirty = @(& git -C $PSScriptRoot status --porcelain --untracked-files=no)
+if ($LASTEXITCODE -ne 0) { throw 'git status failed; cannot name the commit of this build.' }
+if ($dirty.Count -gt 0) { throw ('The tree holds ' + $dirty.Count + ' uncommitted change(s); commit them so the exe can name a head. Nothing was published.') }
+$commit = (& git -C $PSScriptRoot rev-parse --short=12 HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or !$commit) { throw 'git rev-parse failed; cannot name the commit of this build.' }
+Write-Host ("source commit {0}" -f $commit)
 & $dotnet publish $project -c Release -r win-x64 --self-contained true `
+    -p:SourceCommit=$commit `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=false `
@@ -24,3 +32,5 @@ Write-Host ("artifact {0}" -f $exe)
 Write-Host ("bytes {0}" -f $item.Length)
 Write-Host ("sha256 {0}" -f $hash)
 Write-Host ("other files in publish folder: {0}" -f ($(if ($others.Count -eq 0) { 'none' } else { $others -join ', ' })))
+$reported = (& $exe -Version 2>&1) -join ' | '
+Write-Host ("version report: {0}" -f $reported)

@@ -50,6 +50,68 @@ namespace Dqix
             return 2;
         }
 
+        /// <summary>
+        /// A crash in a windowed build has no console to print to, so the stack is written to a file in the
+        /// user's workspace before the process ends. The file names the version, the arguments, the moment
+        /// and the full stack, and the exit code is 11 so a caller can tell a crash from a refusal.
+        /// </summary>
+        static int Fatal(Exception error, string[] args)
+        {
+            StringBuilder text = new StringBuilder();
+            text.AppendLine("DQIX Asset Explorer startup error");
+            text.AppendLine("version: " + VersionLine());
+            text.AppendLine("arguments: " + String.Join(" ", args));
+            text.AppendLine("when: " + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+            text.AppendLine(error.ToString());
+            string folder = null;
+            try
+            {
+                string root = Value(args, "-Workspace");
+                if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
+                if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
+                if (!String.IsNullOrEmpty(root) && Directory.Exists(root)) folder = Path.Combine(Path.GetFullPath(root), "Diagnostics");
+                if (folder == null && !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("LOCALAPPDATA")))
+                    folder = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "DQIXAssetExplorer", "Diagnostics");
+            }
+            catch (Exception) { }
+            if (folder != null)
+            {
+                try { Directory.CreateDirectory(folder); File.WriteAllText(Path.Combine(folder, "startup-error.txt"), text.ToString()); }
+                catch (Exception) { }
+            }
+            try { Console.Error.WriteLine(text.ToString()); } catch (Exception) { }
+            return 11;
+        }
+
+        /// <summary>The version this build carries, which names the source commit it was built from.</summary>
+        static string VersionLine()
+        {
+            try
+            {
+                object[] found = System.Reflection.Assembly.GetEntryAssembly()
+                    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);
+                if (found != null && found.Length > 0)
+                    return ((System.Reflection.AssemblyInformationalVersionAttribute)found[0]).InformationalVersion;
+            }
+            catch (Exception) { }
+            return "unknown";
+        }
+
+        static string ownHash;
+        /// <summary>The SHA-256 of the file that is running, so a report names the bytes it came from.</summary>
+        static string OwnHash()
+        {
+            if (ownHash != null) return ownHash;
+            try
+            {
+                using (FileStream stream = File.OpenRead(Application.ExecutablePath))
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                    ownHash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            }
+            catch (Exception) { ownHash = "unreadable"; }
+            return ownHash;
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -65,8 +127,11 @@ namespace Dqix
             {
                 // A sentence that already names a path is the intended refusal and needs no trace.
                 if ((error.Message ?? "").IndexOf("\\\\", StringComparison.Ordinal) >= 0) { Console.Error.WriteLine(error.Message); return 2; }
-                throw;
+                // Anything else is a defect. It used to leave Main as an unhandled exception, which in a
+                // windowed build killed the process with no message and no file. Now it is written down.
+                return Fatal(error, args);
             }
+            catch (Exception fatal) { return Fatal(fatal, args); }
         }
 
         static int MainCore(string[] args)
@@ -74,6 +139,18 @@ namespace Dqix
             // A single file started without its launcher has no extraction base, so the host unpacks
             // into the system TEMP folder. It starts itself once with the base inside the workspace;
             // every piece of real work then happens in the child, and the parent only waits.
+            // The build names the commit it came from and the bytes it is, so a report can be matched
+            // without a hash hunt. This needs no workspace.
+            if (HasSwitch(args, "-Version"))
+            {
+                Console.Out.WriteLine("DQIX Asset Explorer " + VersionLine());
+                Console.Out.WriteLine("path: " + Application.ExecutablePath);
+                Console.Out.WriteLine("sha256: " + OwnHash());
+                return 0;
+            }
+            // A deliberate crash, so the startup-error file can be proved to appear with its stack.
+            if (HasSwitch(args, "-DiagnosticProbe"))
+                throw new InvalidOperationException("Forced startup crash: the diagnostics probe asked for it.");
             int? restarted = RestartInsideWorkspace(args);
             if (restarted.HasValue) return restarted.Value;
             // From one file, with no base and no workspace to redirect the next start, a mode that must
