@@ -16,17 +16,37 @@ later run or another agent must supply the input).
 | Automated gates | 3 | 0 | 0 | 0 |
 | Converter-bound suites | 1 | 0 | 0 | 0 |
 | Build and launch artifact | 0 | 0 | 1 | 1 |
-| Artifact runtime findings | 0 | 2 | 1 | 0 |
+| Artifact runtime findings | 0 | 3 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
 | Failure and recovery | 0 | 0 | 0 | 6 |
 | Export in other software | 0 | 0 | 4 | 0 |
 | Visual acceptance | 0 | 0 | 1 | 0 |
 | Public testing pack | 1 | 0 | 0 | 0 |
 
-Totals: **4 pass, 0 fail, 9 blocked, 8 deferred** (21 requirements). No P0 or P1 is recorded as
-passing or failing; the rows that could show one are blocked or deferred.
+Totals: **4 pass, 3 fail, 9 blocked, 8 deferred** (24 rows). One **P0** is open (QA-03/F-00),
+one **P1** candidate (F-03), and one **P2** (F-01). P0 and P1 block a public beta.
 
 The counts are updated at the end of every QA run. The detail rows below are the record.
+
+## Environment and tools
+
+- Artifact tested: 136,742,912 bytes, SHA-256 `93bd5d8a…`, product version `1.0.0+c81f81a4`.
+- Clean workspace: a copy of `C:\Users\johnn\Desktop\v1-acceptance\ws-clean` at
+  `%LOCALAPPDATA%\v1-acceptance\ws-clean` (build `a5bbe96f69256d97/b-251d452f2153`). The copy was
+  needed because a workspace on the Desktop cannot receive the launcher payload and its inherited
+  ACL for another local group is refused as "not private".
+- Blender 3.3, VLC 3.0.12, Microsoft Office (Excel), ImageMagick 7.1.0. All were already installed
+  on this machine; nothing was installed system-wide.
+- Evidence: `v1-acceptance\evidence\1280x720.png` (artifact refusal) and
+  `%LOCALAPPDATA%\v1-acceptance\ws-clean\Diagnostics\selftest-pictures\` (folder build: library,
+  texture at 1x and 2x, cell view, maps, audio, all files).
+
+### What the folder build proved with the clean workspace
+
+The folder build (`v1-acceptance\app`, same 1.0.0 line) opened the clean workspace copy and drew
+Textures (real `jr_sub_chara_en` 256x96 preview), Maps (C01M0001 and its tile list), Audio and All
+files. Its `-SelfTest` walk wrote pictures and then failed with `A wait of 120000 ms ended before
+its condition arrived.` That is a headless self-test limit; it is **not** a release-artifact pass.
 
 ## Automated gates
 
@@ -40,7 +60,7 @@ The counts are updated at the end of every QA run. The detail rows below are the
 
 | ID | Requirement | Test | Steps | Expected | Actual | Status |
 |----|-------------|------|-------|----------|--------|--------|
-| QA-03 | The release artifact comes from Agent 1 and is the only thing tested; not the source tree. | Release receipt | Take `artifacts\DQIXAssetExplorer.exe` from the integration branch, record size and SHA-256. | One executable; size and hash recorded; launch from a clean folder. | No `artifacts` folder and no executable in this worktree at `d170b84`. | blocked: no release artifact from Agent 1 yet. |
+| QA-03 | The release artifact comes from Agent 1 and opens a prepared workspace from a clean folder. | Artifact from `C:\Users\johnn\Desktop\dqix modding\artifacts\DQIXAssetExplorer.exe` | Copy the exe to its own folder, run `-Workspace <clean copy>`, then the GUI. | The workspace opens and every section is usable. | Artifact **136,742,912 bytes**, SHA-256 `93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0`, product version `1.0.0+c81f81a4`. It extracts its runtime under `<workspace>\Runtime\app\<hash>` and then refuses the workspace: `Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.` Refused twice on a writable `%LOCALAPPDATA%` workspace; screenshot `v1-acceptance\evidence\1280x720.png`. **P0.** | fail |
 | QA-04 | One-file launch reports one clear reason and exits non-zero when it cannot write its workspace. | `tests/v1-01/Test-DqixSingleFileLaunch.ps1` | Run the suite against the artifact. | 22 checks, 0 failed. | Needs the artifact from QA-03. | deferred |
 | QA-05 | Cancel of every export leaves no asset file and keeps its report. | `tests/v1-01/Test-DqixCancelSweep.ps1` | Run the sweep clean and under load with a prepared build. | 75 checks, 0 failed; acknowledged cancellations per family. | Needs a prepared build and the artifact. | deferred |
 
@@ -83,6 +103,10 @@ The counts are updated at the end of every QA run. The detail rows below are the
 
 | ID | Finding | Steps | Actual | Status |
 |----|---------|-------|--------|--------|
+| F-00 | **P0: the one-file release artifact cannot open any prepared workspace.** | Run the artifact from its own folder with `-Workspace <workspace>`; the launcher extracts the app to `<workspace>\Runtime\app\<hash>`, then starts it with `DQIX_WORKSPACE`. | The child refuses with `Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.` Cause: `WorkspaceLocator.AssertPreparationWorkspace` rejects a workspace that contains the code directory, and the launcher always puts the code inside the workspace. Reproduced twice. The folder build (code beside the workspace) opens the same workspace and draws the panels, so the workspace and data are good. A public beta cannot ship with this. | fail (P0) |
+
+| ID | Finding | Steps | Actual | Status |
+|----|---------|-------|--------|--------|
 | F-01 | The launcher cannot materialise its payload into a workspace that sits on the Desktop. | Start the artifact with `-Workspace C:\Users\johnn\Desktop\v1-acceptance\ws-clean`. | Repeated at two runs: `launcher: The application could not start: Access to the path '...\ws-clean\Runtime\app\.incoming-<hash>' is denied.` Exit 1, one clear line. A workspace under `%LOCALAPPDATA%` starts. The refusal is clear, but the wizard offers the Desktop as a normal place. **P2** (workaround: choose another folder) until the cause is proven on a normal machine. | fail (P2) |
 | F-02 | A workspace whose cache carries an inherited access rule for another local group is refused: `Cache is not private/current-user owned.` | Copy the clean workspace to a normal folder and start. | The clean workspace on this Desktop inherits a `CodexSandboxUsers` read rule. The app refuses it by name. On a normal user Desktop the rule does not exist, so this may be sandbox-only. **P3** until reproduced on a normal machine. | blocked: sandbox ACL, not proven a product defect. |
 | F-03 | An unreadable workspace pointer file crashes the app instead of a clear refusal. | Damage the access rule of `a5bbe96f69256d97\prepared-workspace.json`, then start with `-SelfTest`. | `Unhandled exception. System.UnauthorizedAccessException ... prepared-workspace.json is denied`, and the same for `checkpoint\viewer-checkpoint.json`; exit 127. The recovery rule says a damaged or unreadable workspace must be explained. **P1** if a normal user can reach it through a partial copy or a permission fault; no ordinary user path is proved yet. | fail (P1 candidate, needs a product fix or a proof that it is unreachable) |
@@ -102,8 +126,9 @@ The counts are updated at the end of every QA run. The detail rows below are the
 - **P2 moderate:** a workaround exists; a wrong label, a slow step, a refusal that is too broad.
 - **P3 minor:** cosmetic text, spacing, a missing tooltip.
 
-P0 and P1 block a public beta. No P0 or P1 is recorded yet in the rows above because the rows that
-could show one are blocked or deferred, not passed.
+P0 and P1 block a public beta. One P0 is open: the one-file artifact cannot open a prepared
+workspace (F-00). One P1 candidate is open: an unreadable workspace pointer crashes the app
+(F-03).
 
 ## Blocking finding
 
