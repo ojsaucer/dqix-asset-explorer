@@ -13,9 +13,12 @@ one figure; where a number comes from an older build, the field says so.
    executable (not done this cycle), a proven window launch (not proved), one capability matrix (written),
    one progress report (this file).
 4. **Executable a user can run.** `DQIXAssetExplorer.exe`, 298,275,670 bytes, SHA-256
-   `e8a5326c6be9d9d1223ef13798f083f49b2bcb1909f3f1fe4a6074ff580cea17`, built from `6b230a2`. It runs
-   alone in an empty folder: self-check opened every section, and one textured glTF was exported. The size
-   includes FFmpeg (139 MB) inside the exe, by directive.
+   `3e7a21ae049f89125f157af9ad5f69e1a732c36d4ea89d5d610acc75a4190d9f`, published from `cb4e5e9`. It
+   opened a real window on the desktop at 14:31 against `ws-prep3`: the title bar reads "DQIX private
+   library - original images and previews", the page footer reads `15961 / 15961 unique PNGs | page 1 of
+   160 | private, no uploads`, and a texture preview is painted. The previous build (`e8a5326c…0cea17`)
+   ran alone in an empty folder and exported one textured glTF. The size includes FFmpeg (139 MB) inside
+   the exe, by directive.
 5. **Prepared workspace of record.** `ws-prep3\a5bbe96f69256d97\b-1d73e6bb6acf`, exit 0, `assets.csv`
    15,961 rows, `occurrences.csv` 20,954 rows, 9,221 `.nsbmd` rows from 7,877 distinct paths.
 6. **Gate.** Green on `6b230a2`: 131 suites, 629 PASS, 0 FAIL, 1 skip report. The skip is

@@ -87,6 +87,16 @@ Two defects blocked this run and are fixed: the recovery stage compiled its help
 (so `DqixGraphics` could not see `NarcReader`), and `Initialize-DqixViewerStartup.ps1` line 118 held two
 merged statements, a syntax error that no suite parsed. All 333 root scripts parse now.
 
+## Window proof, 2026-12-12 14:31
+
+The portable exe `3e7a21ae049f89125f157af9ad5f69e1a732c36d4ea89d5d610acc75a4190d9f` (298,275,670
+bytes, published from `cb4e5e9`) was started windowed against `ws-prep3` and the screen was captured
+while it ran. The window is painted: title `DQIX private library - original images and previews`, footer
+`15961 / 15961 unique PNGs | page 1 of 160 | private, no uploads`, a texture preview drawn, and the
+section list on the left. That is a real window, not a headless check. The same cycle fixed the
+thread-exception-mode crash (F-09) and made the package page follow the checkpoint's build for
+`UNPACKED`; the earlier run of that page showed 0 packages.
+
 ## Build
 
 | Check | Result |

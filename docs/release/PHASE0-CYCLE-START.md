@@ -11,7 +11,7 @@ the one active work item, the exclusive file ownership map, and the shared inter
 | Commit at cycle start | `b44fc38` |
 | Last green gate | `6b230a2`: 131 suites, 629 PASS, 0 FAIL, 1 skip report, exit 0 |
 | Last prepared build of record | `ws-prep3\a5bbe96f69256d97\b-1d73e6bb6acf`, exit 0, `assets.csv` 15,961 rows, `occurrences.csv` 20,954 rows, 9,221 `.nsbmd` rows |
-| Last portable executable | `DQIXAssetExplorer.exe`, 298,275,670 bytes, SHA-256 `e8a5326c6be9d9d1223ef13798f083f49b2bcb1909f3f1fe4a6074ff580cea17` |
+| Portable executable (republished this cycle) | `DQIXAssetExplorer.exe`, 298,275,670 bytes, SHA-256 `3e7a21ae049f89125f157af9ad5f69e1a732c36d4ea89d5d610acc75a4190d9f`, published from `cb4e5e9`. Opened a real window at 14:31 with the catalog loaded: `15961 / 15961 unique PNGs`, page 1 of 160. |
 | Exe size note | 298 MB is a stated size, not a defect. FFmpeg (139 MB) stays inside the exe, because one self-contained file is the requirement. |
 
 ## 2. Active work
@@ -66,9 +66,9 @@ suite that reads both sides.
 | 1. Cycle start block | done, this file |
 | 2. Branch reconciliation | decision table written; replay not done |
 | 3. One copy of every source | six named pairs; the guard exists; reduction not done |
-| 4. Critical failures | F-09 startup crash, workspace `UNPACKED` mismatch, row ownership: open |
+| 4. Critical failures | F-09 fixed (mode set before any control); `UNPACKED` join fixed and follows the checkpoint; row ownership open |
 | 5. Workspace containment | not audited yet |
-| 6. Republished executable | last build predates this cycle |
-| 7. Real window launch | not proved |
+| 6. Republished executable | done: `3e7a21ae…190d9f`, 298,275,670 bytes |
+| 7. Real window launch | done: window painted, catalog loaded, screen captured |
 | 8. Capability matrix | not written |
 | 9. Progress report | not written |
