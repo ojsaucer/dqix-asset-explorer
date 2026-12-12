@@ -620,6 +620,172 @@ namespace Dqix
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
                 }
+                if (HasSwitch(args, "-TextureChecks"))
+                {
+                    // The texture and sprite pages, control by control. Every line is what the page did,
+                    // read back from the control after the click.
+                    viewer.StartPosition = FormStartPosition.Manual;
+                    viewer.Location = new Point(-6000, -6000);
+                    viewer.ShowInTaskbar = false;
+                    viewer.Show();
+                    Application.DoEvents();
+                    int problems = 0;
+                    string root = Path.Combine(Path.GetTempPath(), "v1-04-texture-check-" + DateTime.UtcNow.Ticks.ToString("x"));
+                    Directory.CreateDirectory(root);
+                    viewer.NavigateTo("Textures");
+                    bool rows = Pump(180000, delegate
+                    {
+                        Control[] found = viewer.Controls.Find("Textures", true);
+                        DataGridView grid = found.Length > 0 ? found[0] as DataGridView : null;
+                        return grid != null && grid.Rows.Count > 1;
+                    });
+                    Control[] grids = viewer.Controls.Find("Textures", true);
+                    DataGridView textureGrid = grids.Length > 0 ? grids[0] as DataGridView : null;
+                    Console.Out.WriteLine("TEXTURES rows: " + (textureGrid == null ? "no grid" : (textureGrid.Rows.Count - 1) + " rows") + (rows ? "" : " (the list did not fill in 180 s)"));
+                    if (textureGrid == null || textureGrid.Rows.Count < 2) problems++;
+                    Control[] canvases = viewer.Controls.Find("OriginalImagePreview", true);
+                    DqixPixelCanvas canvas = canvases.Length > 0 ? canvases[0] as DqixPixelCanvas : null;
+                    if (canvas == null) { problems++; Console.Out.WriteLine("TEXTURES: FAIL, no preview canvas"); }
+                    else
+                    {
+                        if (textureGrid != null && textureGrid.Rows.Count > 1)
+                        {
+                            textureGrid.CurrentCell = textureGrid.Rows[1].Cells[Math.Min(1, textureGrid.Columns.Count - 1)];
+                            Application.DoEvents();
+                            Pump(60000, delegate { return canvas.Image != null; });
+                        }
+                        Console.Out.WriteLine("TEXTURES preview: " + (canvas.Image == null ? "no image" : canvas.Image.Width + "x" + canvas.Image.Height + " image"));
+                        int zoomBefore = canvas.Zoom;
+                        Size extentBefore = canvas.AutoScrollMinSize;
+                        canvas.Zoom = 4;
+                        Application.DoEvents();
+                        Console.Out.WriteLine("TEXTURES zoom EXERCISED: " + zoomBefore + "x to " + canvas.Zoom + "x, drawing area " + extentBefore.Width + "x" + extentBefore.Height + " to " + canvas.AutoScrollMinSize.Width + "x" + canvas.AutoScrollMinSize.Height);
+                        if (canvas.Zoom != 4) problems++;
+                        canvas.Zoom = zoomBefore;
+                        Application.DoEvents();
+                        canvas.Zoom = 8;
+                        Application.DoEvents();
+                        Point panBefore = canvas.AutoScrollPosition;
+                        canvas.AutoScrollPosition = new Point(48, 32);
+                        Application.DoEvents();
+                        Point panAfter = canvas.AutoScrollPosition;
+                        Console.Out.WriteLine("TEXTURES pan EXERCISED: scroll position " + panBefore.X + "," + panBefore.Y + " to " + panAfter.X + "," + panAfter.Y);
+                        if (panAfter.X == panBefore.X && panAfter.Y == panBefore.Y) Console.Out.WriteLine("TEXTURES pan: no movement, the image is smaller than the view");
+                        canvas.Zoom = zoomBefore;
+                        Application.DoEvents();
+                        TextBox status = null;
+                        Control[] statuses = viewer.Controls.Find("TextureStatus", true);
+                        if (statuses.Length > 0) status = statuses[0] as TextBox;
+                        if (status != null) Console.Out.WriteLine("TEXTURES status: " + status.Text);
+                    }
+                    bool picked = Click(viewer, "SelectAllMatches");
+                    Console.Out.WriteLine("TEXTURES select all EXERCISED: " + picked);
+                    string textureFolder = Path.Combine(root, "textures");
+                    try
+                    {
+                        viewer.ExportParent = root;
+                        viewer.BeginExport(textureFolder);
+                        Pump(180000, delegate
+                        {
+                            if (!String.IsNullOrEmpty(viewer.LastExportDirectory) && Directory.Exists(viewer.LastExportDirectory)) return true;
+                            return Directory.Exists(textureFolder) && Directory.GetFiles(textureFolder, "*.png", SearchOption.AllDirectories).Length > 0;
+                        });
+                        if (!String.IsNullOrEmpty(viewer.LastExportDirectory)) textureFolder = viewer.LastExportDirectory;
+                    }
+                    catch (Exception error) { Console.Out.WriteLine("TEXTURES export threw: " + error.Message); problems++; }
+                    string[] pngs = Directory.Exists(textureFolder) ? Directory.GetFiles(textureFolder, "*.png", SearchOption.AllDirectories) : new string[0];
+                    Array.Sort(pngs, StringComparer.OrdinalIgnoreCase);
+                    Console.Out.WriteLine("TEXTURES export: " + pngs.Length + " PNG file(s) in " + textureFolder);
+                    if (pngs.Length > 0)
+                    {
+                        FileInfo info = new FileInfo(pngs[0]);
+                        using (Bitmap image = new Bitmap(pngs[0]))
+                            Console.Out.WriteLine("TEXTURES export file: " + Path.GetFileName(pngs[0]) + " " + image.Width + "x" + image.Height + " " + info.Length + " bytes");
+                        using (var hash = System.Security.Cryptography.SHA256.Create())
+                            Console.Out.WriteLine("TEXTURES export hash: " + BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(pngs[0]))).Replace("-", "").ToLowerInvariant());
+                    }
+                    else problems++;
+                    // Sprites: choose a source, step a frame, export the current PNG.
+                    viewer.NavigateTo("Sprites");
+                    Control[] sources = viewer.Controls.Find("SpriteSource", true);
+                    ComboBox spriteSource = sources.Length > 0 ? sources[0] as ComboBox : null;
+                    if (spriteSource != null && spriteSource.Items.Count > 0)
+                    {
+                        spriteSource.SelectedIndex = 0;
+                        Application.DoEvents();
+                        Pump(180000, delegate
+                        {
+                            Control[] found = viewer.Controls.Find("SpriteResults", true);
+                            DataGridView grid = found.Length > 0 ? found[0] as DataGridView : null;
+                            return grid != null && grid.Rows.Count > 1;
+                        });
+                    }
+                    Control[] spriteGrids = viewer.Controls.Find("SpriteResults", true);
+                    DataGridView spriteGrid = spriteGrids.Length > 0 ? spriteGrids[0] as DataGridView : null;
+                    Console.Out.WriteLine("SPRITES sources: " + (spriteSource == null ? "no chooser" : spriteSource.Items.Count + " source(s)") + ", rows " + (spriteGrid == null ? "none" : (spriteGrid.Rows.Count - 1).ToString()));
+                    if (spriteGrid != null && spriteGrid.Rows.Count > 1)
+                    {
+                        spriteGrid.CurrentCell = spriteGrid.Rows[1].Cells[Math.Min(1, spriteGrid.Columns.Count - 1)];
+                        Application.DoEvents();
+                    }
+                    Control[] spriteCanvases = viewer.Controls.Find("AssembledSpritePreview", true);
+                    DqixPixelCanvas spriteCanvas = spriteCanvases.Length > 0 ? spriteCanvases[0] as DqixPixelCanvas : null;
+                    Console.Out.WriteLine("SPRITES preview: " + (spriteCanvas == null || spriteCanvas.Image == null ? "no image" : spriteCanvas.Image.Width + "x" + spriteCanvas.Image.Height + " image"));
+                    try
+                    {
+                        Control[] frameBoxes = viewer.Controls.Find("Frame", true);
+                        NumericUpDown range = frameBoxes.Length > 0 ? frameBoxes[0] as NumericUpDown : null;
+                        int stepTo = range == null ? 0 : (range.Maximum >= 1 ? 1 : 0);
+                        viewer.InspectFrame(stepTo);
+                        Application.DoEvents();
+                        Control[] frames = viewer.Controls.Find("Frame", true);
+                        NumericUpDown frameBox = frames.Length > 0 ? frames[0] as NumericUpDown : null;
+                        Console.Out.WriteLine("SPRITES frame step EXERCISED: frame box " + (frameBox == null ? "missing" : frameBox.Value + " of " + frameBox.Maximum));
+                        string spriteFolder = Path.Combine(root, "sprites");
+                        string written = viewer.ExportCurrentSpritePng(spriteFolder);
+                        Console.Out.WriteLine("SPRITES export said: " + written);
+                    }
+                    catch (Exception error) { Console.Out.WriteLine("SPRITES: cannot step or export - " + error.Message); }
+                    Console.Out.WriteLine("TEXTURE CHECKS: " + problems + " problem(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
+                if (HasSwitch(args, "-ModelOpen"))
+                {
+                    // One model, opened by the page and timed. No other check runs, so one number
+                    // costs one model open instead of a whole control sweep.
+                    string wanted = Value(args, "-ModelPath");
+                    if (String.IsNullOrEmpty(wanted)) { Console.Out.WriteLine("MODEL OPEN: -ModelPath is required"); return 2; }
+                    string full = Path.GetFullPath(wanted);
+                    viewer.StartPosition = FormStartPosition.Manual;
+                    viewer.Location = new Point(-6000, -6000);
+                    viewer.ShowInTaskbar = false;
+                    viewer.Show();
+                    Application.DoEvents();
+                    viewer.NavigateTo("Models");
+                    Pump(60000, delegate { return viewer.ModelBrowser != null; });
+                    DqixModelBrowser model = viewer.ModelBrowser;
+                    if (model != null && !model.IndexReady) model.StartIndex();
+                    Pump(300000, delegate { return model != null && model.IndexReady; });
+                    DqixModelContext target = null;
+                    if (model != null) foreach (DqixModelContext candidate in model.Index.Contexts)
+                        if (String.Equals(candidate.NativePath, full, StringComparison.OrdinalIgnoreCase)) { target = candidate; break; }
+                    if (target == null)
+                    {
+                        Console.Out.WriteLine("MODEL OPEN: no context names " + full);
+                        viewer.Dispose();
+                        return 1;
+                    }
+                    long started = Environment.TickCount;
+                    model.SelectContext(target.Id);
+                    Pump(300000, delegate { return !model.IsBusy && model.CurrentResult != null; });
+                    long elapsed = Environment.TickCount - started;
+                    Console.Out.WriteLine("MODEL OPEN: " + elapsed.ToString(CultureInfo.InvariantCulture) + " ms for " + full
+                        + (model.CurrentResult == null ? " (no model loaded)" : ""));
+                    bool loaded = model.CurrentResult != null;
+                    viewer.Dispose();
+                    return loaded ? 0 : 1;
+                }
                 if (HasSwitch(args, "-ControlChecks"))
                 {
                     // One check per control kind. For the model page every control is asked to do its
