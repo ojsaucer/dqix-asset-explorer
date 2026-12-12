@@ -21,15 +21,15 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-# The preparation runs every stage in one PowerShell session, so a type that another stage already
-# compiled must not be added again. Compile only the files whose type is absent.
-$missing = @()
-foreach ($name in @('DqixExportRules', 'DqixGpcVerifier', 'DqixLzDecompressor', 'DqixScriptStrings')) {
-    if (!($name -as [type])) { $missing += (Join-Path $here ($name + '.cs')) }
-}
-if ($missing.Count -gt 0) {
-    Add-Type -Path $missing -ReferencedAssemblies @('System.dll', 'System.Core.dll') -ErrorAction Stop
-}
+# This script runs in its own process (the preparation starts it as a child), so no type from another
+# stage is loaded here. Compiling a subset would break the shared types: an Add-Type assembly cannot see
+# the types of an earlier Add-Type assembly.
+Add-Type -Path @(
+    (Join-Path $here 'DqixExportRules.cs'),
+    (Join-Path $here 'DqixGpcVerifier.cs'),
+    (Join-Path $here 'DqixLzDecompressor.cs'),
+    (Join-Path $here 'DqixScriptStrings.cs')
+) -ReferencedAssemblies @('System.dll', 'System.Core.dll') -ErrorAction Stop
 
 $summary = [DqixScriptStrings]::Write($UnpackedRoot, $OutputPath)
 Write-Host $summary

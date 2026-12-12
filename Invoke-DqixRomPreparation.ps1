@@ -269,7 +269,7 @@ Stage 'library' 'TEXTURE_LIBRARY' {
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_METADATA\candidates.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\candidates.csv')
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_MAPS\obg-sources.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\obg-sources.csv')
 }
-Stage 'strings' 'SCRIPT_STRINGS' { & "$PSScriptRoot\Export-DqixScriptStrings.ps1" -UnpackedRoot (Join-Path $data 'UNPACKED') -OutputPath (Join-Path $data 'SCRIPT_STRINGS') }
+Stage 'strings' 'SCRIPT_STRINGS' { ResourceChild 'strings' ('-File "'+$PSScriptRoot+'\Export-DqixScriptStrings.ps1" -UnpackedRoot "'+$data+'\UNPACKED" -OutputPath "'+$data+'\SCRIPT_STRINGS"') }
 Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -IncludeResourcePackages -CancellationToken $CancellationToken }
 Progress 'Validating the actual launcher in a fresh process'
 $checkpoint = Join-Path $data 'checkpoint\viewer-checkpoint.json'
