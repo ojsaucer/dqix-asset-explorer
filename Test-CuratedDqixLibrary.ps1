@@ -14,7 +14,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (!('DqixTextureCatalog' -as [type])) {
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies System.Drawing
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies System.Drawing
 }
 $root = (Resolve-Path -LiteralPath $LibraryDirectory).Path.TrimEnd('\')
 $assets = @(Import-Csv -LiteralPath "$root\assets.csv")

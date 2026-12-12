@@ -86,7 +86,9 @@ Refused 'a cancelled export throws' { [DqixGameplayData]::Export($rows, $cancell
 Assert 'a cancelled export leaves no folder' (-not (Test-Path -LiteralPath $cancelledFolder))
 $finishedFolder = Join-Path $run 'finished'
 [void][DqixGameplayData]::Export($rows, $finishedFolder, 'gameplay')
-Assert 'a finished export leaves its three files' ((Get-ChildItem -LiteralPath $finishedFolder | Measure-Object).Count -eq 3)
+# The basket commits the three exported files plus its manifest (basket.json); the manifest is
+# what makes the folder verifiable, so four entries are the finished state.
+Assert 'a finished export leaves its three files and the basket manifest' ((Get-ChildItem -LiteralPath $finishedFolder | Measure-Object).Count -eq 4)
 
 # 5. The panel's own cancel stops its worker and removes the folder it made. The row set is large
 # enough that the export cannot finish before the cancel lands, so the check is about the cancel and

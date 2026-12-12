@@ -26,7 +26,7 @@ if ($output.StartsWith($library + '\', [StringComparison]::OrdinalIgnoreCase)) {
 }
 Add-Type -AssemblyName System.Drawing
 if (!('DqixTextureCatalog' -as [type])) {
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" `
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs" `
         -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
 }
 $inputs = @()

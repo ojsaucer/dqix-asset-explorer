@@ -25,7 +25,7 @@ if($StreamingAdditive){
     return
 }
 Add-Type -AssemblyName System.Drawing
-if(!('DqixTextureCatalog' -as [type])){Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[System.Management.Automation.PSObject].Assembly.Location)}
+if(!('DqixTextureCatalog' -as [type])){Add-Type -Path "$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[System.Management.Automation.PSObject].Assembly.Location)}
 $base=(Resolve-Path -LiteralPath $BaseManifestDirectory).Path
 $inputRoot=(Resolve-Path -LiteralPath $CandidateDirectory).Path
 $output=[IO.Path]::GetFullPath($OutputDirectory)

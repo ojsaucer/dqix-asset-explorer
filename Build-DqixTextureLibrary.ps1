@@ -27,7 +27,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureCatalog' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot 'DqixTextureCatalog.cs') -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path (Join-Path $PSScriptRoot 'DqixExportRules.cs'), (Join-Path $PSScriptRoot 'DqixTextureCatalog.cs') -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
 }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw "Output must be a fresh directory: $output" }

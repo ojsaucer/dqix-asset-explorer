@@ -53,7 +53,7 @@ $output=[IO.Path]::GetFullPath($OutputDirectory)
 if(Test-Path -LiteralPath $output){throw 'Reviewed admission output must be fresh.'}
 Add-Type -AssemblyName System.Drawing
 if(!('DqixTextureCatalog' -as [type])){
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
 }
 $policy=Get-Content -LiteralPath "$PSScriptRoot\dqix-language-evidence.json" -Raw|ConvertFrom-Json
 $proposal=Get-Content -LiteralPath "$review\proposed-language-evidence.json" -Raw|ConvertFrom-Json

@@ -10,7 +10,7 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
 - The download is **136,664,064 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `d9fd78ebc8cb8ba1a55291df2ef8f1707a9692ddbfc86f0c595c7094a2a41187` for the build of this date.
+  `e8ae11d00c32ad1ce67108526d7170e8587a3810185687ef51be9083fe4865d4` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -222,15 +222,31 @@ operation is printed as a gap.
 
 ## Gate
 
-`Test-DqixPublicReadiness.ps1` on this branch: **FAIL** at `Test-DqixHelperDrift.ps1`.
-`DqixModelResources.cs` now matches its compiled copy with **0 differing lines**: the 8 hunks
-(PAC, count-offset and prefixed-container dispatch, the `Kind` setter and the export folder order)
-were copied from `src\DqixDesktop` into the root copy with no other change. Both copies use
-pre-declared locals for the dispatch, because Windows PowerShell 5.1 compiles the root copy with an
-older C# compiler. `DqixTextureExport.cs` kept the stop cleanup in both copies. The suite still fails on `DqixTextureViewer.cs`: **2029 lines
-in 88 hunks** against a reviewed **2020 in 86**. That is a pre-existing batch-load difference from
-`c76e9a2`, not this cycle. The gate stops at that failure, so the suites after it did not run. This
-is a real gate failure, not a pass.
+`Test-DqixPublicReadiness.ps1 -KeepGoing` ran all **129** suites: **116 passed, 13 failed**.
+`DqixModelResources.cs` matches its compiled copy with **0 differing lines** (the 8 hunks were copied
+from `src\DqixDesktop`; both use pre-declared locals because Windows PowerShell 5.1 compiles the
+root copy with an older C# compiler). `DqixTextureExport.cs` keeps the stop cleanup in both copies.
+
+`DqixTextureViewer.cs` is a **named divergence**, not a copy and not a waiver. Its reviewed record
+now holds the **9** added lines, each with the commit that added it and a short reason
+(`UpdateShellPanelControls` and `exportGltfMenuItem` from `7ced6b7`, `playerPreviewIndexLoaded` from
+`d8dca20`, `cancelLoad` and `Loaded` from `6a108b6`, the symbol browser lines from `adff788`). The
+suite passes only when every named line is present and the whole difference still hashes to
+`691c5f97…`; it is **2029 lines in 88 hunks**, and the note keeps the earlier **2020 in 86**.
+
+Four real failures were fixed and rerun green: `Test-DqixWorkers.ps1` (a finished export now has four
+entries: three files and `basket.json`) and `Test-DqixViewerCheckpoint.ps1`, `Test-DqixRomCheckpoint.ps1`,
+`Test-DqixTextureLibrary.ps1` (each compiled `DqixTextureCatalog.cs` without the
+`DqixExportRules.cs` it now calls; every standalone catalog compile got the missing source).
+
+Nine suites still fail in this worktree because their input is ROM-derived and absent here:
+`Test-DqixFontSealedExport.ps1` and `Test-DqixPreviewBackground.ps1` (`FONT_MASK_LIBRARY`),
+`Test-DqixGpcVerifier.ps1` (`UNPACKED\data\data\effect\ev99_liner.gp1`),
+`Test-DqixOverlayEvidence.ps1` (`UNPACKED\y9.bin`), `Test-DqixTextureEvidence.ps1` (a sprite file),
+`Test-DqixLanguageEvidence.ps1` (a CSV), `Test-DqixDarkMode.ps1` (Apicula beside the build),
+`Test-DqixPlayerPreviewRealSample.ps1` (mesh manifest) and
+`Test-DqixPlayerPreviewWorkspaceInventory.ps1` (`inventory-index.json`). They are not passes, and this
+worktree did not verify them.
 
 ## Reproduce
 

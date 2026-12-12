@@ -19,7 +19,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 if (-not ('DqixTextureCatalog' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot 'DqixTextureCatalog.cs') -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path (Join-Path $PSScriptRoot 'DqixExportRules.cs'), (Join-Path $PSScriptRoot 'DqixTextureCatalog.cs') -ReferencedAssemblies @('System.Drawing', [System.Management.Automation.PSObject].Assembly.Location)
 }
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
 $fixtures = Join-Path $run 'fixtures'

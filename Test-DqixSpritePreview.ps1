@@ -8,7 +8,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $EvidenceRoot ('run_' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $run
-Add-Type -Path @("$PSScriptRoot\DqixGraphics.cs", "$PSScriptRoot\DqixTextureCatalog.cs",
+Add-Type -Path @("$PSScriptRoot\DqixGraphics.cs", "$PSScriptRoot\DqixExportRules.cs", "$PSScriptRoot\DqixTextureCatalog.cs",
     "$PSScriptRoot\DqixSpritePreview.cs") -ReferencedAssemblies @('System.Drawing', 'System.Management.Automation')
 . "$PSScriptRoot\DqixGraphicsAdmission.ps1"
 $checks = [Collections.Generic.List[object]]::new()

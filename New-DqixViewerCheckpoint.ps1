@@ -32,7 +32,7 @@ foreach($inputRoot in @($manifests,$baseline)){
 }
 Add-Type -AssemblyName System.Drawing
 if(!('DqixTextureCatalog' -as [type])){
-    Add-Type -Path "$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
+    Add-Type -Path "$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs" -ReferencedAssemblies @('System.Drawing',[Management.Automation.PSObject].Assembly.Location)
 }
 function Image-Path([string]$Root,[string]$Relative){
     if(!$Relative -or [IO.Path]::IsPathRooted($Relative)){throw 'Canonical manifest paths must be relative.'}

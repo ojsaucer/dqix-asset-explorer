@@ -13,7 +13,7 @@ if($language.SchemaVersion -ne 1){throw 'Invalid additive language evidence.'}
 $inputs=@("$base\assets.csv","$base\occurrences.csv","$base\candidates.csv","$base\review.csv","$base\summary.json",
     "$inputRoot\candidates.csv",$ReviewedLanguageEvidencePath)
 $hashes=@{};foreach($p in $inputs){$hashes[$p]=(Get-FileHash -LiteralPath $p).Hash}
-Add-Type -Path @("$PSScriptRoot\DqixTextureCatalog.cs","$PSScriptRoot\DqixViewerStartup.cs",
+Add-Type -Path @("$PSScriptRoot\DqixExportRules.cs","$PSScriptRoot\DqixTextureCatalog.cs","$PSScriptRoot\DqixViewerStartup.cs",
     "$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixAdditiveCohort.cs") -ReferencedAssemblies @('System.Drawing','System.Core',[Management.Automation.PSObject].Assembly.Location)
 foreach($row in $rows){
     $approval=@($language.Approvals|Where-Object Source -CEQ $row.Source)
