@@ -1428,6 +1428,9 @@ public sealed class DqixTextureViewer : Form
     private int activeSection;
     public readonly Dictionary<string, double> LastNavigationTimings = new Dictionary<string, double>(StringComparer.Ordinal);
     public string ActiveSection { get { return new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Animations", "Movies" }[activeSection]; } }
+    // The line under the page. It reports the last action and it is the empty state when a page lists
+    // nothing, so a reader and the audit both read it here instead of hunting for the label.
+    public string StatusText { get { return status.Text; } }
     public string ActiveQuery { get { return search.Text; } }
     public DataGridView ActiveResultsGrid { get { return grid; } }
     public string InspectedAssetId { get { return currentAsset == null ? "" : currentAsset.Id; } }
@@ -3648,7 +3651,7 @@ public sealed class DqixTextureViewer : Form
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
         AddLabel(filters, "Searc&h"); search.Width = 200; search.Name = "Search"; filters.Controls.Add(search);
-        search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
+        search.AccessibleName = "Search"; search.AccessibleDescription = "Control F; each section keeps its own search. Type to filter the page that is open."; search.Name = "Search";
         // U1: one visible, accessible control drives the shared Explore/Research shell mode.
         shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
             AccessibleName = "Explore / research mode",
@@ -4010,6 +4013,8 @@ public sealed class DqixTextureViewer : Form
         Controls.Add(shellFrame);
         FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
+        // The status line is the page's empty state as well as its report, so the audit can name it.
+        status.Name = "Status"; status.AccessibleName = "Status";
         headingTools.Controls.Add(sectionHeading);
         previewBackgroundLabel = new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
         headingTools.Controls.Add(previewBackgroundLabel);
@@ -5331,6 +5336,8 @@ public sealed class DqixTextureViewer : Form
     }
     private void PublishShellChrome()
     {
+        // Every greyed control learns its reason here, so a page never shows one without an answer.
+        Dqix.Working.ControlSweep.Apply(this);
         if (browserShell == null) return;
         browserShell.Filter = ShellFilterText();
         browserShell.GridLayout = tileGallery != null && tileGallery.Visible;

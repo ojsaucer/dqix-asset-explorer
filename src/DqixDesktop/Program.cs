@@ -115,7 +115,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -389,6 +389,53 @@ namespace Dqix
                 Console.Out.WriteLine("Cache: " + startup.CacheDirectory + " state=" + startup.CacheState);
                 Console.Out.WriteLine("Resolved rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
 
+                if (HasSwitch(args, "-NavigationAudit"))
+                {
+                    // Every page is opened and every control is recorded. The numbers here are the
+                    // evidence for the navigation and the control sweep, and they need no window.
+                    double cold = (DateTime.UtcNow - System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime()).TotalMilliseconds;
+                    string csv = Value(args, "-Out");
+                    // The window has to be laid out for the walk to see what a user sees, so it is shown
+                    // far off screen and hidden again at the end. Nothing appears on the owner's display.
+                    viewer.StartPosition = FormStartPosition.Manual;
+                    viewer.Location = new Point(-6000, -6000);
+                    viewer.ShowInTaskbar = false;
+                    viewer.Show();
+                    Application.DoEvents();
+                    System.Collections.Generic.List<Dqix.Working.NavigationAudit.SectionReport> reports =
+                        Dqix.Working.NavigationAudit.Run(viewer, String.IsNullOrEmpty(csv) ? null : Path.GetFullPath(csv));
+                    viewer.Hide();
+                    int problems = 0, working = 0, disabled = 0, hidden = 0;
+                    foreach (Dqix.Working.NavigationAudit.SectionReport report in reports)
+                    {
+                        working += report.Working; disabled += report.Disabled; hidden += report.Hidden;
+                        Console.Out.WriteLine("PAGE " + report.Section.PadRight(18) + " open=" + report.Opened
+                            + " rows=" + report.Rows.ToString(CultureInfo.InvariantCulture)
+                            + " controls=" + report.Working.ToString(CultureInfo.InvariantCulture) + "/"
+                            + report.Disabled.ToString(CultureInfo.InvariantCulture) + "/"
+                            + report.Hidden.ToString(CultureInfo.InvariantCulture)
+                            + " heading=\"" + report.Heading + "\" status=\"" + report.Status + "\"");
+                        foreach (string problem in report.Problems) { problems++; Console.Out.WriteLine("  PROBLEM: " + problem); }
+                    }
+                    for (int i = 0; i < Dqix.Working.NavigationAudit.DirectiveMap.GetLength(0); i++)
+                        if (Dqix.Working.NavigationAudit.DirectiveMap[i, 1] == null)
+                            Console.Out.WriteLine("NO PAGE: " + Dqix.Working.NavigationAudit.DirectiveMap[i, 0]);
+                    // Cold start is this process from launch to the window; warm start is one more open of
+                    // the same workspace, with everything it caches still in memory.
+                    System.Diagnostics.Stopwatch warm = new System.Diagnostics.Stopwatch();
+                    warm.Start();
+                    StartupResult again = StartupService.Open(resolved.Workspace, checkpoint, cache, CancellationToken.None, delegate(string message) { });
+                    warm.Stop();
+                    Console.Out.WriteLine("COLD START: " + cold.ToString("0", CultureInfo.InvariantCulture) + " ms (process start to window)");
+                    Console.Out.WriteLine("WARM START: " + warm.Elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms (second open, " + again.AssetRows.ToString(CultureInfo.InvariantCulture) + " rows)");
+                    Console.Out.WriteLine("AUDIT: " + reports.Count.ToString(CultureInfo.InvariantCulture) + " pages, "
+                        + working.ToString(CultureInfo.InvariantCulture) + " working, "
+                        + disabled.ToString(CultureInfo.InvariantCulture) + " disabled, "
+                        + hidden.ToString(CultureInfo.InvariantCulture) + " hidden, "
+                        + problems.ToString(CultureInfo.InvariantCulture) + " problem(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
                 if (selfCheck)
                 {
                     int failed = 0;
