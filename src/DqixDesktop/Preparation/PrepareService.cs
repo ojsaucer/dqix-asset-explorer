@@ -51,7 +51,7 @@ namespace Dqix.Preparation
         public static PreparationRun Run(string sourceRoot, string romPath, string workspaceRoot, CancellationToken token, Action<string> progress)
         {
             if (progress == null) progress = delegate(string message) { };
-            DqixRomIdentity rom = DqixRomImport.Read(romPath);
+            DqixRomIdentity rom = DqixRomImport.Read(romPath, token);
             if (!rom.Supported) throw new InvalidDataException(rom.Reason);
 
             progress("Reading preparation identity");

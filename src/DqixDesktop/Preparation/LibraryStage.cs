@@ -78,7 +78,7 @@ namespace Dqix.Preparation
             string manifest = Path.Combine(data, CandidateRelative);
             if (!File.Exists(manifest)) throw new InvalidDataException("Library candidate manifest missing: " + manifest);
             string reviewPath = Path.Combine(data, ReviewRelative);
-            string output = Path.GetFullPath(outputDirectory);
+            string output = DqixExportRules.RequireLocal(Path.GetFullPath(outputDirectory), "library output folder");
             if (Directory.Exists(output) || File.Exists(output)) throw new InvalidDataException("Output must be a fresh directory: " + output);
 
             // Import-Csv: the header names every column; a row is read by name.

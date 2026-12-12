@@ -129,6 +129,13 @@ namespace Dqix
             // the workspace Staging folder and no window.
             string apiculaModel = Value(args, "-ApiculaProbe");
             if (!String.IsNullOrEmpty(apiculaModel)) return ApiculaProbe(apiculaModel, args);
+            // Every long operation is asked to stop, and the measured time from the request to its own
+            // stop is printed with the files it left behind.
+            if (HasSwitch(args, "-CancelSweep")) return CancelSweep(args);
+            // The texture writers on a real library PNG: a thumbnail, a derivative and the selection
+            // export. With -Junction the writer must refuse a linked destination.
+            string textureWrite = Value(args, "-TextureWriteProbe");
+            if (!String.IsNullOrEmpty(textureWrite)) return TextureWriteProbe(args, textureWrite);
             // A five-second check for a user: open the workspace, walk the panels, write a report.
             // With -Prepare the same call prepares first, so a fresh workspace can be tested end to end
             // without a second window and without a person clicking Prepare.
@@ -148,7 +155,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            bool headless = validateOnly || selfCheck || HeadlessMode(args) || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe") || HasSwitch(args, "-CancelSweep") || HasSwitch(args, "-TextureWriteProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -169,7 +176,7 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-CancelSweep") || HasSwitch(args, "-TextureWriteProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
@@ -1451,6 +1458,296 @@ namespace Dqix
                 text.Append(cell);
             }
             return text.ToString();
+        }
+
+        // One long operation on its own thread. The measured acknowledgement is the time from the
+        // cancel request to the operation's own stop: the token observed, the child killed, the loop
+        // left. Files are counted after the stop, so a partial write is named, not assumed absent.
+        static string SweepRun(string name, int afterMilliseconds, Action<CancellationToken> work, Func<int> left)
+        {
+            CancellationTokenSource source = new CancellationTokenSource();
+            Exception error = null;
+            long stopped = 0;
+            bool finished = false;
+            Thread thread = new Thread(delegate()
+            {
+                try { work(source.Token); }
+                catch (OperationCanceledException) { }
+                catch (Exception failure) { error = failure; }
+                finally { System.Threading.Interlocked.Exchange(ref stopped, DateTime.UtcNow.Ticks); finished = true; }
+            });
+            thread.IsBackground = true;
+            // The listing before the work and the listing after it are both printed, so "no partial
+            // file" is a comparison of two counts, not an assumption.
+            int before = left();
+            DateTime started = DateTime.UtcNow;
+            thread.Start();
+            Thread.Sleep(afterMilliseconds);
+            bool running = !finished;
+            DateTime asked = DateTime.UtcNow;
+            if (running) source.Cancel();
+            if (!thread.Join(30000)) return name + "|ack=timeout|state=hung|before=" + before + "|after=" + left() + "|left=" + left() + "|total=-1";
+            long endTicks = System.Threading.Interlocked.Read(ref stopped);
+            long ack = running ? (long)(new DateTime(endTicks, DateTimeKind.Utc) - asked).TotalMilliseconds : -1;
+            string state = running ? (error == null ? "cancelled" : "failed:" + error.GetType().Name) : "completed";
+            int after = left();
+            string line = name + "|ack=" + ack + "|state=" + state + "|before=" + before + "|after=" + after + "|left=" + after +
+                "|total=" + (long)(new DateTime(endTicks, DateTimeKind.Utc) - started).TotalMilliseconds;
+            if (error != null) line += "|error=" + error.Message.Replace("\r", " ").Replace("\n", " ");
+            return line;
+        }
+
+        // An operation with no token. It is run whole, and its own duration is the acknowledgement a
+        // caller would get: a stop cannot arrive before the work ends.
+        static string SweepWhole(string name, Action work)
+        {
+            DateTime started = DateTime.UtcNow;
+            string state = "completed";
+            try { work(); }
+            catch (Exception failure) { state = "failed:" + failure.GetType().Name; }
+            long total = (long)(DateTime.UtcNow - started).TotalMilliseconds;
+            string line = name + "|ack=" + total + "|state=" + state + "|before=0|after=0|left=0|total=" + total;
+            return line;
+        }
+
+        static int CountFiles(string folder)
+        {
+            if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return 0;
+            return Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Length;
+        }
+
+        // Data files only: the report a stopped export leaves is a record, not partial output.
+        static int CountDataFiles(string folder)
+        {
+            if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return 0;
+            int count = 0;
+            foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories))
+                if (!String.Equals(Path.GetFileName(file), "export-report.json", StringComparison.OrdinalIgnoreCase)) count++;
+            return count;
+        }
+
+        static DqixRow[] ReadCsvRows(string path)
+        {
+            using (StreamReader reader = new StreamReader(path))
+            {
+                List<string[]> lines = new List<string[]>(DqixViewerStartup.Csv(reader, CancellationToken.None));
+                if (lines.Count < 2) return new DqixRow[0];
+                string[] header = lines[0];
+                List<DqixRow> rows = new List<DqixRow>();
+                for (int i = 1; i < lines.Count; i++)
+                {
+                    DqixRow row = new DqixRow();
+                    for (int c = 0; c < header.Length; c++) row[header[c]] = c < lines[i].Length ? lines[i][c] : "";
+                    rows.Add(row);
+                }
+                return rows.ToArray();
+            }
+        }
+
+        static string FindTexturePng(string workspace)
+        {
+            foreach (string path in Directory.EnumerateFiles(workspace, "*.png", SearchOption.AllDirectories))
+            {
+                string lower = path.ToLowerInvariant();
+                if (lower.Contains("thumbnail")) continue;
+                if (lower.Contains("texture_library")) return path;
+            }
+            return null;
+        }
+
+        static string FindTextureLibrary(string workspace)
+        {
+            foreach (string path in Directory.GetFiles(workspace, "assets.csv", SearchOption.AllDirectories))
+            {
+                if (!path.ToLowerInvariant().Contains("texture_library")) continue;
+                string folder = Path.GetDirectoryName(path);
+                if (File.Exists(Path.Combine(folder, "occurrences.csv"))) return folder;
+            }
+            return null;
+        }
+
+        static bool Within(string root, string path)
+        {
+            string full = Path.GetFullPath(path).TrimEnd('\\', '/');
+            string top = Path.GetFullPath(root).TrimEnd('\\', '/');
+            return String.Equals(full, top, StringComparison.OrdinalIgnoreCase) ||
+                full.StartsWith(top + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Every writer the texture paths use, with the path it wrote printed. A destination that passes
+        // through a junction is refused, so derived texture data cannot leave the workspace unseen.
+        static int TextureWriteProbe(string[] args, string folder)
+        {
+            WorkspaceResolution resolved = Open(args, true);
+            string workspace = Path.GetFullPath(resolved.Workspace);
+            string source = FindTexturePng(workspace);
+            if (source == null) { Console.Error.WriteLine("No library PNG under the workspace: " + workspace); return 3; }
+            folder = Path.GetFullPath(folder);
+            Console.Out.WriteLine("source: " + source);
+            if (HasSwitch(args, "-Junction"))
+            {
+                try { DqixTextureCatalog.Thumbnail(source, folder, 160); }
+                catch (IOException error) { Console.Out.WriteLine("refused: " + error.Message); return 0; }
+                catch (UnauthorizedAccessException error) { Console.Out.WriteLine("refused: " + error.Message); return 0; }
+                Console.Out.WriteLine("wrote-through: " + folder);
+                return 4;
+            }
+            if (!Within(workspace, folder)) { Console.Error.WriteLine("The probe writes only inside the workspace: " + folder); return 2; }
+            Directory.CreateDirectory(folder);
+            string thumbnail = Path.Combine(folder, "thumb.png");
+            DqixTextureCatalog.Thumbnail(source, thumbnail, 160);
+            Console.Out.WriteLine("wrote: " + thumbnail);
+            string derived = Path.Combine(folder, "derived.png");
+            File.Copy(source, derived, false);
+            Console.Out.WriteLine("wrote: " + derived);
+            string derivedThumbnail = Path.Combine(folder, "derived-thumb.png");
+            DqixTextureCatalog.Thumbnail(derived, derivedThumbnail, 64);
+            Console.Out.WriteLine("wrote: " + derivedThumbnail);
+            string library = FindTextureLibrary(workspace);
+            if (library != null)
+            {
+                DqixRow[] assets = ReadCsvRows(Path.Combine(library, "assets.csv"));
+                DqixRow[] occurrences = ReadCsvRows(Path.Combine(library, "occurrences.csv"));
+                List<string> ids = new List<string>();
+                foreach (DqixRow row in assets) { string id = row.Get("AssetId"); if (!String.IsNullOrEmpty(id) && ids.Count < 5) ids.Add(id); }
+                string parent = Path.Combine(workspace, "Exports", "texture-probe-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                Directory.CreateDirectory(parent);
+                DqixTextureExportResult result = DqixTextureExport.Export(assets, occurrences, library, ids.ToArray(), parent, null, null);
+                Console.Out.WriteLine("exported: " + result.AssetCount + " asset(s) to " + result.OutputDirectory);
+            }
+            else Console.Out.WriteLine("export skipped: no texture library manifest under the workspace");
+            return 0;
+        }
+
+        // Starts each long operation, asks it to stop, and prints the measured acknowledgement and the
+        // files it left. An operation with no token is named as a gap, not counted as a pass.
+        static int CancelSweep(string[] args)
+        {
+            WorkspaceResolution resolved = Open(args, true);
+            string workspace = Path.GetFullPath(resolved.Workspace);
+            int after = 400;
+            if (!Int32.TryParse(Value(args, "-CancelAfter"), out after) || after < 50) after = 400;
+            string root = Path.Combine(workspace, "Staging", "cancel-sweep-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(root);
+            List<string> cleanup = new List<string>();
+            cleanup.Add(root);
+            Console.Out.WriteLine("root: " + root);
+            try
+            {
+
+            Console.Out.WriteLine("RESULT|" + SweepRun("catalog", after, delegate(CancellationToken token) {
+                DqixCatalogLoad.Build(workspace, delegate { return token.IsCancellationRequested; });
+            }, delegate { return 0; }));
+
+            string rom = Value(args, "-RomPath");
+            if (!String.IsNullOrEmpty(rom) && File.Exists(rom))
+            {
+                string prepare = Path.Combine(root, "prepare");
+                Directory.CreateDirectory(prepare);
+                Console.Out.WriteLine("RESULT|" + SweepRun("preparation", after, delegate(CancellationToken token) {
+                    PrepareService.Run(SourceRoot(args), rom, prepare, token, delegate(string message) { });
+                }, delegate { return 0; }));
+            }
+            else Console.Out.WriteLine("SKIP|preparation|no -RomPath");
+
+            string model = Value(args, "-Model");
+            string converter = DqixRuntimeLayout.FindConverter(workspace, AppDomain.CurrentDomain.BaseDirectory);
+            if (!String.IsNullOrEmpty(model) && File.Exists(model) && converter != null)
+            {
+                string stage = DqixRuntimeLayout.NewStage("cancel-sweep");
+                cleanup.Add(stage);
+                string source = Path.Combine(stage, Path.GetFileName(model));
+                File.Copy(model, source);
+                string output = Path.Combine(stage, "converted");
+                Console.Out.WriteLine("RESULT|" + SweepRun("extraction", Math.Max(50, after / 8), delegate(CancellationToken token) {
+                    DqixModelResources.ConvertBounded(converter, source, null, output, token, delegate(string message) { });
+                }, delegate { return CountFiles(output); }));
+            }
+            else Console.Out.WriteLine("SKIP|extraction|no -Model or no converter");
+
+            string dae = Value(args, "-Dae");
+            if (!String.IsNullOrEmpty(dae) && File.Exists(dae))
+            {
+                Console.Out.WriteLine("RESULT|" + SweepRun("model-decode", after, delegate(CancellationToken token) {
+                    DqixModelGeometry.Read(dae, token);
+                }, delegate { return 0; }));
+            }
+            else Console.Out.WriteLine("GAP|model-decode|no -Dae to decode in process");
+
+            string movie = Value(args, "-Movie");
+            if (!String.IsNullOrEmpty(movie) && File.Exists(movie))
+            {
+                string movieFolder = Path.Combine(root, "movie");
+                Directory.CreateDirectory(movieFolder);
+                Console.Out.WriteLine("RESULT|" + SweepRun("video", after, delegate(CancellationToken token) {
+                    DqixMovieTools.ExportMp4(movie, Path.Combine(movieFolder, "sweep.mp4"), token);
+                }, delegate { return CountFiles(movieFolder); }));
+            }
+            else Console.Out.WriteLine("SKIP|video|no -Movie");
+
+            string library = FindTextureLibrary(workspace);
+            if (library != null)
+            {
+                DqixRow[] assets = ReadCsvRows(Path.Combine(library, "assets.csv"));
+                DqixRow[] occurrences = ReadCsvRows(Path.Combine(library, "occurrences.csv"));
+                List<string> allIds = new List<string>();
+                foreach (DqixRow row in assets) { string id = row.Get("AssetId"); if (!String.IsNullOrEmpty(id)) allIds.Add(id); }
+                string parent = Path.Combine(workspace, "Exports", "cancel-sweep-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                Directory.CreateDirectory(parent);
+                cleanup.Add(parent);
+                Console.Out.WriteLine("RESULT|" + SweepRun("texture-export", after, delegate(CancellationToken token) {
+                    DqixTextureExport.Export(assets, occurrences, library, allIds.ToArray(), parent, null, delegate { return token.IsCancellationRequested; });
+                }, delegate { return CountDataFiles(parent); }));
+            }
+            else Console.Out.WriteLine("SKIP|texture-export|no texture library manifest");
+
+            List<DqixGameplayRow> rows = new List<DqixGameplayRow>();
+            foreach (string path in Directory.EnumerateFiles(workspace, "str_*.bin", SearchOption.AllDirectories))
+            {
+                if (rows.Count >= 20000) break;
+                try { rows.AddRange(DqixGameplayData.FromTable(DqixTextTable.Read(File.ReadAllBytes(path), path), Path.GetFileName(path))); }
+                catch (Exception) { }
+            }
+            if (rows.Count > 0)
+            {
+                // Enough rows that the export cannot finish before the stop arrives.
+                List<DqixGameplayRow> many = new List<DqixGameplayRow>();
+                for (int i = 0; i < 20000; i++) many.Add(rows[i % rows.Count]);
+                rows = many;
+                string gameplay = Path.Combine(root, "gameplay");
+                Console.Out.WriteLine("RESULT|" + SweepRun("gameplay-export", Math.Max(50, after / 4), delegate(CancellationToken token) {
+                    DqixGameplayData.Export(rows, gameplay, "gameplay", delegate { return token.IsCancellationRequested; });
+                }, delegate { return CountFiles(gameplay); }));
+            }
+            else Console.Out.WriteLine("SKIP|gameplay-export|no text tables");
+
+            string png = FindTexturePng(workspace);
+            if (png != null)
+            {
+                Console.Out.WriteLine("RESULT|" + SweepWhole("texture-decode", delegate { DqixTextureCatalog.Read(png); }));
+                string thumbnail = Path.Combine(root, "thumb.png");
+                Console.Out.WriteLine("RESULT|" + SweepWhole("thumbnail", delegate { DqixTextureCatalog.Thumbnail(png, thumbnail, 160); }));
+            }
+            else Console.Out.WriteLine("SKIP|texture-decode|no texture PNG");
+
+            Console.Out.WriteLine("GAP|audio-render|the WAV render accepts no cancel token");
+            Console.Out.WriteLine("GAP|gltf-export|the glTF export accepts no cancel token");
+            Console.Out.WriteLine("GAP|map-export|the CLI map writer accepts a token but no headless call reaches it here");
+            Console.Out.WriteLine("GAP|font-export|the font mask export accepts no cancel token");
+            Console.Out.WriteLine("GAP|package-export|the package member export accepts no cancel token");
+            }
+            finally
+            {
+                // The sweep is a test tool: it removes its own staging and export folders, so a run
+                // leaves the workspace as it found it.
+                foreach (string folder in cleanup)
+                {
+                    try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            return 0;
         }
 
         // Starts each expensive operation on its worker, is asked to cancel after a short wait, and

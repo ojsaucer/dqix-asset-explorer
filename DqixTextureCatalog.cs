@@ -341,6 +341,9 @@ public static class DqixTextureCatalog
 
     public static void Thumbnail(string input, string output, int maximum)
     {
+        // A thumbnail is derived texture data. It must not follow a junction out of the workspace,
+        // so the destination is checked before the bitmap is opened.
+        output = DqixExportRules.RequireLocal(output, "thumbnail output");
         using (Bitmap source = new Bitmap(input))
         {
             double scale = Math.Min(1.0, (double)maximum / Math.Max(source.Width, source.Height));

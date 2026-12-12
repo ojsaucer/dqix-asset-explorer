@@ -554,6 +554,15 @@ public static class DqixTextureExport
         }
         catch (Exception error)
         {
+            // A stopped or failed export must not leave partial data behind. The report stays as the
+            // record of the attempt; every other file in this folder is this attempt's output.
+            if (Directory.Exists(output))
+            {
+                foreach (string file in Directory.GetFiles(output, "*", SearchOption.AllDirectories))
+                    if (!String.Equals(file, reportPath, StringComparison.OrdinalIgnoreCase)) File.Delete(file);
+                foreach (string empty in Directory.GetDirectories(output))
+                    if (Directory.GetFileSystemEntries(empty).Length == 0) Directory.Delete(empty);
+            }
             report["Completed"] = false;
             report["Status"] = error is OperationCanceledException ? "cancelled" : "failed";
             report["Error"] = error.GetType().FullName + ": " + error.Message;

@@ -94,12 +94,14 @@ public static class DqixCatalogLoad
     {
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return new List<DqixAllFileEntry>();
         List<DqixAllFileEntry> entries = new List<DqixAllFileEntry>();
-        int seen = 0;
         foreach (DqixAllFileEntry entry in DqixAllFiles.EnumerateLazy(root))
         {
-            if (++seen % 256 == 0 && cancelled != null && cancelled()) throw new OperationCanceledException();
+            // Every entry, because one slow folder can hold many entries: a batch of 64 could take
+            // longer than the 250 ms a stop is allowed to wait.
+            if (cancelled != null && cancelled()) throw new OperationCanceledException();
             entries.Add(entry);
         }
+        if (cancelled != null && cancelled()) throw new OperationCanceledException();
         entries.Sort(delegate(DqixAllFileEntry left, DqixAllFileEntry right) { return StringComparer.Ordinal.Compare(left.RelativePath, right.RelativePath); });
         return entries;
     }

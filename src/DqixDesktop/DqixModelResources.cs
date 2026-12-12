@@ -1560,7 +1560,7 @@ public sealed class DqixModelResources
             var timer = Stopwatch.StartNew(); string stopped = null;
             try
             {
-                while (!process.WaitForExit(100))
+                while (!process.WaitForExit(25))
                 {
                     token.ThrowIfCancellationRequested();
                     Check(timer.ElapsedMilliseconds <= 20000, "Converter timeout (20 seconds).");
@@ -1571,7 +1571,14 @@ public sealed class DqixModelResources
                 Check(exceeded == 0, "Converter output log limit."); ValidateConversionOutput(output, true);
                 Check(process.ExitCode == 0, "Converter failed (" + process.ExitCode + "): " + stderr);
             }
-            catch (Exception error) { stopped = error.Message; if (!process.HasExited) process.Kill(); process.WaitForExit(); throw; }
+            catch (Exception error)
+            {
+                stopped = error.Message; if (!process.HasExited) process.Kill(); process.WaitForExit(2000);
+                // A stop, a failure or a timeout must not leave half a conversion behind. The output
+                // folder is fresh, so the whole of it is removed.
+                try { if (Directory.Exists(output)) Directory.Delete(output, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                throw;
+            }
             finally
             {
                 string parent = Path.GetDirectoryName(source);

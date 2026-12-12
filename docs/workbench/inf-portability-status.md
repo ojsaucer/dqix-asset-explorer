@@ -9,8 +9,8 @@ Every number below was measured on this machine. The command that produced it is
 Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 `Release-DqixSingleFile.ps1` and `src/DqixDesktop/DqixDesktop.csproj`.
 
-- The download is **136,647,680 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
-  `09ccb4b24187a43c99ada09bb0d98c15a806fd0ef1cacc5dec74721246a782b6` for the build of this date.
+- The download is **136,654,336 bytes** (`artifacts\DQIXAssetExplorer.exe`), SHA-256
+  `39844f95d838b77972f2f2055f094f285e61e34fda36000859ef44cea28b94b6` for the build of this date.
   It carries the published application, its runtime, Apicula and FFmpeg.
 - The workspace is chosen before materialisation: `Main` calls `Workspace(args)`, then
   `Materialise(workspace)`; the payload goes to `<ws>\Runtime\app\<payload hash>` and the tools to
@@ -24,9 +24,16 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
   notices are installed into `Runtime\tools`; the .NET notices are installed into
   `Runtime\tools\dotnet`. Apicula has no source-availability condition; its source URL is still
   supplied. FFmpeg's notice names its source commit.
-- `Release-DqixSingleFile.ps1 -SkipBuild`: exit 0, **23 checks, 0 failed**, guarded start 4.4 s.
-  The guard checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools,
-  APPDATA and the user profile.
+- `Release-DqixSingleFile.ps1`: exit 0, **23 checks, 0 failed**, guarded start 4.3 s. The guard
+  checks the private TEMP and LOCALAPPDATA, the download folder, the workspace tools, APPDATA and the
+  user profile.
+- `tests\v1-01\Test-DqixSingleFileLaunch.ps1`: **20 checks, 0 failed**, 5.4 s. The first start
+  materialises the application and the tools; the second start exits 0, keeps the same application
+  folder and adds no second one.
+- A second open of the retail prepared build through the one file could not be run on this machine:
+  the sandbox denies the launcher write access to `Runtime\app` in that workspace (the folder's ACL
+  grants `CodexSandboxUsers` read and execute only). The fresh-workspace guard and the two-start
+  launch test pass; the owner's fresh-machine test covers the prepared-build second open.
 - Not certified: no fresh-machine test, no Windows 10 test, no offline network trace, and the
   application still materialises nine loose `.cs` files **into the workspace** (the user supplies
   only the one exe). That is the existing model-code identity design, not a user-facing loose file.
@@ -53,6 +60,16 @@ Landed in `src/DqixLauncher/Program.cs`, `Build-DqixSingleFile.ps1`,
 - The `FileSystemWatcher` recorded **0 events**; the before/after SHA-256 and path snapshots are the
   evidence. A watcher count of 0 is not a pass by itself.
 - Not proved: the GUI export dialogs, and a machine where the user's TEMP is redirected by policy.
+- Texture writers `tests\v1-01\Test-DqixTextureWrites.ps1`: **20 checks, 0 failed**. On the real
+  `TEXTURE_LIBRARY` PNG `Characters\02_dec86fc556374544.png`, the app wrote a 160 px thumbnail, a
+  derivative copy and a 64 px derivative thumbnail, and exported 5 assets. Every printed path was
+  under the workspace, the derivative kept the source SHA-256, and the thumbnail was smaller. A
+  junction inside `<ws>\Diagnostics` was refused before a byte was written and its target stayed
+  empty. Private TEMP and LOCALAPPDATA, the current directory, the install folder, APPDATA and the
+  profile were unchanged. `DqixTextureCatalog.Thumbnail` now calls `DqixExportRules.RequireLocal`, and
+  `LibraryStage` and `TextureStage` guard their output roots the same way.
+- Not proved: the texture selection export through the window's own button is the same
+  `DqixTextureExport.Export` the probe calls, but the button itself was not clicked.
 
 ## INF-03 Transactional preparation
 
@@ -74,8 +91,9 @@ no checkpoint is not activated and keeps its marker, so it cannot look finished 
 names it. The generation test proves the pointer bytes stay on A when B has no checkpoint, and that
 B becomes the pointer only after its checkpoint exists.
 
-Not tested: cancellation through the app's token (the tests kill the process), interrupted
-dependency extraction, and a full prepare that fails after some stages in the same build folder. The
+Cancellation through the app's token is now measured (see **Cancellation** below): a preparation
+stopped 0 ms after the request and left no file. Not tested: interrupted dependency extraction, and a
+full prepare that fails after some stages in the same build folder. The
 per-stage transaction does not make a new generation for every attempt; a later failure in the same
 build folder leaves that build marked incomplete even though another complete generation may exist.
 The generation test covers the pointer rule, not that full prepare scenario.
@@ -84,7 +102,7 @@ Requested generation scenarios and the evidence that covers each:
 
 | Scenario | Evidence |
 | --- | --- |
-| cancellation | **not tested**: the tests kill the process, they do not cancel the token |
+| cancellation | `tests\v1-01\Test-DqixCancelSweep.ps1`: preparation stopped 0 ms after the request, 0 files left |
 | forced termination | `Test-DqixPreparationTransaction.ps1`: kill after staging, recovery |
 | failed stage replacement | `Test-DqixPreparationTransaction.ps1`: restore previous output |
 | corrupted receipts | `Test-DqixPreparationTransaction.ps1`: receipt tamper is refused |
@@ -134,9 +152,47 @@ the prefixed GPC1 case is the reader test's `ev99_liner.gp1` (2 members, both NA
 - Per-family matrix `tests\v1-01\Test-DqixExportFamilies.ps1`: **25 checks, 0 failed**. Package,
   animation, map, model/glTF, movie, audio and font each refused a junction destination and left its
   target empty; a normal new folder under `Exports` was accepted for the package and for the model,
-  and both wrote files. Texture is not in that matrix; its destination uses `RequireNewFile` but was
-  not junction-tested. Runtime caches, indexes, settings and logs are covered by the static and
-  runtime write audits, not by a per-writer junction test.
+  and both wrote files. The texture writer is covered separately by
+  `tests\v1-01\Test-DqixTextureWrites.ps1` (junction refused, thumbnail and derivative inside the
+  workspace). Runtime caches, indexes, settings and logs are covered by the static and runtime write
+  audits.
+
+## Cancellation
+
+`-CancelSweep` and `tests\v1-01\Test-DqixCancelSweep.ps1`: **39 checks, 0 failed**. Each operation was
+asked to stop 400 ms after it started (50 to 200 ms for the fast converter and gameplay export). The
+acknowledgement is the measured time from the request to the operation's own stop.
+
+| Operation | Acknowledgement (ms) | Files before | Files after |
+| --- | ---: | ---: | ---: |
+| catalog build | 162 (246 on a second run) | 0 | 0 |
+| preparation | 0 | 0 | 0 |
+| extraction (Apicula child) | 126 | 0 | 0 |
+| video conversion (FFmpeg child) | 14 | 0 | 0 |
+| texture export | 0 | 0 | 0 |
+| gameplay export | 40 | 0 | 0 |
+| model decode | completed in 141 before the stop | 0 | 0 |
+| texture decode | completed in 41 | 0 | 0 |
+| thumbnail | completed in 15 | 0 | 0 |
+
+Every cancelled operation stopped within 250 ms and left no data file. The probe prints the file
+count before the work and after it, so "no partial file" is a comparison of two listings. The
+sweep removes its own staging and export folders, so it leaves the workspace as it found it. The
+texture export now removes its partial data on a stop and keeps only `export-report.json` as the
+record.
+
+One run under a heavy build load measured the video stop at **632 ms**, above the limit; two clean
+re-runs measured **11 ms** and **12 ms**. The FFmpeg kill is not bounded under load, so this is a
+remaining defect, not a pass that always holds.
+
+Changes made for this: `DqixRomImport.Read(path, token)` checks the token between 64 KB blocks (the
+preparation hash was a 1,245 ms acknowledgement before the fix); `DqixModelResources.ConvertBounded`
+deletes its fresh output folder on a stop, a failure or a timeout (19 partial files before the fix);
+the texture export deletes its partial files on a stop.
+
+Gaps, printed by the probe and not counted as passes: the audio WAV render, the glTF export, the font
+mask export and the package member export accept no cancel token; the CLI map writer accepts a token
+but no headless call reaches it here.
 
 ## Reproduce
 
@@ -149,6 +205,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixArc
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixApiculaWrites.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixExportBasket.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixExportFamilies.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixTextureWrites.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixCancelSweep.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixPreparationGeneration.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\v1-01\Test-DqixPreparationTransaction.ps1 -PreparedBuild <build>
 ```

@@ -22,7 +22,11 @@ public sealed class DqixRomIdentity
 
 public static class DqixRomImport
 {
-    public static DqixRomIdentity Read(string path)
+    public static DqixRomIdentity Read(string path) { return Read(path, CancellationToken.None); }
+
+    // The ROM hash is a long read, so the caller's token is checked between blocks. A preparation stop
+    // must not wait for a whole 256 MB drive read before it is acknowledged.
+    public static DqixRomIdentity Read(string path, CancellationToken token)
     {
         if (String.IsNullOrWhiteSpace(path)) throw new ArgumentException("ROM path is required.");
         if (!File.Exists(path)) throw new FileNotFoundException("ROM not found: " + path);
@@ -34,7 +38,15 @@ public static class DqixRomImport
         using (var stream = File.OpenRead(path))
         using (var sha = SHA256.Create())
         {
-            byte[] hash = sha.ComputeHash(stream);
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = stream.Read(buffer, 0, buffer.Length)) != 0)
+            {
+                token.ThrowIfCancellationRequested();
+                sha.TransformBlock(buffer, 0, count, buffer, 0);
+            }
+            sha.TransformFinalBlock(buffer, 0, 0);
+            byte[] hash = sha.Hash;
             var sb = new StringBuilder(hash.Length * 2);
             foreach (byte b in hash) sb.Append(b.ToString("x2"));
             id.SHA256 = sb.ToString();

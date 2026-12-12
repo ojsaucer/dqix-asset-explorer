@@ -73,7 +73,7 @@ namespace Dqix.Preparation
             token.ThrowIfCancellationRequested();
             string data = Path.GetFullPath(dataDirectory);
             string inputRoot = Path.Combine(data, "UNPACKED", "data");
-            string outputRoot = Path.Combine(data, "TEXTURE_EXPORT");
+            string outputRoot = DqixExportRules.RequireLocal(Path.Combine(data, "TEXTURE_EXPORT"), "texture stage output folder");
             if (!Directory.Exists(inputRoot)) throw new InvalidDataException("Input directory not found: " + inputRoot);
             if (Directory.Exists(outputRoot) || File.Exists(outputRoot)) throw new InvalidDataException("Output already exists. Choose a new build: " + outputRoot);
             if (IsInside(outputRoot, inputRoot) || IsInside(inputRoot, outputRoot)) throw new InvalidDataException("Output must not overlap the input directory.");

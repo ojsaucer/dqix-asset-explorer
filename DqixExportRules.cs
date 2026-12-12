@@ -552,6 +552,15 @@ public static class DqixExportRules
         }
     }
 
+    // A path with no reparse point in any existing part, for a writer that has no destination rule of
+    // its own. An internal write (a thumbnail, a stage output) must not follow a junction out of the
+    // workspace, so the writer asks for this before it creates a file.
+    public static string RequireLocal(string path, string what)
+    {
+        if (String.IsNullOrEmpty(path)) throw new ArgumentException("A " + what + " is required.");
+        return Local(path);
+    }
+
     // A destination file that does not exist yet.
     public static string RequireNewFile(string path, string what)
     {
