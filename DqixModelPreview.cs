@@ -97,6 +97,10 @@ public sealed class DqixModelBrowser : Forms.UserControl
     readonly Forms.NumericUpDown animationFrame = new Forms.NumericUpDown();
 
     readonly Forms.Label animationSpeed = new Forms.Label(), animationDetails = new Forms.Label(), animationSampleRate = new Forms.Label();
+    // The two view controls the directive names that the model page did not have: back to textured,
+    // and the background the model is drawn on.
+    readonly Forms.Button texturedButton = new Forms.Button(), backgroundButton = new Forms.Button(), gltfButton = new Forms.Button();
+    int backgroundIndex;
 
     readonly Forms.CheckBox smoothMotionToggle = new Forms.CheckBox();
 
@@ -627,17 +631,44 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     // Every control this viewer offers, with the live state, so a headless run can prove the set
     // without a visible window.
+    // Three plain backgrounds: the dark one the app uses, a light one, and a mid grey that shows both
+    // light and dark model parts. The colour goes into the same option the renderer already reads.
+    public void CycleBackground()
+    {
+        backgroundIndex = (backgroundIndex + 1) % 3;
+        if (backgroundIndex == 0) { raster.BackgroundR = 28; raster.BackgroundG = 32; raster.BackgroundB = 42; }
+        else if (backgroundIndex == 1) { raster.BackgroundR = 236; raster.BackgroundG = 236; raster.BackgroundB = 240; }
+        else { raster.BackgroundR = 128; raster.BackgroundG = 128; raster.BackgroundB = 128; }
+        Rerender();
+        SetStatus("Background is now " + BackgroundName + ".");
+    }
+
+    public string BackgroundName
+    {
+        get { return backgroundIndex == 0 ? "dark" : backgroundIndex == 1 ? "light" : "grey"; }
+    }
+
     public string ControlReport()
     {
         return "orbit=drag pan=middle-or-shift-drag zoom=wheel-and-buttons" +
             " fit=" + (Controls.Find("FitModel", true).Length > 0) +
             " reset=" + (Controls.Find("ResetModel", true).Length > 0) +
-            " lighting=" + Lighting + " wireframe=" + Wireframe + " skeleton=" + Skeleton;
+            " lighting=" + Lighting + " wireframe=" + Wireframe + " skeleton=" + Skeleton +
+            " textured=" + (Controls.Find("TexturedModel", true).Length > 0 && !Wireframe) +
+            " background=" + BackgroundName +
+            " animation=" + (CurrentResult != null && CurrentResult.Mesh != null && CurrentResult.Mesh.Clips != null && CurrentResult.Mesh.Clips.Count > 0) +
+            " play=" + (Controls.Find("PlayAnimation", true).Length > 0) +
+            " pause=" + (Controls.Find("PlayAnimation", true).Length > 0 && playAnimation.Text == "Pause") +
+            " step=" + (Controls.Find("AnimationFrame", true).Length > 0) +
+            " speed=" + animationSpeed.Text +
+            " limits=" + SceneTriangleCount + "-triangles-" + ScreenWidth + "x" + ScreenHeight +
+            " export=" + (Controls.Find("ExportModelPreview", true).Length > 0) + "-gltf-" + CanExportGltf;
     }
 
     public static readonly string[] RequiredControls = new string[]
     {
-        "orbit", "pan", "zoom", "fit", "reset", "lighting", "wireframe", "skeleton"
+        "orbit", "pan", "zoom", "fit", "reset", "lighting", "wireframe", "skeleton",
+        "textured", "background", "animation", "play", "pause", "step", "speed", "limits", "export"
     };
 
     public static System.Collections.Generic.List<string> MissingControls(string report)
@@ -944,6 +975,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         AddViewToggle(tools, wireframeToggle, "Wireframe", "ModelWireframe", delegate { Wireframe = wireframeToggle.Checked; });
 
+        texturedButton.Text = "Textured"; texturedButton.Name = "TexturedModel"; texturedButton.AutoSize = true;
+        texturedButton.AccessibleDescription = "Choose a model first.";
+        texturedButton.Enabled = false;
+        texturedButton.Click += delegate { Wireframe = false; };
+        tools.Controls.Add(texturedButton);
+
+        backgroundButton.Text = "Background"; backgroundButton.Name = "BackgroundModel"; backgroundButton.AutoSize = true;
+        backgroundButton.AccessibleDescription = "Choose a model first.";
+        backgroundButton.Enabled = false;
+        backgroundButton.Click += delegate { CycleBackground(); };
+        tools.Controls.Add(backgroundButton);
+
         AddViewToggle(tools, skeletonToggle, "Skeleton", "ModelSkeleton", delegate { Skeleton = skeletonToggle.Checked; });
 
         tools.Controls.Add(Button("Rotate left", "RotateModel", delegate { Orbit(-0.3, 0); }));
@@ -971,6 +1014,16 @@ public sealed class DqixModelBrowser : Forms.UserControl
         });
 
         tools.Controls.Add(exportAnimated);
+
+        // The export that carries its own dependencies with it. It is offered only when the mesh and the
+        // clip are both read from the workspace; otherwise it is grey and says what is missing.
+        gltfButton.Text = "Export glTF with dependencies..."; gltfButton.Name = "ExportModelGltf"; gltfButton.AutoSize = true;
+        gltfButton.Enabled = false; gltfButton.AccessibleDescription = "Choose a model first.";
+        gltfButton.Click += delegate {
+            using (var dialog = new Forms.FolderBrowserDialog { Description = "Choose a folder for the model and everything it needs." })
+                if (dialog.ShowDialog(this) == Forms.DialogResult.OK) { try { var r = ExportGltf(dialog.SelectedPath); SetStatus("glTF exported: " + r.GltfPath); } catch (Exception error) { SetStatus("glTF export unavailable: " + error.Message); } }
+        };
+        tools.Controls.Add(gltfButton);
 
         status.AutoSize = true; status.MaximumSize = new System.Drawing.Size(950, 0); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
@@ -2168,14 +2221,18 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     catch (Exception error) { ClearScene(); LastError = error.Message; SetStatus("Preview unavailable: " + error.Message); selected.LastDisposition = "Unavailable renderer"; }
 
-                    IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                    IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; texturedButton.Enabled = backgroundButton.Enabled = true; texturedButton.AccessibleDescription = backgroundButton.AccessibleDescription = "";
+                    gltfButton.Enabled = CanExportGltf;
+                    gltfButton.AccessibleDescription = CanExportGltf ? "" : (GltfUnavailableReason ?? "This model has no readable clip and mesh pair to export.");
                     { Action loadedHandler = ModelLoaded; if (loadedHandler != null) loadedHandler(); }
 
                 });
 
             }
 
-            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; SetStatus("Model preview cancelled."); }); }
+            catch (OperationCanceledException) { Ui(request, delegate { IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; texturedButton.Enabled = backgroundButton.Enabled = true; texturedButton.AccessibleDescription = backgroundButton.AccessibleDescription = "";
+                    gltfButton.Enabled = CanExportGltf;
+                    gltfButton.AccessibleDescription = CanExportGltf ? "" : (GltfUnavailableReason ?? "This model has no readable clip and mesh pair to export."); SetStatus("Model preview cancelled."); }); }
 
             catch (Exception error)
 
@@ -2193,7 +2250,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                         "Native identity: " + selected.NativeSHA256 + Environment.NewLine + error.Message + Environment.NewLine + DqixModelResources.Limitations;
 
-                    IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true;
+                    IsBusy = false; cancel.Enabled = false; load.Enabled = rebuild.Enabled = true; texturedButton.Enabled = backgroundButton.Enabled = true; texturedButton.AccessibleDescription = backgroundButton.AccessibleDescription = "";
+                    gltfButton.Enabled = CanExportGltf;
+                    gltfButton.AccessibleDescription = CanExportGltf ? "" : (GltfUnavailableReason ?? "This model has no readable clip and mesh pair to export.");
 
                 });
 

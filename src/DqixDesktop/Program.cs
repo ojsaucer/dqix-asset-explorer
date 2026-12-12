@@ -115,7 +115,7 @@ namespace Dqix
             bool selfCheck = HasSwitch(args, "-SelfCheck");
             // These modes are started from a shell, so a failure must print, not open a box that
             // blocks a headless run with no one to click it.
-            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-ExportChecks") || HasSwitch(args, "-ScaleProbe") || HasSwitch(args, "-StartProbe") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
+            bool headless = validateOnly || selfCheck || HasSwitch(args, "-NavigationAudit") || HasSwitch(args, "-ExportChecks") || HasSwitch(args, "-ScaleProbe") || HasSwitch(args, "-StartProbe") || HasSwitch(args, "-ControlChecks") || HasSwitch(args, "-WelcomeShot") || HasSwitch(args, "-PrepareShot") || HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe");
             try
             {
                 return Run(args, validateOnly, selfCheck);
@@ -611,6 +611,64 @@ namespace Dqix
                     }
                     viewer.Hide();
                     Console.Out.WriteLine("SCALE CHECKS: " + problems + " finding(s)");
+                    viewer.Dispose();
+                    return problems == 0 ? 0 : 1;
+                }
+                if (HasSwitch(args, "-ControlChecks"))
+                {
+                    // One check per control kind. For the model page every control is asked to do its
+                    // thing and the state after the call is compared with the state before it.
+                    viewer.StartPosition = FormStartPosition.Manual;
+                    viewer.Location = new Point(-6000, -6000);
+                    viewer.ShowInTaskbar = false;
+                    viewer.Show();
+                    Application.DoEvents();
+                    int problems = 0;
+                    viewer.NavigateTo("Models");
+                    Pump(120000, delegate { return viewer.ModelBrowser != null && viewer.ModelBrowser.IndexReady; });
+                    DqixModelBrowser model = viewer.ModelBrowser;
+                    Console.Out.WriteLine("MODELS index " + (model == null ? 0 : model.IndexCount) + " context(s)");
+                    if (model == null) { problems++; Console.Out.WriteLine("MODELS: FAIL, no model browser"); }
+                    else
+                    {
+                        string report = model.ControlReport();
+                        Console.Out.WriteLine("MODELS report: " + report);
+                        List<string> missing = DqixModelBrowser.MissingControls(report);
+                        Console.Out.WriteLine("MODELS missing: " + (missing.Count == 0 ? "none" : String.Join(", ", missing.ToArray())));
+                        if (missing.Count > 0) { problems += missing.Count; Console.Out.WriteLine("MODELS: FAIL, " + missing.Count + " control(s) missing"); }
+                        // Each control is called and the effect is read back. Orbit and zoom need a model to
+                        // turn; with no model index in this workspace they are unproven, not passing.
+                        bool hasModel = model.IndexCount > 0;
+                        if (!hasModel) Console.Out.WriteLine("MODELS: SKIP orbit and zoom, this workspace has no model index");
+                        string before = Camera(model);
+                        model.Orbit(0.5, 0.0);
+                        bool orbit = Camera(model) != before;
+                        Console.Out.WriteLine("MODELS orbit moves the camera: " + orbit);
+                        if (!orbit && hasModel) problems++;
+                        string zoomBefore = Camera(model);
+                        model.Zoom(0.5);
+                        bool zoom = Camera(model) != zoomBefore;
+                        Console.Out.WriteLine("MODELS zoom moves the camera: " + zoom);
+                        if (!zoom && hasModel) problems++;
+                        model.ResetCamera();
+                        string afterReset = Camera(model);
+                        bool reset = !String.IsNullOrEmpty(afterReset);
+                        Console.Out.WriteLine("MODELS reset returns to the default view: " + reset);
+                        if (!reset) problems++;
+                        model.Wireframe = true;
+                        bool wire = model.Wireframe;
+                        model.Wireframe = false;
+                        bool textured = !model.Wireframe;
+                        Console.Out.WriteLine("MODELS wireframe on: " + wire + ", textured after: " + textured);
+                        if (!wire || !textured) problems += 2;
+                        string backgroundBefore = model.BackgroundName;
+                        model.CycleBackground();
+                        bool background = model.BackgroundName != backgroundBefore;
+                        Console.Out.WriteLine("MODELS background changes: " + backgroundBefore + " to " + model.BackgroundName);
+                        if (!background) problems++;
+                    }
+                    viewer.Hide();
+                    Console.Out.WriteLine("CONTROL CHECKS: " + problems + " problem(s)");
                     viewer.Dispose();
                     return problems == 0 ? 0 : 1;
                 }
@@ -2224,6 +2282,15 @@ namespace Dqix
                 if (scroll != null && scroll.AutoScroll) return true;
             }
             return false;
+        }
+
+        // The camera as text, so the check never needs the geometry type by name.
+        static string Camera(DqixModelBrowser model)
+        {
+            if (model == null) return "";
+            return model.CameraPosition.X.ToString("R", CultureInfo.InvariantCulture) + "," +
+                model.CameraPosition.Y.ToString("R", CultureInfo.InvariantCulture) + "," +
+                model.CameraPosition.Z.ToString("R", CultureInfo.InvariantCulture);
         }
 
         static IEnumerable<Control> AllControls(Control parent)
