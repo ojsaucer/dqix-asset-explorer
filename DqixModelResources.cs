@@ -6654,7 +6654,7 @@ public static class DqixGltfExport
             + (result.SkippedChannels > 0 ? " (" + result.SkippedChannels + " channel(s) skipped as undecodable or off-skeleton)" : String.Empty)
             + (result.SubstitutedIbms > 0 ? " (" + result.SubstitutedIbms + " singular rest matrix took the identity)" : String.Empty)
             + (result.SkinnedShapes > 0 ? " (" + result.SkinnedShapes + " shape(s) skinned from the preview's own blend)" : String.Empty)
-            + (result.UnskinnedShapes > 0 ? " (" + result.UnskinnedShapes + " shape(s) written without skin weights: no JOINTS_0 or WEIGHTS_0)" : String.Empty)
+            + (result.UnskinnedShapes > 0 ? " (" + result.UnskinnedShapes + " shape(s) written without skin weights: no JOINTS_0 or WEIGHTS_0; this model carries no per-vertex skin data, so its shapes are written static)" : String.Empty)
             + (String.IsNullOrEmpty(result.SkinSkip) ? String.Empty : " (preview skin not used: " + result.SkinSkip + ")")
             + ", " + result.Images + " image(s) and " + result.Materials + " material(s), "
             + result.TexturedMeshes + " of " + result.Meshes + " mesh(es) textured"

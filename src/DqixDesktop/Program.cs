@@ -815,10 +815,12 @@ namespace Dqix
                                 {
                                     // A scale-only clip proves little. Walk the clip-carrying contexts until one
                                     // exports translation and rotation channels, and say what was found.
-                                    int looked = 0;
+                                    int looked = 0, tried = 0, skinnedTried = 0; bool foundBoth = false;
+                                    // The rebuild button opens a modal dialog, so a first-open cost cannot be measured headlessly.
+
                                     foreach (DqixModelContext candidate in model.Index.Contexts)
                                     {
-                                        if (looked >= 12) break;
+                                        if (looked >= 40) break;
                                         if (candidate.Animations == null || candidate.Animations.Count == 0) continue;
                                         looked++;
                                         model.SelectContext(candidate.Id);
@@ -828,13 +830,22 @@ namespace Dqix
                                         if (box2 != null && box2.Items.Count > 1) { box2.SelectedIndex = 1; Application.DoEvents(); Pump(60000, delegate { return !model.IsBusy; }); }
                                         string folder = Path.Combine(exportRoot, "clip-" + looked.ToString(CultureInfo.InvariantCulture));
                                         DqixGltfExport.Result moving = model.ExportGltf(folder);
-                                        Console.Out.WriteLine("MODELS clip " + looked + ": " + moving.ChannelKinds + " (" + candidate.Id + ")");
+                                        tried++;
+                                        if (model.CanPlay) skinnedTried++;
+                                        Console.Out.WriteLine("MODELS clip " + looked + ": " + moving.ChannelKinds + (model.CanPlay ? " skinned" : " unskinned") + " (" + candidate.Id + ")");
+                                        if (model.CanPlay && (moving.ChannelKinds.IndexOf("rotation", StringComparison.Ordinal) >= 0 || moving.ChannelKinds.IndexOf("translation", StringComparison.Ordinal) >= 0))
+                                        {
+                                            Console.Out.WriteLine("MODELS skinned and moving: " + moving.GltfPath + " channels " + moving.ChannelKinds + " (tried " + tried + " model(s), " + skinnedTried + " with a skin table)");
+                                            break;
+                                        }
                                         if (!String.IsNullOrEmpty(moving.ChannelKinds) && moving.ChannelKinds.IndexOf("rotation", StringComparison.Ordinal) >= 0 && moving.ChannelKinds.IndexOf("translation", StringComparison.Ordinal) >= 0)
                                         {
                                             Console.Out.WriteLine("MODELS moving clip: " + moving.GltfPath + " channels " + moving.ChannelKinds);
+                                            foundBoth = true;
                                             break;
                                         }
                                     }
+                                    if (!foundBoth) Console.Out.WriteLine("MODELS skinned and moving: none; tried " + tried + " model(s), " + skinnedTried + " of them with a skin table");
                                 }
                                 if (!there) problems++;
                             }
