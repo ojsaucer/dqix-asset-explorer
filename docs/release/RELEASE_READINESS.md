@@ -54,6 +54,7 @@ source change alone.
 | F-02 | P2 | A workspace with an inherited access rule for another local group is refused as not private. | A workspace made by the tool itself does not carry that rule. |
 | F-06 | P2 | After preparation the window asks the user to restart. | The pack says what to do; the wait is paid once. |
 | F-04 | P3 | `checkpoint\viewer-checkpoint.json` starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. | The file is app-internal and the app reads it. |
+| F-07 | P2 | A model with damaged bytes stops `-Gltf` with an unhandled `InvalidDataException` and exit 127; no partial export is written. | The sentence names the fault, and a ROM from a normal dump does not carry it. It should be one plain sentence, so fix it with the P1 exception work. |
 
 ## Limits of this statement
 
@@ -73,6 +74,7 @@ source change alone.
 
 ## Counts
 
-26 rows: **10 pass, 5 fail, 6 blocked, 3 deferred, 2 partial**. P0 open: 1. P1 open: 2.
+26 rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. P0 open: 1. P1 open: 2. P2 open: 2
+(F-01, F-06, plus F-07), P3 open: 1.
 
 `v1/04-qa` head at the time of writing is recorded in the commit that adds this file.

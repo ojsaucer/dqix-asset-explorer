@@ -17,13 +17,13 @@ later run or another agent must supply the input).
 | Build and launch artifact | 1 | 1 | 0 | 0 |
 | Artifact runtime findings | 0 | 2 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
-| Failure and recovery | 2 | 1 | 0 | 2 (1 partial) |
+| Failure and recovery | 2 | 2 | 0 | 1 (1 partial) |
 | JSON text rule | 0 | 1 | 0 | 0 |
 | Export in other software | 3 | 0 | 1 | 0 |
 | Visual acceptance | 0 | 0 | 1 | 0 |
 | Public testing pack | 1 | 0 | 0 | 0 |
 
-Totals: **10 pass, 5 fail, 6 blocked, 3 deferred and 2 partial** (26 rows). Findings:
+Totals: **10 pass, 6 fail, 6 blocked, 2 deferred and 2 partial** (26 rows). Findings:
 **P0** (QA-03), **P1** (F-03 unreadable workspace file, F-05 read-only export destination),
 **P2** (F-01 launcher payload on a Desktop workspace) and **P3** (F-04, a JSON BOM). F-02 is the
 inherited-ACL refusal, still blocked. P0 and P1 block a public beta.
@@ -100,7 +100,7 @@ Excel. See QA-30 to QA-33.
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
 | QA-20 | Invalid ROM and unsupported revision are refused by name. | Folder build `-Prepare`, `Test-DqixRomCheckpoint.ps1` | Point `-Prepare` at a text file named `bad.nds`. | One clear refusal; no workspace written. | **Pass (folder-build evidence):** exit 1, `DQIX Asset Explorer could not start.` then `ROM is too small to be a valid NDS image.`; no `bad-ws` folder was made. Wrong-region ROM is not tested. | pass (folder build) |
-| QA-21 | Corrupt input is refused without a partial export. | Export suites | Corrupt a member and export. | A named error; destination absent. | deferred: needs a corrupted member and the export suite. |
+| QA-21 | Corrupt input is refused without a partial export. | Folder build `-Gltf` with 16 damaged bytes | Overwrite bytes 32 to 47 of `T00GDS01.nsbmd` and export. | A named error; destination absent. | **Fail (F-07, P2):** the destination was **not** made (good), but the app printed `Unhandled exception. System.IO.InvalidDataException: MDL0 dictionary at 32 declares 0-byte entries.` with a stack trace and exited 127. The sentence names the fault; the delivery is a crash. | fail |
 | QA-22 | No disk space stops preparation and leaves the old workspace. | Manual | Fill a small volume, prepare into it. | One clear error; old workspace unchanged. | deferred: needs a controlled volume that this session must not fill. |
 | QA-23 | Read-only destination and existing export files are refused. | Folder build `-Gltf` into a denied folder, then into a used one | Deny write to the `-Out` folder, then export twice into one folder. | One clear refusal; no partial files. | **Fail (same cause):** (a) `Unhandled exception. System.UnauthorizedAccessException: Access to the path '...\ro' is denied.` with a stack trace, exit 127; (b) a second export into a used folder gives the right sentence `Export refused: "..." already holds files; choose an empty folder.` but it also arrives as an unhandled exception with a stack trace, exit 127. Both are F-05 (P1). | fail |
 | QA-24 | A cancelled preparation and a cancelled export leave no half-written state; an interrupted app recovers on the next start. | `Test-DqixCancelSweep.ps1`, manual | Cancel each stage; kill the app during an export; restart. | No half-written workspace or export; the next start explains and recovers. | **Export cancellation (pass):** a kill at 1 s during a movie export left the destination **empty**, with no partial `.mp4`; the follow-up export then wrote the file. **Damaged cache (pass for the export path):** `startup-cache\catalog.bin` was truncated from 72,295,467 to 1,000 bytes; `-Gltf` still exited 0 with the same glTF SHA-256 and the app rebuilt `catalog.bin` to 72,295,467 bytes. **Not tested:** the Cancel button, a cancelled preparation, and the next start after an interrupted preparation. **Note:** two `-SelfTest` runs after the cache rebuild printed nothing, wrote no `SELFTEST.txt` and ended with no receipt. A third run with the cache healthy and my instances closed was also silent. Cause found on 2026-12-12: process 20916 is our viewer, started 2026-12-11 14:37:17 by `explorer.exe`, it runs **elevated** (no path, no command line, `taskkill` says `Access is denied`), and it is waiting on a `Browse For Folder` dialog. It cannot be closed without an approved elevation, so a truly clean self-test run is still owed. | partial (folder build) |
@@ -169,3 +169,4 @@ so the artifact rows stay blocked. Agent 1 has the P0 and the P1 (see `TO-AGENT1
 | F-02 | P2 | workspace guard | An inherited ACL for another local group is refused as not private. |
 | F-04 | P3 | checkpoint JSON | The file starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
 | F-06 | P2 | first run | After preparation the window says `Prepared the workspace. Close and start the viewer again to open it.` A first-time user must restart to see the result. Sent to Agent 3. |
+| F-07 | P2 | damaged model | `-Gltf` on a model with 16 damaged bytes prints an unhandled `InvalidDataException` and exits 127; no partial export is written. |
