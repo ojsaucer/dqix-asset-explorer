@@ -642,6 +642,15 @@ namespace Dqix
                         Console.Out.WriteLine("MODELS missing: " + (missing.Count == 0 ? "none" : String.Join(", ", missing.ToArray())));
                         if (missing.Count > 0) { problems += missing.Count; Console.Out.WriteLine("MODELS: FAIL, " + missing.Count + " control(s) missing"); }
                         bool hasModel = model.IndexCount > 0;
+                        // A prepared workspace that holds the game's own model tree must produce model
+                        // contexts. Zero here is a defect, not an empty library, so it fails the check.
+                        string modelTree = Path.Combine(resolved.Workspace, "UNPACKED");
+                        bool treePresent = Directory.Exists(Path.Combine(modelTree, "chara")) || Directory.Exists(Path.Combine(modelTree, "enemy"));
+                        if (!hasModel && treePresent)
+                        {
+                            problems++;
+                            Console.Out.WriteLine("MODELS: FAIL P1, the workspace holds chara/enemy but the index found no model: the Models page is empty for a user");
+                        }
                         if (hasModel)
                         {
                             model.SelectContext(model.Index.Contexts[0].Id);
