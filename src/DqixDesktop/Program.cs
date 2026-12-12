@@ -650,9 +650,15 @@ namespace Dqix
                     {
                         if (textureGrid != null && textureGrid.Rows.Count > 1)
                         {
-                            textureGrid.CurrentCell = textureGrid.Rows[1].Cells[Math.Min(1, textureGrid.Columns.Count - 1)];
-                            Application.DoEvents();
-                            Pump(60000, delegate { return canvas.Image != null; });
+                            int chosen = 1;
+                            for (int row = 1; row < textureGrid.Rows.Count; row++)
+                            {
+                                textureGrid.CurrentCell = textureGrid.Rows[row].Cells[Math.Min(1, textureGrid.Columns.Count - 1)];
+                                Application.DoEvents();
+                                Pump(20000, delegate { return canvas.Image != null; });
+                                if (canvas.Image != null && canvas.Image.Width >= 256) { chosen = row; break; }
+                            }
+                            Console.Out.WriteLine("TEXTURES chosen row: " + chosen + " of " + (textureGrid.Rows.Count - 1));
                         }
                         Console.Out.WriteLine("TEXTURES preview: " + (canvas.Image == null ? "no image" : canvas.Image.Width + "x" + canvas.Image.Height + " image"));
                         int zoomBefore = canvas.Zoom;
@@ -720,6 +726,18 @@ namespace Dqix
                             return grid != null && grid.Rows.Count > 1;
                         });
                     }
+                    Control[] frameBoxes2 = viewer.Controls.Find("Frame", true);
+                    NumericUpDown frameRange = frameBoxes2.Length > 0 ? frameBoxes2[0] as NumericUpDown : null;
+                    for (int attempt = 1; attempt < 20 && spriteSource != null && frameRange != null && frameRange.Maximum < 1; attempt++)
+                    {
+                        if (spriteSource.Items.Count <= attempt) break;
+                        spriteSource.SelectedIndex = attempt;
+                        Application.DoEvents();
+                        Pump(30000, delegate { return true; });
+                        frameBoxes2 = viewer.Controls.Find("Frame", true);
+                        frameRange = frameBoxes2.Length > 0 ? frameBoxes2[0] as NumericUpDown : null;
+                    }
+                    Console.Out.WriteLine("SPRITES frame range: " + (frameRange == null ? "no frame box" : "0 to " + frameRange.Maximum));
                     Control[] spriteGrids = viewer.Controls.Find("SpriteResults", true);
                     DataGridView spriteGrid = spriteGrids.Length > 0 ? spriteGrids[0] as DataGridView : null;
                     Console.Out.WriteLine("SPRITES sources: " + (spriteSource == null ? "no chooser" : spriteSource.Items.Count + " source(s)") + ", rows " + (spriteGrid == null ? "none" : (spriteGrid.Rows.Count - 1).ToString()));

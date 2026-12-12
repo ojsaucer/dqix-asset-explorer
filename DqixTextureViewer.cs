@@ -4242,17 +4242,32 @@ public sealed class DqixTextureViewer : Form
         if (exporting) throw new InvalidOperationException("An export is already running.");
         string[] ids = selection.AssetIds();
         if (ids.Length == 0) throw new InvalidOperationException("No original PNGs are selected.");
+        // A folder the user typed or picked may not exist yet. Make it, or say plainly why not.
+        string destination;
+        try
+        {
+            destination = Path.GetFullPath(outputParent);
+            Directory.CreateDirectory(destination);
+        }
+        catch (Exception folderError)
+        {
+            status.Text = "Cannot create the export folder " + outputParent + ": " + folderError.Message + ". Nothing was exported.";
+            return;
+        }
         exporting = true; cancelRequested = false; cancelExport.Enabled = true; UpdateSelection();
         status.Text = "Exporting " + ids.Length + " original PNG(s); previews are excluded.";
         ThreadPool.QueueUserWorkItem(delegate {
             try
             {
-                DqixTextureExportResult result = library.Export(ids, outputParent,
+                DqixTextureExportResult result = library.Export(ids, destination,
                     delegate(int done, int total, string message) { OnUi(delegate { status.Text = "Export " + done + " / " + total + ": " + message; }); },
                     delegate { return cancelRequested; });
                 OnUi(delegate {
                     exporting = false; cancelExport.Enabled = false; UpdateSelection(); LastExportDirectory = result.OutputDirectory;
-                    status.Text = "Verified export complete: " + result.AssetCount + " original PNGs, " + result.OccurrenceCount + " occurrences. " + result.OutputDirectory;
+                    // An export that wrote nothing never reads as complete.
+                    status.Text = result.AssetCount == 0
+                        ? "Nothing was exported: the selection named no original PNGs that could be written."
+                        : "Verified export complete: " + result.AssetCount + " original PNGs, " + result.OccurrenceCount + " occurrences. " + result.OutputDirectory;
                 });
             }
             catch (OperationCanceledException error) { OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = error.Message + " Partial output is marked incomplete."; }); }
