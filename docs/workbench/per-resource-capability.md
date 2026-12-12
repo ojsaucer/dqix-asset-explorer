@@ -721,7 +721,8 @@ head first, where `Nitro3D_AttachTextureImage` never replaces a name an earlier 
 later-loaded bank wins, and the BMDJ mask only picks the model used to retarget animations.
 
 The rule is in `DqixZoneBankIndex`: each area keeps its `.nsbtx` members in archive index order, and a
-model no record names binds from those banks last-loaded first.
+model binds from those banks last-loaded first. VIS-01 later made that the only selector for every
+model; the section after container membership records it.
 
 | Reading | Before | After |
 | --- | --- | --- |
@@ -755,6 +756,32 @@ names the variant.
 What would settle the 169: a bank that carries the name (for the 24), a record that names a bank, or a
 zone archive that stores them (for the 49 hair files, which are closed as **no zone in this build**). The
 build holds none of the three, so they stay open with the reason counted.
+
+### VIS-01: the chain selects for every model, the mask only retargets
+
+`Attach` still consulted the BMDJ `0x6c` mask first. The loader does not: `func_02014d80` matches the mask
+against a chain node to retarget animations, and textures come from the loop over every chain node.
+`Attach` now resolves the area (placement record or archive membership), walks that area's banks
+last-loaded first, stops for a name at the first bank that carries it, and keeps the model's own `TEX0`
+first. `RetargetFor` exposes the record's bank for animation only.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image | 12,827 | **12,915** of 12,996 mesh-bearing |
+| Models that gained an image | - | **88** |
+| Models that gained more images and already had one | - | 98 files |
+| Models that lost an image or lost a texture | - | **0** |
+| Mesh-bearing models still untextured | 169 | **81** (57 name in two banks, 24 name in no bank) |
+
+Row by row against the membership census: 88 gained, 0 lost, 0 decreased. The extra images come from banks
+later in the chain that the record's bank did not carry. The four scene variants read the shared
+`O00.ambl`/`O01.ambl` through the AMBL path the scan recorded, not `area + ".ambl"`.
+
+The 24 names did not change: `b03m05win02`, `d08m03gds06`, `f01sta01`, `m12m01gds31`, `r01m07lgt07`,
+`s04m00dor01`, `t60stn07`, `x04m09eye01` and `x04m09eye02`. No `.nsbtx` in the build carries one, the raw
+USA ROM holds none of the strings, and the only other container that holds one is another model
+(`R02M0300`, its own `TEX0`). A model may not borrow another model's embedded texture, so these stay open
+with the reason counted.
 ### Animation clips: first inventory, 2026-12-11
 
 Step one of the animation directive (inspect, then play back, then export, then material, texture and
@@ -979,3 +1006,31 @@ plain console host does not.
   not open.
 - It does not claim a reader exists for collision or for `SSAR`. Neither is in this tree, and no family
   line names a class for them.
+
+## Model family: VIS-02, VIS-03 and VIS-07, 2026-12-11
+
+Fresh export of the 13,114-model population with the owner's fallback rule in place. The CSV and its
+per-material table are written into the worktree's ignored `untexprobe/` folder:
+`model-run-2026-12-11.csv` and `model-run-2026-12-11.csv.materials.csv`.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with an image (12,996 mesh-bearing) | 12,915 | **12,900** |
+| Open models, one counted reason each | 81 | **97** |
+| Exported models with an image (13,108 accepted) | 9,679 | **12,851** |
+| Material rows textured | - | **83,169 of 83,749** |
+| Models fully textured | - | **12,597** |
+| Models partly textured | - | **254** |
+| Models with no textured material | - | **97** |
+| Census wall time, cache off vs on | - | **238 s vs 178 s** |
+
+- **`unique-name fallback`.** The build-wide name search now runs only when no proved zone chain exists,
+  only for a name that exactly one texture carries, and every texture it binds is stamped with that
+  label. It never overrides an attached texture. 159 materials come from it.
+- **The 97.** 24 name 9 textures that no bank carries (ROM scan 0 hits; only 13 model files hold them, in
+  their own `TEX0`), 24 are in an area whose banks carry none of their names, 49 have no zone in this
+  build, and 10 of those name a picture that two banks hold identically and are refused as not unique.
+- **13,114 against 13,162.** 48 files are preview-cache copies under `VIEWER_USER_DATA/model-cache`; 6
+  models are the pairing-dictionary stubs and 160 are node trees with no mesh.
+- **Blender 5.3.1** imported five exports with counts that match the glTF exactly, including the one
+  animated clip.

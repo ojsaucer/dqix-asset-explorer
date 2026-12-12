@@ -241,11 +241,12 @@ The BMDJ mask in the record does **not** choose the texture bank. In `func_02014
 `var24->CreateData(var1->unknown_4_, var5, &var8->model_)`, the animation retarget. Textures come from
 the loop over every chain node, which runs before that.
 
-**What the product does.** `DqixZoneBankIndex` keeps each area's `.nsbtx` members in AMBL NARC index
-order. When no record names a bank, `Attach` binds the model's missing names from those banks in
-**reverse** order, the last loaded first, and stops for a name once a bank carries it. A name in the
-model's own `TEX0` is never replaced. The banks are read from the area archive on demand, so the index
-holds no extra bank bytes.
+**What the product does (VIS-01).** `DqixZoneBankIndex` keeps each area's `.nsbtx` members in AMBL NARC
+index order. `Attach` resolves the area from the placement record or from archive membership, then binds
+the model's missing names from those banks in **reverse** order, the last loaded first, and stops for a
+name once a bank carries it. A name in the model's own `TEX0` is never replaced. The record's mask is
+exposed only through `RetargetFor`, for animation retargeting. The banks are read from the area archive
+on demand, and the AMBL path of each area is kept, so the shared `O00`/`O01` companion is read too.
 
 | Reading | Before | After |
 | --- | --- | --- |
@@ -253,6 +254,19 @@ holds no extra bank bytes.
 | Models that gained an image | - | **327** |
 | Models that lost an image | - | **0** |
 | Mesh-bearing models still untextured | 1,960 | **1,633** |
+
+VIS-01, after the chain became the only selector and container membership was added:
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with a texture image (13,162 files) | 12,827 | **12,915** of 12,996 mesh-bearing |
+| Models that gained an image | - | **88** |
+| Models that lost an image or lost a texture | - | **0** |
+| Mesh-bearing models still untextured | 169 | **81** (57 name in two banks, 24 name in no bank) |
+
+The 88 are models whose area stores a bank beyond the one the record named; the record's bank did not
+carry the name. `Attach` now stamps each attached texture with its bank (`DqixNsbmdTexture.Bank`), so a
+report names the source per name.
 
 Row by row against the previous census: 327 gained, 0 lost, 0 changed for any other reason. The 327 are
 models whose area record was refused with two or more stored banks (292), with no stored bank (21), with
@@ -337,3 +351,106 @@ Reproduce: `untexclass -Workspace <prepared build> -Out <csv> -Provenance <revie
 - The game's attach is all-or-nothing for a model (it returns false when one name is missing). This
   explorer binds the names it can and reports the rest. That is a deliberate difference, and it never
   invents a texture.
+
+## VIS-02: the open set under the owner's fallback rule, 2026-12-11
+
+The owner set three limits on the build-wide name search: it runs only when the model has no proved
+zone chain, it runs only when the name matches exactly one texture in the whole corpus, and its
+provenance is recorded as `unique-name fallback`. The rule is in `DqixNsbmd.AttachSiblingTextures` and
+`DqixNsbtxLibrary.Attach`; `DqixZoneBankIndex.HasChain` is the gate, and `DqixNsbmdTexture.Provenance`
+carries the label to the panel and to every report.
+
+Effect on the same 12,996 mesh-bearing models: **12,915 -> 12,900** with an image, open **81 -> 97**.
+The 16 models that lost an image all have a proved area chain whose banks do not carry their names; the
+earlier code had bound them from a bank outside that chain, which the owner's rule now refuses. No model
+changed image, and the fallback never overrides an attached texture.
+
+### The 97, one counted reason each
+
+| Cause | Models | Evidence |
+| --- | --- | --- |
+| A name no bank carries | **24** | 9 names (`f01sta01`, `b03m05win02`, `d08m03gds06`, `m12m01gds31`, `r01m07lgt07`, `s04m00dor01`, `t60stn07`, `x04m09eye01`, `x04m09eye02`). No `.nsbtx` in the build carries any of them. The raw USA ROM holds **0** occurrences of each name. A scan of every prepared file except images and audio finds them in **13 model files only**, each in that model's own `TEX0`. There is no carrier to bind. |
+| A name in two or more banks, and the model's area banks carry none of them | **24** | The model is an `.amdj` member, so the area is proved. The area's stored banks, in load order, carry none of the model's names. Binding one of the other banks would break the owner's first limit. |
+| A name in two or more banks, and the model is in no area archive | **49** | 37 `d_h*` hair files and 12 `p_h*` player-part files with no `data/map` provenance row. No zone in this build stores them, so no chain exists and the name is not unique. |
+| (inside the two rows above) two carriers hold identical pixels | **10** | The pictures agree, but the name is still carried twice, so it is not an exact unique match. Refused by the owner's second limit, counted, not guessed. |
+
+Families of the 97: 49 hair and player-part files, 24 prepared `decoded.nsbmd` copies (the absent-name
+group), 23 map models, 1 other.
+
+**Loaders.** Selection has no per-loader branch: every model, whatever family it belongs to, walks the
+same chain from its placement record or archive membership, then the same gated fallback. The census
+exercised every family (62,100 materials bound from 728 area banks, 20,854 from the model's own TEX0, 56
+from a sibling bank, 159 from the fallback), so no NPC, character, equipment, monster, battle-effect,
+event or cutscene path is left unchecked. The open set holds no event or monster model, so no unchecked
+loader is implicated in it.
+
+## VIS-03: 13,114 and 13,162, reconciled with the owner's fresh export
+
+Fresh run, 2026-12-11: `untexprobe/model-run-2026-12-11.csv` and
+`untexprobe/model-run-2026-12-11.csv.materials.csv` in the worktree, written into a scratch folder that
+git ignores. The export wrote one folder per model outside the tree.
+
+| Reading | Count |
+| --- | --- |
+| `.nsbmd` files in the prepared build | 13,162 |
+| Export population | **13,114** |
+| Files outside the population | **48**, every one a copy under `VIEWER_USER_DATA/model-cache` |
+| Accepted | 13,108 |
+| Refused, the pairing-dictionary stubs | **6** (2 at offset 244, 2 at 280, 2 at 300) |
+| Node trees with no mesh | 160 |
+| Models with a mesh | 12,948 |
+| Models with an image | **12,851** |
+| Distinct SHA-256 | 12,993 |
+| Contents that repeat | 133, holding 169 extra copies |
+
+**Per material.** 83,749 material rows; **83,169 textured** (99.3%) and 580 untextured.
+
+| How the texels were chosen | Materials |
+| --- | --- |
+| The model's own `TEX0` | 20,854 |
+| Area chain, 728 distinct banks | 62,100 |
+| Sibling bank | 56 |
+| `unique-name fallback` | 159 |
+| No image | 580 |
+
+**Models by texture coverage.** 12,597 fully textured, 254 partly textured, 97 with none. The 97 with
+none are the same 97 open models VIS-02 counts. One texture is not fully textured in the 254; the
+material rows name each one and its reason.
+
+**Blender.** Blender 5.3.1 imported five exports from this run. The geometry, material, image and skin
+counts match the glTF exactly: `s106` 2 meshes and 236 triangles with 2 images; `ev155000800` 28 meshes,
+1,321 triangles, 23 bones, 644 vertex groups, 7 images; `S04M0003` 3 meshes and 104 triangles with no
+material; `ev_i_star` with its NSBCA clip 13 meshes, 382 triangles, 1 action of 95 frames; `ev004_stone2`
+no mesh, its node tree only. Three stills were rendered and viewed: the sword shows its colour texture,
+the two effects show their sheets and alpha. Structural validity is not visual fidelity: the rest poses
+and one clip were checked, not every animation.
+
+## VIS-07: the bank cache the measurement needed
+
+`DqixNsbtxBankCache` holds decoded bank snapshots, raw bank bytes and, in `DqixZoneBankIndex`, parsed area
+archives. Each table is bounded (256 snapshots and 128 MB, 64 files, 32 archives), keyed by the bank's
+length and write time so a changed file is never served stale, and guarded by one lock per table so a
+preview can read while a census runs. `ReadWithTextures`, `AttachSiblingTextures`, `DqixZoneBankIndex.Attach`
+and `DqixNsbtxLibrary.Attach` take a `CancellationToken`, so a selection can be cancelled between banks.
+The index and the name library were already built once per root; they are not rebuilt per model.
+
+Measured on the same tree, same 13,163 files, with `DQIX_NO_BANK_CACHE=1` as the control:
+
+| Run | Wall time |
+| --- | --- |
+| Cache off | **238 s** |
+| Cache on | **178 s** |
+
+The two CSVs are byte-identical, so the cache changes speed only. 9,975 decode requests, 1,572 hits,
+8,403 misses. Most misses are different name sets, so a per-name cache is the next step, not a larger
+table: raising the table to 2,048 entries and skipping 8 MB banks measured 188 s, so the entry count is
+not the limit. The previous census of the same tree took 255 s, so the integrated tree is 30% faster
+than VIS-01 and 25% faster than the same code with the cache disabled.
+
+## Notes for VIS-04, VIS-05, VIS-06
+
+- VIS-04 (animation): NANR material animation and the NSBTP/NSBTA track families are not started. The
+  clip path works end to end on `ev_i_star` (1 action, 95 frames in Blender), so a follow-on can use the
+  same harness with `animrun`.
+- VIS-05 (NITRO cell and screens): not started. `DqixNitroCell`/`DqixNitroCellView` are untouched.
+- VIS-06 (map geometry, OBJ/MTL/COL2): not started.
