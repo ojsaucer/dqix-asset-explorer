@@ -3790,24 +3790,29 @@ public sealed class DqixNsbtx
         Need(names != null && names.Count > 0, "At least one texture name is required.");
         long identity = stamp != 0 ? stamp : DqixNsbtxBankCache.StampOf(source);
         if (identity == 0) identity = bytes == null ? 0 : bytes.Length;
-        // A bank's palette choice comes from the model's own material names, so the decoded snapshot
-        // is keyed by the names asked for and the palette they name. Identical requests share one
-        // decode; the cache is bounded and drops an entry whose bank stamp changed.
-        string signature = DqixNsbtxBankCache.Signature(model, names);
-        DqixNsbtxBankCache.Snapshot snapshot = DqixNsbtxBankCache.Take(bytes, source, signature, identity, model, names);
+        DqixNsbtxBankCache.Parsed parsed = DqixNsbtxBankCache.ParsedFor(bytes, source, identity);
+        // The palette a name is decoded with comes from this model's own material names, so the decoded
+        // texels are keyed by that palette and two models with different palettes never share them.
+        DqixNsbmdModel carrier = new DqixNsbmdModel();
+        carrier.Materials.AddRange(model.Materials);
+        carrier.Palettes.AddRange(parsed.Palettes);
+        carrier.PaletteNames.AddRange(parsed.PaletteNames);
         string label = String.IsNullOrEmpty(provenance) ? "bank " + Path.GetFileNameWithoutExtension(source == null ? "" : source) : provenance;
         int added = 0;
         foreach (string name in names)
         {
-            DqixNsbmdTexture candidate = snapshot.Find(name);
-            if (candidate == null || candidate.Rgba == null) continue;
+            DqixNsbmdTexture template = parsed.Find(name);
+            if (template == null) continue;
             if (model.FindTexture(name) != null) continue;
-            model.Textures.Add(DqixNsbtxBankCache.Copy(candidate, source, label));
+            int paletteIndex = DqixNsbmd.PaletteFor(carrier, template);
+            byte[] rgba = DqixNsbtxBankCache.Decode(parsed, template, paletteIndex);
+            if (rgba == null) continue;
+            model.Textures.Add(DqixNsbtxBankCache.Copy(template, rgba, paletteIndex, parsed.Palettes.Count, source, label));
             added++;
         }
         if (added == 0) return 0;
-        foreach (int[] palette in snapshot.Palettes) model.Palettes.Add(palette);
-        foreach (string paletteName in snapshot.PaletteNames) model.PaletteNames.Add(paletteName);
+        foreach (int[] palette in parsed.Palettes) model.Palettes.Add(palette);
+        foreach (string paletteName in parsed.PaletteNames) model.PaletteNames.Add(paletteName);
         return added;
     }
 
@@ -3826,36 +3831,42 @@ public sealed class DqixNsbtx
     }
 }
 
-// Decoded bank snapshots and raw bank bytes, bounded and keyed by content identity. One census asks
-// the same area banks for the same names thousands of times, and every request used to unpack and
-// decode the bank again. A snapshot is valid while the bank's stamp (length and write time) and the
-// palette request are the same, so a changed file never serves stale texels. The tables are small
-// enough for a preview thread to share them: every read and write holds one gate.
+/// Decoded texture tables, bounded and keyed by content identity. A census asks the same bank for the
+// same names thousands of times, and every request used to unpack, parse and decode the whole bank
+// again. The cache keeps a parsed bank (names, sizes, palettes, texels undecoded) and each texture
+// decoded under the palette its model names, so a repeated (bank, name, palette) costs a copy and not
+// a decode. Both tables are bounded, stamped by the bank's length and write time, and held under one
+// lock so a preview can read while a census runs.
 public static class DqixNsbtxBankCache
 {
-    public const int MaxSnapshots = 256;
-    public const long MaxSnapshotBytes = 128L * 1024 * 1024;
+    public const int MaxParsed = 16;
+    public const int MaxDecoded = 4096;
+    public const long MaxDecodedBytes = 192L * 1024 * 1024;
     public const int MaxFiles = 64;
     public const long MaxFileBytes = 128L * 1024 * 1024;
     static readonly object Gate = new object();
-    static readonly Dictionary<string, Snapshot> snapshots = new Dictionary<string, Snapshot>(StringComparer.Ordinal);
-    static readonly LinkedList<string> snapshotOrder = new LinkedList<string>();
+    static readonly Dictionary<string, Parsed> parsedBanks = new Dictionary<string, Parsed>(StringComparer.Ordinal);
+    static readonly LinkedList<string> parsedOrder = new LinkedList<string>();
+    static readonly Dictionary<string, byte[]> decoded = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+    static readonly LinkedList<string> decodedOrder = new LinkedList<string>();
     static readonly Dictionary<string, byte[]> files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
     static readonly Dictionary<string, long> fileStamps = new Dictionary<string, long>(StringComparer.Ordinal);
     static readonly LinkedList<string> fileOrder = new LinkedList<string>();
-    static long snapshotBytes, fileBytes;
+    static long decodedBytes, fileBytes;
     public static int Hits, Misses, Evictions, FileHits, FileMisses, FileEvictions;
     // A measurement switch, so the cost of the cache can be compared with the plain decode on the same
-    // tree. It never changes the result, only whether the snapshot is kept.
+    // tree. It never changes the result, only whether the entry is kept.
     public static readonly bool Disabled = Environment.GetEnvironmentVariable("DQIX_NO_BANK_CACHE") == "1";
 
-    // One bank's TEX0 read with the palette names the asking model supplies.
-    public sealed class Snapshot
+    // One bank parsed but not decoded: the TEX0 dictionary of the bank, its palettes, and the bytes the
+    // texels point into.
+    public sealed class Parsed
     {
+        public string Key, Source;
+        public byte[] Bytes;
         public readonly List<DqixNsbmdTexture> Textures = new List<DqixNsbmdTexture>();
         public readonly List<int[]> Palettes = new List<int[]>();
         public readonly List<string> PaletteNames = new List<string>();
-        public long Bytes;
         public DqixNsbmdTexture Find(string name)
         {
             if (String.IsNullOrEmpty(name)) return null;
@@ -3878,85 +3889,96 @@ public static class DqixNsbtxBankCache
         catch (IOException) { return 0; }
     }
 
-    // The names asked for plus the palette each one is decoded with. PaletteFor takes the first
-    // material that names a palette for a texture, so the model's material order is part of the key.
-    public static string Signature(DqixNsbmdModel model, List<string> names)
+    static byte[] Unwrap(byte[] bytes)
     {
-        StringBuilder text = new StringBuilder();
-        foreach (string name in names) text.Append(name).Append('|');
-        foreach (DqixNsbmdMaterial material in model.Materials)
+        if (bytes != null && bytes.Length > 0 && bytes[0] == 0x10)
         {
-            if (String.IsNullOrEmpty(material.TextureName)) continue;
-            bool used = false;
-            foreach (string name in names) if (String.Equals(name, material.TextureName, StringComparison.OrdinalIgnoreCase)) { used = true; break; }
-            if (!used) continue;
-            text.Append(material.TextureName).Append(':').Append(material.PaletteName).Append(';');
+            try { return DqixAssetContainers.DecodeLz10(bytes); }
+            catch (InvalidDataException) { return null; }
         }
-        return text.ToString();
+        return bytes;
     }
 
-    public static Snapshot Take(byte[] bytes, string source, string signature, long stamp, DqixNsbmdModel model, List<string> names)
+    public static Parsed ParsedFor(byte[] bytes, string source, long stamp)
     {
-        string key = (source == null ? "" : source) + "|" + stamp.ToString(CultureInfo.InvariantCulture) + "|" + (signature == null ? "" : signature);
+        string key = (source == null ? "" : source) + "|" + stamp.ToString(CultureInfo.InvariantCulture);
         lock (Gate)
         {
-            Snapshot cached;
-            if (snapshots.TryGetValue(key, out cached)) { Hits++; Touch(key); return cached; }
-            Misses++;
-        }
-        // Decode outside the gate: it is the long step, and two callers that race on one key build the
-        // same snapshot from the same bytes.
-        Snapshot built = new Snapshot();
-        DqixNsbtx texture = DqixNsbtx.Read(bytes, source);
-        DqixNsbmdModel carrier = new DqixNsbmdModel();
-        carrier.Materials.AddRange(model.Materials);
-        DqixNsbmd.ReadTex0(bytes, texture.TexOffset, carrier, source);
-        built.Textures.AddRange(carrier.Textures);
-        built.Palettes.AddRange(carrier.Palettes);
-        built.PaletteNames.AddRange(carrier.PaletteNames);
-        long size = 0;
-        foreach (DqixNsbmdTexture entry in built.Textures) if (entry.Rgba != null) size += entry.Rgba.Length;
-        foreach (int[] palette in built.Palettes) if (palette != null) size += palette.Length * 4;
-        built.Bytes = size;
-        if (Disabled) return built;
-        lock (Gate)
-        {
-            if (!snapshots.ContainsKey(key))
+            Parsed cached;
+            if (parsedBanks.TryGetValue(key, out cached))
             {
-                snapshots[key] = built;
-                snapshotOrder.AddLast(key);
-                snapshotBytes += size;
-                while (snapshotOrder.Count > 1 && (snapshots.Count > MaxSnapshots || snapshotBytes > MaxSnapshotBytes)) EvictOne();
+                parsedOrder.Remove(key); parsedOrder.AddLast(key);
+                return cached;
             }
         }
-        return built;
+        byte[] content = Unwrap(bytes);
+        if (content == null) throw new InvalidDataException("Packed bank " + source + " could not be unpacked.");
+        DqixNsbtx texture = DqixNsbtx.Read(content, source);
+        DqixNsbmdModel carrier = new DqixNsbmdModel();
+        DqixNsbmd.ReadTex0(content, texture.TexOffset, carrier, source, false);
+        Parsed parsed = new Parsed { Key = key, Source = source, Bytes = content };
+        parsed.Textures.AddRange(carrier.Textures);
+        parsed.Palettes.AddRange(carrier.Palettes);
+        parsed.PaletteNames.AddRange(carrier.PaletteNames);
+        if (!Disabled)
+        {
+            lock (Gate)
+            {
+                if (!parsedBanks.ContainsKey(key)) parsedOrder.AddLast(key);
+                parsedBanks[key] = parsed;
+                while (parsedOrder.Count > MaxParsed)
+                {
+                    string oldest = parsedOrder.First.Value;
+                    parsedOrder.RemoveFirst();
+                    parsedBanks.Remove(oldest);
+                }
+            }
+        }
+        return parsed;
     }
 
-    static void Touch(string key)
+    // The texels of one name under one palette. The key is the bank, the name and the palette index, so
+    // two models that ask for the same picture share the decode and two palettes never share it.
+    public static byte[] Decode(Parsed parsed, DqixNsbmdTexture texture, int paletteIndex)
     {
-        snapshotOrder.Remove(key);
-        snapshotOrder.AddLast(key);
-    }
-
-    static void EvictOne()
-    {
-        string oldest = snapshotOrder.First.Value;
-        snapshotOrder.RemoveFirst();
-        Snapshot removed;
-        if (!snapshots.TryGetValue(oldest, out removed)) return;
-        snapshotBytes -= removed.Bytes;
-        snapshots.Remove(oldest);
-        Evictions++;
+        string key = parsed.Key + "|" + texture.Name + "#" + paletteIndex.ToString(CultureInfo.InvariantCulture);
+        lock (Gate)
+        {
+            byte[] cached;
+            if (decoded.TryGetValue(key, out cached)) { Hits++; decodedOrder.Remove(key); decodedOrder.AddLast(key); return cached; }
+            Misses++;
+        }
+        byte[] rgba = DqixNsbmd.DecodeTexels(parsed.Bytes, texture, parsed.Palettes, 0, paletteIndex);
+        if (rgba == null) return null;
+        if (!Disabled)
+        {
+            lock (Gate)
+            {
+                if (!decoded.ContainsKey(key)) decodedOrder.AddLast(key);
+                byte[] prior;
+                if (decoded.TryGetValue(key, out prior) && prior != null) decodedBytes -= prior.Length;
+                decoded[key] = rgba;
+                decodedBytes += rgba.Length;
+                while (decodedOrder.Count > 1 && (decoded.Count > MaxDecoded || decodedBytes > MaxDecodedBytes))
+                {
+                    string oldest = decodedOrder.First.Value;
+                    decodedOrder.RemoveFirst();
+                    byte[] removed;
+                    if (decoded.TryGetValue(oldest, out removed)) { decodedBytes -= removed.Length; decoded.Remove(oldest); Evictions++; }
+                }
+            }
+        }
+        return rgba;
     }
 
     // A texture cloned for one model: the decoded texels are shared read-only, while the bank and the
     // rule that chose it belong to this model.
-    public static DqixNsbmdTexture Copy(DqixNsbmdTexture texture, string bank, string provenance)
+    public static DqixNsbmdTexture Copy(DqixNsbmdTexture texture, byte[] rgba, int paletteIndex, int paletteCount, string bank, string provenance)
     {
         DqixNsbmdTexture copy = new DqixNsbmdTexture();
         copy.Index = texture.Index; copy.Name = texture.Name; copy.Format = texture.Format;
         copy.Width = texture.Width; copy.Height = texture.Height; copy.DataOffset = texture.DataOffset;
-        copy.Rgba = texture.Rgba; copy.PaletteIndex = texture.PaletteIndex; copy.PaletteCount = texture.PaletteCount;
+        copy.Rgba = rgba; copy.PaletteIndex = paletteIndex; copy.PaletteCount = paletteCount;
         copy.Bank = bank; copy.Provenance = provenance;
         return copy;
     }
@@ -4000,15 +4022,11 @@ public static class DqixNsbtxBankCache
         return bytes;
     }
 }
-
 // A model that names a texture it does not carry usually is not missing data: the texels sit in
-// another NSBTX in the same prepared build. Measured on the USA retail build, 4,498 of 4,510 such
-// models name only textures that some archive holds. This index binds them by exact name, and only
-// when the texels decode, so a name that no archive carries (12 models, 58 names) stays missing.
-// A name that two banks carry with different texels is ambiguous and is never bound: a wrong texture
-// is worse than none. A name that two banks carry with the same texels is one image under two paths,
-// so it binds neither by luck nor by order: the paths are interchangeable and the first by ordinal
-// path is used so the run repeats.
+// another NSBTX in the same prepared build. This index binds a name only when every bank that carries
+// it holds byte-identical bank data, so the copies are one texture and no picture can be chosen
+// wrongly. Two banks whose data differs is a refusal, never a pick. Measured on the USA retail build,
+// 4,498 of 4,510 such models name only textures that some archive holds.
 public sealed class DqixNsbtxLibrary
 {
     public const int MaxBanks = 20000;
@@ -4016,24 +4034,70 @@ public sealed class DqixNsbtxLibrary
     static readonly Dictionary<string, DqixNsbtxLibrary> Cache = new Dictionary<string, DqixNsbtxLibrary>(StringComparer.OrdinalIgnoreCase);
     public string Root;
     public int Banks, Names, Ambiguous;
-    // Names carried by more than one bank whose texels are identical, so the refusal would be about
-    // the path and not about the image.
-    public int SameTexels;
-    readonly Dictionary<string, string> byName = new Dictionary<string, string>(StringComparer.Ordinal);
-    readonly Dictionary<string, string> texelStamp = new Dictionary<string, string>(StringComparer.Ordinal);
-    readonly HashSet<string> ambiguous = new HashSet<string>(StringComparer.Ordinal);
+    // Names carried by more than one bank whose data is byte-identical, and the copies they hold.
+    public int IdenticalNames, IdenticalCopies;
+    sealed class Copy { public string Path, Hash; }
+    readonly Dictionary<string, List<Copy>> carriers = new Dictionary<string, List<Copy>>(StringComparer.OrdinalIgnoreCase);
 
     public string BankFor(string name)
     {
-        if (String.IsNullOrEmpty(name)) return null;
-        string key = name.Trim();
-        if (ambiguous.Contains(key)) return null;
-        string path;
-        return byName.TryGetValue(key, out path) ? path : null;
+        List<Copy> copies = Copies(name);
+        if (copies == null || copies.Count == 0) return null;
+        string hash = copies[0].Hash;
+        foreach (Copy copy in copies) if (!String.Equals(copy.Hash, hash, StringComparison.Ordinal)) return null;
+        return copies[0].Path;
     }
 
-    // True when two banks carry this name, so the rule refuses to pick one of them.
-    public bool IsAmbiguous(string name) { return !String.IsNullOrEmpty(name) && ambiguous.Contains(name); }
+    // How many banks carry this name with byte-identical data; 0 when the name is unknown or the copies
+    // differ. The owner counts identical copies as one texture and labels the count.
+    public int IdenticalCount(string name)
+    {
+        List<Copy> copies = Copies(name);
+        if (copies == null || copies.Count == 0) return 0;
+        string hash = copies[0].Hash;
+        foreach (Copy copy in copies) if (!String.Equals(copy.Hash, hash, StringComparison.Ordinal)) return 0;
+        return copies.Count;
+    }
+
+    List<Copy> Copies(string name)
+    {
+        if (String.IsNullOrEmpty(name)) return null;
+        List<Copy> copies;
+        return carriers.TryGetValue(name.Trim(), out copies) ? copies : null;
+    }
+
+    // Byte identity of one texture: its stored texel bytes, its format and size, and the palettes the
+    // bank stores. Two banks whose copy of a name hashes the same here hold the same data, so the owner's
+    // rule counts them as one texture; a hash that differs is a refusal, never a pick.
+    public static string TextureStamp(byte[] b, DqixNsbmdTexture texture, List<int[]> palettes)
+    {
+        if (b == null || texture == null) return null;
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        using (MemoryStream buffer = new MemoryStream())
+        {
+            buffer.Write(BitConverter.GetBytes(texture.Format), 0, 4);
+            buffer.Write(BitConverter.GetBytes(texture.Width), 0, 4);
+            buffer.Write(BitConverter.GetBytes(texture.Height), 0, 4);
+            int pixels = texture.Width * texture.Height;
+            int length = texture.Format == 2 ? (pixels + 3) / 4
+                : texture.Format == 3 ? (pixels + 1) / 2
+                : (texture.Format == 6 || texture.Format == 7) ? pixels * 2
+                : pixels;
+            if (length > 0 && texture.DataOffset >= 0 && texture.DataOffset + length <= b.Length) buffer.Write(b, texture.DataOffset, length);
+            if (palettes != null) foreach (int[] palette in palettes) if (palette != null) foreach (int colour in palette) buffer.Write(BitConverter.GetBytes(colour), 0, 4);
+            buffer.Position = 0;
+            return BitConverter.ToString(sha.ComputeHash(buffer)).Replace("-", "");
+        }
+    }
+
+    public bool IsAmbiguous(string name)
+    {
+        List<Copy> copies = Copies(name);
+        if (copies == null || copies.Count == 0) return false;
+        string hash = copies[0].Hash;
+        foreach (Copy copy in copies) if (!String.Equals(copy.Hash, hash, StringComparison.Ordinal)) return true;
+        return false;
+    }
 
     // Scans the prepared build once per root and keeps the name table. The scan reads the TEX0 name
     // dictionary of each bank and does not decode texels, so it is cheap and cannot fail a caller.
@@ -4058,62 +4122,108 @@ public sealed class DqixNsbtxLibrary
             {
                 if (library.Banks >= MaxBanks) break;
                 DqixNsbmdModel carrier = new DqixNsbmdModel();
-                byte[] bytes;
-                DqixNsbtx bank;
-                try { bytes = File.ReadAllBytes(file); bank = DqixNsbtx.Read(bytes, file); }
+                try
+                {
+                    byte[] bytes = File.ReadAllBytes(file);
+                    DqixNsbtx bank = DqixNsbtx.Read(bytes, file);
+                    byte[] content = bytes;
+                    if (bytes.Length > 0 && bytes[0] == 0x10) content = DqixAssetContainers.DecodeLz10(bytes);
+                    DqixNsbmd.ReadTex0(content, bank.TexOffset, carrier, file, false);
+                    library.Banks++;
+                    foreach (DqixNsbmdTexture texture in carrier.Textures)
+                    {
+                        if (String.IsNullOrEmpty(texture.Name)) continue;
+                        string key = texture.Name.Trim();
+                        if (key.Length == 0) continue;
+                        List<Copy> list;
+                        if (!library.carriers.TryGetValue(key, out list)) { list = new List<Copy>(); library.carriers[key] = list; library.Names++; }
+                        if (!list.Exists(c => String.Equals(c.Path, file, StringComparison.OrdinalIgnoreCase)))
+                            list.Add(new Copy { Path = file, Hash = TextureStamp(content, texture, carrier.Palettes) });
+                    }
+                }
                 catch (IOException) { continue; }
                 catch (InvalidDataException) { continue; }
-                try { DqixNsbmd.ReadTex0(bytes, bank.TexOffset, carrier, file); }
-                catch (InvalidDataException) { continue; }
-                library.Banks++;
-                foreach (DqixNsbmdTexture texture in carrier.Textures)
+            }
+            // Candidate banks are every bank the build holds, loose files and area archive members alike,
+            // because the owner's rule counts identical copies wherever they live. The scan costs about
+            // 70 s of the census because every area archive has to be opened and unwrapped.
+            string mapRoot = null;
+            try { mapRoot = DqixZoneBankIndex.MapRootOf(root); }
+            catch (Exception) { mapRoot = null; }
+            if (!String.IsNullOrEmpty(mapRoot) && Directory.Exists(mapRoot))
+            {
+                string[] archives = Directory.GetFiles(mapRoot, "*.ambl", SearchOption.AllDirectories);
+                Array.Sort(archives, StringComparer.OrdinalIgnoreCase);
+                foreach (string archivePath in archives)
                 {
-                    if (String.IsNullOrEmpty(texture.Name)) continue;
-                    string key = texture.Name.Trim();
-                    if (key.Length == 0) continue;
-                    string other;
-                    if (library.byName.TryGetValue(key, out other))
+                    DqixAreaScenes.Archive archive;
+                    try { archive = DqixAreaScenes.ReadArchive(archivePath, System.Threading.CancellationToken.None); }
+                    catch (IOException) { continue; }
+                    catch (InvalidDataException) { continue; }
+                    string owner = Path.GetFileNameWithoutExtension(archivePath);
+                    foreach (KeyValuePair<string, DqixAreaScenes.Member> member in archive.Members)
                     {
-                        if (String.Equals(other, file, StringComparison.OrdinalIgnoreCase)) continue;
-                        string stamp = TexelStamp(texture);
-                        string prior;
-                        if (stamp != null && library.texelStamp.TryGetValue(key, out prior) && String.Equals(prior, stamp, StringComparison.Ordinal))
-                        {
-                            library.SameTexels++;
-                            continue;
-                        }
-                        if (library.ambiguous.Add(key)) library.Ambiguous++;
-                        continue;
+                        if (!member.Key.EndsWith(".nsbtx", StringComparison.OrdinalIgnoreCase)) continue;
+                        library.AddBank(owner + "/" + member.Key, member.Value.Data);
                     }
-                    library.byName[key] = file;
-                    library.texelStamp[key] = TexelStamp(texture);
-                    library.Names++;
                 }
+            }
+            foreach (KeyValuePair<string, List<Copy>> pair in library.carriers)
+            {
+                string hash = pair.Value[0].Hash;
+                bool same = true;
+                foreach (Copy copy in pair.Value) if (!String.Equals(copy.Hash, hash, StringComparison.Ordinal)) { same = false; break; }
+                if (same) { if (pair.Value.Count > 1) { library.IdenticalNames++; library.IdenticalCopies += pair.Value.Count; } }
+                else library.Ambiguous++;
             }
             Cache[full] = library;
             return library;
         }
     }
 
-    // What a player can tell apart: the decoded texels, their size and format. Two banks that hold
-    // the same pixels for a name draw the same image, so they are one candidate, not two.
-    static string TexelStamp(DqixNsbmdTexture texture)
+    // Adds one bank to the name table. A bank inside an area archive goes through the same parse as a
+    // loose bank, so the two are compared on the data they hold, not on where they are stored.
+    public bool AddBank(string source, byte[] bytes)
     {
-        if (texture == null || texture.Rgba == null) return null;
-        return texture.Format + "x" + texture.Width + "x" + texture.Height + ":" + DqixAssetContainers.Hash(texture.Rgba);
+        if (bytes == null || bytes.Length == 0) return false;
+        byte[] content = bytes;
+        if (bytes[0] == 0x10)
+        {
+            try { content = DqixAssetContainers.DecodeLz10(bytes); }
+            catch (InvalidDataException) { return false; }
+        }
+        try
+        {
+            DqixNsbmdModel carrier = new DqixNsbmdModel();
+            DqixNsbtx bank = DqixNsbtx.Read(content, source);
+            DqixNsbmd.ReadTex0(content, bank.TexOffset, carrier, source, false);
+            foreach (DqixNsbmdTexture texture in carrier.Textures)
+            {
+                if (String.IsNullOrEmpty(texture.Name)) continue;
+                string key = texture.Name.Trim();
+                if (key.Length == 0) continue;
+                string stamp = TextureStamp(content, texture, carrier.Palettes);
+                lock (Gate)
+                {
+                    List<Copy> list;
+                    if (!carriers.TryGetValue(key, out list)) { list = new List<Copy>(); carriers[key] = list; Names++; }
+                    if (!list.Exists(c => String.Equals(c.Path, source, StringComparison.OrdinalIgnoreCase)))
+                        list.Add(new Copy { Path = source, Hash = stamp });
+                }
+            }
+            return true;
+        }
+        catch (InvalidDataException) { return false; }
     }
 
-    // Binds the textures this model names from the banks that carry them. Returns how many of the
-    // missing names now have texels; a name that still has no decoded RGBA is not counted.
-    public int Attach(DqixNsbmdModel model)
-    {
-        return Attach(model, System.Threading.CancellationToken.None);
-    }
+    public int Attach(DqixNsbmdModel model) { return Attach(model, System.Threading.CancellationToken.None, false); }
 
-    // The unique-name fallback. The model has no proved area chain, so each missing name is served
-    // only when exactly one bank in the build carries it with distinguishable texels. Every texture it
-    // binds is stamped "unique-name fallback", never presented as a proved binding.
-    public int Attach(DqixNsbmdModel model, System.Threading.CancellationToken token)
+    public int Attach(DqixNsbmdModel model, System.Threading.CancellationToken token) { return Attach(model, token, false); }
+
+    // The unique-name fallback. A name binds when every bank that carries it holds byte-identical data.
+    // identicalOnly is used when the model has a proved zone chain: then only a name with two or more
+    // identical copies may still bind, because a single copy elsewhere would be a second opinion.
+    public int Attach(DqixNsbmdModel model, System.Threading.CancellationToken token, bool identicalOnly)
     {
         if (model == null) return 0;
         List<string> wanted = new List<string>();
@@ -4124,23 +4234,31 @@ public sealed class DqixNsbtxLibrary
             wanted.Add(material.TextureName);
         }
         if (wanted.Count == 0) return 0;
-        Dictionary<string, List<string>> perBank = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var perBank = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in wanted)
         {
+            int copies = IdenticalCount(name);
+            if (copies == 0) continue;
+            if (identicalOnly && copies < 2) continue;
             string path = BankFor(name);
             if (path == null) continue;
+            string label = copies > 1 ? "unique-name fallback (" + copies + " identical banks)" : "unique-name fallback";
+            string key = path + "|" + label;
             List<string> list;
-            if (!perBank.TryGetValue(path, out list)) { list = new List<string>(); perBank[path] = list; }
+            if (!perBank.TryGetValue(key, out list)) { list = new List<string>(); perBank[key] = list; labels[key] = label; }
             list.Add(name);
         }
         int resolved = 0;
         foreach (KeyValuePair<string, List<string>> bank in perBank)
         {
             token.ThrowIfCancellationRequested();
+            int split = bank.Key.LastIndexOf('|');
+            string path = split > 0 ? bank.Key.Substring(0, split) : bank.Key;
             try
             {
-                byte[] bytes = DqixNsbtxBankCache.ReadAllBytes(bank.Key);
-                if (bytes != null && DqixNsbtx.AttachNames(bytes, model, bank.Key, bank.Value, "unique-name fallback", 0) > 0) model.HasEmbeddedTextures = true;
+                byte[] bytes = DqixNsbtxBankCache.ReadAllBytes(path);
+                if (bytes != null && DqixNsbtx.AttachNames(bytes, model, path, bank.Value, labels[bank.Key], 0) > 0) model.HasEmbeddedTextures = true;
             }
             catch (IOException) { continue; }
             catch (InvalidDataException) { continue; }
@@ -4153,7 +4271,6 @@ public sealed class DqixNsbtxLibrary
         return resolved;
     }
 }
-
 // The area loader is the game's own rule for which texels a placed model draws. Two independent
 // facts link a model to an area: the BMDJ 0x6c record that places it, and membership of the area's
 // model archive. From that area the game builds a zone chain of every bank the AMBL stores, in archive
@@ -4893,9 +5010,11 @@ public static class DqixNsbmd
             model.SiblingTexture = String.IsNullOrEmpty(source) ? "area bank chain" : source;
             if (MissingTextureCount(model) == 0) return model.SiblingTexture;
         }
-        if (provedChain) return model.SiblingTexture;
+        // A proved chain normally stops the name search. The one exception the owner allows: a name that
+        // two or more banks carry with byte-identical data cannot pick a wrong picture, so it may bind and
+        // is labelled with the copy count. A single copy elsewhere is still refused under a proved chain.
         DqixNsbtxLibrary library = DqixNsbtxLibrary.Index(libraryRoot);
-        if (library == null || library.Attach(model, token) <= 0) return model.SiblingTexture;
+        if (library == null || library.Attach(model, token, provedChain) <= 0) return model.SiblingTexture;
         if (String.IsNullOrEmpty(model.SiblingTexture)) model.SiblingTexture = "unique-name fallback";
         return model.SiblingTexture;
     }
@@ -5375,6 +5494,13 @@ public static class DqixNsbmd
     // carries the texels instead of a pointer into the ROM.
     public static void ReadTex0(byte[] b, int tex, DqixNsbmdModel model, string source)
     {
+        ReadTex0(b, tex, model, source, true);
+    }
+
+    // decode false reads the dictionary and the palettes but leaves the texels undecoded, which is what a
+    // bank cache wants: the same bank is decoded once per (name, palette) and not per model.
+    public static void ReadTex0(byte[] b, int tex, DqixNsbmdModel model, string source, bool decode)
+    {
         List<DqixNsbmdTexture> textures = model.Textures;
         int size = (int)U32(b, tex + 4);
         Need(size >= 0x3C && tex + size <= b.Length, "TEX0 at " + tex + " declares " + size + " bytes, past " + b.Length + ".");
@@ -5409,7 +5535,7 @@ public static class DqixNsbmd
             // shows, and keep the index so a caller can repaint for a different material.
             texture.PaletteCount = paletteEntries.Count;
             texture.PaletteIndex = PaletteFor(model, texture);
-            texture.Rgba = DecodeTexels(b, texture, paletteEntries, tex + paletteBlock, texture.PaletteIndex);
+            if (decode) texture.Rgba = DecodeTexels(b, texture, paletteEntries, tex + paletteBlock, texture.PaletteIndex);
             textures.Add(texture);
         }
     }
@@ -5428,7 +5554,7 @@ public static class DqixNsbmd
         return -1;
     }
 
-    static int PaletteFor(DqixNsbmdModel model, DqixNsbmdTexture texture)
+    public static int PaletteFor(DqixNsbmdModel model, DqixNsbmdTexture texture)
     {
         int chosen = 0, chosenByName = -1;
         bool named = false;
@@ -7653,6 +7779,241 @@ public static class DqixTextRecords
 // expression, and the animation samplers are the clip's per-frame samples with the clip's own frame
 // rate. A channel the reader could not decode, or one whose target leaves the node list, is counted
 // and left out: nothing is invented to fill a gap.
+// VIS-04: same-container material animation. A model's NSBTA (BTA0/UV SRT tracks) and NSBTP
+// (BTP0/pattern frames) live in the archive the model came from, so a clip binds when it sits in the
+// model's own folder: that is the container the game loads the model from, the same membership rule the
+// texture chain uses. glTF 2.0 has no portable UV-SRT animation channel, so the clip is written beside
+// the glTF as a frame table: the raw channel values and the decoded rotation are proved data, and the
+// transform is not applied to the glTF's texture coordinates.
+public static class DqixMaterialAnimation
+{
+    public const int MaxBytes = 4194304, MaxClips = 64, MaxFrames = 4096;
+
+    public sealed class Track
+    {
+        public string Source, Material;
+        public int Frames;
+        public int[][] Channels;
+        public bool UV, Bound;
+    }
+
+    public sealed class PatternKey
+    {
+        public int Frame;
+        public string Texture, Palette;
+        public bool Resolved;
+        // The PNG written for this key beside the glTF, so a viewer can flip the pattern frames.
+        public string Image;
+    }
+
+    public sealed class PatternTrack
+    {
+        public string Source, Material;
+        public int Frames;
+        public bool Bound;
+        public readonly List<PatternKey> Keys = new List<PatternKey>();
+    }
+
+    public sealed class Clip
+    {
+        public readonly List<Track> Tracks = new List<Track>();
+        public readonly List<PatternTrack> Patterns = new List<PatternTrack>();
+        public readonly List<string> Refused = new List<string>();
+        public int Frames, Keys;
+    }
+
+    // A BTA0/BTP0 track names a material, so the track binds when that material name is in the model's
+    // material dictionary. A name that is not there is kept but marked unbound: the record proves the
+    // target name, not that this model has that material.
+    static bool Names(DqixNsbmdModel model, string name)
+    {
+        if (String.IsNullOrEmpty(name)) return false;
+        foreach (DqixNsbmdMaterial material in model.Materials)
+            if (String.Equals(material.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    // A pattern key names a texture and a palette. The model carries the texels when that name is in its
+    // own TEX0, which is what a preview needs; the export says so per key instead of guessing at a file.
+    static bool Carries(DqixNsbmdModel model, string name)
+    {
+        return model != null && !String.IsNullOrEmpty(name) && model.FindTexture(name.Trim()) != null;
+    }
+
+    // Reads every NSBTA and NSBTP beside the model. A file that does not decode is refused by name and
+    // never guessed at; a clip whose material name matches no material of the model is kept but marked
+    // unbound, because the name proves which material it targets and nothing else.
+    public static Clip Scan(string modelPath, DqixNsbmdModel model)
+    {
+        Clip clip = new Clip();
+        string folder = Path.GetDirectoryName(Path.GetFullPath(modelPath));
+        if (String.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return clip;
+        foreach (string path in Directory.GetFiles(folder, "*.nsbta"))
+        {
+            if (clip.Tracks.Count >= MaxClips) break;
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length == 0 || bytes.Length > MaxBytes) throw new InvalidDataException("NSBTA size " + bytes.Length + " is outside the reader's limit.");
+                foreach (DqixAreaScenes.MaterialTrack track in DqixAreaScenes.ReadMaterialTracks(bytes, true))
+                {
+                    if (clip.Tracks.Count >= MaxClips) break;
+                    if (track.Frames <= 0 || track.Frames > MaxFrames) throw new InvalidDataException("NSBTA track declares " + track.Frames + " frames.");
+                    clip.Tracks.Add(new Track
+                    {
+                        Source = Path.GetFileName(path), Material = track.Material, Frames = track.Frames,
+                        Channels = track.Channels, UV = track.UV, Bound = Names(model, track.Material)
+                    });
+                    clip.Frames += track.Frames;
+                }
+            }
+            catch (InvalidDataException) { clip.Refused.Add(Path.GetFileName(path)); }
+            catch (IOException) { clip.Refused.Add(Path.GetFileName(path)); }
+        }
+        foreach (string path in Directory.GetFiles(folder, "*.nsbtp"))
+        {
+            if (clip.Patterns.Count >= MaxClips) break;
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(path);
+                if (bytes.Length == 0 || bytes.Length > MaxBytes) throw new InvalidDataException("NSBTP size " + bytes.Length + " is outside the reader's limit.");
+                foreach (DqixAreaScenes.Pattern pattern in DqixAreaScenes.ReadPatterns(bytes))
+                {
+                    if (pattern.Frames <= 0 || pattern.Frames > MaxFrames) throw new InvalidDataException("NSBTP pattern declares " + pattern.Frames + " frames.");
+                    foreach (DqixAreaScenes.PatternTrack source in pattern.Tracks)
+                    {
+                        if (clip.Patterns.Count >= MaxClips) break;
+                        PatternTrack track = new PatternTrack
+                        {
+                            Source = Path.GetFileName(path), Material = source.Material, Frames = pattern.Frames,
+                            Bound = Names(model, source.Material)
+                        };
+                        foreach (DqixAreaScenes.PatternKey key in source.Keys)
+                        {
+                            track.Keys.Add(new PatternKey { Frame = key.Frame, Texture = key.Texture, Palette = key.Palette, Resolved = Carries(model, key.Texture) });
+                            clip.Keys++;
+                        }
+                        clip.Patterns.Add(track);
+                    }
+                }
+            }
+            catch (InvalidDataException) { clip.Refused.Add(Path.GetFileName(path)); }
+            catch (IOException) { clip.Refused.Add(Path.GetFileName(path)); }
+        }
+        return clip;
+    }
+
+    // Writes one PNG per pattern key the model carries, so the flipbook can be looked at without the app.
+    public static int ResolveImages(Clip clip, DqixNsbmdModel model, string imageDirectory)
+    {
+        if (clip == null || model == null || clip.Patterns.Count == 0) return 0;
+        Directory.CreateDirectory(imageDirectory);
+        int written = 0;
+        foreach (PatternTrack track in clip.Patterns)
+            foreach (PatternKey key in track.Keys)
+            {
+                if (!key.Resolved || String.IsNullOrEmpty(key.Texture)) continue;
+                DqixNsbmdTexture texture = model.FindTexture(key.Texture.Trim());
+                if (texture == null || texture.Rgba == null) { key.Resolved = false; continue; }
+                string file = "pattern_" + key.Texture.Trim() + ".png";
+                DqixNsbmdExport.WritePng(Path.Combine(imageDirectory, file), texture.Rgba, texture.Width, texture.Height);
+                key.Image = "images/" + file;
+                written++;
+            }
+        return written;
+    }
+
+    public static bool Any(Clip clip)
+    {
+        return clip != null && (clip.Tracks.Count > 0 || clip.Patterns.Count > 0 || clip.Refused.Count > 0);
+    }
+
+    static void Numbers(StringBuilder text, int[] values)
+    {
+        text.Append('[');
+        if (values != null) for (int i = 0; i < values.Length; i++) { if (i > 0) text.Append(','); text.Append(values[i].ToString(CultureInfo.InvariantCulture)); }
+        text.Append(']');
+    }
+
+    static void Text(StringBuilder text, string value)
+    {
+        text.Append('"');
+        foreach (char c in value ?? "") text.Append(c == '"' || c == '\\' ? "\\" + c : c.ToString());
+        text.Append('"');
+    }
+
+    // Writes the frame table beside the glTF. Returns the path, or null when the model carries no clip.
+    public static string Write(Clip clip, string directory, string stem)
+    {
+        if (!Any(clip)) return null;
+        string path = Path.Combine(directory, stem + ".materials.json");
+        StringBuilder text = new StringBuilder();
+        text.Append("{\n  \"model\": "); Text(text, stem);
+        text.Append(",\n  \"rule\": \"a clip binds when it sits in the model's own folder, the container the game loads the model from\",\n");
+        text.Append("  \"proved\": [\"track material name, frame count and every channel value are the stored BTA0/BTP0 values\", \"rotation is sin in the low 16 bits and cos in the high 16 bits, 4096 = 1.0\"],\n");
+        text.Append("  \"raw\": [\"the UV transform is not applied to the glTF: glTF 2.0 has no portable UV-SRT animation channel, so a viewer shows the rest UVs\"],\n");
+        text.Append("  \"materialTracks\": [");
+        for (int t = 0; t < clip.Tracks.Count; t++)
+        {
+            Track track = clip.Tracks[t];
+            if (t > 0) text.Append(',');
+            text.Append("\n    {\"source\": "); Text(text, track.Source);
+            text.Append(", \"material\": "); Text(text, track.Material);
+            text.Append(", \"frames\": ").Append(track.Frames.ToString(CultureInfo.InvariantCulture));
+            text.Append(", \"bound\": ").Append(track.Bound ? "true" : "false");
+            text.Append(", \"uv\": ").Append(track.UV ? "true" : "false");
+            text.Append(", \"scaleX\": "); Numbers(text, track.Channels.Length > 0 ? track.Channels[0] : null);
+            text.Append(", \"scaleY\": "); Numbers(text, track.Channels.Length > 1 ? track.Channels[1] : null);
+            text.Append(", \"translateX\": "); Numbers(text, track.Channels.Length > 3 ? track.Channels[3] : null);
+            text.Append(", \"translateY\": "); Numbers(text, track.Channels.Length > 4 ? track.Channels[4] : null);
+            text.Append(", \"rotationSin\": [");
+            int[] rotation = track.Channels.Length > 2 ? track.Channels[2] : null;
+            for (int f = 0; rotation != null && f < rotation.Length; f++)
+            {
+                if (f > 0) text.Append(',');
+                int sinRaw = rotation[f] & 0xFFFF; if (sinRaw >= 0x8000) sinRaw -= 0x10000;
+                text.Append(sinRaw.ToString(CultureInfo.InvariantCulture));
+            }
+            text.Append("], \"rotationCos\": [");
+            for (int f = 0; rotation != null && f < rotation.Length; f++)
+            {
+                if (f > 0) text.Append(',');
+                int cosRaw = (rotation[f] >> 16) & 0xFFFF; if (cosRaw >= 0x8000) cosRaw -= 0x10000;
+                text.Append(cosRaw.ToString(CultureInfo.InvariantCulture));
+            }
+            text.Append("]}");
+        }
+        text.Append("],\n  \"patternTracks\": [");
+        for (int t = 0; t < clip.Patterns.Count; t++)
+        {
+            PatternTrack track = clip.Patterns[t];
+            if (t > 0) text.Append(',');
+            text.Append("\n    {\"source\": "); Text(text, track.Source);
+            text.Append(", \"material\": "); Text(text, track.Material);
+            text.Append(", \"frames\": ").Append(track.Frames.ToString(CultureInfo.InvariantCulture));
+            text.Append(", \"bound\": ").Append(track.Bound ? "true" : "false");
+            text.Append(", \"keys\": [");
+            for (int k = 0; k < track.Keys.Count; k++)
+            {
+                if (k > 0) text.Append(',');
+                PatternKey key = track.Keys[k];
+                text.Append("{\"frame\": ").Append(key.Frame.ToString(CultureInfo.InvariantCulture));
+                text.Append(", \"texture\": "); Text(text, key.Texture);
+                text.Append(", \"palette\": "); Text(text, key.Palette);
+                text.Append(", \"resolved\": ").Append(key.Resolved ? "true" : "false");
+                if (!String.IsNullOrEmpty(key.Image)) { text.Append(", \"image\": "); Text(text, key.Image); }
+                text.Append('}');
+            }
+            text.Append("]}");
+        }
+        text.Append("],\n  \"refused\": [");
+        for (int i = 0; i < clip.Refused.Count; i++) { if (i > 0) text.Append(", "); Text(text, clip.Refused[i]); }
+        text.Append("]\n}\n");
+        File.WriteAllText(path, text.ToString(), new UTF8Encoding(false));
+        return path;
+    }
+}
+
 public static class DqixGltfExport
 {
     static void Need(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
@@ -7669,6 +8030,9 @@ public static class DqixGltfExport
         // One row per material, so a caller can tell a model with every material textured from one
         // with a single image. A mesh count alone hides that difference.
         public readonly List<MaterialOutcome> MaterialOutcomes = new List<MaterialOutcome>();
+        // VIS-04: the same-container material clip written beside the glTF, and what it holds.
+        public string MaterialClipPath;
+        public int MaterialTracks, BoundMaterialTracks, PatternTracks, MaterialFrames, PatternKeys, RefusedMaterialClips, PatternImages;
         public int TexturedMaterials { get { int n = 0; foreach (MaterialOutcome outcome in MaterialOutcomes) if (outcome.Textured) n++; return n; } }
     }
 
@@ -7776,6 +8140,17 @@ public static class DqixGltfExport
         result.GltfPath = gltfPath; result.BinPath = binPath;
         result.GltfBytes = new FileInfo(gltfPath).Length; result.BinBytes = binary.Length;
         result.Summary = Summary(result);
+        // VIS-04: the model's own container may hold NSBTA/NSBTP clips. They are read from the model's
+        // folder and written beside the glTF as a frame table; the summary says what was bound.
+        DqixMaterialAnimation.Clip materialAnimation = DqixMaterialAnimation.Scan(modelPath, model);
+        result.PatternImages = DqixMaterialAnimation.ResolveImages(materialAnimation, model, Path.Combine(full, "images"));
+        result.MaterialClipPath = DqixMaterialAnimation.Write(materialAnimation, full, stem);
+        result.MaterialTracks = materialAnimation.Tracks.Count;
+        result.PatternTracks = materialAnimation.Patterns.Count;
+        result.MaterialFrames = materialAnimation.Frames;
+        result.PatternKeys = materialAnimation.Keys;
+        result.RefusedMaterialClips = materialAnimation.Refused.Count;
+        foreach (DqixMaterialAnimation.Track track in materialAnimation.Tracks) if (track.Bound) result.BoundMaterialTracks++;
         return result;
     }
 
