@@ -99,7 +99,8 @@ merged statements, a syntax error that no suite parsed. All 333 root scripts par
 
 | Run | Result |
 |---|---|
-| ROM-free gate at `c1902e4` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0. The head after it adds only this record and the run numbers above. |
+| ROM-free gate at `6b230a2` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0. The head after it adds only this record. |
+| ROM-free gate at `c1902e4` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | ROM-free gate at `d8624d7` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | Skip report | `Test-DqixObg.ps1`: research CSV not accessible. A skip is not a pass. |
 | Workspace contract | 73 checks, pass |
