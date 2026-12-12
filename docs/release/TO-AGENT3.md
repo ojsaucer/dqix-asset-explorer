@@ -44,6 +44,11 @@ The source is `DqixTextureViewer.cs` around line 5108. A person who has never se
 not expect to restart it to see the result of a 20 to 40 minute wait, and a first-run tester reported
 it as a dead end before finding the sentence. **P2.**
 
+Two more findings, one line each:
+
+- The shell head cannot open this prepared workspace: `-SelfTest -Workspace C:\Users\johnn\AppData\Local\v1-acceptance\ws-clean -CheckpointPath <...>\viewer-checkpoint.json` answers `SELFTEST FAIL: no prepared workspace`, exit 2, with or without `-CheckpointPath` (2026-12-12, builds of `v1/04-shell` head and of `b29cadf`).
+- A plain `robocopy` copy of the workspace is refused as `Cache is not private/current-user owned.` until the cache folder gets an explicit ACL (`icacls ... /inheritance:r /grant:r "JAY\johnn:(OI)(CI)F" "SYSTEM:(OI)(CI)F"`).
+
 Request: after preparation succeeds, open the prepared workspace in the same window, or show one
 button that does it (`Open the prepared workspace`). A restart is a fallback, not the normal path.
 The public pack now tells testers to restart, which is the correct instruction for this build but
