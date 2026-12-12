@@ -1,7 +1,7 @@
 # Map extent and the coordinate frame
 
-Status of the frame: **counted, not closed.** This file records what was measured on the USA
-release, what it proves, and the measurements still missing.
+Status of the frame: **counted, and closed out for now.** This file records what was measured
+on the USA release, what it proves, and the one measurement that would close it.
 
 Reader: `tests/readers/map/Invoke-DqixMapExtent.ps1` (read-only, PowerShell 5.1).
 Inputs: the ROM through the census byte ranges (`.col2` and `.bmdj` members of
@@ -30,14 +30,19 @@ cannot pass this: the box is read from one place and the vertices from another.
 | `M02` | 1200 | 6 | 436 | 0 ×5, 3 | 6 | 6 |
 | `C02` | 200 | 10 | 620 | 0 ×8, 1, 3 | 10 | 10 |
 
-## 2. The unit: one stored unit is 1/4096 map units
+## 2. The unit: stored × 2^shift ÷ 4096
 
-A `C01M14` door volume is stored **3,585 × 7,710** across its two spanning axes. At **1/4096**
-that is **0.875 × 1.88** map units — a doorway. No other divisor tried puts a door in that
-range while keeping the eight doorways of the map (5 to 20 units apart) apart.
+One stored unit is **1/4096 of a map unit**, and the mesh is stored scaled by **2 to the power
+of `shift`**. Both parts are measured.
 
-Measured, not taken from another release: the divisor that agrees with both the door size and
-the doorway spacing is 4,096.
+- **1/4096.** A `C01M14` door volume is stored **3,585 × 7,710** across the two axes it spans.
+  At 1/4096 that is **0.875 × 1.88** map units — a doorway. No other divisor tried puts a door
+  in that range while keeping the map's eight doorways (5 to 20 units apart) apart.
+- **2^shift.** The door volumes are stored at `shift` 0, so they cannot show it. The main
+  collision meshes are stored at `shift` 2 or 3, and only the factor gives them map size:
+  `C01M16` (one mesh, `shift` 3) is **3.1 × 1.9 units without the factor and 25 × 15 with
+  it**, and its six cast positions need the larger box. `C02`'s main mesh (`shift` 3) reads
+  51 × 106 units with the factor.
 
 ## 3. A collision mesh is local, and its place is a `0x6F` record
 
@@ -58,11 +63,11 @@ Every door volume of `C01M14` starts at **0** on two axes, so a stored box gives
 **Proved rule.** A collision member's instance is the `0x6F` record whose name equals the
 member's stem with index 3 read as `M` (`C01A14D1.col2` is placed by the record named
 `C01M14D1`). Its place is that record's own position, or its **parent's** position when the
-record names a parent. The mesh's own vertices are added at 1/4096 of a unit.
+record names a parent. A mesh can have more than one instance: `M01A0000` is placed three
+times.
 
 **The check: a placed door volume must stand on a doorway record.** A doorway record (`0x73`,
-type 2) holds the centre of a door in the map's own units, from a different file and a
-different table:
+type 2) holds a door's centre in the map's own units, from a different file:
 
 | area | door volumes placed | doorway records | within 1.5 units | mean distance | farthest |
 |---|---|---|---|---|---|
@@ -74,54 +79,75 @@ different table:
 | `C02` | 6 | 8 | 6 | 0.603 | 0.812 |
 | **total** | **42** | **45** | **39** | — | — |
 
-A mean error under one map unit is under the door's own half width (0.875). The rule is
-therefore proved on **39 of 42** placed door volumes, on six maps.
+A mean error under one map unit is under the door's own half width (0.875). The rule is proved
+on **39 of 42** placed door volumes, on six maps.
 
-## 4. The boxes, with and without the placement
+## 4. Placing a mesh with no named instance: what was tried
 
-Placed box = union of (instance position + local box / 4096). Unplaced box = union of the raw
-local boxes, for the record.
+The `.bmbl` group record `0x65` was tried first, as the map's own position. **It does not
+place anything:** on `C01`, `C02` and `M01` its arguments 0 to 3 are **all zero**, and argument
+4 is only the group's name (`C01M0000`, `C02M0000`, `M01M0000`). The group is a name, not a
+position, on these three archives.
+
+What the bytes show instead: the meshes that have no named instance are the last few of each
+archive (`C02A0000`, `C02A00D5`, `C02A00D6`, `C02A00S1`; `C01A00E1` and one more in `C01`;
+`M01A00E1` and `M01A00S1`). `C02` places 6 of 10 members and `C01` 9 of 11 and `M01` 11 of 13.
+`C02`'s own `.bmdj` names two instances `world_root`, which is not a mesh name, and neither
+carries a position of its own. **No position is supplied for these meshes, and none is
+guessed.**
+
+## 5. The placed boxes
+
+Placed box = union over instances of (instance position + local box × 2^shift ÷ 4096).
 
 | map | placed x | placed y | placed z | unplaced x | unplaced y | unplaced z |
 |---|---|---|---|---|---|---|
 | `C01` | −14.46 .. 16.06 | −0.10 .. 3.75 | −28.90 .. 20.30 | −2.74 .. 3.04 | −0.95 .. 1.83 | −5.37 .. 4.74 |
-| `C01M14` | −15.40 .. 15.69 | −1.00 .. 2.00 | −21.30 .. 3.98 | −5.03 .. 4.30 | −1.00 .. 1.90 | −7.62 .. 3.98 |
-| `C01M15` | −2.52 .. 9.93 | −0.90 .. 2.10 | −7.76 .. 9.72 | −2.52 .. 4.13 | −1.00 .. 2.00 | −7.76 .. 4.01 |
-| `C01M16` | −0.88 .. 2.25 | −0.25 .. 0.63 | −4.88 .. −3.00 | same | same | same |
-| `M01` | −20.53 .. 28.00 | −2.00 .. 2.00 | −13.50 .. 5.26 | −4.38 .. 7.61 | −1.50 .. 2.00 | −2.84 .. 6.25 |
-| `M02` | −13.05 .. 15.05 | −0.50 .. 5.05 | −19.18 .. 10.03 | −3.00 .. 2.75 | −1.00 .. 2.55 | −3.13 .. 5.25 |
+| `C01M14` | −20.14 .. 17.21 | −4.00 .. 3.55 | −30.47 .. 15.93 | −5.03 .. 4.30 | −1.00 .. 1.90 | −7.62 .. 3.98 |
+| `C01M15` | −10.10 .. 16.52 | −1.00 .. 4.00 | −31.05 .. 16.05 | −2.52 .. 4.13 | −1.00 .. 2.00 | −7.76 .. 4.01 |
+| `C01M16` | −7.00 .. 18.00 | −2.00 .. 5.00 | −39.00 .. −24.00 | −0.88 .. 2.25 | −0.25 .. 0.63 | −4.88 .. −3.00 |
+| `M01` | −35.00 .. 36.65 | −3.00 .. 5.00 | −22.00 .. 24.00 | −4.38 .. 7.61 | −1.50 .. 2.00 | −2.84 .. 6.25 |
+| `M02` | −24.00 .. 22.00 | −0.50 .. 7.00 | −25.00 .. 42.00 | −3.00 .. 2.75 | −1.00 .. 2.55 | −3.13 .. 5.25 |
 | `C02` | −16.19 .. 11.72 | −1.39 .. 3.40 | 4.14 .. 33.91 | −3.00 .. 3.38 | −1.00 .. 3.00 | −7.00 .. 7.00 |
 
-The placed boxes are maps: tens of units across, a few units tall.
-
-## 5. The frame test, and why it does not close
+## 6. The frame test: no frame
 
 Every axis order (six) and sign combination (eight) is scored at every divisor from 1 to
-32,768, with the placed box grown by 0, 1 and 2 map units. A mapping "holds a map" when every
-cast position and every doorway arrival into it is inside.
+32,768, with the placed box grown by 0, 1 and 2 map units.
 
 | question | result |
 |---|---|
-| mappings that hold every point on at least three maps, divisor 1, margin 0 | **none** |
-| the same at margin 1 map unit | **none** |
-| the same at margin 2 map units | **none** |
-| best map, margin 2 | `C01`: 14 of 35 cast, 13 of 15 arrivals |
+| mappings that hold every cast point and arrival on three maps, margin 0 | **none** |
+| the same at margin 1 and margin 2 | **none** |
+| maps where one mapping holds every cast point **and** every arrival, any margin, any divisor | **0 of 7** |
 
-**No mapping is picked.** The placed box does not contain the cast cloud on any map yet, so the
-frame stays counted. Two reasons are measured, not guessed:
+Best per map at margin 0, divisor 1, over all 48 mappings:
 
-1. **Not every collision mesh is placed.** `C02` places 6 of its 10 members, `C01` 9 of 11,
-   `M01` 11 of 13. The main mesh of `C02` (`C02A0000`) has no `0x6F` record named
-   `C02M0000`, so its place is unknown and the extent is short of it.
-2. **The last two vectors are not established.** All 27 `0x6F` records of `C01M14`, and every
-   record read here, carry `(1, 1, 1)` and `(0, 0, 0)`. Whether they are scale and rotation is
-   not proved, and neither is applied.
+| map | cast inside | arrivals inside | order and signs of that best row |
+|---|---|---|---|
+| `C01` | 5 of 35 | 12 of 15 | `201` / `+--` |
+| `C01M14` | **13 of 13** | 4 of 11 | `012` / `-+-` |
+| `C01M15` | 4 of 8 | 1 of 1 | `021` / `++-` |
+| `C01M16` | 0 of 6 | 1 of 1 | `021` / `-+-` |
+| `M01` | 40 of 82 | 8 of 9 | `021` / `++-` |
+| `M02` | **19 of 19** | 1 of 9 | `210` / `-+-` |
+| `C02` | 0 of 46 | 8 of 10 | `021` / `---` |
 
-## 6. The measurement that is still missing
+Two maps hold all their cast points, under **different** orders, and **no** map holds its
+arrivals. **No mapping is picked.**
 
-The place of a collision mesh that no named `0x6F` record reaches, and the meaning of the
-second and third vectors. With the main meshes placed, the union box would cover the map, and
-the frame test could then decide. Until then, no axis order, sign or scale earns a place here.
+## 7. The one measurement that would close it
+
+**The arrival axis order, decided against the doorway records.** An arrival is a spot just
+inside a door, and the map's own `0x73` type-2 records give the door centres in the same
+units. Matching each arrival into a map to the nearest of its doorways — the same cross-file
+check that proved the placement — fixes which stored slot is the ground axis and which is the
+height, and its sign, without the collision box.
+
+That check will also explain the arrival records that read `(0, 18, -1)` and `(0, 39, -1)`,
+which put a large number where the ground coordinate goes and `-1` where the height goes.
+
+The frame work stops here. Nothing on the frame is claimed beyond the rules proved above.
 
 ## Reproduce
 

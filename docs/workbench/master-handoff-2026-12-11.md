@@ -651,3 +651,23 @@ cannot ever establish it.
 Placement rule proved by a check against another file: 39 of 42 placed door volumes stand
 within 1.5 map units of a `0x73` type-2 doorway centre, mean 0.54 on `C01M14`. Spec:
 `docs/specs/map-extent.md`.
+
+## Frame closed out (Agent 03, 2026-12-12)
+
+The frame stays counted and the work on it stops here. Spec: `docs/specs/map-extent.md`.
+
+New since the last note: the unit is **stored × 2^shift ÷ 4096**, not stored ÷ 4096. The door
+volumes are at `shift` 0 so they proved the 1/4096 part; the main collision meshes at `shift`
+2 and 3 need the factor, and `C01M16` (25 × 15 units with it, 3.1 × 1.9 without) shows it.
+
+The `.bmbl` `0x65` group was tried as the place of a mesh with no instance. It does not place
+anything: arguments 0 to 3 are all zero on `C01`, `C02` and `M01`, and argument 4 is only the
+group's name. The meshes with no named instance (`C02A0000`, `C02A00D5`, `C02A00D6`,
+`C02A00S1`, `C01A00E1`, `M01A00E1`, `M01A00S1`) therefore have no place on record, and no
+place was guessed for them.
+
+Frame test result: no axis order, sign and divisor holds every cast point and arrival on three
+maps, at margin 0, 1 or 2. Two maps hold all their cast points under different orders
+(`C01M14` 13/13 at `012`, `M02` 19/19 at `210`) and no map holds its arrivals. The one
+measurement that would close it is the **arrival axis order**, decided by matching each arrival
+to the destination map's own `0x73` type-2 doorway centre.

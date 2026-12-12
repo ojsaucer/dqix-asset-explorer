@@ -270,15 +270,17 @@ foreach ($areaRaw in ($Areas -split ',')) {
         }
         if ($mine.Count -eq 0) { $unplacedMeshes++; continue }
         $placedMeshes++
+        # The mesh's own stored coordinates are at 1/4096 of a map unit, scaled by 2 ** shift.
+        $mf = [math]::Pow(2, [double]$shift)
         foreach ($p in $mine) {
             $tx = $p.x; $ty = $p.y; $tz = $p.z
             if ($p.parent -ge 0) {
                 $node = @($placements | Where-Object { $_.key -eq $p.parent -and $_.parent -eq -1 } | Select-Object -First 1)
                 if ($node.Count -gt 0) { $tx = $node[0].x; $ty = $node[0].y; $tz = $node[0].z; $throughParent++ }
             }
-            $wx0 = $tx + $mx0 / 4096.0; $wx1 = $tx + $mx1 / 4096.0
-            $wy0 = $ty + $my0 / 4096.0; $wy1 = $ty + $my1 / 4096.0
-            $wz0 = $tz + $mz0 / 4096.0; $wz1 = $tz + $mz1 / 4096.0
+            $wx0 = $tx + $mx0 * $mf / 4096.0; $wx1 = $tx + $mx1 * $mf / 4096.0
+            $wy0 = $ty + $my0 * $mf / 4096.0; $wy1 = $ty + $my1 * $mf / 4096.0
+            $wz0 = $tz + $mz0 * $mf / 4096.0; $wz1 = $tz + $mz1 * $mf / 4096.0
             if ($wx0 -lt $placedMinX) { $placedMinX = $wx0 }; if ($wx1 -gt $placedMaxX) { $placedMaxX = $wx1 }
             if ($wy0 -lt $placedMinY) { $placedMinY = $wy0 }; if ($wy1 -gt $placedMaxY) { $placedMaxY = $wy1 }
             if ($wz0 -lt $placedMinZ) { $placedMinZ = $wz0 }; if ($wz1 -gt $placedMaxZ) { $placedMaxZ = $wz1 }
