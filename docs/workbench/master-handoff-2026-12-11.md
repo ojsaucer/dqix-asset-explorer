@@ -600,3 +600,25 @@ doorway `0x74`, the 1,861 `0x74` records with no destination, and the tail of bo
 
 Registry: the driver is ROM-reading and is not a root `Test-Dqix*.ps1`, so it needs an entry
 only if the registry lists every reader driver.
+
+## Map extent and frame (Agent 03, 2026-12-12)
+
+Spec: `docs/specs/map-extent.md`. Reader: `tests/readers/map/Invoke-DqixMapExtent.ps1`.
+
+The frame is still a counted gap, now with a measurement behind the count. Proved this cycle:
+the `.col2` triangle parse (header box equals the vertex box on all 53 collision members of six
+archives), the unit (one stored unit = 1/4096 of a map unit, from a 3585 x 7710 door volume
+reading 0.875 x 1.88), and that a stored collision box is **mesh-local**: every door quad of
+`C01M14` starts at 0 on two axes, while its eight doorways stand 5 to 20 map units apart.
+
+The frame test therefore does not close: with the unplaced union box, all 48 axis-order and
+sign combinations hold every cast position and arrival on all six maps up to divisor 64, and no
+two maps agree on a tightest divisor or on an axis order. Nothing is picked.
+
+What the map's extent needs: each mesh **placed** by its `.bmdj` manifest record (`0x6C`
+declares, `0x6F` places, position at slots 2-4), with the mesh's own box at 1/4096 added to
+that place. `DqixAreaModelManifest.cs` keeps the position but not the rotation or scale
+vectors; the extent needs both.
+
+Manifest ask unchanged: the `0x6F` count, the `0x73`/`0x74` pair count and the total as
+separate columns (`C01M14` = 27 + 21 = 48, `B01M05` = 9 + 0 = 9; corpus 5,652 + 2,301 = 7,953).
