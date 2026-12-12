@@ -329,6 +329,21 @@ try {
     $copied = [DqixGltfExport]::Export($modelPath, $null, (Join-Path $run 'copied'))
     Assert 'Two banks carry the name with the same texels, so one image is written' ($copied.Images -eq 1 -and $copied.TexturedMeshes -eq 1)
 
+    # The build-wide name search is labelled as a search, never as a proved binding (owner decision).
+    $fallbackModel = [DqixNsbmd]::ReadWithTextures($modelPath, $doubled)
+    Assert 'The unique-name fallback stamps its provenance on the texture' ($fallbackModel.Textures.Count -eq 1 -and $fallbackModel.Textures[0].Provenance -ceq 'unique-name fallback')
+
+    # One decode per bank and request: the next model with the same name reuses the snapshot.
+    $misses = [DqixNsbtxBankCache]::Misses
+    $again = [DqixNsbmd]::ReadWithTextures($modelPath, $doubled)
+    Assert 'A repeated request reuses the decoded bank, so no second decode' ($again.Textures.Count -eq 1 -and [DqixNsbtxBankCache]::Misses -eq $misses -and [DqixNsbtxBankCache]::Hits -gt 0)
+
+    # A bank whose file stamp changed must be decoded again, not served from the old snapshot.
+    [IO.File]::SetLastWriteTimeUtc((Join-Path $doubled 'banks\one.nsbtx'), [DateTime]::UtcNow.AddMinutes(5))
+    $staleMisses = [DqixNsbtxBankCache]::Misses
+    $null = [DqixNsbmd]::ReadWithTextures($modelPath, $doubled)
+    Assert 'A bank whose stamp changed is decoded again' ([DqixNsbtxBankCache]::Misses -gt $staleMisses)
+
     # The same name in two banks with different texels is still refused: no rule picks a picture. A
     # bank table is cached per folder, so this pair needs its own folder too.
     $different = Join-Path $run 'ws-three'

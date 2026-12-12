@@ -996,3 +996,31 @@ plain console host does not.
   not open.
 - It does not claim a reader exists for collision or for `SSAR`. Neither is in this tree, and no family
   line names a class for them.
+
+## Model family: VIS-02, VIS-03 and VIS-07, 2026-12-11
+
+Fresh export of the 13,114-model population with the owner's fallback rule in place. The CSV and its
+per-material table are written into the worktree's ignored `untexprobe/` folder:
+`model-run-2026-12-11.csv` and `model-run-2026-12-11.csv.materials.csv`.
+
+| Reading | Before | After |
+| --- | --- | --- |
+| Models with an image (12,996 mesh-bearing) | 12,915 | **12,900** |
+| Open models, one counted reason each | 81 | **97** |
+| Exported models with an image (13,108 accepted) | 9,679 | **12,851** |
+| Material rows textured | - | **83,169 of 83,749** |
+| Models fully textured | - | **12,597** |
+| Models partly textured | - | **254** |
+| Models with no textured material | - | **97** |
+| Census wall time, cache off vs on | - | **238 s vs 178 s** |
+
+- **`unique-name fallback`.** The build-wide name search now runs only when no proved zone chain exists,
+  only for a name that exactly one texture carries, and every texture it binds is stamped with that
+  label. It never overrides an attached texture. 159 materials come from it.
+- **The 97.** 24 name 9 textures that no bank carries (ROM scan 0 hits; only 13 model files hold them, in
+  their own `TEX0`), 24 are in an area whose banks carry none of their names, 49 have no zone in this
+  build, and 10 of those name a picture that two banks hold identically and are refused as not unique.
+- **13,114 against 13,162.** 48 files are preview-cache copies under `VIEWER_USER_DATA/model-cache`; 6
+  models are the pairing-dictionary stubs and 160 are node trees with no mesh.
+- **Blender 5.3.1** imported five exports with counts that match the glTF exactly, including the one
+  animated clip.
