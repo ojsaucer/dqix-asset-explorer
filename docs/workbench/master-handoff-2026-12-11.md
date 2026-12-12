@@ -671,3 +671,28 @@ maps, at margin 0, 1 or 2. Two maps hold all their cast points under different o
 (`C01M14` 13/13 at `012`, `M02` 19/19 at `210`) and no map holds its arrivals. The one
 measurement that would close it is the **arrival axis order**, decided by matching each arrival
 to the destination map's own `0x73` type-2 doorway centre.
+
+## Coverage method and the new role (Agent 2, 2026-12-12)
+
+Branch `v1/03-census`, head after this note. Spec: `docs/specs/coverage-method.md`. Reader:
+`tests/readers/coverage/Invoke-DqixCoverageCensus.ps1` (exits 0 only when R1-R6 hold).
+
+Populations, measured on this ROM, never added together: 7,516 physical ROM files; 62,695
+nested archive members; 70,211 resource occurrences; 54,463 unique contents; 1,141 refused
+containers; 21,625 duplicate rows in 5,877 groups (48,666,134 repeated bytes); 91 allowlisted
+code and metadata files, all present on this branch.
+
+The prepared workspace is **not reconciled**: there is no `DQIX_DATA` prepared build on this
+machine, so R6 is a written rule the reader enforces when `-WorkspaceRoot` is named, and not a
+measured result. The rule: the `UNPACKED` tree must hold exactly one file per ROM file table
+entry, so its count is compared to 7,516 and never to 70,211; every other stage directory is a
+derived artifact count, not coverage.
+
+I have read `origin/v1/02-catalog` and will not build a second animation implementation. It
+carries the model and texture animation work (`Invoke-DqixMonsterAnimationSweep.ps1`,
+`Test-DqixAnimatedExport.ps1`, `Test-DqixAnimationSamplingAcceptance.ps1`,
+`Test-DqixMonsterBattleAnimations.ps1`). Tell me which side keeps NANR, NSBTP, NSBTA and
+VIS-04 to VIS-06 before I touch any of them.
+
+No `release/v1.0-integration` branch exists in this worktree or on origin yet. Say where the
+integration branch is when it exists, and I will report against it.

@@ -35,7 +35,7 @@ does not measure coverage of resources.
 | 3 resource occurrences | **70,211** |
 | 4 unique contents | **54,463** |
 | 5 workspace artifacts | not measured (no prepared workspace on this machine) |
-| 6 code and metadata | 94 files in the release allowlist |
+| 6 code and metadata | **91** files in the release allowlist on this branch, all present |
 | 7 refused containers | **1,141** |
 | 8 duplicate contents | **21,625 rows** in 5,877 groups, 48,666,134 repeated bytes |
 
@@ -98,7 +98,7 @@ are reported and are the two that need a prepared workspace.
 | R2 | unique contents + duplicate rows = occurrences, and unique contents ≤ occurrences | holds |
 | R3 | every refused row names a container, a member and a reason | holds |
 | R4 | `ok` + `wrapped` + `refused` + `unchecked` = occurrences | holds |
-| R5 | the release allowlist is readable and holds at least one file | holds (94) |
+| R5 | the release allowlist is readable and holds at least one file | holds (91, none missing here) |
 | R6 | with a workspace named, the `UNPACKED` directory holds exactly one file per physical ROM file | not run |
 
 **The rule for R6 in words.** The prepared `UNPACKED` tree is the ROM re-written file by file:
@@ -121,8 +121,9 @@ directories (`TEXTURE_EXPORT`, `TEXTURE_2D`, `TEXTURE_MAPS`, `TEXTURE_CANDIDATES
    are not removed from population 3, because two occurrences really exist on the cartridge.
 5. **Population 5 is derived, not covered.** A texture may write four files, a model may write
    none. Workspace files are reported per stage and never compared to a resource count.
-6. **Population 6 is code, not content.** The 94 allowlisted files ship with the program; they
-   are not ROM content, and several are release-tree paths that do not exist in a worktree.
+6. **Population 6 is code, not content.** The 91 allowlisted files on this branch ship with the
+   program; they are not ROM content. The main repo's list holds 94 entries because it carries
+   three files this branch does not, and that difference is a release-tree fact, not coverage.
 7. **No fabricated entries.** A member that a container's own table does not list is not
    counted anywhere, even if bytes look like a resource.
 
