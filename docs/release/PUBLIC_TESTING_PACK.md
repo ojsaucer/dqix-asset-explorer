@@ -7,14 +7,16 @@ You do not need a compiler, PowerShell knowledge, or any developer tool.
 
 1. Download `DQIXAssetExplorer.exe`. Keep it in its own folder.
 2. Make sure you have your **own** copy of *Dragon Quest IX: Sentinels of the Starry Skies*
-   (USA, `YDQE`) as a `.nds` file. The tool does not download a ROM and does not work without one.
+   (USA, `YDQE`) as a `.nds` file. The file name ends in `.nds` and it is about 128 MB or more.
+   The tool does not download a ROM and does not work without one.
 3. Free at least **10 GB** on the drive that will hold the workspace.
 4. Double-click `DQIXAssetExplorer.exe`.
 5. Choose the ROM when asked, then choose an empty folder for the workspace.
 6. Wait while the tool prepares the workspace. The first run takes about **20 to 40 minutes**.
    The window shows each step. Do not close it.
-7. When preparation ends, choose **Open workspace** (or start the tool again and pick the same
-   folder). Later starts reuse the prepared workspace and take seconds, not minutes.
+7. When preparation ends, the window says **Prepared the workspace.** Close the tool and start it
+   again. Pick the same workspace folder. Later starts reuse the prepared workspace and take
+   seconds, not minutes. There is no "Open" button; a start opens the workspace that you pick.
 8. Use the left column to open each section: Textures, Sprites, Maps, Models, Fonts, Symbols,
    Audio, Player Preview.
 9. Select an item to preview it. Use **Export** to write a file; the tool always asks for an empty
@@ -42,6 +44,10 @@ You do not need a compiler, PowerShell knowledge, or any developer tool.
    200 characters to avoid Windows limits on some export tools.
 5. **Antivirus software may scan the first start slowly.** This is normal for a new unsigned
    executable.
+6. **A known bug:** if the export folder is read-only, full, or the app may not write to it, the
+   export can stop with a technical error message instead of one plain sentence. Workaround:
+   export into a new folder that you made and can write to, such as one under `Documents`. This is
+   fixed in the next build.
 
 ## 4. Testing checklist
 
@@ -68,7 +74,7 @@ Please try each line and mark it Pass, Fail, or Not tried. Add a note for every 
 | 17 | Open Player Preview and preview one weapon | |
 | 18 | Cancel a long export; confirm no half-written files remain | |
 | 19 | Try a wrong file as the ROM; confirm a clear refusal | |
-| 20 | Try a read-only or full destination; confirm a clear refusal | |
+| 20 | Try a read-only or full destination; confirm a clear refusal (known bug: it may show a technical message) | |
 | 21 | Use 125% and 150% display scaling; confirm nothing is cut off | |
 | 22 | Move the workspace folder, then reopen the tool and point it at the new place | |
 
@@ -79,7 +85,7 @@ Copy this into your report and fill every line. One report per problem.
 ```
 Title:
 Severity: crash / wrong result / cosmetic
-Version (shown in Help > About):
+Version (open the Help menu, then About):
 Windows version:
 Display size and scaling:
 What I did (steps 1, 2, 3...):
@@ -103,8 +109,9 @@ Do **not** attach your ROM, your extracted game files, or your workspace.
 
 ## 7. How to send diagnostics safely
 
-1. In the tool, open **Help > Diagnostics**. The tool writes a report into the workspace
-   `Diagnostics` folder, with the date and time in the folder name.
+1. There is no report button. When a preparation or a check fails, the tool writes a report into
+   the `Diagnostics` folder in your workspace. Open that folder and take the newest file or folder
+   in it; the name has the date and time.
 2. The report lists file names, sizes, hashes and error text. It does **not** contain the ROM.
 3. Open the report first and check it. Remove anything you do not want to share.
 4. Attach only the report and a screenshot. Never attach the ROM, the workspace, or exported game
