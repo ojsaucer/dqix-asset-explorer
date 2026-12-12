@@ -22,11 +22,23 @@
                   },
                   {
                       "File":  "DqixTextureViewer.cs",
-                      "ChangedLines":  2020,
-                      "Hunks":  86,
-                      "DiffSHA256":  "6aa2e7162c47a8781491884670816a9ef3d739b4b91140385a03594cc45c0863",
+                      "ChangedLines":  2029,
+                      "Hunks":  88,
+                      "DiffSHA256":  "691c5f97f8361d5fa37dfe2d6502f3546d3726fa6760d54b813b1256732e6ed2",
                       "Waiver":  "The legacy PowerShell copy keeps the old shell; the compiled C# app is the product.",
-                      "WaiverCommit":  "9777814"
+                      "WaiverCommit":  "9777814",
+                      "Note":  "Named divergence by design: 2020 lines in 86 hunks were reviewed before this; the 9 added lines below are compiled-app shell and preview features the legacy copy does not need. Any other change fails.",
+                      "Divergences":  [
+                          { "Text": "            UpdateShellPanelControls();", "Commit": "7ced6b7", "Reason": "the navigation column refreshes its shell controls" },
+                          { "Text": "            playerPreviewIndexLoaded = false;", "Commit": "d8dca20", "Reason": "an empty Player Preview is explained" },
+                          { "Text": "        if (exportGltfMenuItem != null) exportGltfMenuItem.Enabled = exportGltf.Enabled;", "Commit": "7ced6b7", "Reason": "the menu item follows the toolbar button" },
+                          { "Text": "    private readonly Button cancelLoad = new Button();", "Commit": "6a108b6", "Reason": "the gameplay grid can stop a load" },
+                          { "Text": "    public bool Loaded { get; private set; }", "Commit": "6a108b6", "Reason": "the grid reports its loaded state" },
+                          { "Text": "", "Commit": "6a108b6", "Reason": "spacing around the loaded state" },
+                          { "Text": "        DqixSymbolBrowser browser = new DqixSymbolBrowser(SymbolWorkspace ?? FontWorkspace ?? (library.ModelOptions == null ? String.Empty : library.ModelOptions.Workspace),", "Commit": "adff788", "Reason": "the symbol browser replaces the PowerShell type" },
+                          { "Text": "                SymbolWorkspace ?? FontWorkspace ?? (library.ModelOptions == null ? String.Empty : library.ModelOptions.Workspace), DqixTextureExport.NativeRgbaHash(spriteCanvas.Image));", "Commit": "adff788", "Reason": "the symbol browser reads the sprite canvas" },
+                          { "Text": "", "Commit": "adff788", "Reason": "spacing around the symbol browser" }
+                      ]
                   },
                   {
                       "File":  "DqixViewerStartup.cs",

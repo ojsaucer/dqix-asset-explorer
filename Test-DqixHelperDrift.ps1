@@ -76,7 +76,7 @@ try {
 
     if ($EmitBaseline) {
         $record = @($current | ForEach-Object { [ordered]@{ File = $_.File; ChangedLines = $_.ChangedLines; Hunks = $_.Hunks; DiffSHA256 = $_.DiffSHA256 } })
-        [pscustomobject]@{ Generated = (Get-Date -Format 'yyyy-MM-dd'); Pairs = $record } | ConvertTo-Json -Depth 5
+        [pscustomobject]@{ Generated = (Get-Date -Format 'yyyy-MM-dd'); Pairs = $record } | ConvertTo-Json -Depth 6
         return
     }
 
@@ -98,6 +98,21 @@ try {
                 '(now {1} differing line(s) in {2} hunk(s), reviewed {3} in {4}). Keep the two copies in step, then refresh ' +
                 'tests\workbench\helper-port-drift.json with -EmitBaseline in the same commit.') -f `
                 $result.File, $result.ChangedLines, $result.Hunks, $record.ChangedLines, $record.Hunks)
+        }
+        # A named divergence is a list of exact added lines, each with the commit that added it.
+        # The SHA above still pins the whole difference; this check names the reviewed lines, so an
+        # extra line or a changed line fails even when the counts happen to match.
+        $namedProperty = $record.PSObject.Properties['Divergences']
+        $named = @()
+        if ($namedProperty -ne $null) { $named = @($namedProperty.Value) }
+        if ($named.Count -gt 0) {
+            $added = @($result.Diff | Where-Object { $_ -match '^\+' } | ForEach-Object { $_.Substring(1).TrimEnd("`r") })
+            foreach ($entry in $named) {
+                $text = [string]$entry.Text
+                $seen = @($added | Where-Object { $_ -ceq $text }).Count
+                Assert ($seen -ge 1) ("{0} lost the named line from {1}: '{2}'" -f $result.File, $entry.Commit, $text)
+            }
+            Assert ($named.Count -eq 9) "the named list for $($result.File) must hold the 9 reviewed lines"
         }
         Write-Host ("PASS: {0} matches its reviewed diff ({1} differing line(s) in {2} hunk(s), {3})." -f `
             $result.File, $result.ChangedLines, $result.Hunks, $result.DiffSHA256.Substring(0, 16))

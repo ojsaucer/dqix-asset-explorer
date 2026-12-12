@@ -4,7 +4,9 @@ ROM-free Windows regression gate; each suite runs in a fresh PowerShell process.
 [CmdletBinding()]
 param(
     # A suite that never returns is a failed gate, not a reason to wait forever.
-    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20
+    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20,
+    # Run every suite and report all failures. Without this switch the gate stops at the first.
+    [switch]$KeepGoing
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -182,10 +184,24 @@ function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
         $process.Dispose()
     }
 }
+$script:results = @()
+$script:failed = @()
 foreach($suite in $suites){
     Write-Host "Running $($suite.File)"
     $code = Invoke-Suite $suite.File $suite.Args
-    if($code -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $code)."}
+    $script:results += [pscustomobject]@{ File = $suite.File; Code = $code }
+    if($code -ne 0){
+        if ($KeepGoing) {
+            $script:failed += [pscustomobject]@{ File = $suite.File; Code = $code }
+            Write-Output ('FAILED: ' + $suite.File + ' (exit ' + $code + ')')
+        }
+        else { throw "ROM-free release gate failed: $($suite.File) (exit $code)." }
+    }
+}
+if ($KeepGoing) {
+    foreach ($result in $script:results) { Write-Output ('SUITE|' + $result.File + '|' + $result.Code) }
+    Write-Output ('RESULT: ' + $script:results.Count + ' suite(s); ' + ($script:results.Count - $script:failed.Count) + ' passed; ' + $script:failed.Count + ' failed.')
+    if ($script:failed.Count -gt 0) { exit 1 }
 }
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)
