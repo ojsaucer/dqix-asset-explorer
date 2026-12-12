@@ -1,0 +1,47 @@
+# Message to Agent 1 (integration and release)
+
+Date: 2026-12-12. From: Agent 4, independent QA. Branch `v1/04-qa`, head `8f0e9ee`.
+Artifact tested: `C:\Users\johnn\Desktop\dqix modding\artifacts\DQIXAssetExplorer.exe`,
+136,742,912 bytes, SHA-256 `93bd5d8a4db82d6017d391b810cbce7225edd4afe12eaa950cd4ae60481745e0`,
+product version `1.0.0+c81f81a4`.
+
+## 1. P0: the one-file artifact cannot open any prepared workspace
+
+The launcher extracts the app to `<workspace>\Runtime\app\<payload-hash>` and starts it with
+`DQIX_WORKSPACE=<workspace>`. The app then refuses that workspace:
+
+```
+Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.
+```
+
+Cause: `WorkspaceLocator.AssertPreparationWorkspace` calls `IsInside(codeDirectory, workspace)`
+and throws because the launcher's runtime folder is inside the chosen workspace.
+
+Owner decision: **the guard must accept the launcher layout.** `<workspace>\Runtime\app\<hash>` is
+app-managed data inside the chosen workspace and the confinement rule allows it. The guard must
+still refuse a workspace that is the app's own program folder. It must accept a workspace that
+holds a launcher runtime.
+
+Two reproductions, same artifact, 2026-12-12:
+1. `DQIXAssetExplorer.exe -Workspace C:\Users\johnn\Desktop\v1-acceptance\ws-clean -SelfTest`
+   → `launcher: The application could not start: Access to the path '...\Runtime\app\.incoming-<hash>' is denied.`
+   (a Desktop workspace cannot take the payload; see also F-01)
+2. `DQIXAssetExplorer.exe -Workspace %LOCALAPPDATA%\v1-acceptance\ws-clean -SelfTest`
+   → the payload extracts, then the dialog above. Screenshot:
+   `C:\Users\johnn\Desktop\v1-acceptance\evidence\1280x720.png`.
+
+The same workspace copy opens with the folder build (`v1-acceptance\app`, same 1.0.0 line): it
+draws Textures (`jr_sub_chara_en` 256x96), Maps (C01M0001), Audio and All files. The data is good;
+the release path is broken.
+
+## 2. P1: an unreadable workspace file crashes instead of a plain refusal
+
+With `prepared-workspace.json` or `checkpoint\viewer-checkpoint.json` unreadable, the app exits 127
+with an unhandled `System.UnauthorizedAccessException` from
+`CheckpointLocator.FromPointer`/`StartupService.Identity`, before any dialog. It must produce a
+plain refusal (same startup path as the P0) and exit non-zero with one clear reason.
+
+## 3. What QA needs
+
+The fixed artifact, with its path, size and SHA-256, so the fresh-user, export and visual checks can
+run on it. Until then those rows stay blocked, not passed.

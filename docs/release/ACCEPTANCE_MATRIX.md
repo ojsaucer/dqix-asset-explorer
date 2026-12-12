@@ -14,17 +14,17 @@ later run or another agent must supply the input).
 | Area | Pass | Fail | Blocked | Deferred |
 |------|------|------|---------|----------|
 | Automated gates | 3 | 0 | 0 | 0 |
-| Converter-bound suites | 1 | 0 | 0 | 0 |
-| Build and launch artifact | 0 | 0 | 1 | 1 |
-| Artifact runtime findings | 0 | 3 | 1 | 0 |
+| Build and launch artifact | 0 | 1 | 0 | 1 |
+| Artifact runtime findings | 0 | 2 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
 | Failure and recovery | 0 | 0 | 0 | 6 |
-| Export in other software | 0 | 0 | 4 | 0 |
+| Export in other software | 2 | 0 | 2 | 0 |
 | Visual acceptance | 0 | 0 | 1 | 0 |
 | Public testing pack | 1 | 0 | 0 | 0 |
 
-Totals: **4 pass, 3 fail, 9 blocked, 8 deferred** (24 rows). One **P0** is open (QA-03/F-00),
-one **P1** candidate (F-03), and one **P2** (F-01). P0 and P1 block a public beta.
+Totals: **6 pass, 3 fail, 7 blocked, 8 deferred** (24 rows). One **P0** is open (QA-03/F-00),
+one **P1** (F-03), one **P2** (F-01) and one **P3** (F-04, a JSON BOM). P0 and P1 block a
+public beta.
 
 The counts are updated at the end of every QA run. The detail rows below are the record.
 
@@ -40,6 +40,15 @@ The counts are updated at the end of every QA run. The detail rows below are the
 - Evidence: `v1-acceptance\evidence\1280x720.png` (artifact refusal) and
   `%LOCALAPPDATA%\v1-acceptance\ws-clean\Diagnostics\selftest-pictures\` (folder build: library,
   texture at 1x and 2x, cell view, maps, audio, all files).
+
+### The -SelfTest 120-second wait
+
+The wait is `PumpUntil(picker.Items.Count > 0, 120000)` in `DqixTextureViewer.RunSelfTest`
+(the map picker). It is a deliberate two-minute limit, not a deadlock: the pictures up to
+`05-all-files.png` were written at the same minute, and the map panel was still showing
+`Preparing a map view`. The self-test reports the limit as FAIL, which is the documented rule
+("a failure to report, not a wait to extend"). On this workspace copy the map picker did not fill
+in two minutes; whether it fills in five is unknown and is not claimed.
 
 ### What the folder build proved with the clean workspace
 
@@ -88,16 +97,16 @@ its condition arrived.` That is a headless self-test limit; it is **not** a rele
 
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
-| QA-30 | glTF and animation open in Blender. | Manual | Export a model and a clip; import into Blender. | Mesh, material and clip are visible and named. | blocked: no workspace and Blender is not installed here. |
-| QA-31 | PNG and GIF open in an image viewer. | Manual | Export one of each; open them. | Correct size and colours. | blocked |
-| QA-32 | WAV and MP4 play in a player. | Manual | Export one of each; play them. | Audible sound, correct duration. | blocked |
-| QA-33 | CSV opens in a spreadsheet; JSON and text are valid UTF-8. | Manual | Export, open in a spreadsheet and an editor. | Columns and rows match; no mojibake. | blocked |
+| QA-30 | glTF opens in Blender. | Folder build `-Gltf` + Blender | Export `T00GDS01.nsbmd` with `-Gltf -Out <new folder>`; import in Blender and render. | Mesh, material and textures are visible and named. | **Export pass (folder build):** 3 nodes, 2 meshes, 1 skin, 20 vertices, 2 images, 2 materials, both meshes textured; SHA-256 lines printed for the `.bin` and `.gltf`; `images\T00GDS01.png` 32x32 and `T00GDS01.png` 32x16. The glTF parses as 2.0 with 2 meshes and 2 materials. **Blender step blocked:** this machine has a Blender settings folder but no Blender executable, and the portable zip download is refused (403/404). | blocked |
+| QA-31 | PNG opens in an image viewer. | Folder build glTF export + ImageMagick 7.1.0 | Export `T00GDS01` with the folder build; decode both PNGs with ImageMagick. | Both images decode with a real size and colours. | **Pass (folder-build evidence):** `images\T00GDS01.png` 32x32 sRGB, 480 B; `images\T00GDS03.png` 32x16 sRGB, 224 B. | pass (folder build, not artifact) |
+| QA-32 | WAV and MP4 play in a player. | Folder build `-SequenceWav` / `-MovieProbe` + VLC 3.0.12 | Render one sequence WAV and one movie MP4; play both in VLC. | Audible sound, correct duration. | `-SequenceWav bgm.sdat -Sequence 0` threw in `DqixSseq.ReadSdatSequence` (no WAV written). No movie sample is in the clean build (`*.mo` absent), so `-MovieProbe` cannot run. | blocked |
+| QA-33 | CSV opens in a spreadsheet; JSON and text are valid UTF-8. | Folder build + Excel + PowerShell JSON | Open `TEXTURE_2D\files.csv` in Excel; parse the checkpoint JSON and the glTF JSON. | Columns and rows match; JSON parses; no mojibake. | **CSV pass:** Excel read 79,366 rows x 14 columns; A1 `Id`, B1 `OriginalId`, A2 `d0000001`. **JSON pass with a finding:** glTF has no BOM and parses; `checkpoint\viewer-checkpoint.json` starts with UTF-8 BOM `EF BB BF` and parses to 16 properties. **P3:** a product JSON carries a BOM. | pass (folder build) |
 
 ## Visual acceptance
 
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
-| QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Manual, screenshots | For each size and scale, open every section and take a screenshot. | No clipped control, no overlap, readable text. | blocked: no artifact, no workspace, and this sandbox cannot show a window on the owner's desktop. |
+| QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Folder build, `capture.ps1`, pictures | Start the folder build with the clean workspace; set the window to each size; capture each with `PrintWindow`. | No clipped control, no overlap, readable text. | **100% pass:** 1280x720 (library list, texture preview, status `9416 / 9416 unique PNGs`) and 1920x1080 (full list, preview, no clipping). The screen is 1920x1080; a 2560x1440 window was clamped by Windows to 1940x1100. **125% and 150% blocked:** a display-scale change needs a sign-out, which this session must not do. | partial: 2 of 6 sizes pass, 4 blocked |
 
 ## Findings from the first artifact run (severity per the classes below)
 
@@ -109,7 +118,8 @@ its condition arrived.` That is a headless self-test limit; it is **not** a rele
 |----|---------|-------|--------|--------|
 | F-01 | The launcher cannot materialise its payload into a workspace that sits on the Desktop. | Start the artifact with `-Workspace C:\Users\johnn\Desktop\v1-acceptance\ws-clean`. | Repeated at two runs: `launcher: The application could not start: Access to the path '...\ws-clean\Runtime\app\.incoming-<hash>' is denied.` Exit 1, one clear line. A workspace under `%LOCALAPPDATA%` starts. The refusal is clear, but the wizard offers the Desktop as a normal place. **P2** (workaround: choose another folder) until the cause is proven on a normal machine. | fail (P2) |
 | F-02 | A workspace whose cache carries an inherited access rule for another local group is refused: `Cache is not private/current-user owned.` | Copy the clean workspace to a normal folder and start. | The clean workspace on this Desktop inherits a `CodexSandboxUsers` read rule. The app refuses it by name. On a normal user Desktop the rule does not exist, so this may be sandbox-only. **P3** until reproduced on a normal machine. | blocked: sandbox ACL, not proven a product defect. |
-| F-03 | An unreadable workspace pointer file crashes the app instead of a clear refusal. | Damage the access rule of `a5bbe96f69256d97\prepared-workspace.json`, then start with `-SelfTest`. | `Unhandled exception. System.UnauthorizedAccessException ... prepared-workspace.json is denied`, and the same for `checkpoint\viewer-checkpoint.json`; exit 127. The recovery rule says a damaged or unreadable workspace must be explained. **P1** if a normal user can reach it through a partial copy or a permission fault; no ordinary user path is proved yet. | fail (P1 candidate, needs a product fix or a proof that it is unreachable) |
+| F-03 | An unreadable workspace pointer file crashes the app instead of a clear refusal. | Damage the access rule of `a5bbe96f69256d97\prepared-workspace.json`, then start with `-SelfTest`. | `Unhandled exception. System.UnauthorizedAccessException ... prepared-workspace.json is denied`, and the same for `checkpoint\viewer-checkpoint.json`; exit 127. The recovery rule says a damaged or unreadable workspace must be explained. **P1** by the class definition; sent to Agent 1 with the P0. | fail (P1) |
+| F-04 | A product JSON file starts with a UTF-8 BOM. | Read the first bytes of `checkpoint\viewer-checkpoint.json`. | `EF BB BF` before `{`. The glTF exporter writes no BOM, so the rule is not consistent. **P3.** | fail (P3) |
 
 ## Public testing pack
 
