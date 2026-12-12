@@ -208,6 +208,25 @@ if (Test-Path $diag) {
     Write-Output 'DEFECT D-8 map load timeout in self-test => SKIPPED :: no SELFTEST.txt (see D-6)'
 }
 
+# D-9 The refusal rule (F-08): every sentence names the path, the attempt and the reason.
+# The five cases live in DqixRefusalCases.ps1, the same file Check-DqixRefusalWording.ps1 uses.
+if ($SkipWorkspaceChecks) {
+    Write-Output 'DEFECT D-9 refusal wording => SKIPPED :: -SkipWorkspaceChecks was given'
+} else {
+    . (Join-Path $PSScriptRoot 'DqixRefusalCases.ps1')
+    $cases = Invoke-DqixRefusalCases -Exe $Exe -Workspace $Workspace -Model $Model -Seconds $BoundedSeconds
+    $wordingFailed = @($cases | Where-Object { !$_.Skipped -and !$_.Pass })
+    $wordingRan = @($cases | Where-Object { !$_.Skipped })
+    foreach ($case in $cases) {
+        $caseState = if ($case.Skipped) { 'SKIPPED' } elseif ($case.Pass) { 'PASS' } else { 'FAIL' }
+        Write-Output ("WORDING " + $case.Id + " " + $case.Name + " => " + $caseState + " :: path=" + $case.PathNamed + " attempt=" + $case.AttemptNamed + " reason=" + $case.ReasonNamed + " :: " + $case.Sentence)
+        if ($case.Note) { Write-Output ("  NOTE: " + $case.Note) }
+    }
+    Write-Output ("WORDING: " + ($wordingRan.Count - $wordingFailed.Count) + " of " + $wordingRan.Count + " refusals meet the rule.")
+    $state9 = if ($wordingFailed.Count -eq 0) { 'ABSENT' } else { 'REPRODUCED' }
+    Say-State 'D-9' 'refusal wording' $state9 ($wordingFailed.Count.ToString() + " of " + $wordingRan.Count + " fail: " + (($wordingFailed | ForEach-Object { $_.Id }) -join ', '))
+}
+
 # Manual steps that a script cannot run here: preparation (needs 20 to 40 minutes and 10 GB) and the
 # four-minute export-check waits. The exact commands live in docs/release/ACCEPTANCE_MATRIX.md.
 Write-Output 'MANUAL F-02 cache permissions: copy a workspace, run -SelfTest, expect "Cache is not private/current-user owned." until icacls gives the cache an explicit owner rule.'

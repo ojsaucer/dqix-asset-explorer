@@ -129,6 +129,13 @@ wrap it in a try/catch that logs and continues. P0 by the class rule: a crash at
 Both calls, word for word, with the artifact and with `d8624d7`: `docs\release\P0-COMPARISON.md`.
 Receipts: `start-paths-artifact-2026-12-12.txt`, `start-paths-head-2026-12-12.txt`.
 
+**Exact call site, for the fix without a hunt: `docs\release\F-09-CALL-SITE.md`.** In
+`src\DqixDesktop\Program.cs` at `d8624d7`: line 726 creates the viewer (the first control on the
+thread), line 775 calls `SetUnhandledExceptionMode` and throws, line 786 is `Application.Run`. The
+correct order already exists twice: line 321 (`MovieProbe`, before `new Form()` on 322) and line 802
+(`SelfTest`, before the viewer on 850). `-SelfCheck` returns at line 750, before 775, so it cannot see
+the fault.
+
 ## 7. F-08 is P1: four of five refusals name the wrong thing (rule and cases)
 
 `docs\release\REFUSAL_RULE.md` states the rule and lists the five cases with the sentences the user
@@ -136,6 +143,13 @@ sees. On `d8624d7`, **1 of 5 meets it**: the read-only destination is correct; t
 folder, the damaged model, the unreadable workspace pointer and the non-private cache each name the
 wrong action or reason, or drop them. The real sentences already exist in the writer and reader; the
 mapping drops them. Raised from P2 to **P1**.
+
+It is now a machine check, so each build has a number: `Check-DqixKnownDefects.ps1` runs D-9 and
+prints `WORDING: 1 of 5 refusals meet the rule` on `d8624d7` (`DEFECT D-9 ... => REPRODUCED ::
+4 of 5 fail: F-05b, F-07, F-03, F-02`), with one line per case saying which of path, attempt and
+reason is missing. The five cases live in `tests\qa\DqixRefusalCases.ps1`; both the defect driver
+and `Check-DqixRefusalWording.ps1` use it, so they cannot drift. When the mapping passes the real
+sentence through, this line turns green without a code change in QA.
 
 ## 8. What QA needs
 

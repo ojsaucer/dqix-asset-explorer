@@ -65,3 +65,17 @@ powershell -NoProfile -File tests\qa\Check-DqixRefusalWording.ps1 -Exe <build>\D
 
 It prints the five sentences and `SUMMARY: n of 5 cases meet the rule`, and exits non-zero while any
 case fails.
+
+## The same rule in the defect driver
+
+`Check-DqixKnownDefects.ps1` runs D-9 with the same five cases from `tests\qa\DqixRefusalCases.ps1`,
+the file both tools share. Each build gets one line per case:
+
+```
+WORDING F-05b used export destination => FAIL :: path=True attempt=False reason=False :: Cannot use ...
+WORDING: 1 of 5 refusals meet the rule.
+DEFECT D-9 refusal wording => REPRODUCED :: 4 of 5 fail: F-05b, F-07, F-03, F-02
+```
+
+The flags are the whole judgement: the sentence contains the path, a word for the attempt, and a
+word for the reason. A green line needs no reading, and no change in QA when the mapping is fixed.

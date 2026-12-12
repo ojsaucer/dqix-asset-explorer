@@ -41,6 +41,15 @@ workflow cannot run until the P0 is fixed.
 | QA approval | **not given** | Not given while a P0 and two P1s are open |
 | Owner publication decision | pending | Owner's call after QA approval |
 
+## How a start is proved
+
+**A start path that opens no window is not the start path a user takes.** Both headless modes were
+green while the real start failed: `-SelfTest` skipped the workspace guard (QA-03), and `-SelfCheck`
+returns before the normal start sets its exception mode (F-09). So every guard or startup fix needs
+one test through the real window. That test is `tests\qa\Compare-DqixStartPaths.ps1`: it starts the
+normal path on a private desktop, prints the dialog text word for word, and runs `-SelfTest` on the
+same workspace. A green `-SelfCheck` or `-SelfTest` is not that test.
+
 ## What a beta would ship with, and on which build
 
 | Area | Evidence | Build | Delivered on the artifact? |

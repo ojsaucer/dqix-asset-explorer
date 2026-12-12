@@ -86,9 +86,15 @@ Defect retest with the committed synthetic model (`tests\qa\Check-DqixKnownDefec
 | D-5 corrupt model | **MISNAMED** | exit 2, destination absent, `Cannot use the path in the message below...`. The cause is dropped. F-08. |
 | D-6 silent self-test | **REPRODUCED** | 60 s, no output, no report, killed. Still open. |
 | D-7 export checks | **FAIL (no completion)** | 900 s budget: killed at the budget. 5 lines, 444 characters; last line `Resolved rows: 268, map rows: 268`; no `GAMEPLAY rows` line and no save folder. The mode resolves the rows and then prints nothing for 15 minutes. |
+| D-9 refusal wording (F-08) | **REPRODUCED** | Machine check, same five cases every build: **1 of 5** names the path, the attempt and the reason. F-05a passes. F-05b names the path but its attempt and reason are the workspace sentence; F-07 names no path (`the path in the message below`) and no cause; F-03 reports a denied read as `Cannot write to`; F-02 never names the cache. |
 
 This build is **not** the artifact. Nothing in this table changes an artifact row, and the artifact
 rows stay blocked until a new hash lands.
+
+The wording rule is now a number per build, not a reading: `Check-DqixKnownDefects.ps1` prints one
+`WORDING` line per case (path, attempt, reason) and `WORDING: n of 5 refusals meet the rule`, then
+`DEFECT D-9 ... => REPRODUCED` while any case fails. `Check-DqixRefusalWording.ps1` runs the same
+five cases from the same file, `DqixRefusalCases.ps1`, and writes a receipt.
 
 ### What changed between the two folder builds
 
