@@ -51,21 +51,28 @@
           Link="dotnet\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
-    <None Include="..\..\apicula-latest-windows\apicula.exe;..\..\apicula-latest-windows\LICENSE.txt;..\..\apicula-latest-windows\SOURCE.txt"
+    <None Include="..\..\apicula-latest-windows\LICENSE.txt;..\..\apicula-latest-windows\SOURCE.txt"
           Link="apicula-latest-windows\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
           Condition="Exists('..\..\apicula-latest-windows\apicula.exe')" />
+    <!-- The converter and the movie decoder ride inside the exe, so a single file needs nothing beside it.
+         The first run writes them into <workspace>\Runtime\tools and checks the hash. -->
+    <EmbeddedResource Include="..\..\apicula-latest-windows\apicula.exe"
+          LogicalName="DQIXAssetExplorer.Tools.apicula.exe"
+          Condition="Exists('..\..\apicula-latest-windows\apicula.exe')" />
+    <EmbeddedResource Include="..\..\tools\ffmpeg\ffmpeg.exe"
+          LogicalName="DQIXAssetExplorer.Tools.ffmpeg.exe"
+          Condition="Exists('..\..\tools\ffmpeg\ffmpeg.exe')" />
     <!-- Movies: the app decodes .mods with its own FFmpeg, beside the executable, so it does not
          depend on whatever ffmpeg happens to be first on PATH. The licence text that build
          carries ships next to it. -->
     <!-- The decoder stays a file beside the published exe (ExcludeFromSingleFile), so the launcher can
          place it in the workspace Runtime\tools folder with its licence and build note. -->
-    <None Include="..\..\tools\ffmpeg\ffmpeg.exe;..\..\tools\ffmpeg\LICENSE.txt;..\..\tools\ffmpeg\README.txt"
+    <None Include="..\..\tools\ffmpeg\LICENSE.txt;..\..\tools\ffmpeg\README.txt"
           Link="%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest"
-          ExcludeFromSingleFile="true"
           Condition="Exists('..\..\tools\ffmpeg\ffmpeg.exe')" />
   </ItemGroup>
   <ItemGroup>

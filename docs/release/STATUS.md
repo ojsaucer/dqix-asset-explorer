@@ -41,9 +41,25 @@ It passed the workspace guard with `Program.cs:716` on the normal start path, so
 build. No window was opened: `-SelfCheck` reaches the same guard and every section without one. The
 windowed start is still unmeasured here.
 
-**Second finding from the same run.** The exe alone, copied to an empty folder, stops with
-`The application build output is incomplete: the model code identity needs four files.` The artifact is
-not one file: it needs its `.cs` copies beside it. That is the embedding item, still open.
+**Second finding from the same run, now fixed.** The exe alone, copied to an empty folder, used to stop
+with `The application build output is incomplete: the model code identity needs four files.` The model
+code identity now binds four parts: the exe hash, the module id, the assembly version and the runtime
+version. The converter and the movie decoder ride inside the exe and the first run writes them into
+`<workspace>\Runtime\tools` with a hash check (`apicula.exe` `b546d359…597d8`, `ffmpeg.exe`
+`6e1e81c2…15d15d`).
+
+**The lone exe now runs, measured 2026-12-12.** Copied alone into an empty folder it ran
+`-Workspace ws-prep3 -SelfCheck` → `SELF-CHECK: all sections opened`, exit 0, and wrote both tools into
+the build's `Runtime\tools` with the hashes above. The same single file then exported a textured model:
+`-Gltf …\T00GDS01.nsbmd -Out …` → 1 mesh, 1 skin, 1 material, 1 image, `1 of 1 mesh(es) textured`,
+exit 0. A movie conversion through the embedded decoder has **not** been run.
+
+| Field | Value |
+|---|---|
+| Path | `src\DqixDesktop\bin\Release\net10.0-windows\win-x64\publish\DQIXAssetExplorer.exe` |
+| Size | 298,275,670 bytes |
+| SHA-256 | `e8a5326c6be9d9d1223ef13798f083f49b2bcb1909f3f1fe4a6074ff580cea17` |
+| Publish folder | 15 files: the exe, three JSON rule files, nine `.cs` helper copies, two licence texts. The exe does not need them; the folder is not one file yet. |
 - Contents audit: **not a single file yet.** The publish folder holds 18 files: the exe, `apicula-latest-windows\apicula.exe`, `tools\ffmpeg\ffmpeg.exe`, three JSON rule files, two licence texts, and nine `.cs` helper copies that the build copies but the app does not read at run time.
 
 ## Clean preparation run of record, 2026-12-12

@@ -26,6 +26,62 @@ namespace Dqix.Working
         public const string ConverterLeafName = "apicula.exe";
         public const string MovieConverterLeafName = "ffmpeg.exe";
         public const string BundleBaseVariable = "DOTNET_BUNDLE_EXTRACT_BASE_DIR";
+        // The tools ride inside the published exe. A single file has nothing beside it, so the first run
+        // writes each one into the workspace tool folder and checks its hash before it is used.
+        public const string ApiculaResourceName = "DQIXAssetExplorer.Tools.apicula.exe";
+        public const string FfmpegResourceName = "DQIXAssetExplorer.Tools.ffmpeg.exe";
+        public const string ApiculaSHA256 = "b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8";
+        public const string FfmpegSHA256 = "6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d";
+
+        /// <summary>
+        /// Writes the embedded converter and movie decoder into <c>&lt;workspace&gt;\Runtime\tools</c> when
+        /// they are not there, or when the file present is not the shipped bytes. A source-tree build
+        /// carries no embedded copy: it keeps the files beside the exe and this does nothing.
+        /// </summary>
+        public static void EnsureBundledTools(string workspaceRoot)
+        {
+            if (String.IsNullOrWhiteSpace(workspaceRoot)) return;
+            string tools = Path.Combine(Path.Combine(Path.GetFullPath(workspaceRoot), RuntimeFolderName), ToolsFolderName);
+            EnsureOne(tools, ApiculaResourceName, Path.Combine(ConverterFolderName, ConverterLeafName), ApiculaSHA256);
+            EnsureOne(tools, FfmpegResourceName, MovieConverterLeafName, FfmpegSHA256);
+        }
+
+        static void EnsureOne(string toolsFolder, string resourceName, string relativeTarget, string expected)
+        {
+            System.Reflection.Assembly assembly = System.Reflection.Assembly.GetEntryAssembly() ?? System.Reflection.Assembly.GetExecutingAssembly();
+            using (Stream embedded = assembly.GetManifestResourceStream(resourceName))
+            {
+                if (embedded == null) return;
+                string target = Path.Combine(toolsFolder, relativeTarget);
+                try
+                {
+                    if (File.Exists(target) && String.Equals(Hash(target), expected, StringComparison.OrdinalIgnoreCase)) return;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    string part = target + ".part";
+                    using (FileStream output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
+                        embedded.CopyTo(output);
+                    if (!String.Equals(Hash(part), expected, StringComparison.OrdinalIgnoreCase))
+                    {
+                        File.Delete(part);
+                        throw new InvalidDataException("The embedded tool does not match its recorded hash: " + relativeTarget);
+                    }
+                    if (File.Exists(target)) File.Delete(target);
+                    File.Move(part, target);
+                }
+                catch (Exception error)
+                {
+                    if (error is InvalidDataException) throw;
+                    throw new IOException("The workspace tools folder cannot be written: " + toolsFolder + ". Choose a workspace you can write to. Detail: " + error.Message);
+                }
+            }
+        }
+
+        static string Hash(string path)
+        {
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
 
         static string workspace;
 

@@ -27,6 +27,10 @@ public sealed class DqixModelOptions
     public string ConverterPath;
     public readonly List<string> PreviewProtectedDirectories = new List<string>();
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
+    // A single-file build has no helper sources beside it. The compiled app then binds its own build
+    // identity instead: the module id, the assembly version and the runtime version. Startup fills this;
+    // the counts below treat both dictionaries as one identity.
+    public readonly Dictionary<string, string> CompiledIdentity = new Dictionary<string, string>(StringComparer.Ordinal);
 }
 // Identity for an animation member: the source path relative to the workspace, the
 // container chain above it, and the member's native kind. The leaf name stays a display
@@ -459,8 +463,9 @@ public sealed class DqixModelResources
             : LocalPath(codeDirectory, @"apicula-latest-windows\apicula.exe");
         Check(File.Exists(tool), "The verified Apicula converter is not beside the application, in the workspace Runtime folder, or in the bundle extraction folder.");
         Check(!tool.StartsWith("\\\\", StringComparison.Ordinal) && tool.IndexOf(':', 2) < 0, "The converter path must be a local file.");
-        Check(options.HelperHashes.Count >= 4, "Model helpers are not startup-bound.");
-        codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())));
+        Check(options.HelperHashes.Count + options.CompiledIdentity.Count >= 4, "Model helpers are not startup-bound.");
+        codeIdentity = Key(String.Join("\n", options.HelperHashes.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant())
+            .Concat(options.CompiledIdentity.OrderBy(e => e.Key, StringComparer.Ordinal).Select(e => e.Key + ":" + e.Value.ToLowerInvariant()))));
     }
     static string Identity(DqixModelContext c)
     {

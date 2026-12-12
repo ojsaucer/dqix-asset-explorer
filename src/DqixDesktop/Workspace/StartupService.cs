@@ -112,6 +112,9 @@ namespace Dqix.Working
             // The converter is resolved once, here: the workspace Runtime folder, then the application
             // folder, then the folder a single-file bundle extracted itself into. A published single
             // file has no converter beside it, so this is the rule that finds it.
+            // A single-file bundle carries its tools inside itself. Write them into the workspace first,
+            // so the converter lookup below finds them.
+            DqixRuntimeLayout.EnsureBundledTools(dataWorkspace);
             modelOptions.ConverterPath = DqixRuntimeLayout.FindConverter(dataWorkspace, AppDomain.CurrentDomain.BaseDirectory);
             // The preview cache stays inside the data workspace, as the launcher sets it. The
             // workspace guard refuses a cache elsewhere, and that refusal is kept.
@@ -133,7 +136,10 @@ namespace Dqix.Working
                 string file = Path.Combine(modelOptions.CodeDirectory, name);
                 if (File.Exists(file)) modelOptions.HelperHashes[name] = Identity(file).SHA256;
             }
-            if (modelOptions.HelperHashes.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four files.");
+            // Four bound parts, not four files: a single-file build has only the exe beside it, so its
+            // module id, assembly version and runtime version bind the model code identity there.
+            BindCompiledIdentity(modelOptions);
+            if (modelOptions.HelperHashes.Count + modelOptions.CompiledIdentity.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four bound parts.");
             library.ModelOptions = modelOptions;
             // The glTF export resolves a material's missing texels through the same library, so a saved
             // file is textured like the preview instead of only inside the window.
@@ -170,6 +176,15 @@ namespace Dqix.Working
             };
             progress("Ready");
             return result;
+        }
+
+        /// <summary>The compiled build identity, for a build that ships no helper sources. Startup fills it.</summary>
+        public static void BindCompiledIdentity(DqixModelOptions options)
+        {
+            System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly() ?? System.Reflection.Assembly.GetExecutingAssembly();
+            options.CompiledIdentity["assembly.module"] = entry.ManifestModule.ModuleVersionId.ToString("N");
+            options.CompiledIdentity["assembly.version"] = entry.GetName().Version.ToString();
+            options.CompiledIdentity["assembly.runtime"] = Environment.Version.ToString();
         }
 
         /// <summary>

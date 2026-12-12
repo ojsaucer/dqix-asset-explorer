@@ -280,6 +280,28 @@ library stage still throws when `.nsbmd` rows are 0, so a real gap cannot pass.
    malformed line (`$hashes['a.cs','b.cs']`). The launcher could not parse the file, so the build failed
    its last check. It is now two calls. All 333 root `*.ps1` files parse.
 
+### Single-file identity and embedded tools
+
+Item 4 of §9 is partly done. The model code identity was bound to four files beside the exe, which a
+single file cannot have. It now binds four parts: the exe hash, `Modules[0].ModuleVersionId`, the assembly
+version and `Environment.Version` (`DqixModelOptions.CompiledIdentity`, filled by
+`StartupService.BindCompiledIdentity`). The count is four bound parts, not four files; a directory build
+still hashes its files as before.
+
+`apicula.exe` and `ffmpeg.exe` are `EmbeddedResource` in `DqixDesktop.csproj` and
+`DqixRuntimeLayout.EnsureBundledTools` writes them on first use into `<workspace>\Runtime\tools`
+(`apicula-latest-windows\apicula.exe`, `ffmpeg.exe`) through a `.part` file, hash check, and delete of a
+bad file. A workspace that cannot be written gets one sentence naming the folder.
+
+Measured on the published single file, 298,275,670 bytes, SHA-256 `e8a5326c…0cea17`:
+
+- alone in an empty folder, `-Workspace ws-prep3 -SelfCheck` → `SELF-CHECK: all sections opened`, exit 0;
+- both tools written into the build's `Runtime\tools` with the recorded hashes;
+- `-Gltf …T00GDS01.nsbmd -Out …` → 1 mesh, 1 skin, 1 material, 1 image, 1 of 1 mesh textured, exit 0.
+
+Not done: a movie conversion through the embedded decoder, and the publish folder still carries the three
+JSON files and the nine `.cs` copies. The exe does not read them; removing them is the remaining tidy-up.
+
 ### Defect that outranks the embedding
 
 Notes 55 and 56 describe a release defect in the preparation identity: a build can carry a stage folder

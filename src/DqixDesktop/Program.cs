@@ -2331,6 +2331,7 @@ namespace Dqix
             options.Workspace = Path.GetFullPath(workspace);
             options.CodeDirectory = Path.GetFullPath(codeDirectory);
             options.CacheDirectory = Path.Combine(options.Workspace, "VIEWER_USER_DATA", "model-cache");
+            DqixRuntimeLayout.EnsureBundledTools(options.Workspace);
             options.ConverterPath = DqixRuntimeLayout.FindConverter(options.Workspace, options.CodeDirectory);
             foreach (string name in new string[] { "DQIXAssetExplorer.exe", "DQIXAssetExplorer.dll", "DQIXAssetExplorer.deps.json", "DQIXAssetExplorer.runtimeconfig.json" })
             {
@@ -2342,7 +2343,8 @@ namespace Dqix
                 string file = Path.Combine(options.CodeDirectory, name);
                 if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
             }
-            if (options.HelperHashes.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four files.");
+            Dqix.Working.StartupService.BindCompiledIdentity(options);
+            if (options.HelperHashes.Count + options.CompiledIdentity.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four bound parts.");
             return options;
         }
 
