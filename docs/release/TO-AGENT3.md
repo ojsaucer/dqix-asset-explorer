@@ -39,6 +39,21 @@ characters, the first line is `Data workspace: C:\Users\johnn\AppData\Local\v1-a
 `%TEMP%\v1-04-export-check-*` was reported. Receipt:
 `known-defects-437244b-2026-12-12.txt`.
 
+**900 s budget on the same build (receipt `exportchecks-437244b-900s.txt`):** the mode was killed at
+the budget. It printed five lines and then nothing:
+
+```
+Data workspace: C:\Users\johnn\AppData\Local\v1-acceptance\ws-clean (parameter)
+Checkpoint: ...\a5bbe96f69256d97\b-251d452f2153\checkpoint\viewer-checkpoint.json
+Manifests: ...\TEXTURE_LIBRARY
+Cache: ...\startup-cache state=warm
+Resolved rows: 268, map rows: 268
+```
+
+No `GAMEPLAY rows` line and no save folder in 15 minutes. So the work after the row count is the
+place it stops, and that step has no progress line yet. A line before it starts (and one after each
+pump) would tell a tester whether it is working or waiting.
+
 ## P2: after preparation the window asks the user to start it again
 
 When preparation ends, the window says, word for word:

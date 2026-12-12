@@ -30,7 +30,7 @@ workflow cannot run until the P0 is fixed.
 
 | Condition | State | Evidence |
 |-----------|-------|----------|
-| No known P0 | **fail** | P0: the packaged exe rejects the workspace its own launcher prepared inside it (QA-03) |
+| No known P0 | **fail** | P0: the packaged exe rejects the workspace its own launcher prepared inside it (QA-03). The guard fix is in source at `1a40b28`, and the next start then fails on the exception mode (**F-09**, P0) |
 | No known P1 | **fail** | F-03 unreadable workspace metadata; F-05 read-only or used export destination. On folder build `292fc04e…` (source `437244b`) the read-only half is fixed and the crash is gone; the artifact still has both. |
 | Fresh-user workflow end to end | **blocked** | First start cannot open a workspace; the rest of the path is proven (QA-20, QA-25, exports) |
 | One verified executable | **fail** | The newest file is `93bd5d8a…` and it carries the P0; no fix has landed |
@@ -68,7 +68,8 @@ workflow cannot run until the P0 is fixed.
 |----|----------|-----|
 | QA-03 | **P0** | The artifact refuses every prepared workspace because the launcher puts its runtime inside the workspace and the guard rejects it. |
 | F-03 | **P1** | An unreadable `prepared-workspace.json` or checkpoint throws `UnauthorizedAccessException`, exit 127. |
-| QA-23 / F-05 | **P1** | An export into a folder that cannot be written, or that already holds files, throws an unhandled exception with a stack trace, exit 127. |
+| QA-23 / F-05 | **P1** | An export into a folder that cannot be written, or that already holds files, throws an unhandled exception with a stack trace, exit 127. On `437244b` the read-only case is fixed; the used folder gives the wrong sentence (F-08). |
+| F-09 | **P0** | At source head `d8624d7` the viewer opens, then `Thread exception mode cannot be changed once any Controls are created on the thread.` blocks the start. No artifact has the guard fix; the next one must also carry this fix. |
 
 ## Known issues a tester could accept
 
@@ -78,7 +79,7 @@ workflow cannot run until the P0 is fixed.
 | F-02 | P2 | A workspace with an inherited access rule for another group is refused as not private; a plain copy needs the cache ACL set. |
 | F-06 | P2 | After preparation the window says to restart. |
 | F-07 | P2 | A model with damaged bytes stops the export with a stack trace; no partial export is written. On build `292fc04e…` it exits 2 with one sentence, but the sentence names a workspace, not the damaged file (see F-08). |
-| F-08 | P2 | A refusal replaces the real cause with a fixed workspace sentence: a used export folder and a damaged model both read `Cannot use <path>. Its contents are not readable as a prepared workspace or checkpoint.` A denied read is reported as `Cannot write to …`. |
+| F-08 | P1 | Four of five refusals name the wrong action or reason, or no path: read-only destination (correct), used folder, damaged model, unreadable pointer, non-private cache. Rule and the five sentences: `REFUSAL_RULE.md`. |
 | F-04 | P3 | `checkpoint\viewer-checkpoint.json` starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
 
 ## Limits of this statement
@@ -88,7 +89,9 @@ workflow cannot run until the P0 is fixed.
 - The self-test is **unexplained**: seven runs printed nothing and wrote no `SELFTEST.txt`. A build at
   `b29cadf` refuses the workspace (`no prepared workspace`, exit 2), and the integration tree has no
   `AutoFlush` line while its build is silent, so that line is excluded. This row is not passed.
-- `-ExportChecks` is silent in three bounded runs; it is reported to Agent 3 and is not evidence.
+- `-ExportChecks` is not evidence: on the newest build it prints five lines, then nothing for 15
+  minutes (`Resolved rows: 268, map rows: 268`, no save folder, killed at the 900 s budget). Reported
+  to Agent 3.
 - One screen size was clamped by the monitor; Blender import is in the owner's test batch.
 - The machine had 0 bytes free at one point, which stopped a gate run; with space cleared the gates
   pass. A fresh preparation needs about 10 GB; 43 GB is free now, but no new artifact exists.
@@ -99,7 +102,7 @@ workflow cannot run until the P0 is fixed.
 ## Counts
 
 26 real-input rows: **10 pass, 6 fail, 6 blocked, 2 deferred, 2 partial**. Synthetic rows: **3 pass,
-1 fail** (SYN-1 to SYN-4). P0 open: 1 (artifact). P1 open: 2 (artifact). On the newest folder
-build the read-only half of F-05 is fixed and F-03 no longer crashes; both keep a wording fault
-(F-08). P2 open: F-01, F-02, F-06, F-07, F-08.
+1 fail** (SYN-1 to SYN-4). P0 open: 2 (QA-03 in the artifact; F-09 at source head `d8624d7`).
+P1 open: 3 (F-03, F-05, F-08). On the newest folder build the read-only half of F-05 is fixed and
+F-03 no longer crashes; the remaining fault is the wording (F-08). P2 open: F-01, F-02, F-06, F-07.
 Receipts: `C:\Users\johnn\Desktop\v1-acceptance\evidence`, indexed in `EVIDENCE_INDEX.md`.

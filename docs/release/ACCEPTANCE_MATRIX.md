@@ -24,9 +24,10 @@ later run or another agent must supply the input).
 | Public testing pack | 1 | 0 | 0 | 0 |
 
 Totals: **10 pass, 6 fail, 6 blocked, 2 deferred and 2 partial** (26 rows). Findings:
-**P0** (QA-03), **P1** (F-03 unreadable workspace file, F-05 read-only export destination),
-**P2** (F-01 launcher payload on a Desktop workspace) and **P3** (F-04, a JSON BOM). F-02 is the
-inherited-ACL refusal, still blocked. P0 and P1 block a public beta.
+**P0** (QA-03 the artifact's workspace guard; F-09 the next start's exception mode), **P1** (F-03
+unreadable workspace file, F-05 export destination, F-08 refusals that name the wrong thing),
+**P2** (F-01 launcher payload on a Desktop workspace, F-02 non-private cache, F-06 restart, F-07
+damaged model) and **P3** (F-04, a JSON BOM). P0 and P1 block a public beta.
 
 The counts are updated at the end of every QA run. The detail rows below are the record.
 
@@ -40,8 +41,10 @@ and printed 45 page lines with `SCALE CHECKS: 0 finding(s)`. `-ExportChecks` fro
 `v1-04-export-check-*` folder, so the mode cannot serve as QA evidence yet. Its waits are not
 changed. The export evidence in QA-30 to QA-33 stays the folder-build checks with ImageMagick,
 Excel, ffmpeg and VLC. On folder build `292fc04e…` (source `437244b`) the mode is **no longer
-silent**: it printed `Data workspace: … (parameter)` and 442 characters in total, then did not
-finish in 300 s. It never reached the `GAMEPLAY rows` line, so it is still not evidence.
+silent**: it printed five lines (444 characters) and then stopped producing output. A 900 s run was
+killed at the budget; the last line is `Resolved rows: 268, map rows: 268`, no `GAMEPLAY rows` line
+appeared, and no save folder was made. The mode is therefore not evidence, and the first long
+operation after the row count has no progress line.
 
 ## Artifact identity (Master Directive QA-01)
 
@@ -82,7 +85,7 @@ Defect retest with the committed synthetic model (`tests\qa\Check-DqixKnownDefec
 | D-4 used export destination | **MISNAMED** | exit 2: `Cannot use ...\used. Its contents are not readable as a prepared workspace or checkpoint.` The real sentence, `already holds files`, is dropped. F-08. |
 | D-5 corrupt model | **MISNAMED** | exit 2, destination absent, `Cannot use the path in the message below...`. The cause is dropped. F-08. |
 | D-6 silent self-test | **REPRODUCED** | 60 s, no output, no report, killed. Still open. |
-| D-7 export checks | **INCOMPLETE** | no longer silent: 442 characters, first line `Data workspace: … (parameter)`, then no completion in 300 s. It does not print the `GAMEPLAY rows` line, so it is still not evidence. |
+| D-7 export checks | **FAIL (no completion)** | 900 s budget: killed at the budget. 5 lines, 444 characters; last line `Resolved rows: 268, map rows: 268`; no `GAMEPLAY rows` line and no save folder. The mode resolves the rows and then prints nothing for 15 minutes. |
 
 This build is **not** the artifact. Nothing in this table changes an artifact row, and the artifact
 rows stay blocked until a new hash lands.
@@ -96,6 +99,22 @@ rows stay blocked until a new hash lands.
   Both runs used the same committed dataset, so the difference is in the build. No retail asset was
   re-exported, so this is a build-to-build observation, not a withdrawn pass.
 - Both new sentences in the export path are wrong for their case. See F-08.
+
+### Integration head d8624d7: the guard is fixed, a new start failure replaces it
+
+I also built the integration head here: 356 files, exe 162,816 bytes, SHA-256
+`b3dc1a348f2f5d33f181a2088d62604d6c7d516f006695032889a08894c321ef`. The same two start calls, on
+the same workspace, on a private desktop (`Compare-DqixStartPaths.ps1`; receipt
+`start-paths-head-2026-12-12.txt`):
+
+- The normal start **opens the workspace**: the viewer window `DQIX private library - original images
+  and previews` is created. The guard accepts `<ws>\Runtime\app\<hash>` as app-managed data.
+- A dialog still blocks the start: `DQIX Asset Explorer could not start.` then `Thread exception mode
+  cannot be changed once any Controls are created on the thread.` That is
+  `Application.SetUnhandledExceptionMode` called after a control exists. **F-09, P0.**
+- `-SelfTest` opens the workspace and fails only at the 120 s map wait, exit 1.
+
+Full comparison and the code path: `docs\release\P0-COMPARISON.md`.
 
 ## QA-05 synthetic acceptance dataset
 
@@ -219,10 +238,11 @@ Excel. See QA-30 to QA-33.
 | ID | Finding | Steps | Actual | Status |
 |----|---------|-------|--------|--------|
 | F-01 | The launcher cannot materialise its payload into a workspace that sits on the Desktop. | Start the artifact with `-Workspace C:\Users\johnn\Desktop\v1-acceptance\ws-clean`. | Repeated at two runs: `launcher: The application could not start: Access to the path '...\ws-clean\Runtime\app\.incoming-<hash>' is denied.` Exit 1, one clear line. A workspace under `%LOCALAPPDATA%` starts. The refusal is clear, but the wizard offers the Desktop as a normal place. **P2** (workaround: choose another folder) until the cause is proven on a normal machine. | fail (P2) |
-| F-02 | A workspace whose cache carries an inherited access rule for another local group is refused: `Cache is not private/current-user owned.` | Copy the clean workspace to a normal folder and start. | The clean workspace on this Desktop inherits a `CodexSandboxUsers` read rule. The app refuses it by name. On a normal user Desktop the rule does not exist, so this may be sandbox-only. **P3** until reproduced on a normal machine. | blocked: sandbox ACL, not proven a product defect. |
+| F-02 | A workspace whose cache carries an inherited access rule for another local group is refused: `Cache is not private/current-user owned.` | Enable inheritance on `startup-cache`, then `-SelfTest`; put the rule back after. | Reproduced on `d8624d7` without any sandbox: the check is `AreAccessRulesProtected` and the owner. The sentence no longer names the cache at all — it reads `Cannot use the path in the message below …` (F-08). The cache rule was restored (`protected=True`). **P2.** | fail (P2) |
 | F-03 | An unreadable workspace pointer file crashes the app instead of a clear refusal. | Damage the access rule of `a5bbe96f69256d97\prepared-workspace.json`, then start with `-SelfTest`. | `Unhandled exception. System.UnauthorizedAccessException ... prepared-workspace.json is denied`, and the same for `checkpoint\viewer-checkpoint.json`; exit 127. The recovery rule says a damaged or unreadable workspace must be explained. **P1** by the class definition; sent to Agent 1 with the P0. | fail (P1) |
 | F-04 | A product JSON file starts with a UTF-8 BOM. | Read the first bytes of `checkpoint\viewer-checkpoint.json`. | `EF BB BF` before `{`. The glTF exporter writes no BOM, so the rule is not consistent. **P3.** | fail (P3) |
-| F-08 | A refusal replaces the real cause with a workspace sentence. | `-Gltf` into a folder that already holds files; `-Gltf` on a model with 16 damaged bytes. | Both on build `292fc04e…`: exit 2, no stack, but the line is `Cannot use <path>. Its contents are not readable as a prepared workspace or checkpoint.` The writer's own sentence (`Export refused: "..." already holds files`) and the reader's cause (`MDL0 dictionary at 32 declares 0-byte entries`) are both dropped, and the advice points at the workspace. Cause: `Program.Refuse` prints a fixed sentence per exception type and discards the message. **P2**: a tester is sent to repair a workspace that is fine. | fail (P2) |
+| F-08 | A refusal replaces the real cause with a workspace sentence. | Five cases: read-only destination, used destination, damaged model, unreadable pointer, non-private cache. | On `d8624d7`, **1 of 5 meets the rule** (read-only). The used folder, damaged model and cache all read `Cannot use … not readable as a prepared workspace or checkpoint`; the unreadable pointer reads `Cannot write to …`. The writer's own sentences (`already holds files`, `MDL0 dictionary at 32 declares 0-byte entries`, `Cache is not private/current-user owned`) are dropped. Cause: `Program.Refuse` prints a fixed sentence per exception type and discards `error.Message`. Rule and all five sentences: `docs\release\REFUSAL_RULE.md`. **P1**: the user is sent to repair a workspace that is fine. | fail (P1) |
+| F-09 | The normal start throws after the viewer exists, so a dialog still blocks the first start. | Build `d8624d7`, normal start on the clean workspace, private desktop. | Viewer window created, then dialog `DQIX Asset Explorer could not start.` / `Thread exception mode cannot be changed once any Controls are created on the thread.` `Application.SetUnhandledExceptionMode` runs after a control exists. The artifact never reached this line: the guard refused first. **P0** (a crash at first start). | fail (P0) |
 
 ## Public testing pack
 
@@ -253,12 +273,13 @@ so the artifact rows stay blocked. Agent 1 has the P0 and the P1 (see `TO-AGENT1
 
 | ID | Severity | Where | One line |
 |----|----------|-------|----------|
-| QA-03 | P0 | artifact start | The launcher puts the app inside the workspace, then the workspace guard refuses it. |
-| F-03 | P1 | artifact start | An unreadable `prepared-workspace.json` or checkpoint throws `UnauthorizedAccessException`, exit 127. |
+| QA-03 | P0 | artifact start | The launcher puts the app inside the workspace, then the workspace guard refuses it. Fixed in source at `1a40b28`; no artifact has it. |
+| F-09 | P0 | normal start, `d8624d7` | The viewer window opens, then `Thread exception mode cannot be changed once any Controls are created on the thread.` blocks the start. |
+| F-03 | P1 | artifact start | An unreadable `prepared-workspace.json` or checkpoint throws `UnauthorizedAccessException`, exit 127. On `437244b` it is one sentence, but the sentence says `Cannot write to …` for a denied read (F-08). |
 | F-05 / QA-23 | P1 | export | `-Gltf -Out <read-only folder>` throws `UnauthorizedAccessException` with a stack trace, exit 127. |
 | F-01 | P2 | launcher | A workspace on the Desktop cannot receive the payload. |
 | F-02 | P2 | workspace guard | An inherited ACL for another local group is refused as not private. |
 | F-04 | P3 | checkpoint JSON | The file starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
 | F-06 | P2 | first run | After preparation the window says `Prepared the workspace. Close and start the viewer again to open it.` A first-time user must restart to see the result. Sent to Agent 3. |
 | F-07 | P2 | damaged model | `-Gltf` on a model with 16 damaged bytes prints an unhandled `InvalidDataException` and exits 127; no partial export is written. On `437244b` it exits 2 with the F-08 sentence. |
-| F-08 | P2 | refusals | A used export folder and a damaged model both read `Cannot use <path>. Its contents are not readable as a prepared workspace or checkpoint.`; the real cause is dropped. |
+| F-08 | P1 | refusals | Four of five user-caused refusals name the wrong action or reason, or name no path. Rule, cases and sentences: `REFUSAL_RULE.md`. |

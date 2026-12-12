@@ -1,0 +1,67 @@
+# The refusal rule, and five cases against it
+
+Date: 2026-12-12. Build tested: integration head `d8624d7`, folder build, exe 162,816 bytes,
+SHA-256 `b3dc1a348f2f5d33f181a2088d62604d6c7d516f006695032889a08894c321ef`.
+Receipt: `refusal-wording-head-2026-12-12.txt`. Driver:
+`tests\qa\Check-DqixRefusalWording.ps1`, one line, no ROM needed.
+
+## The rule
+
+Every refusal a user can cause must:
+
+1. **Name the path** it is about, as the user typed it or as the app resolved it.
+2. **Say what was done to it**: read, write, open, list, decode.
+3. **Say the reason**: missing, denied, not private, damaged, already holds files, wrong format.
+4. **Not send the user to an unrelated fix.** A used export folder is not a broken workspace.
+5. Be one sentence, exit non-zero, and print no stack trace.
+
+A sentence that meets 5 but not 1 to 3 is a wrong refusal. It costs the user more time than a
+crash with a stack trace, because it points at the wrong repair.
+
+## The five cases, with the words the user sees
+
+| Case | Command | The sentence the user sees | Path | Action | Reason | Verdict |
+|------|---------|----------------------------|------|--------|--------|---------|
+| F-05a read-only destination | `-Gltf <model> -Out <denied folder>` | `Cannot write to C:\...\readonly. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.` | yes | yes (write) | yes (read-only) | **pass** |
+| F-05b used destination | `-Gltf <model> -Out <folder already holding files>` | `Cannot use C:\...\used. Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.` | yes | no | no | **fail** |
+| F-07 damaged model | `-Gltf <16 damaged bytes> -Out <new folder>` | `Cannot use the path in the message below. Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.` | no | no | no | **fail** |
+| F-03 unreadable pointer | deny read on `prepared-workspace.json`, then `-SelfTest` | `Cannot write to C:\...\prepared-workspace.json. That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.` | yes | wrong (write, not read) | wrong (denied read, not a read-only folder) | **fail** |
+| F-02 cache not private | enable inheritance on `startup-cache`, then `-SelfTest` | `Cannot use the path in the message below. Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.` | no | no | no | **fail** |
+
+The cache's access rule was put back after the case (`protected=True`, as before). The other cases
+write only into a fresh temporary folder.
+
+Result: **1 of 5 cases meet the rule.** All five exit non-zero and print no stack trace, so the
+crash class is closed; the sentence class is not.
+
+## Cause
+
+`Program.Refuse` maps the exception type to one of three fixed sentences and never includes
+`error.Message`:
+
+- `UnauthorizedAccessException` → `Cannot write to <path>. That folder is read-only or another
+  program holds it. …`
+- `FileNotFoundException` / `DirectoryNotFoundException` → `Cannot read <path>. …`
+- anything else, including every `InvalidDataException` → `Cannot use <path>. Its contents are not
+  readable as a prepared workspace or checkpoint. …`
+
+The writer and reader already produce the right words: `Export refused: "<folder>" already holds
+files; choose an empty folder.`, `MDL0 dictionary at 32 declares 0-byte entries.`,
+`Cache is not private/current-user owned.` All three are replaced.
+
+## What to change
+
+1. When `error.Message` already names a path and a reason, print it as it stands.
+2. Only use a fixed sentence when the message has no useful text.
+3. Split the "cannot write" sentence from a denied **read**: `Cannot read <path>. Access is
+   denied.` and `Cannot write to <path>. The folder is read-only or held by another program.`
+4. Keep the exit code and the stack-free rule as they are now.
+
+## How to retest
+
+```
+powershell -NoProfile -File tests\qa\Check-DqixRefusalWording.ps1 -Exe <build>\DQIXAssetExplorer.exe -Workspace <prepared ws>
+```
+
+It prints the five sentences and `SUMMARY: n of 5 cases meet the rule`, and exits non-zero while any
+case fails.

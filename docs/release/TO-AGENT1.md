@@ -108,7 +108,36 @@ Reproduction is one line, with no ROM: `tests\qa\Run-DqixSyntheticAcceptance.ps1
 `tests\qa\Check-DqixKnownDefects.ps1` (`D-2`, `D-3`, `D-4`, `D-5`). Receipts:
 `synthetic-acceptance-2026-12-12.txt`, `known-defects-437244b-2026-12-12.txt`.
 
-## 6. What QA needs
+## 6. F-09: the newest source opens the workspace, then fails on the exception mode (P0)
+
+The guard fix works. On a folder build of integration head `d8624d7`
+(`b3dc1a348f2f5d33f181a2088d62604d6c7d516f006695032889a08894c321ef`) the normal start creates the
+viewer window `DQIX private library - original images and previews`, and the guard no longer refuses.
+But a dialog is on screen, so the start still fails:
+
+```
+DQIX Asset Explorer could not start.
+
+Thread exception mode cannot be changed once any Controls are created on the thread.
+```
+
+`Application.SetUnhandledExceptionMode` is called after a control exists. The artifact never reached
+that line because the guard refused first; the self-test sets the mode before it opens any window.
+Move the call to before the first control is created (the start of `Main` is the safe place), or
+wrap it in a try/catch that logs and continues. P0 by the class rule: a crash at first start.
+
+Both calls, word for word, with the artifact and with `d8624d7`: `docs\release\P0-COMPARISON.md`.
+Receipts: `start-paths-artifact-2026-12-12.txt`, `start-paths-head-2026-12-12.txt`.
+
+## 7. F-08 is P1: four of five refusals name the wrong thing (rule and cases)
+
+`docs\release\REFUSAL_RULE.md` states the rule and lists the five cases with the sentences the user
+sees. On `d8624d7`, **1 of 5 meets it**: the read-only destination is correct; the used export
+folder, the damaged model, the unreadable workspace pointer and the non-private cache each name the
+wrong action or reason, or drop them. The real sentences already exist in the writer and reader; the
+mapping drops them. Raised from P2 to **P1**.
+
+## 8. What QA needs
 
 The fixed artifact, with its path, size and SHA-256, so the fresh-user, export and visual checks can
 run on it. Until then those rows stay blocked, not passed. The owner also asks for one Blender
