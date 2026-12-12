@@ -1,0 +1,166 @@
+# Capability matrix: one row per resource occurrence, eight directive fields.
+#
+# Read-only. It joins the census with the refusal study and the PAC measure, and fills each field
+# from a rule, not from an impression. Vocabulary:
+#   yes | no | not tested | unchecked | not proved (a structure that fits but is not shown to mean anything)
+# A family claim is only `yes` when at least one measured example backs it; the example count is in
+# claim_basis, and families with fewer than three are listed in the summary.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$Census,
+    [Parameter(Mandatory = $true)][string]$RefusalCsv,
+    [string]$PacCsv,
+    [string]$ChainRefusedCsv,
+    [string]$Out = (Join-Path $env:TEMP 'a03-matrix')
+)
+$ErrorActionPreference = 'Stop'
+if (-not (Test-Path -LiteralPath $Out)) { New-Item -ItemType Directory -Path $Out | Out-Null }
+
+$rows = @(Import-Csv -LiteralPath $Census)
+$ref = @{}
+foreach ($r in (Import-Csv -LiteralPath $RefusalCsv)) { if (-not $ref.ContainsKey($r.path)) { $ref[$r.path] = $r } }
+$pac = @{}
+if ($PacCsv -and (Test-Path -LiteralPath $PacCsv)) {
+    foreach ($p in (Import-Csv -LiteralPath $PacCsv)) { if (-not $pac.ContainsKey($p.path)) { $pac[$p.path] = $p } }
+}
+# `.pac` rows the census reads and the chain rule refuses: NARC at offset 5 (members) or 0 (physical).
+$narcAt5 = New-Object 'System.Collections.Generic.HashSet[string]'
+$narcAt0 = New-Object 'System.Collections.Generic.HashSet[string]'
+if ($ChainRefusedCsv -and (Test-Path -LiteralPath $ChainRefusedCsv)) {
+    foreach ($c in (Import-Csv -LiteralPath $ChainRefusedCsv)) {
+        if ($c.layer -eq 'member') { [void]$narcAt5.Add($c.path) } else { [void]$narcAt0.Add($c.path) }
+    }
+}
+
+# Measured export evidence, 2026-12-12. Each entry names the run and the count it produced.
+$fmt = @{
+    'text'           = @{ std = 'yes'; limit = 'Strings only. The CSV and JSON carry the decoded text and its address; the original string framing, ordering bytes and any control codes are not preserved.'; basis = '177 of 303 files read, 16,888 strings, re-read 6,245/6,245 rows (Invoke-DqixTextExport)'; evidence = 'texts.csv, texts.json' }
+    'data-table'     = @{ std = 'yes'; limit = 'Typed records only. Rows are widened to named columns; fields whose meaning is unproved are exported as raw numbers.'; basis = '5,050 records, 0 failures (Invoke-DqixItemSideExport)'; evidence = 'item-side-tables.csv, item-side-tables.json' }
+    'texture'        = @{ std = 'yes'; limit = 'PNG replaces the NDS palette and tile bytes. The original NCLR/NSCR bytes and palette order are lost; alpha is inferred from the NDS color mode.'; basis = '11,326 PNG in TEXTURE_2D, 31,922 in TEXTURE_LIBRARY in the prepared build; 1 checked (PNG signature, IHDR 8x8 RGBA)'; evidence = 'prepared build TEXTURE_2D / TEXTURE_LIBRARY' }
+    'texture-member' = @{ std = 'not tested'; limit = 'PNG export is claimed for the texture family only. A member texture was not checked here.'; basis = 'not checked by this agent'; evidence = '' }
+    'sprite'         = @{ std = 'not tested'; limit = 'PNG export is claimed for the texture family only. A sprite sheet was not checked here.'; basis = 'not checked by this agent'; evidence = '' }
+    'model'          = @{ std = 'not tested'; limit = 'The glTF writer belongs to Agent 3; I did not run it. glTF cannot carry NDS SBC/NSBTA-specific attributes.'; basis = 'not run by this agent'; evidence = '' }
+    'animation'      = @{ std = 'not tested'; limit = 'GIF export belongs to Agent 4; I did not run it. GIF has no per-joint transform channel.'; basis = 'not run by this agent'; evidence = '' }
+    'package'        = @{ std = 'no'; limit = 'A container has no standard interchange format. Export is the member list plus each member at its original bytes.'; basis = 'no standard format exists for NARC/PAC/GP2 wrappers'; evidence = '' }
+    'script'         = @{ std = 'no'; limit = 'Game bytecode. No standard format exists; export is the original bytes plus a read-only disassembly listing.'; basis = 'no standard format exists'; evidence = '' }
+    'event-script'   = @{ std = 'no'; limit = 'Game bytecode. No standard format exists; export is the original bytes.'; basis = 'no standard format exists'; evidence = '' }
+    'collision'      = @{ std = 'no'; limit = 'Grid data with no standard format. Original bytes only.'; basis = 'no standard format exists'; evidence = '' }
+    'map'            = @{ std = 'no'; limit = 'No standard map format. Placement is written as CSV rows; geometry is not.'; basis = 'map extent measured, no export run'; evidence = '' }
+    'battle-action'  = @{ std = 'no'; limit = 'No standard format. Original bytes plus CSV when the table reader is run.'; basis = 'reader exists, export not run by me'; evidence = '' }
+    'screen-layer'   = @{ std = 'no'; limit = 'No standard format. Original bytes only.'; basis = 'no export run'; evidence = '' }
+    'minimap'        = @{ std = 'no'; limit = 'No standard format. Original bytes only.'; basis = 'no export run'; evidence = '' }
+    'cell'           = @{ std = 'no'; limit = 'No standard format. Original bytes only.'; basis = 'no export run'; evidence = '' }
+    'effect-table'   = @{ std = 'no'; limit = 'No standard format. Original bytes only.'; basis = 'no export run'; evidence = '' }
+    'unknown'        = @{ std = 'no'; limit = 'Family not identified, so no export is claimed.'; basis = 'unidentified'; evidence = '' }
+}
+$previewNeverTested = @('text', 'texture', 'texture-member', 'sprite', 'model', 'animation', 'map', 'screen-layer', 'minimap', 'cell')
+
+# How many rows of each family this agent measured itself. A family claim that rests on fewer than
+# three examples is named in the summary, never extended from one case.
+$examples = @{
+    'text'     = 177
+    'data-table' = 5050
+    'texture'  = 1
+    'animation' = 478
+    'package'  = 121
+}
+
+function Decoded($r) {
+    $s = [string]$r.structure
+    if ($narcAt5.Contains($r.path)) { return 'not proved' }
+    if ($narcAt0.Contains($r.path)) { return 'yes' }
+    if ($s -eq 'ok') { return 'yes' }
+    if ($s -eq 'wrapped') { return 'yes' }
+    if ($s -eq 'unchecked') { return 'unchecked' }
+    if ($s -ne 'refused') { return 'unchecked' }
+    $class = ''
+    if ($ref.ContainsKey($r.path)) { $class = [string]$ref[$r.path].class }
+    switch ($class) {
+        'lz10-decoded' { return 'yes' }
+        'lz10-decoded-is-file-size' { return 'yes' }
+        'pac-chain' { if ([string]$r.path -match '\.pac$') { return 'not proved' } else { return 'yes' } }
+        'pac-shaped-only' { return 'not proved' }
+        'gpc-prefixed' { return 'no' }
+        'bit-length-prefixed' { return 'no' }
+        'plain-table' { return 'no' }
+        default { return 'no' }
+    }
+}
+
+$rowsOut = New-Object System.Collections.Generic.List[object]
+foreach ($r in $rows) {
+    $f = [string]$r.family
+    $g = $fmt[$f]
+    if (-not $g) { $g = @{ std = 'no'; limit = 'No export claimed for this family.'; basis = 'no measured example'; evidence = '' } }
+    $decoded = Decoded $r
+    $refusalReason = ''
+    if ([string]$r.structure -eq 'refused') {
+        $refusalReason = [string]$r.structure_detail
+        if ($ref.ContainsKey($r.path)) { $refusalReason = $refusalReason + ' | class ' + [string]$ref[$r.path].class }
+    }
+    if ($narcAt5.Contains($r.path)) { $refusalReason = 'bit-length wrapper (u32 >> 3 = size, flags 0x1, zero byte) over a NARC at offset 5; the wrapper meaning is not proved' }
+    $decodeBasis = 'census rule'
+    if ($decoded -eq 'unchecked') { $decodeBasis = '-' }
+    if ($decoded -eq 'not proved') { $decodeBasis = 'field checks only' }
+    if ([string]$r.structure -eq 'refused' -and $ref.ContainsKey($r.path)) {
+        $cls = [string]$ref[$r.path].class
+        if ($cls -like 'lz10-decoded*' -or $cls -eq 'pac-chain') { $decodeBasis = 'measured here' }
+    }
+    $rowsOut.Add([pscustomobject]@{
+            occurrence_id              = $r.occurrence_id
+            layer                      = $r.layer
+            path                       = $r.path
+            family                     = $f
+            discovered                 = 'yes'
+            identified                 = $(if ($f -eq 'unknown') { 'no' } else { 'yes' })
+            structurally_decoded       = $decoded
+            decode_basis               = $decodeBasis
+            previewable                = $(if ($previewNeverTested -contains $f) { 'not tested' } else { 'no' })
+            original_byte_exportable   = 'yes'
+            standard_format_exportable = $g.std
+            fidelity_limits            = $g.limit
+            refusal_reason             = $refusalReason
+            claim_basis                = $g.basis
+            evidence                   = $g.evidence
+        })
+}
+$csvPath = Join-Path $Out 'capability-matrix.csv'
+$rowsOut | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
+
+# Family summary: counts per status, so a family claim can be read without opening 70,211 rows.
+$summary = foreach ($grp in ($rowsOut | Group-Object family | Sort-Object Count -Descending)) {
+    $first = $grp.Group[0]
+    [pscustomobject]@{
+        family                     = $grp.Name
+        rows                       = $grp.Count
+        structurally_decoded_yes   = @($grp.Group | Where-Object { $_.structurally_decoded -eq 'yes' }).Count
+        structurally_decoded_notp  = @($grp.Group | Where-Object { $_.structurally_decoded -eq 'not proved' }).Count
+        structurally_decoded_no    = @($grp.Group | Where-Object { $_.structurally_decoded -eq 'no' }).Count
+        unchecked                  = @($grp.Group | Where-Object { $_.structurally_decoded -eq 'unchecked' }).Count
+        measured_here              = @($grp.Group | Where-Object { $_.decode_basis -eq 'measured here' }).Count
+        measured_examples          = $(if ($examples.ContainsKey($grp.Name)) { $examples[$grp.Name] } else { 0 })
+        previewable                = $first.previewable
+        standard_format_exportable = $first.standard_format_exportable
+        claim_basis                = $first.claim_basis
+    }
+}
+$summary | Export-Csv -LiteralPath (Join-Path $Out 'capability-by-family.csv') -NoTypeInformation -Encoding UTF8
+
+$totals = [pscustomobject]@{
+    schema            = 'dqix-capability-matrix-1'
+    rows              = $rowsOut.Count
+    identified_yes    = @($rowsOut | Where-Object { $_.identified -eq 'yes' }).Count
+    decoded_yes       = @($rowsOut | Where-Object { $_.structurally_decoded -eq 'yes' }).Count
+    decoded_notproved = @($rowsOut | Where-Object { $_.structurally_decoded -eq 'not proved' }).Count
+    decoded_no        = @($rowsOut | Where-Object { $_.structurally_decoded -eq 'no' }).Count
+    unchecked         = @($rowsOut | Where-Object { $_.structurally_decoded -eq 'unchecked' }).Count
+    std_yes           = @($rowsOut | Where-Object { $_.standard_format_exportable -eq 'yes' }).Count
+    std_not_tested    = @($rowsOut | Where-Object { $_.standard_format_exportable -eq 'not tested' }).Count
+    std_no            = @($rowsOut | Where-Object { $_.standard_format_exportable -eq 'no' }).Count
+    families          = @($summary).Count
+    families_under_three_examples = @($summary | Where-Object { $_.family -notin $examples.Keys -or $examples[$_.family] -lt 3 } | ForEach-Object { $_.family })
+}
+$totals | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Out 'capability-totals.json') -Encoding UTF8
+$totals | ConvertTo-Json | Write-Output
+$summary | Format-Table -AutoSize | Out-String -Width 200 | Write-Output
+exit 0

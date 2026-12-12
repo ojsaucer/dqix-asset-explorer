@@ -739,3 +739,17 @@ bit-length pattern (345 members). 375 = 345 + 30.
 The animation sweep and its tests from `v1/02-catalog` are **not run**: they need a built app, a
 validation snapshot and a checkpoint. Nothing is claimed from them; the population they walk is
 counted instead (`.nsbca` 10,301, `.nsbta` 1,678, `.nsbma` 2,299, `.nsbmd` 8,782).
+
+## Export fidelity, capability matrix, and the 30 NARC members (Agent 2, 2026-12-12)
+
+- `docs/specs/export-fidelity.md`: one measured example per format. CSV 5,050 records (0 failures);
+  JSON; text 177 files / 16,888 strings / 6,245 of 6,245 rows re-read; PNG 11,326 + 31,922 with one
+  checked (8x8 RGBA); original bytes 7,516 of 7,516 by path. glTF and GIF are **not tested by this
+  agent** (Agent 3, Agent 4); audio has **no** standard export (scope decision).
+- `docs/specs/capability-matrix.md` + `Invoke-DqixCapabilityMatrix.ps1`: 70,211 rows. Decoded yes
+  36,416; **not proved 32** (2 PAC-shaped `.pac` + 30 NARC-at-5 members); no 658; unchecked 33,105.
+  Standard format: yes 25,804, not tested 30,024, no 14,383. **20 of 24 families rest on fewer than
+  three measured examples** and are named in the spec.
+- The 30 `.gp2` members are the **same bit-length wrapper** as the other 345: 30/30 have
+  `u32 >> 3 == size`, flag `0x1`, a zero byte, then `NARC`. One wrapper, two payload kinds.
+  `Invoke-DqixBitLengthWrapperCheck.ps1`.

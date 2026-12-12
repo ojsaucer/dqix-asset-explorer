@@ -42,6 +42,11 @@ is only a byte pattern, it is called a pattern.
   inside `.gp2`** and carry a name after the prefix; the 283 `.bmmp` rows do not, so the bytes are
   two shapes of one pattern. No reader exists and none is invented. They stay refused, with a
   counted reason.
+- **The 30 `.gp2` members with `NARC` at offset 5 carry the same wrapper.** Measured 30/30
+  (`Invoke-DqixBitLengthWrapperCheck.ps1`): first `u32 >> 3` equals the file size, low bits are
+  `0x1`, byte 4 is zero, then `NARC`. So the wrapper family is **375 members** (345 name payloads +
+  30 NARC payloads), not 345 plus an unrelated 30. The wrapper's *meaning* is still not proved; its
+  payload in those 30 is a NARC.
 - **12 `.bmed`** are plain tables: no length field, no name. They stay refused until their field
   meaning is proved.
 - **14 `unexplained`**: `sound_data.sadl` is ASCII text (`#pragma once`), which the census tried

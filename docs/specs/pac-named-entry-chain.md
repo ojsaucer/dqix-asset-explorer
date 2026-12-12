@@ -64,9 +64,9 @@ A correct reader returns 4 members with those names and sizes and consumes the w
 - `bg_qm.pac` and `bg_lv5.pac` **pass the field checks** (3 records each) but the first record name
   starts with non-text bytes (`71 74 82 8c` then `_01.bncg`). They are **not proved** and stay
   `not decoded`. The earlier "10 refused" list must not be quoted.
-- Of the 375 `.pac` **members inside `.gp2`**, **345** have the bit-length pattern (first `u32`
-  holds file size x 8 in its top bits, then flags and a name) and **30** hold `NARC` at offset 5.
-  Neither set is this chain.
+- The 375 `.pac` **members inside `.gp2`** are not this chain. They are one wrapper (first `u32`
+  holds file size x 8 in its top bits, then a zero byte) with two payloads: **345** carry a name,
+  **30** carry a `NARC` at offset 5, measured 30/30 (`docs/specs/refusals.md`).
 - Members found inside PACs: texture-member, cell (`.NCER`), screen-layer, model (`.nsbmd`), sprite.
   Their bytes are the member's own bytes; the PAC adds no compression.
 - The browser's structural check does not know PAC. It reports the chain files as "refused: no NARC

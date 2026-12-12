@@ -85,6 +85,12 @@ thing or three": **three**, and only the first is a PAC.
 375 members = 345 + 30, which is why the refusal study's 345 `.pac` rows and the chain's 375
 refusals differ by exactly 30.
 
+**The 30 are not a separate structure.** Measured 30/30 (`Invoke-DqixBitLengthWrapperCheck.ps1`):
+first `u32 >> 3` equals the file size, the low three bits are `0x1`, byte 4 is zero, and `NARC`
+starts at offset 5. That is the **same bit-length wrapper** the 345 name payloads carry, with a
+NARC as its payload. One wrapper, two payload kinds. The wrapper's meaning stays unproved, so those
+30 rows are `not proved` in the capability matrix, not `no`.
+
 ## 4. What this changes in other documents
 
 - `docs/specs/refusals.md`: the 2 `.pac` "PAC chain" rows are **unproved**, not decoded. The 3
