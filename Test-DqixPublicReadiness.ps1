@@ -123,6 +123,7 @@ $suites=@(
     @{File='Test-DqixBundleReadiness.ps1';Args=@()},
     @{File='Test-DqixValidationProcess.ps1';Args=@()},
     @{File='Test-DqixFileOwnership.ps1';Args=@()},
+    @{File='Test-DqixBuildIdentity.ps1';Args=@()},
     @{File='Test-DqixReleaseSafety.ps1';Args=@()},
     @{File='Test-DqixRomCheckpoint.ps1';Args=@()},
     @{File='Test-DqixPreviewExportGuards.ps1';Args=@()},

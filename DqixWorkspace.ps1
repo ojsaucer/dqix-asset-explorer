@@ -12,6 +12,32 @@ function Get-DqixUserDataRoot {
     if (!$root) { $root = Join-Path ([IO.Path]::GetTempPath()) 'DQIXAssetExplorer' }
     return Get-DqixLocalPath $root
 }
+# A build is readable only when every stage folder in it is accounted for. A folder with no receipt, a
+# receipt for another stage key, or an unreadable receipt means the bytes on disk are not the bytes this
+# code writes. The build is refused and the folder is named; nothing is deleted.
+function Assert-DqixBuildStageFolders {
+    param(
+        [Parameter(Mandatory = $true)][string]$Build,
+        [Parameter(Mandatory = $true)]$Registry,
+        [hashtable]$StageKeys = @{}
+    )
+    if (!(Test-Path -LiteralPath $Build -PathType Container)) { return }
+    $problems = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($name in @($Registry.Keys)) {
+        $directory = [string]$Registry[$name].Directory
+        if ([string]::IsNullOrWhiteSpace($directory)) { continue }
+        $folder = Join-Path $Build $directory
+        if (!(Test-Path -LiteralPath $folder -PathType Container)) { continue }
+        $receipt = Join-Path $Build ('stage-' + $name + '.json')
+        if (!(Test-Path -LiteralPath $receipt -PathType Leaf)) { $problems.Add("$directory has no receipt stage-$name.json"); continue }
+        try { $record = Get-Content -LiteralPath $receipt -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $problems.Add("stage-$name.json is unreadable"); continue }
+        if ($record.Stage -cne $name) { $problems.Add("stage-$name.json names stage $($record.Stage)") }
+        if ($StageKeys.ContainsKey($name) -and $record.StageKey -cne $StageKeys[$name]) { $problems.Add("$directory was written by a different stage key") }
+    }
+    if ($problems.Count -gt 0) {
+        throw ('The build carries a stage folder that nothing accounts for: ' + $Build + '; ' + ($problems -join '; ') + '. Use a fresh build; no data is deleted.')
+    }
+}
 function Resolve-DqixWorkspace([string]$Workspace, [string]$CodeDirectory = $PSScriptRoot) {
     $code = Get-DqixLocalPath $CodeDirectory
     $portable = $code

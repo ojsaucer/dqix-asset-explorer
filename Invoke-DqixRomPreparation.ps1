@@ -253,6 +253,11 @@ function ResourceChild([string]$Name,[string]$Arguments){
         if($child.ExitCode-ne 0){throw "Resource generation failed: $Name; see $data\$Name-generation.log"}
     }finally{$child.Dispose()}
 }
+# A build inherited from an earlier run must be accounted for before one stage of it is used. This is
+# the refusal that keeps a folder nothing wrote from being read as this run's output.
+$stageKeyMap = @{}
+foreach ($name in @($script:DqixStageRegistry.Keys)) { $stageKeyMap[$name] = Get-StageKey $name }
+Assert-DqixBuildStageFolders -Build $data -Registry $script:DqixStageRegistry -StageKeys $stageKeyMap
 Stage 'extraction' 'UNPACKED' { & "$PSScriptRoot\Extract-DqixRom.ps1" -RomPath $RomPath -DataWorkspace $data -CancellationToken $CancellationToken }
 Stage 'fonts' 'FONT_MASK_LIBRARY' { ResourceChild 'fonts' ('-File "'+$PSScriptRoot+'\Export-DqixFontMasks.ps1" -RomRoot "'+$data+'\UNPACKED" -OutputPath "'+$data+'\FONT_MASK_LIBRARY"') }
 Stage 'symbols' 'SYMBOL_LIBRARY_ROM' { ResourceChild 'symbols' ('-File "'+$PSScriptRoot+'\Export-DqixRomSymbols.ps1" -Workspace "'+$data+'"') }
@@ -381,6 +386,9 @@ $CancellationToken.ThrowIfCancellationRequested()
 # activated if the sources moved underneath it during the run.
 $finalPreparation = Get-DqixPreparationIdentity -Root $PSScriptRoot -RomSHA256 $identity.SHA256 -Fresh
 if ($finalPreparation.DataFingerprint -cne $fingerprint) { throw 'Preparation source files changed during preparation; no workspace was activated.' }
+# The same check after the last stage: activation must not publish a build that holds a folder nothing
+# accounts for, even if one appeared during the run.
+Assert-DqixBuildStageFolders -Build $data -Registry $script:DqixStageRegistry -StageKeys $stageKeyMap
 $result = [ordered]@{SchemaVersion=1;Kind='dqix-prepared-workspace';RomSHA256=$identity.SHA256;Fingerprint=$fingerprint;
     ApplicationFingerprint=$applicationFingerprint;DataWorkspace=$data;
     Checkpoint=$checkpoint;CheckpointSHA256=(Get-FileHash -LiteralPath $checkpoint -Algorithm SHA256).Hash}

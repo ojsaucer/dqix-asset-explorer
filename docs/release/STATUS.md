@@ -87,6 +87,21 @@ Two defects blocked this run and are fixed: the recovery stage compiled its help
 (so `DqixGraphics` could not see `NarcReader`), and `Initialize-DqixViewerStartup.ps1` line 118 held two
 merged statements, a syntax error that no suite parsed. All 333 root scripts parse now.
 
+## Cycle 2026-12-12, second half
+
+- **Build identity**: `Assert-DqixBuildStageFolders` (DqixWorkspace.ps1) runs before the first stage and
+  before activation. A real empty folder named `UNPACKED` was refused: "UNPACKED has no receipt
+  stage-extraction.json". A copied receipt with a foreign stage key was refused: "UNPACKED was written by
+  a different stage key". The build of record `b-1d73e6bb6acf` was accepted. Gate suite
+  `Test-DqixBuildIdentity.ps1` (4 checks, PASS) keeps it.
+- **Movie through the embedded decoder**: `-MovieProbe` on `xenlon_OP_A.mods` wrote
+  `xenlon_OP_A.mp4`, 8,453,544 bytes, 256x192 at 12 fps, decode exit 0, 18 frames shown, with
+  `<workspace>\Runtime\tools\ffmpeg.exe` (extracted from the exe). `player.png` 115,446 bytes.
+- **Containment**: `docs/release/WORKSPACE-CONTAINMENT.md`, grouped by write root; three runs measured;
+  the per-site walk is open.
+- **Row ownership**: contract published (`docs/release/ROW-OWNERSHIP-CONTRACT.md`). A3's fix is not in the
+  tree; the check is not in the gate. Blocker 1 stays open.
+
 ## Window proof, 2026-12-12 14:31
 
 The portable exe `3e7a21ae049f89125f157af9ad5f69e1a732c36d4ea89d5d610acc75a4190d9f` (298,275,670
