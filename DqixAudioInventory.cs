@@ -1305,7 +1305,12 @@ public sealed class DqixSseq
     public static DqixSseq ReadArchiveEntry(DqixSseqArchive archive, int entryIndex, string source)
     {
         if (archive == null) throw new InvalidDataException("No sequence archive was read: " + source);
+        if (entryIndex < 0 || entryIndex >= archive.EntryList.Count)
+            throw new ArgumentOutOfRangeException("entryIndex", "No SE record " + entryIndex + " of " + archive.EntryList.Count + ".");
         DqixSseqArchiveEntry entry = archive.EntryList[entryIndex];
+        // An all-ones record is a hole, not a sequence. Refuse it by name here as well, so a caller
+        // that reads an entry directly cannot turn a hole into a silent zero-length sequence.
+        if (!entry.Used) throw new InvalidDataException("SE " + entryIndex + " of " + archive.Source + " is an unused record.");
         DqixSseq sseq = Parse(archive.Bytes, entry.Start, archive.CommandOffset, entry.End, source + " SE" + entryIndex);
         sseq.Bank = archive.EntryList[entryIndex].Bank;
         return sseq;

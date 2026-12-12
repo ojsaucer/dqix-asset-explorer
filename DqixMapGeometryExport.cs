@@ -31,6 +31,12 @@ public static class DqixMapGeometryExport
     /// <summary>Exports one map. The destination must not already hold the same files.</summary>
     public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token)
     {
+        return Export(options, mapId, destinationDirectory, token, true);
+    }
+
+    /// <summary>Exports one map, with or without the collision layer the Maps panel toggles.</summary>
+    public static Result Export(DqixModelOptions options, string mapId, string destinationDirectory, CancellationToken token, bool includeCollision)
+    {
         if (options == null) throw new ArgumentNullException("options");
         if (!ValidName(mapId)) throw new ArgumentException("A map id is required, for example B01M0001.");
         if (String.IsNullOrEmpty(destinationDirectory)) throw new ArgumentException("A destination folder is required.");
@@ -74,12 +80,16 @@ public static class DqixMapGeometryExport
                     " state(s), inst=" + scene.Instances + ", flags=" + String.Join(",", scene.States.Take(4).Select(s => s.Flags.ToString(CultureInfo.InvariantCulture))) + ").");
             WriteObj(result.ModelPath, placed, token, false, out result.ModelParts, out result.ModelVertices, out result.ModelTriangles, out result.MinX, out result.MinY, out result.MinZ, out result.MaxX, out result.MaxY, out result.MaxZ);
             double cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ;
-            // A map may name collision resources but decode none of their models. That is written as an
-            // empty file with a comment, never replaced by the model geometry.
-            // The collision surface is the area's .col2 resource, which this loader names but does not
-            // decode, so there is no collision geometry to write. The file says that; it never repeats
-            // the models.
-            WriteObj(result.CollisionPath, new List<DqixModelPart>(), token, true, out result.CollisionParts, out result.CollisionVertices, out result.CollisionTriangles, out cMinX, out cMinY, out cMinZ, out cMaxX, out cMaxY, out cMaxZ);
+            // The collision layer is the area's own .col2 resources, read by DqixCollision. The toggle
+            // turns that layer off; the file then says so and never repeats the model geometry.
+            if (includeCollision)
+                WriteCollisionObj(result.CollisionPath, Path.GetDirectoryName(scene.AmblPath), token,
+                    out result.CollisionParts, out result.CollisionVertices, out result.CollisionTriangles,
+                    out cMinX, out cMinY, out cMinZ, out cMaxX, out cMaxY, out cMaxZ);
+            else
+                WriteObj(result.CollisionPath, new List<DqixModelPart>(), token, true,
+                    out result.CollisionParts, out result.CollisionVertices, out result.CollisionTriangles,
+                    out cMinX, out cMinY, out cMinZ, out cMaxX, out cMaxY, out cMaxZ);
             string json = Report(result, cMinX, cMinY, cMinZ, cMaxX, cMaxY, cMaxZ);
             using (FileStream stream = new FileStream(result.ReportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -141,8 +151,68 @@ public static class DqixMapGeometryExport
         if (writtenParts == 0)
         {
             if (!allowEmpty) throw new InvalidDataException("The map decoded no geometry to write (" + parts.Count + " part(s)).");
-            text.Append("# This map decoded no collision model geometry. Collision is the area's .col2 file,\r\n");
-            text.Append("# which is not decoded yet, so nothing is written here and no model geometry is used.\r\n");
+            text.Append("# The collision layer is off in the Maps panel, or the area holds no .col2 file.\r\n");
+            text.Append("# No model geometry is written here in either case.\r\n");
+        }
+        File.WriteAllText(path, text.ToString(), new UTF8Encoding(false, true));
+    }
+
+    // One OBJ for every .col2 beside the area script. Each file becomes its own object group, and the
+    // vertices are the reader's world-space triangles, so the file carries real collision geometry.
+    static void WriteCollisionObj(string path, string folder, CancellationToken token,
+        out int writtenParts, out int vertices, out int triangles, out double minX, out double minY, out double minZ,
+        out double maxX, out double maxY, out double maxZ)
+    {
+        writtenParts = 0; vertices = 0; triangles = 0;
+        minX = minY = minZ = Double.MaxValue; maxX = maxY = maxZ = Double.MinValue;
+        StringBuilder text = new StringBuilder();
+        text.Append("# DQIX area collision surface, read from the area's .col2 resources.\r\n");
+        text.Append("# Units follow DqixCollision.Unit: vertex * 2^shift / 4096.\r\n");
+        if (!String.IsNullOrEmpty(folder) && Directory.Exists(folder))
+        {
+            string[] files = Directory.GetFiles(folder, "*.col2");
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            foreach (string file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                DqixCollision collision;
+                try { collision = DqixCollision.Read(File.ReadAllBytes(file), file); }
+                catch (InvalidDataException) { continue; }
+                if (collision.Triangles.Count == 0) continue;
+                text.Append("o ").Append(Safe(Path.GetFileNameWithoutExtension(file))).Append("\r\n");
+                int start = vertices;
+                int written = 0;
+                foreach (DqixCollisionTriangle triangle in collision.Triangles)
+                {
+                    token.ThrowIfCancellationRequested();
+                    bool finite = true;
+                    for (int i = 0; i < 9; i++) if (Double.IsNaN(triangle.World[i]) || Double.IsInfinity(triangle.World[i])) finite = false;
+                    if (!finite) continue;
+                    for (int i = 0; i < 3; i++)
+                    {
+                        double x = triangle.World[i * 3], y = triangle.World[i * 3 + 1], z = triangle.World[i * 3 + 2];
+                        text.Append("v ").Append(N(x)).Append(' ').Append(N(y)).Append(' ').Append(N(z)).Append("\r\n");
+                        if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z;
+                        if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z;
+                    }
+                    vertices += 3;
+                    written++;
+                }
+                for (int t = 0; t < written; t++)
+                {
+                    int b = start + t * 3 + 1;
+                    text.Append("f ").Append(b.ToString(CultureInfo.InvariantCulture)).Append(' ')
+                        .Append((b + 1).ToString(CultureInfo.InvariantCulture)).Append(' ')
+                        .Append((b + 2).ToString(CultureInfo.InvariantCulture)).Append("\r\n");
+                }
+                triangles += written;
+                if (written > 0) writtenParts++;
+            }
+        }
+        if (writtenParts == 0)
+        {
+            minX = minY = minZ = maxX = maxY = maxZ = 0;
+            text.Append("# This area holds no readable .col2 collision surface.\r\n");
         }
         File.WriteAllText(path, text.ToString(), new UTF8Encoding(false, true));
     }
@@ -174,9 +244,9 @@ public static class DqixMapGeometryExport
         json.Append("  \"SchemaVersion\": ").Append(SchemaVersion.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
         json.Append("  \"Kind\": \"").Append(Kind).Append("\",\r\n");
         json.Append("  \"MapId\": \"").Append(r.MapId).Append("\",\r\n");
-        json.Append("  \"GeometryScope\": \"model-only\",\r\n");
-        json.Append("  \"CollisionDecoded\": false,\r\n");
-        json.Append("  \"Note\": \"Model geometry is the placed scene models decoded from the .ambl and .amdj. The collision surface is the area's .col2 resource, not the BMBL block. BMBL is the area script that names the resources; the geometry is in .col2, as 28-byte triangle records. This tool does not decode it yet, so the collision file is empty and says so.\",\r\n");
+        json.Append("  \"GeometryScope\": \"").Append(r.CollisionTriangles > 0 ? "model-and-collision" : "model-only").Append("\",\r\n");
+        json.Append("  \"CollisionDecoded\": ").Append(r.CollisionTriangles > 0 ? "true" : "false").Append(",\r\n");
+        json.Append("  \"Note\": \"Model geometry is the placed scene models decoded from the .ambl and .amdj. The collision layer is the area's own .col2 resources, read as 28-byte triangle records by DqixCollision and written as a second OBJ. The Maps panel toggle turns that layer off; the file then says so.\",\r\n");
         json.Append("  \"TimeOfDay\": ").Append(r.TimeOfDay.ToString(CultureInfo.InvariantCulture)).Append(",\r\n");
         json.Append("  \"SourceArchives\": [\r\n");
         Archive(json, r.AmblPath, r.AmblSHA256);

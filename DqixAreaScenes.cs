@@ -1831,12 +1831,19 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly Forms.Label status = new Forms.Label();
     readonly Forms.Button exportButton = new Forms.Button();
     readonly Forms.Button geometryButton = new Forms.Button();
+    // The collision layer is part of the Maps panel: a visible, labelled switch. The .col2 OBJ export
+    // honours it, so an ordinary user reaches collision without a developer switch.
+    readonly Forms.CheckBox collisionLayer = new Forms.CheckBox { Text = "Collision layer (.col2)", AutoSize = true, Checked = true, Name = "CollisionLayer", AccessibleName = "Include the area's .col2 collision surface in the geometry export" };
     CancellationTokenSource cancel;
     int generation;
     Bitmap image;
     string area;
     public int PartCount, TriangleCount, MarkerCount;
     public long LoadMilliseconds;
+    /// <summary>True while the labelled collision switch in the toolbar is on.</summary>
+    public bool IncludeCollision { get { return collisionLayer.Checked; } }
+    /// <summary>True when the labelled switch is mounted in the toolbar, so a check can prove it.</summary>
+    public bool HasCollisionLayer { get { return collisionLayer.Parent != null && !String.IsNullOrEmpty(collisionLayer.Name) && collisionLayer.Text.Length > 0; } }
     public Func<string, DqixPreviewExport.StillResult> ExportAction;
     // Writes the map's own decoded geometry (OBJ plus a JSON record) to the chosen folder. Takes the
     // map id, because the drawn image and the geometry come from the same map.
@@ -1862,12 +1869,14 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         geometryButton.Text = "Export map geometry..."; geometryButton.AutoSize = true; geometryButton.Enabled = false;
         geometryButton.Name = "ExportMapGeometry"; geometryButton.AccessibleName = "Export the current map's own geometry as OBJ and JSON";
         toolbar.Controls.Add(geometryButton);
+        collisionLayer.Margin = new Forms.Padding(8, 6, 4, 4);
+        toolbar.Controls.Add(collisionLayer);
         canvas.Dock = Forms.DockStyle.Fill; canvas.SizeMode = Forms.PictureBoxSizeMode.Zoom;
         canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); canvas.Name = "MapCanvas";
         canvas.AccessibleName = "Map view";
         status.AutoSize = true; status.Name = "MapViewStatus"; status.AutoEllipsis = true;
         status.Text = options == null ? "No prepared workspace: the map view needs a prepared ROM workspace." :
-            "Pick a map id to load it. Geometry export writes the placed models only; the collision surface is the area's .col2 file, which is not decoded yet.";
+            "Pick a map id to load it. Geometry export writes the placed models and, while the collision layer is on, the area's .col2 surface.";
         layout.Controls.Add(toolbar, 0, 0); layout.Controls.Add(canvas, 0, 1); layout.Controls.Add(status, 0, 2);
         Controls.Add(layout);
         exportButton.Click += delegate { Guard(); };

@@ -2057,6 +2057,9 @@ public sealed class DqixTextureViewer : Form
     }
     public DqixViewerSelection Selection { get { return selection; } }
     public DqixMapBrowser MapBrowser { get; private set; }
+    // The Maps tab mounts the labelled collision switch on the 3D view, so the section check reads it
+    // there instead of pretending the tile browser owns it.
+    public bool MapCollisionLayer { get { return MapView != null && MapView.HasCollisionLayer; } }
     public DqixMapViewPanel MapView { get; private set; }
 
     // The two panes a user needs beside the lists: the inspector (texture preview) and the map view.
@@ -3571,7 +3574,7 @@ public sealed class DqixTextureViewer : Form
         MapView = new DqixMapViewPanel(library.ModelOptions, library.ModelOptions == null ? null :
             System.IO.Path.Combine(library.ModelOptions.Workspace, @"UNPACKED\data\data\map"));
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
-        MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None); };
+        MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
         mapSplit = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         mapSplit.Panel1.Controls.Add(MapBrowser);
         mapSplit.Panel2.Controls.Add(MapView);
@@ -3675,13 +3678,12 @@ public sealed class DqixTextureViewer : Form
             foreach (Control control in new Control[] { choices, grid, search, details, canvas, tile, inspect, openArea, status })
                 if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
             names.Sort(StringComparer.Ordinal);
-            return String.Join(",", names.ToArray()) + "; GeometryExport=True" +
-                " CollisionExport=True CollisionLayerToggle=absent(reason: the Maps panel exports the area .col2 as its own OBJ; no layer toggle exists yet)";
+            return String.Join(",", names.ToArray()) + "; GeometryExport=True CollisionExport=True";
         }
         public static readonly string[] RequiredControls = new string[]
         {
             "MapSource", "MapTiles", "MapPreview", "MapSearch", "MapDetails", "MapTile",
-            "InspectMapTile", "OpenMapArea", "MapStatus"
+            "InspectMapTile", "OpenMapArea", "MapStatus", "CollisionLayer=True"
         };
         public static List<string> MissingControls(string report)
         {

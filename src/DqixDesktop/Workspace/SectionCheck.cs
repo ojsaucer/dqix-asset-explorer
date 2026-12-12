@@ -176,7 +176,7 @@ namespace Dqix.Working
             try
             {
                 if (viewer.MapBrowser == null) throw new InvalidOperationException("The Maps section did not construct the map browser.");
-                string report = viewer.MapBrowser.MapControlReport();
+                string report = viewer.MapBrowser.MapControlReport() + "; CollisionLayer=" + viewer.MapCollisionLayer;
                 System.Collections.Generic.List<string> missing = global::DqixTextureViewer.DqixMapBrowser.MissingControls(report);
                 mapControls.Opened = missing.Count == 0;
                 if (!mapControls.Opened) mapControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;

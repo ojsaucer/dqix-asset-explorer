@@ -41,3 +41,24 @@ newer whole-file copy never replaces newer work.
 - The capture trial-hide branch is `UNPROVEN` (`Test-DqixCaptureTrialHide.ps1`).
 - `artifacts\DQIXAssetExplorer.exe` is a build product, not committed; the single-file suites need it
   rebuilt on the machine that runs them.
+
+## 5.30 - 2026-12-12: the merged tree, the collision layer and the two open blocks
+
+- `v1/01-infrastructure` (`8312f4d`) and `v1/03-census` (`41e293b`, then `89a52d5`) merged without a
+  conflict. The archive readers from v1/01 now exist in both helper copies, with the drift record.
+- The census is read by header name in `DqixRefusedFamilies.cs` (path, offset and size); its old
+  fixed indexes read path 1 and offset 5, which the three added columns shifted. Every other consumer
+  already used a header map, including `DqixEventScript.cs`.
+- Collision is a labelled switch in the Maps panel (`CollisionLayer`, "Collision layer (.col2)"). The
+  geometry export reads each `.col2` beside the area script with `DqixCollision` and writes real
+  triangles to `<map>.collision.obj`; `CollisionDecoded` and `GeometryScope` in the JSON report now
+  follow the result instead of a standing "not decoded" line. Self-check proves the switch is mounted.
+- `ReadArchiveEntry` lost its unused-record refusal in `e8bfb70`; it is restored by name.
+- Remaining defect: `Test-DqixAudioBrowser.ps1` fails at its synthetic pool, where entry 1 now reads
+  4 notes (`0,0,0,72`) because the entry walks to the end of the shared command area. The assertion
+  encodes the older entry-bounded rule. The gate stops there (exit 1) and was not widened.
+- Not implemented: the settings move into `workspace.json`. The tree is red on a gate suite and the
+  move changes two tests and the workspace contract, so it needs its own green baseline first.
+- PERF-02 has no numbers: `-SelfTest` fails in this session with a GDI+ error while a splitter paints
+  (`SplitContainer.RepaintSplitterRect`). `-SelfCheck` passes all sections, so the control contract is
+  proved without a window; every timing needs a visible window and stays unmeasured.
