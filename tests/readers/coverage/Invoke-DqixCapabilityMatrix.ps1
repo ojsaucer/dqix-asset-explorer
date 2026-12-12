@@ -199,7 +199,7 @@ foreach ($r in $rows) {
             default {
                 # The name must say what the bytes are: these are scenario/event scripts, not text banks.
                 $f = 'scenario-script'
-                $decodeBasis = 'no text framing fits; opcode stream with inline strings (200-row sample)'
+                $decodeBasis = 'no text framing fits; markup and inline strings on 13550 of 15071 rows, SB2 magic on 0'
             }
         }
     }

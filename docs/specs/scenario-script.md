@@ -16,10 +16,10 @@ event scripts**: opcode bytes with inline markup strings. The family name now sa
 
 ## What the bytes show
 
-- **Not `SB2`.** No row starts with `53 42 32 00`. The 736 `event-script` rows all do.
+- **Not `SB2`.** No row starts with `53 42 32 00` — **0 of 15,071**, measured over the whole family. The 736 `event-script` rows all do.
 - **Head:** byte 0 is `01`, byte 3 is `00`, and the u16 at 2 is a small number (`01 15 00 00`,
   `01 0e 00 00`, `01 06 00 00`). The next four bytes also end in `00`.
-- **Opcode marker:** on a sample of 200 rows, the u32 at +4 ends in `0xFF` in **all 200**
+- **Opcode marker:** the u32 at +4 ends in `0xFF` on all 200 rows of the first sample; the whole-family pass below does not repeat that test
   (`0x00FFFFFB`, `0x00FFFFF3`, …).
 - **Inline text:** 193 of 200 carry a short printable run (2 to 8 bytes) in the first 512 bytes.
 - **Markup:** the strings carry tags such as `<ADD>`, `<SHOP=15>`, `<END>`, and the text of large
@@ -47,3 +47,21 @@ not save a reader.
 
 `unchecked`. The name is proved; the layout is not. The opcode walk needs the inline-string rule
 and the markup table, and no source consulted names either.
+
+## Whole-family pass (all 15,071 rows)
+
+`tests/readers/coverage/Invoke-DqixScenarioPass.ps1` reads every row and tests the head, the magic, a
+markup tag (`<` followed by an upper-case letter) and the longest printable run.
+
+| test | rows | share |
+|---|---|---|
+| starts with `SB2\0` | **0** | 0% |
+| head byte 0 = `01`, byte 3 = `00` | 6,661 | 44% |
+| holds a markup tag | **13,550** | 90% |
+| longest printable run >= 8 | **14,619** | 97% |
+| longest printable run >= 16 | 4,077 | 27% |
+
+So the family is one thing by content: printable text with markup, in a stream that is not `SB2`.
+The head `01 <u16> 00 00` holds on only 44 percent, so the head is **not** a proved field — only the
+content is. The 452 rows with no run of 8 stay in the family because their paths and neighbours say
+script, and their state is `unchecked` like the rest.

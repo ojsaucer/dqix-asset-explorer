@@ -210,8 +210,9 @@ So a wrapper is now counted as what it is: `not proved`, never `decoded`.
 ## `scenario-script`: the 15,071 rows are script bytes, not text
 
 The 15,071 `text` rows that no framing fits are renamed **`scenario-script`**. They all sit under
-`scenario/` 12,089, `event/` 1,798, `evspt_lv5/` 552, `pack/` 295, `bin/` 217, `pack_lv5/` 98. On a
-200-row sample every row has an opcode marker `0xFF` at +4 and 193 carry a short printable run.
+`scenario/` 12,089, `event/` 1,798, `evspt_lv5/` 552, `pack/` 295, `bin/` 217, `pack_lv5/` 98. A
+whole-family pass found: `SB2` magic **0 of 15,071**, markup tag 13,550 (90%), a printable run of 8 or
+more 14,619 (97%). The head `01 <u16> 00 00` holds on 6,661 (44%), so the head is not a proved field.
 
 They are **not** the `event-script` shape. `event-script` 736 rows all start with `SB2\0` and use a
 fixed `0x40` header with an id/offset table; no `scenario-script` row has the magic, and its head is

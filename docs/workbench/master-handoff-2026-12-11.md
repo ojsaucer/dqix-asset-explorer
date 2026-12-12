@@ -898,3 +898,9 @@ three files, under the three-example rule. **0 promoted.**
 
 **Matrix**: 75,342 rows; identified 74,906; decoded **56,407**; not proved **1,465**; no 656;
 unchecked **16,814**; 35 families.
+
+## Scenario-script whole-family pass (Agent 2, 2026-12-12, second commit)
+
+`Invoke-DqixScenarioPass.ps1` ran over all 15,071 rows: `SB2` magic **0**, markup tag **13,550** (90%),
+printable run of 8 or more **14,619** (97%), head `01 <u16> 00 00` 6,661 (44%). The content is one
+thing; the head is not a proved field. The matrix `decode_basis` for the family now says this.
