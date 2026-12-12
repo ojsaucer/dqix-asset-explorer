@@ -454,3 +454,48 @@ than VIS-01 and 25% faster than the same code with the cache disabled.
   same harness with `animrun`.
 - VIS-05 (NITRO cell and screens): not started. `DqixNitroCell`/`DqixNitroCellView` are untouched.
 - VIS-06 (map geometry, OBJ/MTL/COL2): not started.
+## VIS-07b: the per-name cache and the identical-copy rule (2026-12-12)
+
+**Per-name cache.** The old cache stored one decoded snapshot per (bank, name set), so two models that
+ask for different sets of the same bank each paid for a decode. It is now two tables:
+
+| Table | Key | Holds |
+| --- | --- | --- |
+| parsed bank | `source|stamp` | TEX0 dictionary and palettes, no texels |
+| decoded texels | `parsed key | name # palette index` | one RGBA buffer per texture and palette |
+
+`DqixNsbmd.ReadTex0` takes `bool decode = true`; the bank scan passes false and decodes only the names a
+model actually asks for. `DqixNsbmd.PaletteFor` is public so the decode key can name the palette.
+
+Measured on the same tree as VIS-07 (13,163 files, same machine):
+
+| Run | Wall time |
+| --- | --- |
+| VIS-07 snapshot cache | 178 s |
+| Per-name cache, archive copies not verified | **127 s** |
+| Per-name cache with the identical-copy check over all area archives | 199 s and 265 s |
+
+22,357 hits and 38,832 misses over 38,734 name decodes: the request count rose because resolution is now
+per name, and the hit rate rose with it (22,357 of 38,734 requests hit, 58%, against 1,572 of 9,975 in
+VIS-07). The 72 to 140 s difference is the archive scan below, not the cache: it opens and unwraps every
+area archive a second time because the zone index's archive table is bounded at 32. Two runs of the same
+code measured 199 s and 265 s, so the scan is between 0.4 and 1.5 times the cost of the whole cached run
+and depends on the file cache. The cached decode itself is 51 s faster than VIS-07.
+
+**The identical-copy rule.** A name that no proved chain bank carries may still bind from the build-wide
+name index, but only when every candidate bank holds byte-identical data for that texture. Byte identity
+is a SHA-256 over the stored texel bytes, the format and size, and the palette data the bank stores
+(`DqixNsbtxLibrary.TextureStamp`). Candidates include loose `.nsbtx` files and every `.nsbtx` member of
+every `.ambl` area archive, because the rule counts copies wherever they live.
+
+- All candidates identical, two or more copies: bind, and label the texture
+  `unique-name fallback (N identical banks)`.
+- Any candidate different: refuse, no image, and the model stays in the open list with reason
+  `two-bank, different content`.
+- Under a proved chain only the identical-copy case may bind; a single bank elsewhere stays refused.
+
+Reproducible test: `Test-DqixGltfExternalTexture.ps1`, 21 checks, including
+`Under a proved chain one bank elsewhere is refused`,
+`Under a proved chain two identical banks bind and carry the count`,
+`The unique-name fallback stamps its provenance and its identical-copy count`, and
+`Two banks carry the name with different texels, so no image is written`.

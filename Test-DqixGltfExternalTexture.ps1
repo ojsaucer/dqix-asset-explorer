@@ -330,8 +330,19 @@ try {
     Assert 'Two banks carry the name with the same texels, so one image is written' ($copied.Images -eq 1 -and $copied.TexturedMeshes -eq 1)
 
     # The build-wide name search is labelled as a search, never as a proved binding (owner decision).
+    # Two banks with byte-identical data are one texture, and the label carries the copy count.
     $fallbackModel = [DqixNsbmd]::ReadWithTextures($modelPath, $doubled)
-    Assert 'The unique-name fallback stamps its provenance on the texture' ($fallbackModel.Textures.Count -eq 1 -and $fallbackModel.Textures[0].Provenance -ceq 'unique-name fallback')
+    Assert 'The unique-name fallback stamps its provenance and its identical-copy count' ($fallbackModel.Textures.Count -eq 1 -and $fallbackModel.Textures[0].Provenance -ceq 'unique-name fallback (2 identical banks)')
+
+    # A proved chain lets only identical copies bind; one bank elsewhere is refused.
+    $singleModel = [DqixNsbmd]::Read($bmd, 'fixture.nsbmd')
+    $singleLibrary = [DqixNsbtxLibrary]::Index($workspace)
+    $singleBound = $singleLibrary.Attach($singleModel, [System.Threading.CancellationToken]::None, $true)
+    Assert 'Under a proved chain one bank elsewhere is refused' ($singleBound -eq 0 -and $singleModel.Textures.Count -eq 0)
+    $pairModel = [DqixNsbmd]::Read($bmd, 'fixture.nsbmd')
+    $pairLibrary = [DqixNsbtxLibrary]::Index($doubled)
+    $pairBound = $pairLibrary.Attach($pairModel, [System.Threading.CancellationToken]::None, $true)
+    Assert 'Under a proved chain two identical banks bind and carry the count' ($pairBound -eq 1 -and $pairModel.Textures.Count -eq 1 -and $pairModel.Textures[0].Provenance -ceq 'unique-name fallback (2 identical banks)')
 
     # One decode per bank and request: the next model with the same name reuses the snapshot.
     $misses = [DqixNsbtxBankCache]::Misses
