@@ -200,3 +200,24 @@ export fix did nothing until the same change landed in the compiled copy.
 Ruling recorded here: `src/DqixDesktop` is the copy the shipped app runs. The root copies serve the
 PowerShell host only, and a change must land in both or in neither. No guard yet catches a one-copy edit;
 that is open.
+
+## 11. Artifact of record
+
+| Field | Value |
+|---|---|
+| Path | `src\DqixDesktop\bin\Release\net10.0-windows\win-x64\publish\DQIXAssetExplorer.exe` |
+| Size | 158,999,442 bytes |
+| SHA-256 | `c733619f3f77a26c43080cfeae3105f684fb9868a6ee36b0108740a1ff3bf42b` |
+| Version | pre-release, head `d8624d7`, no tag |
+| Owner | confirmed 2026-12-12 |
+
+D-1 is ABSENT on this build. `-SelfCheck` on the prepared workspace `ws-clean` passed the workspace
+guard at the normal start path and opened every section, exit 0, with no window.
+
+The same run shows the build is not yet one file: the exe alone in an empty folder stops with
+"The application build output is incomplete: the model code identity needs four files."
+
+Paired sources stay as they are, each with a reason, and the release gate now fails on a new pair:
+the root copies bind `PSObject` for the PowerShell host, the `src\DqixDesktop` copies bind `DqixRow`
+for the app. Deleting either side means changing that binding model, which is a design change, not a
+tidy-up.

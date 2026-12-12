@@ -12,6 +12,23 @@ function Reject([scriptblock]$Action,[string]$Pattern){
     $message='';try{& $Action | Out-Null}catch{$message=$_.Exception.ToString()}
     Assert ($message -match $Pattern) "Expected rejection '$Pattern'; got '$message'."
 }
+# Two files with one name are two files that will be edited apart: DqixTextureViewer.cs sat in both places,
+# the build compiled only src\DqixDesktop, and a whole day of texture-export fixes did nothing. Each allowed
+# pair below is a host binding, and a new pair fails the build.
+$hostBoundPairs=@{
+    'DqixTextureViewer.cs'  = 'root copy binds PSObject for the PowerShell host; src copy binds DqixRow for the app'
+    'DqixModelResources.cs' = 'same split: PSObject host against the app host'
+    'DqixResearchStore.cs'  = 'same split: PSObject host against the app host'
+    'DqixTextureCatalog.cs' = 'same split: PSObject host against the app host'
+    'DqixTextureExport.cs'  = 'same split: PSObject host against the app host'
+    'DqixViewerStartup.cs'  = 'same split: PSObject host against the app host'
+}
+$rootNames=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File | ForEach-Object { $_.Name })
+$srcNames=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop') -Filter '*.cs' -File | ForEach-Object { $_.Name })
+$duplicated=@($rootNames | Where-Object { $srcNames -ccontains $_ })
+$unexplained=@($duplicated | Where-Object { !$hostBoundPairs.ContainsKey($_) })
+Assert ($unexplained.Count -eq 0) ('A source file exists at the root and under src\DqixDesktop with no recorded reason: ' + ($unexplained -join ', '))
+foreach($name in $duplicated){Assert ($hostBoundPairs.ContainsKey($name)) "Paired source without a reason: $name"}
 $existing=Join-Path $run 'existing';[void][IO.Directory]::CreateDirectory($existing)
 $sentinel=Join-Path $existing 'keep.txt';[IO.File]::WriteAllText($sentinel,'keep')
 Reject {& "$PSScriptRoot\Build-DqixRelease.ps1" -OutputPath $existing -SourceOnly} 'fresh'

@@ -18,11 +18,32 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 
 ## Artifact
 
-- Name: `DQIXAssetExplorer.exe` (single-file publish of the desktop app).
-- Built: `Publish-DqixSingleFile.ps1` on 2026-12-12, from head `437244b` plus the working tree (workspace guard fix and the plain refusals).
-- Size: 158,999,442 bytes.
-- SHA-256: `9082b465125f2b7e328c266980b52cc47e046ef29c17561e90488a341807709b`.
-- Previous artifact: 158,995,346 bytes, SHA-256 `77692386d4c0bb93620bd393ce9ea067357377a1b58771ce28eb8022136d500f` (no guard fix; it could not open a prepared workspace).
+**Artifact of record** (the owner confirmed this file; QA re-tests this hash):
+
+| Field | Value |
+|---|---|
+| Path | `C:\Users\johnn\Desktop\dqix modding\src\DqixDesktop\bin\Release\net10.0-windows\win-x64\publish\DQIXAssetExplorer.exe` |
+| Size | 158,999,442 bytes |
+| SHA-256 | `c733619f3f77a26c43080cfeae3105f684fb9868a6ee36b0108740a1ff3bf42b` |
+| Version | pre-release, gate `d8624d7`, no tag |
+| Built by | `Publish-DqixSingleFile.ps1` on 2026-12-12 |
+
+**D-1 witness on that artifact, 2026-12-12.** The packaged exe was started from its publish folder,
+because the app reads its own `.cs` copies from beside the exe:
+
+```
+cd <publish folder>
+.\DQIXAssetExplorer.exe -Workspace "C:\Users\johnn\Desktop\v1-acceptance\ws-clean" -SelfCheck
+SELF-CHECK: all sections opened      exit=0
+```
+
+It passed the workspace guard with `Program.cs:716` on the normal start path, so **D-1 is ABSENT** for this
+build. No window was opened: `-SelfCheck` reaches the same guard and every section without one. The
+windowed start is still unmeasured here.
+
+**Second finding from the same run.** The exe alone, copied to an empty folder, stops with
+`The application build output is incomplete: the model code identity needs four files.` The artifact is
+not one file: it needs its `.cs` copies beside it. That is the embedding item, still open.
 - Contents audit: **not a single file yet.** The publish folder holds 18 files: the exe, `apicula-latest-windows\apicula.exe`, `tools\ffmpeg\ffmpeg.exe`, three JSON rule files, two licence texts, and nine `.cs` helper copies that the build copies but the app does not read at run time.
 
 ## Build
@@ -37,7 +58,7 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 
 | Run | Result |
 |---|---|
-| ROM-free gate at `7625390` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
+| ROM-free gate at `d8624d7` | 131 suites, 629 PASS, 0 fail, 1 skip report, exit 0 |
 | Skip report | `Test-DqixObg.ps1`: research CSV not accessible. A skip is not a pass. |
 | Workspace contract | 73 checks, pass |
 | Audio browser | 38 checks, pass |
