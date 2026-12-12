@@ -4738,6 +4738,27 @@
                                        "Date":  "2026-12-12"
                                    },
                       "Note":  "Proves the splitter guard with no window shown: a resize with no room is dropped and counted, a normal resize keeps the split distance, and a paint refusal is recorded instead of shown. Measured 2026-12-12: 12 checks."
+                  },
+                  {
+                      "Name":  "Test-DqixPerformance.ps1",
+                      "Area":  "validation",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPerformance.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-12"
+                                   },
+                      "Note":  "Runs -PerformanceProbe on the prepared workspace and writes the eight named numbers to a CSV and a Markdown table. Fails when any of the eight names is missing. A row that needs a window says so in its own row. Measured 2026-12-12: 8 rows, 5 measured, 3 not measured: needs window."
                   }
               ],
     "Drivers":  [
@@ -4794,6 +4815,12 @@
                         "Area":  "maps",
                         "Classification":  "fresh-rom",
                         "Note":  "ROM-reading placement driver. Reads every .amdj and .ambl occurrence through the census by header name, never unpacks to disk, and writes the instruction, opcode and summary CSVs to -Out."
+                    },
+                    {
+                        "Name":  "tests/readers/cast/Invoke-DqixCastTables.ps1",
+                        "Area":  "maps",
+                        "Classification":  "fresh-rom",
+                        "Note":  "Placement-pass invoker for the area cast tables. Reads each table through the census by header name and writes only to -Out."
                     }
                 ],
     "AuditDate":  "2026-12-08"

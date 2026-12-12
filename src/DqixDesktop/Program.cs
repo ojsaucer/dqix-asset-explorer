@@ -93,6 +93,7 @@ namespace Dqix
             if (!String.IsNullOrEmpty(probeSizes)) return ShellProbe(args, probeSizes);
             // The catalog, on a real prepared workspace, with a real click: it prints the page, the row
             // the click chose and the hex length, and writes a picture of the panel.
+            if (HasSwitch(args, "-PerformanceProbe")) return PerformanceProbe(args);
             if (HasSwitch(args, "-CatalogProbe")) return CatalogProbe(args);
             if (HasSwitch(args, "-StartupProbe")) return StartupProbe(args);
             if (HasSwitch(args, "-ResolveProbe")) return ResolveProbe(args);
@@ -866,6 +867,163 @@ namespace Dqix
 
         // The catalog on a real workspace, off screen: load it, page forward twice, click a row the way
         // a mouse does, then jump by identity. It prints what the panel shows and writes pictures.
+        // The eight numbers this project measures, each printed as PERF|<name>|<ms> so a script reads
+        // them and never invents one. An item that needs a window says so in its own line only.
+        static void Perf(string name, System.Diagnostics.Stopwatch watch)
+        {
+            Console.Out.WriteLine("PERF|" + name + "|" + watch.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+        }
+
+        static void PerfPoint(string name, string value)
+        {
+            Console.Out.WriteLine("POINT|" + name + "|" + value);
+        }
+
+        // An item that could not be measured still prints its PERF line, so the list is never shortened.
+        static void PerfNotMeasured(string name, string reason)
+        {
+            Console.Out.WriteLine("PERF|" + name + "|not measured: " + reason);
+        }
+
+        // The prepared build that holds the unpacked ROM, found from the workspace rather than guessed.
+        static string PreparedBuildOf(string workspace)
+        {
+            if (String.IsNullOrEmpty(workspace)) return null;
+            System.Collections.Generic.List<string> found = new System.Collections.Generic.List<string>();
+            foreach (string folder in Directory.GetDirectories(workspace, "UNPACKED", SearchOption.AllDirectories)) found.Add(folder);
+            found.Sort(StringComparer.OrdinalIgnoreCase);
+            return found.Count == 0 ? null : Path.GetDirectoryName(found[0]);
+        }
+
+        static void PerfNeedsWindow(string name)
+        {
+            Console.Out.WriteLine("PERF|" + name + "|not measured: needs window");
+        }
+
+        // The first file under a folder that matches a pattern, so the probe never guesses a name.
+        static string FirstFile(string root, string pattern)
+        {
+            if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
+            string[] found = Directory.GetFiles(root, pattern, SearchOption.AllDirectories);
+            Array.Sort(found, StringComparer.OrdinalIgnoreCase);
+            return found.Length == 0 ? null : found[0];
+        }
+
+        static int PerformanceProbe(string[] args)
+        {
+            string workspace = Value(args, "-Workspace");
+            if (String.IsNullOrEmpty(workspace)) { Console.Error.WriteLine("-Workspace <folder> is required."); return 2; }
+            WorkspaceResolution resolved = Open(args, true);
+            if (!Directory.Exists(resolved.Workspace)) { Console.Error.WriteLine("No prepared workspace at " + resolved.Workspace); return 2; }
+            CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
+            if (located == null) { Console.Error.WriteLine("No checkpoint under " + resolved.Workspace); return 3; }
+
+            PerfNeedsWindow("cold start to first window visible");
+
+            // 2. Warm open: the saved catalog and the asset rows the tree shows.
+            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+            StartupResult warm = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
+            int rows = warm.Library == null ? 0 : warm.Library.Assets.Length;
+            Perf("open the prepared workspace and reach the asset tree", watch);
+            PerfPoint("asset rows", rows.ToString(CultureInfo.InvariantCulture));
+            string build = PreparedBuildOf(resolved.Workspace) ?? warm.ManifestDirectory;
+            warm.Dispose();
+
+            // 3. Cold catalog build: the same open with an empty cache folder.
+            string coldCache = Value(args, "-ColdCache");
+            if (String.IsNullOrEmpty(coldCache)) PerfNotMeasured("full catalog build on the retail ROM", "pass -ColdCache <new folder>");
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    StartupResult cold = StartupService.Open(resolved.Workspace, located.Checkpoint, coldCache, CancellationToken.None, delegate(string message) { });
+                    int coldRows = cold.Library == null ? 0 : cold.Library.Assets.Length;
+                    Perf("full catalog build on the retail ROM", watch);
+                    PerfPoint("cold catalog rows", coldRows.ToString(CultureInfo.InvariantCulture));
+                    cold.Dispose();
+                }
+                catch (Exception error) { PerfNotMeasured("full catalog build on the retail ROM", error.Message); }
+            }
+
+            // 4. One archive, read to its members.
+            string archive = Value(args, "-Archive");
+            if (String.IsNullOrEmpty(archive)) archive = FirstFile(Path.Combine(build ?? String.Empty, "UNPACKED"), "*.amdj");
+            if (String.IsNullOrEmpty(archive)) archive = FirstFile(build, "*.amdj");
+            if (String.IsNullOrEmpty(archive)) PerfNotMeasured("expand one archive to its members", "no archive under the build");
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archive), archive);
+                    Perf("expand one archive to its members", watch);
+                    PerfPoint("archive members", view.Members.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("expand one archive to its members", error.Message); }
+            }
+
+            PerfNeedsWindow("first frame of a model preview");
+            PerfNeedsWindow("draw one texture page");
+
+            // 7. The sound browser's list: the archive the list is built from.
+            string sound = Value(args, "-Sound");
+            if (String.IsNullOrEmpty(sound))
+            {
+                string soundRoot = Path.Combine(build ?? resolved.Workspace, "UNPACKED/data/data/sound");
+                foreach (string name in new string[] { "se_norm.sdat", "se_btl.sdat" })
+                {
+                    string candidate = Path.Combine(soundRoot, name);
+                    if (File.Exists(candidate)) { sound = candidate; break; }
+                }
+                if (String.IsNullOrEmpty(sound)) sound = FirstFile(soundRoot, "*.sdat");
+            }
+            if (String.IsNullOrEmpty(sound)) PerfNotMeasured("open the sound browser list", "no sequence archive found");
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    byte[] bytes = File.ReadAllBytes(sound);
+                    // A bank may open its list with an unused archive entry; the browser lists every used
+                    // one, so the probe takes the first that reads.
+                    int[] ids = DqixSdatIndex.ListFileIds(bytes, 1);
+                    int archiveIndex = -1;
+                    for (int candidate = 0; candidate < ids.Length; candidate++) if (ids[candidate] >= 0) { archiveIndex = candidate; break; }
+                    if (archiveIndex < 0) throw new InvalidDataException("no used sequence archive entry in " + Path.GetFileName(sound));
+                    DqixSseqArchive list = DqixSseqArchive.Read(bytes, archiveIndex, sound);
+                    Perf("open the sound browser list", watch);
+                    PerfPoint("sound entries", list.EntryList.Count.ToString(CultureInfo.InvariantCulture));
+                    PerfPoint("sound archive index", archiveIndex.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("open the sound browser list", error.Message); }
+            }
+
+            // 8. One model, exported to glTF, exactly as the button does it.
+            string model = Value(args, "-Model");
+            if (String.IsNullOrEmpty(model)) model = FirstFile(Path.Combine(build ?? String.Empty, "TEXTURE_2D"), "*.nsbmd");
+            if (String.IsNullOrEmpty(model)) model = FirstFile(build, "*.nsbmd");
+            if (String.IsNullOrEmpty(model)) PerfNotMeasured("export one model to glTF", "no model under the build");
+            else
+            {
+                try
+                {
+                    string outFolder = Value(args, "-Out");
+                    if (String.IsNullOrEmpty(outFolder)) outFolder = DiagnosticFolder("performance-gltf");
+                    if (Directory.Exists(outFolder)) Directory.Delete(outFolder, true);
+                    Directory.CreateDirectory(outFolder);
+                    watch.Restart();
+                    DqixGltfExport.Result result = DqixGltfExport.Export(model, null, outFolder);
+                    Perf("export one model to glTF", watch);
+                    PerfPoint("gltf files", Directory.GetFiles(outFolder).Length.ToString(CultureInfo.InvariantCulture));
+                    PerfPoint("gltf meshes", result.Meshes.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("export one model to glTF", error.Message); }
+            }
+            Console.Out.WriteLine("PERF-END");
+            return 0;
+        }
+
         static int CatalogProbe(string[] args)
         {
             WorkspaceResolution resolved = Open(args, true);

@@ -63,6 +63,12 @@ newer whole-file copy never replaces newer work.
 - The splitter GDI+ error is guarded: `DqixThemedSplit` drops a resize with no room and records a
   refused paint instead of showing the error. `tests/ui/Test-DqixThemedSplit.ps1` proves it with 13
   checks and no window shown.
-- PERF-02 still has no numbers. `-ShellProbe` reports layout only, and `-StartupProbe` did not return
-  inside 300 s on the accepted workspace, so no probe emits the eight timings yet. Nothing is quoted
-  until a probe writes them to a file.
+- PERF-02: `-PerformanceProbe` now prints the eight agreed numbers as `PERF|<name>|<ms>`, and
+  `Test-DqixPerformance.ps1` writes them to a CSV and a Markdown table and fails when a name is
+  missing. Run on the accepted workspace 2026-12-12: workspace open 4,987 ms (9,416 asset rows),
+  cold catalog build 6,520 ms, archive expand 12 ms, sound list 29 ms, model to glTF 140 ms. Three
+  rows are `not measured: needs window`: cold start to first window visible, first frame of a model
+  preview, one texture page. Runs vary with machine load; the earlier run of the same build gave
+  4,464/6,374/21/10/125 ms.
+- `-StartupProbe` did not return inside 300 s on 2026-12-12. It is not used by any suite; the cause is
+  recorded here and not yet fixed.
