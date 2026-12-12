@@ -17,13 +17,13 @@ later run or another agent must supply the input).
 | Build and launch artifact | 1 | 1 | 0 | 0 |
 | Artifact runtime findings | 0 | 2 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
-| Failure and recovery | 2 | 1 | 0 | 3 |
+| Failure and recovery | 2 | 1 | 0 | 2 (1 partial) |
 | JSON text rule | 0 | 1 | 0 | 0 |
 | Export in other software | 3 | 0 | 1 | 0 |
 | Visual acceptance | 0 | 0 | 1 | 0 |
 | Public testing pack | 1 | 0 | 0 | 0 |
 
-Totals: **10 pass, 5 fail, 7 blocked (one of them partial) and 4 deferred** (26 rows). Findings:
+Totals: **10 pass, 5 fail, 6 blocked, 3 deferred and 2 partial** (26 rows). Findings:
 **P0** (QA-03), **P1** (F-03 unreadable workspace file, F-05 read-only export destination),
 **P2** (F-01 launcher payload on a Desktop workspace) and **P3** (F-04, a JSON BOM). F-02 is the
 inherited-ACL refusal, still blocked. P0 and P1 block a public beta.
@@ -103,7 +103,7 @@ Excel. See QA-30 to QA-33.
 | QA-21 | Corrupt input is refused without a partial export. | Export suites | Corrupt a member and export. | A named error; destination absent. | deferred: needs a corrupted member and the export suite. |
 | QA-22 | No disk space stops preparation and leaves the old workspace. | Manual | Fill a small volume, prepare into it. | One clear error; old workspace unchanged. | deferred: needs a controlled volume that this session must not fill. |
 | QA-23 | Read-only destination and existing export files are refused. | Folder build `-Gltf` into a denied folder, then into a used one | Deny write to the `-Out` folder, then export twice into one folder. | One clear refusal; no partial files. | **Fail (same cause):** (a) `Unhandled exception. System.UnauthorizedAccessException: Access to the path '...\ro' is denied.` with a stack trace, exit 127; (b) a second export into a used folder gives the right sentence `Export refused: "..." already holds files; choose an empty folder.` but it also arrives as an unhandled exception with a stack trace, exit 127. Both are F-05 (P1). | fail |
-| QA-24 | A cancelled preparation and a cancelled export leave no half-written state; an interrupted app recovers on the next start. | `Test-DqixCancelSweep.ps1`, manual | Cancel each stage; kill the app during an export; restart. | No half-written workspace or export; the next start explains and recovers. | deferred: a kill at 2 s found a complete 11.6 MB MP4 (the write had already finished), so that attempt is not an interruption. A damaged-cache start is also blocked here: `catalog.bin` is held open by a running app, so it cannot be changed without closing the owner's window. | deferred |
+| QA-24 | A cancelled preparation and a cancelled export leave no half-written state; an interrupted app recovers on the next start. | `Test-DqixCancelSweep.ps1`, manual | Cancel each stage; kill the app during an export; restart. | No half-written workspace or export; the next start explains and recovers. | **Export cancellation (pass):** a kill at 1 s during a movie export left the destination **empty**, with no partial `.mp4`; the follow-up export then wrote the file. **Damaged cache (pass for the export path):** `startup-cache\catalog.bin` was truncated from 72,295,467 to 1,000 bytes; `-Gltf` still exited 0 with the same glTF SHA-256 and the app rebuilt `catalog.bin` to 72,295,467 bytes. **Not tested:** the Cancel button, a cancelled preparation, and the next start after an interrupted preparation. **Note:** with the cache damaged, `-SelfTest` printed nothing and did not finish in 8 minutes, and wrote no `SELFTEST.txt`; another app instance held the same workspace at that time, so this run cannot separate a cache cause from the one-workspace lock. The cache was rebuilt to its full size both times, and the original file was put back. | partial (folder build) |
 | QA-25 | Unicode and long paths, a moved workspace, and two operations at once behave. | Folder build, manual | Export into `...\ドラゴンクエスト_長い名前_0123...`; open a workspace copy at a new path. | Paths work or are refused by name; a moved workspace opens. | **Pass (folder-build evidence):** the Unicode long-path export wrote `T00GDS01.gltf` with the same SHA-256 as the plain path (`fb928a42...`); the workspace copy at `%LOCALAPPDATA%` opened and drew its library; **two exports at the same time** into two empty folders both exited 0 and wrote the same `.gltf` SHA-256. | pass (folder build) |
 
 ## Export in other software
@@ -167,4 +167,5 @@ so the artifact rows stay blocked. Agent 1 has the P0 and the P1 (see `TO-AGENT1
 | F-05 / QA-23 | P1 | export | `-Gltf -Out <read-only folder>` throws `UnauthorizedAccessException` with a stack trace, exit 127. |
 | F-01 | P2 | launcher | A workspace on the Desktop cannot receive the payload. |
 | F-02 | P2 | workspace guard | An inherited ACL for another local group is refused as not private. |
-| F-04 | P3 | checkpoint JSON | The file starts with a UTF-8 BOM. |
+| F-04 | P3 | checkpoint JSON | The file starts with a UTF-8 BOM; `System.Text.Json` rejects it, PowerShell accepts it. |
+| F-06 | P2 | first run | After preparation the window says `Prepared the workspace. Close and start the viewer again to open it.` A first-time user must restart to see the result. Sent to Agent 3. |

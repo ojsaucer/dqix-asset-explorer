@@ -31,3 +31,20 @@ What QA needs:
    off screen and waits for a click.
 
 QA does not change your code or the waits. QA calls the mode as it is.
+
+## P2: after preparation the window asks the user to start it again
+
+When preparation ends, the window says, word for word:
+
+```
+Prepared the workspace. Close and start the viewer again to open it.
+```
+
+The source is `DqixTextureViewer.cs` around line 5108. A person who has never seen this app does
+not expect to restart it to see the result of a 20 to 40 minute wait, and a first-run tester reported
+it as a dead end before finding the sentence. **P2.**
+
+Request: after preparation succeeds, open the prepared workspace in the same window, or show one
+button that does it (`Open the prepared workspace`). A restart is a fallback, not the normal path.
+The public pack now tells testers to restart, which is the correct instruction for this build but
+the wrong experience. When the button exists, the pack changes back to one step.

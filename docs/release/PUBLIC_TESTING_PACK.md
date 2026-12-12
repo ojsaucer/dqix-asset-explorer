@@ -16,7 +16,8 @@ You do not need a compiler, PowerShell knowledge, or any developer tool.
    The window shows each step. Do not close it.
 7. When preparation ends, the window says **Prepared the workspace.** Close the tool and start it
    again. Pick the same workspace folder. Later starts reuse the prepared workspace and take
-   seconds, not minutes. There is no "Open" button; a start opens the workspace that you pick.
+   seconds, not minutes. This restart is needed in this build only; a later build opens the
+   workspace for you.
 8. Use the left column to open each section: Textures, Sprites, Maps, Models, Fonts, Symbols,
    Audio, Player Preview.
 9. Select an item to preview it. Use **Export** to write a file; the tool always asks for an empty
