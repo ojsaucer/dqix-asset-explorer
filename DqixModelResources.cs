@@ -4112,6 +4112,17 @@ public sealed class DqixNsbtxLibrary
 
     public static DqixNsbtxLibrary Index(string root)
     {
+        return Index(root, Progress, Token);
+    }
+
+    // The report and stop the caller gave the export. The first call in a process reads every bank
+    // in the build (measured: 81.7 s on the prepared workspace), and it is reached from
+    // ReadWithTextures, not from the material loop, so the token has to live here to be seen.
+    public static Action<string> Progress;
+    public static System.Threading.CancellationToken Token;
+
+    public static DqixNsbtxLibrary Index(string root, Action<string> progress, System.Threading.CancellationToken token)
+    {
         IndexCalls++;
         if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
         string full = Path.GetFullPath(root).TrimEnd('\\');
@@ -4121,10 +4132,23 @@ public sealed class DqixNsbtxLibrary
             if (Cache.TryGetValue(full, out cached)) { IndexHits++; return cached; }
             DqixNsbtxLibrary library = new DqixNsbtxLibrary();
             library.Root = full;
-            string[] files = Directory.GetFiles(full, "*.nsbtx", SearchOption.AllDirectories);
+            // The walk itself is the first long wait (16 s before the first bank was read), so the
+            // token is checked while the list is still being found and the count is reported as it
+            // grows. GetFiles would put both the stop and the count behind the whole walk.
+            List<string> found = new List<string>();
+            EnumerationOptions walk = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (string file in Directory.EnumerateFiles(full, "*.nsbtx", walk))
+            {
+                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+                found.Add(file);
+                if (progress != null && found.Count % 200 == 0) progress("texture library: " + found.Count + " bank(s) found");
+            }
+            string[] files = found.ToArray();
             Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            int read = 0;
             foreach (string file in files)
             {
+                if (token.IsCancellationRequested) throw new OperationCanceledException(token);
                 if (library.Banks >= MaxBanks) break;
                 DqixNsbmdModel carrier = new DqixNsbmdModel();
                 try
@@ -4135,6 +4159,8 @@ public sealed class DqixNsbtxLibrary
                     if (bytes.Length > 0 && bytes[0] == 0x10) content = DqixAssetContainers.DecodeLz10(bytes);
                     DqixNsbmd.ReadTex0(content, bank.TexOffset, carrier, file, false);
                     library.Banks++;
+                    read++;
+                    if (progress != null && read % 50 == 0) progress("texture library: " + read + " of " + files.Length + " bank(s) read");
                     foreach (DqixNsbmdTexture texture in carrier.Textures)
                     {
                         if (String.IsNullOrEmpty(texture.Name)) continue;
@@ -8104,6 +8130,16 @@ public static class DqixGltfExport
     // A new directory is required, as with every other export here: no file is overwritten.
     public static Result Export(string modelPath, string clipPath, string destinationDirectory)
     {
+        return Export(modelPath, clipPath, destinationDirectory, null, System.Threading.CancellationToken.None);
+    }
+
+    public static Result Export(string modelPath, string clipPath, string destinationDirectory, Action<string> progress, System.Threading.CancellationToken token)
+    {
+        // The library read happens inside ReadWithTextures, before any material is looked at, so the
+        // report and the stop go there first.
+        DqixNsbtxLibrary.Progress = progress;
+        DqixNsbtxLibrary.Token = token;
+        if (token.IsCancellationRequested) throw new OperationCanceledException(token);
         Need(!String.IsNullOrEmpty(modelPath) && File.Exists(modelPath), "Model \"" + modelPath + "\" does not exist.");
         Need(!String.IsNullOrEmpty(destinationDirectory), "A destination directory is required.");
         string full = Path.GetFullPath(destinationDirectory);
