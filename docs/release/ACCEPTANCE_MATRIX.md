@@ -18,11 +18,11 @@ later run or another agent must supply the input).
 | Artifact runtime findings | 0 | 2 | 1 | 0 |
 | Fresh-user flow | 0 | 0 | 4 | 0 |
 | Failure and recovery | 0 | 0 | 0 | 6 |
-| Export in other software | 2 | 0 | 2 | 0 |
+| Export in other software | 3 | 0 | 1 | 0 |
 | Visual acceptance | 0 | 0 | 1 | 0 |
 | Public testing pack | 1 | 0 | 0 | 0 |
 
-Totals: **6 pass, 3 fail, 7 blocked, 8 deferred** (24 rows). One **P0** is open (QA-03/F-00),
+Totals: **7 pass, 3 fail, 6 blocked, 8 deferred** (24 rows). One **P0** is open (QA-03/F-00),
 one **P1** (F-03), one **P2** (F-01) and one **P3** (F-04, a JSON BOM). P0 and P1 block a
 public beta.
 
@@ -56,6 +56,10 @@ The folder build (`v1-acceptance\app`, same 1.0.0 line) opened the clean workspa
 Textures (real `jr_sub_chara_en` 256x96 preview), Maps (C01M0001 and its tile list), Audio and All
 files. Its `-SelfTest` walk wrote pictures and then failed with `A wait of 120000 ms ended before
 its condition arrived.` That is a headless self-test limit; it is **not** a release-artifact pass.
+
+The same build exported, and other software read the files: a textured glTF (2 meshes), two PNGs,
+a 15-second mono 32 kHz WAV, a 19-second 256x192 MP4 at 15 fps, and a 79,366-row CSV opened in
+Excel. See QA-30 to QA-33.
 
 ## Automated gates
 
@@ -99,14 +103,14 @@ its condition arrived.` That is a headless self-test limit; it is **not** a rele
 |----|-------------|------|-------|----------|--------|
 | QA-30 | glTF opens in Blender. | Folder build `-Gltf` + Blender | Export `T00GDS01.nsbmd` with `-Gltf -Out <new folder>`; import in Blender and render. | Mesh, material and textures are visible and named. | **Export pass (folder build):** 3 nodes, 2 meshes, 1 skin, 20 vertices, 2 images, 2 materials, both meshes textured; SHA-256 lines printed for the `.bin` and `.gltf`; `images\T00GDS01.png` 32x32 and `T00GDS01.png` 32x16. The glTF parses as 2.0 with 2 meshes and 2 materials. **Blender step blocked:** this machine has a Blender settings folder but no Blender executable, and the portable zip download is refused (403/404). | blocked |
 | QA-31 | PNG opens in an image viewer. | Folder build glTF export + ImageMagick 7.1.0 | Export `T00GDS01` with the folder build; decode both PNGs with ImageMagick. | Both images decode with a real size and colours. | **Pass (folder-build evidence):** `images\T00GDS01.png` 32x32 sRGB, 480 B; `images\T00GDS03.png` 32x16 sRGB, 224 B. | pass (folder build, not artifact) |
-| QA-32 | WAV and MP4 play in a player. | Folder build `-SequenceWav` / `-MovieProbe` + VLC 3.0.12 | Render one sequence WAV and one movie MP4; play both in VLC. | Audible sound, correct duration. | `-SequenceWav bgm.sdat -Sequence 0` threw in `DqixSseq.ReadSdatSequence` (no WAV written). No movie sample is in the clean build (`*.mo` absent), so `-MovieProbe` cannot run. | blocked |
+| QA-32 | WAV and MP4 play in a player. | Folder build `-SequenceWav` / `-MovieProbe` + VLC 3.0.12 | Render one sequence WAV and one movie MP4; play both in VLC. | Audible sound, correct duration. | **Pass (folder-build evidence).** WAV: `bgm.sdat` sequence 1 → 983,084 bytes, ffmpeg reads `pcm_s16le, 32768 Hz, mono, 15.00 s`; VLC exit 0. MP4: `to_be_conteinued_B.mods` → 133,143 bytes, 256x192 at 15 fps, 19.00 s; decoder exit 0, 45 frames painted in the in-app player; VLC exit 0. **Correction:** sequence 0 of `bgm.sdat` is an unused slot; its refusal `Sequence 0 is an unused list entry.` is correct. Indices 1 to 5 render with distinct hashes. | pass (folder build) |
 | QA-33 | CSV opens in a spreadsheet; JSON and text are valid UTF-8. | Folder build + Excel + PowerShell JSON | Open `TEXTURE_2D\files.csv` in Excel; parse the checkpoint JSON and the glTF JSON. | Columns and rows match; JSON parses; no mojibake. | **CSV pass:** Excel read 79,366 rows x 14 columns; A1 `Id`, B1 `OriginalId`, A2 `d0000001`. **JSON pass with a finding:** glTF has no BOM and parses; `checkpoint\viewer-checkpoint.json` starts with UTF-8 BOM `EF BB BF` and parses to 16 properties. **P3:** a product JSON carries a BOM. | pass (folder build) |
 
 ## Visual acceptance
 
 | ID | Requirement | Test | Steps | Expected | Status |
 |----|-------------|------|-------|----------|--------|
-| QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Folder build, `capture.ps1`, pictures | Start the folder build with the clean workspace; set the window to each size; capture each with `PrintWindow`. | No clipped control, no overlap, readable text. | **100% pass:** 1280x720 (library list, texture preview, status `9416 / 9416 unique PNGs`) and 1920x1080 (full list, preview, no clipping). The screen is 1920x1080; a 2560x1440 window was clamped by Windows to 1940x1100. **125% and 150% blocked:** a display-scale change needs a sign-out, which this session must not do. | partial: 2 of 6 sizes pass, 4 blocked |
+| QA-40 | The window is usable at 1280x720, 1920x1080 and a high-resolution size, at 100, 125 and 150 percent scaling. | Folder build, `capture.ps1`, pictures | Start the folder build with the clean workspace; set the window to each size; capture each with `PrintWindow`. | No clipped control, no overlap, readable text. | **100% pass:** 1280x720 (library list, texture preview, status `9416 / 9416 unique PNGs`) and 1920x1080 (full list, preview, no clipping). The screen is 1920x1080; a 2560x1440 window was clamped by Windows to 1940x1100. **125% and 150% blocked:** a display-scale change needs a sign-out, which this session must not do. Agent 3 reports `-ScaleProbe` over all fifteen pages, but that switch is **not** in this build (grep of the integration tree finds no `ScaleProbe`), so its number is third-party evidence and is not counted as a QA pass. | partial: 2 of 6 sizes pass; scaling and 2560x1440 are blocked |
 
 ## Findings from the first artifact run (severity per the classes below)
 

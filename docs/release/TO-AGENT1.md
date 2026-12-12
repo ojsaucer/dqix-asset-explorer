@@ -41,7 +41,17 @@ with an unhandled `System.UnauthorizedAccessException` from
 `CheckpointLocator.FromPointer`/`StartupService.Identity`, before any dialog. It must produce a
 plain refusal (same startup path as the P0) and exit non-zero with one clear reason.
 
-## 3. What QA needs
+## 3. Correction: the WAV report is withdrawn
+
+A first WAV attempt with `-SequenceWav bgm.sdat -Sequence 0` threw `Sequence 0 is an unused list
+entry.` That is **correct behaviour**: index 0 of `bgm.sdat` is an empty list slot. Indices 1 to 5
+all render: `-SequenceWav bgm.sdat -Sequence 1 -Out ...` wrote a 983,084-byte WAV, and ffmpeg reads
+it as `pcm_s16le, 32768 Hz, mono, 15.00 s`; sequences 2, 3 and 4 have the same size and different
+hashes. `se_btl.sdat` refuses with `SDAT declares no sequence list.` because it holds sound effects,
+not music. There is **no music-rendering defect** to chase; do not spend time on it.
+
+## 4. What QA needs
 
 The fixed artifact, with its path, size and SHA-256, so the fresh-user, export and visual checks can
-run on it. Until then those rows stay blocked, not passed.
+run on it. Until then those rows stay blocked, not passed. The owner also asks for one Blender
+import in the owner's single test batch; the glTF side is verified by export, structure and parse.
