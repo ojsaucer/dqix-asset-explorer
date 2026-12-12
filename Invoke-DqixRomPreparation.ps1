@@ -261,13 +261,80 @@ Stage '2d' 'TEXTURE_2D' { & "$PSScriptRoot\Export-Dqix2D.ps1" -ManifestPath (Joi
 Stage 'maps' 'TEXTURE_MAPS' { & "$PSScriptRoot\Export-DqixMapSources.ps1" -InventoryPath (Join-Path $data 'TEXTURE_2D\files.csv') -OutputPath (Join-Path $data 'TEXTURE_MAPS') -DataRoot $data }
 Stage 'candidates' 'TEXTURE_CANDIDATES' { & "$PSScriptRoot\Get-DqixTextureCandidates.ps1" -Workspace $data -OutputDirectory (Join-Path $data 'TEXTURE_CANDIDATES') -CancellationToken $CancellationToken }
 Stage 'context' 'TEXTURE_CONTEXT' { & "$PSScriptRoot\Set-DqixCandidateContext.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CANDIDATES') -OutputDirectory (Join-Path $data 'TEXTURE_CONTEXT') }
-Stage 'metadata' 'TEXTURE_METADATA' { & "$PSScriptRoot\Add-DqixReplacementMetadata.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CONTEXT') -OutputDirectory (Join-Path $data 'TEXTURE_METADATA') -CancellationToken $CancellationToken }
+# Recovery writes the manifest the metadata stage consumes. It uses shipped helper types only: the
+# discovery script that the library pipeline can call is not part of the release, so a prepared
+# workspace could not depend on it.
+Stage 'recovery' 'TEXTURE_WRAPPED' {
+    if (!('DqixAssetContainers' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixAssetContainers.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
+    if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs" -ReferencedAssemblies System.Drawing }
+    $wrappedRoot = Join-Path $data 'TEXTURE_WRAPPED'
+    [IO.Directory]::CreateDirectory((Join-Path $wrappedRoot 'decoded')) | Out-Null
+    $records = [Collections.Generic.List[object]]::new()
+    $script:recovered = 0
+    $unresolved = 0
+    function Find-WrappedNitro([byte[]]$Bytes, $Root, [string]$Source, [string]$Chain, [string]$Context, [int]$Depth) {
+        if ($Depth -gt 8) { throw 'Wrapper nesting exceeds the configured limit.' }
+        $magic = [DqixAssetContainers]::Signature($Bytes)
+        if ($magic -in @('BMD0','BTX0','BTP0')) {
+            $script:recovered++
+            $extension = @{ BMD0 = '.nsbmd'; BTX0 = '.nsbtx'; BTP0 = '.nsbtp' }[$magic]
+            $path = Join-Path $wrappedRoot ('decoded\r{0:D7}{1}' -f $script:recovered, $extension)
+            [IO.File]::WriteAllBytes($path, $Bytes)
+            $records.Add([pscustomobject]@{
+                Key = 'WRAPPED:' + [DqixAssetContainers]::Hash([Text.Encoding]::UTF8.GetBytes($Source))
+                Source = $Source; Path = $Root.Path; Decoded = $path; Parent = $Context
+                Status = 'recovered-nitro'; Canonical = ''; Context = $Context; IsNitro = $true
+                WrapperChain = $Chain; RootOriginalId = 'TEXTURE_EXPORT:' + $Root.Id
+                DecodedSHA256 = [DqixAssetContainers]::Hash($Bytes)
+            })
+        }
+        elseif ($magic -eq 'NARC') {
+            $containerHash = [DqixAssetContainers]::Hash([Text.Encoding]::UTF8.GetBytes($Source))
+            foreach ($member in [DqixAssetContainers]::ReadNarc($Bytes)) {
+                $name = 'member[{0:D4}]' -f $member.Index
+                $step = [ordered]@{ Type = 'NARC'; Index = $member.Index; Offset = $member.Offset; Length = $member.Length }
+                Find-WrappedNitro $member.Data $Root ($Source + ' > ' + $name) ($Chain + '|' + ($step | ConvertTo-Json -Compress)) ('WRAPPED:container:' + $containerHash) ($Depth + 1)
+            }
+        }
+        elseif ($Bytes.Length -ge 4 -and $Bytes[0] -eq 16) {
+            $decoded = [DqixAssetContainers]::DecodeLz10($Bytes)
+            Find-WrappedNitro $decoded $Root ($Source + ' > LZ10') ($Chain + '|{"Type":"LZ10"}') $Context ($Depth + 1)
+        }
+    }
+    foreach ($row in @(Import-Csv -LiteralPath (Join-Path $data 'TEXTURE_EXPORT\files.csv'))) {
+        $CancellationToken.ThrowIfCancellationRequested()
+        if ($row.Status -ne 'unresolved') { continue }
+        # Every unresolved row is examined, not one archive: the manifest must cover the whole ROM, and
+        # the byte test below is what decides whether a row is a wrapper at all.
+        $bytes = [IO.File]::ReadAllBytes($row.Path)
+        # A sprite header can overlap the LZ10 header, so validate the whole SPR before ruling it out.
+        $validSprite = $false
+        if ($bytes.Length -ge 4 -and $bytes[0] -eq 16 -and $bytes[1] -eq 0 -and $bytes[2] -in @(3,4) -and $bytes[3] -eq 0) {
+            try { $null = [DqixGraphics]::ReadSprite($bytes); $validSprite = $true } catch { $validSprite = $false }
+        }
+        if ($bytes.Length -ge 4 -and $bytes[0] -eq 16 -and !$validSprite) {
+            # One wrapper that does not decode is a review item, not the end of the whole stage.
+            try { Find-WrappedNitro $bytes $row $row.Source '' ('TEXTURE_EXPORT:' + $row.Parent) 0 }
+            catch { $unresolved++ }
+        }
+    }
+    if ($records.Count -eq 0) { throw 'No Nitro resources recovered; inspect source selection and headers.' }
+    $records | Export-Csv -LiteralPath (Join-Path $wrappedRoot 'resources.csv') -NoTypeInformation -Encoding UTF8
+    Write-Host ('Wrapper recovery rows: ' + $records.Count + '; unresolvable wrappers: ' + $unresolved)
+}
+# The recovery manifest must reach this stage: this is the difference that made a workspace hold zero
+# .nsbmd occurrences while Invoke-DqixLibraryPipeline.ps1 made one that holds them.
+Stage 'metadata' 'TEXTURE_METADATA' { & "$PSScriptRoot\Add-DqixReplacementMetadata.ps1" -Workspace $data -CandidateDirectory (Join-Path $data 'TEXTURE_CONTEXT') -OutputDirectory (Join-Path $data 'TEXTURE_METADATA') -AdditionalResourcesPaths @((Join-Path $data 'TEXTURE_WRAPPED\resources.csv')) -CancellationToken $CancellationToken }
 Stage 'library' 'TEXTURE_LIBRARY' {
     & "$PSScriptRoot\Build-DqixTextureLibrary.ps1" -CandidatePath (Join-Path $data 'TEXTURE_METADATA\candidates.csv') -ReviewPath (Join-Path $data 'TEXTURE_METADATA\review.csv') -OutputDirectory (Join-Path $data 'TEXTURE_LIBRARY') -CancellationToken $CancellationToken
     $summary = Get-Content -LiteralPath (Join-Path $data 'TEXTURE_LIBRARY\summary.json') -Raw | ConvertFrom-Json
     if ($summary.CopyFailures -gt 0 -or $summary.InvalidImages -gt 0) { throw 'Library image validation/copy failed; check the review report and use a shorter workspace path if needed.' }
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_METADATA\candidates.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\candidates.csv')
     Copy-Item -LiteralPath (Join-Path $data 'TEXTURE_MAPS\obg-sources.csv') -Destination (Join-Path $data 'TEXTURE_LIBRARY\obg-sources.csv')
+    # A workspace with zero model rows cannot list a model, so it stops here instead of on the Models page.
+    $modelRows = @(Get-Content -LiteralPath (Join-Path $data 'TEXTURE_LIBRARY\occurrences.csv') | Select-Object -Skip 1 | Where-Object { $_ -match '\.nsbmd' })
+    if ($modelRows.Count -eq 0) { throw 'Prepared workspace has zero .nsbmd occurrence rows in TEXTURE_LIBRARY\occurrences.csv; the wrapper recovery manifest did not reach the metadata stage.' }
+    Write-Host ('Model occurrence rows: ' + $modelRows.Count)
 }
 Stage 'checkpoint' 'checkpoint' { & "$PSScriptRoot\New-DqixRomCheckpoint.ps1" -ManifestDirectory (Join-Path $data 'TEXTURE_LIBRARY') -OutputDirectory (Join-Path $data 'checkpoint') -SourceRoot $data -RomSHA256 $identity.SHA256 -IncludeResourcePackages -CancellationToken $CancellationToken }
 Progress 'Validating the actual launcher in a fresh process'

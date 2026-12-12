@@ -88,7 +88,13 @@ namespace Dqix.Working
             string data = Path.GetFullPath(workspace);
             string code = Path.GetFullPath(codeDirectory);
             string reserved = Path.Combine(code, ReservedDataFolder);
-            if (IsInside(code, data) || (IsInside(data, code) && !String.Equals(data.TrimEnd('\\', '/'), reserved.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)))
+            // A published single file unpacks itself into <workspace>\Runtime\app\<hash>, so the code directory
+            // lies inside the chosen workspace. That is app-managed data, not the user's program folder, and
+            // it is accepted. The workspace still may not be the program folder itself.
+            string runtimeFolder = Path.Combine(data, DqixRuntimeLayout.RuntimeFolderName);
+            bool codeInsideData = IsInside(code, data);
+            bool codeIsAppManaged = codeInsideData && IsInside(code, runtimeFolder);
+            if ((codeInsideData && !codeIsAppManaged) || (IsInside(data, code) && !String.Equals(data.TrimEnd('\\', '/'), reserved.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.");
             if (!String.IsNullOrEmpty(romPath) && IsInside(Path.GetFullPath(romPath), data))
                 throw new InvalidOperationException("The ROM input must be outside the managed data workspace.");

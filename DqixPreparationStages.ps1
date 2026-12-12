@@ -55,6 +55,9 @@ $script:DqixLegacySources = [ordered]@{
 
 function Get-DqixLegacyStageSources {
     param([Parameter(Mandatory = $true)][string]$Stage)
+    # A stage with no retired sources must return an empty list. Indexing a missing key returns $null,
+    # and @($null) is one blank name, which then fails the release classification.
+    if (!$script:DqixLegacySources.stages.Contains($Stage)) { return @() }
     return @($script:DqixLegacySources.stages[$Stage])
 }
 
@@ -111,6 +114,14 @@ function Get-DqixPreparationRegistry {
         Upstream  = @('2d')
         Files     = @($declared + @())
     }
+    # A prepared workspace needs the wrapper recovery manifest: it is what tells the metadata stage
+    # which stored members are models. Without it the workspace holds zero .nsbmd occurrence rows and
+    # the Models page lists nothing. The stage runs shipped code only, so no script must be published.
+    $stages['recovery'] = [pscustomobject]@{
+        Directory = 'TEXTURE_WRAPPED'
+        Upstream  = @('extraction')
+        Files     = @($declared + @('DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixNarc.cs'))
+    }
     $stages['candidates'] = [pscustomobject]@{
         Directory = 'TEXTURE_CANDIDATES'
         Upstream  = @('2d')
@@ -124,7 +135,7 @@ function Get-DqixPreparationRegistry {
     }
     $stages['metadata'] = [pscustomobject]@{
         Directory = 'TEXTURE_METADATA'
-        Upstream  = @('textures', '2d', 'context')
+        Upstream  = @('textures', '2d', 'context', 'recovery')
         Files     = @($declared + @('DqixAssetContainers.cs', 'DqixGraphics.cs', 'DqixTextureEvidence.cs',
             'DqixRawMaterialContext.cs', 'dqix-asset-links.json'))
     }

@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Dqix.Data;
@@ -20,8 +21,51 @@ namespace Dqix
     /// </summary>
     static class Program
     {
+        /// <summary>
+        /// Every refusal a user can cause is one plain sentence that names the path, with no stack trace.
+        /// A read-only export folder, a folder already in use, a missing contract file and an unreadable
+        /// checkpoint are ordinary situations, not defects, so they print a sentence and stop.
+        /// </summary>
+        static int Refuse(Exception error, string args)
+        {
+            string path = null;
+            FileNotFoundException missing = error as FileNotFoundException;
+            if (missing != null) path = missing.FileName;
+            if (String.IsNullOrEmpty(path))
+            {
+                Match quoted = Regex.Match(error.Message ?? "", "'([^']{3,})'|\"([^\"]{3,})\"");
+                if (quoted.Success) path = quoted.Groups[1].Success ? quoted.Groups[1].Value : quoted.Groups[2].Value;
+            }
+            if (String.IsNullOrEmpty(path)) path = "the path in the message below";
+            string sentence;
+            if (error is UnauthorizedAccessException)
+                sentence = "Cannot write to " + path + ". That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.";
+            else if (error is FileNotFoundException || error is DirectoryNotFoundException)
+                sentence = "Cannot read " + path + ". The file or folder is missing. Choose a prepared workspace that still holds it, then run again.";
+            else
+                sentence = "Cannot use " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
+            Console.Error.WriteLine(sentence);
+            try { File.WriteAllText(DiagnosticFile("refusal.txt"), sentence + Environment.NewLine + Environment.NewLine + error.ToString()); }
+            catch (Exception) { }
+            return 2;
+        }
+
         [STAThread]
         static int Main(string[] args)
+        {
+            try { return MainCore(args); }
+            catch (IOException error) { return Refuse(error, String.Join(" ", args)); }
+            catch (UnauthorizedAccessException error) { return Refuse(error, String.Join(" ", args)); }
+            catch (InvalidDataException error) { return Refuse(error, String.Join(" ", args)); }
+            catch (InvalidOperationException error)
+            {
+                // A sentence that already names a path is the intended refusal and needs no trace.
+                if ((error.Message ?? "").IndexOf("\\\\", StringComparison.Ordinal) >= 0) { Console.Error.WriteLine(error.Message); return 2; }
+                throw;
+            }
+        }
+
+        static int MainCore(string[] args)
         {
             // A single file started without its launcher has no extraction base, so the host unpacks
             // into the system TEMP folder. It starts itself once with the base inside the workspace;
@@ -784,6 +828,17 @@ namespace Dqix
                 report.AppendLine("Result: FAIL - no prepared workspace was found.");
                 File.WriteAllText(reportPath, report.ToString());
                 Console.Out.WriteLine("SELFTEST FAIL: no prepared workspace");
+                return 2;
+            }
+            // The self-test must pass the same workspace guard the normal start passes. It used to skip
+            // it, so a packaged build reported a passing self-test and then refused the same workspace at
+            // the first real start.
+            try { WorkspaceLocator.AssertPreparationWorkspace(resolved.Workspace, resolved.CodeDirectory, Value(args, "-RomPath")); }
+            catch (InvalidOperationException refusal)
+            {
+                report.AppendLine("Result: FAIL - workspace guard refused: " + refusal.Message);
+                File.WriteAllText(reportPath, report.ToString());
+                Console.Error.WriteLine("SELFTEST FAIL: workspace guard refused: " + refusal.Message);
                 return 2;
             }
             report.AppendLine("Checkpoint: " + located.Checkpoint);

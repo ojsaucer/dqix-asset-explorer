@@ -37,7 +37,7 @@ function WithChange([string[]]$Names){
 }
 $base=Identity $hashes $rom
 $registry=Get-DqixPreparationRegistry
-$expectedStages=@('extraction','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint')
+$expectedStages=@('extraction','recovery','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint')
 Assert (@($registry.Keys).Count -eq $expectedStages.Count) 'Registry stage count changed without updating this acceptance matrix.'
 foreach($stage in $expectedStages){Assert ($registry.Contains($stage)) "Registry lost stage $stage"}
 Assert ($base.StageKeys.Count -eq $expectedStages.Count) 'Stage key count differs from the registry.'
@@ -79,6 +79,11 @@ Assert (!($spec.Files -ccontains 'Export-Dqix2D.ps1')) 'The retired 2D script is
 $evidenceChange=Identity (WithChange @('dqix-sprite-layout-evidence.json')) $rom
 foreach($stage in @('extraction','fonts','symbols','textures','2d')){Assert ($evidenceChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Sprite-layout evidence change invalidated upstream stage $stage"}
 foreach($stage in @('candidates','context','metadata','library','checkpoint')){Assert ($evidenceChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Sprite-layout evidence change left stage $stage reusable"}
+# The recovery stage reads containers directly, so a change to the container reader must invalidate it
+# and everything downstream of it, and nothing upstream.
+$containerChange=Identity (WithChange @('DqixAssetContainers.cs')) $rom
+foreach($stage in @('extraction','fonts')){Assert ($containerChange.StageKeys[$stage] -ceq $base.StageKeys[$stage]) "Container reader change invalidated upstream stage $stage"}
+foreach($stage in @('recovery','metadata','library','checkpoint')){Assert ($containerChange.StageKeys[$stage] -cne $base.StageKeys[$stage]) "Container reader change left stage $stage reusable"}
 # A different ROM invalidates everything, even with identical source files.
 $otherRom=Identity $hashes ('b'*64)
 foreach($stage in $expectedStages){Assert ($otherRom.StageKeys[$stage] -cne $base.StageKeys[$stage]) "A different ROM reused the $stage key"}

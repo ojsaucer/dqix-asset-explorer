@@ -176,3 +176,27 @@ is not a replacement for the inventory.
      and `DqixPreparationStages.ps1`, then prove it by running the exe alone in an empty folder with a
      model export and a movie conversion.
 5. `v1/01` replay with the cancel sweep.
+
+## 10. Paired sources: one file, one copy
+
+Six helper files exist twice: at the repository root and under `src/DqixDesktop`.
+
+| File | Root copy | Compiled copy |
+|---|---:|---:|
+| `DqixTextureViewer.cs` | 5,877 lines | 8,294 lines |
+| `DqixModelResources.cs` | 8,921 | 8,920 |
+| `DqixResearchStore.cs` | 368 | 369 |
+| `DqixTextureCatalog.cs` | 368 | 369 |
+| `DqixTextureExport.cs` | 615 | 621 |
+| `DqixViewerStartup.cs` | 601 | 602 |
+
+`src/DqixDesktop/DqixDesktop.csproj` excludes the root copies and compiles the `src/DqixDesktop` copies. The
+PowerShell application compiles the root copies through `CompileAll2.ps1` and its startup fingerprints.
+
+So an edit to one copy does nothing for the other. The `DqixTextureViewer.cs` "drift" of 2,294 lines in
+107 hunks is not unexplained divergence: it is two copies that were edited separately. Agent 3's texture
+export fix did nothing until the same change landed in the compiled copy.
+
+Ruling recorded here: `src/DqixDesktop` is the copy the shipped app runs. The root copies serve the
+PowerShell host only, and a change must land in both or in neither. No guard yet catches a one-copy edit;
+that is open.

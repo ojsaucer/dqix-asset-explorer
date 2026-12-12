@@ -19,9 +19,10 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 ## Artifact
 
 - Name: `DQIXAssetExplorer.exe` (single-file publish of the desktop app).
-- Built: `Publish-DqixSingleFile.ps1` on 2026-12-12, from head `8afbd4c` plus the working tree.
-- Size: 158,995,346 bytes (151.6 MiB).
-- SHA-256: `77692386d4c0bb93620bd393ce9ea067357377a1b58771ce28eb8022136d500f`.
+- Built: `Publish-DqixSingleFile.ps1` on 2026-12-12, from head `437244b` plus the working tree (workspace guard fix and the plain refusals).
+- Size: 158,999,442 bytes.
+- SHA-256: `9082b465125f2b7e328c266980b52cc47e046ef29c17561e90488a341807709b`.
+- Previous artifact: 158,995,346 bytes, SHA-256 `77692386d4c0bb93620bd393ce9ea067357377a1b58771ce28eb8022136d500f` (no guard fix; it could not open a prepared workspace).
 - Contents audit: **not a single file yet.** The publish folder holds 18 files: the exe, `apicula-latest-windows\apicula.exe`, `tools\ffmpeg\ffmpeg.exe`, three JSON rule files, two licence texts, and nine `.cs` helper copies that the build copies but the app does not read at run time.
 
 ## Build
@@ -81,13 +82,32 @@ branch. The owner's test batch holds it, with the three window performance rows.
 5. Triage the CI workflows.
 6. Tag `v1.0.0-alpha.1` only when its gate passes.
 
+## Model count units
+
+Two numbers describe models, and they count different things. Both are recorded so no page claims the
+other's quantity:
+
+| Number | Unit | Meaning |
+|---:|---|---|
+| 8,806 | model files | what the Models page lists: 8,789 distinct paths, 17 files that two paths use, 19 entries that come through `.svn\text-base` copies |
+| 13,114 | model occurrences | the older count: one row per place a model appears inside a container, so one file that two archives hold counts twice |
+
 ## Issues
 
-**P0** — none known.
+**P0** — the single-file artifact could not open a prepared workspace.
+- Cause: the launcher unpacks itself to `<workspace>\Runtime\app\<hash>`, which lies inside the chosen
+  workspace, and `WorkspaceLocator.AssertPreparationWorkspace` refused any code directory inside the data
+  root. Fixed: that layout is accepted as app-managed data under `<workspace>\Runtime`, and a workspace
+  that is the app's own program folder is still refused. The artifact was rebuilt on this fix; QA can
+  re-test. Not yet re-tested by an agent: the artifact has not been started against a prepared workspace.
 
 **P1**
-- The single-file artifact is not built, so no dependency, licence or asset-exclusion claim is proved.
-- `v1/01` (`a8eeb82`), `v1/02` (`e0b97aa`) and `v1/03` (`b86e698`) each hold unmerged commits.
+- The resolver returns 268 rows of a 15,680-row catalog, so the model index starts nearly empty.
+  Owner: Agent 3. Not fixed here.
+- `SCRIPT_STRINGS` is not offered by the Text page or the export yet (Agent 2's `strings` stage writes
+  `cells.csv` and `joined-lines.csv`).
+- `v1/01` replay and cancel sweep are not done.
+- The embedding (one file with no tools beside it) is designed in the ledger §9 and not implemented.
 
 **P2**
 - `-StartupProbe` retired; the hang cause was not found and is not pursued.
