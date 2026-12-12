@@ -109,23 +109,45 @@ One workspace serves every agent and the owner; no second preparation is run.
 `C:\Users\johnn\Desktop\v1-acceptance\ws-clean`, build `a5bbe96f69256d97/b-251d452f2153`, ROM
 `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`.
 
-Census structure refusals after the LZ10 and probe fixes, from `census.csv` (total 1,105):
+Census structure refusals after the LZ10 decode rule and the package probes, from `census.csv`
+(**total 661**, down from 1,105):
 
 | Structure detail | Rows |
 |---|---:|
-| declared decoded size does not exceed the packed payload length | 444 |
 | no NARC, GPC1/GPC2 (plain or prefixed) or PAC magic | 347 |
 | type byte is not LZ10 | 307 |
 | declared decoded size below the payload header | 4 |
 | shorter than a GPC header (32 bytes) | 2 |
 | no `#def` header | 1 |
 
+The LZ10 rule is now decode, not compare: the stream is unpacked and the result must equal the declared
+size. A declared size below the payload is normal slack, and the 444 rows that the length comparison
+refused decode to exactly their declared size. Agent 2's case `B01M0600.nsbta` (543 bytes, declares
+532, payload 539) reads `wrapped: LZ10 wrapper`, and so does `B01M05.amdj!B01M05N1.nsbta`.
+
 Rows now accepted as PAC named-record chains: **121**. The five named chains are `battleaction.dat`
 (53 records), `spell.dat` (14), `spell2.dat` (14), `bg_qm.pac` (3) and `bg_lv5.pac` (3).
 Rows accepted as containers with the GPC magic five bytes in: **2** (label `ok (prefixed GPC)`).
 The second census run on 2026-12-12 gave the same total, 1,105, with the same six-way split.
 
-## 8. Merge journal
+## 8. Audio count of record
+
+The SDAT inventory is Agent 2's `Invoke-DqixSdatInventory.ps1`. It owns the published audio numbers, and
+this branch builds **no second SDAT reader**:
+
+| File | Sequences or archives | Samples | Streams |
+|---|---:|---:|---:|
+| `bgm.sdat` | 82 sequences | 723 | 3 |
+| `se_btl.sdat` | 936 archives | 835 | — |
+| `se_norm.sdat` | 462 archives | 543 | — |
+| Total entries | 5,131 | | |
+
+The driver itself is not in this tree yet (it arrives with a later `v1/03-census` tip). Until it is
+here, these numbers are quoted as Agent 2's count, not as a measurement of this branch. The existing
+sound-effect audit on this branch answers a different question (1,900 used records, 14,329 notes) and
+is not a replacement for the inventory.
+
+## 9. Merge journal
 
 | Step | Tip | Result |
 |---|---|---|

@@ -201,7 +201,7 @@ public static class DqixCensusRules
     }
 
     // Copies of DqixStructureCheck (same file, same commit).
-    static string Nns(byte[] head, long length)
+    static string Nns(byte[] head, long length, byte[] whole)
     {
         if (head == null || head.Length < 0x14) return "refused: shorter than a Nitro header (16 bytes).";
         long expected = length;
@@ -210,11 +210,17 @@ public static class DqixCensusRules
             long decoded = (long)(head[1] | head[2] << 8 | head[3] << 16);
             if (decoded <= 0) return "refused: declared decoded size is not a positive size.";
             if (decoded > 0x10000000) return "refused: declared decoded size is larger than any G3D member.";
-            // The header is four bytes, so the packed payload is the file minus those four. Comparing
-            // the declared size with the whole file refused every valid wrapper whose payload is
-            // exactly one header shorter (420-byte example: header says 420, payload is 416).
-            long payload = length - 4;
-            if (decoded <= payload) return "refused: declared decoded size does not exceed the packed payload length.";
+            // The stream itself decides. A declared size below the payload is normal slack, so the
+            // only test that means anything is a real decode that must land on the declared size.
+            if (whole != null && whole.Length == length)
+            {
+                byte[] unpacked;
+                try { unpacked = DqixRomCensus.Lz10Decode(whole); }
+                catch (Exception) { return "refused: the declared LZ10 stream does not decode."; }
+                if (unpacked.Length != decoded)
+                    return "refused: the decoded length " + unpacked.Length + " differs from the declared " + decoded + ".";
+                return "wrapped: LZ10 wrapper";
+            }
             return "wrapped: LZ10 wrapper";
         }
         bool bigMark = head[4] == 0xFF && head[5] == 0xFE;
@@ -298,12 +304,17 @@ public static class DqixCensusRules
 
     public static string Check(string family, byte[] head, long length)
     {
+        return Check(family, head, length, null);
+    }
+
+    public static string Check(string family, byte[] head, long length, byte[] whole)
+    {
         switch (family)
         {
             case "texture":
             case "model":
             case "animation":
-                return Nns(head, length);
+                return Nns(head, length, whole);
             case "package":
                 return Package(head, length);
             case "cell":
@@ -447,6 +458,13 @@ public static class DqixRomCensus
             if (!pathSet.Add(key)) { collisions++; key = rel + "~" + i.ToString(Inv); pathSet.Add(key); }
 
             byte[] head = Head(rom, (int)off, size);
+            // Only an LZ10 wrapper needs its whole stream, so only those files are copied.
+            byte[] whole = null;
+            if (head.Length > 0 && head[0] == 0x10 && size > 0 && size <= 64L * 1024 * 1024 && off + size <= rom.Length)
+            {
+                whole = new byte[size];
+                Array.Copy(rom, (int)off, whole, 0, (int)size);
+            }
             DqixCensusEntry e = new DqixCensusEntry();
             e.Layer = "rom"; e.Path = key; e.Container = ""; e.MemberName = ""; e.MemberIndex = -1;
             e.Offset = off; e.Size = size;
@@ -454,7 +472,7 @@ public static class DqixRomCensus
             e.SHA256 = Hash(rom, (int)off, (int)size);
             e.Signature = DqixCensusRules.Signature(head);
             e.Family = DqixCensusRules.FamilyOf(key, head, size);
-            e.Structure = DqixCensusRules.Check(e.Family, head, size);
+            e.Structure = DqixCensusRules.Check(e.Family, head, size, whole);
             // A PAC is a container the browser's structure check does not know. The application's own
             // DqixGraphics.ReadPac is the reader; IsPac is its header rule.
             if (size >= 160 && String.Equals(e.Family, "package", StringComparison.OrdinalIgnoreCase)
@@ -739,7 +757,7 @@ public static class DqixRomCensus
             e.SHA256 = Hash(data, 0, data.Length);
             e.Signature = DqixCensusRules.Signature(head);
             e.Family = DqixCensusRules.FamilyOf(key, head, data.Length);
-            e.Structure = DqixCensusRules.Check(e.Family, head, data.Length);
+            e.Structure = DqixCensusRules.Check(e.Family, head, data.Length, data);
             if (data.Length == 0) { memberEmpty++; e.Note = "empty"; }
             if (key.ToLowerInvariant().IndexOf(".svn", StringComparison.Ordinal) >= 0)
                 e.Note = "not a game resource: version-control leftover";
@@ -1358,7 +1376,7 @@ public static class DqixRomCensus
     }
 
     // Copy of DqixLzDecompressor.DecompressLz10 (same commit).
-    static byte[] Lz10Decode(byte[] input)
+    public static byte[] Lz10Decode(byte[] input)
     {
         if (input == null || input.Length < 4 || input[0] != 0x10) throw new InvalidDataException("Expected LZ10.");
         int size = input[1] | (input[2] << 8) | (input[3] << 16);
