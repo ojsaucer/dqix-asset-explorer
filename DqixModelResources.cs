@@ -4108,6 +4108,17 @@ public sealed class DqixNsbtxLibrary
         }
     }
 
+    // A path relative to a root, without Path.GetRelativePath, which the gate's .NET Framework compile
+    // does not have. The root prefix is stripped when it matches; otherwise the full path is used, so a
+    // file outside the root still gets a stable name instead of an exception.
+    static string RelativeTo(string root, string file)
+    {
+        string prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string whole = Path.GetFullPath(file);
+        if (whole.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) whole = whole.Substring(prefix.Length);
+        return whole.Replace(Path.DirectorySeparatorChar, (char)47);
+    }
+
     // A recursive *.pattern walk that stops at a reparse point and skips what it cannot read. It does
     // the same work as EnumerationOptions did, without that .NET Core type, because the gate compiles
     // this file under .NET Framework. Order is not promised: both callers sort after the walk.
@@ -4154,7 +4165,7 @@ public sealed class DqixNsbtxLibrary
         foreach (string file in WalkFiles(full, "*.nsbtx", token))
         {
             token.ThrowIfCancellationRequested();
-            string relative = Path.GetRelativePath(full, file).Replace(System.IO.Path.DirectorySeparatorChar, (char)47).ToLowerInvariant();
+            string relative = RelativeTo(full, file).ToLowerInvariant();
             lines.Add(relative + "\t" + new FileInfo(file).Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         lines.Sort(StringComparer.Ordinal);
