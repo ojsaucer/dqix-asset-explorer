@@ -1032,6 +1032,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     {
         get
         {
+            if (memberRowsShownHits) return null;
             int index = MemberRowIndex;
             return index < 0 || index >= archiveMembers.Count ? null : archiveMembers[index].Path;
         }
@@ -1040,6 +1041,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     {
         get
         {
+            if (memberRowsShownHits) return null;
             int index = MemberRowIndex;
             return index < 0 || index >= archiveMembers.Count ? null : archiveMembers[index].Description;
         }
@@ -1057,6 +1059,18 @@ public sealed class DqixAllFilesBrowser : UserControl
     void UpdateMemberSelection()
     {
         int index = MemberRowIndex;
+        // Search hits are rows of other packages. Reading archiveMembers[index] here showed - and
+        // exported - a member the opened package does not hold, under the clicked row's own name.
+        if (memberRowsShownHits)
+        {
+            int match = MatchIndexForRow(index);
+            hex.Text = String.Empty;
+            if (match < 0 || match >= memberMatches.Count) { status.Text = String.Empty; return; }
+            DqixCatalogMember hit = memberMatches[match];
+            status.Text = hit.PackageRelative + "!" + hit.MemberPath
+                + " - this is a member inside a package, not a row of the opened package. Open it to read its bytes.";
+            return;
+        }
         if (index < 0 || index >= archiveMembers.Count) return;
         DqixArchiveMemberView member = archiveMembers[index];
         try
@@ -1088,6 +1102,7 @@ public sealed class DqixAllFilesBrowser : UserControl
     }
     public void SelectArchiveMember(string path)
     {
+        if (memberRowsShownHits) throw new InvalidOperationException("The member list shows search hits from every package. Choose the hit to open its package first.");
         for (int i = 0; i < archiveMembers.Count; i++)
             if (String.Equals(archiveMembers[i].Path, path, StringComparison.Ordinal))
             {
@@ -1101,6 +1116,11 @@ public sealed class DqixAllFilesBrowser : UserControl
     // reported in the status line so the panel never throws at a click.
     public string ExportSelectedArchiveMember(string destinationPath)
     {
+        if (memberRowsShownHits)
+        {
+            status.Text = "Export refused: the member list shows search hits, so a row is not a member of the opened package. Choose the hit to open its package, then export its member.";
+            return null;
+        }
         int index = MemberRowIndex;
         if (index < 0 || index >= archiveMembers.Count) { status.Text = "Select a package member before exporting."; return null; }
         DqixArchiveMemberView member = archiveMembers[index];
