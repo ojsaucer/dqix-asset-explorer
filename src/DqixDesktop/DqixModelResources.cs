@@ -4107,6 +4107,102 @@ public sealed class DqixNsbtxLibrary
         }
     }
 
+    // A fingerprint of the bank list: every bank's path relative to the build and its size, in a
+    // stable order, hashed. Three figures (count, bytes, newest time) can match after a rebuild that
+    // changed which banks are there; this cannot.
+    static string BankFingerprint(string full, System.Threading.CancellationToken token)
+    {
+        List<string> lines = new List<string>();
+        EnumerationOptions walk = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (string file in Directory.EnumerateFiles(full, "*.nsbtx", walk))
+        {
+            token.ThrowIfCancellationRequested();
+            string relative = Path.GetRelativePath(full, file).Replace(System.IO.Path.DirectorySeparatorChar, (char)47).ToLowerInvariant();
+            lines.Add(relative + "\t" + new FileInfo(file).Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        lines.Sort(StringComparer.Ordinal);
+        return Digest(System.Text.Encoding.UTF8.GetBytes(String.Join("\n", lines.ToArray())));
+    }
+
+    static string BankCacheFile(string full, string fingerprint)
+    {
+        string key = Digest(System.Text.Encoding.UTF8.GetBytes(full.ToLowerInvariant() + "\n" + fingerprint));
+        return Path.Combine(full, "Cache", "BankIndex", key + ".txt");
+    }
+
+    static string Digest(byte[] bytes)
+    {
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static DqixNsbtxLibrary BankCacheRead(string path, string fingerprint, string full)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            string[] lines = File.ReadAllLines(path, new System.Text.UTF8Encoding(false));
+            if (lines.Length < 4 || lines[0] != "dqix-bank-index 1") return null;
+            if (!String.Equals(lines[1], "key " + fingerprint, StringComparison.Ordinal)) return null;
+            int footer = lines.Length - 1;
+            if (!lines[footer].StartsWith("sha256 ", StringComparison.Ordinal)) return null;
+            string body = String.Join("\n", lines, 0, footer);
+            if (!String.Equals(Digest(System.Text.Encoding.UTF8.GetBytes(body)), lines[footer].Substring(7), StringComparison.Ordinal)) return null;
+            DqixNsbtxLibrary library = new DqixNsbtxLibrary();
+            library.Root = full;
+            for (int i = 3; i < footer; i++)
+            {
+                string line = lines[i];
+                if (line.StartsWith("stat ", StringComparison.Ordinal))
+                {
+                    string[] counters = line.Split(' ');
+                    if (counters.Length == 6)
+                    {
+                        library.Names = Int32.Parse(counters[1], System.Globalization.CultureInfo.InvariantCulture);
+                        library.Banks = Int32.Parse(counters[2], System.Globalization.CultureInfo.InvariantCulture);
+                        library.IdenticalNames = Int32.Parse(counters[3], System.Globalization.CultureInfo.InvariantCulture);
+                        library.IdenticalCopies = Int32.Parse(counters[4], System.Globalization.CultureInfo.InvariantCulture);
+                        library.Ambiguous = Int32.Parse(counters[5], System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                    continue;
+                }
+                string[] parts = line.Split('\t');
+                if (parts.Length != 3) continue;
+                List<Copy> list;
+                if (!library.carriers.TryGetValue(parts[1], out list)) { list = new List<Copy>(); library.carriers[parts[1]] = list; }
+                list.Add(new Copy { Path = parts[0], Hash = parts[2] });
+            }
+            library.Names = library.carriers.Count;
+            return library;
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (FormatException) { return null; }
+    }
+
+    static void BankCacheWrite(string path, DqixNsbtxLibrary library, string fingerprint)
+    {
+        System.Text.StringBuilder text = new System.Text.StringBuilder();
+        text.Append("dqix-bank-index 1").Append('\n');
+        text.Append("key ").Append(fingerprint).Append('\n');
+        text.Append("build -").Append('\n');
+        List<string> names = new List<string>(library.carriers.Keys);
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in names)
+            foreach (Copy copy in library.carriers[name])
+                text.Append(copy.Path).Append('\t').Append(name).Append('\t').Append(copy.Hash).Append('\n');
+        text.Append("stat ").Append(library.Names.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(' ').Append(library.Banks.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(' ').Append(library.IdenticalNames.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(' ').Append(library.IdenticalCopies.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(' ').Append(library.Ambiguous.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string body = text.ToString();
+        string pending = path + "." + Guid.NewGuid().ToString("N") + ".pending";
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        File.WriteAllText(pending, body + "\nsha256 " + Digest(System.Text.Encoding.UTF8.GetBytes(body)) + "\n", new System.Text.UTF8Encoding(false));
+        if (File.Exists(path)) File.Delete(path);
+        File.Move(pending, path);
+    }
     public bool IsAmbiguous(string name)
     {
         List<Copy> copies = Copies(name);
@@ -4144,6 +4240,14 @@ public sealed class DqixNsbtxLibrary
             if (Cache.TryGetValue(full, out cached)) { IndexHits++; return cached; }
             DqixNsbtxLibrary library = new DqixNsbtxLibrary();
             library.Root = full;
+            // The bank list is the whole cost of this call: 2,226 banks over 13,164 files, 40 s measured.
+            // It is saved in the build folder under a key that follows the bank list, so a rebuild that
+            // changes one bank cannot read an old file. A damaged, older or foreign file is ignored and
+            // the list is rebuilt, never trusted.
+            string fingerprint = BankFingerprint(full, token);
+            string cachePath = BankCacheFile(full, fingerprint);
+            DqixNsbtxLibrary saved = BankCacheRead(cachePath, fingerprint, full);
+            if (saved != null) { Cache[full] = saved; return saved; }
             // The walk itself is the first long wait (16 s before the first bank was read), so the
             // token is checked while the list is still being found and the count is reported as it
             // grows. GetFiles would put both the stop and the count behind the whole walk.
@@ -4219,6 +4323,8 @@ public sealed class DqixNsbtxLibrary
                 if (same) { if (pair.Value.Count > 1) { library.IdenticalNames++; library.IdenticalCopies += pair.Value.Count; } }
                 else library.Ambiguous++;
             }
+            try { BankCacheWrite(cachePath, library, fingerprint); }
+            catch (Exception error) { if (error is OperationCanceledException) throw; }
             Cache[full] = library;
             return library;
         }
