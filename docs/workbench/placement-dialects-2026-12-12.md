@@ -133,3 +133,39 @@ that this pass can name.
   `C01M14` where the area holds 48. The dialect B reader is the work item in the handoff.
 - New driver, ROM-reading, not a root `Test-Dqix*.ps1`: register
   `tests/readers/placement/Invoke-DqixAreaScriptInventory.ps1` with the other reader drivers.
+## Frame check against the area cast, 2026-12-12
+
+The area cast (`docs/specs/area-cast.md`) is the only game data that pairs a character with a
+map and a position: 3,382 placement records over 197 maps in 74 archives, 3,381 of them joined
+to a character.
+
+The check this would allow — one character's cast position against the same character's
+`0x73`/`0x74` placement — cannot be made. A `0x73` record is a region (type, centre, size, two
+angles) and carries no character: 0 of 2,301 records do. A character is placed only by its
+area's `place.bin`. There is no shared key.
+
+The frame therefore stays a counted gap, with a sharper missing measurement: **one map's extent
+in map units** — the bounding box of its collision mesh or of its models — against which the
+cast positions (x −95.9 to 80.4, y −5.8 to 104.5, z −96 to 63.6) and the doorway arrivals can
+be tested for scale, origin and axis order. The high Y tail is in both files (cast to 104.5,
+`0x73` centres to 119.1), which is consistent with one frame but does not prove it. No offset,
+factor or axis order is claimed.
+
+## Cast reader, handoff item
+
+New driver `tests/readers/cast/Invoke-DqixCastTables.ps1` (ROM-reading, not a root
+`Test-Dqix*.ps1`). It writes `cast-characters.csv`, `cast-placements.csv`, `cast-records.csv`
+and `cast-summary.json`.
+
+- 74 archives, 0 refused, 1,401 characters (981 named), 3,382 placements (2,672 with a
+  position), 197 maps.
+- Columns for the viewer: `area, character_id, drawn_as, label, asset_name, unnamed_slot`
+  (the driver's headers are `flag` and `kind` for the last two; the spec's words are better),
+  and for placements `area, map_id, character_id, x, y, z, facing, tag, shape, index`.
+- The manifest should show a per-area cast count and placement count beside the placement
+  counts, as a third number that is not merged with them: a character placement is not a map
+  object placement.
+- This is the join the COV-05 NPC refusal was waiting on: a character id now has a name, a map
+  and a position. The map half still has no map-code join, because the map list
+  (`data/data/map/maplist9.bin`) is not decoded yet. That join is what a viewer needs to show a
+  character in a map.
