@@ -582,3 +582,12 @@ and `scaleY` 2048 to 6827) and `eb0420` (1 NSBTP track, 9 frames, 8 keys alterna
 `The frame table says the UV transform stays raw`,
 `A pattern key the model carries writes its pattern image`, and
 `A pattern key the model does not carry writes no image`.
+
+## The current per-material run (2026-12-12)
+
+`model-run-2026-12-12.csv.materials.csv`, the same prepared build and the same exporter as VIS-02:
+13,114 model rows, 12,948 of them with a material, 83,749 material rows, **83,256 textured** (was
+83,169). Provenance: own TEX0 20,854; area chain 62,100 over 728 banks; sibling bank 56; unique-name
+fallback 246, of which 238 carry the identical-copy count; no texture 493. Fully textured models
+**12,625**, partly 238, none 85 (was 12,597 / 254 / 97). The six refused files are the three pairing
+stubs at 244, 280 and 300 bytes, two materials each.
