@@ -3274,7 +3274,9 @@ public sealed class DqixTextureViewer : Form
         };
         selectSpriteParts.Click += delegate { Guard(SelectCurrentSpriteTextures); };
         cancelExport.Click += delegate { cancelRequested = true; cancelExport.Enabled = false; status.Text = "Cancellation requested; partial output will remain marked incomplete."; };
+        VisibleChanged += delegate(object sender, EventArgs e) { V1Trace("VisibleChanged visible=" + Visible); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
+            V1Trace("FormClosing reason=" + e.CloseReason + " cancel=" + e.Cancel);
             if (exporting) { e.Cancel = true; cancelRequested = true; status.Text = "Waiting for export cancellation before closing. Close again when it finishes."; }
             else if (!PrepareThumbnailClose()) { e.Cancel = true; }
             else if (researchPanel != null && !researchPanel.TryCloseSession()) { e.Cancel = true; ResumeThumbnailClose(); }
@@ -3287,6 +3289,7 @@ public sealed class DqixTextureViewer : Form
             nativeStatus.MaximumSize = spriteStatus.MaximumSize = mapping.MaximumSize = animationDetails.MaximumSize = new Size(width, 0);
         };
         Shown += delegate {
+            V1Trace("Shown visible=" + Visible + " size=" + Width + "x" + Height);
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             split.SplitterDistance = Math.Max(350, Math.Min(split.Width - 404, split.Width / 2));
             if (activeSection == 0 && search.Text == "" && FilterValue(category) == "" &&
@@ -3415,6 +3418,7 @@ public sealed class DqixTextureViewer : Form
     }
     protected override void OnShown(EventArgs e)
     {
+        V1Trace("OnShown visible=" + Visible);
         base.OnShown(e);
         // The window handle now knows the real DPI and font; re-measure once after the
         // constructor-time estimate so first display at a scaled monitor is already complete.
@@ -4511,8 +4515,22 @@ public sealed class DqixTextureViewer : Form
         thumbnailCloseTimer.Start();
         return false;
     }
+    // Item B: the window's life in a file, so a run where nothing appears says how far it got.
+    // Off unless DQIX_VIEWER_TRACE names a file, and it never throws into the UI.
+    internal static void V1Trace(string line)
+    {
+        string tracePath = Environment.GetEnvironmentVariable("DQIX_VIEWER_TRACE");
+        if (String.IsNullOrEmpty(tracePath)) return;
+        try
+        {
+            System.IO.File.AppendAllText(tracePath,
+                DateTime.Now.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " " + line + Environment.NewLine);
+        }
+        catch (Exception) { }
+    }
     protected override void Dispose(bool disposing)
     {
+        V1Trace("Dispose disposing=" + disposing);
         if (disposing)
         {
             // A panel that kept a staged member copy is done with it now.
