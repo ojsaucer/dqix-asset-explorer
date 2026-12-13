@@ -4155,6 +4155,51 @@ public sealed class DqixNsbtxLibrary
         }
     }
 
+    // The build's own bank record. The texture stage receipt lists every loose .nsbtx with its
+    // size and SHA-256 (2,226 records on the prepared workspace), so a warm start reads that record
+    // instead of walking the build to learn what it already says. A workspace without the receipt
+    // falls back to the walk.
+    static string BankRecordFingerprint(string full, System.Threading.CancellationToken token)
+    {
+        string receipt = FindStageTextures(full);
+        if (receipt == null) return "walk\n" + BankFingerprint(full, token);
+        token.ThrowIfCancellationRequested();
+        byte[] bytes = File.ReadAllBytes(receipt);
+        string relative = RelativeTo(full, receipt).ToLowerInvariant();
+        return Digest(System.Text.Encoding.UTF8.GetBytes("banks 2\nstage-textures\t" + relative + "\t" + Digest(bytes)));
+    }
+
+    // The texture stage receipt, at a computed place: <workspace>/<rom>/<build>/stage-textures.json.
+    // Bounded directory reads only, never a file walk. If several builds are present the newest
+    // record wins, because that is the build preparation last wrote.
+    static string FindStageTextures(string full)
+    {
+        List<string> roots = new List<string>();
+        roots.Add(full);
+        try { roots.AddRange(Directory.GetDirectories(full)); } catch (Exception) { }
+        string best = null;
+        DateTime newest = DateTime.MinValue;
+        foreach (string first in roots)
+        {
+            List<string> candidates = new List<string>();
+            candidates.Add(Path.Combine(first, "stage-textures.json"));
+            string[] seconds = null;
+            try { seconds = Directory.GetDirectories(first); } catch (Exception) { seconds = null; }
+            if (seconds != null) foreach (string second in seconds) candidates.Add(Path.Combine(second, "stage-textures.json"));
+            foreach (string candidate in candidates)
+            {
+                try
+                {
+                    if (!File.Exists(candidate)) continue;
+                    DateTime time = File.GetLastWriteTimeUtc(candidate);
+                    if (best == null || time > newest) { best = candidate; newest = time; }
+                }
+                catch (Exception) { }
+            }
+        }
+        return best;
+    }
+
     // A fingerprint of the bank list: every bank's path relative to the build and its size, in a
     // stable order, hashed. Three figures (count, bytes, newest time) can match after a rebuild that
     // changed which banks are there; this cannot.
@@ -4173,7 +4218,7 @@ public sealed class DqixNsbtxLibrary
 
     static string BankCacheFile(string full, string fingerprint)
     {
-        string key = Digest(System.Text.Encoding.UTF8.GetBytes(full.ToLowerInvariant() + "\n" + fingerprint));
+        string key = Digest(System.Text.Encoding.UTF8.GetBytes("banks 2\n" + full.ToLowerInvariant() + "\n" + fingerprint));
         return Path.Combine(full, "Cache", "BankIndex", key + ".txt");
     }
 
@@ -4189,7 +4234,7 @@ public sealed class DqixNsbtxLibrary
         {
             if (!File.Exists(path)) return null;
             string[] lines = File.ReadAllLines(path, new System.Text.UTF8Encoding(false));
-            if (lines.Length < 4 || lines[0] != "dqix-bank-index 1") return null;
+            if (lines.Length < 4 || lines[0] != "dqix-bank-index 2") return null;
             if (!String.Equals(lines[1], "key " + fingerprint, StringComparison.Ordinal)) return null;
             int footer = lines.Length - 1;
             if (!lines[footer].StartsWith("sha256 ", StringComparison.Ordinal)) return null;
@@ -4197,9 +4242,19 @@ public sealed class DqixNsbtxLibrary
             if (!String.Equals(Digest(System.Text.Encoding.UTF8.GetBytes(body)), lines[footer].Substring(7), StringComparison.Ordinal)) return null;
             DqixNsbtxLibrary library = new DqixNsbtxLibrary();
             library.Root = full;
+            List<string> hashes = new List<string>();
             for (int i = 3; i < footer; i++)
             {
                 string line = lines[i];
+                if (line.StartsWith("hash ", StringComparison.Ordinal))
+                {
+                    string[] entry = line.Split(' ');
+                    if (entry.Length != 3) continue;
+                    int slot = Int32.Parse(entry[1], System.Globalization.CultureInfo.InvariantCulture);
+                    while (hashes.Count <= slot) hashes.Add("");
+                    hashes[slot] = entry[2];
+                    continue;
+                }
                 if (line.StartsWith("stat ", StringComparison.Ordinal))
                 {
                     string[] counters = line.Split(' ');
@@ -4215,9 +4270,17 @@ public sealed class DqixNsbtxLibrary
                 }
                 string[] parts = line.Split('\t');
                 if (parts.Length != 3) continue;
+                string hash = parts[2];
+                if (hash.StartsWith("#", StringComparison.Ordinal))
+                {
+                    int slot;
+                    if (!Int32.TryParse(hash.Substring(1), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out slot) || slot < 0 || slot >= hashes.Count) continue;
+                    hash = hashes[slot];
+                }
+                string copyPath = Path.IsPathRooted(parts[0]) ? parts[0] : Path.Combine(full, parts[0].Replace('/', Path.DirectorySeparatorChar));
                 List<Copy> list;
                 if (!library.carriers.TryGetValue(parts[1], out list)) { list = new List<Copy>(); library.carriers[parts[1]] = list; }
-                list.Add(new Copy { Path = parts[0], Hash = parts[2] });
+                list.Add(new Copy { Path = copyPath, Hash = hash });
             }
             library.Names = library.carriers.Count;
             return library;
@@ -4230,14 +4293,28 @@ public sealed class DqixNsbtxLibrary
     static void BankCacheWrite(string path, DqixNsbtxLibrary library, string fingerprint)
     {
         System.Text.StringBuilder text = new System.Text.StringBuilder();
-        text.Append("dqix-bank-index 1").Append('\n');
+        text.Append("dqix-bank-index 2").Append('\n');
         text.Append("key ").Append(fingerprint).Append('\n');
         text.Append("build -").Append('\n');
         List<string> names = new List<string>(library.carriers.Keys);
         names.Sort(StringComparer.OrdinalIgnoreCase);
+        // Each distinct texture hash is written once and a row names it by number. Paths are relative
+        // to the root, so the file does not repeat the workspace prefix on every row.
+        Dictionary<string, int> slots = new Dictionary<string, int>(StringComparer.Ordinal);
+        List<string> unique = new List<string>();
         foreach (string name in names)
             foreach (Copy copy in library.carriers[name])
-                text.Append(copy.Path).Append('\t').Append(name).Append('\t').Append(copy.Hash).Append('\n');
+            {
+                if (slots.ContainsKey(copy.Hash)) continue;
+                slots[copy.Hash] = unique.Count;
+                unique.Add(copy.Hash);
+            }
+        for (int slot = 0; slot < unique.Count; slot++)
+            text.Append("hash ").Append(slot.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(unique[slot]).Append('\n');
+        string root = Path.GetFullPath(library.Root).TrimEnd(Path.DirectorySeparatorChar);
+        foreach (string name in names)
+            foreach (Copy copy in library.carriers[name])
+                text.Append(RelativeTo(root, copy.Path)).Append('\t').Append(name).Append("\t#").Append(slots[copy.Hash].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
         text.Append("stat ").Append(library.Names.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .Append(' ').Append(library.Banks.ToString(System.Globalization.CultureInfo.InvariantCulture))
             .Append(' ').Append(library.IdenticalNames.ToString(System.Globalization.CultureInfo.InvariantCulture))
@@ -4291,7 +4368,7 @@ public sealed class DqixNsbtxLibrary
             // It is saved in the build folder under a key that follows the bank list, so a rebuild that
             // changes one bank cannot read an old file. A damaged, older or foreign file is ignored and
             // the list is rebuilt, never trusted.
-            string fingerprint = BankFingerprint(full, token);
+            string fingerprint = BankRecordFingerprint(full, token);
             string cachePath = BankCacheFile(full, fingerprint);
             DqixNsbtxLibrary saved = BankCacheRead(cachePath, fingerprint, full);
             if (saved != null) { Cache[full] = saved; return saved; }
