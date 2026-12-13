@@ -23,6 +23,6 @@ screen-layer,UNIMPLEMENTED,rom_occurrence,38,14,"no reader class; LI5 body not d
 sound-defines,UNIMPLEMENTED,rom_occurrence,4,4,"no reader class; plain text defines","census v4"
 minimap-manifest,UNIMPLEMENTED,rom_occurrence,3,3,"no reader class","census v4"
 unknown,UNIMPLEMENTED,rom_occurrence,557,162,"no reader class; 284 are .svn leftovers","census v4"
-sprite,UNTESTED,rom_occurrence,78,78,"the sprite row list does not offer these .gp2 members: 60 of the 78 are classified nitro-texture or native-tile-sheet by the library, 18 are offered; no run has read them as sprites","resource-failures.csv class SPRITE-GP2-MEMBER; DqixTextureViewer.cs sprite list"
+sprite,NOT_APPLICABLE,rom_occurrence,60,60,"proved sprites from their first bytes (12 start 0x00030001, 48 start 0x00040001); excluded by the English-primary language rule TextLanguageOk (CandidateStage.cs:534) because the member name carries de/es/fr/it; not a classification defect and not a coverage gap","resource-failures.csv class SPRITE-GP2-NON-ENGLISH"
 sprite,FAIL,catalog_row,12,12,"wide version-4 rows refused by the reader; the volume writes no per-row record, so they cannot be named","docs/workbench/phase0-a2-2026-12-12.md section 3"
 bcfg,BLOCKED,build_file,1009,,"the build that lacked these rows (b-251d452f2153) is gone; both readable builds write all 3,718 .bcfg rows, so the entries cannot be named","resource-regressions.csv R-006; resource-evidence-contracts.md section 2"

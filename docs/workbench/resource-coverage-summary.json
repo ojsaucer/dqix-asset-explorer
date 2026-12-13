@@ -56,17 +56,17 @@
     "DoesNotCover": [
       "per-file preview and export proof: the reader and preview flags come from the family ledger, not from a run on each occurrence",
       "the members of the 10 refused containers, which are absent from the population",
-      "the 78 .gp2 sprite occurrences that no run has read",
+      "the 60 non-English .gp2 sprite members, excluded by the English-primary rule",
       "the 12 wide version-4 sprite refusals, which have no per-row record",
       "the 1,009 .bcfg rows of the deleted build, which stay BLOCKED",
       "the 32,984 occurrences whose structure was never checked"
     ]
   },
   "BlockedAndUntested": {
-    "UNTESTED": {
-      "Set": "78 .spr occurrences inside .gp2 containers",
-      "Reason": "the sprite row list at ce66d8c offers 18 of the 78; the library classified 60 of them as nitro-texture or native-tile-sheet, so the list skips them",
-      "NamedIn": "resource-failures.csv class SPRITE-GP2-MEMBER",
+    "NOT_APPLICABLE": {
+      "Set": "60 non-English .spr occurrences inside .gp2 containers",
+      "Reason": "proved sprites from their first bytes (12 start 0x00030001, 48 start 0x00040001); excluded by the English-primary language rule TextLanguageOk (src/DqixDesktop/Preparation/CandidateStage.cs:534) because the member name carries de/es/fr/it; the 18 English members are offered and exported",
+      "NamedIn": "resource-failures.csv class SPRITE-GP2-NON-ENGLISH; the 18 offered are class SPRITE-GP2-OFFERED",
       "IncludedInTotals": true
     },
     "FAIL": {
@@ -94,10 +94,10 @@
     "PASS": 3,
     "PARTIAL": 10,
     "FAIL": 1,
-    "UNTESTED": 1,
+    "UNTESTED": 0,
     "UNIMPLEMENTED": 11,
     "BLOCKED": 1,
-    "NOT_APPLICABLE": 0,
+    "NOT_APPLICABLE": 1,
     "STALE": 4
   },
   "NamedFailures": {
@@ -105,11 +105,11 @@
     "Rows": 1755,
     "ByClass": {
       "MES": 529,
-      "SPRITE-GP2-MEMBER": 78,
+      "SPRITE-GP2-NON-ENGLISH": 60,
       "STRUCTURE-REFUSED": 1141,
       "COUNTED-REFUSAL": 7
     },
-    "Note": "the 12 wide version-4 sprite refusals are counted in resource-coverage.csv and cannot be named until the volume writes failures.csv"
+    "Note": "the 12 wide version-4 sprite refusals are counted in resource-coverage.csv and cannot be named until the volume writes failures.csv; no classification rule changed on 2026-12-13, so the compatibility figure did not move"
   },
   "Regressions": {
     "File": "resource-regressions.csv",

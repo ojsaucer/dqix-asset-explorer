@@ -1117,15 +1117,28 @@ the 4,321 packed copies the model exporter names as their own outcome. The expor
 | exported | 1,369 | PASS | 4,411 PNG files |
 
 1,369 + 12 + 78 = 1,459 catalog rows. The 78 are **not** decoder refusals; calling them that was
-wrong. They are the `.spr` occurrences inside `.gp2` containers, and the head offers only 18 of them.
-The row list at `ce66d8c` is built in `DqixTextureViewer.cs` (the catalog load, near line 176) from
-`TEXTURE_LIBRARY/assets.csv` rows whose `Kind` is `sprite-part`. The library assigns that kind by
-content, and for `.gp2`-sourced rows it wrote 2,985 `nitro-texture`, 159 `native-tile-sheet` and only
-42 `sprite-part`. So 60 of the 78 are skipped upstream of the viewer, and the fix belongs to the
-texture library's classification, not to the sprite page. The 12 sit inside the 1,381 rows the run
-did read, so the two sets are disjoint. All 78 are named in `resource-failures.csv` (class
-`SPRITE-GP2-MEMBER`). The 12 cannot be named: the volume writes no per-row failure file; the contract
-for that file is `docs/workbench/resource-evidence-contracts.md`.
+wrong. They are the `.spr` occurrences inside `.gp2` containers, and the head offers 18 of them.
+
+**The 60 were proved from their own bytes, 2026-12-13.** Each of the 78 was read at its first 16
+bytes: 12 start `01 00 03 00` (sprite version 3) and 48 start `01 00 04 00` (sprite version 4). None
+starts `BTX0`, so none is a texture bank. The split is 18 offered (6 version 3, 12 version 4) and 60
+not offered (12 version 3, 48 version 4). All 60 carry a `de`, `es`, `fr` or `it` tag in the member
+name.
+
+**The cause is a language rule, not a kind rule.** The 2D stage does read them: `sg13_fr.spr` is row
+`d0007675` in `TEXTURE_2D/images.csv` with kind `sprite-frame`. The sprite candidate loop then drops
+them at `src/DqixDesktop/Preparation/CandidateStage.cs`, the line
+`if (!TextLanguageOk(record.Source)) { review.Add(ReviewOf(record, "Non-English or uncertain text
+language.")); continue; }`, and `TextLanguageOk` (line 534) accepts only `English` or `Neutral`. So
+the kind is right, the sprite page's `Kind == "sprite-part"` filter is right, and no classification
+rule is wrong. Admitting the 60 would change the library's English-primary policy, which is a scope
+decision, not a defect fix. No code was changed.
+
+Status of the 60: **NOT_APPLICABLE**, excluded by that rule, not a coverage gap. They stay named in
+`resource-failures.csv` (class `SPRITE-GP2-NON-ENGLISH`); the 18 offered are class
+`SPRITE-GP2-OFFERED`, status PASS, inside the 1,369 exported. The 12 wide version-4 refusals sit
+inside the 1,381 rows the run did read, so they are disjoint from the 78. The 12 cannot be named: the
+volume writes no per-row failure file; the contract is `docs/workbench/resource-evidence-contracts.md`.
 
 ### 5. `.mes`: 529 occurrences, not 296, all inside two font containers
 
