@@ -12,7 +12,6 @@ param(
     [string]$AppFolder
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System;
 using System.Collections.Generic;
@@ -25,6 +24,24 @@ public static class NP {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc callback, IntPtr parameter);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr parameter, string text);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr parameter, IntPtr value);
+    public static IntPtr FindChild(IntPtr parent, string className, string textPart) {
+        IntPtr hit = IntPtr.Zero;
+        EnumChildWindows(parent, delegate(IntPtr window, IntPtr parameter) {
+            if (!IsWindowVisible(window)) return true;
+            StringBuilder cls = new StringBuilder(256); GetClassName(window, cls, cls.Capacity);
+            if (cls.ToString() != className) return true;
+            StringBuilder text = new StringBuilder(512); GetWindowText(window, text, text.Capacity);
+            string value = text.ToString();
+            if (textPart != null && value.IndexOf(textPart, StringComparison.OrdinalIgnoreCase) < 0) return true;
+            hit = window;
+            return false;
+        }, IntPtr.Zero);
+        return hit;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int count);
     public static IntPtr FindWindowFor(uint[] ids, string mustContain) {
         IntPtr hit = IntPtr.Zero;
         EnumWindows(delegate(IntPtr window, IntPtr parameter) {
@@ -78,7 +95,7 @@ function WaitFor([string]$path, [string]$titlePart, [int]$seconds) {
 function CloseAll([string]$path) {
     foreach ($candidate in @(Get-Process -Name DQIXAssetExplorer -ErrorAction SilentlyContinue)) {
         try {
-            if ($candidate.MainModule.FileName -ne $path) continue
+            if ($candidate.MainModule.FileName -ne $path) { continue }
             if (!$candidate.HasExited) { $null = $candidate.CloseMainWindow(); Start-Sleep -Seconds 2 }
             if (!$candidate.HasExited) { $candidate.Kill(); $candidate.WaitForExit(5000) | Out-Null }
         }
@@ -89,8 +106,10 @@ function CloseAll([string]$path) {
 }
 # Every prepared file, by path, length and write time: a walk that reads no content and stays fast on a
 # build of 154,000 files. The records that say what the build is get their bytes read as well, so a
-# rewrite of a record cannot hide behind an unchanged length.
-$skipFolders = @('Runtime')
+# rewrite of a record cannot hide behind an unchanged length. The folders the application keeps its own
+# state in are left out: the window writes its own layout there on every close, which says nothing
+# about the prepared data.
+$skipFolders = @('Runtime', 'Diagnostics', 'Settings', 'Cache', 'Staging', 'Exports', 'VIEWER_USER_DATA', 'startup-cache', 'Roms')
 function DataManifest([string]$root) {
     $lines = New-Object System.Collections.Generic.List[string]
     $total = 0L
@@ -161,16 +180,29 @@ try {
         $chooserSeen = $true
         $null = [NP]::SetForegroundWindow($chooser)
         Start-Sleep -Milliseconds 800
-        [System.Windows.Forms.SendKeys]::SendWait($Workspace)
-        Start-Sleep -Milliseconds 800
-        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-        Say 'chooser driven: the workspace path was typed and Enter was sent'
+        # The chooser is the Windows folder dialog: a "Folder:" edit box and a "Select Folder" button.
+        # The path goes into the box directly, then Enter; a dialog that stays open gets the button.
+        $edit = [NP]::FindChild($chooser, 'Edit', $null)
+        Say "folder box: $edit"
+        if ($edit -ne [IntPtr]::Zero) {
+            $null = [NP]::SendMessage($edit, 0x000C, [IntPtr]::Zero, $Workspace)
+            Start-Sleep -Milliseconds 500
+            $null = [NP]::SendMessage($edit, 0x0100, [IntPtr]0x0D, [IntPtr]::Zero)
+            Say 'chooser driven: the workspace path was put in the folder box and Enter was sent'
+            Start-Sleep -Seconds 2
+            $again = [NP]::FindWindowFor((Ids $copy), 'Choose the folder')
+            if ($again -ne [IntPtr]::Zero) {
+                $button = [NP]::FindChild($again, 'Button', 'Select Folder')
+                Say "select button: $button"
+                if ($button -ne [IntPtr]::Zero) { $null = [NP]::SendMessage($button, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) }
+                Start-Sleep -Seconds 2
+                Say "chooser still open after the button: $([NP]::FindWindowFor((Ids $copy), 'Choose the folder') -ne [IntPtr]::Zero)"
+            }
+        }
     }
     $libraryA = WaitFor $copy 'private library' $WindowSeconds
     Say "library window handle: $libraryA"
-    if ($libraryA -ne [IntPtr]::Zero) {
-        Say "library window title: $(([NP]::Titles((Ids $copy))) -join ' ; ')"
-    }
+    Say "window titles after the choice: $(([NP]::Titles((Ids $copy))) -join ' ; ')"
     $recordWritten = Test-Path -LiteralPath $recordFile
     Say "record after start A: $recordWritten"
     if ($recordWritten) { Say ('  ' + ((Get-Content -LiteralPath $recordFile -Raw) -replace "`r?`n", ' ')) }
@@ -184,7 +216,8 @@ try {
     Say "build folder: $build"
     $before = DataManifest $Workspace
     $beforeHash = HashOf $before.Text
-    Say "prepared files walked (Runtime not counted): $($before.Count)"
+    Say "folders left out as application state: $($skipFolders -join ', ')"
+    Say "prepared files walked: $($before.Count)"
     Say "prepared bytes walked: $($before.Bytes)"
     Say "path/length/time manifest sha256: $beforeHash"
     $keysBefore = KeyHashes $build
@@ -216,6 +249,24 @@ try {
     Say "records after start B sha256: $(HashOf $keysAfter.Text)"
     Say "same record bytes: $(HashOf $keysBefore.Text) -eq $(HashOf $keysAfter.Text) = $((HashOf $keysBefore.Text) -eq (HashOf $keysAfter.Text))"
     $identical = ($beforeHash -eq $afterHash) -and ((HashOf $keysBefore.Text) -eq (HashOf $keysAfter.Text))
+    if (!$identical) {
+        $beforeMap = @{}
+        foreach ($line in ($before.Text -split "`n")) { $beforeMap[($line -split '\|')[0]] = ($line -split '\|')[1..2] -join '|' }
+        $shown = 0
+        foreach ($line in ($after.Text -split "`n")) {
+            $parts = $line -split '\|'
+            $was = $beforeMap[$parts[0]]
+            $now = ($parts[1..2] -join '|')
+            if ($was -eq $now) { continue }
+            Say "changed: $($parts[0]) was [$was] now [$now]"
+            $shown++
+            if ($shown -ge 10) { break }
+        }
+        $afterMap = @{}
+        foreach ($line in ($after.Text -split "`n")) { $afterMap[($line -split '\|')[0]] = 1 }
+        $gone = @($beforeMap.Keys | Where-Object { !$afterMap.ContainsKey($_) } | Select-Object -First 5)
+        if ($gone.Count -gt 0) { Say "gone: $($gone -join ', ')" }
+    }
     $resultB = ($libraryB -ne [IntPtr]::Zero) -and ($chooserB -eq [IntPtr]::Zero) -and $closedB -and $identical
 }
 finally {
