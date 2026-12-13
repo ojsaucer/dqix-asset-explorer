@@ -1193,6 +1193,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (disposed) return;
 
+        try { DqixNsbtxLibrary.Forget(options == null ? null : options.Workspace); } catch (Exception) { }
         try { DqixModelIndexCache.Delete(options); }
 
         catch (Exception error) { LastError = error.Message; }

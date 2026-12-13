@@ -2833,7 +2833,7 @@ public sealed class DqixTextureViewer : Form
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        AddLabel(filters, "Searc&h"); search.Width = 200; search.Name = "Search"; filters.Controls.Add(search);
+        AddLabel(filters, "Searc&h"); search.Width = 170; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
         // U1: one visible, accessible control drives the shared Explore/Research shell mode.
         shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
@@ -2843,24 +2843,25 @@ public sealed class DqixTextureViewer : Form
         filters.Controls.Add(shellMode);
         categoryGroup = AddFilter(filters, "Category", category, library.Categories);
         subcategoryGroup = AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
-        sourceGroup = AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 200;
-        category.Width = 150; subcategory.Width = 150;
+        sourceGroup = AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 170;
+        category.Width = 135; subcategory.Width = 135;
         // The three "hide images used by" options get their own row, so the search and the three
         // catalogue filters stay on one line and the preview below keeps its height.
         FlowLayoutPanel excludes = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 0, 6, 2) };
         sharedExcludes = excludes;
+        AddLabel(excludes, "Hide images used by:");
         excludeSpriteTextures.Name = "ExcludeSpriteTextures"; excludeSpriteTextures.AutoSize = true;
-        excludeSpriteTextures.Text = "Hide images used by sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeSpriteTextures.Text = "sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
         excludeSpriteTextures.AccessibleName = "Exclude assembled-sprite textures from original images";
         excludeSpriteTextures.AccessibleDescription = "Textures only: hides original images that an assembled sprite uses. Picks, saved groups, exports and manifests are unchanged.";
         excludes.Controls.Add(excludeSpriteTextures);
         excludeModelTextures.Name = "ExcludeModelTextures"; excludeModelTextures.AutoSize = true;
-        excludeModelTextures.Text = "Hide images used by 3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeModelTextures.Text = "3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
         excludeModelTextures.AccessibleName = "Exclude 3D-model textures from original images";
         excludeModelTextures.AccessibleDescription = "Textures only: hides original images that an admitted source-bound 3D model uses. The model set is derived on first use; picks, saved groups, exports and manifests are unchanged.";
         excludes.Controls.Add(excludeModelTextures);
         excludeMapTextures.Name = "ExcludeMapTextures"; excludeMapTextures.AutoSize = true;
-        excludeMapTextures.Text = "Hide images used by maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeMapTextures.Text = "maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
         excludeMapTextures.AccessibleName = "Exclude map textures from original images";
         excludeMapTextures.AccessibleDescription = "Textures only: hides original images used by admitted map tiles, including images shared with other uses. Picks, saved groups, exports and manifests are unchanged.";
         excludes.Controls.Add(excludeMapTextures);

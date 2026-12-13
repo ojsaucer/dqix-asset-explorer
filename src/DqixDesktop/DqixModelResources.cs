@@ -4166,7 +4166,7 @@ public sealed class DqixNsbtxLibrary
         token.ThrowIfCancellationRequested();
         byte[] bytes = File.ReadAllBytes(receipt);
         string relative = RelativeTo(full, receipt).ToLowerInvariant();
-        return Digest(System.Text.Encoding.UTF8.GetBytes("banks 2\nstage-textures\t" + relative + "\t" + Digest(bytes)));
+        return Digest(System.Text.Encoding.UTF8.GetBytes("banks 3\nstage-textures\t" + relative + "\t" + new FileInfo(receipt).Length + "\t" + new FileInfo(receipt).LastWriteTimeUtc.Ticks + "\t" + Digest(bytes)));
     }
 
     // The texture stage receipt, at a computed place: <workspace>/<rom>/<build>/stage-textures.json.
@@ -4218,7 +4218,7 @@ public sealed class DqixNsbtxLibrary
 
     static string BankCacheFile(string full, string fingerprint)
     {
-        string key = Digest(System.Text.Encoding.UTF8.GetBytes("banks 2\n" + full.ToLowerInvariant() + "\n" + fingerprint));
+        string key = Digest(System.Text.Encoding.UTF8.GetBytes("banks 3\n" + full.ToLowerInvariant() + "\n" + fingerprint));
         return Path.Combine(full, "Cache", "BankIndex", key + ".txt");
     }
 
@@ -4327,6 +4327,23 @@ public sealed class DqixNsbtxLibrary
         if (File.Exists(path)) File.Delete(path);
         File.Move(pending, path);
     }
+    // Rebuild index for the bank cache: drops the in-memory table and every cached index file a
+    // workspace holds, so the next model or export reads the banks again from the build folder.
+    public static int Forget(string workspace)
+    {
+        if (String.IsNullOrEmpty(workspace)) return 0;
+        int removed = 0;
+        lock (Gate)
+        {
+            Cache.Clear();
+            string directory = Path.Combine(Path.GetFullPath(workspace).TrimEnd('\\'), "Cache", "BankIndex");
+            if (Directory.Exists(directory))
+                foreach (string file in Directory.GetFiles(directory, "*.txt"))
+                    try { File.Delete(file); removed++; } catch (Exception) { }
+        }
+        return removed;
+    }
+
     public bool IsAmbiguous(string name)
     {
         List<Copy> copies = Copies(name);
@@ -4371,7 +4388,15 @@ public sealed class DqixNsbtxLibrary
             string fingerprint = BankRecordFingerprint(full, token);
             string cachePath = BankCacheFile(full, fingerprint);
             DqixNsbtxLibrary saved = BankCacheRead(cachePath, fingerprint, full);
-            if (saved != null) { Cache[full] = saved; return saved; }
+            if (saved != null)
+            {
+                Cache[full] = saved;
+                // A cache that answered must say so: the user can change a bank without a new stage
+                // record, and this notice is the difference between a slow rebuild and a silent
+                // wrong export. The model page carries the Rebuild index button for this cache.
+                if (progress != null) progress("texture library: cached index built " + File.GetLastWriteTime(cachePath).ToString("yyyy-MM-dd HH:mm") + " (" + saved.Banks + " banks); Rebuild index after changing bank files");
+                return saved;
+            }
             // The walk itself is the first long wait (16 s before the first bank was read), so the
             // token is checked while the list is still being found and the count is reported as it
             // grows. GetFiles would put both the stop and the count behind the whole walk.
