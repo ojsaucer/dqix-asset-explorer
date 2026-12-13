@@ -1491,7 +1491,8 @@ public sealed class DqixTextureViewer : Form
     // Two ways to read the text tables: the formatted line list, and the typed gameplay grid beside it.
     private TabControl textDetailTabs;
     public DqixGameplayGrid GameplayGrid { get; private set; }
-    private FlowLayoutPanel sharedFilters, sharedActions;
+    private FlowLayoutPanel sharedFilters, sharedActions, sharedExcludes;
+    private Control categoryGroup, subcategoryGroup, sourceGroup;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
@@ -1620,8 +1621,10 @@ public sealed class DqixTextureViewer : Form
              category.SelectedItem = state.Category == "" ? "(All)" : state.Category;
              subcategory.SelectedItem = state.Subcategory == "" ? "(All)" : state.Subcategory;
              sourceFilter.SelectedItem = state.Source == "" ? "(All)" : state.Source;
-             category.Enabled = subcategory.Enabled = sourceFilter.Enabled = index < 2;
+             category.Enabled = subcategory.Enabled = sourceFilter.Enabled = true;
+             if (categoryGroup != null) categoryGroup.Visible = subcategoryGroup.Visible = sourceGroup.Visible = index < 2;
              if (sharedFilters != null) sharedFilters.Visible = index < 6;
+             if (sharedExcludes != null) sharedExcludes.Visible = index < 6;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
             excludeSpriteTextures.Visible = index == 0;
             excludeModelTextures.Checked = state.ExcludeModelTextures;
@@ -2229,6 +2232,12 @@ public sealed class DqixTextureViewer : Form
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
             ModelClipPanel = new DqixModelClipPanel { Dock = DockStyle.Bottom };
+            // The clip list shares the tab with the whole model browser. A fixed 360 px left the
+            // browser 95 px and clipped its filter row and status line, so the clip list is bounded
+            // to half the tab and the browser keeps the other half.
+            ModelClipPanel.Visible = false;
+            CapClipPanel(tab);
+            tab.Resize += delegate { CapClipPanel(tab); };
             ModelClipPanel.ClipSummaryProvider = DqixModelClipActions.Summary;
             ModelClipPanel.ClipExporter = DqixModelClipActions.Export;
             ModelClipPanel.PoseSummaryProvider = delegate(DqixAnimationMember member, int frame)
@@ -2247,6 +2256,14 @@ public sealed class DqixTextureViewer : Form
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
         RefreshModelClips();
     }
+    // The clip list never takes more than half of the model tab; the browser keeps the rest.
+    private void CapClipPanel(TabPage tab)
+    {
+        if (ModelClipPanel == null || tab == null) return;
+        int height = tab.ClientSize.Height;
+        if (height <= 0) height = 455;
+        ModelClipPanel.Height = Math.Max(150, Math.Min(240, height / 2));
+    }
     // The clip panel follows the model browser: the selected context supplies the model file the pose
     // is built on and the animations attached to it, so a clip and a frame can be tried on the model
     // the user is actually looking at instead of on a file name typed somewhere else.
@@ -2264,6 +2281,7 @@ public sealed class DqixTextureViewer : Form
             clips.AddRange(context.PatternAnimations);
         }
         ModelClipPanel.Load(clips);
+        ModelClipPanel.Visible = clips.Count > 0;
     }
     // BackgroundWorker clears IsBusy before delivering its UI completion event.
     // Keep the operation busy until evidence publication/citation copying finishes.
@@ -3011,11 +3029,35 @@ public sealed class DqixTextureViewer : Form
     public string ShellProbeReport(int width, int height, string picture, bool dark)
     {
         if (dark != darkModeToggle.Checked) SetDarkMode(dark);
+        // A probe may ask for a display scale, so a 150% screen is measured on a 100% desktop.
+        // Every control is scaled by the same factor the display would apply; the window keeps the
+        // logical size the product asks for.
+        float scale = 1f;
+        string scaleText = Environment.GetEnvironmentVariable("DQIX_PROBE_SCALE");
+        if (!String.IsNullOrEmpty(scaleText))
+        {
+            float parsed;
+            if (Single.TryParse(scaleText, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && parsed > 0) scale = parsed / 100f;
+        }
+        if (scale != 1f) { AutoScaleMode = AutoScaleMode.None; Scale(new SizeF(scale, scale)); }
         WindowState = FormWindowState.Normal;
-        Size = new Size(width, height);
+        if (Environment.GetEnvironmentVariable("DQIX_PROBE_MIN") == "0") MinimumSize = Size.Empty;
+        int pictureWidth = (int)Math.Round(width * scale), pictureHeight = (int)Math.Round(height * scale);
+        Size = new Size(pictureWidth, pictureHeight);
         Pump(900);
+        // A form may not grow past the desktop it sits on. When a scale was asked for, the window is
+        // moved to the size the scale needs, so the picture is the size the user's screen would show.
+        if (Width != pictureWidth || Height != pictureHeight)
+        {
+            SetWindowPos(Handle, IntPtr.Zero, Left, Top, pictureWidth, pictureHeight, 0x0004 | 0x0010);
+            Pump(300);
+        }
+        // A probe may ask for a section, so the same window can be measured on Textures and on Models.
+        // The saved section is restored while the window is shown, so it is switched after the first pump.
+        string probeSection = Environment.GetEnvironmentVariable("DQIX_PROBE_SECTION");
+        if (!String.IsNullOrEmpty(probeSection) && probeSection != ActiveSection) { OpenFamily(probeSection); Pump(1200); }
         StringBuilder text = new StringBuilder();
-        text.AppendLine("Window " + width + "x" + height + " (client " + ClientSize.Width + "x" + ClientSize.Height + ")");
+        text.AppendLine("Window " + width + "x" + height + " at " + (int)Math.Round(scale * 100) + "% (picture " + Width + "x" + Height + ", client " + ClientSize.Width + "x" + ClientSize.Height + ")");
         text.AppendLine("  Navigation column " + navigationLayout.ColumnStyles[0].Width.ToString("0.0", CultureInfo.InvariantCulture) +
             ", control " + navigation.Width + "x" + navigation.Height + ", client " + navigation.ClientSize.Width + "x" + navigation.ClientSize.Height +
             ", content " + navigation.DisplayRectangle.Width + "x" + navigation.DisplayRectangle.Height +
@@ -3038,8 +3080,38 @@ public sealed class DqixTextureViewer : Form
             " display " + (inspectorTabs.DisplayRectangle.Y + tabsScreen.Y - origin.Y) + "+" + inspectorTabs.DisplayRectangle.Height +
             ", canvas " + nativeCanvas.GetType().Name + " at y=" + (canvasScreen.Y - origin.Y) + " h=" + nativeCanvas.Height);
         text.AppendLine("  Problems: " + ShellLayoutProblems());
+        string filterProbe = Environment.GetEnvironmentVariable("DQIX_PROBE_FILTER");
+        if (!String.IsNullOrEmpty(filterProbe)) ProbeFilterTest(text, filterProbe, picture);
+        if (Environment.GetEnvironmentVariable("DQIX_PROBE_DUMP") == "1") DumpProbeTree(text);
         if (!String.IsNullOrEmpty(picture)) Capture(picture);
         return text.ToString();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+
+    // The named controls and their rectangles, so a layout problem can be pointed at a control
+    // instead of guessed from a picture. Off unless DQIX_PROBE_DUMP=1.
+    void DumpProbeTree(StringBuilder text)
+    {
+        DumpProbeControl(text, this, 0);
+    }
+
+    void DumpProbeControl(StringBuilder text, Control parent, int depth)
+    {
+        foreach (Control child in parent.Controls)
+        {
+            if (!String.IsNullOrEmpty(child.Name))
+            {
+                Rectangle screen = child.RectangleToScreen(child.ClientRectangle);
+                text.AppendLine("  Control " + new string(' ', Math.Min(depth, 12)) + child.GetType().Name + " '" + child.Name +
+                    "' at " + screen.X + "," + screen.Y + " " + child.Width + "x" + child.Height +
+                    " visible " + child.Visible + " enabled " + child.Enabled +
+                    " parent " + (child.Parent == null ? "none" : child.Parent.Name) +
+                    (child is FlowLayoutPanel ? " wrap " + ((FlowLayoutPanel)child).WrapContents : ""));
+            }
+            if (depth < 14) DumpProbeControl(text, child, depth + 1);
+        }
     }
 
     // What a user would call clipped: a navigation row wider than its column, a scrollbar competing
@@ -3060,6 +3132,12 @@ public sealed class DqixTextureViewer : Form
         if (activeSection == 0 && nativeCanvas != null && !browserSplit.Panel2Collapsed && nativeCanvas.Height < 160)
             problems.Add("the texture preview is " + nativeCanvas.Height + " px tall");
         if (statusStrip != null && statusStrip.Height <= 0) problems.Add("the status area has no height");
+        if (sharedFilters != null)
+            foreach (Control child in sharedFilters.Controls)
+                if (child.Visible && child.Right > sharedFilters.ClientSize.Width + 1)
+                    problems.Add("the filter row cuts off " + (String.IsNullOrEmpty(child.Text) ? child.Name : child.Text));
+        Control modelStatus = Controls.Find("ModelStatus", true).Length == 0 ? null : Controls.Find("ModelStatus", true)[0];
+        if (modelStatus != null && modelStatus.Visible && modelStatus.Height <= 0) problems.Add("the model status line has no height");
         return problems.Count == 0 ? "no clipping found" : String.Join("; ", problems.ToArray());
     }
 
@@ -3282,6 +3360,67 @@ public sealed class DqixTextureViewer : Form
         return step;
     }
 
+    // The page rows a user counts: tiles when the gallery is showing, grid rows otherwise.
+    int PageRowCount()
+    {
+        if (tileGallery.Visible) return tileGallery.Items.Count;
+        if (grid.Visible) return grid.Rows.Count;
+        return 0;
+    }
+
+    // F-16: each catalogue filter is driven through its own box, which fires the same event a
+    // click on an entry fires. The value is picked from the box's own items, and the rows before
+    // and after are printed with the page and the catalogue denominator. A filter that is enabled
+    // and leaves the count unchanged is the failure this reports.
+    void ProbeFilterTest(StringBuilder text, string which, string picture)
+    {
+        if (activeSection > 1) { text.AppendLine("  Filter test: section " + ActiveSection + " does not show the catalogue filters"); return; }
+        string[] names = { "Category", "Subcategory", "Source" };
+        ComboBox[] boxes = { category, subcategory, sourceFilter };
+        string original = search.Text;
+        search.Text = "";
+        for (int i = 0; i < boxes.Length; i++) if (boxes[i].Items.Count > 0) boxes[i].SelectedIndex = 0;
+        Pump(500);
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (!String.Equals(which, "all", StringComparison.OrdinalIgnoreCase) &&
+                !String.Equals(which, names[i], StringComparison.OrdinalIgnoreCase)) continue;
+            ComboBox box = boxes[i];
+            int beforeRows = MatchCount, beforePage = PageRowCount();
+            if (box.Items.Count <= 1)
+            {
+                text.AppendLine("  Filter " + names[i] + ": no values; box items " + box.Items.Count + "; catalog rows " + beforeRows);
+                continue;
+            }
+            // The value is chosen from the filter itself, and the smallest one, so the page rows
+            // change as well as the catalogue rows. The test states a value the box offers.
+            int chosen = -1;
+            int chosenRows = Int32.MaxValue;
+            for (int k = 1; k < box.Items.Count; k++)
+            {
+                string candidate = (string)box.Items[k];
+                int count = names[i] == "Category" ? (BrowsingSprites ? library.FilterSprites("", candidate, "", "").Count : library.Filter("", candidate, "", "").Count)
+                    : names[i] == "Subcategory" ? (BrowsingSprites ? library.FilterSprites("", "", candidate, "").Count : library.Filter("", "", candidate, "").Count)
+                    : (BrowsingSprites ? library.FilterSprites("", "", "", candidate).Count : library.Filter("", "", "", candidate).Count);
+                if (count > 0 && count <= PageSize) { chosen = k; chosenRows = count; break; }
+                if (count > 0 && chosen < 0) { chosen = k; chosenRows = count; }
+            }
+            if (chosen < 0)
+            {
+                text.AppendLine("  Filter " + names[i] + ": " + (box.Items.Count - 1) + " value(s); none changed catalog rows " + beforeRows);
+                continue;
+            }
+            box.SelectedIndex = chosen;
+            Pump(500);
+            text.AppendLine("  Filter " + names[i] + ": value \"" + box.SelectedItem + "\"; catalog rows " + beforeRows + " -> " + MatchCount +
+                " (" + chosenRows + " by the catalogue); page rows " + beforePage + " -> " + PageRowCount());
+            text.AppendLine("    status: " + status.Text);
+            if (!String.IsNullOrEmpty(picture)) Capture(picture.Replace(".png", "-" + names[i] + ".png"));
+            box.SelectedIndex = 0;
+            Pump(300);
+        }
+        search.Text = original;
+    }
     static int RowCount(Control root)
     {
         int rows = 0;
@@ -4148,9 +4287,10 @@ public sealed class DqixTextureViewer : Form
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         // The search and the three catalogue filters share one row; the three "hide images used by"
         // options are a second row that only the Textures family shows. Splitting them keeps the row
@@ -4162,7 +4302,7 @@ public sealed class DqixTextureViewer : Form
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        AddLabel(filters, "Searc&h"); search.Width = 200; search.Name = "Search"; filters.Controls.Add(search);
+        AddLabel(filters, "Searc&h"); search.Width = 170; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
         // U1: one visible, accessible control drives the shared Explore/Research shell mode.
         shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
@@ -4170,28 +4310,31 @@ public sealed class DqixTextureViewer : Form
             AccessibleDescription = "Switch the shared browser shell between the approachable Explore mode and the technical Research mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change." };
         shellMode.Click += delegate { Guard(delegate { ToggleShellMode(); }); };
         filters.Controls.Add(shellMode);
-        AddFilter(filters, "Category", category, library.Categories);
-        AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
-        AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 200;
-        category.Width = 150; subcategory.Width = 150;
-        // Everything after the source filter starts on the second line of this row.
-        filters.SetFlowBreak(sourceFilter, true);
+        categoryGroup = AddFilter(filters, "Category", category, library.Categories);
+        subcategoryGroup = AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
+        sourceGroup = AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 170;
+        category.Width = 135; subcategory.Width = 135;
+        // The three "hide images used by" options get their own row, so the search and the three
+        // catalogue filters stay on one line and the preview below keeps its height.
+        FlowLayoutPanel excludes = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 0, 6, 2) };
+        sharedExcludes = excludes;
+        AddLabel(excludes, "Hide images used by:");
         excludeSpriteTextures.Name = "ExcludeSpriteTextures"; excludeSpriteTextures.AutoSize = true;
-        excludeSpriteTextures.Text = "Hide images used by sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeSpriteTextures.Text = "sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
         excludeSpriteTextures.AccessibleName = "Exclude assembled-sprite textures from original images";
         excludeSpriteTextures.AccessibleDescription = "Textures only: hides original images that an assembled sprite uses. Picks, saved groups, exports and manifests are unchanged.";
-        filters.Controls.Add(excludeSpriteTextures);
+        excludes.Controls.Add(excludeSpriteTextures);
         excludeModelTextures.Name = "ExcludeModelTextures"; excludeModelTextures.AutoSize = true;
-        excludeModelTextures.Text = "Hide images used by 3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeModelTextures.Text = "3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
         excludeModelTextures.AccessibleName = "Exclude 3D-model textures from original images";
         excludeModelTextures.AccessibleDescription = "Textures only: hides original images that an admitted source-bound 3D model uses. The model set is derived on first use; picks, saved groups, exports and manifests are unchanged.";
-        filters.Controls.Add(excludeModelTextures);
+        excludes.Controls.Add(excludeModelTextures);
         excludeMapTextures.Name = "ExcludeMapTextures"; excludeMapTextures.AutoSize = true;
-        excludeMapTextures.Text = "Hide images used by maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeMapTextures.Text = "maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
         excludeMapTextures.AccessibleName = "Exclude map textures from original images";
         excludeMapTextures.AccessibleDescription = "Textures only: hides original images used by admitted map tiles, including images shared with other uses. Picks, saved groups, exports and manifests are unchanged.";
-        filters.Controls.Add(excludeMapTextures);
-        layout.Controls.Add(filters, 0, 0);
+        excludes.Controls.Add(excludeMapTextures);
+        layout.Controls.Add(filters, 0, 0); layout.Controls.Add(excludes, 0, 1);
         SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650 };
         browserSplit = split;
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
@@ -4465,7 +4608,7 @@ public sealed class DqixTextureViewer : Form
             // Reaching the Research tab directly keeps the shared shell mode honest.
             if (tabs.SelectedTab == researchTab && browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
         };
-        split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
+        split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 2);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
         sharedActions = controls;
         previous.Text = "&Previous"; next.Text = "&Next"; previous.AutoSize = next.AutoSize = true;
@@ -4495,7 +4638,7 @@ public sealed class DqixTextureViewer : Form
         Button saveGroup = MakeButton("Sa&ve selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
         Button loadGroup = MakeButton("L&oad selection", delegate { Guard(LoadNamedSelection); }); loadGroup.Name = "LoadSelection"; controls.Controls.Add(loadGroup);
         ReloadSavedGroups("");
-        layout.Controls.Add(controls, 0, 2);
+        layout.Controls.Add(controls, 0, 3);
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -5404,12 +5547,16 @@ public sealed class DqixTextureViewer : Form
     }
     private static void AddLabel(Control parent, string text) { parent.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(4, 8, 4, 4) }); }
     private static void ConfigureLabel(Label label) { label.AutoSize = true; label.Dock = DockStyle.Fill; label.Padding = new Padding(6); label.MaximumSize = new Size(700, 0); }
-    private static void AddFilter(Control parent, string label, ComboBox control, HashSet<string> values)
+    // A label and its box are one group, so a wrapping row can never leave the label on one line
+    // and the box it names on the next.
+    private static Control AddFilter(Control parent, string label, ComboBox control, HashSet<string> values)
     {
-        AddLabel(parent, label); control.DropDownStyle = ComboBoxStyle.DropDownList; control.Width = 170;
+        FlowLayoutPanel group = new FlowLayoutPanel { Name = label + "Filter", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        AddLabel(group, label); control.DropDownStyle = ComboBoxStyle.DropDownList; control.Width = 170;
         control.Items.Add("(All)"); List<string> ordered = new List<string>(values); ordered.Sort(StringComparer.Ordinal);
         foreach (string value in ordered) if (value != "") control.Items.Add(value);
-        control.SelectedIndex = 0; parent.Controls.Add(control);
+        control.SelectedIndex = 0; group.Controls.Add(control); parent.Controls.Add(group);
+        return group;
     }
     private static string FilterValue(ComboBox box) { return box.SelectedIndex <= 0 ? "" : (string)box.SelectedItem; }
     private static TableLayoutPanel InspectorLayout(Label label, Control canvas)

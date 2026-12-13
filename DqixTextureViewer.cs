@@ -1369,7 +1369,8 @@ public sealed class DqixTextureViewer : Form
     private Button playerPreviewSectionButton;
     private Button audioSectionButton;
     public DqixTextBrowser TextBrowser { get; private set; }
-    private FlowLayoutPanel sharedFilters, sharedActions;
+    private FlowLayoutPanel sharedFilters, sharedActions, sharedExcludes;
+    private Control categoryGroup, subcategoryGroup, sourceGroup;
     private readonly Label sectionHeading = new Label();
     private readonly Button detailsToggle = new Button(), relatedSprite = new Button(), relatedModels = new Button();
     private SplitContainer browserSplit;
@@ -1483,8 +1484,10 @@ public sealed class DqixTextureViewer : Form
              category.SelectedItem = state.Category == "" ? "(All)" : state.Category;
              subcategory.SelectedItem = state.Subcategory == "" ? "(All)" : state.Subcategory;
              sourceFilter.SelectedItem = state.Source == "" ? "(All)" : state.Source;
-             category.Enabled = subcategory.Enabled = sourceFilter.Enabled = index < 2;
+             category.Enabled = subcategory.Enabled = sourceFilter.Enabled = true;
+             if (categoryGroup != null) categoryGroup.Visible = subcategoryGroup.Visible = sourceGroup.Visible = index < 2;
              if (sharedFilters != null) sharedFilters.Visible = index < 6;
+             if (sharedExcludes != null) sharedExcludes.Visible = index < 6;
             excludeSpriteTextures.Checked = state.ExcludeSpriteTextures;
             excludeSpriteTextures.Visible = index == 0;
             excludeModelTextures.Checked = state.ExcludeModelTextures;
@@ -1987,6 +1990,12 @@ public sealed class DqixTextureViewer : Form
             while (tab.Controls.Count > 0) tab.Controls[0].Dispose();
             tab.Controls.Clear(); tab.Controls.Add(ModelBrowser);
             ModelClipPanel = new DqixModelClipPanel { Dock = DockStyle.Bottom };
+            // The clip list shares the tab with the whole model browser. A fixed 360 px left the
+            // browser 95 px and clipped its filter row and status line, so the clip list is bounded
+            // to half the tab and the browser keeps the other half.
+            ModelClipPanel.Visible = false;
+            CapClipPanel(tab);
+            tab.Resize += delegate { CapClipPanel(tab); };
             ModelClipPanel.ClipSummaryProvider = DqixModelClipActions.Summary;
             ModelClipPanel.ClipExporter = DqixModelClipActions.Export;
             ModelClipPanel.PoseSummaryProvider = delegate(DqixAnimationMember member, int frame)
@@ -2005,6 +2014,14 @@ public sealed class DqixTextureViewer : Form
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
         RefreshModelClips();
     }
+    // The clip list never takes more than half of the model tab; the browser keeps the rest.
+    private void CapClipPanel(TabPage tab)
+    {
+        if (ModelClipPanel == null || tab == null) return;
+        int height = tab.ClientSize.Height;
+        if (height <= 0) height = 455;
+        ModelClipPanel.Height = Math.Max(150, Math.Min(240, height / 2));
+    }
     // The clip panel follows the model browser: the selected context supplies the model file the pose
     // is built on and the animations attached to it, so a clip and a frame can be tried on the model
     // the user is actually looking at instead of on a file name typed somewhere else.
@@ -2022,6 +2039,7 @@ public sealed class DqixTextureViewer : Form
             clips.AddRange(context.PatternAnimations);
         }
         ModelClipPanel.Load(clips);
+        ModelClipPanel.Visible = clips.Count > 0;
     }
     // BackgroundWorker clears IsBusy before delivering its UI completion event.
     // Keep the operation busy until evidence publication/citation copying finishes.
@@ -2806,15 +2824,16 @@ public sealed class DqixTextureViewer : Form
         AutoScaleMode = AutoScaleMode.Font;
         StartPosition = FormStartPosition.CenterScreen;
         DoubleBuffered = true;
-        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4 };
+        TableLayoutPanel layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         FlowLayoutPanel filters = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(6) };
         sharedFilters = filters;
         browseMode.DropDownStyle = ComboBoxStyle.DropDownList; browseMode.Name = "BrowseMode"; browseMode.Visible = false;
         browseMode.Items.Add("Textures"); browseMode.Items.Add("Sprites"); browseMode.SelectedIndex = 0; filters.Controls.Add(browseMode);
-        AddLabel(filters, "Searc&h"); search.Width = 240; search.Name = "Search"; filters.Controls.Add(search);
+        AddLabel(filters, "Searc&h"); search.Width = 170; search.Name = "Search"; filters.Controls.Add(search);
         search.AccessibleName = "Search active section"; search.AccessibleDescription = "Control F; each section keeps its own search";
         // U1: one visible, accessible control drives the shared Explore/Research shell mode.
         shellMode = new Button { Name = "ShellMode", AutoSize = true, Margin = new Padding(12, 6, 4, 4),
@@ -2822,25 +2841,31 @@ public sealed class DqixTextureViewer : Form
             AccessibleDescription = "Switch the shared browser shell between the approachable Explore mode and the technical Research mode. Pane layout, picks, search, filters, research drafts and the loaded library do not change." };
         shellMode.Click += delegate { Guard(delegate { ToggleShellMode(); }); };
         filters.Controls.Add(shellMode);
-        AddFilter(filters, "Category", category, library.Categories);
-        AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
-        AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 270;
+        categoryGroup = AddFilter(filters, "Category", category, library.Categories);
+        subcategoryGroup = AddFilter(filters, "Subcategory", subcategory, library.Subcategories);
+        sourceGroup = AddFilter(filters, "Source", sourceFilter, library.Sources); sourceFilter.Width = 170;
+        category.Width = 135; subcategory.Width = 135;
+        // The three "hide images used by" options get their own row, so the search and the three
+        // catalogue filters stay on one line and the preview below keeps its height.
+        FlowLayoutPanel excludes = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true, Padding = new Padding(6, 0, 6, 2) };
+        sharedExcludes = excludes;
+        AddLabel(excludes, "Hide images used by:");
         excludeSpriteTextures.Name = "ExcludeSpriteTextures"; excludeSpriteTextures.AutoSize = true;
-        excludeSpriteTextures.Text = "Hide images used by sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeSpriteTextures.Text = "sprites"; excludeSpriteTextures.Margin = new Padding(12, 8, 4, 4);
         excludeSpriteTextures.AccessibleName = "Exclude assembled-sprite textures from original images";
         excludeSpriteTextures.AccessibleDescription = "Textures only: hides original images that an assembled sprite uses. Picks, saved groups, exports and manifests are unchanged.";
-        filters.Controls.Add(excludeSpriteTextures);
+        excludes.Controls.Add(excludeSpriteTextures);
         excludeModelTextures.Name = "ExcludeModelTextures"; excludeModelTextures.AutoSize = true;
-        excludeModelTextures.Text = "Hide images used by 3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeModelTextures.Text = "3D models"; excludeModelTextures.Margin = new Padding(12, 8, 4, 4);
         excludeModelTextures.AccessibleName = "Exclude 3D-model textures from original images";
         excludeModelTextures.AccessibleDescription = "Textures only: hides original images that an admitted source-bound 3D model uses. The model set is derived on first use; picks, saved groups, exports and manifests are unchanged.";
-        filters.Controls.Add(excludeModelTextures);
+        excludes.Controls.Add(excludeModelTextures);
         excludeMapTextures.Name = "ExcludeMapTextures"; excludeMapTextures.AutoSize = true;
-        excludeMapTextures.Text = "Hide images used by maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
+        excludeMapTextures.Text = "maps"; excludeMapTextures.Margin = new Padding(12, 8, 4, 4);
         excludeMapTextures.AccessibleName = "Exclude map textures from original images";
         excludeMapTextures.AccessibleDescription = "Textures only: hides original images used by admitted map tiles, including images shared with other uses. Picks, saved groups, exports and manifests are unchanged.";
-        filters.Controls.Add(excludeMapTextures);
-        layout.Controls.Add(filters, 0, 0);
+        excludes.Controls.Add(excludeMapTextures);
+        layout.Controls.Add(filters, 0, 0); layout.Controls.Add(excludes, 0, 1);
         SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 650 };
         browserSplit = split;
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
@@ -3057,7 +3082,7 @@ public sealed class DqixTextureViewer : Form
             // Reaching the Research tab directly keeps the shared shell mode honest.
             if (tabs.SelectedTab == researchTab && browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
         };
-        split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 1);
+        split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 2);
         FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
         sharedActions = controls;
         previous.Text = "&Previous"; next.Text = "&Next"; previous.AutoSize = next.AutoSize = true;
@@ -3087,7 +3112,7 @@ public sealed class DqixTextureViewer : Form
         Button saveGroup = MakeButton("Sa&ve selection", delegate { Guard(SaveNamedSelection); }); saveGroup.Name = "SaveSelection"; controls.Controls.Add(saveGroup);
         Button loadGroup = MakeButton("L&oad selection", delegate { Guard(LoadNamedSelection); }); loadGroup.Name = "LoadSelection"; controls.Controls.Add(loadGroup);
         ReloadSavedGroups("");
-        layout.Controls.Add(controls, 0, 2); ConfigureLabel(status); layout.Controls.Add(status, 0, 3);
+        layout.Controls.Add(controls, 0, 3); ConfigureLabel(status); layout.Controls.Add(status, 0, 3);
         TableLayoutPanel shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150)); shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -3431,12 +3456,16 @@ public sealed class DqixTextureViewer : Form
     }
     private static void AddLabel(Control parent, string text) { parent.Controls.Add(new Label { Text = text, AutoSize = true, Margin = new Padding(4, 8, 4, 4) }); }
     private static void ConfigureLabel(Label label) { label.AutoSize = true; label.Dock = DockStyle.Fill; label.Padding = new Padding(6); label.MaximumSize = new Size(700, 0); }
-    private static void AddFilter(Control parent, string label, ComboBox control, HashSet<string> values)
+    // A label and its box are one group, so a wrapping row can never leave the label on one line
+    // and the box it names on the next.
+    private static Control AddFilter(Control parent, string label, ComboBox control, HashSet<string> values)
     {
-        AddLabel(parent, label); control.DropDownStyle = ComboBoxStyle.DropDownList; control.Width = 170;
+        FlowLayoutPanel group = new FlowLayoutPanel { Name = label + "Filter", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0) };
+        AddLabel(group, label); control.DropDownStyle = ComboBoxStyle.DropDownList; control.Width = 170;
         control.Items.Add("(All)"); List<string> ordered = new List<string>(values); ordered.Sort(StringComparer.Ordinal);
         foreach (string value in ordered) if (value != "") control.Items.Add(value);
-        control.SelectedIndex = 0; parent.Controls.Add(control);
+        control.SelectedIndex = 0; group.Controls.Add(control); parent.Controls.Add(group);
+        return group;
     }
     private static string FilterValue(ComboBox box) { return box.SelectedIndex <= 0 ? "" : (string)box.SelectedItem; }
     private static TableLayoutPanel InspectorLayout(Label label, Control canvas)

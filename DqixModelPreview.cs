@@ -686,7 +686,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         Dock = Forms.DockStyle.Fill; Name = "ModelBrowser";
 
-        var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 6 };
 
         layout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
 
@@ -695,6 +695,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
 
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 70));
+
+        layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
 
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
 
@@ -990,9 +992,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         tools.Controls.Add(exportAnimated);
 
-        status.AutoSize = true; status.MaximumSize = new System.Drawing.Size(950, 0); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
+        // The status line gets its own row. A flow break put it after the buttons, where a narrow
+        // window painted it over them instead of under them.
+        status.AutoSize = true; status.Name = "ModelStatus"; status.MaximumSize = new System.Drawing.Size(950, 0);
+        status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
-        tools.SetFlowBreak(tools.Controls[tools.Controls.Count - 1], true); tools.Controls.Add(status); layout.Controls.Add(tools, 0, 3);
+        layout.Controls.Add(tools, 0, 3); layout.Controls.Add(status, 0, 4);
 
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
 
@@ -1004,7 +1009,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         details.Controls.Add(provenance); details.Controls.Add(detailTools);
 
-        layout.Controls.Add(details, 0, 4);
+        layout.Controls.Add(details, 0, 5);
 
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 300 };
 
@@ -1188,6 +1193,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (disposed) return;
 
+        try { DqixNsbtxLibrary.Forget(options == null ? null : options.Workspace); } catch (Exception) { }
         try { DqixModelIndexCache.Delete(options); }
 
         catch (Exception error) { LastError = error.Message; }
