@@ -212,6 +212,16 @@ namespace Dqix
             // A deliberate crash, so the startup-error file can be proved to appear with its stack.
             if (HasSwitch(args, "-DiagnosticProbe"))
                 throw new InvalidOperationException("Forced startup crash: the diagnostics probe asked for it.");
+            // A folder the user names must be there. This is checked before any window is built and before
+            // the run restarts itself, so a missing folder is one sentence and exit 2: no dialog, no stack
+            // trace and no wait for a person.
+            string namedWorkspace = Value(args, "-Workspace");
+            if (!String.IsNullOrEmpty(namedWorkspace) && !Directory.Exists(namedWorkspace))
+            {
+                Console.Error.WriteLine("The workspace folder is not there: " + Path.GetFullPath(namedWorkspace) +
+                    ". Choose a folder that exists, then run again.");
+                return 2;
+            }
             int? restarted = RestartInsideWorkspace(args);
             if (restarted.HasValue) return restarted.Value;
             // From one file, with no base and no workspace to redirect the next start, a mode that must

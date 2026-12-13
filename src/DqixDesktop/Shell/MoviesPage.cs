@@ -45,7 +45,7 @@ namespace Dqix.Working
             tools.Controls.Add(export);
             tools.Controls.Add(reload);
 
-            SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
+            SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(list);
             split.Panel2.Controls.Add(details);
             // The splitter of a horizontal split cannot start larger than the control it lays out, so it

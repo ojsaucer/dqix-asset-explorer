@@ -22,6 +22,13 @@ param(
     [string]$StartExe,
     [string]$RawArguments,
     [switch]$DismissDialog,
+    # Close the window the way a user does (WM_CLOSE), wait for the process to end, and report the exit
+    # code and the processes left. Without it the probe ends by killing the tree.
+    [switch]$CleanClose,
+    # Start the program on the private desktop and wait for it to end, without looking for a window.
+    # For a headless run (-SelfCheck, -SelfTest) whose exit code is the whole result.
+    [switch]$WaitExit,
+    [int]$WaitSeconds = 1800,
     [int]$AfterDialogSeconds = 120,
     [string]$Prefix = 'probe',
     [string]$Receipt
@@ -227,6 +234,9 @@ public static class DqixWindowProbe
     }
 
     public static bool Paint(IntPtr window, IntPtr dc) { return PrintWindow(window, dc, 0); }
+
+    // A clean close: the same message a user's close box sends.
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     // PW_RENDERFULLCONTENT asks for the composed window, which is what a screen reader sees.
     public static bool PaintFull(IntPtr window, IntPtr dc) { return PrintWindow(window, dc, 2); }
 }
@@ -256,6 +266,23 @@ $startedPid = [DqixWindowProbe]::Start($desktopName, $launchExe, $arguments, (Sp
 Say "COMMAND: `"$launchExe`" $arguments"
 if ($startedPid -eq 0) { Say "START: $startError"; [DqixWindowProbe]::Close($desktop); return }
 Say "PID STARTED: $startedPid"
+
+# A run whose whole result is its exit code: start it on the private desktop, wait, report the code.
+if ($WaitExit) {
+    $code = [DqixWindowProbe]::WaitExit($WaitSeconds * 1000)
+    Say ("EXIT CODE: " + $(if ($code -ge 0) { $code } else { 'still running after ' + $WaitSeconds + ' s' }))
+    Start-Sleep -Seconds 2
+    $left = @(Get-Process -Name 'DQIXAssetExplorer' -ErrorAction SilentlyContinue)
+    Say ("PROCESSES LEFT: " + $left.Count)
+    foreach ($one in $left) { try { $one.Kill() } catch { } }
+    [DqixWindowProbe]::Close($desktop)
+    if (![String]::IsNullOrEmpty($Receipt)) {
+        $header = @("Window probe, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')", '')
+        [IO.File]::WriteAllLines([IO.Path]::GetFullPath($Receipt), ($header + $log), (New-Object Text.UTF8Encoding($false)))
+        Say "RECEIPT: $([IO.Path]::GetFullPath($Receipt))"
+    }
+    if ($code -eq 0) { exit 0 } else { exit 1 }
+}
 
 function Capture-Png([IntPtr]$handle, [string]$name) {
     Add-Type -AssemblyName System.Drawing
@@ -352,6 +379,24 @@ if ($viewer -ne [IntPtr]::Zero) {
     } catch {
         Say ("UIA: FAILED - " + $_.Exception.Message)
     }
+}
+
+# A clean close: send the message a user's close box sends, wait for the process to end, report the code.
+if ($CleanClose -and $viewer -ne [IntPtr]::Zero) {
+    [void][DqixWindowProbe]::PostMessage($viewer, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    $code = [DqixWindowProbe]::WaitExit(120000)
+    Start-Sleep -Seconds 2
+    $left = @(Get-Process -Name 'DQIXAssetExplorer' -ErrorAction SilentlyContinue)
+    Say ("CLEAN CLOSE: close box sent to the window; exit code " + $(if ($code -ge 0) { $code } else { 'not seen' }))
+    Say ("PROCESSES LEFT: " + $left.Count)
+    foreach ($one in $left) { try { $one.Kill() } catch { } }
+    [DqixWindowProbe]::Close($desktop)
+    if (![String]::IsNullOrEmpty($Receipt)) {
+        $header = @("Window probe, $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')", '')
+        [IO.File]::WriteAllLines([IO.Path]::GetFullPath($Receipt), ($header + $log), (New-Object Text.UTF8Encoding($false)))
+        Say "RECEIPT: $([IO.Path]::GetFullPath($Receipt))"
+    }
+    if ($code -eq 0) { exit 0 } else { exit 1 }
 }
 
 # The app restarts itself, so the tree is found by name and start time, not by the pid this run made.

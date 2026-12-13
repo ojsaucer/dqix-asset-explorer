@@ -2639,7 +2639,7 @@ public sealed class DqixTextureViewer : Form
         Pump(400);
 
         NavigateTo("Textures");
-        bool listed = PumpUntil(delegate { return grid != null && grid.Rows.Count > 0; }, 60000);
+        bool listed = PumpUntil(delegate { return grid != null && grid.Rows.Count > 0; }, 60000, "the asset grid to show its first row");
         steps.Add(new SelfTestStep
         {
             Panel = "Texture list",
@@ -2659,7 +2659,7 @@ public sealed class DqixTextureViewer : Form
                 grid.Rows[0].Selected = true;
             }
             catch (Exception) { }
-            previewed = PumpUntil(delegate { return InspectorReady; }, 60000);
+            previewed = PumpUntil(delegate { return InspectorReady; }, 60000, "the inspector to show the chosen asset");
             if (currentAsset != null)
                 asset = currentAsset.Name + " (" + currentAsset.Width.ToString(CultureInfo.InvariantCulture) + "x" +
                     currentAsset.Height.ToString(CultureInfo.InvariantCulture) + ") " + currentAsset.Id;
@@ -2724,7 +2724,7 @@ public sealed class DqixTextureViewer : Form
             {
                 Inspect(first);
                 Inspect(second);
-                bool ready = PumpUntil(delegate { return InspectorReady; }, 60000);
+                bool ready = PumpUntil(delegate { return InspectorReady; }, 60000, "the inspector to show the chosen asset");
                 bool newest = currentAsset != null && currentAsset.Id == second.Id && nativeCanvas.Image != null &&
                     nativeCanvas.Image.Width == second.Width && nativeCanvas.Image.Height == second.Height;
                 selectionStep.Passed = ready && newest;
@@ -2767,7 +2767,7 @@ public sealed class DqixTextureViewer : Form
             Pump(900);
             if (cellBank == null) throw new InvalidOperationException("the Sprite panel has no cell bank box");
             if (cellBank.Items.Count == 0) LoadCellBanks();
-            PumpUntil(delegate { return cellBank.Items.Count > 0; }, 60000);
+            PumpUntil(delegate { return cellBank.Items.Count > 0; }, 60000, "the cell bank list to fill");
             int total = cellBank.Items.Count;
             string chosen = null;
             int chosenIndex = -1;
@@ -2784,7 +2784,7 @@ public sealed class DqixTextureViewer : Form
                     {
                         return cellView != null && cellView.Visible && cellView.FrameIndex == 0 &&
                             (cellView.Status ?? "").IndexOf("shows cell", StringComparison.Ordinal) >= 0;
-                    }, 30000);
+                    }, 30000, "the chosen cell bank to draw frame 0");
                 }
                 catch (TimeoutException) { bound = false; }
                 if (bound) { chosen = candidate; chosenIndex = i; }
@@ -3291,12 +3291,12 @@ public sealed class DqixTextureViewer : Form
             Control[] pickers = MapView.Controls.Find("MapId", true);
             ComboBox picker = pickers.Length > 0 ? pickers[0] as ComboBox : null;
             // The picker fills from the workspace asynchronously, so wait for an entry before choosing.
-            if (picker != null) PumpUntil(delegate { return picker.Items.Count > 0; }, 120000);
+            if (picker != null) PumpUntil(delegate { return picker.Items.Count > 0; }, 120000, "the map list to fill");
             if (picker != null && picker.Items.Count > 0) picker.SelectedIndex = 0;
-            PumpUntil(delegate { return MapView.Ready; }, 300000);
+            PumpUntil(delegate { return MapView.Ready; }, 300000, "the map view to finish drawing");
             // The picker path can stay unready; try one known map directly and say why in the detail.
             if (!MapView.Ready) { try { MapView.Start("B01M05"); } catch (Exception error) { mapError = error.Message; } }
-            PumpUntil(delegate { return MapView.Ready; }, 300000);
+            PumpUntil(delegate { return MapView.Ready; }, 300000, "the map view to finish drawing");
         }
         string folder = Path.Combine(screenshotDirectory, "map-export");
         Directory.CreateDirectory(folder);
@@ -3348,7 +3348,7 @@ public sealed class DqixTextureViewer : Form
         pages.SelectedTab = page;
         // Two minutes, not fifteen. A model index that has not finished in two minutes is a failure to
         // report, not a wait to extend.
-        if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 120000)) { step.Detail = "the model index did not finish"; return step; }
+        if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 120000, "the model index to finish")) { step.Detail = "the model index did not finish"; return step; }
         // No whole-window picture of the Models tab: three runs stopped on one, waiting for a paint
         // that never came back. The picture is skipped and the row below says so, because a hung run
         // is worse than a missing picture and the Models workspace is photographed on its own later.
@@ -3359,7 +3359,7 @@ public sealed class DqixTextureViewer : Form
             try { opened = ModelBrowser.OpenLooseModel(modelPath); }
             catch (Exception error) { step.Detail = "opening " + Path.GetFileName(modelPath) + " failed: " + error.Message; return step; }
         }
-        bool ready = PumpUntil(delegate { return ModelBrowser.CurrentResult != null && !ModelBrowser.IsBusy; }, 120000);
+        bool ready = PumpUntil(delegate { return ModelBrowser.CurrentResult != null && !ModelBrowser.IsBusy; }, 120000, "the model preview to finish");
         DqixModelResult result = ModelBrowser.CurrentResult;
         int parts = ModelBrowser.SceneMaterialCount;
         int textured = result == null ? 0 : result.TexturedMaterials;
@@ -3581,7 +3581,7 @@ public sealed class DqixTextureViewer : Form
         foreach (DqixTileItem candidate in tileGallery.Items) if (candidate.Checked) { ticked = candidate; break; }
         if (ticked == null) { failures.Add("no ticked texture to preview"); return; }
         ActivateTile(ticked);
-        try { PumpUntil(delegate { return nativeCanvas.Image != null; }, 120000); }
+        try { PumpUntil(delegate { return nativeCanvas.Image != null; }, 120000, "the preview image to appear"); }
         catch (TimeoutException) { }
         string previewFolder = Path.Combine(folder, "preview");
         Directory.CreateDirectory(previewFolder);
@@ -3614,7 +3614,7 @@ public sealed class DqixTextureViewer : Form
         try
         {
             BeginExport(selectedFolder);
-            PumpUntil(delegate { return !exporting; }, 300000);
+            PumpUntil(delegate { return !exporting; }, 300000, "the export to finish");
         }
         catch (Exception error) { failures.Add("the selected export failed: " + error.Message); }
         string[] selectedFiles = Directory.GetFiles(selectedFolder, "*", SearchOption.AllDirectories);
@@ -3911,9 +3911,10 @@ public sealed class DqixTextureViewer : Form
     }
 
     // A wait that can sit forever is a defect even when its cause is temporary: when the condition does
-    // not arrive inside the bound, this throws with the bound in the message, the run log records it and
-    // the process exits non-zero. No path here can wait without end.
-    static bool PumpUntil(Func<bool> ready, int timeoutMilliseconds)
+    // not arrive inside the bound, this throws with the condition it wanted and the bound in the message,
+    // the run log records it and the process exits non-zero. No path here can wait without end, and a
+    // failure names what was awaited instead of only the number of milliseconds.
+    static bool PumpUntil(Func<bool> ready, int timeoutMilliseconds, string wanted)
     {
         DateTime end = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
         while (DateTime.UtcNow < end)
@@ -3923,7 +3924,8 @@ public sealed class DqixTextureViewer : Form
             System.Threading.Thread.Sleep(50);
         }
         if (ready()) return true;
-        throw new TimeoutException("A wait of " + timeoutMilliseconds + " ms ended before its condition arrived.");
+        throw new TimeoutException("Waited " + timeoutMilliseconds + " ms for " + wanted +
+            ", and it did not arrive.");
     }
 
     public void AttachMaps(DqixRow[] sources)
@@ -4190,7 +4192,7 @@ public sealed class DqixTextureViewer : Form
             details.Name = "MapDetails"; details.AccessibleName = "Map details";
             layout.Controls.Add(search, 0, 0); layout.Controls.Add(status, 0, 2);
             layout.Controls.Add(canvas, 0, 3); layout.Controls.Add(tools, 0, 4); layout.Controls.Add(details, 0, 5);
-            SplitContainer split = new SplitContainer { Width = 900, Dock = DockStyle.Fill, SplitterDistance = 300 };
+            SplitContainer split = new DqixThemedSplit { Width = 900, Dock = DockStyle.Fill, SplitterDistance = 300 };
             split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(grid); split.Panel2.Controls.Add(layout); Controls.Add(split);
             choices.SelectedIndexChanged += delegate { using (DqixViewerTrace.Begin("map.choice.event")) LoadSelected(); };
             search.TextChanged += delegate { using (DqixViewerTrace.Begin("map.search.event")) { Filter(); if (QueryChanged != null) QueryChanged(search.Text); } };
@@ -4515,6 +4517,15 @@ public sealed class DqixTextureViewer : Form
         catch { preferences = null; theme = DqixViewerTheme.Light; }
         shellLayoutDirectory = preferences != null ? preferences.StoreDirectory : null;
         shellLayout = String.IsNullOrEmpty(shellLayoutDirectory) ? new DqixShellLayout() : DqixShellLayout.Open(shellLayoutDirectory);
+        // F-25: a saved nav width from a larger window or another DPI can leave the list and the
+        // inspector below their minimums; the inspector then gets no height and the preview canvas
+        // is laid out behind the action bar. Clamp it before the panes are built, so the layout is
+        // created at the clamped width and no pane is resized through an invalid splitter state.
+        if (shellLayout != null && shellLayout.NavWidth > 150)
+        {
+            int savedWidth = shellLayout.WindowWidth > 0 ? shellLayout.WindowWidth : Math.Max(Width, 980);
+            shellLayout.NavWidth = Math.Min(shellLayout.NavWidth, Math.Max(150, savedWidth / 3));
+        }
         Text = "DQIX private library - original images and previews";
         Name = "DqixTextureViewer"; Width = 1350; Height = 850; MinimumSize = new Size(980, 650);
         ApplyShellWindowSize();
@@ -5166,7 +5177,14 @@ public sealed class DqixTextureViewer : Form
             {
                 int limit = browserSplit.Width - browserSplit.Panel2MinSize - browserSplit.SplitterWidth;
                 int wanted = Math.Max(browserSplit.Panel1MinSize, Math.Min(shellLayout.BrowserSplitWidth, limit));
-                if (wanted > 0 && wanted < limit) browserSplit.SplitterDistance = wanted;
+                if (wanted > 0 && wanted < limit)
+                {
+                    // F-25: set this only when the window is shown. Before that, the split can still
+                    // report a zero splitter width, and moving it there leaves the panes unusable.
+                    // The deferred set also lets the clamped nav width take effect first.
+                    if (IsHandleCreated && Visible) browserSplit.SplitterDistance = wanted;
+                    else Shown += delegate { try { if (!browserSplit.Panel2Collapsed) browserSplit.SplitterDistance = wanted; } catch (Exception) { } };
+                }
             }
         }
         catch (Exception) { }

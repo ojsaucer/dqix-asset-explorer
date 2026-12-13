@@ -65,7 +65,7 @@ namespace Dqix.Working
             tools.Controls.Add(export);
             tools.Margin = new Padding(6);
 
-            SplitContainer split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
+            SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Vertical };
             split.Panel1.Controls.Add(list);
             split.Panel2.Controls.Add(details);
             // A splitter distance larger than the control throws during layout, so it is set when the
