@@ -3080,6 +3080,8 @@ public sealed class DqixTextureViewer : Form
             " display " + (inspectorTabs.DisplayRectangle.Y + tabsScreen.Y - origin.Y) + "+" + inspectorTabs.DisplayRectangle.Height +
             ", canvas " + nativeCanvas.GetType().Name + " at y=" + (canvasScreen.Y - origin.Y) + " h=" + nativeCanvas.Height);
         text.AppendLine("  Problems: " + ShellLayoutProblems());
+        string filterProbe = Environment.GetEnvironmentVariable("DQIX_PROBE_FILTER");
+        if (!String.IsNullOrEmpty(filterProbe)) ProbeFilterTest(text, filterProbe, picture);
         if (Environment.GetEnvironmentVariable("DQIX_PROBE_DUMP") == "1") DumpProbeTree(text);
         if (!String.IsNullOrEmpty(picture)) Capture(picture);
         return text.ToString();
@@ -3358,6 +3360,67 @@ public sealed class DqixTextureViewer : Form
         return step;
     }
 
+    // The page rows a user counts: tiles when the gallery is showing, grid rows otherwise.
+    int PageRowCount()
+    {
+        if (tileGallery.Visible) return tileGallery.Items.Count;
+        if (grid.Visible) return grid.Rows.Count;
+        return 0;
+    }
+
+    // F-16: each catalogue filter is driven through its own box, which fires the same event a
+    // click on an entry fires. The value is picked from the box's own items, and the rows before
+    // and after are printed with the page and the catalogue denominator. A filter that is enabled
+    // and leaves the count unchanged is the failure this reports.
+    void ProbeFilterTest(StringBuilder text, string which, string picture)
+    {
+        if (activeSection > 1) { text.AppendLine("  Filter test: section " + ActiveSection + " does not show the catalogue filters"); return; }
+        string[] names = { "Category", "Subcategory", "Source" };
+        ComboBox[] boxes = { category, subcategory, sourceFilter };
+        string original = search.Text;
+        search.Text = "";
+        for (int i = 0; i < boxes.Length; i++) if (boxes[i].Items.Count > 0) boxes[i].SelectedIndex = 0;
+        Pump(500);
+        for (int i = 0; i < names.Length; i++)
+        {
+            if (!String.Equals(which, "all", StringComparison.OrdinalIgnoreCase) &&
+                !String.Equals(which, names[i], StringComparison.OrdinalIgnoreCase)) continue;
+            ComboBox box = boxes[i];
+            int beforeRows = MatchCount, beforePage = PageRowCount();
+            if (box.Items.Count <= 1)
+            {
+                text.AppendLine("  Filter " + names[i] + ": no values; box items " + box.Items.Count + "; catalog rows " + beforeRows);
+                continue;
+            }
+            // The value is chosen from the filter itself, and the smallest one, so the page rows
+            // change as well as the catalogue rows. The test states a value the box offers.
+            int chosen = -1;
+            int chosenRows = Int32.MaxValue;
+            for (int k = 1; k < box.Items.Count; k++)
+            {
+                string candidate = (string)box.Items[k];
+                int count = names[i] == "Category" ? (BrowsingSprites ? library.FilterSprites("", candidate, "", "").Count : library.Filter("", candidate, "", "").Count)
+                    : names[i] == "Subcategory" ? (BrowsingSprites ? library.FilterSprites("", "", candidate, "").Count : library.Filter("", "", candidate, "").Count)
+                    : (BrowsingSprites ? library.FilterSprites("", "", "", candidate).Count : library.Filter("", "", "", candidate).Count);
+                if (count > 0 && count <= PageSize) { chosen = k; chosenRows = count; break; }
+                if (count > 0 && chosen < 0) { chosen = k; chosenRows = count; }
+            }
+            if (chosen < 0)
+            {
+                text.AppendLine("  Filter " + names[i] + ": " + (box.Items.Count - 1) + " value(s); none changed catalog rows " + beforeRows);
+                continue;
+            }
+            box.SelectedIndex = chosen;
+            Pump(500);
+            text.AppendLine("  Filter " + names[i] + ": value \"" + box.SelectedItem + "\"; catalog rows " + beforeRows + " -> " + MatchCount +
+                " (" + chosenRows + " by the catalogue); page rows " + beforePage + " -> " + PageRowCount());
+            text.AppendLine("    status: " + status.Text);
+            if (!String.IsNullOrEmpty(picture)) Capture(picture.Replace(".png", "-" + names[i] + ".png"));
+            box.SelectedIndex = 0;
+            Pump(300);
+        }
+        search.Text = original;
+    }
     static int RowCount(Control root)
     {
         int rows = 0;
