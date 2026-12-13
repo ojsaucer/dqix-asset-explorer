@@ -22,7 +22,13 @@ $checks = [Collections.Generic.List[object]]::new()
 function Assert([string]$Name, [bool]$Value) { $checks.Add([pscustomobject]@{ Test = $Name; Passed = $Value }); if (!$Value) { throw "FAIL: $Name" } }
 
 $package = Join-Path $PSScriptRoot 'FONT_MASK_LIBRARY'
-Assert 'the sealed package is in the repository' (Test-Path -LiteralPath (Join-Path $package 'manifest.json'))
+# The sealed package is built from the ROM and is not committed, so a clean checkout has none. Say so by
+# name and stop: a skip is not a pass, and the gate prints every skip line with its suite.
+if (!(Test-Path -LiteralPath (Join-Path $package 'manifest.json'))) {
+    Write-Host ('SKIP: the sealed font package is not in this checkout (' + $package + '). It is built from the ROM and is not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.')
+    return
+}
+Assert 'the sealed package is in the repository' $true
 $manifestHash = (Get-FileHash -LiteralPath (Join-Path $package 'manifest.json') -Algorithm SHA256).Hash
 Assert 'the manifest matches the reviewed pin' ($manifestHash -ceq [DqixFontLibrary]::ManifestSHA256)
 
