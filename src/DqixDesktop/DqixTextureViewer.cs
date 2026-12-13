@@ -1105,6 +1105,22 @@ public sealed class DqixTileGallery : ScrollableControl
     }
     public void Finish() { UpdateExtent(); Invalidate(); }
 
+    // F-20: one path for a tick. The mouse, Space, Enter and the accessible default action all
+    // call this, so the selected count and the export change the same way from each of them.
+    internal void ToggleCheck(DqixTileItem item)
+    {
+        if (item == null || !(showChecks && item.ShowCheck)) return;
+        item.Checked = !item.Checked;
+        if (CheckChanged != null) CheckChanged(item);
+        Invalidate();
+        int index = items.IndexOf(item);
+        if (index >= 0) AccessibilityNotifyClients(AccessibleEvents.StateChange, index);
+    }
+    protected override AccessibleObject CreateAccessibilityInstance()
+    {
+        return new DqixTileGalleryAccessibleObject(this);
+    }
+
     private int Columns { get { return Math.Max(1, (Math.Max(1, ClientSize.Width) - gap) / (tileWidth + gap)); } }
     private int Rows { get { return (items.Count + Columns - 1) / Math.Max(1, Columns); } }
     private void UpdateExtent()
@@ -1208,13 +1224,13 @@ public sealed class DqixTileGallery : ScrollableControl
         {
             Rectangle box = CheckBoxBounds(CellBounds(index));
             box.Offset(AutoScrollPosition);
-            if (box.Contains(e.Location)) { item.Checked = !item.Checked; if (CheckChanged != null) CheckChanged(item); Invalidate(); return; }
+            if (box.Contains(e.Location)) { ToggleCheck(item); return; }
         }
         if (ItemActivated != null) ItemActivated(item);
     }
     protected override bool IsInputKey(Keys keyData)
     {
-        if (keyData == Keys.Left || keyData == Keys.Right || keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Space) return true;
+        if (keyData == Keys.Left || keyData == Keys.Right || keyData == Keys.Up || keyData == Keys.Down || keyData == Keys.Space || keyData == Keys.Enter) return true;
         return base.IsInputKey(keyData);
     }
     protected override void OnKeyDown(KeyEventArgs e)
@@ -1236,15 +1252,95 @@ public sealed class DqixTileGallery : ScrollableControl
         }
         if (e.KeyCode == Keys.Space && showChecks && selected != null && selected.ShowCheck)
         {
-            selected.Checked = !selected.Checked; if (CheckChanged != null) CheckChanged(selected); Invalidate(); e.Handled = true; return;
+            ToggleCheck(selected); e.Handled = true; return;
         }
-        if (e.KeyCode == Keys.Enter && selected != null) { if (ItemActivated != null) ItemActivated(selected); e.Handled = true; return; }
+        // F-20: Enter ticks the focused row, like Space, so a keyboard alone can fill a selection.
+        if (e.KeyCode == Keys.Enter && selected != null)
+        {
+            if (showChecks && selected.ShowCheck) ToggleCheck(selected);
+            else if (ItemActivated != null) ItemActivated(selected);
+            e.Handled = true; return;
+        }
         base.OnKeyDown(e);
     }
     protected override void Dispose(bool disposing)
     {
         if (disposing) appearance.Changed -= RepaintThumbs;
         base.Dispose(disposing);
+    }
+}
+
+// F-20: the gallery's accessible tree, one child per visible row. A row that can be ticked has the
+// check box role, so UI Automation sees a toggle with the row's name and its on/off state, and its
+// default action toggles the same flag a mouse click toggles.
+internal sealed class DqixTileGalleryAccessibleObject : Control.ControlAccessibleObject
+{
+    private readonly DqixTileGallery gallery;
+    // One object per row, not a new one per query: an accessibility client compares children by
+    // identity, and a fresh object each time made a 100-row page too slow for UI Automation.
+    private readonly Dictionary<DqixTileItem, DqixTileAccessibleObject> children = new Dictionary<DqixTileItem, DqixTileAccessibleObject>();
+    public DqixTileGalleryAccessibleObject(DqixTileGallery owner) : base(owner) { gallery = owner; }
+    public override AccessibleRole Role { get { return AccessibleRole.List; } }
+    public override int GetChildCount() { return gallery.Items.Count; }
+    public override AccessibleObject GetChild(int index)
+    {
+        if (index < 0 || index >= gallery.Items.Count) return null;
+        DqixTileItem item = gallery.Items[index];
+        DqixTileAccessibleObject child;
+        if (!children.TryGetValue(item, out child)) { child = new DqixTileAccessibleObject(gallery, item); children[item] = child; }
+        return child;
+    }
+    public override AccessibleObject GetFocused()
+    {
+        DqixTileItem item = gallery.SelectedItem;
+        return item == null ? null : new DqixTileAccessibleObject(gallery, item);
+    }
+    public override AccessibleObject GetSelected()
+    {
+        DqixTileItem item = gallery.SelectedItem;
+        return item == null ? null : new DqixTileAccessibleObject(gallery, item);
+    }
+}
+
+internal sealed class DqixTileAccessibleObject : AccessibleObject
+{
+    private readonly DqixTileGallery gallery;
+    private readonly DqixTileItem item;
+    public DqixTileAccessibleObject(DqixTileGallery owner, DqixTileItem value) { gallery = owner; item = value; }
+    private bool Ticks { get { return gallery.ShowChecks && item.ShowCheck; } }
+    public override string Name { get { return String.IsNullOrEmpty(item.Subtitle) ? item.Title : item.Title + " " + item.Subtitle; } }
+    public override AccessibleRole Role { get { return Ticks ? AccessibleRole.CheckButton : AccessibleRole.ListItem; } }
+    public override AccessibleStates State
+    {
+        get
+        {
+            AccessibleStates state = AccessibleStates.Focusable | AccessibleStates.Selectable;
+            if (item.Checked) state |= AccessibleStates.Checked;
+            if (Object.ReferenceEquals(gallery.SelectedItem, item))
+            {
+                state |= AccessibleStates.Selected;
+                if (gallery.Focused) state |= AccessibleStates.Focused;
+            }
+            return state;
+        }
+    }
+    public override string Value { get { return Ticks ? (item.Checked ? "On" : "Off") : ""; } }
+    public override string DefaultAction { get { return Ticks ? "Toggle" : "Select"; } }
+    public override void DoDefaultAction()
+    {
+        if (Ticks) gallery.ToggleCheck(item);
+        else gallery.SetSelected(item);
+    }
+    // The row says which list it belongs to, so a reader can walk up from a row to its page.
+    public override AccessibleObject Parent { get { return gallery.AccessibilityObject; } }
+    public override AccessibleObject Navigate(AccessibleNavigation direction)
+    {
+        int index = gallery.Items.IndexOf(item);
+        if (direction == AccessibleNavigation.Next && index >= 0 && index + 1 < gallery.Items.Count)
+            return new DqixTileAccessibleObject(gallery, gallery.Items[index + 1]);
+        if (direction == AccessibleNavigation.Previous && index > 0)
+            return new DqixTileAccessibleObject(gallery, gallery.Items[index - 1]);
+        return base.Navigate(direction);
     }
 }
 
@@ -3079,7 +3175,15 @@ public sealed class DqixTextureViewer : Form
         text.AppendLine("  Frames: tabs " + inspectorTabs.GetType().Name + " at y=" + (tabsScreen.Y - origin.Y) + " h=" + inspectorTabs.Height +
             " display " + (inspectorTabs.DisplayRectangle.Y + tabsScreen.Y - origin.Y) + "+" + inspectorTabs.DisplayRectangle.Height +
             ", canvas " + nativeCanvas.GetType().Name + " at y=" + (canvasScreen.Y - origin.Y) + " h=" + nativeCanvas.Height);
-        text.AppendLine("  Problems: " + ShellLayoutProblems());
+        // F-20: the tick and its export, driven without a mouse. A failed assertion lands in the
+        // Problems line, which is also what makes the probe process return 1.
+        List<string> tickFailures = new List<string>();
+        string tickFolder = Environment.GetEnvironmentVariable("DQIX_PROBE_F20");
+        if (!String.IsNullOrEmpty(tickFolder)) ProbeTickTest(text, tickFolder, tickFailures);
+        string layoutProblems = ShellLayoutProblems();
+        if (tickFailures.Count > 0)
+            layoutProblems = (layoutProblems == "no clipping found" ? "" : layoutProblems + "; ") + String.Join("; ", tickFailures.ToArray());
+        text.AppendLine("  Problems: " + layoutProblems);
         string filterProbe = Environment.GetEnvironmentVariable("DQIX_PROBE_FILTER");
         if (!String.IsNullOrEmpty(filterProbe)) ProbeFilterTest(text, filterProbe, picture);
         if (Environment.GetEnvironmentVariable("DQIX_PROBE_DUMP") == "1") DumpProbeTree(text);
@@ -3421,7 +3525,137 @@ public sealed class DqixTextureViewer : Form
         }
         search.Text = original;
     }
+    // F-20: the export tick without a mouse. Focus the tile grid, send three Space presses as the
+    // control's own window messages, read the count a mouse click changes, then find one ticked row
+    // through UI Automation, toggle it, and export. Every number is read from a label or from disk.
+    void ProbeTickTest(StringBuilder text, string folder, List<string> failures)
+    {
+        text.AppendLine("  Tick test (F-20): keyboard and UI Automation, no mouse; folder " + folder);
+        Directory.CreateDirectory(folder);
+        if (activeSection != 0) Guard(delegate { OpenFamily("Textures"); });
+        Pump(500);
+        SetGridLayout(true);
+        Pump(800);
+        tileGallery.Select();
+        Pump(400);
+        text.AppendLine("    grid focus: " + (tileGallery.Focused ? "focused" : "not focused") +
+            "; rows " + tileGallery.Items.Count + "; ticks shown " + tileGallery.ShowChecks);
+        if (!tileGallery.Focused) failures.Add("the tile grid did not take focus");
+        if (tileGallery.Items.Count < 3)
+        {
+            failures.Add("the page has " + tileGallery.Items.Count + " row(s), fewer than three");
+            return;
+        }
+        // First Down selects row 0, and each later Down moves one full row down.
+        SendKey(Keys.Down); SendKey(Keys.Space);
+        SendKey(Keys.Down); SendKey(Keys.Space);
+        SendKey(Keys.Down); SendKey(Keys.Space);
+        Pump(600);
+        int keyboardCount = TickCount();
+        text.AppendLine("    keyboard: Down, Space x3; label \"" + selectionStatus.Text + "\"; ticks " + keyboardCount);
+        if (keyboardCount != 3) failures.Add("Space left " + keyboardCount + " row(s) ticked, not 3");
+
+        // One ticked row is read and toggled through the accessibility tree the control publishes,
+        // which is the tree UI Automation wraps. The row names itself, says whether it is on, and
+        // its default action is the toggle, so a screen reader can read and change it without a mouse.
+        AccessibleObject own = tileGallery.AccessibilityObject;
+        AccessibleObject target = null;
+        for (int i = 0; i < own.GetChildCount(); i++)
+        {
+            AccessibleObject child = own.GetChild(i);
+            bool on = (child.State & AccessibleStates.Checked) == AccessibleStates.Checked;
+            if (target == null && on) target = child;
+        }
+        if (target == null) { failures.Add("the accessibility tree shows no ticked row"); return; }
+        text.AppendLine("    accessible row: \"" + target.Name + "\", role " + target.Role + ", state " + target.State +
+            ", action \"" + target.DefaultAction + "\", rows " + own.GetChildCount());
+        target.DoDefaultAction();
+        Pump(600);
+        int afterToggle = TickCount();
+        text.AppendLine("    accessible toggle: default action on that row; label \"" + selectionStatus.Text + "\"; ticks " + afterToggle);
+        if (afterToggle != 2) failures.Add("the accessible toggle left " + afterToggle + " row(s) ticked, not 2");
+
+        // One ticked row is inspected so the preview export has a picture, then the preview export
+        // runs with a fixed path (the folder the dialog would return) and the files are measured.
+        DqixTileItem ticked = null;
+        foreach (DqixTileItem candidate in tileGallery.Items) if (candidate.Checked) { ticked = candidate; break; }
+        if (ticked == null) { failures.Add("no ticked texture to preview"); return; }
+        ActivateTile(ticked);
+        try { PumpUntil(delegate { return nativeCanvas.Image != null; }, 120000); }
+        catch (TimeoutException) { }
+        string previewFolder = Path.Combine(folder, "preview");
+        Directory.CreateDirectory(previewFolder);
+        string previewPath = "";
+        try
+        {
+            List<string> roots = new List<string>(library.PreviewProtectedDirectories);
+            if (savedSelections != null) roots.Add(savedSelections.SelectionDirectory);
+            DqixPreviewExport.StillResult result = ExportTexturePreview(previewFolder, roots, 0, 0);
+            previewPath = result.PngPath;
+        }
+        catch (Exception error) { failures.Add("Export preview failed: " + error.Message); }
+        string[] previewFiles = Directory.GetFiles(previewFolder, "*", SearchOption.AllDirectories);
+        long previewBytes = 0;
+        bool previewOk = previewFiles.Length > 0;
+        foreach (string file in previewFiles)
+        {
+            long length = new FileInfo(file).Length;
+            previewBytes += length;
+            if (length <= 0) previewOk = false;
+        }
+        text.AppendLine("    Export preview: " + previewFiles.Length + " file(s), " + previewBytes + " byte(s); " +
+            (previewPath.Length > 0 ? previewPath : previewFolder));
+        foreach (string file in previewFiles) text.AppendLine("      " + Path.GetFileName(file) + " " + new FileInfo(file).Length + " byte(s)");
+        if (!previewOk) failures.Add("Export preview wrote no non-empty file");
+
+        // The selected originals, the export the tick exists for.
+        string selectedFolder = Path.Combine(folder, "selected");
+        Directory.CreateDirectory(selectedFolder);
+        try
+        {
+            BeginExport(selectedFolder);
+            PumpUntil(delegate { return !exporting; }, 300000);
+        }
+        catch (Exception error) { failures.Add("the selected export failed: " + error.Message); }
+        string[] selectedFiles = Directory.GetFiles(selectedFolder, "*", SearchOption.AllDirectories);
+        long selectedBytes = 0;
+        bool selectedOk = selectedFiles.Length >= afterToggle && afterToggle > 0;
+        foreach (string file in selectedFiles)
+        {
+            long length = new FileInfo(file).Length;
+            selectedBytes += length;
+            if (length <= 0) selectedOk = false;
+        }
+        text.AppendLine("    Export selected PNGs: " + selectedFiles.Length + " file(s), " + selectedBytes + " byte(s); status: " + status.Text);
+        if (!selectedOk) failures.Add("the selected export wrote no non-empty PNG");
+    }
+
+    // The number in "Selected images: N", read from the label the page shows.
+    int TickCount()
+    {
+        string label = selectionStatus.Text ?? "";
+        int colon = label.LastIndexOf(':');
+        int value;
+        if (colon >= 0 && Int32.TryParse(label.Substring(colon + 1).Trim(), out value)) return value;
+        return -1;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr window, int message, IntPtr first, IntPtr second);
+
+    // A key delivered to the grid the way Windows delivers it: the control's own window messages.
+    void SendKey(Keys key)
+    {
+        const int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101;
+        SendMessage(tileGallery.Handle, WM_KEYDOWN, (IntPtr)(int)key, IntPtr.Zero);
+        SendMessage(tileGallery.Handle, WM_KEYUP, (IntPtr)(int)key, IntPtr.Zero);
+        Application.DoEvents();
+    }
+
     static int RowCount(Control root)
+
+
+
     {
         int rows = 0;
         foreach (Control child in root.Controls)
