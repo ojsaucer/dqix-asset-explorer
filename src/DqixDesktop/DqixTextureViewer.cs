@@ -2905,6 +2905,7 @@ public sealed class DqixTextureViewer : Form
                 drawn.Width.ToString(CultureInfo.InvariantCulture) + "x" + drawn.Height.ToString(CultureInfo.InvariantCulture) +
                 " picture" + (sizeSaid ? "" : "; the status does not state that size") +
                 captureNote +
+                "; control " + cellView.Width.ToString(CultureInfo.InvariantCulture) + "x" + cellView.Height.ToString(CultureInfo.InvariantCulture) +
                 (refusals.Count == 0 ? "" : "; " + refusals.Count.ToString(CultureInfo.InvariantCulture) + " bank(s) refused first") +
                 "; picture: " + Path.GetFileName(picturePath);
         }
@@ -4780,10 +4781,16 @@ public sealed class DqixTextureViewer : Form
             int canvasHeight = Math.Max(160, nativeTab.ClientSize.Height - chrome);
             if (native.RowStyles[1].Height != canvasHeight) native.RowStyles[1].Height = canvasHeight;
         };
-        TableLayoutPanel sprite = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
+        // The Sprite page is a scroll area, as the native preview page is. Before this, its only flexible
+        // row was the one that holds the cell view, and on a short page the status and tool rows took the
+        // whole height, so the cell view was laid out 1 px tall and painted nothing. The row keeps a real
+        // height and the page scrolls when the rows above and below need more than the window has.
+        TableLayoutPanel sprite = new TableLayoutPanel { Dock = DockStyle.None, Location = Point.Empty,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1, RowCount = 5 };
         sprite.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize)); sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        sprite.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        sprite.RowStyles.Add(new RowStyle(SizeType.Absolute, 200)); sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         spriteSource.Dock = DockStyle.Fill; spriteSource.DropDownStyle = ComboBoxStyle.DropDownList; spriteSource.Name = "SpriteSource";
         sprite.Controls.Add(spriteSource, 0, 0); ConfigureLabel(spriteStatus); sprite.Controls.Add(spriteStatus, 0, 1);
@@ -4819,7 +4826,20 @@ public sealed class DqixTextureViewer : Form
         advancedTools.Controls.Add(speed); advancedAnimation.Controls.Add(advancedTools, 0, 0);
         ConfigureLabel(mapping); advancedAnimation.Controls.Add(mapping, 0, 1);
         ConfigureLabel(animationDetails); advancedAnimation.Controls.Add(animationDetails, 0, 2);
-        sprite.Controls.Add(advancedAnimation, 0, 4); spriteTab.Controls.Add(sprite);
+        sprite.Controls.Add(advancedAnimation, 0, 4);
+        spriteTab.AutoScroll = true;
+        spriteTab.Controls.Add(sprite);
+        spriteTab.Layout += delegate
+        {
+            int width = Math.Max(1, spriteTab.ClientSize.Width - (spriteTab.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0));
+            sprite.Width = width;
+            int chrome = spriteSource.GetPreferredSize(new Size(width, 0)).Height +
+                spriteStatus.GetPreferredSize(new Size(width, 0)).Height +
+                spriteTools.GetPreferredSize(new Size(width, 0)).Height +
+                (advancedAnimation.Visible ? advancedAnimation.GetPreferredSize(new Size(width, 0)).Height : 0) + 24;
+            int viewHeight = Math.Max(200, spriteTab.ClientSize.Height - chrome);
+            if (sprite.RowStyles[2].Height != viewHeight) sprite.RowStyles[2].Height = viewHeight;
+        };
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = ScrollBars.Both;
         provenance.WordWrap = false; provenance.Dock = DockStyle.Fill; provenance.Font = new Font(FontFamily.GenericMonospace, 9);
         provenance.AccessibleName = "Asset details";
