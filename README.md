@@ -25,7 +25,7 @@ repository.
 | Windows PowerShell 5.1 | Yes | Use `powershell.exe`, **not** PowerShell 7 (`pwsh`). |
 | .NET Framework | Yes | Ships with Windows. |
 | Your own DQIX ROM (USA `YDQE`) | For asset browsing | `.nds` file. Never modified by this tool. Metadata-only research review does not require it. |
-| Free disk space | Yes | Several GB for the locally generated data. |
+| Free disk space | Yes | About 2.15 GB for one prepared workspace. Source: the QA preparation receipt `prepare-c.txt` for build 61bcbff4, a 2.15 GB measured peak. |
 | Apicula converter | Bundled | Included in binary releases. Source checkouts need a pinned install (see [DEPENDENCIES.md](DEPENDENCIES.md)). |
 
 ## 2. Install
@@ -152,7 +152,7 @@ power-loss, exFAT and removable-media behavior is not certified.
 - Model renders and preview exports are inspection derivatives with approximate
   timing. Candidate palettes remain unverified.
 - No ROM write-back, equipped-player assembly, or full-game completeness claim.
-- Several GB of free space required; preparation can take a while.
+- About 2.15 GB of free space for one prepared workspace, from the QA preparation receipt `prepare-c.txt` for build 61bcbff4 (a 2.15 GB measured peak); preparation can take a while.
 
 ## 7. For developers (source checkout)
 

@@ -16,7 +16,7 @@ data is out of scope.
 
 - Windows with PowerShell 5.1 (`powershell.exe`, not `pwsh`).
 - Your own copy of the USA Dragon Quest IX ROM (`.nds`).
-- About 2 GB of free disk space for the prepared workspace.
+- About 2.15 GB of free disk space for one prepared workspace. Source: the QA preparation receipt `prepare-c.txt` for build 61bcbff4, a 2.15 GB measured peak.
 - The first preparation takes 20 to 40 minutes. Later launches use the same workspace and are fast.
 
 ## How to run it

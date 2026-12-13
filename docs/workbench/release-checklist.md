@@ -9,7 +9,7 @@ workspace folder, which the user picks and the tool never guesses.
 | --- | --- |
 | Windows | Windows 10 or 11, 64-bit. Nothing else is installed. |
 | ROM | Dragon Quest IX: Sentinels of the Starry Skies, **USA (YDQE)**, as a clean `.nds` file. The SHA-256 must be `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`. |
-| Disk | About 3 GB free on the workspace drive: 137 MB for the download, about 1.5 GB for the prepared build, and the exports. |
+| Disk | About 2.15 GB free on the workspace drive for one prepared workspace. Source: the QA preparation receipt `prepare-c.txt` for build 61bcbff4, a 2.15 GB measured peak; the download and the exports need their own room. |
 | Time | First preparation 20 to 40 minutes. It can be stopped and resumed; completed stages are reused. |
 | Network | Needed once, to download the one file. The tool itself needs none. |
 
