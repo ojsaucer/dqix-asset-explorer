@@ -8,6 +8,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $run = Join-Path $ArtifactDirectory ([Guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory("$run\input") | Out-Null
+# The context script carries today's known 2D failures from TEXTURE_2D\files.csv. This suite is
+# synthetic, so it hands the script an empty table of its own instead of the developer's prepared tree.
+[IO.Directory]::CreateDirectory("$run\workspace\TEXTURE_2D") | Out-Null
+[IO.File]::WriteAllText("$run\workspace\TEXTURE_2D\files.csv", ('"Id","Source","Path","Status","Detail"' + "`r`n"))
 $sourcePath = "$run\source.bin"
 [IO.File]::WriteAllText($sourcePath,'synthetic non-text image source')
 $source = 'data\bin\icon.nsarc > tsubo_01.spr'
@@ -37,7 +41,7 @@ function Assert([string]$name,[bool]$condition) {
 }
 function Context([string]$name) {
     & "$PSScriptRoot\Set-DqixCandidateContext.ps1" -CandidateDirectory "$run\input" `
-        -OutputDirectory "$run\$name" -LanguageEvidencePath "$run\evidence.json" | Out-Null
+        -OutputDirectory "$run\$name" -LanguageEvidencePath "$run\evidence.json" -Workspace "$run\workspace" | Out-Null
 }
 function Reject([string]$name,[string]$expected) {
     $failed=$false
