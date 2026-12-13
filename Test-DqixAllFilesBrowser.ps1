@@ -22,17 +22,17 @@ $text=[Text.Encoding]::ASCII.GetBytes('ABC')
 $first=New-Object byte[] 19
 [Array]::Copy($counting,0,$first,0,16)
 [Array]::Copy($text,0,$first,16,3)
-[IO.File]::WriteAllBytes((Join-Path $root 'a.txt'),$first)
+[IO.File]::WriteAllBytes((Join-Path $root 'a.pak'),$first)
 [IO.File]::WriteAllBytes((Join-Path $root 'b.bin'),(New-Object byte[] 0))
 $nested=New-Object byte[] 512
 for($i=0;$i -lt 512;$i++){$nested[$i]=[byte]($i % 256)}
 [IO.File]::WriteAllBytes((Join-Path $root 'sub\c.bin'),$nested)
-$rootHashBefore=(Get-FileHash -LiteralPath (Join-Path $root 'a.txt') -Algorithm SHA256).Hash
+$rootHashBefore=(Get-FileHash -LiteralPath (Join-Path $root 'a.pak') -Algorithm SHA256).Hash
 $countBefore=@(Get-ChildItem -LiteralPath $root -Recurse -File).Count
 # Enumeration
 $entries=[DqixAllFiles]::Enumerate($root)
 Assert 'Enumerates every file in the prepared root' ($entries.Count -eq 3)
-Assert 'Ordering is ordinal by relative path' ($entries[0].RelativePath -eq 'a.txt' -and $entries[1].RelativePath -eq 'b.bin' -and $entries[2].RelativePath.EndsWith('c.bin'))
+Assert 'Ordering is ordinal by relative path' ($entries[0].RelativePath -eq 'a.pak' -and $entries[1].RelativePath -eq 'b.bin' -and $entries[2].RelativePath.EndsWith('c.bin'))
 Assert 'Nested paths stay relative to the root' ($entries[2].RelativePath -match '^sub[\\/]c\.bin$')
 Assert 'Recorded lengths match the files' ($entries[0].Length -eq 19 -and $entries[1].Length -eq 0 -and $entries[2].Length -eq 512)
 Assert 'Every entry carries an absolute path' (@($entries | Where-Object { [IO.Path]::IsPathRooted($_.FullPath) }).Count -eq 3)
@@ -60,9 +60,9 @@ $failed=$false
 try{[void][DqixAllFiles]::ExportRaw($entries[2].FullPath,$destination)}catch{$failed=$true}
 Assert 'Raw export refuses to overwrite an existing destination' $failed
 $failed=$false
-try{[void][DqixAllFiles]::ExportRaw((Join-Path $root 'a.txt'),(Join-Path $root 'a.txt'))}catch{$failed=$true}
+try{[void][DqixAllFiles]::ExportRaw((Join-Path $root 'a.pak'),(Join-Path $root 'a.pak'))}catch{$failed=$true}
 Assert 'Raw export refuses to overwrite its own source' $failed
-Assert 'Workspace is unchanged by enumeration and export' ((Get-FileHash -LiteralPath (Join-Path $root 'a.txt') -Algorithm SHA256).Hash -ceq $rootHashBefore -and @(Get-ChildItem -LiteralPath $root -Recurse -File).Count -eq $countBefore)
+Assert 'Workspace is unchanged by enumeration and export' ((Get-FileHash -LiteralPath (Join-Path $root 'a.pak') -Algorithm SHA256).Hash -ceq $rootHashBefore -and @(Get-ChildItem -LiteralPath $root -Recurse -File).Count -eq $countBefore)
 # Panel wiring
 $browser=[DqixAllFilesBrowser]::new(16)
 $browser.LoadFromRoot($root)
@@ -320,12 +320,12 @@ Assert 'ReadHexRange agrees with rendering the same bytes' ([DqixAllFiles]::Read
 $batchDestination=Join-Path $run 'batch'
 $manifest=[DqixAllFiles]::ExportBatch(@($entries[0],$entries[2]),$root,$batchDestination,10)
 Assert 'Batch reports one manifest line per file' ($manifest.Count -eq 2)
-Assert 'Batch preserves relative paths' ((Test-Path -LiteralPath (Join-Path $batchDestination 'a.txt') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $batchDestination 'sub\c.bin') -PathType Leaf))
-Assert 'Batch bytes are identical to the sources' (@(Compare-Object ([IO.File]::ReadAllBytes((Join-Path $batchDestination 'a.txt'))) $first -SyncWindow 0).Count -eq 0)
-Assert 'Manifest lines carry the source hash and size' ($manifest[0] -ceq ([DqixAllFiles]::Sha256($first)+'  a.txt  19'))
+Assert 'Batch preserves relative paths' ((Test-Path -LiteralPath (Join-Path $batchDestination 'a.pak') -PathType Leaf) -and (Test-Path -LiteralPath (Join-Path $batchDestination 'sub\c.bin') -PathType Leaf))
+Assert 'Batch bytes are identical to the sources' (@(Compare-Object ([IO.File]::ReadAllBytes((Join-Path $batchDestination 'a.pak'))) $first -SyncWindow 0).Count -eq 0)
+Assert 'Manifest lines carry the source hash and size' ($manifest[0] -ceq ([DqixAllFiles]::Sha256($first)+'  a.pak  19'))
 [DqixAllFiles]::WriteManifest($manifest,(Join-Path $run 'manifest-out\manifest.sha256'))
 $manifestText=[IO.File]::ReadAllText((Join-Path $run 'manifest-out\manifest.sha256'))
-Assert 'Manifest file records both entries' ($manifestText -match 'a\.txt' -and $manifestText -match 'sub/c\.bin')
+Assert 'Manifest file records both entries' ($manifestText -match 'a.pak' -and $manifestText -match 'sub/c\.bin')
 $failed=$false
 try{[void][DqixAllFiles]::ExportBatch(@($entries[0]),$root,(Join-Path $root 'inside'),10)}catch{$failed=$true}
 Assert 'Batch refuses a destination inside the source workspace' $failed
@@ -398,7 +398,7 @@ Assert 'Two files with the same leaf name are two entries' ($sameLeaf.Count -eq 
 Assert 'Their identities differ although their leaf names match' ($sameLeaf[0].Identity -cne $sameLeaf[1].Identity)
 Assert 'Identity is the workspace-relative full path' ($sameLeaf[0].Identity -ceq 'other\c.bin' -and $sameLeaf[1].Identity -ceq 'sub\c.bin')
 Assert 'Ancestry records the container directory' ($sameLeaf[0].Ancestry -ceq 'other' -and $sameLeaf[1].Ancestry -ceq 'sub')
-Assert 'A root file has empty ancestry' ((@($identityEntries | Where-Object { $_.RelativePath -ceq 'a.txt' })[0]).Ancestry -ceq '')
+Assert 'A root file has empty ancestry' ((@($identityEntries | Where-Object { $_.RelativePath -ceq 'a.pak' })[0]).Ancestry -ceq '')
 Assert 'An empty native identifier is unknown, not zero' ([DqixResourceIdentity]::Native('') -ceq '(none)')
 Assert 'Describe prints path, ancestry and native id' ([DqixResourceIdentity]::Describe('bg\m0001.obg','narc:3') -ceq 'bg\m0001.obg | ancestry: bg | native: narc:3')
 Assert 'Duplicate leaf names are counted rather than assumed away' ([DqixResourceIdentity]::DuplicateLeafCount($identityEntries) -eq 1)
@@ -443,7 +443,7 @@ $batchManifest=[DqixAllFiles]::ExportBatch($identityEntries,$root,$batchDir,50,$
 Assert 'Batch manifest carries the identity as a fourth column' (@($batchManifest | Where-Object { ($_ -split '  ').Count -eq 4 }).Count -eq @($batchManifest).Count)
 Assert 'Batch manifest identity is the source path, not the leaf' (@($batchManifest | Where-Object { $_ -match '  other/c\.bin$' -or $_ -match '  sub/c\.bin$' }).Count -eq 2)
 $escape=New-Object DqixAllFileEntry
-$escape.RelativePath='..\escape.txt'; $escape.FullPath=(Join-Path $root 'a.txt'); $escape.Length=19; $escape.Identity='..\escape.txt'; $escape.Ancestry=''
+$escape.RelativePath='..\escape.txt'; $escape.FullPath=(Join-Path $root 'a.pak'); $escape.Length=19; $escape.Identity='..\escape.txt'; $escape.Ancestry=''
 $blocked=$false
 try{[void][DqixAllFiles]::ExportBatch(@($escape),$root,(Join-Path $run 'bad-batch-escape'),10)}catch{$blocked=$true}
 Assert 'A batch entry that steps outside the workspace is refused' $blocked
@@ -471,9 +471,9 @@ Assert 'Clip export status names the identity and the summary' ($clipBrowser.Sta
 $clipBrowser.ClipExporter=[Func[string,string,string]]{param($path,$destination) throw 'destination already exists'}
 Assert 'A refusing clip exporter is reported in the status instead of thrown' ($null -eq $clipBrowser.ExportSelectedClipTo($clipDestination) -and $clipBrowser.StatusText -match 'clip export refused')
 $plainIndex=-1
-for($i=0;$i -lt $clipBrowser.EntryCount;$i++){$clipBrowser.SelectIndex($i);if($clipBrowser.SelectedRelativePath -eq 'a.txt'){$plainIndex=$i;break}}
+for($i=0;$i -lt $clipBrowser.EntryCount;$i++){$clipBrowser.SelectIndex($i);if($clipBrowser.SelectedRelativePath -eq 'a.pak'){$plainIndex=$i;break}}
 $clipBrowser.SelectIndex($plainIndex)
-Assert 'A file that is not a native clip is refused with the reason' ($null -eq $clipBrowser.ExportSelectedClipTo((Join-Path $run 'exports\a.txt.json')) -and $clipBrowser.StatusText -match 'is not a native clip')
+Assert 'A file that is not a native clip is refused with the reason' ($null -eq $clipBrowser.ExportSelectedClipTo((Join-Path $run 'exports\a.pak.json')) -and $clipBrowser.StatusText -match 'is not a native clip')
 $bareBrowser=[DqixAllFilesBrowser]::new(64)
 $bareBrowser.LoadFromRoot($root)
 $bareBrowser.SelectIndex($clipIndex)
