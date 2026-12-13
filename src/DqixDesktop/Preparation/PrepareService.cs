@@ -60,6 +60,15 @@ namespace Dqix.Preparation
             string scope = DqixRomImport.ResolveWorkspace(rom, workspaceRoot);
             Directory.CreateDirectory(scope);
             WriteScopeIdentity(scope, rom.SHA256);
+            // A published single file carries its converter, its movie decoder, its preparation data and
+            // its helper sources inside itself. Write them into the workspace before the first stage reads
+            // or runs one, so a preparation needs nothing beside the exe.
+            string runtime = Dqix.Working.DqixRuntimeLayout.Workspace ?? workspaceRoot;
+            if (!String.IsNullOrEmpty(runtime))
+            {
+                Dqix.Working.DqixRuntimeLayout.EnsureBundledTools(runtime);
+                Dqix.Working.DqixBundledSources.Materialize(runtime);
+            }
 
             string data = Path.Combine(scope, identity.Build);
             Directory.CreateDirectory(data);
