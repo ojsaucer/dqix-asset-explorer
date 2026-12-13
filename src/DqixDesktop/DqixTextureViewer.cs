@@ -650,6 +650,71 @@ public sealed class DqixPixelCanvas : ScrollableControl
         }
         base.Dispose(disposing);
     }
+    // F-25: UI Automation needs a stable id on the element that holds the canvas. Windows Forms
+    // answers a query for a plain container with a numeric hash, so the canvas answers the root
+    // object query itself and reports its control name as the id. The rectangle it reports is the
+    // canvas on screen, so a client reads the same width and height the probe measures.
+    private const int WmGetObject = 0x003D;
+    private const int UiaRootObjectId = -25;
+    private DqixCanvasUiaProvider uiaProvider;
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WmGetObject && m.LParam.ToInt64() == UiaRootObjectId)
+        {
+            if (uiaProvider == null) uiaProvider = new DqixCanvasUiaProvider(this);
+            m.Result = DqixCanvasUiaProvider.ReturnFor(Handle, m.WParam, m.LParam, uiaProvider);
+            return;
+        }
+        base.WndProc(ref m);
+    }
+}
+
+// The raw element properties UI Automation asks a provider for, in the order the interface defines
+// them. Only the properties a preview check needs are answered; a pattern query gets nothing, which
+// is the same as a container that supports no pattern.
+[ComImport, Guid("d6dd68d1-86fd-4332-8666-9abedea2d24c"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IDqixRawElementProvider
+{
+    int ProviderOptions { [return: MarshalAs(UnmanagedType.I4)] get; }
+    [return: MarshalAs(UnmanagedType.IUnknown)] object GetPatternProvider([In] int patternId);
+    [return: MarshalAs(UnmanagedType.Struct)] object GetPropertyValue([In] int propertyId);
+    [return: MarshalAs(UnmanagedType.IUnknown)] object GetHostRawElementProvider { get; }
+}
+
+internal sealed class DqixCanvasUiaProvider : IDqixRawElementProvider
+{
+    private readonly Control owner;
+    public DqixCanvasUiaProvider(Control control) { owner = control; }
+    public int ProviderOptions { get { return 1; } }   // a server-side provider
+    public object GetPatternProvider(int patternId) { return null; }
+    public object GetHostRawElementProvider { get { return null; } }
+    public object GetPropertyValue(int propertyId)
+    {
+        switch (propertyId)
+        {
+            case 30001:                                              // BoundingRectangle
+                {
+                    Rectangle bounds = owner.RectangleToScreen(owner.ClientRectangle);
+                    return new double[] { bounds.Left, bounds.Top, bounds.Width, bounds.Height };
+                }
+            case 30003: return 50033;                                 // ControlType: pane
+            case 30005: return String.IsNullOrEmpty(owner.AccessibleName) ? owner.Name : owner.AccessibleName;
+            case 30010: return owner.Enabled;                         // IsEnabled
+            case 30011: return owner.Name;                            // AutomationId
+            case 30016: return true;                                  // IsControlElement
+            case 30017: return true;                                  // IsContentElement
+            case 30022: return false;                                 // IsOffscreen
+        }
+        return null;
+    }
+    [DllImport("uiautomationcore.dll", EntryPoint = "UiaReturnRawElementProvider")]
+    private static extern IntPtr ReturnProvider(IntPtr window, IntPtr wParam, IntPtr lParam,
+        [MarshalAs(UnmanagedType.Interface)] IDqixRawElementProvider provider);
+    public static IntPtr ReturnFor(IntPtr window, IntPtr wParam, IntPtr lParam, IDqixRawElementProvider provider)
+    {
+        try { return ReturnProvider(window, wParam, lParam, provider); }
+        catch (Exception) { return IntPtr.Zero; }
+    }
 }
 
 // One tile in a DqixTileGallery. Images are display-only derivatives and are never exported.
@@ -3164,7 +3229,8 @@ public sealed class DqixTextureViewer : Form
         text.AppendLine("  Widest row " + (widest == null ? "none" : widest.Label + " at " + widest.Button.Width + " px"));
         text.AppendLine("  Toolbar items " + mainToolbar.Items.Count + ", status area " + statusStrip.Height + " px");
         text.AppendLine("  List pane " + (browserSplit.Panel1Collapsed ? "collapsed" : browserSplit.Panel1.Width + " px") + ", inspector " + (browserSplit.Panel2Collapsed ? "collapsed" : browserSplit.Panel2.Width + " px"));
-        text.AppendLine("  Preview canvas " + nativeCanvas.Width + "x" + nativeCanvas.Height + ", section " + ActiveSection);
+        text.AppendLine("  Preview canvas " + nativeCanvas.Width + "x" + nativeCanvas.Height + " in a visible page of " +
+            VisiblePageHeight() + " px, section " + ActiveSection);
         // What the restore put back, so a second process can prove the search and the chosen asset
         // came from the layout file rather than from this window's memory.
         text.AppendLine("  Restored place: search '" + (search.Text ?? "") + "', asset '" + (InspectedAssetId ?? "") + "'");
@@ -3396,6 +3462,15 @@ public sealed class DqixTextureViewer : Form
         // Two minutes, not fifteen. A model index that has not finished in two minutes is a failure to
         // report, not a wait to extend.
         if (!PumpUntil(delegate { return ModelBrowser.IndexReady; }, 120000, "the model index to finish")) { step.Detail = "the model index did not finish"; return step; }
+        // Nothing to preview without -Model. Waiting here asked the panel for a result it was never told to
+        // make, and the wait then ran out on a run that had asked for no model. ModelStep reports the row
+        // as skipped and says why.
+        if (String.IsNullOrEmpty(modelPath) || !File.Exists(modelPath))
+        {
+            step.Detail = "the Models tab opened and the index finished (" + ModelBrowser.IndexSource + ", " +
+                ModelBrowser.VisibleContextCount.ToString(CultureInfo.InvariantCulture) + " entries); no -Model was given";
+            return step;
+        }
         // No whole-window picture of the Models tab: three runs stopped on one, waiting for a paint
         // that never came back. The picture is skipped and the row below says so, because a hung run
         // is worse than a missing picture and the Models workspace is photographed on its own later.
@@ -5137,7 +5212,7 @@ public sealed class DqixTextureViewer : Form
             ScheduleNativeThemeRefresh();
             split.Panel1MinSize = 350; split.Panel2MinSize = 400;
             ArrangeDefaultPanes();
-            split.SplitterDistance = Math.Max(350, Math.Min(split.Width - 404, split.Width / 2));
+            PlaceBrowserSplitter(split, split.Width / 2);
             if (activeSection == 0 && search.Text == "" && FilterValue(category) == "" &&
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
             else RefreshMatches();
@@ -5213,6 +5288,30 @@ public sealed class DqixTextureViewer : Form
         shellLayout.Save(shellLayoutDirectory);
     }
 
+    // The splitter can only sit between its two pane minimums at the width the split has now. A saved
+    // width from a larger window leaves no room and the setter throws, and a window that opens narrower
+    // than the two minimums together has no valid place at all. The range is measured first; when it is
+    // empty both minimums come down to what the split can hold, and the list keeps a third of it.
+    internal static void PlaceBrowserSplitter(SplitContainer split, int wanted)
+    {
+        if (split == null || split.Width <= 0) return;
+        try
+        {
+            int lowest = Math.Max(1, split.Panel1MinSize);
+            int highest = split.Width - Math.Max(1, split.Panel2MinSize) - split.SplitterWidth;
+            if (highest < lowest)
+            {
+                split.Panel1MinSize = Math.Max(1, Math.Min(lowest, split.Width / 3));
+                split.Panel2MinSize = Math.Max(1, split.Width - split.Panel1MinSize - split.SplitterWidth);
+                lowest = split.Panel1MinSize;
+                highest = split.Width - split.Panel2MinSize - split.SplitterWidth;
+            }
+            if (highest < lowest) return;
+            split.SplitterDistance = Math.Max(lowest, Math.Min(highest, wanted));
+        }
+        catch (Exception) { }
+    }
+
     // The saved pane proportions, applied after the default layout so they can never leave a pane
     // smaller than its declared minimum. A value from an older or smaller window is clamped.
     private void RestoreShellPaneSizes()
@@ -5279,6 +5378,19 @@ public sealed class DqixTextureViewer : Form
         }
     }
 
+    // The widest the navigation column may be at the size this window has now: a third of the
+    // window, and never so wide that the list and the inspector cannot hold their own minimums.
+    // Those minimums are the ones the shell sets when it opens (see the Shown handler), and 150 is
+    // the narrowest column that still fits one measured row.
+    private int NavigationWidthLimit()
+    {
+        int width = ClientSize.Width > 0 ? ClientSize.Width : Width;
+        if (width <= 0) return int.MaxValue;
+        int splitter = browserSplit == null ? 4 : browserSplit.SplitterWidth;
+        int limit = Math.Min(width / 3, width - 350 - 400 - splitter);
+        return limit < 150 ? 150 : limit;
+    }
+
     // Re-measure the two-line section labels with the font that is actually in effect.
     // The minimum 150 px column and 56 px rows preserve the 100% layout; larger fonts or
     // DPI-scaled rendering expand exactly as far as the measured text needs.
@@ -5313,6 +5425,11 @@ public sealed class DqixTextureViewer : Form
                 : new Size(Math.Max(132, measured.Width + 18), Math.Max(26, measured.Height + 8));
             navWidth = Math.Max(navWidth, sizes[i].Width + 18);
         }
+        // F-25: a saved nav width from a larger window or another DPI leaves the list and the
+        // inspector below their minimums; the inspector then has no height and the preview canvas
+        // sits behind the action bar. Keep the nav inside the room this window has for the other
+        // two panes, so the action bar cannot wrap the preview page away.
+        navWidth = Math.Min(navWidth, NavigationWidthLimit());
         int buttonWidth = navWidth - 18;
         // A vertical scrollbar is needed when the measured rows no longer fit the visible
         // height. Reserve its width in the column and take it out of the buttons so the
@@ -5842,8 +5959,7 @@ public sealed class DqixTextureViewer : Form
         SetDarkMode(false);
         ApplySectionNavigationMetrics();
         ArrangeDefaultPanes();
-        try { if (browserSplit != null) browserSplit.SplitterDistance = Math.Max(350, Math.Min(browserSplit.Width - 404, browserSplit.Width / 2)); }
-        catch (Exception) { }
+        if (browserSplit != null) PlaceBrowserSplitter(browserSplit, browserSplit.Width / 2);
         ApplyShellPanels();
         status.Text = "Layout reset: window, panes, navigation and display are back to the default.";
     }

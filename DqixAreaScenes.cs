@@ -1935,7 +1935,11 @@ public sealed class DqixMapViewPanel : Forms.UserControl
                     int instances = scene.Instances, untextured = scene.UntexturedParts;
                     long milliseconds = watch.ElapsedMilliseconds;
                     if (mine != generation) { drawn.Dispose(); return; }
-                    BeginInvoke((Forms.MethodInvoker)delegate
+                    // Publish the drawn map where it is finished. A completion posted to a window that has
+                    // no handle yet is dropped, and Ready then never arrives even though the map is drawn.
+                    // The post below still does its own job: show the picture and write the status line.
+                    image = drawn;
+                    Post(delegate
                     {
                         if (mine != generation) { drawn.Dispose(); return; }
                         image = drawn; canvas.Image = drawn; exportButton.Enabled = true;
@@ -1950,7 +1954,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
             catch (Exception error)
             {
                 if (mine != generation) return;
-                BeginInvoke((Forms.MethodInvoker)delegate
+                Post(delegate
                 {
                     if (mine != generation) return;
                     status.Text = mapId + ": " + error.Message;
@@ -1960,6 +1964,15 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         worker.IsBackground = true;
         worker.SetApartmentState(ApartmentState.STA);
         worker.Start();
+    }
+
+    // A window that has no handle yet cannot take a posted callback, and BeginInvoke would throw on the
+    // drawing thread. Nothing is lost: the map itself is already published in image.
+    void Post(Forms.MethodInvoker action)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(action); }
+        catch (InvalidOperationException) { }
     }
 
     static Bitmap ToBitmap(DqixModelFrame frame)
