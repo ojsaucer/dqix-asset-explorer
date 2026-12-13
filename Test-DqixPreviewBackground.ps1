@@ -157,11 +157,19 @@ try{
         $viewer.NavigateTo($section)
         Assert "$section navigation retains the global background choice" ($dropdown.SelectedItem -eq 'Gray' -and $viewer.PreviewAppearance.Background -eq 'Gray')
     }
+    # A font mask reads the ROM banks under UNPACKED. A clean checkout has none, so this case is named
+    # as skipped instead of failing on a file that never ships.
+    if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5\fi_s7.bin'))) {
+        Write-Warning ('SKIP Preview background font export: ' + (Join-Path $PSScriptRoot 'UNPACKED\data\data\pack_lv5') + ' is not in this checkout. The four font-mask export cases did not run.')
+        # The block below leaves Checkerboard selected; the next case expects that state.
+        $dropdown.SelectedItem='Checkerboard'
+    } else {
     $fonts.SelectEntry('f8:0:8140');$fontId='f8:0:8140';$fontHash=$fonts.Library.ById[$fontId].SHA256
     foreach($name in @('White','Black','Gray','Checkerboard')){
         $dropdown.SelectedItem=$name
         $fonts.SetSelected($fontId,$true);$out=$fonts.ExportSelected("$run\exports")
         Assert "$name font native mask export retains exact alpha and bytes" ((Get-FileHash "$out\f8-000.png").Hash -eq $fontHash)
+    }
     }
     Assert 'Default can be restored without changing native source, thumbnail bytes or pixel hash' ($dropdown.SelectedItem -eq 'Checkerboard' -and (Get-FileHash "$run\fixture\native.png").Hash -eq $pngHash -and (Get-FileHash "$run\fixture\thumbnail.png").Hash -eq $thumbHash -and [DqixTextureCatalog]::Read("$run\fixture\native.png").Hash -eq $pixel.Hash)
     foreach($gridName in @('Textures','SpriteResults')){
