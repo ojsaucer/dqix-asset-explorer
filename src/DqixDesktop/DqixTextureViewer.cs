@@ -4597,13 +4597,31 @@ public sealed class DqixTextureViewer : Form
         inspectorTabs = tabs;
         tabs.TabStop = false;
         TabPage nativeTab = new TabPage("Preview"), spriteTab = new TabPage("Sprite preview"), provenanceTab = new TabPage("Details");
+        nativeTab.AutoScroll = true;
         TableLayoutPanel native = InspectorLayout(nativeStatus, nativeCanvas);
         nativeCanvas.Name = "OriginalImagePreview"; spriteCanvas.Name = "AssembledSpritePreview";
         FlowLayoutPanel nativeTools = ZoomTools(nativeCanvas, out nativeZoomBox);
         nativeTools.Controls.Add(MakeButton("Open original PNG", delegate {
             if (currentAsset != null) Guard(delegate { library.ReadNative(currentAsset).Dispose(); System.Diagnostics.Process.Start(currentAsset.Path); });
         }));
-        native.Controls.Add(nativeTools, 0, 2); nativeTab.Controls.Add(native);
+        native.Controls.Add(nativeTools, 0, 2);
+        // F-25: the preview keeps at least 160 px. The page is the scroll area: when the tools and
+        // the status line leave less room than that, the table grows and the page scrolls. A taller
+        // page grows the preview instead, so nothing is taken from the list or the action bar.
+        native.Dock = DockStyle.None;
+        native.Location = Point.Empty;
+        native.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        native.AutoSize = true;
+        native.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        nativeTab.Controls.Add(native);
+        nativeTab.Layout += delegate {
+            int width = Math.Max(1, nativeTab.ClientSize.Width);
+            native.Width = width;
+            int chrome = nativeStatus.GetPreferredSize(new Size(width, 0)).Height +
+                nativeTools.GetPreferredSize(new Size(width, 0)).Height + 18;
+            int canvasHeight = Math.Max(160, nativeTab.ClientSize.Height - chrome);
+            if (native.RowStyles[1].Height != canvasHeight) native.RowStyles[1].Height = canvasHeight;
+        };
         TableLayoutPanel sprite = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
         sprite.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize)); sprite.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -5797,7 +5815,10 @@ public sealed class DqixTextureViewer : Form
     {
         TableLayoutPanel panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 160)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        // F-25: the texture preview keeps a usable height when the page is tight. The tab page
+        // scrolls the tools below it instead of squeezing the picture to a sliver.
+        canvas.MinimumSize = new Size(0, 160);
         ConfigureLabel(label); panel.Controls.Add(label, 0, 0); canvas.Dock = DockStyle.Fill; panel.Controls.Add(canvas, 0, 1); return panel;
     }
     // The display zoom beside each preview. 1x is true size: one source pixel is one screen pixel,
