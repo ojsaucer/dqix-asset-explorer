@@ -9,7 +9,7 @@ $index = Join-Path $root 'DQIX_DATA\evidence\index\equipment-inventory-index.jso
 # These two files are built from the ROM into a local evidence bundle and are not committed, so a clean
 # checkout has none. Name that by name instead of failing on a file that will not ship.
 if (!(Test-Path -LiteralPath $manifest) -or !(Test-Path -LiteralPath $index)) {
-    Write-Output ('SKIP: the real player-model sample bundle is not in this checkout (' + $manifest + '). It is built from the ROM and is not committed, so the real Rusty Sword render cases did not run.')
+    Write-Output ('SKIP the real player-model sample bundle is not in this checkout (' + $manifest + '). It is built from the ROM and is not committed, so the real Rusty Sword render cases did not run.')
     return
 }
 [DqixExplicitMeshManifest]::LoadInto($manifest, $provider)

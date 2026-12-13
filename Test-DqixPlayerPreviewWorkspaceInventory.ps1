@@ -8,7 +8,7 @@ if ([string]::IsNullOrEmpty($IndexPath)) { $IndexPath = Join-Path (Get-Location)
 # The index is built from the ROM into a local evidence bundle and is not committed, so a clean checkout
 # has none. Name that by name instead of failing on a file that will not ship.
 if (!(Test-Path -LiteralPath $IndexPath)) {
-    Write-Output ('SKIP: the equipment inventory index is not in this checkout (' + $IndexPath + '). It is built from the ROM and is not committed, so the inventory panel cases did not run.')
+    Write-Output ('SKIP the equipment inventory index is not in this checkout (' + $IndexPath + '). It is built from the ROM and is not committed, so the inventory panel cases did not run.')
     return
 }
 $browser = [DqixPlayerPreviewBrowser]::new()

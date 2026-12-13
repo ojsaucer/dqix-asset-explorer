@@ -30,7 +30,7 @@ if (!(Test-Path -LiteralPath (Join-Path $package 'manifest.json')) -or !(Test-Pa
     $missing = @()
     if (!(Test-Path -LiteralPath (Join-Path $package 'manifest.json'))) { $missing += $package }
     if (!(Test-Path -LiteralPath $banks)) { $missing += $banks }
-    Write-Host ('SKIP: this checkout has no ROM-prepared font data (' + ($missing -join '; ') + '). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.')
+    Write-Host ('SKIP this checkout has no ROM-prepared font data (' + ($missing -join '; ') + '). The package and the banks it reads are built from the ROM and are not committed, so the pin, the entry counts, the three-bank export and the wrong-pin refusal did not run.')
     return
 }
 Assert 'the sealed package is in the repository' $true
