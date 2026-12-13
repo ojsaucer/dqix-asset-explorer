@@ -1,0 +1,118 @@
+Artifact probe, 2026-12-13
+==========================
+
+File of record
+--------------
+Path:          C:\Users\johnn\AppData\Local\Temp\dqix-artifact\DQIXAssetExplorer.exe
+Bytes:         299,582,294
+SHA-256:       e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
+Source commit: d3cf15a13f4f (d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea)
+ProductVersion: 1.0.0+d3cf15a13f4f.d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea
+Published by:  Publish-DqixSingleFile.ps1 from a clean tree whose gate was green
+Gate on that commit: PASS: all 134 ROM-free readiness suites with 11 skip report(s), exit 0
+
+The file of record changed at this point of the cycle. The earlier 158,999,442-byte
+file at c733619f... is superseded: it carried no movie decoder and needed its .cs
+files beside it.
+
+Probe 1: the window, by hash
+-----------------------------
+Command:
+  powershell -NoProfile -STA -ExecutionPolicy Bypass \
+    -File tests/qa/Probe-DqixArtifactWindow.ps1 \
+    -Exe <file of record> -Workspace %TEMP%\dqix-proof\ws \
+    -ExpectedSHA256 e7f46dfe... -AliveSeconds 110
+
+Output (exit 0):
+  file: C:\Users\johnn\AppData\Local\Temp\dqix-artifact\DQIXAssetExplorer.exe
+  bytes: 299582294
+  sha256: e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
+  expected sha256: e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
+  ProductVersion: 1.0.0+d3cf15a13f4f.d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea
+  launched process id: 23868 exited: False
+  window process id: 7012 started: 02:04:13
+  window handle: 6489636
+  window title: DQIX private library - original images and previews
+  window visible: True
+  window rect: 190,53 900 x 567
+  printwindow: True
+  picture: C:\Users\johnn\AppData\Local\Temp\dqix-artifact-window.png (72020 bytes)
+  startup-error file: False
+  alive after 110s: True
+  window handle after 110s: 6489636
+  responding: True
+  closed: True
+  handle after close: 0
+  RESULT: PASS
+
+Facts this probe records:
+  - the file probed is the file of record, checked by its own SHA-256;
+  - the window handle is 6,489,636, not zero;
+  - the title is "DQIX private library - original images and previews";
+  - the process that holds the window is alive at 110 s and responding;
+  - no startup-error file was written;
+  - the window was closed, and no process of that file is left running.
+
+The -Version line, read directly from the same file before this probe:
+  DQIX Asset Explorer 1.0.0+d3cf15a13f4f.d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea
+  path: C:\Users\johnn\AppData\Local\Temp\dqix-artifact\DQIXAssetExplorer.exe
+  sha256: e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
+
+The probe does not capture that line itself: a windowed process writes no console
+output that PowerShell can read back, so the line above was read from a direct run
+of the same file, and ProductVersion carries the same string.
+
+One probe defect was found and fixed before the run above. A one-file bundle starts
+itself again with its extraction base inside the workspace, so the launched process
+is a parent with no window. The first probe looked only at that parent, saw handle 0
+and called it a failure. The probe now finds the window on any process that runs the
+same file. The first result was wrong; this one is the measurement.
+
+Probe 2: the start with no path
+--------------------------------
+Command:
+  powershell -NoProfile -STA -ExecutionPolicy Bypass \
+    -File tests/qa/Probe-DqixNoPathStart.ps1 \
+    -Exe <file of record> -ExpectedSHA256 e7f46dfe... -WindowSeconds 45
+
+Output (exit 1):
+  source file: C:\Users\johnn\AppData\Local\Temp\dqix-artifact\DQIXAssetExplorer.exe
+  sha256: e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
+  copy: C:\Users\johnn\AppData\Local\Temp\dqix-nopath-a7635a6ba39e4a2bb6c1431fecefff5b\app\DQIXAssetExplorer.exe
+  copy sha256: e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
+  files beside the copy: 1
+  arguments: none
+  workspace variables: DQIX_WORKSPACE='' DQIX_VIEWER_WORKSPACE=''
+  elapsed seconds: 45
+  launched process exited: False
+  windows opened by this run:
+    visible | Choose the folder DQIX Asset Explorer keeps its data in.
+    hidden | Default IME
+    hidden | MSCTFIME UI
+  printed 'No workspace was chosen.': False
+  output: none
+  RESULT: FAIL
+  closed: True
+
+What this means:
+  - the exe does not find the workspace it prepared when it is started with no path;
+  - it opens a folder chooser and waits for a person to pick the folder;
+  - it does not print "No workspace was chosen." on this path: that sentence belongs
+    to the modes that run with no window, and this start has one;
+  - the library did not open.
+
+This is a finding, not a defect to patch here. The workspace rule reads the
+parameter, DQIX_WORKSPACE, DQIX_VIEWER_WORKSPACE, a DQIX_DATA folder beside the
+exe, a marked portable layout, or a workspace.json beside the exe
+(src/DqixDesktop/Workspace/WorkspaceLocator.cs). Nothing records the last workspace
+outside the exe and nothing is read from AppData, by design. A user who moves the exe
+to a new folder therefore has to name the workspace again.
+
+Prepared workspace used by both probes
+---------------------------------------
+  %TEMP%\dqix-proof\ws
+  Build: %TEMP%\dqix-proof\ws\a5bbe96f69256d97\b-251d452f2153
+  Prepared by the same file of record's own code path: a single-file exe alone in
+  %TEMP%\dqix-proof\app, with -Prepare and -NoOpen, exit 0, all eleven stages
+  executed, viewer-checkpoint.json written.
+  ROM SHA-256: a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32

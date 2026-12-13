@@ -1,9 +1,9 @@
 # Status, V1.0 integration
 
-Date: 2026-12-12.
+Date: 2026-12-13.
 Branch: `release/v1.0-integration`.
 Base commit: `d7acc36` (`csharp-migration`, gate green).
-Integration commit: `7625390` (newest head; the gate ran on it). Earlier green: `d170b84`, `8afbd4c`.
+Integration commit: `d3cf15a` (newest head; the gate ran on it, green with 11 named skips).
 Owner: not yet accepted. Nothing is published.
 
 ## Acceptance workspace
@@ -22,11 +22,16 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 
 | Field | Value |
 |---|---|
-| Path | `C:\Users\johnn\Desktop\dqix modding\src\DqixDesktop\bin\Release\net10.0-windows\win-x64\publish\DQIXAssetExplorer.exe` |
-| Size | 158,999,442 bytes |
-| SHA-256 | `c733619f3f77a26c43080cfeae3105f684fb9868a6ee36b0108740a1ff3bf42b` |
-| Version | pre-release, gate `d8624d7`, no tag |
-| Built by | `Publish-DqixSingleFile.ps1` on 2026-12-12 |
+| Path | `%TEMP%\dqix-artifact\DQIXAssetExplorer.exe` (published by `Publish-DqixSingleFile.ps1`) |
+| Size | 299,582,294 bytes |
+| SHA-256 | `e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf` |
+| Version | `1.0.0+d3cf15a13f4f.d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea` (commit `d3cf15a`) |
+| Built by | `Publish-DqixSingleFile.ps1` on 2026-12-13, from a clean tree at a green gate |
+
+The 158,999,442-byte file at `c733619f...` is superseded. It carried no movie decoder and
+needed its nine `.cs` helpers beside it. The new file carries the decoder, the three reviewed
+data files, the preparation manifest and the nine helpers inside itself; the first start
+writes them into `<workspace>\Runtime\tools`, `contract` and `code`.
 
 **D-1 witness on that artifact, 2026-12-12.** The packaged exe was started from its publish folder,
 because the app reads its own `.cs` copies from beside the exe:
@@ -148,8 +153,22 @@ The gate ran on the head `7625390` and stayed green. A green gate on an older co
 
 ## GUI acceptance
 
-`-SelfCheck` opens every section without a window. No windowed acceptance run has been made on this
-branch. The owner's test batch holds it, with the three window performance rows.
+Measured on 2026-12-13 against the file of record, by its own hash: window handle 6,489,636, title
+`DQIX private library - original images and previews`, 900 x 567, `PrintWindow` returned true, process
+alive at 110 s and responding, no `startup-error.txt`, window closed and no process left.
+
+Probes: `tests/qa/Probe-DqixArtifactWindow.ps1` (exit 0),
+`tests/qa/Probe-DqixNoPathStart.ps1` (exit 1, a finding). Raw output:
+`docs/release/evidence/artifact-probe-2026-12-13.txt`.
+
+**Finding: the start with no path does not find the prepared workspace.** A fresh copy of the file
+of record, alone in an empty folder, with no arguments and no workspace variable, opens the folder
+chooser `Choose the folder DQIX Asset Explorer keeps its data in.` and waits. It does not open the
+library, and it does not print `No workspace was chosen.`, because that sentence belongs to the
+modes that run with no window. This is by the current rule in `WorkspaceLocator`: the workspace comes
+from the parameter, `DQIX_WORKSPACE`, `DQIX_VIEWER_WORKSPACE`, `DQIX_DATA` beside the exe, a marked
+portable layout, or `workspace.json` beside the exe, and nothing is read from AppData. It is not
+patched here.
 
 ## Coverage by type
 
@@ -180,6 +199,10 @@ branch. The owner's test batch holds it, with the three window performance rows.
 7. Prove workspace confinement by path audit.
 8. Triage the CI workflows.
 9. Tag `v1.0.0-alpha.1` only when its gate passes.
+10. The start with no path (measured 2026-12-13, see GUI acceptance): a fresh copy of the file of
+    record opens the folder chooser instead of the prepared workspace. Decide the rule the owner
+    wants - a last-workspace record, a `DQIX_DATA` default, or the chooser kept and documented - and
+    prove it on a fresh copy. Not patched yet.
 
 ## Model count units
 
