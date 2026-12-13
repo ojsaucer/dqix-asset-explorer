@@ -262,7 +262,7 @@ namespace Dqix
             // without a second window and without a person clicking Prepare.
             if (HasSwitch(args, "-SelfTest"))
             {
-                string testRom = Value(args, "-Prepare");
+                string testRom = PrepareRom(args);
                 if (!String.IsNullOrEmpty(testRom))
                 {
                     WorkspaceResolution testRoot = Open(args, true);
@@ -713,9 +713,14 @@ namespace Dqix
                 return 0;
             }
             WorkspaceResolution resolved = Open(args, validateOnly || selfCheck);
-            string prepareRom = Value(args, "-Prepare");
+            string prepareRom = PrepareRom(args);
             CheckpointLocator.Located located = null;
             string checkpoint = Value(args, "-CheckpointPath");
+            if (HasSwitch(args, "-Prepare") && String.IsNullOrEmpty(prepareRom))
+            {
+                Console.Error.WriteLine("No ROM was named. Pass -Prepare <rom file> or -Prepare -RomPath <rom file>, then run again. Nothing was prepared.");
+                return 2;
+            }
             if (!String.IsNullOrEmpty(prepareRom))
             {
                 // Preparation opens the viewer by itself: the first launch is one action, not two.
@@ -2901,11 +2906,28 @@ namespace Dqix
             return false;
         }
 
+        /// <summary>
+        /// The token after a switch, or null. A token that starts with a dash is another switch, not a
+        /// value: "-Prepare -RomPath x" names no ROM to -Prepare, and reading "-RomPath" as a file path
+        /// produced the refusal "ROM not found: -RomPath" instead of saying that no ROM was named.
+        /// </summary>
         static string Value(string[] args, string name)
         {
             for (int i = 0; i < args.Length - 1; i++)
-                if (String.Equals(args[i], name, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
+                if (String.Equals(args[i], name, StringComparison.OrdinalIgnoreCase))
+                    return args[i + 1] != null && args[i + 1].StartsWith("-", StringComparison.Ordinal) ? null : args[i + 1];
             return null;
+        }
+
+        /// <summary>
+        /// The ROM a preparation reads: the value after -Prepare, else the value after -RomPath, so the
+        /// two spellings a caller may use name one ROM.
+        /// </summary>
+        static string PrepareRom(string[] args)
+        {
+            string rom = Value(args, "-Prepare");
+            if (String.IsNullOrEmpty(rom)) rom = Value(args, "-RomPath");
+            return rom;
         }
     }
 }
