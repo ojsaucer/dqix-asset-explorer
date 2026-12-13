@@ -27,6 +27,13 @@ Reject ([byte[]]@(20,0,0,0,129,65)) 'RLE run exceeds output'
 Reject ([byte[]]@(19,0,0,0,1,255,65,66,0,0,0,0)) 'Huffman tree child out of bounds'
 Reject ([byte[]]@(24,0,0,0,65,66,67,0,0,0,0)) 'Unexplained compressed suffix'
 Reject ([byte[]]@(0,0,0,128)) 'Excessive decoded allocation'
+# The block below reads the repository's ROM tree. A clean checkout has none, so the synthetic checks
+# above still run and the real-file checks are named as skipped.
+$realTree = Join-Path $PSScriptRoot 'UNPACKED\data\data\effect\ev99_liner.gp1'
+if (!(Test-Path -LiteralPath $realTree)) {
+    Write-Warning ('SKIP GPC verifier real files: ' + $realTree + ' is not in this checkout. The packed GP1, real GPC2 and corruption cases did not run; the synthetic decoders did.')
+}
+if (Test-Path -LiteralPath $realTree) {
 $packed=@(
     @{Name='ev99_liner';Id='a000001'},
     @{Name='ev99_ship';Id='a000002'}
@@ -49,6 +56,7 @@ Assert ($tf.Members.Count -eq 85) 'Real four-bit Huffman metadata'
 foreach($offset in @(0,6,10,16,24)){
     $bad=[byte[]]$sample.Clone();$bad[$offset]=$bad[$offset] -bxor 255
     Reject $bad "Corrupt archive field at $offset" $true
+}
 }
 $output="$PSScriptRoot\TEXTURE_LIBRARY_V2.work\gpc-verifier-test-$([Guid]::NewGuid().ToString('N'))"
 [IO.Directory]::CreateDirectory($output)|Out-Null

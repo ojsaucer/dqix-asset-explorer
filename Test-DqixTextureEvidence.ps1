@@ -1,6 +1,13 @@
 param()
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+# The sprite and wide-SPR cases at the end read the ROM tree under UNPACKED, which a clean checkout does
+# not have. Name that by name instead of failing on a file that will not ship.
+$romSprite = Join-Path $PSScriptRoot 'UNPACKED\data\data\ani\arrow0.spr'
+if (!(Test-Path -LiteralPath $romSprite)) {
+    Write-Warning ('SKIP Texture evidence: ' + $romSprite + ' is not in this checkout. The native SPR and wide-SPR cases did not run.')
+    return
+}
 Add-Type -AssemblyName System.Drawing
 if (!('DqixGraphics' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixGraphics.cs","$PSScriptRoot\DqixNarc.cs" -ReferencedAssemblies System.Drawing }
 if (!('DqixTextureEvidence' -as [type])) { Add-Type -Path "$PSScriptRoot\DqixTextureEvidence.cs" -ReferencedAssemblies System.Drawing }
