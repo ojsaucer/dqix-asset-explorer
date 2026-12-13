@@ -341,6 +341,9 @@ namespace Dqix
             string root = Value(args, "-Workspace");
             if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_WORKSPACE");
             if (String.IsNullOrEmpty(root)) root = Environment.GetEnvironmentVariable("DQIX_VIEWER_WORKSPACE");
+            // The record of the folder a person chose last time, so the second start of an exe that
+            // sits alone in a folder needs no argument and no chooser.
+            if (String.IsNullOrEmpty(root)) root = WorkspaceLocator.ReadRecord(WorkspaceLocator.ProcessFolder());
             if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
             root = Path.GetFullPath(root);
             string bundle = Path.Combine(Path.Combine(root, "Runtime"), "bundle");
@@ -622,6 +625,7 @@ namespace Dqix
         {
             WorkspaceResolution resolved = WorkspaceLocator.Resolve(Value(args, "-Workspace"), AppDomain.CurrentDomain.BaseDirectory);
             string root = resolved.Workspace;
+            bool picked = false;
             if (String.IsNullOrEmpty(root))
             {
                 if (headless)
@@ -641,6 +645,7 @@ namespace Dqix
                         throw new InvalidOperationException("No workspace was chosen, so there is nowhere to keep application data.");
                     root = pick.SelectedPath;
                     resolved.Source = "folder-picker";
+                    picked = true;
                 }
             }
             WorkspacePaths paths = DqixWorkspaceContract.Inspect(root);
@@ -655,7 +660,27 @@ namespace Dqix
             DqixRuntimeLayout.SweepStaging();
             Paths = paths;
             resolved.Workspace = paths.Root;
+            if (picked) RecordWorkspace(paths.Root);
             return resolved;
+        }
+
+        /// <summary>
+        /// Keeps the folder a person chose, in one small file beside the program, so the next start
+        /// opens it and asks nothing. A folder that cannot take the file is named in one sentence and
+        /// the workspace stays open: the record is a convenience, never a condition.
+        /// </summary>
+        static void RecordWorkspace(string workspace)
+        {
+            string folder = WorkspaceLocator.ProcessFolder();
+            try
+            {
+                // When the program folder is the workspace, the contract file there already says so.
+                if (String.Equals(Path.GetFullPath(folder).TrimEnd('\\', '/'), Path.GetFullPath(workspace).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+            }
+            catch (Exception) { return; }
+            string error;
+            if (!WorkspaceLocator.WriteRecord(folder, workspace, out error))
+                Console.Error.WriteLine("The workspace is open, but its folder cannot keep the record of that choice, so the next start will ask again: " + folder + ". " + error);
         }
 
         // A report or a picture of a diagnostic run belongs to the workspace, never beside the exe and
