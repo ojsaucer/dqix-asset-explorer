@@ -20,7 +20,12 @@ $set = New-Object 'System.Collections.Generic.SortedSet[string]' ([StringCompare
 foreach ($name in @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'dqix-release-files.json') -Raw | ConvertFrom-Json).Files)) { [void]$set.Add($name) }
 foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.cs') { [void]$set.Add($file.Name) }
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop') -Recurse -File -Filter '*.cs') {
-    [void]$set.Add(($file.FullName.Substring($PSScriptRoot.Length + 1) -replace '\\', '/'))
+    # Build output is not a production file: a publish folder holds copies of the sources it compiled,
+    # and a gate that counted them would fail on any machine that has built once.
+    $relative = $file.FullName.Substring($PSScriptRoot.Length + 1)
+    if ($relative -match '(^|(\\|/))(bin|obj)(\\|/)') { continue }
+    $relative = $relative -replace '\\', '/'
+    [void]$set.Add($relative)
 }
 foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.ps1') {
     if ($file.Name -like 'Test-*') { continue }
