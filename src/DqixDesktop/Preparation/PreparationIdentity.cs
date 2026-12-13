@@ -215,7 +215,11 @@ namespace Dqix.Preparation
         /// </summary>
         static PreparationIdentity FromShippedManifest(string romSha256)
         {
-            StageManifest manifest = StageManifest.Load(AppDomain.CurrentDomain.BaseDirectory);
+            // A published single file has nothing beside it, so the manifest it was built with travels
+            // inside it. A folder build reads the copy the build wrote beside its executable.
+            StageManifest manifest = StageManifest.Exists(AppDomain.CurrentDomain.BaseDirectory)
+                ? StageManifest.Load(AppDomain.CurrentDomain.BaseDirectory)
+                : StageManifest.LoadEmbedded();
             PreparationIdentity identity = new PreparationIdentity { RomSHA256 = romSha256, ApplicationFingerprint = manifest.ApplicationSHA256, Build = BuildFor(romSha256) };
             StageDefinition[] stages = StageTable.All();
             foreach (StageDefinition stage in stages) identity.Stages[stage.Name] = stage;

@@ -100,7 +100,7 @@ namespace Dqix.Preparation
             Directory.CreateDirectory(Path.Combine(output, "logs"));
 
             Dictionary<string, Approval> approvals = ReadSpriteLayoutEvidence(
-                Path.Combine(Path.GetFullPath(sourceRoot), "dqix-sprite-layout-evidence.json"), data, token);
+                Dqix.Working.DqixBundledSources.ContractFile(Path.GetFullPath(sourceRoot), "dqix-sprite-layout-evidence.json"), data, token);
 
             List<Candidate> candidates = new List<Candidate>();
             List<ReviewRow> review = new List<ReviewRow>();

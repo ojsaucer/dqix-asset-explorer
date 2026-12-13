@@ -645,6 +645,9 @@ namespace Dqix
             }
             WorkspacePaths paths = DqixWorkspaceContract.Inspect(root);
             DqixRuntimeLayout.Configure(paths.Root);
+            // The files a published single file carries inside itself go into the workspace before any
+            // mode reads them, so preparation and the window work with no source tree anywhere near.
+            DqixBundledSources.Materialize(paths.Root);
             DqixMovieTools.UseWorkspace(paths.Root);
             DqixMovieTools.ExtraRoots.Clear();
             DqixMovieTools.ExtraRoots.AddRange(DqixRuntimeLayout.ExtractionFolders());
@@ -2475,10 +2478,10 @@ namespace Dqix
                 string file = Path.Combine(options.CodeDirectory, name);
                 if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
             }
-            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
+            foreach (string name in DqixBundledSources.CodeFiles)
             {
-                string file = Path.Combine(options.CodeDirectory, name);
-                if (File.Exists(file)) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
+                string file = DqixBundledSources.TryCodeFile(options.CodeDirectory, name);
+                if (file != null) options.HelperHashes[name] = Dqix.Working.StartupService.Identity(file).SHA256;
             }
             Dqix.Working.StartupService.BindCompiledIdentity(options);
             if (options.HelperHashes.Count + options.CompiledIdentity.Count < 4) throw new InvalidDataException("The application build output is incomplete: the model code identity needs four bound parts.");

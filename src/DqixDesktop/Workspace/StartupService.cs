@@ -115,6 +115,10 @@ namespace Dqix.Working
             // A single-file bundle carries its tools inside itself. Write them into the workspace first,
             // so the converter lookup below finds them.
             DqixRuntimeLayout.EnsureBundledTools(dataWorkspace);
+            // The data files the stages read and the helper sources the model code binds ride inside a
+            // published single file; write them into the workspace the same way, so this start needs
+            // nothing from a source tree.
+            DqixBundledSources.Materialize(dataWorkspace);
             modelOptions.ConverterPath = DqixRuntimeLayout.FindConverter(dataWorkspace, AppDomain.CurrentDomain.BaseDirectory);
             // The preview cache stays inside the data workspace, as the launcher sets it. The
             // workspace guard refuses a cache elsewhere, and that refusal is kept.
@@ -131,10 +135,10 @@ namespace Dqix.Working
             }
             // The area and model decoders also bind the loose helper sources they were built from. They
             // are part of the release, so their hashes bind the map and model previews to the same files.
-            foreach (string name in new string[] { "DqixAreaScenes.cs", "DqixMapGeometryExport.cs", "DqixExportRules.cs", "DqixModelResources.cs", "DqixModelGeometry.cs", "DqixModelRaster.cs", "DqixAssetContainers.cs", "DqixGpcVerifier.cs", "DqixRawMaterialContext.cs" })
+            foreach (string name in DqixBundledSources.CodeFiles)
             {
-                string file = Path.Combine(modelOptions.CodeDirectory, name);
-                if (File.Exists(file)) modelOptions.HelperHashes[name] = Identity(file).SHA256;
+                string file = DqixBundledSources.TryCodeFile(modelOptions.CodeDirectory, name);
+                if (file != null) modelOptions.HelperHashes[name] = Identity(file).SHA256;
             }
             // Four bound parts, not four files: a single-file build has only the exe beside it, so its
             // module id, assembly version and runtime version bind the model code identity there.

@@ -41,7 +41,26 @@ namespace Dqix.Preparation
         {
             string path = PathIn(folder);
             if (!File.Exists(path)) throw new FileNotFoundException("The preparation manifest is missing; a shipped build carries one beside its executable.", path);
-            Dictionary<string, object> root = new Dqix.Data.DqixJsonSerializer().DeserializeObject(File.ReadAllText(path)) as Dictionary<string, object>;
+            return Parse(File.ReadAllText(path), path);
+        }
+
+        /// <summary>
+        /// The manifest this build carries inside itself. A published single file has nothing beside it,
+        /// so the manifest its stage keys are computed from travels in the exe. A build that carries no
+        /// copy is refused by name rather than left to compute a key from less than the whole stage.
+        /// </summary>
+        public static StageManifest LoadEmbedded()
+        {
+            string text = Dqix.Working.DqixBundledSources.ReadText(Dqix.Working.DqixBundledSources.ContractResourcePrefix + FileName);
+            string beside = PathIn(AppDomain.CurrentDomain.BaseDirectory);
+            if (text == null) throw new FileNotFoundException("The preparation manifest is missing; this build carries none beside its executable and none inside it.", beside);
+            return Parse(text, "the preparation manifest inside this build");
+        }
+
+        /// <summary>Reads one manifest text. Both places read through here, so the checks are one set.</summary>
+        static StageManifest Parse(string text, string path)
+        {
+            Dictionary<string, object> root = new Dqix.Data.DqixJsonSerializer().DeserializeObject(text) as Dictionary<string, object>;
             if (root == null) throw new InvalidDataException("The preparation manifest is not a JSON object: " + path);
             object version;
             if (!root.TryGetValue("SchemaVersion", out version) || Convert.ToInt32(version, CultureInfo.InvariantCulture) != SchemaVersion)

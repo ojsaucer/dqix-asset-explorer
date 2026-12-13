@@ -14,7 +14,18 @@ if ($dirty.Count -gt 0) { throw ('The tree holds ' + $dirty.Count + ' uncommitte
 $commit = (& git -C $PSScriptRoot rev-parse --short=12 HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or !$commit) { throw 'git rev-parse failed; cannot name the commit of this build.' }
 Write-Host ("source commit {0}" -f $commit)
+# A published file carries its preparation manifest inside itself, and the bundler reads resources at
+# compile time. The manifest is written after a compile, so a normal build runs first and its manifest is
+# then embedded by the publish below. Without it the exe would carry no stage keys and would refuse to
+# prepare a workspace, so a missing one stops the publish here.
+$binOut = Join-Path $PSScriptRoot 'src\DqixDesktop\bin\Release\net10.0-windows\win-x64'
+& $dotnet build $project -c Release -r win-x64 -p:SourceCommit=$commit
+if ($LASTEXITCODE -ne 0) { throw "build failed with exit $LASTEXITCODE; nothing was published." }
+$manifest = Join-Path $binOut 'dqix-preparation-manifest.json'
+if (-not (Test-Path -LiteralPath $manifest)) { throw ('the build wrote no preparation manifest at ' + $manifest + '; nothing was published.') }
+Write-Host ("preparation manifest {0} ({1} bytes)" -f $manifest, (Get-Item -LiteralPath $manifest).Length)
 & $dotnet publish $project -c Release -r win-x64 --self-contained true `
+    -p:DqixPreparationManifest=$manifest `
     -p:SourceCommit=$commit `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `

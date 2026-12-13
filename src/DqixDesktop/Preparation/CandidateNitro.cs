@@ -295,7 +295,11 @@ namespace Dqix.Preparation
         static string ReadInfoBatch(string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
         {
             ProcessStartInfo start = new ProcessStartInfo();
-            start.FileName = Path.Combine(Path.Combine(sourceRoot, "apicula-latest-windows"), "apicula.exe");
+            // A published single file carries the converter inside itself and the first run writes it
+            // into the workspace Runtime folder, so the workspace rule comes first and the source tree
+            // is the fallback it has always been.
+            start.FileName = Dqix.Working.DqixRuntimeLayout.FindConverter(Dqix.Working.DqixRuntimeLayout.Workspace, AppDomain.CurrentDomain.BaseDirectory)
+                ?? Path.Combine(Path.Combine(sourceRoot, "apicula-latest-windows"), "apicula.exe");
             StringBuilder arguments = new StringBuilder("info ");
             for (int i = 0; i < paths.Count; i++)
             {

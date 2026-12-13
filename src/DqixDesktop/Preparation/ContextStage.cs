@@ -65,8 +65,10 @@ namespace Dqix.Preparation
             int sourceColumn = Column(index, "Source"), sourcePathColumn = Column(index, "SourcePath");
             int kindColumn = Column(index, "Kind"), originalIdColumn = Column(index, "OriginalId");
 
-            List<Rule> rules = ReadRules(Path.Combine(sourceRoot, "dqix-context-rules.json"));
-            Dictionary<string, Approval> approvals = ReadApprovals(Path.Combine(sourceRoot, "dqix-language-evidence.json"));
+            // A published single file has no source tree: the workspace copy the build wrote is the same
+            // file, so the rule is the same and the bytes are the ones this build was made from.
+            List<Rule> rules = ReadRules(Dqix.Working.DqixBundledSources.ContractFile(sourceRoot, "dqix-context-rules.json"));
+            Dictionary<string, Approval> approvals = ReadApprovals(Dqix.Working.DqixBundledSources.ContractFile(sourceRoot, "dqix-language-evidence.json"));
             Dictionary<string, string> hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
             List<string[]> outputRows = new List<string[]>();
