@@ -4727,8 +4727,11 @@ public sealed class DqixTextureViewer : Form
         excludeMapTextures.AccessibleName = "Exclude map textures from original images";
         excludeMapTextures.AccessibleDescription = "Textures only: hides original images used by admitted map tiles, including images shared with other uses. Picks, saved groups, exports and manifests are unchanged.";
         excludes.Controls.Add(excludeMapTextures);
+        // F-25: the rows above and below the panes touch, so their 3 px TLP gaps are not taken from
+        // the split. Together the gaps were 24 px the preview page needed at the minimum window size.
+        filters.Margin = Padding.Empty; excludes.Margin = Padding.Empty;
         layout.Controls.Add(filters, 0, 0); layout.Controls.Add(excludes, 0, 1);
-        SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650 };
+        SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650, Margin = Padding.Empty };
         browserSplit = split;
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
         grid.AllowUserToResizeRows = false; grid.RowHeadersVisible = false; grid.MultiSelect = false;
@@ -4779,7 +4782,7 @@ public sealed class DqixTextureViewer : Form
             int chrome = nativeStatus.GetPreferredSize(new Size(width, 0)).Height +
                 nativeTools.GetPreferredSize(new Size(width, 0)).Height + 18;
             int canvasHeight = Math.Max(160, nativeTab.ClientSize.Height - chrome);
-            if (native.RowStyles[1].Height != canvasHeight) native.RowStyles[1].Height = canvasHeight;
+            if (native.RowStyles[0].Height != canvasHeight) native.RowStyles[0].Height = canvasHeight;
         };
         // The Sprite page is a scroll area, as the native preview page is. Before this, its only flexible
         // row was the one that holds the cell view, and on a short page the status and tool rows took the
@@ -5039,7 +5042,7 @@ public sealed class DqixTextureViewer : Form
             if (tabs.SelectedTab == researchTab && browserShell != null && browserShell.IsExploreMode) { browserShell.SetMode(DqixBrowserShellMode.Research); UpdateShellModeControl(); }
         };
         split.Panel2.Controls.Add(tabs); layout.Controls.Add(split, 0, 2);
-        FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6) };
+        FlowLayoutPanel controls = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(6), Margin = Padding.Empty };
         sharedActions = controls;
         previous.Text = "&Previous"; next.Text = "&Next"; previous.AutoSize = next.AutoSize = true;
         previous.AccessibleName = "Previous page"; next.AccessibleName = "Next page";
@@ -5113,11 +5116,14 @@ public sealed class DqixTextureViewer : Form
         MainMenuStrip = mainMenu;
         Controls.Add(shellFrame);
         mark("shell-frame");
-        FlowLayoutPanel headingTools = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
+        FlowLayoutPanel headingTools = new FlowLayoutPanel { Name = "InspectorHeading", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(4) };
         sectionHeading.AutoSize = true; sectionHeading.Text = "Textures - original images"; sectionHeading.Name = "SectionHeading";
         headingTools.Controls.Add(sectionHeading);
         previewBackgroundLabel = new Label { Text = "2D background (preview only)", AutoSize = true, Margin = new Padding(12, 6, 3, 0) };
-        headingTools.Controls.Add(previewBackgroundLabel);
+        // F-25: these preview controls belong to the preview page, so they scroll with its tools and
+        // the inspector heading stays one line. Standing in a row above the pages, they wrapped to three
+        // or four rows on a short window and took the height the picture needs.
+        nativeTools.Controls.Add(previewBackgroundLabel);
         ComboBox background = previewBackground = new ComboBox { Name = "PreviewBackground", DropDownStyle = ComboBoxStyle.DropDownList, Width = 115,
             AccessibleName = "Preview background", AccessibleDescription = "Display only for 2D previews and thumbnails; PNG transparency and exports do not change." };
         background.Items.AddRange(new object[] { "Checkerboard", "White", "Black", "Gray" }); background.SelectedIndex = 0;
@@ -5132,18 +5138,18 @@ public sealed class DqixTextureViewer : Form
             }
             nativeGrid.Invalidate(); assembledGrid.Invalidate();
         };
-        headingTools.Controls.Add(background);
+        nativeTools.Controls.Add(background);
         darkModeToggle.Checked = theme.IsDark;
         darkModeToggle.CheckedChanged += delegate { if (!applyingTheme) SetDarkMode(darkModeToggle.Checked); };
         gridLayoutToggle.CheckedChanged += delegate { SetGridLayout(gridLayoutToggle.Checked); };
         detailsToggle.Text = "Details"; detailsToggle.Name = "ShowDetails"; detailsToggle.AutoSize = true; detailsToggle.AccessibleName = "Show details";
         detailsToggle.Click += delegate { Guard(delegate { SetDetails(detailsToggle.Text == "Details"); }); };
-        headingTools.Controls.Add(detailsToggle);
+        nativeTools.Controls.Add(detailsToggle);
         relatedSprite.Text = "Show related sprite"; relatedSprite.Name = "RelatedSpritePreview"; relatedSprite.AutoSize = true; relatedSprite.AccessibleName = "Show related sprite";
         relatedSprite.Click += delegate { tabs.SelectedIndex = 1; };
         relatedModels.Text = "Show related models"; relatedModels.Name = "RelatedModels"; relatedModels.AutoSize = true; relatedModels.AccessibleName = "Show related models";
         relatedModels.Click += delegate { Guard(OpenModels); };
-        headingTools.Controls.Add(relatedSprite); headingTools.Controls.Add(relatedModels);
+        nativeTools.Controls.Add(relatedSprite); nativeTools.Controls.Add(relatedModels);
         split.Panel2.Controls.Add(headingTools);
         debounce.Interval = 100; debounce.Tick += delegate { using (DqixViewerTrace.Begin("chrome.debounce.tick")) { debounce.Stop(); RefreshMatches(); } };
         search.TextChanged += delegate { if (browserShell != null) browserShell.Query = search.Text; using (DqixViewerTrace.Begin(navigating ? "chrome.search.event-suppressed" : "chrome.search.event")) { if (!navigating) { debounce.Stop(); if (activeSection == 2) RefreshMatches(); else debounce.Start(); } } };
@@ -5550,6 +5556,7 @@ public sealed class DqixTextureViewer : Form
         {
             navigation.ResumeLayout(true);
             navigationLayout.ResumeLayout(true);
+            navigationLayout.PerformLayout();
             // A previous scroll offset must not shift the measured buttons underneath the
             // scrollbar when the viewport grows again.
             if (navigation.HorizontalScroll.Visible) navigation.HorizontalScroll.Value = navigation.HorizontalScroll.Minimum;
@@ -6066,11 +6073,13 @@ public sealed class DqixTextureViewer : Form
     {
         TableLayoutPanel panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 160)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        // F-25: the texture preview keeps a usable height when the page is tight. The tab page
-        // scrolls the tools below it instead of squeezing the picture to a sliver.
+        // F-25: the picture is the first row, so a page shows the canvas from its own top edge. The
+        // status line and the zoom tools follow it: on a short page they scroll below the picture
+        // instead of pushing 70 px of it off the page. The tab page is the scroll area.
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 160)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize)); panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         canvas.MinimumSize = new Size(0, 160);
-        ConfigureLabel(label); panel.Controls.Add(label, 0, 0); canvas.Dock = DockStyle.Fill; panel.Controls.Add(canvas, 0, 1); return panel;
+        canvas.Margin = Padding.Empty;
+        ConfigureLabel(label); canvas.Dock = DockStyle.Fill; panel.Controls.Add(canvas, 0, 0); panel.Controls.Add(label, 0, 1); return panel;
     }
     // The display zoom beside each preview. 1x is true size: one source pixel is one screen pixel,
     // drawn with nearest-neighbour so nothing is filtered. The box and the canvas are kept in step in
