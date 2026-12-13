@@ -3218,6 +3218,42 @@ public sealed class DqixTextureViewer : Form
         }
     }
 
+    // The rectangle of the preview canvas a user can actually see: inside its page, inside the tab
+    // control's display area, and inside this window.
+    Rectangle VisiblePreviewRect()
+    {
+        if (nativeCanvas == null || nativeCanvas.IsDisposed) return Rectangle.Empty;
+        Control page = nativeCanvas.Parent;
+        while (page != null && !(page is TabPage)) page = page.Parent;
+        Rectangle shown = nativeCanvas.RectangleToScreen(nativeCanvas.ClientRectangle);
+        if (page != null) shown = Rectangle.Intersect(shown, page.RectangleToScreen(page.ClientRectangle));
+        TabControl tabs = page == null ? null : page.Parent as TabControl;
+        if (tabs != null) shown = Rectangle.Intersect(shown, tabs.RectangleToScreen(tabs.DisplayRectangle));
+        shown = Rectangle.Intersect(shown, RectangleToScreen(ClientRectangle));
+        return shown;
+    }
+
+    int VisiblePreviewHeight()
+    {
+        Rectangle shown = VisiblePreviewRect();
+        return shown.IsEmpty ? 0 : shown.Height;
+    }
+
+    // The height of the preview's page that is in sight. A page pushed behind the action bar or past
+    // the tab control's edge reports less here than its own Height.
+    int VisiblePageHeight()
+    {
+        if (nativeCanvas == null || nativeCanvas.IsDisposed) return 0;
+        Control page = nativeCanvas.Parent;
+        while (page != null && !(page is TabPage)) page = page.Parent;
+        if (page == null || !page.Visible) return 0;
+        Rectangle shown = page.RectangleToScreen(page.ClientRectangle);
+        TabControl tabs = page.Parent as TabControl;
+        if (tabs != null) shown = Rectangle.Intersect(shown, tabs.RectangleToScreen(tabs.DisplayRectangle));
+        shown = Rectangle.Intersect(shown, RectangleToScreen(ClientRectangle));
+        return shown.IsEmpty ? 0 : shown.Height;
+    }
+
     // What a user would call clipped: a navigation row wider than its column, a scrollbar competing
     // with the labels, an inspector too narrow to read, or a preview with no height.
     string ShellLayoutProblems()
@@ -3233,8 +3269,16 @@ public sealed class DqixTextureViewer : Form
         }
         if (browserSplit != null && !browserSplit.Panel2Collapsed && browserSplit.Panel2.Width > 0 && browserSplit.Panel2.Width < 300)
             problems.Add("the inspector is " + browserSplit.Panel2.Width + " px wide");
-        if (activeSection == 0 && nativeCanvas != null && !browserSplit.Panel2Collapsed && nativeCanvas.Height < 160)
-            problems.Add("the texture preview is " + nativeCanvas.Height + " px tall");
+        if (activeSection == 0 && nativeCanvas != null && !browserSplit.Panel2Collapsed)
+        {
+            // The canvas reports its own height even when the page that holds it is mostly off screen,
+            // behind the action bar or scrolled. This asks how much of the page a user can see, and how
+            // much of the canvas is inside that, so a 160 px canvas in a hidden place does not pass.
+            int preview = VisiblePreviewHeight();
+            if (preview < 160)
+                problems.Add("only " + preview + " px of the texture preview is on screen (canvas " +
+                    nativeCanvas.Height + " px tall, page " + VisiblePageHeight() + " px)");
+        }
         if (statusStrip != null && statusStrip.Height <= 0) problems.Add("the status area has no height");
         if (sharedFilters != null)
             foreach (Control child in sharedFilters.Controls)
@@ -3344,7 +3388,10 @@ public sealed class DqixTextureViewer : Form
         TabPage page = null;
         if (pages != null) foreach (TabPage candidate in pages.TabPages) if (candidate.Name == "ModelTab") page = candidate;
         if (page == null) { step.Detail = "the Models tab is not present in this window"; return step; }
-        OpenFamily("Models");
+        // The same entry a user takes: it opens the Models section, ensures the panel, and tells the panel
+        // to load. Selecting the tab alone left the index unstarted, and the wait below then had nothing
+        // to arrive.
+        OpenModels();
         pages.SelectedTab = page;
         // Two minutes, not fifteen. A model index that has not finished in two minutes is a failure to
         // report, not a wait to extend.

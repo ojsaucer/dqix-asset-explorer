@@ -1232,6 +1232,12 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
                     message => Ui(request, delegate { SetStatus(message); }), out note);
 
+                // The finished index is published where it is built. A completion posted to a window
+                // that has no handle yet is dropped by Ui, and the panel then waits for an index that
+                // already exists. The callback below still does its own job: refresh the list and say
+                // where the index came from on the UI thread.
+                if (request == version) { index = ready; IsBusy = false; indexing = false; }
+
                 Ui(request, delegate {
 
                     index = ready; IsBusy = false; indexing = false; cancel.Enabled = false; Filter();
