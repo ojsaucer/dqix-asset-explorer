@@ -2886,6 +2886,13 @@ public sealed class DqixTextureViewer : Form
             string expected = cell.Width + "x" + cell.Height + " pixel(s)";
             bool sizeSaid = (cellView.Status ?? "").IndexOf(expected, StringComparison.Ordinal) >= 0;
             bool captured = CaptureControl(cellView, picturePath);
+            // The file can be written and still hold one flat colour: the control paints the picture under
+            // its own caption, so a control with no room for both shows nothing. The row says which of the
+            // two happened, with the control's own size.
+            bool savedFile = File.Exists(picturePath);
+            string captureNote = captured ? "" : !savedFile ? "; the control picture could not be saved" :
+                "; the control picture is blank in a " + cellView.Width.ToString(CultureInfo.InvariantCulture) + "x" +
+                cellView.Height.ToString(CultureInfo.InvariantCulture) + " control: the picture and its caption do not fit";
             string root = library.ModelOptions == null ? "" : (library.ModelOptions.Workspace ?? "").TrimEnd('\\');
             string relative = chosen.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase) ? chosen.Substring(root.Length + 1) : chosen;
             step.Passed = captured && sizeSaid && opaque > 0 &&
@@ -2897,7 +2904,7 @@ public sealed class DqixTextureViewer : Form
                 opaque.ToString(CultureInfo.InvariantCulture) + " opaque pixel(s) composed in the control's " +
                 drawn.Width.ToString(CultureInfo.InvariantCulture) + "x" + drawn.Height.ToString(CultureInfo.InvariantCulture) +
                 " picture" + (sizeSaid ? "" : "; the status does not state that size") +
-                (captured ? "" : "; the control picture could not be saved") +
+                captureNote +
                 (refusals.Count == 0 ? "" : "; " + refusals.Count.ToString(CultureInfo.InvariantCulture) + " bank(s) refused first") +
                 "; picture: " + Path.GetFileName(picturePath);
         }
@@ -3103,6 +3110,10 @@ public sealed class DqixTextureViewer : Form
             Pump(300);
             browserSplit.SplitterDistance = 700;
             Pump(300);
+            // The setter can refuse part of the ask at the current pane minimums, and then the file holds
+            // what the split really had. That value, not the ask, is what a restart has to bring back.
+            int asked = 700;
+            int held = browserSplit.SplitterDistance;
             CaptureShellLayout();
             // Read the file back the way the next launch reads it, so a write failure and a restore
             // failure cannot look the same in the report.
@@ -3133,7 +3144,7 @@ public sealed class DqixTextureViewer : Form
                 if (!probe.WaitForExit(180000)) exit = -2; else exit = probe.ExitCode;
             }
             bool sizeRestored = output.Contains("Window 1500x900");
-            bool splitRestored = output.Contains("List pane 700 px");
+            bool splitRestored = output.Contains("List pane " + written.BrowserSplitWidth + " px");
             bool sectionRestored = output.Contains("section Textures");
             string queryWritten = "";
             written.Queries.TryGetValue("Textures", out queryWritten);
@@ -3143,7 +3154,9 @@ public sealed class DqixTextureViewer : Form
             restart.Detail = "saved by the close path at 1500x900 with the list at 700 px on Textures, then a second process opened the workspace: exit " + exit +
                 ", " + (sizeRestored ? "window 1500x900" : "window size not restored") +
                 ", " + (sectionRestored ? "section Textures" : "section not restored") +
-                ", " + (splitRestored ? "list 700 px" : "list width not restored") +
+                ", " + (splitRestored ? "list " + written.BrowserSplitWidth + " px" : "list width " + written.BrowserSplitWidth + " not restored") +
+                " (asked " + asked + ", the split held " + held + " at save)" +
+                (exit == 0 ? "" : "; second process problems: " + ProbeProblems(output)) +
                 ", " + (searchRestored ? "search '" + queryWritten + "'" : "search '" + queryWritten + "' not restored") +
                 ", " + (assetRestored ? "asset '" + written.AssetId + "'" : "asset '" + written.AssetId + "' not restored") +
                 "; saved " + readBack + "; picture: restart/probe-1500x900.png";
@@ -3408,7 +3421,10 @@ public sealed class DqixTextureViewer : Form
             if (!MapView.Ready) { try { MapView.Start("B01M05"); } catch (Exception error) { mapError = error.Message; } }
             PumpUntil(delegate { return MapView.Ready; }, 300000, "the map view to finish drawing");
         }
-        string folder = Path.Combine(screenshotDirectory, "map-export");
+        // Outside the workspace on purpose: the export guards refuse a destination inside the ROM, the data
+        // workspace, the application folder or a prepared build, and the self-test must meet that guard the
+        // way a user does. The folder is created, named on the report line, and holds what the export wrote.
+        string folder = Path.Combine(Path.GetTempPath(), "dqix-selftest-map-export-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(folder);
         string success = "";
         string refusal = "";
@@ -3421,8 +3437,13 @@ public sealed class DqixTextureViewer : Form
             catch (Exception error) { refusal = error.Message; }
             if (!CaptureMapPanel(Path.Combine(screenshotDirectory, "09-maps-refusal.png"))) Capture(Path.Combine(screenshotDirectory, "09-maps-refusal.png"));
         }
+        List<string> files = new List<string>();
+        foreach (string path in Directory.GetFiles(folder)) files.Add(Path.GetFileName(path) + " (" + new FileInfo(path).Length.ToString("N0", CultureInfo.InvariantCulture) + " bytes)");
+        files.Sort(StringComparer.Ordinal);
+        string wrote = files.Count == 0 ? "nothing" : String.Join(", ", files.ToArray());
         step.Passed = MapView.Ready && standing.Contains("collision") && success.StartsWith("Exported") && refusal.Contains("already holds");
-        step.Detail = (MapView.Ready ? "map " + MapView.CurrentMap + "; " : "no map loaded; " + maps.ToString(CultureInfo.InvariantCulture) + " map(s) listed; status: " + MapView.StatusLine + (mapError.Length > 0 ? " | start error: " + mapError : "") + "; ") + "standing: " + standing + " | export: " + success + " | again: " + refusal;
+        step.Detail = (MapView.Ready ? "map " + MapView.CurrentMap + "; " : "no map loaded; " + maps.ToString(CultureInfo.InvariantCulture) + " map(s) listed; status: " + MapView.StatusLine + (mapError.Length > 0 ? " | start error: " + mapError : "") + "; ") + "standing: " + standing + " | export: " + success + " | again: " + refusal +
+            " | wrote into " + folder + ": " + wrote;
         return step;
     }
 
@@ -3928,6 +3949,9 @@ public sealed class DqixTextureViewer : Form
 
     /// <summary>Saves a picture of one control. A drop-down menu is its own window, so the form's
     /// picture never shows it.</summary>
+    // True when the picture was written and is not one flat colour. It used to need more than 16 colours,
+    // which a 16x16 cell picture cannot have, so the row said "could not be saved" about a file that was
+    // saved. The size and the pixel count are checked by the step that owns the picture.
     bool CaptureControl(Control control, string path)
     {
         if (control == null || control.Width <= 0 || control.Height <= 0) return false;
@@ -3935,14 +3959,15 @@ public sealed class DqixTextureViewer : Form
         {
             control.DrawToBitmap(picture, new Rectangle(0, 0, control.Width, control.Height));
             picture.Save(path, ImageFormat.Png);
+            if (!File.Exists(path)) return false;
             HashSet<int> colours = new HashSet<int>();
             for (int y = 0; y < picture.Height; y += 3)
                 for (int x = 0; x < picture.Width; x += 3)
                 {
                     colours.Add(picture.GetPixel(x, y).ToArgb());
-                    if (colours.Count > 16) return true;
+                    if (colours.Count > 1) return true;
                 }
-            return colours.Count > 16;
+            return colours.Count > 1;
         }
     }
 
@@ -5344,6 +5369,31 @@ public sealed class DqixTextureViewer : Form
             }
         }
         catch (Exception) { }
+        // The split is still narrow while the navigation column is being restored, so the saved width is
+        // offered once more after this message. Without it a width the window can hold stayed at the
+        // smaller value it was first clamped to.
+        if (browserSplit != null && shellLayout != null && shellLayout.BrowserSplitWidth > 0 && IsHandleCreated)
+        {
+            int saved = shellLayout.BrowserSplitWidth;
+            try
+            {
+                BeginInvoke((Action)delegate
+                {
+                    if (!IsDisposed && browserSplit != null && !browserSplit.Panel2Collapsed)
+                        PlaceBrowserSplitter(browserSplit, saved);
+                });
+            }
+            catch (InvalidOperationException) { }
+        }
+    }
+
+    // The Problems line the second process printed, so a non-zero exit from it is named here instead of
+    // showing only a number.
+    static string ProbeProblems(string output)
+    {
+        foreach (string line in (output ?? "").Split(new string[] { "\r\n", "\n" }, StringSplitOptions.None))
+            if (line.TrimStart().StartsWith("Problems:", StringComparison.Ordinal)) return line.Trim();
+        return "none printed";
     }
 
     // The section, the search and the chosen asset the user had last. Runs once, after the first page
