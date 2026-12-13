@@ -1535,6 +1535,14 @@ public sealed class DqixTextureViewer : Form
     private bool playerPreviewIndexLoaded;
     private bool shellPlaceRestored;
     private string pendingAssetRestore;
+    // The width the user asked the list pane to have. A narrow window clamps the pane on screen;
+    // the saved file keeps the ask, and the clamp is applied again every time the panes are laid
+    // out, so a restart on a wider window brings the width back instead of keeping the clamp.
+    private int browserSplitAsked = -1;
+    private static bool placingSplitter;
+    // The width of the navigation column's labels, without the scrollbar allowance the layout adds.
+    // The file stores this width, so a restart adds the allowance once and lands on the same column.
+    private int appliedNavWidth;
     private System.Windows.Forms.Timer nativeThemeSettle;
     private bool applyingTheme;
     private FlowLayoutPanel navigation;
@@ -3999,7 +4007,14 @@ public sealed class DqixTextureViewer : Form
                 // The preview gets half the width by default: the list needs one readable column of
                 // thumbnails, and the picture is the reason the window is open.
                 int wanted = Math.Max(360, Math.Min(browserSplit.Width - 380, browserSplit.Width * 48 / 100));
-                if (wanted > browserSplit.Panel1MinSize && wanted < browserSplit.Width - 20) browserSplit.SplitterDistance = wanted;
+                // The default split is this code's own layout, not a width the user chose, so it
+                // never becomes the remembered ask.
+                if (wanted > browserSplit.Panel1MinSize && wanted < browserSplit.Width - 20)
+                {
+                    placingSplitter = true;
+                    try { browserSplit.SplitterDistance = wanted; }
+                    finally { placingSplitter = false; }
+                }
             }
         }
         catch (Exception) { }
@@ -4733,6 +4748,13 @@ public sealed class DqixTextureViewer : Form
         layout.Controls.Add(filters, 0, 0); layout.Controls.Add(excludes, 0, 1);
         SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650, Margin = Padding.Empty };
         browserSplit = split;
+        split.SplitterMoved += delegate
+        {
+            // A move the user makes is a width to remember. A move this code makes while laying
+            // panes out is the clamp, and it must not overwrite the ask with its own result.
+            if (placingSplitter || split.Panel2Collapsed) return;
+            browserSplitAsked = split.SplitterDistance;
+        };
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
         grid.AllowUserToResizeRows = false; grid.RowHeadersVisible = false; grid.MultiSelect = false;
         grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect; grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
@@ -5316,9 +5338,11 @@ public sealed class DqixTextureViewer : Form
         if (state == FormWindowState.Normal) { shellLayout.WindowWidth = Width; shellLayout.WindowHeight = Height; }
         shellLayout.Maximized = state == FormWindowState.Maximized;
         if (navigationLayout != null && navigationLayout.ColumnStyles.Count > 0)
-            shellLayout.NavWidth = Math.Max(150, (int)navigationLayout.ColumnStyles[0].Width);
+            shellLayout.NavWidth = Math.Max(150, appliedNavWidth > 0 ? appliedNavWidth : (int)navigationLayout.ColumnStyles[0].Width);
+        // The ask, not the clamped distance: the file records what the user set, and the next
+        // layout clamps it to the room that window has.
         if (browserSplit != null && browserSplit.Width > 0 && browserSplit.SplitterDistance > 0)
-            shellLayout.BrowserSplitWidth = browserSplit.SplitterDistance;
+            shellLayout.BrowserSplitWidth = Math.Max(browserSplit.SplitterDistance, browserSplitAsked);
         if (mapSplit != null && mapSplit.Height > 0 && mapSplit.SplitterDistance > 0)
             shellLayout.MapSplitHeight = mapSplit.SplitterDistance;
         shellLayout.GridLayout = gridLayout;
@@ -5358,7 +5382,9 @@ public sealed class DqixTextureViewer : Form
                 highest = split.Width - split.Panel2MinSize - split.SplitterWidth;
             }
             if (highest < lowest) return;
-            split.SplitterDistance = Math.Max(lowest, Math.Min(highest, wanted));
+            placingSplitter = true;
+            try { split.SplitterDistance = Math.Max(lowest, Math.Min(highest, wanted)); }
+            finally { placingSplitter = false; }
         }
         catch (Exception) { }
     }
@@ -5374,13 +5400,21 @@ public sealed class DqixTextureViewer : Form
             {
                 int limit = browserSplit.Width - browserSplit.Panel2MinSize - browserSplit.SplitterWidth;
                 int wanted = Math.Max(browserSplit.Panel1MinSize, Math.Min(shellLayout.BrowserSplitWidth, limit));
+                // The file's width is the ask. It is remembered even when this window is too narrow
+                // to hold it, so a later save on this window keeps the user's width, not the clamp.
+                browserSplitAsked = shellLayout.BrowserSplitWidth;
                 if (wanted > 0 && wanted < limit)
                 {
                     // F-25: set this only when the window is shown. Before that, the split can still
                     // report a zero splitter width, and moving it there leaves the panes unusable.
                     // The deferred set also lets the clamped nav width take effect first.
-                    if (IsHandleCreated && Visible) browserSplit.SplitterDistance = wanted;
-                    else Shown += delegate { try { if (!browserSplit.Panel2Collapsed) browserSplit.SplitterDistance = wanted; } catch (Exception) { } };
+                    placingSplitter = true;
+                    try
+                    {
+                        if (IsHandleCreated && Visible) browserSplit.SplitterDistance = wanted;
+                        else Shown += delegate { try { if (!browserSplit.Panel2Collapsed) browserSplit.SplitterDistance = wanted; } catch (Exception) { } };
+                    }
+                    finally { placingSplitter = false; }
                 }
             }
         }
@@ -5428,6 +5462,10 @@ public sealed class DqixTextureViewer : Form
     {
         if (shellPlaceRestored || shellLayout == null) return;
         shellPlaceRestored = true;
+        // The search text in the box was set before the window opened, and the page that just
+        // rendered already applied it. A pending debounce would render the page a second time and
+        // clear the chosen asset a moment after it was selected, so it is stopped here.
+        debounce.Stop();
         if (shellLayout.GridLayout != gridLayout) SetGridLayout(shellLayout.GridLayout);
         if (!String.IsNullOrEmpty(shellLayout.LastError)) status.Text = "Layout not restored: " + shellLayout.LastError;
         string section = shellLayout.Section;
@@ -5449,7 +5487,9 @@ public sealed class DqixTextureViewer : Form
             if (item == null || item.Id != pendingAssetRestore) continue;
             try { grid.ClearSelection(); grid.CurrentCell = row.Cells[grid.Columns.Count > 1 ? 1 : 0]; row.Selected = true; }
             catch (Exception) { }
-            pendingAssetRestore = null;
+            // The ask is cleared only when the window really inspects the saved image, so a page
+            // rendered afterwards puts the selection back instead of leaving an empty inspector.
+            if (currentAsset != null && currentAsset.Id == pendingAssetRestore) pendingAssetRestore = null;
             return;
         }
     }
@@ -5506,6 +5546,8 @@ public sealed class DqixTextureViewer : Form
         // sits behind the action bar. Keep the nav inside the room this window has for the other
         // two panes, so the action bar cannot wrap the preview page away.
         navWidth = Math.Min(navWidth, NavigationWidthLimit());
+        // Remember the label width, not the column: a restart adds the scrollbar allowance again.
+        appliedNavWidth = navWidth;
         int buttonWidth = navWidth - 18;
         // A vertical scrollbar is needed when the measured rows no longer fit the visible
         // height. Reserve its width in the column and take it out of the buttons so the
