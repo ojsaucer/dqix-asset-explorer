@@ -1052,3 +1052,110 @@ resource, the refusal is written here in plain words, and those rows stay in `fa
 - Status: not a pass. The sprite family cannot be called export-complete until the approval record
   travels with every catalog row.
 - Evidence: `docs/workbench/phase0-a2-2026-12-12.md`, section 3.
+
+## Reconciliation with evidence, 2026-12-13
+
+Start commit `b43e093b72b8510599ab320550e076ad2f6489fa`, branch `phase0/a2-reconcile`. ROM
+`a5bbe96f…599b32` (YDQE, USA, En/Fr/Es, 268,435,456 bytes). Two populations are used and never mixed:
+the **catalog** (`TEXTURE_EXPORT/files.csv`, 77,359 rows, 77,075 after the 284 `.svn` rows) and the
+**census** (`tests/census` v4, 70,211 occurrences = 7,516 FAT files + 62,695 members, 54,463 unique
+contents). Every figure below names which one it counts.
+
+Machine-readable: `resource-coverage-by-family.csv` (24 rows), `resource-coverage.csv` (24 status
+rows), `resource-coverage-summary.json`, `resource-failures.csv` (1,755 named rows),
+`resource-regressions.csv` (10 rows).
+
+### 1. Textures: 9,440 and 15,961 are both generated PNG counts
+
+| Number | What it counts | Source |
+| --- | --- | --- |
+| 15,961 | generated PNGs, one per asset row, each with its own pixel hash | `TEXTURE_LIBRARY/assets.csv` of `b-1d73e6bb6acf` |
+| 9,440 | the part of those PNGs that is **not** a bank texture: 9,264 `sprite-part` + 176 `native-tile-sheet` | the `Kind` column of the same file |
+| 6,521 | the rest: `nitro-texture`, one image per `.nsbtx` bank entry | the same |
+| 20,954 | occurrences: one row per place an image is used | `occurrences.csv` |
+| 4,749 | distinct source paths that provide them, one per container or member | distinct `SourcePath` in `assets.csv` |
+| 5,626 | unique source contents | distinct `SourceSHA256` in `occurrences.csv` |
+
+The join is `assets.csv.ImagePath → SourceTexture → Source → SourceSHA256`; `occurrences.csv` carries
+the same `Source` key, so every PNG maps to one container and one member. 9,440 + 6,521 = 15,961
+exactly, so the two numbers are a split of one population, not two populations. Neither is a count of
+ROM files: the ROM holds 2,226 `.nsbtx` banks plus the containers that carry the sprite parts.
+
+### 2. BCFG: the 1,009 does not exist at head
+
+`.bcfg` at head: **3,718 occurrences, 2,038 unique contents**, every one a container member (3,585 in
+`.chr`/`.gp2`/`.cchr`, 133 in `.pac`). Both readable builds write **3,718 rows and 3,718 files**.
+So no `.bcfg` is absent at head, and the three causes the owner named resolve as:
+
+- never written: **0** at head; the 1,009 was the reused stage of `b-251d452f2153` (12,893 rows against
+  13,902 the current code writes);
+- written under another name: **0**; every row's `Source` names its container and member, and the file on disk carries that member's name;
+- the reader never asked: **0**; the texture export asks for every `.bcfg` member.
+
+The 1,009 cannot be named: that build is no longer on disk. Recorded as `R-006` in
+`resource-regressions.csv` with state BLOCKED, not explained away.
+
+### 3. Models: three counts, three rules
+
+| Count | Value | Rule |
+| --- | --- | --- |
+| Physical files | **8,784** | distinct model files whose bytes are a model container, after the 5 `.svn-base` rows are withdrawn |
+| Occurrences | **8,787** | census rows whose family is `model`, i.e. every path and member where model bytes appear |
+| Asset contexts | **13,105** | catalog rows whose family is `model`, i.e. every place the inventory names a model, including `.pac` member names and compressed copies |
+
+8,787 − 8,784 = 3: three model contents appear at two paths each. 13,105 − 8,787 = 4,318: catalog
+rows that name a model inside a container whose member the census reaches by a different path, plus
+the 4,321 packed copies the model exporter names as their own outcome. The export line is
+8,629 exported + 155 read with no shapes + 4,321 packed copies = 13,105, 0 failed.
+
+### 4. Sprites: 78 were never offered, 12 were refused, and they do not overlap
+
+| Set | Count | Status | Reason |
+| --- | --- | --- | --- |
+| `.spr` occurrences inside a `.gp2` container | **78** | UNTESTED | the sprite row list does not include a `.spr` held in a `.gp2`; the run never saw them |
+| wide version-4 rows refused by the reader | **12** | FAIL | `Wide version-4 sprite selectors >=5 require exact-source caller layout approval.` |
+| exported | 1,369 | PASS | 4,411 PNG files |
+
+1,369 + 12 + 78 = 1,459 catalog rows. The 78 are exactly the census rows whose `container` ends
+`.gp2`, so the two sets are disjoint: the 12 sit inside the 1,381 rows the run did read. The 78 are
+**not** decoder refusals; calling them that was wrong. All 78 are named in `resource-failures.csv`
+(class `SPRITE-GP2-MEMBER`). The 12 cannot be named: the volume writes no per-row failure file.
+
+### 5. `.mes`: 529 occurrences, not 296, all inside two font containers
+
+| Reading | Value |
+| --- | --- |
+| Occurrences | **529** (528 in `font.gp2`, 1 in `font_lv5.gp2`) |
+| Unique contents | **232** |
+| Family | 504 `text`, 25 `font` |
+| Structure | `unchecked` on all 529 |
+| What it fails at | the text reader: `DqixTextTableHead.IsTable` (`DqixAllFilesBrowser.cs:3461`) does not accept the head, so the row is refused as not text |
+
+296 was counted before the container member layer read `font.gp2`; the members were always there.
+All 529 are named in `resource-failures.csv` (class `MES`). No layout is claimed for them.
+
+### 6. The derived 71,821 of 75,342 does not hold
+
+No run, CSV or rule in this tree produces either number, and they do not add to any recorded
+population (70,211 census occurrences, 77,075 catalog rows). The rule that does hold at head:
+
+- **catalog rule**: a row is structurally covered when a check read its first bytes and the size or
+  offset arithmetic closed on its own byte count. 66,609 of 77,075 rows were checked, 64,553 passed,
+  2,056 were refused, 10,466 were never checked.
+- **census rule**: 37,227 of 70,211 occurrences were checked (29,307 verified, 1,141 refused, 6,779
+  wrapper-only), 32,984 unchecked.
+
+The claim is withdrawn and replaced by those two lines. `resource-coverage-summary.json` records the
+withdrawal under `StructureRule.DerivedClaimNotReproduced`.
+
+### Reader defects found, to route
+
+1. **Sprite row list skips `.gp2` members.** 78 `.spr` occurrences are never offered. The list is not
+   at head (it lives on `v1/04-shell`), so the fix belongs to whoever owns that branch's sprite scan.
+2. **The sprite volume writes no per-row failure file.** The 12 refusals exist only as a count in a
+   log line, so they cannot be named. Owner: `Program.cs` (A1).
+3. **`.mes` is refused without a named reason.** `DqixAllFilesBrowser.cs:3461`
+   (`DqixTextTableHead.IsTable`) returns false and the row falls through to "not text"; the family is
+   known (`font.gp2` glyph metrics), so the refusal should say so.
+4. **The model page still lists 5 `.svn-base` rows** as model rows (`DqixTextureViewer.cs`, A3).
+   The export is not affected.

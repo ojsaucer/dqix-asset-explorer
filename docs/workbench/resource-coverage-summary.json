@@ -1,0 +1,81 @@
+{
+  "SchemaVersion": 1,
+  "Kind": "resource-coverage-summary",
+  "Provenance": {
+    "SourceCommit": "b43e093b72b8510599ab320550e076ad2f6489fa",
+    "WorkingBranch": "phase0/a2-reconcile",
+    "RomRevision": "YDQE, USA, English/French/Spanish",
+    "RomBytes": 268435456,
+    "RomSha256": "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "PreparedBuildOfRecord": "v1-acceptance/ws-prep3/a5bbe96f69256d97/b-1d73e6bb6acf",
+    "PreparedBuildUsedForFiles": "dqix-ws-nops2/a5bbe96f69256d97/b-7cba6c682658",
+    "CensusRun": "tests/census/Invoke-DqixRomCensus.ps1 -Members, census v4, 2026-12-11",
+    "TestDate": "2026-12-13",
+    "ExecutableHash": "not applicable: every figure comes from the ROM, the catalog CSVs and the recorded runs, not from a new executable run"
+  },
+  "Denominators": {
+    "CatalogRows": 77359,
+    "CatalogRowsWithoutVersionControl": 77075,
+    "VersionControlRowsExcluded": 284,
+    "RomOccurrences": 70211,
+    "RomOccurrencesFileLayer": 7516,
+    "RomOccurrencesMemberLayer": 62695,
+    "RomUniqueContents": 54463,
+    "ContainersOpened": 5924,
+    "ContainersRefused": 10
+  },
+  "CountUnits": {
+    "physicalRomFiles": 7516,
+    "nestedOccurrences": 62695,
+    "uniqueContents": 54463,
+    "logicalAssets": 15961,
+    "assetContexts": 13105,
+    "generatedOutputFiles": 69880,
+    "nonGameMetadata": 284
+  },
+  "StructureRule": {
+    "Checked": 37227,
+    "Verified": 29307,
+    "Refused": 1141,
+    "Unchecked": 32984,
+    "Rule": "A row is structurally covered when a check read its first bytes and the size or offset arithmetic closed on its own byte count. ok and ok (PAC) are verified; wrapped is checked but not verified; refused is checked and failed; unchecked means no check ran.",
+    "DerivedClaimNotReproduced": {
+      "Claimed": "71821 of 75342",
+      "Finding": "no run, CSV or rule at head produces either number; they do not add to any recorded population",
+      "NearestHeadFigures": "66,609 checked / 64,553 passed of 77,075 catalog rows; 37,227 checked / 29,307 verified of 70,211 census occurrences"
+    }
+  },
+  "StatusVocabulary": [
+    "PASS", "PARTIAL", "FAIL", "UNTESTED", "UNIMPLEMENTED", "BLOCKED", "NOT_APPLICABLE", "STALE"
+  ],
+  "CapabilityStages": [
+    "discovered", "extracted and integrity verified", "identified", "structurally decoded",
+    "semantically understood", "present in the prepared workspace", "browsable", "previewable",
+    "original-byte exportable", "standard-format exportable", "fidelity verified"
+  ],
+  "Outcomes": {
+    "PASS": 3,
+    "PARTIAL": 10,
+    "FAIL": 0,
+    "UNTESTED": 0,
+    "UNIMPLEMENTED": 11,
+    "BLOCKED": 1,
+    "NOT_APPLICABLE": 0,
+    "STALE": 4
+  },
+  "NamedFailures": {
+    "File": "docs/workbench/resource-failures.csv",
+    "Rows": 1755,
+    "ByClass": {
+      "MES": 529,
+      "SPRITE-GP2-MEMBER": 78,
+      "STRUCTURE-REFUSED": 1141,
+      "COUNTED-REFUSAL": 7
+    },
+    "Note": "the 78 sprite rows are UNTESTED inside a PARTIAL family; the 12 wide version-4 sprite refusals cannot be named because the sprite volume writes no per-row failure file"
+  },
+  "Regressions": {
+    "File": "docs/workbench/resource-regressions.csv",
+    "Rows": 10
+  }
+}
