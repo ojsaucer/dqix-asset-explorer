@@ -1116,10 +1116,16 @@ the 4,321 packed copies the model exporter names as their own outcome. The expor
 | wide version-4 rows refused by the reader | **12** | FAIL | `Wide version-4 sprite selectors >=5 require exact-source caller layout approval.` |
 | exported | 1,369 | PASS | 4,411 PNG files |
 
-1,369 + 12 + 78 = 1,459 catalog rows. The 78 are exactly the census rows whose `container` ends
-`.gp2`, so the two sets are disjoint: the 12 sit inside the 1,381 rows the run did read. The 78 are
-**not** decoder refusals; calling them that was wrong. All 78 are named in `resource-failures.csv`
-(class `SPRITE-GP2-MEMBER`). The 12 cannot be named: the volume writes no per-row failure file.
+1,369 + 12 + 78 = 1,459 catalog rows. The 78 are **not** decoder refusals; calling them that was
+wrong. They are the `.spr` occurrences inside `.gp2` containers, and the head offers only 18 of them.
+The row list at `ce66d8c` is built in `DqixTextureViewer.cs` (the catalog load, near line 176) from
+`TEXTURE_LIBRARY/assets.csv` rows whose `Kind` is `sprite-part`. The library assigns that kind by
+content, and for `.gp2`-sourced rows it wrote 2,985 `nitro-texture`, 159 `native-tile-sheet` and only
+42 `sprite-part`. So 60 of the 78 are skipped upstream of the viewer, and the fix belongs to the
+texture library's classification, not to the sprite page. The 12 sit inside the 1,381 rows the run
+did read, so the two sets are disjoint. All 78 are named in `resource-failures.csv` (class
+`SPRITE-GP2-MEMBER`). The 12 cannot be named: the volume writes no per-row failure file; the contract
+for that file is `docs/workbench/resource-evidence-contracts.md`.
 
 ### 5. `.mes`: 529 occurrences, not 296, all inside two font containers
 
@@ -1159,3 +1165,15 @@ withdrawal under `StructureRule.DerivedClaimNotReproduced`.
    known (`font.gp2` glyph metrics), so the refusal should say so.
 4. **The model page still lists 5 `.svn-base` rows** as model rows (`DqixTextureViewer.cs`, A3).
    The export is not affected.
+
+### The figure to quote, 2026-12-13
+
+**29,307 of 70,211 ROM occurrences (41.7%)** is the current compatibility figure. The rule: one
+occurrence counts when the census read its first bytes and its structure check closed on its own byte
+count (`ok` or `ok (PAC)`). The family-level reader and preview claim is 64,312 of 70,211 (91.6%) and
+is reported apart; it is never added to the per-occurrence figure. What the figure does not cover: a
+per-file preview or export proof (the flags come from the family ledger), the members of the 10
+refused containers, the 78 `.gp2` sprite occurrences no run has read, the 12 wide version-4 refusals
+with no per-row record, the 1,009 `.bcfg` rows that stay BLOCKED, and the 32,984 occurrences whose
+structure was never checked. The evidence contracts that would close the last three are in
+`docs/workbench/resource-evidence-contracts.md`.

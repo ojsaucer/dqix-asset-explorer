@@ -1,8 +1,9 @@
 {
-  "SchemaVersion": 1,
+  "SchemaVersion": 2,
   "Kind": "resource-coverage-summary",
   "Provenance": {
-    "SourceCommit": "b43e093b72b8510599ab320550e076ad2f6489fa",
+    "SourceCommit": "3e55abc",
+    "IntegrationHeadRead": "ce66d8c",
     "WorkingBranch": "phase0/a2-reconcile",
     "RomRevision": "YDQE, USA, English/French/Spanish",
     "RomBytes": 268435456,
@@ -45,6 +46,42 @@
       "NearestHeadFigures": "66,609 checked / 64,553 passed of 77,075 catalog rows; 37,227 checked / 29,307 verified of 70,211 census occurrences"
     }
   },
+  "CurrentCompatibilityFigure": {
+    "Value": 29307,
+    "Denominator": 70211,
+    "Percent": 41.7,
+    "Rule": "one ROM occurrence counts as compatible when the census read its first bytes and its structure check closed on its own byte count (structure = ok or ok (PAC)); a family-level reader claim is reported apart and never added to it",
+    "FamilyClaimCeiling": 64312,
+    "FamilyClaimPercent": 91.6,
+    "DoesNotCover": [
+      "per-file preview and export proof: the reader and preview flags come from the family ledger, not from a run on each occurrence",
+      "the members of the 10 refused containers, which are absent from the population",
+      "the 78 .gp2 sprite occurrences that no run has read",
+      "the 12 wide version-4 sprite refusals, which have no per-row record",
+      "the 1,009 .bcfg rows of the deleted build, which stay BLOCKED",
+      "the 32,984 occurrences whose structure was never checked"
+    ]
+  },
+  "BlockedAndUntested": {
+    "UNTESTED": {
+      "Set": "78 .spr occurrences inside .gp2 containers",
+      "Reason": "the sprite row list at ce66d8c offers 18 of the 78; the library classified 60 of them as nitro-texture or native-tile-sheet, so the list skips them",
+      "NamedIn": "resource-failures.csv class SPRITE-GP2-MEMBER",
+      "IncludedInTotals": true
+    },
+    "FAIL": {
+      "Set": "12 wide version-4 sprite rows",
+      "Reason": "the reader refuses them for a missing exact-source layout approval; the volume writes no per-row record, so they cannot be named",
+      "NamedIn": "count only; contract in resource-evidence-contracts.md section 1",
+      "IncludedInTotals": true
+    },
+    "BLOCKED": {
+      "Set": "1,009 .bcfg rows of build b-251d452f2153",
+      "Reason": "the build is gone; both readable builds write all 3,718 .bcfg rows, so the entries cannot be named",
+      "NamedIn": "resource-regressions.csv R-006",
+      "IncludedInTotals": true
+    }
+  },
   "StatusVocabulary": [
     "PASS", "PARTIAL", "FAIL", "UNTESTED", "UNIMPLEMENTED", "BLOCKED", "NOT_APPLICABLE", "STALE"
   ],
@@ -56,15 +93,15 @@
   "Outcomes": {
     "PASS": 3,
     "PARTIAL": 10,
-    "FAIL": 0,
-    "UNTESTED": 0,
+    "FAIL": 1,
+    "UNTESTED": 1,
     "UNIMPLEMENTED": 11,
     "BLOCKED": 1,
     "NOT_APPLICABLE": 0,
     "STALE": 4
   },
   "NamedFailures": {
-    "File": "docs/workbench/resource-failures.csv",
+    "File": "resource-failures.csv",
     "Rows": 1755,
     "ByClass": {
       "MES": 529,
@@ -72,10 +109,15 @@
       "STRUCTURE-REFUSED": 1141,
       "COUNTED-REFUSAL": 7
     },
-    "Note": "the 78 sprite rows are UNTESTED inside a PARTIAL family; the 12 wide version-4 sprite refusals cannot be named because the sprite volume writes no per-row failure file"
+    "Note": "the 12 wide version-4 sprite refusals are counted in resource-coverage.csv and cannot be named until the volume writes failures.csv"
   },
   "Regressions": {
-    "File": "docs/workbench/resource-regressions.csv",
+    "File": "resource-regressions.csv",
     "Rows": 10
+  },
+  "EvidenceContracts": {
+    "File": "resource-evidence-contracts.md",
+    "PerRowFailureFile": "failures.csv, 12 fields, one row per refused or skipped row",
+    "BcfgCapture": "files.csv with Written, SkipReason, WrittenPath, WrittenSHA256, plus a verified stage receipt"
   }
 }
