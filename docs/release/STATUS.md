@@ -22,16 +22,20 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 
 | Field | Value |
 |---|---|
-| Path | `%TEMP%\dqix-artifact\DQIXAssetExplorer.exe` (published by `Publish-DqixSingleFile.ps1`) |
-| Size | 299,582,294 bytes |
-| SHA-256 | `e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf` |
-| Version | `1.0.0+d3cf15a13f4f.d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea` (commit `d3cf15a`) |
+| Path | `%TEMP%\dqix-final\DQIXAssetExplorer.exe` (published by `Publish-DqixSingleFile.ps1`) |
+| Size | 299,598,678 bytes |
+| SHA-256 | `e02bb04a6099ed50cab37ecb4033b491cff37e31660937f7d9185ed8d5686b6b` |
+| Version | `1.0.0+d9a3c005bd62.d9a3c005bd62be52d1b0a01a6ae885cb42d3241e` (commit `d9a3c00`) |
 | Built by | `Publish-DqixSingleFile.ps1` on 2026-12-13, from a clean tree at a green gate |
 
-The 158,999,442-byte file at `c733619f...` is superseded. It carried no movie decoder and
+The 158,999,442-byte file at `c733619f...` is superseded: it carried no movie decoder and
 needed its nine `.cs` helpers beside it. The new file carries the decoder, the three reviewed
 data files, the preparation manifest and the nine helpers inside itself; the first start
 writes them into `<workspace>\Runtime\tools`, `contract` and `code`.
+
+The 299,582,294-byte file at `e7f46dfe...` (`d3cf15a`) is also superseded: it opened the
+folder chooser on every start with no argument. This file keeps the chosen workspace beside
+the program and opens it on the next start.
 
 **D-1 witness on that artifact, 2026-12-12.** The packaged exe was started from its publish folder,
 because the app reads its own `.cs` copies from beside the exe:
@@ -153,22 +157,31 @@ The gate ran on the head `7625390` and stayed green. A green gate on an older co
 
 ## GUI acceptance
 
-Measured on 2026-12-13 against the file of record, by its own hash: window handle 6,489,636, title
+Measured on 2026-12-13 against the file of record, by its own hash: window handle 5,900,796, title
 `DQIX private library - original images and previews`, 900 x 567, `PrintWindow` returned true, process
 alive at 110 s and responding, no `startup-error.txt`, window closed and no process left.
 
 Probes: `tests/qa/Probe-DqixArtifactWindow.ps1` (exit 0),
-`tests/qa/Probe-DqixNoPathStart.ps1` (exit 1, a finding). Raw output:
-`docs/release/evidence/artifact-probe-2026-12-13.txt`.
+`tests/qa/Probe-DqixNoPathStart.ps1` (exit 0, both starts). Raw output:
+`docs/release/evidence/artifact-probe-2026-12-13-record.txt`.
 
-**Finding: the start with no path does not find the prepared workspace.** A fresh copy of the file
-of record, alone in an empty folder, with no arguments and no workspace variable, opens the folder
-chooser `Choose the folder DQIX Asset Explorer keeps its data in.` and waits. It does not open the
-library, and it does not print `No workspace was chosen.`, because that sentence belongs to the
-modes that run with no window. This is by the current rule in `WorkspaceLocator`: the workspace comes
-from the parameter, `DQIX_WORKSPACE`, `DQIX_VIEWER_WORKSPACE`, `DQIX_DATA` beside the exe, a marked
-portable layout, or `workspace.json` beside the exe, and nothing is read from AppData. It is not
-patched here.
+**The start with no path is fixed and proved.** A start with no workspace argument, and no other
+source, opens the folder chooser. When the person chooses a folder and the app uses it, the app
+writes one small `workspace.json` beside the program with `Kind: "dqix-last-workspace"` and the
+folder it names. The next start reads it, so the same exe opens the same workspace and asks nothing.
+The record shares the contract's name and has a different Kind, so the two are never confused. A
+folder that cannot take the file is named in one sentence and the workspace stays open.
+
+Measured on a fresh copy of the file of record, alone in an empty folder:
+
+| Start | Result |
+|---|---|
+| First start, no argument | chooser opened (handle 7,867,288), folder chosen, library opened (handle 3,802,202), record written beside the exe |
+| Second start, no argument | library opened (handle 7,998,360), no chooser, 154,202 prepared files and 1,775,987,768 bytes the same before and after, 13 build records the same |
+
+The prepared data is compared by path, length and write time. The folders the app keeps its own
+state in are left out and named in the probe output; the window writes its own layout file there on
+every close.
 
 ## Coverage by type
 
@@ -199,10 +212,9 @@ patched here.
 7. Prove workspace confinement by path audit.
 8. Triage the CI workflows.
 9. Tag `v1.0.0-alpha.1` only when its gate passes.
-10. The start with no path (measured 2026-12-13, see GUI acceptance): a fresh copy of the file of
-    record opens the folder chooser instead of the prepared workspace. Decide the rule the owner
-    wants - a last-workspace record, a `DQIX_DATA` default, or the chooser kept and documented - and
-    prove it on a fresh copy. Not patched yet.
+10. ~~The start with no path~~ Done on 2026-12-13: the chosen workspace is kept beside the program
+    and the next start opens it with no chooser. Proved on a fresh copy of the file of record; see
+    GUI acceptance. Not proved: a folder that refuses the record file.
 
 ## Model count units
 

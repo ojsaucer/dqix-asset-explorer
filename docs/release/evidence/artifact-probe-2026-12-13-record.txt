@@ -1,0 +1,166 @@
+Artifact probe, second build, 2026-12-13
+========================================
+
+This section covers the build that carries the fix for the start with no path. It
+replaces the file of record above: 299,582,294 bytes at
+e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf is superseded.
+That file had the defect; this one is frozen and probed.
+
+The fix
+-------
+A start with no workspace argument, and no other source, opens the folder chooser.
+When a person chooses a folder and the app uses it, the app writes one small file
+beside the program:
+
+  {
+    "SchemaVersion": 1,
+    "Kind": "dqix-last-workspace",
+    "Workspace": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-proof\\ws",
+    "Created": "2026-12-13T10:17:01Z"
+  }
+
+It has the name of the workspace contract, workspace.json, and a different Kind, so a
+contract beside the code is never read as a record and a record is never read as a
+contract. The record is read before the DQIX_DATA folder and the portable layouts,
+because it is what the person chose last. When the folder that holds the program
+cannot take the file, one sentence names that folder and the workspace stays open.
+Source: src/DqixDesktop/Workspace/WorkspaceLocator.cs (ReadRecord, WriteRecord,
+ProcessFolder) and src/DqixDesktop/Program.cs (RecordWorkspace, RestartInsideWorkspace).
+
+Gate
+----
+Command: powershell -NoProfile -STA -ExecutionPolicy Bypass -File Test-DqixPublicReadiness.ps1
+Tree:    commit d9a3c005bd62, clean
+Output:  PASS: all 134 ROM-free readiness suites with 11 skip report(s). Local-ROM
+         clean-room validation remains a separate mandatory binary release gate.
+Exit:    0
+PASS lines: 627
+
+The 11 skip reports, each with the missing folder in its own sentence:
+
+  1. Test-DqixFontSealedExport.ps1        UNPACKED\data\data\pack_lv5\fi_s7.bin
+  2. Test-DqixGpcVerifier.ps1             UNPACKED\data\data\effect\ev99_liner.gp1
+  3. Test-DqixPreviewBackground.ps1       UNPACKED\data\data\pack_lv5
+  4. Test-DqixObg.ps1                     the research source-layout proof CSV
+                                          (its sentence wraps after "not accessible:", so the
+                                          gate's collected line ends there)
+  5. Test-DqixOverlayEvidence.ps1         UNPACKED\y9.bin
+  6. Test-DqixOptionalFonts.ps1           the generated FONT_MASK_LIBRARY fixture folder
+  7. Test-DqixPlayerPreviewRealSample.ps1 DQIX_DATA\evidence\player-model-samples-full-v2
+  8. Test-DqixPlayerPreviewWorkspaceInventory.ps1
+                                          DQIX_DATA\evidence\index\equipment-inventory-index.json
+  9. Test-DqixTextureCoverage.ps1         TEXTURE_EFFECTS\assets\a000005\files\ev999993200.nsbmd
+                                          (its sentence wraps after "fixture missing:", so the
+                                          gate's collected line ends there)
+ 10. Test-DqixTextureCoverage.ps1         the same fixture, named again by the SKIPPED line
+ 11. Test-DqixTextureEvidence.ps1         UNPACKED\data\data\ani\arrow0.spr
+
+Two of the eleven wrap inside the gate's line-by-line collection. The message each
+suite prints names the folder in full; the wrap is the console width, not a missing
+name. No skip is anonymous.
+
+Artifact
+--------
+Path:          C:\Users\johnn\AppData\Local\Temp\dqix-final\DQIXAssetExplorer.exe
+Bytes:         299,598,678
+SHA-256:       e02bb04a6099ed50cab37ecb4033b491cff37e31660937f7d9185ed8d5686b6b
+Commit:        d9a3c005bd62 (d9a3c005bd62be52d1b0a01a6ae885cb42d3241e)
+ProductVersion: 1.0.0+d9a3c005bd62.d9a3c005bd62be52d1b0a01a6ae885cb42d3241e
+Published by:  Publish-DqixSingleFile.ps1, from the clean tree at the green gate above
+
+Probe 1: the window, by hash
+----------------------------
+Command:
+  powershell -NoProfile -STA -ExecutionPolicy Bypass
+    -File tests/qa/Probe-DqixArtifactWindow.ps1
+    -Exe <file above> -Workspace %TEMP%\dqix-proof\ws
+    -ExpectedSHA256 e02bb04a... -AliveSeconds 110
+
+Output (exit 0):
+  file: C:\Users\johnn\AppData\Local\Temp\dqix-final\DQIXAssetExplorer.exe
+  bytes: 299598678
+  sha256: e02bb04a6099ed50cab37ecb4033b491cff37e31660937f7d9185ed8d5686b6b
+  expected sha256: e02bb04a6099ed50cab37ecb4033b491cff37e31660937f7d9185ed8d5686b6b
+  ProductVersion: 1.0.0+d9a3c005bd62.d9a3c005bd62be52d1b0a01a6ae885cb42d3241e
+  launched process id: 8228 exited: False
+  window process id: 22348 started: 03:14:55
+  window handle: 5900796
+  window title: DQIX private library - original images and previews
+  window visible: True
+  window rect: 190,53 900 x 567
+  printwindow: True
+  picture: C:\Users\johnn\AppData\Local\Temp\dqix-final-window.png (53905 bytes)
+  startup-error file: False
+  alive after 110s: True
+  window handle after 110s: 5900796
+  responding: True
+  closed: True
+  handle after close: 0
+  RESULT: PASS
+
+Probes 2 and 3: the two starts with no path, on the same hash
+-------------------------------------------------------------
+Command:
+  powershell -NoProfile -STA -ExecutionPolicy Bypass
+    -File tests/qa/Probe-DqixNoPathStart.ps1
+    -Exe <file above> -ExpectedSHA256 e02bb04a... -Workspace %TEMP%\dqix-proof\ws
+
+Output (exit 0):
+  source file: C:\Users\johnn\AppData\Local\Temp\dqix-final\DQIXAssetExplorer.exe
+  copy: C:\Users\johnn\AppData\Local\Temp\dqix-nopath-68377bcdc84346dd85e8ba10ff2bd27e\app\DQIXAssetExplorer.exe
+  copy sha256: e02bb04a6099ed50cab37ecb4033b491cff37e31660937f7d9185ed8d5686b6b
+  files beside the copy before any start: 1
+  record before any start: False
+  workspace variables: DQIX_WORKSPACE='' DQIX_VIEWER_WORKSPACE=''
+
+  --- start A: first start, no arguments ---
+  chooser window handle: 7867288
+  folder box: 7212110
+  chooser driven: the workspace path was put in the folder box and Enter was sent
+  select button: 8981384
+  chooser still open after the button: False
+  library window handle: 3802202
+  window titles after the choice: visible | DQIX private library - original images and previews ; ...
+  record after start A: True
+    { "SchemaVersion": 1, "Kind": "dqix-last-workspace", "Workspace": "C:\\Users\\johnn\\AppData\\Local\\Temp\\dqix-proof\\ws", "Created": "2026-12-13T10:17:01Z" }
+  start A closed: True
+
+  --- data before start B ---
+  folders left out as application state: Runtime, Diagnostics, Settings, Cache, Staging, Exports, VIEWER_USER_DATA, startup-cache, Roms
+  prepared files walked: 154202
+  prepared bytes walked: 1775987768
+  path/length/time manifest sha256: 05606bdceed9ff9b5de232ae1581bdb74586a1b5853353b10e586998d8b2c9f0
+  records read: 13, sha256: 04dcb15f39a369125b29cef007af029454a8c465e98ab9f6de8f72e1d207813b
+
+  --- start B: second start, no arguments ---
+  library window handle: 7998360
+  chooser seen during start B: False
+  window titles during start B: visible | DQIX private library - original images and previews ; ...
+  library still there after 3 s: True
+  start B closed: True
+  prepared files walked after start B: 154202
+  manifest after start B sha256: 05606bdceed9ff9b5de232ae1581bdb74586a1b5853353b10e586998d8b2c9f0
+  same paths, lengths and times: True
+  records after start B sha256: 04dcb15f39a369125b29cef007af029454a8c465e98ab9f6de8f72e1d207813b
+  same record bytes: True
+
+  start A (chooser, choose, open, record written): PASS
+  start B (record read, no chooser, same files): PASS
+  RESULT: PASS
+
+What the two starts prove, and what they do not
+-----------------------------------------------
+- The first start of a copy with nothing beside it does open the chooser, and the app
+  does use the folder the chooser returns.
+- The app writes the record beside that copy, and the second start of the same copy
+  opens the library with no chooser and with no argument.
+- The prepared files are the same before and after the second start: 154,202 files and
+  1,775,987,768 bytes, by path, length and write time, and the 13 records of the build
+  hash the same. The folders the app keeps its own state in are not part of that count,
+  and the probe names them.
+- The window writes its own layout file (VIEWER_USER_DATA\preferences\shell-layout.json)
+  on every close. That file is application state, not prepared data; it is one of the
+  folders left out.
+- Not proved here: a folder that refuses the record file (the sentence path was not
+  driven on this machine), a second build on a different ROM, movie playback, and the
+  owner's three window performance rows.

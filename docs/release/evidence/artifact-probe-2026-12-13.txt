@@ -1,6 +1,10 @@
 Artifact probe, 2026-12-13
 ==========================
 
+SUPERSEDED later the same day by artifact-probe-2026-12-13-record.txt. The file probed
+below (e7f46dfe...) opened the folder chooser on every start with no argument; that
+finding is the reason for the second build.
+
 File of record
 --------------
 Path:          C:\Users\johnn\AppData\Local\Temp\dqix-artifact\DQIXAssetExplorer.exe
