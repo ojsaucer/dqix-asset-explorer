@@ -27,9 +27,9 @@
                   },
                   {
                       "File":  "DqixViewerStartup.cs",
-                      "ChangedLines":  22,
-                      "Hunks":  7,
-                      "DiffSHA256":  "63ab22121acbe8686fac4e7fa426184e275544ffd957d96e1ae3cebc93e37939"
+                      "ChangedLines":  20,
+                      "Hunks":  6,
+                      "DiffSHA256":  "6e5cc7aa9723e8f9c29abe0beda3d9d204bb26721c25555985dc2f2d242a9e3e"
                   }
               ]
 }

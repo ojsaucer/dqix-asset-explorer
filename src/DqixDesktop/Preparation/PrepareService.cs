@@ -58,7 +58,11 @@ namespace Dqix.Preparation
             PreparationIdentity identity = PreparationIdentityCalculator.Compute(sourceRoot, rom.SHA256);
 
             string scope = DqixRomImport.ResolveWorkspace(rom, workspaceRoot);
-            Directory.CreateDirectory(scope);
+            // The preparation owns this folder, so it makes it private before it writes anything under
+            // it: every folder below inherits a rule that names only this user and SYSTEM, on any volume
+            // that can hold one (F-22).
+            if (!DqixViewerStartup.PrivateWorkspaceFolder(scope))
+                progress("The folder cannot hold a current-user-only rule, so other accounts on this computer may read it: " + scope + ".");
             WriteScopeIdentity(scope, rom.SHA256);
             // A published single file carries its converter, its movie decoder, its preparation data and
             // its helper sources inside itself. Write them into the workspace before the first stage reads
@@ -71,7 +75,8 @@ namespace Dqix.Preparation
             }
 
             string data = Path.Combine(scope, identity.Build);
-            Directory.CreateDirectory(data);
+            if (!DqixViewerStartup.PrivateWorkspaceFolder(data))
+                progress("The folder cannot hold a current-user-only rule, so other accounts on this computer may read it: " + data + ".");
             // One preparation at a time per build: a second process is refused, so two runs cannot write
             // into the same stage folders. Everything an interrupted process left is put back first.
             using (PreparationLock held = PreparationLock.Acquire(data))

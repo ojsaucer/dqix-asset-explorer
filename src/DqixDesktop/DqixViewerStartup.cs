@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Dqix.Data;
@@ -214,22 +214,96 @@ public static class DqixViewerStartup
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         if (!Directory.Exists(path))
         {
-            var acl = new DirectorySecurity(); acl.SetAccessRuleProtection(true, false); acl.SetOwner(user);
-            foreach (SecurityIdentifier sid in new SecurityIdentifier[] { user, system })
-                acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            Directory.CreateDirectory(path); new DirectoryInfo(path).SetAccessControl(acl);
+            // The folder is made with its rule already in place. A folder made first and given the
+            // rule second keeps the rule its parent gave it when the volume refuses the second write,
+            // and the next start then refused the cache it had just made (F-22, a workspace on J:).
+            try { CreatePrivateDirectory(path, PrivateRules(user, system, true)); }
+            catch (Exception error)
+            {
+                if (!AllowSharedCache) throw new PrivateRuleUnavailableException(path, error);
+                Directory.CreateDirectory(path);
+            }
         }
         NoLinks(path);
-        var actual = new DirectoryInfo(path).GetAccessControl();
-        Check(actual.AreAccessRulesProtected && actual.GetOwner(typeof(SecurityIdentifier)).Equals(user), "Cache is not private/current-user owned.");
-        bool access = false;
+        if (AllowSharedCache) return;
+        if (!CurrentUserOnly(ReadPrivateAcl(path), user, system)) throw new PrivateRuleUnavailableException(path, null);
+    }
+
+    /// <summary>
+    /// True when the folder's effective rules let only the current user and SYSTEM in and the user holds
+    /// full control. A folder with no explicit rule takes every rule from a folder the preparation made
+    /// private, which is equally safe. A folder with an explicit rule must be protected from inheritance.
+    /// </summary>
+    static bool CurrentUserOnly(FileSystemSecurity actual, SecurityIdentifier user, SecurityIdentifier system)
+    {
+        if (actual == null || !actual.GetOwner(typeof(SecurityIdentifier)).Equals(user)) return false;
+        bool access = false, explicitRule = false;
         foreach (FileSystemAccessRule rule in actual.GetAccessRules(true, true, typeof(SecurityIdentifier)))
         {
+            if (!rule.IsInherited) explicitRule = true;
             if (rule.AccessControlType != AccessControlType.Allow) continue;
-            Check(rule.IdentityReference.Equals(user) || rule.IdentityReference.Equals(system), "Unexpected cache ACL principal.");
+            if (!rule.IdentityReference.Equals(user) && !rule.IdentityReference.Equals(system)) return false;
             if (rule.IdentityReference.Equals(user) && (rule.FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl) access = true;
         }
-        Check(access, "Cache has no current-user full-control grant.");
+        return access && (actual.AreAccessRulesProtected || !explicitRule);
+    }
+
+    static DirectorySecurity PrivateRules(SecurityIdentifier user, SecurityIdentifier system, bool owner)
+    {
+        DirectorySecurity acl = new DirectorySecurity();
+        acl.SetAccessRuleProtection(true, false);
+        if (owner) acl.SetOwner(user);
+        foreach (SecurityIdentifier sid in new SecurityIdentifier[] { user, system })
+            acl.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        return acl;
+    }
+
+    static FileSystemSecurity ReadPrivateAcl(string path)
+    {
+        return new DirectoryInfo(path).GetAccessControl();
+    }
+
+    static void CreatePrivateDirectory(string path, DirectorySecurity acl)
+    {
+        new DirectoryInfo(path).Create(acl);
+    }
+
+    /// <summary>
+    /// Creates one folder of a prepared workspace with the current-user-only rule already in place, so
+    /// every folder below it inherits that rule. False when the volume cannot hold the rule; the caller
+    /// reports it and the start asks the person before it uses such a folder.
+    /// </summary>
+    public static bool PrivateWorkspaceFolder(string path)
+    {
+        try
+        {
+            var user = WindowsIdentity.GetCurrent().User;
+            var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+            if (!Directory.Exists(path)) CreatePrivateDirectory(path, PrivateRules(user, system, true));
+            if (CurrentUserOnly(ReadPrivateAcl(path), user, system)) return true;
+            // A folder this application made before this rule existed is repaired in place. Writing the
+            // rule without the owner is what some volumes allow when they refuse the owner write.
+            new DirectoryInfo(path).SetAccessControl(PrivateRules(user, system, false));
+            return CurrentUserOnly(ReadPrivateAcl(path), user, system);
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>True when a person chose to keep a cache folder the volume cannot make private.</summary>
+    public static bool AllowSharedCache;
+
+    /// <summary>
+    /// The cache folder cannot hold a current-user-only rule. One sentence names the folder, what is
+    /// wrong and what the person can do; the window offers to continue or to choose another folder.
+    /// </summary>
+    public sealed class PrivateRuleUnavailableException : Exception
+    {
+        public readonly string Folder;
+        public PrivateRuleUnavailableException(string folder, Exception inner)
+            : base("Cannot use the cache " + folder + ". It is not private or current-user owned. Make the folder private for your user, or choose a workspace folder on a drive that allows folder permissions, then run again.", inner)
+        {
+            Folder = folder;
+        }
     }
     internal static string Hash(Stream stream, long length, CancellationToken token, Func<bool> requested = null)
     {

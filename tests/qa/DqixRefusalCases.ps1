@@ -95,7 +95,7 @@ function Invoke-DqixRefusalCases {
     [IO.File]::WriteAllBytes($bad, $bytes)
     $badOut = Join-Path $root 'damaged-out'
     $run = Invoke-DqixRefusalRun -Exe $Exe -Arguments @('-Gltf', $bad, '-Out', $badOut) -Seconds $Seconds
-    $expected = "Cannot read $bad. The model is damaged: MDL0 dictionary at 32 declares 0-byte entries."
+    $expected = "Cannot read $bad. The model file is damaged or cannot be read as a model: MDL0 dictionary at 28 declares 57054-byte entries. Choose a model file that is intact, then run again."
     $cases.Add((New-DqixRefusalCase 'F-07' 'damaged model input' $bad (Get-DqixRefusalFirstLine $run.Text) $expected $run.Exit @('damaged', 'MDL0', 'invalid data', 'decode') @('MDL0', 'declares', 'InvalidData', 'damaged', '0-byte')))
 
     if ($SkipWorkspaceCases) {
@@ -115,7 +115,7 @@ function Invoke-DqixRefusalCases {
         } finally {
             & icacls $pointer.FullName /remove:d $account | Out-Null
         }
-        $expected = "Cannot read $($pointer.FullName). Access is denied."
+        $expected = "Cannot read $($pointer.FullName). Access is denied. Choose a file or folder you can read, then run again."
         $cases.Add((New-DqixRefusalCase 'F-03' 'unreadable workspace pointer' $pointer.FullName (Get-DqixRefusalFirstLine $run.Text) $expected $run.Exit @('cannot read') @('denied', 'unreadable', 'cannot read')))
     }
 
@@ -133,7 +133,7 @@ function Invoke-DqixRefusalCases {
         }
         $after = (Get-Acl $cache).AreAccessRulesProtected
         $note = 'cache restored protected=' + $after + ' (was ' + $before + ')'
-        $expected = "Cannot use the cache $cache. It is not private or current-user owned."
+        $expected = "Cannot use the cache $cache. It is not private or current-user owned. Make the folder private for your user, or choose a workspace folder on a drive that allows folder permissions, then run again."
         $cases.Add((New-DqixRefusalCase 'F-02' 'cache is not private' $cache (Get-DqixRefusalFirstLine $run.Text) $expected $run.Exit @('cache', 'startup-cache') @('private', 'owned', 'inherited') $false $note))
     }
     return $cases

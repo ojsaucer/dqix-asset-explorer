@@ -26,28 +26,87 @@ namespace Dqix
         /// A read-only export folder, a folder already in use, a missing contract file and an unreadable
         /// checkpoint are ordinary situations, not defects, so they print a sentence and stop.
         /// </summary>
-        static int Refuse(Exception error, string args)
+        static int Refuse(Exception error, string[] args)
         {
-            string path = null;
-            FileNotFoundException missing = error as FileNotFoundException;
-            if (missing != null) path = missing.FileName;
-            if (String.IsNullOrEmpty(path))
-            {
-                Match quoted = Regex.Match(error.Message ?? "", "'([^']{3,})'|\"([^\"]{3,})\"");
-                if (quoted.Success) path = quoted.Groups[1].Success ? quoted.Groups[1].Value : quoted.Groups[2].Value;
-            }
-            if (String.IsNullOrEmpty(path)) path = "the path in the message below";
+            DqixViewerStartup.PrivateRuleUnavailableException privacy = error as DqixViewerStartup.PrivateRuleUnavailableException;
+            if (privacy != null) return SayRefusal(privacy.Message, error);
+            string path = RefusalPath(error, args);
             string sentence;
             if (error is UnauthorizedAccessException)
-                sentence = "Cannot write to " + path + ". That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.";
+            {
+                // A denied read names an existing file; a denied write names a folder.
+                sentence = File.Exists(path)
+                    ? "Cannot read " + path + ". Access is denied. Choose a file or folder you can read, then run again."
+                    : "Cannot write to " + path + ". That folder is read-only or another program holds it. Choose an empty folder you can write to, then run again.";
+            }
             else if (error is FileNotFoundException || error is DirectoryNotFoundException)
                 sentence = "Cannot read " + path + ". The file or folder is missing. Choose a prepared workspace that still holds it, then run again.";
+            else if ((error.Message ?? "").IndexOf("already holds files", StringComparison.OrdinalIgnoreCase) >= 0)
+                sentence = "Cannot write to " + path + ". It already holds files. Choose an empty folder, then run again.";
             else
-                sentence = "Cannot use " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
+                sentence = "Cannot read " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
+            return SayRefusal(sentence, error);
+        }
+
+        /// <summary>
+        /// A refusal is one sentence and exit code 2. The sentence names the path, says in plain words
+        /// what is wrong and says what the person can do next; the full error goes to the file so a
+        /// report can still show the cause.
+        /// </summary>
+        static int SayRefusal(string sentence, Exception error)
+        {
             Console.Error.WriteLine(sentence);
-            try { File.WriteAllText(DiagnosticFile("refusal.txt"), sentence + Environment.NewLine + Environment.NewLine + error.ToString()); }
+            try
+            {
+                File.WriteAllText(DiagnosticFile("refusal.txt"),
+                    sentence + Environment.NewLine + (error == null ? String.Empty : Environment.NewLine + error.ToString()));
+            }
             catch (Exception) { }
             return 2;
+        }
+
+        /// <summary>The path a refusal is about: the file the error named, then the path in its words, then the one on the command line.</summary>
+        static string RefusalPath(Exception error, string[] args)
+        {
+            FileNotFoundException missing = error as FileNotFoundException;
+            if (missing != null && !String.IsNullOrEmpty(missing.FileName)) return missing.FileName;
+            Match quoted = Regex.Match(error.Message ?? "", "'([^']{3,})'|\"([^\"]{3,})\"");
+            if (quoted.Success) return quoted.Groups[1].Success ? quoted.Groups[1].Value : quoted.Groups[2].Value;
+            foreach (string name in new string[] { "-Out", "-Gltf", "-Workspace", "-CheckpointPath" })
+            {
+                string value = Value(args, name);
+                if (!String.IsNullOrEmpty(value)) return value;
+            }
+            return "the file or folder named on the command line";
+        }
+
+        /// <summary>
+        /// Breaks a sentence into lines at spaces, so a dialog that sizes itself to its text never cuts
+        /// a long folder path off (F-22). A paragraph break in the text is kept.
+        /// </summary>
+        static string Wrapped(string text, int width = 72)
+        {
+            if (String.IsNullOrEmpty(text)) return String.Empty;
+            StringBuilder built = new StringBuilder();
+            foreach (string paragraph in text.Replace("\r\n", "\n").Split('\n'))
+            {
+                int used = 0;
+                foreach (string word in paragraph.Split(' '))
+                {
+                    if (word.Length == 0) continue;
+                    if (used > 0 && used + 1 + word.Length > width) { built.Append(Environment.NewLine); used = 0; }
+                    else if (used > 0) { built.Append(' '); used++; }
+                    built.Append(word); used += word.Length;
+                }
+                built.Append(Environment.NewLine);
+            }
+            return built.ToString().TrimEnd();
+        }
+
+        /// <summary>A refusal raised where no exception type fits: the sentence is already complete.</summary>
+        sealed class Refusal : Exception
+        {
+            public Refusal(string sentence) : base(sentence) { }
         }
 
         /// <summary>
@@ -120,9 +179,11 @@ namespace Dqix
             // before any window code can run.
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             try { return MainCore(args); }
-            catch (IOException error) { return Refuse(error, String.Join(" ", args)); }
-            catch (UnauthorizedAccessException error) { return Refuse(error, String.Join(" ", args)); }
-            catch (InvalidDataException error) { return Refuse(error, String.Join(" ", args)); }
+            catch (Refusal refusal) { return SayRefusal(refusal.Message, null); }
+            catch (DqixViewerStartup.PrivateRuleUnavailableException privacy) { return SayRefusal(privacy.Message, privacy); }
+            catch (IOException error) { return Refuse(error, args); }
+            catch (UnauthorizedAccessException error) { return Refuse(error, args); }
+            catch (InvalidDataException error) { return Refuse(error, args); }
             catch (InvalidOperationException error)
             {
                 // A sentence that already names a path is the intended refusal and needs no trace.
@@ -155,7 +216,9 @@ namespace Dqix
             if (restarted.HasValue) return restarted.Value;
             // From one file, with no base and no workspace to redirect the next start, a mode that must
             // run without a person would work from the host's system TEMP extraction. It stops instead.
-            if (IsBundle() && DqixRuntimeLayout.ExtractionBase() == null && !WorkspaceNamed(args) && HeadlessMode(args))
+            // The glTF export reads the file it is given and needs no workspace when that file carries
+            // its own textures, so it is not stopped here (F-23).
+            if (IsBundle() && DqixRuntimeLayout.ExtractionBase() == null && !WorkspaceNamed(args) && HeadlessMode(args) && !HasSwitch(args, "-Gltf"))
             {
                 Console.Error.WriteLine("No workspace was chosen. Pass -Workspace <folder>. This build runs from one file and has no extraction base yet: start it through the launcher (DQIXAssetExplorer.exe) or set DOTNET_BUNDLE_EXTRACT_BASE_DIR into the workspace.");
                 return 1;
@@ -283,7 +346,7 @@ namespace Dqix
             }
             catch (Exception failure)
             {
-                string text = "DQIX Asset Explorer could not start." + Environment.NewLine + Environment.NewLine + failure.Message;
+                string text = Wrapped("DQIX Asset Explorer could not start." + Environment.NewLine + Environment.NewLine + failure.Message);
                 if (headless)
                 {
                     Console.Error.WriteLine(text);
@@ -832,8 +895,8 @@ namespace Dqix
                 located = CheckpointLocator.Find(resolved.Workspace);
                 if (located == null || String.IsNullOrEmpty(located.Checkpoint))
                 {
-                    MessageBox.Show("Preparation finished but the workspace has no checkpoint." + Environment.NewLine + Environment.NewLine +
-                                    resolved.Workspace, "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(Wrapped("Preparation finished but the workspace has no checkpoint." + Environment.NewLine + Environment.NewLine +
+                                    resolved.Workspace), "DQIX Asset Explorer", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 3;
                 }
                 checkpoint = located.Checkpoint;
@@ -844,7 +907,32 @@ namespace Dqix
             string cache = Value(args, "-CacheDirectory");
             string phase = "";
             Action<string> progress = delegate(string message) { phase = message; };
-            StartupResult startup = StartupService.Open(resolved.Workspace, checkpoint, cache, CancellationToken.None, progress);
+            bool headlessRun = validateOnly || selfCheck || HeadlessMode(args);
+            StartupResult startup = null;
+            while (startup == null)
+            {
+                try { startup = StartupService.Open(resolved.Workspace, checkpoint, cache, CancellationToken.None, progress); }
+                catch (DqixViewerStartup.PrivateRuleUnavailableException privacy)
+                {
+                    if (headlessRun) throw;
+                    // One plain sentence and a plain choice: keep this folder, or pick another one. The
+                    // rule is never dropped without the person saying so (F-22).
+                    string question = Wrapped(privacy.Message) + Environment.NewLine + Environment.NewLine +
+                        Wrapped("Choose Yes to keep using this folder for the cache, or No to choose another folder.");
+                    if (MessageBox.Show(question, "DQIX Asset Explorer", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+                    {
+                        DqixViewerStartup.AllowSharedCache = true;
+                        continue;
+                    }
+                    using (FolderBrowserDialog pick = new FolderBrowserDialog())
+                    {
+                        pick.Description = "Choose a folder for the cache that this drive can make private.";
+                        pick.UseDescriptionForTitle = true;
+                        if (pick.ShowDialog() != DialogResult.OK || String.IsNullOrEmpty(pick.SelectedPath)) return 2;
+                        cache = pick.SelectedPath;
+                    }
+                }
+            }
             try
             {
                 DqixTextureViewer viewer = new DqixTextureViewer(startup.Library, Path.Combine(resolved.Workspace, "VIEWER_USER_DATA"));
@@ -2650,7 +2738,14 @@ namespace Dqix
                 Dqix.Working.WorkspaceResolution resolved = Dqix.Working.WorkspaceLocator.Resolve(workspace, AppDomain.CurrentDomain.BaseDirectory);
                 DqixGltfExport.Options = ModelOptionsFor(Path.Combine(resolved.Workspace), AppDomain.CurrentDomain.BaseDirectory);
             }
-            DqixGltfExport.Result result = DqixGltfExport.Export(modelPath, String.IsNullOrEmpty(clipPath) ? null : clipPath, output);
+            DqixGltfExport.Result result;
+            try { result = DqixGltfExport.Export(modelPath, String.IsNullOrEmpty(clipPath) ? null : clipPath, output); }
+            catch (InvalidDataException error)
+            {
+                // A damaged model is a refusal a person can cause, so it becomes one sentence that names
+                // the file, says what is wrong and says what to do next (F-07).
+                throw new Refusal("Cannot read " + modelPath + ". The model file is damaged or cannot be read as a model: " + error.Message + " Choose a model file that is intact, then run again.");
+            }
             string[] files = Directory.GetFiles(output);
             Array.Sort(files, StringComparer.Ordinal);
             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
