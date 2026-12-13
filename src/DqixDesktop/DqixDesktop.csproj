@@ -119,10 +119,16 @@
     <Compile Include="Shell\*.cs" />
   </ItemGroup>
   <!-- A published app without its FFmpeg would fall back to whatever converter PATH offers, which is
-       the failure this bundle exists to avoid. Say so at build time instead of at play time. -->
+       the failure this bundle exists to avoid. A one-file publish carries no fallback at all: the movie
+       page would be dead, so that publish is refused by name. A folder publish only warns, because it
+       can still carry the decoder as a file beside the exe. -->
   <Target Name="WarnMovieConverter" BeforeTargets="PrepareForPublish"
           Condition="'$(Configuration)' == 'Release' AND !Exists('..\..\tools\ffmpeg\ffmpeg.exe')">
     <Warning Text="tools\ffmpeg\ffmpeg.exe is missing: this publish carries no movie decoder and will fall back to PATH. See tools/ffmpeg/README.txt." />
+  </Target>
+  <Target Name="RefuseOneFileWithoutDecoder" BeforeTargets="PrepareForPublish"
+          Condition="'$(Configuration)' == 'Release' AND '$(PublishSingleFile)' == 'true' AND !Exists('..\..\tools\ffmpeg\ffmpeg.exe')">
+    <Error Text="tools\ffmpeg\ffmpeg.exe is missing, so a one-file publish would carry no movie decoder and its movie page would not work. Put the pinned binary at tools\ffmpeg\ffmpeg.exe (see tools/ffmpeg/README.txt), then publish again. Nothing was published." />
   </Target>
   <!-- The preparation manifest ships beside the executable, so a shipped build computes stage keys
        from its own data. It is written from the stage table, so it cannot fall behind the code. -->

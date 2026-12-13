@@ -79,6 +79,13 @@ namespace Dqix.Working
 
         // The controls this page offers, named so a headless run can prove the set and a missing one
         // fails by name instead of leaving a gap nobody sees.
+        /// <summary>
+        /// What this build can do with a movie, in one plain sentence, or null when it can play one.
+        /// The page prints it, and a headless run can read it, so a build without its decoder is named
+        /// instead of leaving a panel that silently does nothing.
+        /// </summary>
+        public string DecoderState { get; private set; }
+
         public string ControlReport()
         {
             List<string> names = new List<string>();
@@ -89,7 +96,8 @@ namespace Dqix.Working
                 if (!String.IsNullOrEmpty(button.Name)) names.Add(button.Name);
             if (!String.IsNullOrEmpty(status.Name)) names.Add(status.Name);
             names.Sort(StringComparer.Ordinal);
-            return String.Join(",", names.ToArray()) + "; Player=" + (player != null) + " Exporter=" + (DqixMovieTools.Probe() != null);
+            return String.Join(",", names.ToArray()) + "; Player=" + (player != null) + " Exporter=" + (DqixMovieTools.Probe() != null)
+                + "; Decoder=" + (DecoderState == null ? "usable" : "unusable");
         }
         public static readonly string[] RequiredControls = new string[]
         {
@@ -114,6 +122,9 @@ namespace Dqix.Working
         {
             if (loaded || String.IsNullOrEmpty(workspace)) return;
             loaded = true;
+            // Asked before the scan, so a build without its decoder says so at once and not only when a
+            // person presses Play.
+            DecoderState = DqixMovieTools.PlainReason;
             if (loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
             loadCancellation = new CancellationTokenSource();
             CancellationToken token = loadCancellation.Token;
@@ -134,6 +145,8 @@ namespace Dqix.Working
                         status.Text = task.Status == TaskStatus.RanToCompletion
                             ? (rows.Count == 0 ? "Movies: no .mods movie sits in this workspace." : "Movies: " + rows.Count + " movie file(s) found.")
                             : "Movies: the scan did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
+                        if (DecoderState != null) status.Text = "Movies: " + DecoderState;
+                        if (rows.Count > 0) ShowSelected();
                     });
                 }
                 catch (InvalidOperationException) { }
@@ -162,11 +175,17 @@ namespace Dqix.Working
         void ShowSelected()
         {
             string path = list.SelectedItem as string;
-            play.Enabled = stop.Enabled = export.Enabled = path != null;
-            if (path == null) { details.Text = ""; return; }
+            // A movie can be described without a decoder, so Play and Export are what a missing decoder
+            // turns off. The reason is printed with the description, never left implicit.
+            bool canUse = DecoderState == null;
+            play.Enabled = canUse && path != null;
+            export.Enabled = canUse && path != null;
+            stop.Enabled = path != null;
+            if (path == null) { details.Text = DecoderState == null ? "" : DecoderState; return; }
             try
             {
-                details.Text = path + Environment.NewLine + Environment.NewLine + DqixMovieTools.Describe(path);
+                details.Text = path + Environment.NewLine + Environment.NewLine + DqixMovieTools.Describe(path)
+                    + (DecoderState == null ? "" : Environment.NewLine + Environment.NewLine + DecoderState);
                 status.Text = "Movies: selected " + Path.GetFileName(path);
             }
             catch (Exception error)
@@ -191,7 +210,7 @@ namespace Dqix.Working
         {
             player.Stop();
             frameTimer.Stop();
-            stop.Enabled = false;
+            stop.Enabled = list.SelectedItem != null;
             status.Text = "Movies: stopped after " + player.FramesShown + " frame(s).";
         }
 

@@ -98,6 +98,28 @@ public static class DqixMovieTools
         get { return Locate() != null ? null : Requirement; }
     }
 
+    /// <summary>
+    /// One plain sentence for a person, or null when this build can play a movie. The movie page prints
+    /// it at load and beside a refused Play or Export, so a build without its decoder says why instead
+    /// of showing a dead panel. It names the three cases: no binary, a binary that did not answer, and a
+    /// binary that answers but has no MODS demuxer or no MobiClip decoder.
+    /// </summary>
+    public static string PlainReason
+    {
+        get
+        {
+            string found = Locate();
+            if (found == null)
+                return "This build has no movie decoder, so movies cannot play or export. Put ffmpeg.exe in the workspace Runtime\\tools folder, or use a build that carries it.";
+            DqixFfmpegProbe asked = Probe();
+            if (asked == null)
+                return "The movie decoder at " + found + " did not answer, so movies cannot play or export.";
+            if (!asked.Usable)
+                return "The movie decoder at " + found + " cannot open a .mods movie: " + asked.Reason + ". Movies cannot play or export with it.";
+            return null;
+        }
+    }
+
     // What the binary can actually do, asked once and cached with the binary it describes. A .mods
     // file needs the `mods` demuxer for the container and the `mobiclip` decoder for the pictures;
     // a build with one and not the other is named as such instead of being called usable.

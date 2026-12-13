@@ -454,6 +454,9 @@ namespace Dqix
             Console.Out.WriteLine("converter: " + (converter ?? "not found"));
             if (converter != null) Console.Out.WriteLine("converter sha256: " + HashFile(converter));
             Console.Out.WriteLine("movie converter: " + (DqixMovieTools.Locate() ?? "not found"));
+            // The same sentence the movie page prints, so a build without its decoder is proved to say
+            // so in plain words without a window.
+            Console.Out.WriteLine("movie page: " + (DqixMovieTools.PlainReason ?? "a movie can play and export"));
             Console.Out.WriteLine("staging: " + DqixRuntimeLayout.StagingFolder);
             return converter == null ? 3 : 0;
         }
