@@ -107,6 +107,7 @@
                   "DqixMonsterRelationshipProvider.cs":  "A3",
                   "DqixMonsterRelationshipProvider.ps1":  "A3",
                   "DqixMovieTools.cs":  "A3",
+                  "DqixMovieResource.cs":  "A2",
                   "DqixNarc.cs":  "A1",
                   "DqixNitroCell.cs":  "A3",
                   "DqixNitroCellView.cs":  "A3",
