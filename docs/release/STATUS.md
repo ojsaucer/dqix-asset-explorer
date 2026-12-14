@@ -139,7 +139,7 @@ all six rows of the accepted build's catalog, then decoded each written file wit
 - Population: six `.mods` rows, every row's bytes and SHA-256 matched the file on disk, and every whole
   file was found in the ROM (6 of 6) at the offsets in `docs/specs/movies-family.md`.
 - App build that wrote them: `bin\Release\net10.0-windows\DQIXAssetExplorer.exe`, 162,816 bytes,
-  SHA-256 `C4612F6A1EB721F1474469B536DA779168E300036A985D769B6CE08B84DC6483`. The census names it.
+  SHA-256 `D590E78DE78966D55A081F9787A0E96C19520A31965611298334D384B55E158D`. The census names it.
 - Records: `docs/specs/movies-family.md` (contract and limits), `docs/release/census-movies.json`
   (machine-readable), `BACKLOG.md`, `CHANGELOG.md`.
 - **Sound is a named limit.** No path reads it: the container walk does not skip audio blocks, the

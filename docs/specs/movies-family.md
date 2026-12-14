@@ -72,7 +72,7 @@ Produced by the application's own export path (`DqixMovieTools.ExportMp4`, the m
 page calls) on 2026-12-14, from the build named in `docs/release/census-movies.json`:
 
 - App: `src\DqixDesktop\bin\Release\net10.0-windows\DQIXAssetExplorer.exe`, 162,816 bytes,
-  SHA-256 `C4612F6A1EB721F1474469B536DA779168E300036A985D769B6CE08B84DC6483`, version 1.0.0.0.
+  SHA-256 `D590E78DE78966D55A081F9787A0E96C19520A31965611298334D384B55E158D`, version 1.0.0.0.
 - FFmpeg: `tools\ffmpeg\ffmpeg.exe` beside the exe, version `N-129650-g2b5f17425f-20261208`,
   SHA-256 `6E1E81C2A3968D6BC365A6EE2ACD00578E8882751BD25B68DDBF13062B15D15D`, `mods` demuxer and
   `mobiclip` decoder both present.
@@ -90,7 +90,7 @@ size and rate were compared with the container's header. All six agree.
 | a006412 | 7,286,690 | `1CE29F56502AA2CE2FA934CCFD0755808B951130F1A49901A2E707C7FCFB3DFC` | 1,960 | 163.333333 s | 1,960 / 12 = 163.333333 s |
 
 Totals: 7,996 frames, 656.833333 s (10 min 56.8 s), 0 audio streams, 6 of 6 verified, 0 refused.
-The six files stay at `C:\Users\johnn\Desktop\v1-acceptance\movies-a2-b251v2\` with the census that
+The six files stay at `C:\Users\johnn\Desktop\v1-acceptance\movies-a2-b251v3\` with the census that
 names them. The MP4s are not committed: they are generated output, 34.7 MB together.
 
 Every MP4 is MPEG-4 Part 2 Simple Profile (`mp4v`), 256x192, at the source's rate, with one video

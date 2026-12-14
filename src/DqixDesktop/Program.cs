@@ -1965,6 +1965,8 @@ namespace Dqix
                     json.Append(", \"verified\": ").Append(movie.Export.Verified ? "true" : "false");
                     json.Append(", \"detail\": \"").Append(DqixMovieCensus.Escape(movie.Export.Detail)).Append("\"}");
                 }
+                // The export object is closed above; this closes the movie object itself.
+                json.Append("}");
             }
             json.Append("\n  ],\n");
             json.Append("  \"totals\": {\"movies\": ").Append(movies.Count.ToString(CultureInfo.InvariantCulture));
