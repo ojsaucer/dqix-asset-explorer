@@ -125,7 +125,8 @@ $asset.OccurrenceCount=2
 Write-Fixture $next $asset $occurrence
 Reject {Run-Checkpoint} 'occurrence count'
 $asset.OccurrenceCount=1
-$asset.Language='Unknown'
+# A language outside the accepted set (English, Neutral, de, es, fr, it, Unknown) must still be refused.
+$asset.Language='Japanese'
 Write-Fixture $next $asset $occurrence
 Reject {Run-Checkpoint} 'Invalid native canonical'
 $asset.Language='Neutral'
