@@ -106,6 +106,25 @@ try {
             Copy-Item -LiteralPath $from -Destination $to
         }
     }
+    # The stage key covers the C# body of every stage, so the synthetic source root carries the real
+    # preparation sources. Without them the identity cannot be computed and no stage runs.
+    [void][IO.Directory]::CreateDirectory((Join-Path $stageSource 'src\DqixDesktop'))
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation') -Destination (Join-Path $stageSource 'src\DqixDesktop') -Recurse
+    # The copy is taken from the live folder at run time, and every copied file is hashed against its
+    # source before a stage runs. A fixture copy that differs from src\DqixDesktop\Preparation by one
+    # byte fails here, so this check cannot drift away from the code it is meant to exercise.
+    $bodySource = Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation'
+    $bodyCopy = Join-Path $stageSource 'src\DqixDesktop\Preparation'
+    $bodySourceFiles = @(Get-ChildItem -LiteralPath $bodySource -File -Recurse)
+    $bodyCopyFiles = @(Get-ChildItem -LiteralPath $bodyCopy -File -Recurse)
+    $bodyDrift = [Math]::Abs($bodyCopyFiles.Count - $bodySourceFiles.Count)
+    foreach ($bodyFile in $bodySourceFiles) {
+        $relative = $bodyFile.FullName.Substring($bodySource.Length).TrimStart('\')
+        $twin = Join-Path $bodyCopy $relative
+        if (-not (Test-Path -LiteralPath $twin -PathType Leaf)) { $bodyDrift++; continue }
+        if ((Get-FileHash -LiteralPath $bodyFile.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $twin -Algorithm SHA256).Hash) { $bodyDrift++ }
+    }
+    Assert 'the fixture carries the real preparation sources, byte for byte' ($bodyDrift -eq 0)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'apicula-latest-windows') -Destination $stageSource -Recurse
     Set-Content -LiteralPath (Join-Path $stageSource 'dqix-sprite-layout-evidence.json') -Value '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}' -Encoding UTF8 -NoNewline
     $sourceFiles = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\files.csv') -TotalCount 2)
