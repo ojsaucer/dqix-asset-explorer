@@ -1,0 +1,195 @@
+name: Release build
+
+# One job only, on purpose. GitLab stays the development and test gate; this workflow builds the
+# single exe on GitHub's own Windows runner and attaches it to a DRAFT GitHub Release. It runs no
+# suite and no gate, because that work belongs to GitLab.
+#
+# Why here: no large file can leave the owner's PC. Three programs and three TLS stacks all broke
+# mid-send on a 300 MB upload, so a publish from that machine is not possible.
+#
+# Triggers: a manual run, or a tag that looks like a release. A branch push does nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      gitlab_sha256:
+        description: 'sha256 of the GitLab-built exe for this same commit, for the notes (leave empty if none)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v1.0.0-*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the commit this run was started on
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install the pinned .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+
+      # The same pins as ci/Get-DqixToolchain.ps1. This runner has a good network, so the download
+      # is fine here; the bytes still have to match, or the job stops before it builds anything.
+      # Apicula is deliberately not fetched: it has no dated release to pin, the publish does not
+      # use it, and its hash is recorded in the receipt for the record.
+      - name: Restore the pinned FFmpeg and prove both hashes
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip'
+          $archiveBytes = 179597070
+          $archiveSha = '358467820200295c208e2c58c42f8abb810b998fd794fc80ac41350bb865d048'
+          $exeBytes = 139274240
+          $exeSha = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
+          $work = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          New-Item -ItemType Directory -Path $work -Force | Out-Null
+          $archive = Join-Path $work 'ffmpeg.zip'
+          Write-Host ('GET ' + $url)
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
+          $watch.Stop()
+          $archiveFile = Get-Item -LiteralPath $archive
+          $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host ('   archive bytes   ' + $archiveFile.Length + '  (pin ' + $archiveBytes + ')')
+          Write-Host ('   archive sha256  ' + $archiveHash)
+          Write-Host ('   download time   ' + [int]$watch.Elapsed.TotalSeconds + ' s')
+          if ($archiveFile.Length -ne $archiveBytes) { throw ('TOOLCHAIN FAILED: the archive is ' + $archiveFile.Length + ' bytes, the pin is ' + $archiveBytes + '. Nothing was installed.') }
+          if ($archiveHash -ne $archiveSha) { throw ('TOOLCHAIN FAILED: the archive sha256 is ' + $archiveHash + ', the pin is ' + $archiveSha + '. Nothing was installed.') }
+          $extract = Join-Path $work 'extract'
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $found = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'ffmpeg.exe' | Select-Object -First 1)
+          if ($found.Count -eq 0) { throw 'TOOLCHAIN FAILED: the archive holds no ffmpeg.exe.' }
+          $exeItem = Get-Item -LiteralPath $found[0].FullName
+          $exeHash = (Get-FileHash -LiteralPath $found[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host ('   exe bytes       ' + $exeItem.Length + '  (pin ' + $exeBytes + ')')
+          Write-Host ('   exe sha256      ' + $exeHash)
+          if ($exeItem.Length -ne $exeBytes) { throw ('TOOLCHAIN FAILED: ffmpeg.exe is ' + $exeItem.Length + ' bytes, the pin is ' + $exeBytes + '. Nothing was installed.') }
+          if ($exeHash -ne $exeSha) { throw ('TOOLCHAIN FAILED: ffmpeg.exe sha256 is ' + $exeHash + ', the pin is ' + $exeSha + '. Nothing was installed.') }
+          $target = Join-Path $env:GITHUB_WORKSPACE 'tools\ffmpeg'
+          New-Item -ItemType Directory -Path $target -Force | Out-Null
+          Copy-Item -LiteralPath $found[0].FullName -Destination (Join-Path $target 'ffmpeg.exe') -Force
+          $installed = (Get-FileHash -LiteralPath (Join-Path $target 'ffmpeg.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($installed -ne $exeSha) { throw ('TOOLCHAIN FAILED: the installed copy is ' + $installed + '.') }
+          Write-Host 'TOOLCHAIN: PASS'
+
+      # The same command package:portable runs. Nothing else builds the exe.
+      - name: Publish the single exe
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Publish-DqixSingleFile.ps1 -Output $out
+          if ($LASTEXITCODE -ne 0) { throw ('Publish-DqixSingleFile.ps1 exited ' + $LASTEXITCODE + '.') }
+          $exe = Join-Path $out 'DQIXAssetExplorer.exe'
+          if (!(Test-Path -LiteralPath $exe)) { throw ('no DQIXAssetExplorer.exe in ' + $out) }
+
+      - name: Write the receipt and the .sha256 file
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'dist'
+          $exe = Join-Path $out 'DQIXAssetExplorer.exe'
+          $sha = $env:GITHUB_SHA
+          $short = $sha.Substring(0, 12)
+          $item = Get-Item -LiteralPath $exe
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $version = [string]$item.VersionInfo.ProductVersion
+          if ([string]::IsNullOrWhiteSpace($version)) { throw 'the exe has no ProductVersion.' }
+          $dotnet = (& dotnet --version).Trim()
+          $image = [string]$env:ImageOS
+          $imageVersion = [string]$env:ImageVersion
+          if ([string]::IsNullOrWhiteSpace($image)) { $image = 'windows-latest' }
+          $receipt = [ordered]@{
+            SchemaVersion = 1
+            Source        = 'github-actions'
+            Commit        = $sha
+            ShortCommit   = $short
+            Version       = $version
+            AssetName     = ('DQIXAssetExplorer-' + $short + '.exe')
+            Bytes         = $item.Length
+            Sha256        = $hash
+            DotnetSdk     = $dotnet
+            RunnerImage   = $image
+            RunnerVersion = $imageVersion
+            Apicula       = [ordered]@{ Sha256 = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'; Used = $false }
+            FfmpegArchive = [ordered]@{
+              Url    = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip'
+              Bytes  = 179597070
+              Sha256 = '358467820200295c208e2c58c42f8abb810b998fd794fc80ac41350bb865d048'
+            }
+            FfmpegExe     = [ordered]@{
+              Bytes  = 139274240
+              Sha256 = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
+              InstalledSha256 = (Get-FileHash -LiteralPath (Join-Path $env:GITHUB_WORKSPACE 'tools\ffmpeg\ffmpeg.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+            }
+            BuiltAtUtc    = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            RunUrl        = ($env:GITHUB_SERVER_URL + '/' + $env:GITHUB_REPOSITORY + '/actions/runs/' + $env:GITHUB_RUN_ID)
+          }
+          $receiptPath = Join-Path $out 'release-receipt.json'
+          ($receipt | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $receiptPath -Encoding ASCII
+          $asset = Join-Path $out $receipt.AssetName
+          Copy-Item -LiteralPath $exe -Destination $asset -Force
+          $assetHash = (Get-FileHash -LiteralPath $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($assetHash -ne $hash) { throw ('the release copy is ' + $assetHash + ', the built file is ' + $hash + '.') }
+          Set-Content -LiteralPath ($asset + '.sha256') -Value ($hash + '  ' + $receipt.AssetName) -Encoding ASCII
+          Write-Host ('version   ' + $version)
+          Write-Host ('commit    ' + $sha)
+          Write-Host ('bytes     ' + $item.Length)
+          Write-Host ('sha256    ' + $hash)
+          Write-Host ('dotnet    ' + $dotnet)
+          Write-Host ('runner    ' + $image + ' ' + $imageVersion)
+          Write-Host ('receipt   ' + $receiptPath)
+          Set-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'release-meta.txt') -Value @($sha, $short, $version, $hash, $asset) -Encoding ASCII
+
+      # A draft, always. It is never published by this workflow and never created as a published
+      # release, even when every upload succeeds.
+      - name: Create the draft release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLAB_SHA256: ${{ inputs.gitlab_sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $meta = @(Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'release-meta.txt'))
+          $sha = $meta[0]; $short = $meta[1]; $version = $meta[2]; $hash = $meta[3]; $asset = $meta[4]
+          $tag = 'v1.0.0-' + $short
+          $gitlab = ([string]$env:GITLAB_SHA256).Trim()
+          $compare = if ($gitlab) { $gitlab } else { 'not recorded for this commit' }
+          $notes = @(
+            ('DQIX Asset Explorer ' + $version),
+            '',
+            ('This binary was built by GitHub Actions on commit ' + $sha + '.'),
+            '',
+            ('SHA-256 of this build: ' + $hash),
+            ('SHA-256 of the GitLab build of the same commit: ' + $compare),
+            'The two hashes are expected to differ because they are separate builds of the same source.',
+            '',
+            ('Version: ' + $version),
+            ('Runner image: ' + [string]$env:ImageOS + ' ' + [string]$env:ImageVersion),
+            ('Run: ' + $env:GITHUB_SERVER_URL + '/' + $env:GITHUB_REPOSITORY + '/actions/runs/' + $env:GITHUB_RUN_ID),
+            '',
+            'This release is a draft until the owner accepts it. Release acceptance stays a person''s decision on GitLab.'
+          )
+          $notesPath = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -LiteralPath $notesPath -Value $notes -Encoding UTF8
+          Write-Host ('tag      ' + $tag)
+          Write-Host ('asset    ' + $asset)
+          Write-Host ('notes    ' + $notesPath)
+          & gh release create $tag $asset ($asset + '.sha256') (Join-Path $env:GITHUB_WORKSPACE 'dist\release-receipt.json') --draft --target $sha --title ('DQIX Asset Explorer ' + $version) --notes-file $notesPath
+          if ($LASTEXITCODE -ne 0) { throw ('gh release create exited ' + $LASTEXITCODE + '. Nothing was published.') }
+          $state = (& gh release view $tag --json isDraft,url,name,assets --jq '.isDraft|tostring' 2>&1)
+          $url = (& gh release view $tag --json url --jq '.url' 2>&1)
+          $assets = (& gh release view $tag --json assets --jq '.assets[] | .name + " " + (.size|tostring)' 2>&1)
+          Write-Host ('release  ' + $url)
+          Write-Host ('draft    ' + $state)
+          foreach ($line in @($assets)) { Write-Host ('   asset  ' + $line) }
+          if ($state.Trim() -ne 'true') { throw 'the release is not a draft; a draft is required.' }
