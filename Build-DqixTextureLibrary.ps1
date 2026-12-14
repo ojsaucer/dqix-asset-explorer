@@ -9,7 +9,9 @@ SourceSHA256,ArchiveChain,ReplacementMetadata,Subcategory,LanguageEvidence,
 ReplacementReadiness are optional and forwarded verbatim (including JSON strings).
 Relative ImagePath values resolve against the candidate CSV, not the working directory.
 The evidence collector is responsible for source-layout/palette eligibility. This builder
-additionally admits only English/Neutral runtime records. Unknown language and unique
+admits English/Neutral runtime records, and sprite parts in French, Spanish, German or
+Italian, because the ROM ships those languages; the candidates stage drops a non-English
+sprite part when its bytes equal the English member's bytes. Unknown language and unique
 development copies enter review. Existing output directories are never overwritten.
 ReviewPath optionally imports collector review rows, preserving their complete fields
 inside OriginalReview. No raw exports are changed and no full extraction is performed.
@@ -49,7 +51,7 @@ $occurrences = New-Object 'System.Collections.Generic.List[object]'
 $reviews = New-Object 'System.Collections.Generic.List[object]'
 $groups = @{}
 $usedNames = @{}
-$counts = @{ LanguageExcluded = 0; DevelopmentOnly = 0; InvalidImages = 0; CopyFailures = 0; VerifiedCopies = 0; RuntimeAdmitted = 0; DevelopmentAliases = 0 }
+$counts = @{ LanguageExcluded = 0; DevelopmentOnly = 0; InvalidImages = 0; CopyFailures = 0; VerifiedCopies = 0; RuntimeAdmitted = 0; DevelopmentAliases = 0; NonEnglishSpriteParts = 0 }
 function Field($row, [string]$name) {
     $property = $row.PSObject.Properties[$name]
     if ($null -eq $property) { return '' }
@@ -77,12 +79,16 @@ foreach ($index in [DqixTextureCatalog]::OrderPrepared($prepared)) {
     $CancellationToken.ThrowIfCancellationRequested()
     $row = $prepared[$index]
     $language = $row.Language
-    if ($language -ine 'English' -and $language -ine 'Neutral') {
+    # A sprite part in French, Spanish, German or Italian is an applicable resource. The candidates stage
+    # already dropped the ones whose bytes equal the English member's bytes.
+    $readableLanguage = ($language -ieq 'English' -or $language -ieq 'Neutral')
+    if (!$readableLanguage -and $row.Kind -ne 'sprite-part') {
         $counts.LanguageExcluded++
         $reason = if ($language -ieq 'Unknown' -or -not $language) { 'language-unknown-review' } else { 'non-English-excluded' }
         Review $row $reason
         continue
     }
+    if (!$readableLanguage) { $counts.NonEnglishSpriteParts++ }
     $image = $row.ImagePath
     if (-not [IO.Path]::IsPathRooted($image)) { $image = Join-Path $basePath $image }
     try { $pixels = [DqixTextureCatalog]::Read($image) }
@@ -179,7 +185,7 @@ $summary = [ordered]@{
     CanonicalAssets = $assets.Count; Occurrences = $occurrences.Count
     ExactDuplicatesMerged = $occurrences.Count - $assets.Count
     RuntimeAdmitted = $counts.RuntimeAdmitted; DevelopmentAliases = $counts.DevelopmentAliases
-    LanguageExcluded = $counts.LanguageExcluded; DevelopmentOnlyExcluded = $counts.DevelopmentOnly
+    LanguageExcluded = $counts.LanguageExcluded; NonEnglishSpriteParts = $counts.NonEnglishSpriteParts; DevelopmentOnlyExcluded = $counts.DevelopmentOnly
     InvalidImages = $counts.InvalidImages; CollectorReview = $upstreamReview.Count; ReviewRows = $reviews.Count
     CopyFailures = $counts.CopyFailures; VerifiedCopies = $counts.VerifiedCopies; FullResolutionPngs = $fullResolutionPngs
     Categories = [ordered]@{}
