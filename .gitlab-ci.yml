@@ -6,8 +6,9 @@
 # run the same six stages with one implementation each. Nothing here uploads, publishes or
 # releases anything on its own.
 #
-# BEFORE THIS CAN RUN, all of the following must be true on the GitLab project. None of it
-# is true yet, and none of it is guessed below.
+# BEFORE THIS CAN RUN, all of the following must be true on the GitLab project. Items 1, 2
+# and 3 are now measured on the project runner; the owner's identity verification and item
+# 5 are not settled. Nothing below is guessed.
 #
 #   1. Runner type. A GitLab Runner on Windows with the `windows` tag, using the `shell`
 #      executor (not docker). Windows containers are not assumed. The runner must be
@@ -15,10 +16,15 @@
 #   2. Runner software. Windows PowerShell 5.1 (`powershell.exe`), Git 2.30 or newer, and
 #      .NET SDK 10.0.405 either preinstalled or installable by the job. The pipeline pins
 #      the SDK and stops on another version.
-#   3. Verification. The runner must be able to download the two pinned build inputs:
-#      `DQIX_APICULA_URL` and `DQIX_FFMPEG_URL` must be set as project variables, because
-#      the repository does not carry those binaries. Each download is checked against a
-#      SHA-256 written into ci/Get-DqixToolchain.ps1; a different file is rejected.
+#   3. Build inputs. Only one input is a download. Apicula is a fixed file and is never
+#      downloaded: it must sit at apicula-latest-windows/apicula.exe before the job starts,
+#      and ci/Get-DqixToolchain.ps1 checks it against the SHA-256 pin inside that script and
+#      stops on any other bytes. The upstream apicula link is a rolling release, so it is
+#      deliberately unused and no variable points at it. FFmpeg is downloaded once from
+#      `DQIX_FFMPEG_URL`, which names the dated release autobuild-2026-12-08-12-40; those
+#      bytes cannot change, and the download is checked against its pin. Measured
+#      2026-12-14: the apicula file is on the owner's PC at the pinned hash but no branch
+#      tracks it, so a fresh clone or a clean runner folder must be given the file.
 #   4. Compute allowance. The gate starts a fresh PowerShell process for each of 134 suites
 #      and the package stage writes a single-file executable of about 300 MB. Plan for a
 #      job timeout of at least 90 minutes for `test` and 60 for `package`, and for roughly

@@ -2,18 +2,25 @@
 Puts the two pinned build inputs in place and proves they are the right bytes.
 
 .DESCRIPTION
-The repository does not commit `apicula-latest-windows/apicula.exe` or
-`tools/ffmpeg/ffmpeg.exe`: one is a third-party binary and the other is 139 MB. A fresh
-clone therefore has neither, and a ROM-dependent suite fails about one third of the way
-through the gate. This script closes that gap without trusting a download: every file is
-checked against a SHA-256 that is written into the script, and a mismatch stops the run.
+A fresh clone carries neither `apicula-latest-windows/apicula.exe` nor
+`tools/ffmpeg/ffmpeg.exe`, and a ROM-dependent suite fails about one third of the way
+through the gate without them. This script closes that gap without trusting a download:
+every file is checked against a SHA-256 that is written into the script, and a mismatch
+stops the run.
 
-The download addresses are not guessed. Apicula ships as the upstream continuous Windows
-build from https://github.com/scurest/apicula; FFmpeg is the LGPL build recorded in
-tools/ffmpeg/README.txt. Because neither address is recorded in this repository yet, the
-script takes them from the environment and stops with a clear message when they are
-missing. Fill them once, on the runner or in the pipeline variables, and the check is
-then permanent and automatable.
+The two inputs are not the same kind of input.
+
+- Apicula is a fixed file and is never downloaded. Its bytes are pinned below, it must be
+  placed at `apicula-latest-windows/apicula.exe` before the run, and this script only
+  checks it. The upstream address is the rolling `continuous` release; those bytes move,
+  so the link is deliberately unused and no variable points at it. Measured 2026-12-14:
+  the file is present on the owner's PC at the pinned hash, but `.gitignore` excludes that
+  path and no branch tracks the blob, so a fresh clone or a clean runner folder must be
+  given the file.
+- FFmpeg is a download from a dated release whose bytes cannot change. It comes from
+  `DQIX_FFMPEG_URL`, and the download is checked against the pin below.
+
+Each pin was taken from a real file that was hashed on this PC.
 
 .PARAMETER RepoRoot
 The tree to fill. Defaults to the parent of this script's folder.
@@ -22,8 +29,7 @@ The tree to fill. Defaults to the parent of this script's folder.
 Where downloaded archives are kept. Defaults to the system temp folder.
 
 .EXAMPLE
-$env:DQIX_APICULA_URL = 'https://.../apicula-latest-windows.zip'
-$env:DQIX_FFMPEG_URL   = 'https://.../ffmpeg-lgpl.zip'
+$env:DQIX_FFMPEG_URL = 'https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip'
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Get-DqixToolchain.ps1
 #>
 [CmdletBinding()]
@@ -40,12 +46,12 @@ if ([string]::IsNullOrWhiteSpace($ArchivesDirectory)) { $ArchivesDirectory = [IO
 $tools = @(
     @{
         Name      = 'Apicula'
-        Variable  = 'DQIX_APICULA_URL'
-        Url       = $env:DQIX_APICULA_URL
+        Url       = ''
         Member    = 'apicula.exe'
         Target    = 'apicula-latest-windows/apicula.exe'
         Sha256    = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
         Reference = 'upstream continuous Windows build, https://github.com/scurest/apicula, 0BSD'
+        How       = 'Apicula is a fixed file and is never downloaded. Place the pinned binary at apicula-latest-windows/apicula.exe before the run. The upstream continuous release moves, so it is deliberately unused.'
     },
     @{
         Name      = 'FFmpeg'
@@ -55,6 +61,7 @@ $tools = @(
         Target    = 'tools/ffmpeg/ffmpeg.exe'
         Sha256    = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
         Reference = 'N-129650-g2b5f17425f-20261208, LGPL v3, see tools/ffmpeg/README.txt'
+        How       = 'Set DQIX_FFMPEG_URL to the dated release autobuild-2026-12-08-12-40, or place the pinned binary at tools/ffmpeg/ffmpeg.exe.'
     }
 )
 
@@ -77,7 +84,7 @@ try {
             Write-Host ('WARN ' + $tool.Name + ' is present with hash ' + $hash + '; it will be replaced')
         }
         if ([string]::IsNullOrWhiteSpace([string]$tool.Url)) {
-            Fail ($tool.Name + ' is missing or wrong and ' + $tool.Variable + ' is not set. Set ' + $tool.Variable + ' to a download address for ' + $tool.Reference + ', or place the exact binary at ' + $tool.Target + '. This script will not invent an address and will not accept another build.')
+            Fail ($tool.Name + ' is missing or wrong at ' + $tool.Target + '. ' + $tool.How + ' This script will not accept another build.')
         }
         $archive = Join-Path $ArchivesDirectory ('dqix-' + $tool.Name.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N') + '.zip')
         Write-Host ('GET  ' + $tool.Name + ' from ' + $tool.Url)
