@@ -54,6 +54,10 @@ public static class DqixMapGeometryExport
         foreach (string path in new[] { result.ModelPath, result.CollisionPath, result.ReportPath })
             DqixExportRules.RequireNewFile(path, "map geometry file name");
 
+        // A stop or a failure must not leave a partial OBJ or JSON behind. The folder is fresh, so the
+        // whole of it is removed. Replayed from v1/01 c47e517.
+        try
+        {
         using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(options, mapId, token, null))
         {
             result.AmblPath = scene.AmblPath;
@@ -99,6 +103,12 @@ public static class DqixMapGeometryExport
             }
         }
         return result;
+        }
+        catch (Exception)
+        {
+            try { if (Directory.Exists(destination)) Directory.Delete(destination, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     static bool ValidName(string value)
