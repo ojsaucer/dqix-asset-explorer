@@ -2974,6 +2974,8 @@ namespace Dqix
             options.CodeDirectory = Path.GetFullPath(codeDirectory);
             options.CacheDirectory = Path.Combine(options.Workspace, "VIEWER_USER_DATA", "model-cache");
             DqixRuntimeLayout.EnsureBundledTools(options.Workspace);
+            DqixBundledSources.Materialize(options.Workspace);
+            options.CodeFolder = DqixBundledSources.CodeFolder;
             options.ConverterPath = DqixRuntimeLayout.FindConverter(options.Workspace, options.CodeDirectory);
             foreach (string name in new string[] { "DQIXAssetExplorer.exe", "DQIXAssetExplorer.dll", "DQIXAssetExplorer.deps.json", "DQIXAssetExplorer.runtimeconfig.json" })
             {

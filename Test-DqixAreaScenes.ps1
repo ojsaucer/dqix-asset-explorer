@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$OutputDirectory, [switch]$SkipRealAreas, [switch]$SkipUI)
+param([string]$OutputDirectory, [string]$Workspace, [switch]$SkipRealAreas, [switch]$SkipUI)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
 & "$PSScriptRoot\Initialize-DqixSymbolsHelpers.ps1"
@@ -27,15 +27,43 @@ Reject 'Out-of-range scene string rejects' {[DqixAreaScenes]::ReadScript($bad)}
 $bad=[byte[]]$scriptBytes.Clone();$bad[24]=65;$bad[25]=65;$bad[26]=65;$bad[27]=65
 Reject 'Unterminated scene string rejects' {[DqixAreaScenes]::ReadScript($bad)}
 if(!$SkipRealAreas){
+    # Map data comes from a prepared workspace, which already holds the unpacked tree the application
+    # reads. The repository root stays a fallback for a tree someone unpacked there by hand. Nothing
+    # here unpacks a ROM, copies ROM data into the repository, or writes any ROM-derived file.
+    $mapCandidates=@()
+    foreach($candidate in @($Workspace,$env:DQIX_WORKSPACE,$env:DQIX_VIEWER_WORKSPACE)){if($candidate){$mapCandidates+=$candidate}}
+    $mapCandidates+=$PSScriptRoot
+    $MapTree=$null;$mapWorkspace=$null;$mapTried=@()
+    foreach($candidate in $mapCandidates){
+        $full=$candidate
+        try{$full=[IO.Path]::GetFullPath($candidate)}catch{continue}
+        if(!(Test-Path -LiteralPath $full)){$mapTried+="$full (not there)";continue}
+        try{$MapTree=[DqixAreaScenes]::MapFolder($full);$mapWorkspace=$full;break}
+        catch{$mapTried+="$full ("+$_.Exception.Message.Trim()+")"}
+    }
+    if(!$MapTree){
+        Write-Host 'NOT RUN: no unpacked map tree was found, so the real-area checks cannot run.'
+        Write-Host ('Looked in: ' + ($mapTried -join '; '))
+        Write-Host 'Pass a prepared workspace with -Workspace, or set DQIX_WORKSPACE to one.'
+        exit 2
+    }
+    if($mapWorkspace -eq [IO.Path]::GetFullPath($PSScriptRoot)){$mapSource='the repository root, a tree unpacked by hand'}
+    else{$mapSource='prepared workspace '+$mapWorkspace}
+    Write-Host ("Map tree: $MapTree (from $mapSource)")
     if(!$OutputDirectory){$OutputDirectory=Join-Path $PSScriptRoot ('TEST_AREA_SCENES\run-'+[guid]::NewGuid().ToString('N'))}
     $output=[DqixModelResources]::LocalPath($PSScriptRoot,$OutputDirectory)
     if(Test-Path -LiteralPath $output){throw 'Use a fresh test output directory.'}
     [void][IO.Directory]::CreateDirectory($output)
-    $options=[DqixModelOptions]::new();$options.Workspace=$PSScriptRoot;$options.CacheDirectory=Join-Path $output 'cache'
+    # Scene scratch has to sit inside the workspace the options name, so it goes to that workspace's
+    # own Staging folder, where the application keeps transient work, and is removed at the end.
+    $scratchRoot=Join-Path $mapWorkspace ('Staging\area-scenes-'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($scratchRoot)
+    Write-Host "Scene scratch: $scratchRoot"
+    $options=[DqixModelOptions]::new();$options.Workspace=$mapWorkspace;$options.CodeDirectory=$PSScriptRoot;$options.CacheDirectory=Join-Path $scratchRoot 'cache'
     foreach($name in @('DqixAreaScenes.cs','DqixMapGeometryExport.cs','DqixCollision.cs','DqixModelResources.cs','DqixLzDecompressor.cs','DqixAreaModelManifest.cs','DqixExportRules.cs','DqixModelGeometry.cs','DqixModelRaster.cs','DqixPreviewExport.cs','DqixAnimatedExport.cs','DqixRomImport.cs')){
         $options.HelperHashes.Add($name,(Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash)
     }
-    $areas=[DqixAreaScenes]::Discover($PSScriptRoot)
+    $areas=[DqixAreaScenes]::Discover($mapWorkspace)
     Assert 'F02 and S03 are independently discoverable' ($areas.Contains('F02') -and $areas.Contains('S03'))
     $tiny=Join-Path $output 'sampler.png';$pixels=[Drawing.Bitmap]::new(2,1)
     try{$pixels.SetPixel(0,0,[Drawing.Color]::Red);$pixels.SetPixel(1,0,[Drawing.Color]::Blue);$pixels.Save($tiny)}finally{$pixels.Dispose()}
@@ -51,13 +79,13 @@ if(!$SkipRealAreas){
     $texture.MirrorS=$true
     $args=[object[]]@($texture,1.25,0.0,$false,0,0,0,0);$sampleMethod.Invoke($null,$args)|Out-Null
     Assert 'Native raster sampling mirrors the odd repeat period' ($args[4] -eq 0 -and $args[6] -eq 255)
-    $archive=[DqixAreaScenes]::ReadArchive((Join-Path $PSScriptRoot 'UNPACKED\data\data\map\F02.amdj'),$token)
+    $archive=[DqixAreaScenes]::ReadArchive((Join-Path $MapTree 'F02.amdj'),$token)
     $patterns=[DqixAreaScenes]::ReadPatterns($archive.Members['F02M9998.nsbtp'].Data)
     Assert 'F02 native pattern length and target material' ($patterns.Count -eq 1 -and $patterns[0].Frames -eq 360 -and $patterns[0].Tracks[0].Material -ceq 'f02fir_scr')
     $track=$patterns[0].Tracks[0]
     Assert 'F02 pattern preserves irregular source key boundaries' ($track.Sample(4).Texture -ceq 'f02fir01' -and $track.Sample(5).Texture -ceq 'f02fir02' -and $track.Sample(10).Texture -ceq 'f02fir02' -and $track.Sample(11).Texture -ceq 'f02fir03')
     Assert 'Pattern changes palettes with textures' ($track.Sample(29).Palette -ceq 'f02fir06_pl')
-    $protected=@{};foreach($a in @('F02','S03','B01M05')){foreach($ext in @('amdj','ambl')){$p=Join-Path $PSScriptRoot "UNPACKED\data\data\map\$a.$ext";$protected[$p]=(Get-FileHash -LiteralPath $p).Hash}}
+    $protected=@{};foreach($a in @('F02','S03','B01M05')){foreach($ext in @('amdj','ambl')){$p=Join-Path $MapTree "$a.$ext";$protected[$p]=(Get-FileHash -LiteralPath $p).Hash}}
     $cancelled=[Threading.CancellationTokenSource]::new();$cancelled.Cancel()
     try{Reject 'Cancelled area load stops' {[DqixAreaScenes]::Load($options,'F02',$cancelled.Token,$null)}}finally{$cancelled.Dispose()}
     foreach($area in @('F02','S03','B01M05')){
@@ -128,6 +156,7 @@ if(!$SkipRealAreas){
         Pump {@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0}
         Assert 'Closing during asynchronous area load leaves no scene scratch' (@(Get-ChildItem -LiteralPath $options.CacheDirectory -Directory -Filter 'area-*').Count -eq 0)
     }
+    if(Test-Path -LiteralPath $scratchRoot){Remove-Item -LiteralPath $scratchRoot -Recurse -Force -ErrorAction SilentlyContinue}
     Write-Host "Captures/evidence: $output"
 }
 Write-Host "PASS: $checks area scene checks"

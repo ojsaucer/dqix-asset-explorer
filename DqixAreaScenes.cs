@@ -186,9 +186,36 @@ public static class DqixAreaScenes
             return b;
         }
     }
+    // A prepared build keeps the unpacked ROM under <workspace>\<rom>\<build>\UNPACKED, while a flat
+    // workspace may hold it at the root. Both layouts are checked, two levels deep, and a miss names
+    // every folder that was tried, so the message says where the files are expected.
+    public static string MapFolder(string workspace)
+    {
+        if (String.IsNullOrEmpty(workspace)) throw new ArgumentNullException("workspace");
+        string root = System.IO.Path.GetFullPath(workspace);
+        List<string> tried = new List<string>();
+        string direct = System.IO.Path.Combine(root, "UNPACKED", "data", "data", "map");
+        tried.Add(direct);
+        if (System.IO.Directory.Exists(direct)) return DqixModelResources.LocalPath(root, @"UNPACKED\data\data\map");
+        if (System.IO.Directory.Exists(root))
+            foreach (string first in System.IO.Directory.GetDirectories(root))
+            {
+                string one = System.IO.Path.Combine(first, "UNPACKED", "data", "data", "map");
+                tried.Add(one);
+                if (System.IO.Directory.Exists(one)) return DqixModelResources.LocalPath(first, @"UNPACKED\data\data\map");
+                foreach (string second in System.IO.Directory.GetDirectories(first))
+                {
+                    string two = System.IO.Path.Combine(second, "UNPACKED", "data", "data", "map");
+                    tried.Add(two);
+                    if (System.IO.Directory.Exists(two)) return DqixModelResources.LocalPath(second, @"UNPACKED\data\data\map");
+                }
+            }
+        throw new System.IO.DirectoryNotFoundException("The map view cannot find the unpacked map tree. Looked in: "
+            + String.Join("; ", tried.ToArray()) + ". Prepare the workspace, or choose the folder that holds its UNPACKED tree.");
+    }
     public static List<string> Discover(string workspace)
     {
-        string root = DqixModelResources.LocalPath(workspace, @"UNPACKED\data\data\map");
+        string root = MapFolder(workspace);
         var paths = Directory.GetFiles(root, "*.amdj"); Need(paths.Length <= 2000, "Area discovery limit.");
         return paths.Select(System.IO.Path.GetFileNameWithoutExtension).Where(a => ResolveAmblPath(root, a, CancellationToken.None) != null)
             .OrderBy(p => p, StringComparer.Ordinal).ToList();
@@ -527,10 +554,10 @@ public static class DqixAreaScenes
             Need(options.HelperHashes.ContainsKey(helper), "Area helpers must be startup-bound: " + helper);
         Need(area == Stem(area) && area.All(c => Char.IsLetterOrDigit(c) || c == '_'), "Invalid area name.");
         string codeRoot = String.IsNullOrEmpty(options.CodeDirectory) ? options.Workspace : options.CodeDirectory;
-        foreach (var h in options.HelperHashes) Need(DqixModelResources.Hash(DqixModelResources.LocalPath(codeRoot, h.Key), token).Equals(h.Value, StringComparison.OrdinalIgnoreCase), "Viewer helper changed; restart viewer.");
+        foreach (var h in options.HelperHashes) Need(DqixModelResources.Hash(DqixModelResources.HelperFile(options, codeRoot, h.Key), token).Equals(h.Value, StringComparison.OrdinalIgnoreCase), "Viewer helper changed; restart viewer.");
         string converter = ResolveConverter(options, codeRoot);
         Need(DqixModelResources.Hash(converter, token) == DqixModelResources.ConverterSHA256, "Unsupported scene converter: " + converter);
-        string map = DqixModelResources.LocalPath(options.Workspace, @"UNPACKED\data\data\map");
+        string map = DqixAreaScenes.MapFolder(options.Workspace);
         string amblPath = ResolveAmblPath(map, area, token);
         Need(amblPath != null, "No BMBL companion for area.");
         var ambl = ReadArchive(amblPath, token);
@@ -1502,7 +1529,7 @@ public sealed class DqixAreaBrowser : Forms.Form
     }
     string Fingerprint(string area)
     {
-        string map = DqixModelResources.LocalPath(options.Workspace, @"UNPACKED\data\data\map");
+        string map = DqixAreaScenes.MapFolder(options.Workspace);
         string recipe = "area-thumb-hd-2\n" + area + "\n" + String.Join("\n", options.HelperHashes.OrderBy(h => h.Key).Select(h => h.Key + h.Value)) + "\n" +
             DqixModelResources.Hash(DqixAreaScenes.ResolveAmblPath(map, area, CancellationToken.None), CancellationToken.None) + "\n" + DqixModelResources.Hash(DqixModelResources.LocalPath(map, area + ".amdj"), CancellationToken.None);
         return DqixAssetContainers.Hash(Encoding.UTF8.GetBytes(recipe));
