@@ -25,7 +25,28 @@ if (-not (Test-Path -LiteralPath $appDll -PathType Leaf) -or -not (Test-Path -Li
     Write-Host 'SKIP: the C# candidates stage needs the desktop build and a prepared workspace.'
     return
 }
-$build = $preparedBuilds[0].Parent.FullName
+# The desktop build rejects a path that passes through a reparse point (a junction or a symbolic
+# link), so a DQIX_DATA folder that links to another drive would stop the C# stage at its first file.
+# Each link is followed here, once, and the stage is given the real folder. Every check below then
+# compares the same bytes as before.
+function Resolve-RealPath([string]$Path) {
+    $full = [IO.Path]::GetFullPath($Path)
+    $root = [IO.Path]::GetPathRoot($full)
+    $current = $root
+    foreach ($part in $full.Substring($root.Length).Split('\')) {
+        if (-not $part) { continue }
+        $current = Join-Path $current $part
+        $item = Get-Item -LiteralPath $current -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            $target = @($item.Target)[0]
+            if (-not $target) { throw "Cannot follow the link at $current." }
+            if (-not [IO.Path]::IsPathRooted($target)) { $target = Join-Path (Split-Path $current -Parent) $target }
+            $current = [IO.Path]::GetFullPath($target)
+        }
+    }
+    return $current
+}
+$build = Resolve-RealPath $preparedBuilds[0].Parent.FullName
 $root = Join-Path $env:TEMP ('opencode\dqix-candidates-' + [guid]::NewGuid().ToString('N'))
 if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($root)
