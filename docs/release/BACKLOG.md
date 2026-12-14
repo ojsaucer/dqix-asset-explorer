@@ -46,6 +46,13 @@ reset or force-pushed.
   `archive/superseded-csharp-migration-5cf3109`, `archive/superseded-csharp-migration-5daf032`,
   `archive/superseded-master-c518634`.
 
+## Colour closed, 2026-12-14: the Movies preview and export
+
+- `d801047` fixed the hue: the decoder's `yuv420p(ycgco)` planes went to MPEG-4 as YCbCr, and one
+  YCgCo to BT.709 conversion now serves preview and export. Measured: mean abs diff R 3.37 G 2.48
+  B 3.42 on the exported frame and 0.45/0.19/0.53 on the preview; 9 of 9 checks, exit 0. `ba77607`
+  refreshed the helper drift record for the one port-only viewer line. The screen check is still open.
+
 ## 2026-12-14, the area-scenes suite was split, not dropped
 
 `Test-DqixAreaScenes.ps1` holds two kinds of check. The synthetic ones (script header, rejected malformed

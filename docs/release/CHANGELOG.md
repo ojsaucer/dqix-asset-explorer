@@ -5,6 +5,18 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- `d801047` Merge `fix/movies-green-aspect-stage` at `bbec3a0`: the Movies preview and export turned
+  purple cloth olive and skin magenta. Measured cause: the Mobiclip decoder emits `yuv420p(ycgco)`,
+  planar 4:2:0, 12 bits per pixel, 73,728 bytes for a 256x192 frame, and the exporter gave those YCgCo
+  planes to the MPEG-4 encoder as if they were YCbCr. One explicit YCgCo to BT.709 conversion now
+  serves preview and export. `tests/v1-01/Test-DqixMovieGreen.ps1` (9 checks) failed 2 of 9 on
+  `40cb5e5`; here the exported frame matches the YCgCo frame (mean abs diff R 3.37 G 2.48 B 3.42, 77 of
+  49,152 pixels over 20) and the preview matches it (0.45/0.19/0.53), 9 of 9, exit 0. The same merge
+  adds the Fit / Fill / 1:1 selector, a real 6 px stage splitter with a 340 px default, a 160 px stage
+  minimum, a 240 px list minimum and a remembered width; `tests/v1-01/Test-DqixMovieAspect.ps1` passes
+  18 of 18 with no prepared build. `ba77607` refreshed the reviewed helper drift record for the one
+  port-only viewer line, which the gate requires in the same change. Neither suite is in the gate, so
+  it stays at 134 suites. The screen check on this exe is still pending.
 - `49decf6` Merge `fix/movies-page-playback` at `9184e7a`: two faults Jay saw on the Movies tab are
   fixed. `MoviesPage` had no `Dock = DockStyle.Fill`, so inside its tab it kept the Windows Forms
   `UserControl` default of 150x150, and the 340 px stage left the split and `MovieList` at width -190;

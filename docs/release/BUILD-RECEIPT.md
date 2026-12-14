@@ -6,33 +6,35 @@ One receipt per canonical head. Older figures keep their own commit.
 |---|---|
 | Date | 2026-12-14 |
 | Branch | `release/v1.0-integration` (canonical) |
-| Source commit | `49decf6` (the merge of `fix/movies-page-playback` at `9184e7a` into the previous receipt head `8d4dd75`) |
-| Build path | `C:\ci\artifacts\DQIXAssetExplorer-49decf68a274.exe` |
-| Size | 299,660,118 bytes |
-| SHA-256 | `623532fb11dd93aae5465ff385407841108804fab8eed40f37a0347eb6ae6461` |
-| Built by | job `18971112811` `package:portable`, pipeline `3198868525`, on the Windows runner `dqix-windows-jay-pc` |
+| Source commit | `ba77607` (the merge of `fix/movies-green-aspect-stage` at `bbec3a0` into `f83936c`, then the helper drift record) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-ba7760723589.exe` |
+| Size | 299,664,214 bytes |
+| SHA-256 | `706f774109b288ee932a1fb46becee40dacd725ba43a4d416ed877b2afe20d3a` |
+| Built by | job `18974381687` `package:portable`, pipeline `3199319433`, on the Windows runner `dqix-windows-jay-pc` |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
 
 ## Verification that exists for this file
 
 | Check | Result | Where it is written |
 |---|---|---|
-| `docs:check` | no result: pipeline `3198868525` has no such job, because the source commit changed no file under `docs` | runner log, pipeline `3198868525` |
-| `smoke:runner` (22.0 s) | success | runner log, pipeline `3198868525`, job `18971112807` |
-| `validate:repository` (43.7 s) | success | runner log, pipeline `3198868525`, job `18971112808` |
-| `build:desktop` (`dotnet build`, 0 errors, 63.9 s) | success | runner log, pipeline `3198868525`, job `18971112809` |
-| `test:rom-free-gate` (1106.8 s) | success | runner log, pipeline `3198868525`, job `18971112810` |
-| `package:portable`, with its disk checks after the publish (178.0 s) | success | runner log, pipeline `3198868525`, job `18971112811` |
-| ROM-free gate on this PC | **PASS, all 134 suites, 0 skip reports, exit 0** | `%TEMP%\gate-49decf6.log`, on this exact commit |
-| Test registry | PASS, 2854 checks, 246 scripts, 134 gate suites | run on this PC |
+| `docs:check` | no result: pipeline `3199319433` has no such job, because the source commit changed no file under `docs` | runner log, pipeline `3199319433` |
+| `smoke:runner` (10.5 s) | success | runner log, pipeline `3199319433`, job `18974381683` |
+| `validate:repository` (16.6 s) | success | runner log, pipeline `3199319433`, job `18974381684` |
+| `build:desktop` (`dotnet build`, 0 errors, 25.9 s) | success | runner log, pipeline `3199319433`, job `18974381685` |
+| `test:rom-free-gate` (461.8 s) | success | runner log, pipeline `3199319433`, job `18974381686` |
+| `package:portable`, with its disk checks after the publish (91.2 s) | success | runner log, pipeline `3199319433`, job `18974381687` |
+| ROM-free gate on this PC | **PASS, all 134 suites, 12 skip reports, exit 0** | `%TEMP%\gate-ba77607.log`, on this exact commit; the 12 skips are named in the log |
+| Test registry | PASS, 2866 checks, 248 scripts, 134 gate suites | run on this PC |
 | Movies page suite (`tests/v1-01/Test-DqixMovieCatalogPage.ps1`) | PASS, 27 checks, exit 0, on the accepted reference; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
 | Movies page list (`tests/v1-01/Test-DqixMoviePageList.ps1`) | PASS, 11 checks, exit 0, on the accepted reference; 3 of 11 failed on `8d4dd75`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
 | Movie pacing (`tests/v1-01/Test-DqixMoviePacing.ps1`) | PASS, 12 checks, exit 0, on the accepted reference; 11 of 12 failed on `8d4dd75`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
+| Movie colour (`tests/v1-01/Test-DqixMovieGreen.ps1`) | PASS, 9 checks, exit 0, on the accepted reference; 2 of 9 failed on `40cb5e5`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
+| Movie aspect and width (`tests/v1-01/Test-DqixMovieAspect.ps1`) | PASS, 18 checks, exit 0, with no prepared build and no ROM; NOT in the gate | run on this PC, `rom-free`, `Gate: false` |
 | Area scenes, real checks | PASS, 56 checks, exit 0, workspace `a5bbe96f69256d97/b-0cf8eb52468f` (clean, prepared 2026-12-14) | `tests/registry.json`, run on this PC |
-| Helper pair drift (`Test-DqixHelperDrift.ps1`) | PASS, 18 checks, record refreshed in `2adcdba` | run on this PC |
+| Helper pair drift (`Test-DqixHelperDrift.ps1`) | PASS, 18 checks; record refreshed in `ba77607` for 4035 reviewed lines (was 4034) | run on this PC |
 
 The job text of the CI jobs is not readable without an API token, which this project does not use.
-The runner log records every job of pipeline `3198868525` that ran as success, with no failure.
+The runner log records every job of pipeline `3199319433` that ran as success, with no failure.
 
 ## Accepted clean-reference build, 2026-12-14
 
@@ -101,6 +103,19 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 - Merged here: `fix/movies-page-playback` (`9184e7a`) at `49decf6`, which changed only the five files it
   names: `DqixMovieTools.cs`, `src/DqixDesktop/Shell/MoviesPage.cs`, `tests/registry.json` and the two new
   suites.
+- Merged here: `fix/movies-green-aspect-stage` (`bbec3a0`) at `d801047`, which changed only the six files
+  it names: `DqixMovieTools.cs`, `src/DqixDesktop/DqixTextureViewer.cs`,
+  `src/DqixDesktop/Shell/MoviesPage.cs`, `tests/registry.json` and the two new suites. `ba77607` then
+  refreshed `tests/workbench/helper-port-drift.json`, because the compiled viewer gained one port-only
+  line (`MoviesBrowser.LayoutDirectory`); the loose PowerShell copy has no Movies page. Without that
+  record the gate fails `Test-DqixHelperDrift.ps1` (4035 differing lines, reviewed 4034).
+- The Movies colour is fixed. The decoder emits `yuv420p(ycgco)`, planar 4:2:0, 12 bits per pixel,
+  73,728 bytes for 256x192, and the exporter gave those planes to MPEG-4 as if they were YCbCr. One
+  explicit YCgCo to BT.709 conversion now serves preview and export. Measured on the accepted reference:
+  the exported frame matches the YCgCo frame (mean abs diff R 3.37 G 2.48 B 3.42, 77 of 49,152 pixels
+  over 20) and the preview matches it (0.45/0.19/0.53). The same merge adds the Fit / Fill / 1:1
+  selector, a 6 px stage splitter (default 340, minimum stage 160, minimum list 240) and a remembered
+  width. Aspect suite: 18 checks, exit 0, no build needed.
 - The Movies page now lists its rows from the build catalog (`TEXTURE_EXPORT\files.csv`) through
   `DqixMovieCensus.Read`, the reader `-FamilyProbe movie` uses. No `Directory.GetFiles` or
   `Directory.EnumerateFiles` remains on that path, so the 36-row folder walk is gone. The suite is
@@ -135,6 +150,8 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
   was opened.
 - The fixed Movies page was not seen on a screen, and this exe was not opened. The screen check on this
   exe is still pending, and so is the pacing check in a real window.
+- The colour fix is proved by pixel measurement only. The Fit / Fill / 1:1 look, the splitter drag and the
+  remembered stage width were not seen on a screen. No window was opened.
 - The accepted reference build was prepared from tree `4b74939`, before this merge, so the new listing
   code has not run inside a fresh preparation.
 - No fresh ROM preparation was run by Agent 1. A fresh prepare in the standalone app stays unproved.
@@ -147,6 +164,7 @@ The build it names is the pipeline above, and no code differs.
 
 | Source commit | Path | Size | SHA-256 |
 |---|---|---:|---|
+| `ba77607` | `C:\ci\artifacts\DQIXAssetExplorer-ba7760723589.exe` | 299,664,214 | `706f774109b288ee932a1fb46becee40dacd725ba43a4d416ed877b2afe20d3a` |
 | `49decf6` | `C:\ci\artifacts\DQIXAssetExplorer-49decf68a274.exe` | 299,660,118 | `623532fb11dd93aae5465ff385407841108804fab8eed40f37a0347eb6ae6461` |
 | `00f0574` | `C:\ci\artifacts\DQIXAssetExplorer-00f0574b7331.exe` | 299,660,118 | `f7b126a06bf1b017db21defa250dbf86683b2bbc5296481f2099017ac4004837` |
 | `3887f5d` | `C:\ci\artifacts\DQIXAssetExplorer-3887f5d88064.exe` | 299,656,022 | `02752c7e7b34af2f1abd06b693f5cca88353a16cb86984a4e665588b863422af` |
