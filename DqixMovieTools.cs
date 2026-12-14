@@ -216,13 +216,28 @@ public static class DqixMovieTools
             info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
             using (Process process = Process.Start(info))
             {
-                cancel.Register(delegate { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } });
-                string error = process.StandardError.ReadToEnd();
-                process.WaitForExit();
-                if (cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
+                // Read the log on the process's own async reader, so the wait loop below can stop
+                // without waiting for a blocked ReadToEnd. A stop kills FFmpeg and throws at once;
+                // it does not wait for the child to end. Replayed from v1/01 af4eaf7.
+                StringBuilder errorLog = new StringBuilder();
+                process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs data)
+                {
+                    if (data.Data == null) return;
+                    lock (errorLog) { if (errorLog.Length < 65536) errorLog.AppendLine(data.Data); }
+                };
+                process.BeginErrorReadLine();
+                bool stopped = false;
+                while (!process.WaitForExit(25))
+                {
+                    if (!cancel.IsCancellationRequested) continue;
+                    stopped = true;
+                    try { if (!process.HasExited) process.Kill(); } catch (Exception) { }
+                    break;
+                }
+                if (stopped || cancel.IsCancellationRequested) throw new OperationCanceledException(cancel);
                 if (process.ExitCode != 0 || !File.Exists(part))
                     throw new InvalidDataException("FFmpeg refused the export: " + binary + " exited " + process.ExitCode
-                        + " and wrote no usable file. " + Trim(error));
+                        + " and wrote no usable file. " + Trim(errorLog.ToString()));
             }
             // The move is the only step that makes the destination appear, and it is one step.
             File.Move(part, full);
