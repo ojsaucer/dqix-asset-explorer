@@ -1559,6 +1559,19 @@ public sealed class DqixTextureViewer : Form
     // The sprite family's Nitro form: a cell bank drawn by its own control. The list is read from the
     // prepared workspace on first use, and a bank is decoded only when it is chosen.
     private readonly ComboBox cellBank = new ComboBox { Name = "CellBank", DropDownStyle = ComboBoxStyle.DropDownList, Width = 260, AccessibleName = "Nitro cell bank" };
+    // The chosen bank's first sequence, and the frame the cell view shows. Frame 0 is shown at load,
+    // as before; the box steps through the frames that sequence holds.
+    private readonly NumericUpDown cellFrameBox = new NumericUpDown { Name = "CellFrame", AccessibleName = "Cell frame", Width = 70, Enabled = false };
+    // A UI test can press these two, so the frame the cell view draws is proved from outside the window
+    // as well as by the number the box shows.
+    private readonly Button cellFramePrevious = new Button { Text = "Previous frame", Name = "CellFramePrevious", AccessibleName = "Previous cell frame", AutoSize = true, Enabled = false };
+    private readonly Button cellFrameNext = new Button { Text = "Next frame", Name = "CellFrameNext", AccessibleName = "Next cell frame", AutoSize = true, Enabled = false };
+    private DqixNitroSequence cellSequence;
+    private string cellRelative = "";
+    private bool showingCellFrame;
+    // False until the saved panes have been placed on a shown window. A size change before that is the
+    // window settling, not a user's resize, and the preview has not been laid out yet to measure.
+    private bool panesSettled;
     private DqixNitroCellView cellView;
     // The picture control sits in a named frame. A bare UserControl exposed its window handle as the
     // identity, so a UI test could not ask for it and a screen reader said only "pane".
@@ -3270,6 +3283,9 @@ public sealed class DqixTextureViewer : Form
         text.AppendLine("  Widest row " + (widest == null ? "none" : widest.Label + " at " + widest.Button.Width + " px"));
         text.AppendLine("  Toolbar items " + mainToolbar.Items.Count + ", status area " + statusStrip.Height + " px");
         text.AppendLine("  List pane " + (browserSplit.Panel1Collapsed ? "collapsed" : browserSplit.Panel1.Width + " px") + ", inspector " + (browserSplit.Panel2Collapsed ? "collapsed" : browserSplit.Panel2.Width + " px"));
+        if (!String.IsNullOrEmpty(Environment.GetEnvironmentVariable("DQIX_PROBE_RESIZE")))
+            text.AppendLine("  Split facts: settled " + panesSettled + ", asked " + browserSplitAsked + ", distance " +
+                browserSplit.SplitterDistance + ", split " + browserSplit.Width);
         text.AppendLine("  Preview canvas " + nativeCanvas.Width + "x" + nativeCanvas.Height + " in a visible page of " +
             VisiblePageHeight() + " px, section " + ActiveSection);
         // What the restore put back, so a second process can prove the search and the chosen asset
@@ -3550,10 +3566,47 @@ public sealed class DqixTextureViewer : Form
             }
             catch (Exception error) { render = "render not saved: " + error.Message; }
         }
+        int flat = result == null ? 0 : result.FlatColorMaterials;
+        // A loose export model carries no TEX0 of its own, so its folder holds no NSBTX and there is no
+        // texture to bind. That is not a fault of the app and not a pass either: the row is named with
+        // what the source lacks. A model whose folder does hold a texture keeps the strict rule below,
+        // so a real binding failure still fails.
+        bool textureInSource = false;
+        try
+        {
+            string folder = Path.GetDirectoryName(modelPath);
+            textureInSource = !String.IsNullOrEmpty(folder) && File.Exists(modelPath) &&
+                Directory.GetFiles(folder, "*.nsbtx", SearchOption.TopDirectoryOnly).Length > 0;
+        }
+        catch (Exception) { }
+        if (ready && result != null && !textureInSource && parts > 0 && textured == 0)
+        {
+            string asked = "";
+            if (result.Mesh != null && result.Mesh.Parts != null)
+            {
+                List<string> names = new List<string>();
+                foreach (DqixModelPart part in result.Mesh.Parts)
+                {
+                    string name = String.IsNullOrEmpty(part.MaterialName) ? "an unnamed material" : part.MaterialName;
+                    if (names.Contains(name)) continue;
+                    names.Add(name);
+                    if (names.Count == 4) break;
+                }
+                asked = String.Join(", ", names.ToArray());
+            }
+            step.Skipped = true;
+            step.Detail = "no texture present in the source: " + Path.GetFileName(modelPath) + " opened and drew " +
+                parts.ToString(CultureInfo.InvariantCulture) + " part(s), but its folder holds no NSBTX, so " +
+                textured.ToString(CultureInfo.InvariantCulture) + " of them could bind a texture; the materials ask for " +
+                (String.IsNullOrEmpty(asked) ? "a texture the source does not hold" : asked) +
+                ". The texture work was not skipped: there is nothing in this source to bind. status: " +
+                (status.Length > 120 ? status.Substring(0, 120) + "..." : status) + "; " + pictureSkip;
+            return step;
+        }
         step.Passed = ready && textured > 0;
         step.Detail = (opened.Length > 0 ? "opened " + Path.GetFileName(modelPath) + "; " : "") + parts.ToString(CultureInfo.InvariantCulture) +
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
-            (result == null ? 0 : result.FlatColorMaterials).ToString(CultureInfo.InvariantCulture) + " flat; status: " +
+            flat.ToString(CultureInfo.InvariantCulture) + " flat; status: " +
             (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote + "; " + pictureSkip;
         return step;
     }
@@ -4763,11 +4816,18 @@ public sealed class DqixTextureViewer : Form
         layout.Controls.Add(filters, 0, 0); layout.Controls.Add(excludes, 0, 1);
         SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, SplitterDistance = 650, Margin = Padding.Empty };
         browserSplit = split;
+        // A resize keeps the list's width, so the inspector must keep its own room. The cap below is
+        // what stops a list remembered on a wide window from starving the action bar on a short one.
+        split.SizeChanged += delegate { KeepInspectorRoom(); };
         split.SplitterMoved += delegate
         {
             // A move the user makes is a width to remember. A move this code makes while laying
             // panes out is the clamp, and it must not overwrite the ask with its own result.
             if (placingSplitter || split.Panel2Collapsed) return;
+            // A resize also raises this with a scaled distance. Only a drag, with the button down, is
+            // the user's width; otherwise an upward resize records its own new ratio as the ask and a
+            // grown window would not show the panes of a window created at that size.
+            if (Control.MouseButtons == MouseButtons.None) return;
             browserSplitAsked = split.SplitterDistance;
         };
         grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
@@ -4827,9 +4887,9 @@ public sealed class DqixTextureViewer : Form
         // height and the page scrolls when the rows above and below need more than the window has.
         TableLayoutPanel sprite = new TableLayoutPanel { Dock = DockStyle.None, Location = Point.Empty,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1, RowCount = 7 };
+            ColumnCount = 1, RowCount = 8 };
         sprite.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (int row = 0; row < 7; row++) sprite.RowStyles.Add(new RowStyle(row == 4 ? SizeType.Absolute : SizeType.AutoSize, row == 4 ? 200 : 0));
+        for (int row = 0; row < 8; row++) sprite.RowStyles.Add(new RowStyle(row == 5 ? SizeType.Absolute : SizeType.AutoSize, row == 5 ? 200 : 0));
         spriteSource.Dock = DockStyle.Fill; spriteSource.DropDownStyle = ComboBoxStyle.DropDownList; spriteSource.Name = "SpriteSource";
         sprite.Controls.Add(spriteSource, 0, 0); ConfigureLabel(spriteStatus); sprite.Controls.Add(spriteStatus, 0, 1);
         spriteSurface = new Panel { Dock = DockStyle.Fill, Name = "SpriteSurface" };
@@ -4842,13 +4902,26 @@ public sealed class DqixTextureViewer : Form
         cellBank.Dock = DockStyle.None; cellBank.Margin = new Padding(4, 0, 4, 4);
         sprite.Controls.Add(cellBankLabel, 0, 2);
         sprite.Controls.Add(cellBank, 0, 3);
-        sprite.Controls.Add(spriteSurface, 0, 4); spriteCanvas.Dock = DockStyle.Fill;
+        // One frame of the chosen cell, step by step. Frame 0 is drawn when the bank loads.
+        FlowLayoutPanel cellFrameTools = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Name = "CellFrameTools", WrapContents = false };
+        AddLabel(cellFrameTools, "Cell frame");
+        cellFrameBox.Margin = new Padding(4, 6, 4, 4);
+        cellFrameTools.Controls.Add(cellFrameBox);
+        cellFrameTools.Controls.Add(cellFramePrevious);
+        cellFrameTools.Controls.Add(cellFrameNext);
+        sprite.Controls.Add(cellFrameTools, 0, 4);
+        sprite.Controls.Add(spriteSurface, 0, 5); spriteCanvas.Dock = DockStyle.Fill;
         FlowLayoutPanel spriteTools = ZoomTools(spriteCanvas, out spriteZoomBox); AddLabel(spriteTools, "Animation");
         spriteTools.Controls.Add(exportCurrentSprite);
         spriteTools.Controls.Add(exportAnimatedSprite);
         // The 138 cell banks cost a directory walk, so the list is filled when the box is first opened.
         cellBank.DropDown += delegate { if (cellBank.Items.Count == 0) Guard(LoadCellBanks); };
         cellBank.SelectedIndexChanged += delegate { Guard(delegate { ShowCellBank(cellBank.SelectedItem as string); }); };
+        // A frame the user picks is drawn from the sequence of the chosen bank. The status line under
+        // the box carries the same sentence the cell view writes, so the frame number is visible.
+        cellFrameBox.ValueChanged += delegate { ShowCellFrame((int)cellFrameBox.Value); };
+        cellFramePrevious.Click += delegate { ShowCellFrame((int)cellFrameBox.Value - 1); };
+        cellFrameNext.Click += delegate { ShowCellFrame((int)cellFrameBox.Value + 1); };
         clip.Width = 160; clip.DropDownStyle = ComboBoxStyle.DropDownList; clip.Name = "Clip"; spriteTools.Controls.Add(clip);
         play.Text = "Play"; play.AutoSize = true; play.Enabled = false; play.Name = "PlayAnimation"; play.AccessibleName = "Play animation"; spriteTools.Controls.Add(play);
         slower.Text = "Slower"; faster.Text = "Faster"; normalSpeed.Text = "Normal";
@@ -4857,7 +4930,7 @@ public sealed class DqixTextureViewer : Form
         foreach (Button button in new Button[] { slower, faster, normalSpeed }) { button.AutoSize = true; spriteTools.Controls.Add(button); }
         previewSpeed.AutoSize = true; previewSpeed.Margin = new Padding(4, 8, 4, 4); spriteTools.Controls.Add(previewSpeed);
         advancedToggle.Text = "Advanced..."; advancedToggle.AutoSize = true; advancedToggle.Name = "AdvancedAnimation"; advancedToggle.AccessibleName = "Advanced animation options"; spriteTools.Controls.Add(advancedToggle);
-        sprite.Controls.Add(spriteTools, 0, 5);
+        sprite.Controls.Add(spriteTools, 0, 6);
         advancedAnimation.Dock = DockStyle.Fill; advancedAnimation.AutoSize = true; advancedAnimation.Visible = false;
         advancedAnimation.Name = "AnimationAdvancedPanel"; advancedAnimation.ColumnCount = 1; advancedAnimation.RowCount = 3;
         advancedAnimation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -4870,7 +4943,7 @@ public sealed class DqixTextureViewer : Form
         advancedTools.Controls.Add(speed); advancedAnimation.Controls.Add(advancedTools, 0, 0);
         ConfigureLabel(mapping); advancedAnimation.Controls.Add(mapping, 0, 1);
         ConfigureLabel(animationDetails); advancedAnimation.Controls.Add(animationDetails, 0, 2);
-        sprite.Controls.Add(advancedAnimation, 0, 6);
+        sprite.Controls.Add(advancedAnimation, 0, 7);
         spriteTab.AutoScroll = true;
         spriteTab.Controls.Add(sprite);
         spriteTab.Layout += delegate
@@ -5309,6 +5382,11 @@ public sealed class DqixTextureViewer : Form
                 FilterValue(subcategory) == "" && FilterValue(sourceFilter) == "") RenderPage();
             else RefreshMatches();
             RestoreShellPaneSizes();
+            // After the saved widths are in place, a size change is a user's resize: only then may the
+            // preview ask for its room back. The restore itself is not a resize and must be left alone,
+            // or a short page at open time would trim the width the file asked for.
+            try { BeginInvoke((Action)delegate { panesSettled = true; }); }
+            catch (InvalidOperationException) { }
             RestoreShellPlace();
             SetShellNavVisible(shellNavVisible);
             ApplyShellPanels();
@@ -5360,10 +5438,16 @@ public sealed class DqixTextureViewer : Form
         // a larger window would have given its labels.
         if (navigationLayout != null && navigationLayout.ColumnStyles.Count > 0)
             shellLayout.NavWidth = Math.Max(150, navWidthPreference > 0 ? navWidthPreference : appliedNavWidth);
-        // The ask, not the clamped distance: the file records what the user set, and the next
-        // layout clamps it to the room that window has.
+        // The ask, not the clamped distance, so the next layout clamps it to the room that window has.
+        // The file itself never holds a width this window could not place: the next process reads it
+        // back and must be able to show it, and a width the splitter refuses would come back changed.
         if (browserSplit != null && browserSplit.Width > 0 && browserSplit.SplitterDistance > 0)
-            shellLayout.BrowserSplitWidth = Math.Max(browserSplit.SplitterDistance, browserSplitAsked);
+        {
+            int placeable = browserSplit.Width - browserSplit.Panel2MinSize - browserSplit.SplitterWidth;
+            int asked = Math.Max(browserSplit.SplitterDistance, browserSplitAsked);
+            if (placeable > 0 && asked > placeable) asked = placeable;
+            shellLayout.BrowserSplitWidth = asked;
+        }
         if (mapSplit != null && mapSplit.Height > 0 && mapSplit.SplitterDistance > 0)
             shellLayout.MapSplitHeight = mapSplit.SplitterDistance;
         shellLayout.GridLayout = gridLayout;
@@ -5408,6 +5492,30 @@ public sealed class DqixTextureViewer : Form
             finally { placingSplitter = false; }
         }
         catch (Exception) { }
+    }
+
+    // The list keeps the width it was given when the window changes size, so a window grown into a size
+    // shows the same panes as one created at that size. A short window can then leave the inspector too
+    // narrow: the action bar wraps and the preview is cut. When the preview is really cut, the list is
+    // capped to leave the inspector the 400 px that NavigationWidthLimit reserves for it.
+    private void KeepInspectorRoom()
+    {
+        if (!panesSettled) return;
+        if (browserSplit == null || browserSplit.Panel2Collapsed || placingSplitter || IsDisposed || Disposing) return;
+        if (browserSplit.Width <= 0) return;
+        int lowest = browserSplit.Panel1MinSize;
+        int asked = browserSplitAsked > 0 ? browserSplitAsked : browserSplit.SplitterDistance;
+        if (asked < lowest) asked = lowest;
+        int limit = browserSplit.Width - browserSplit.Panel2MinSize - browserSplit.SplitterWidth;
+        int shown = activeSection == 0 && nativeCanvas != null && !nativeCanvas.IsDisposed ? VisiblePreviewHeight() : int.MaxValue;
+        if (shown >= 0 && shown < 160)
+        {
+            int withRoom = browserSplit.Width - Math.Max(browserSplit.Panel2MinSize, 400) - browserSplit.SplitterWidth;
+            if (withRoom >= lowest && withRoom < limit) limit = withRoom;
+        }
+        int want = Math.Min(asked, limit);
+        if (want <= 0 || want == browserSplit.SplitterDistance) return;
+        PlaceBrowserSplitter(browserSplit, want);
     }
 
     // The saved pane proportions, applied after the default layout so they can never leave a pane
@@ -5460,6 +5568,8 @@ public sealed class DqixTextureViewer : Form
             {
                 BeginInvoke((Action)delegate
                 {
+                    // The restored width is the width the file holds; the room rule is for a resize and
+                    // must not change what a restart brings back.
                     if (!IsDisposed && browserSplit != null && !browserSplit.Panel2Collapsed)
                         PlaceBrowserSplitter(browserSplit, saved);
                 });
@@ -7060,15 +7170,50 @@ public sealed class DqixTextureViewer : Form
                     spriteCanvas.Visible = false;
                     cellFrame.Visible = true;
                     cellView.Bind(bank, tiles, palette);
-                    cellView.ShowFrame(sequence, 0);
+                    // Frame 0 at load, as before. The box then offers every frame the sequence holds.
+                    cellSequence = sequence;
+                    cellRelative = relative;
+                    showingCellFrame = true;
+                    try
+                    {
+                        cellFrameBox.Maximum = sequence == null || sequence.Frames.Count == 0 ? 0 : sequence.Frames.Count - 1;
+                        cellFrameBox.Value = 0;
+                        cellFrameBox.Enabled = sequence != null && sequence.Frames.Count > 0;
+                        cellFramePrevious.Enabled = false;
+                        cellFrameNext.Enabled = sequence != null && sequence.Frames.Count > 1;
+                    }
+                    finally { showingCellFrame = false; }
+                    cellView.ShowFrame(cellSequence, 0);
                     // The status is what the picture shows, so a reader hears it beside the frame.
                     cellFrame.AccessibleDescription = cellView.Status;
+                    cellFrameBox.AccessibleDescription = cellView.Status;
                     spriteStatus.Text = relative + ": " + cellView.Status;
                 });
             }
             catch (Exception error) { OnUi(delegate { if (!IsDisposed && !Disposing) spriteStatus.Text = "Cell preview unavailable: " + error.Message; }); }
         });
     }
+    // Draws one frame of the chosen cell. The box, the two buttons and the status line all take this
+    // path, so the frame number and the picture can never disagree.
+    private void ShowCellFrame(int index)
+    {
+        if (showingCellFrame || cellSequence == null || cellView == null) return;
+        if (index < 0 || index >= cellSequence.Frames.Count) return;
+        cellView.ShowFrame(cellSequence, index);
+        // The box follows the buttons without asking for a second draw.
+        if ((int)cellFrameBox.Value != index)
+        {
+            showingCellFrame = true;
+            try { cellFrameBox.Value = index; }
+            finally { showingCellFrame = false; }
+        }
+        cellFrame.AccessibleDescription = cellView.Status;
+        cellFrameBox.AccessibleDescription = cellView.Status;
+        cellFramePrevious.Enabled = index > 0;
+        cellFrameNext.Enabled = index < cellSequence.Frames.Count - 1;
+        spriteStatus.Text = cellRelative + ": " + cellView.Status;
+    }
+
     private void RenderSpriteFrame(int index)
     {
         spriteCanvas.SetImage(null, false); exportCurrentSprite.Enabled = false; exportAnimatedSprite.Enabled = false;
