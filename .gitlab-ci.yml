@@ -265,12 +265,15 @@ build:linux-portable:
 # Probe: can the built 300 MB exe leave this PC if it travels in 1 MiB pieces? It takes the exe that
 # is already in C:\ci\artifacts, splits it, uploads the pieces and an index to the package registry,
 # downloads them back and proves the rebuilt file is byte for byte the same. It builds nothing, wires
-# into nothing, accepts no release and is allowed to fail, so it never blocks a pipeline.
+# into nothing and accepts no release.
+#
+# It runs by itself on pushes to this branch, because a manual job cannot be played without an API
+# token and this project does not use one. needs: [] keeps it out of the stage order, so it starts on
+# the first free runner slot and its own result is the whole point of the job.
 publish:probe-chunked:
   stage: package
   needs: []
-  when: manual
-  allow_failure: true
+  allow_failure: false
   timeout: 60m
   variables:
     FF_USE_FASTZIP: "true"
