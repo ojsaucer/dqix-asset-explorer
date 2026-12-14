@@ -1,5 +1,8 @@
 # Changelog
 
+> Agent 2's record from `feat/movies-a2`, kept as written. The release records are
+> `docs/release/CHANGELOG.md` and `docs/release/STATUS.md`.
+
 Newest first. Each entry names the branch, the change and the proof that exists for it.
 
 ## 2026-12-14, second pass, branch `feat/movies-a2`

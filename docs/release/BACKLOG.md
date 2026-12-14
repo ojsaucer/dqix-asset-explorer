@@ -31,6 +31,11 @@ Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 | 9 | Scenario text page and `SCRIPT_STRINGS` in the page and the export | A2, A3 | `v1/03-census` `29433b7`, `58d0250`; the stage and `Export-DqixScriptStrings.ps1` already exist |
 | 10 | Movie pacing correction | A3 | `v1/04-shell` `555cbae`, `89037d2` |
 
+## Carried by the merge of `fix/p0-selftest-map-wait` (f242782), 2026-12-14
+
+A gap, never a pass: `Test-DqixLibraryStage.ps1` is not reported, because the library has the same
+pixels at a different stored resolution.
+
 ## Replay, 2026-12-14
 
 Taken, one commit each, with the targeted test named:

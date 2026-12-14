@@ -1,5 +1,8 @@
 # Backlog
 
+> Agent 2's record from `feat/movies-a2`, kept as written. The release records are
+> `docs/release/BACKLOG.md`, `docs/release/CHANGELOG.md` and `docs/release/STATUS.md`.
+
 Open work that no agent has closed. One item per entry, with the owner and what would prove it done.
 This file is a record, not a plan: an item leaves only when its proof exists.
 
