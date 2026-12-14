@@ -6,29 +6,31 @@ One receipt per canonical head. Older figures keep their own commit.
 |---|---|
 | Date | 2026-12-14 |
 | Branch | `release/v1.0-integration` (canonical) |
-| Source commit | `3887f5d` (A3's second merge `af88521`, the registry record `4d99660`, the helper drift fix `2adcdba`, the area-scene split `c156ab6`, the checkpoint-fixture fix `3887f5d`) |
-| Build path | `C:\ci\artifacts\DQIXAssetExplorer-3887f5d88064.exe` |
-| Size | 299,656,022 bytes |
-| SHA-256 | `02752c7e7b34af2f1abd06b693f5cca88353a16cb86984a4e665588b863422af` |
-| Built by | job `package:portable`, pipeline `3197270832`, on the Windows runner `dqix-windows-jay-pc` |
+| Source commit | `00f0574` (the merge `05d3e78` of `fix/gap2-movies-catalog` at `0ae02cd`, then the registry entry and the Gap 2 records at `00f0574`) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-00f0574b7331.exe` |
+| Size | 299,660,118 bytes |
+| SHA-256 | `f7b126a06bf1b017db21defa250dbf86683b2bbc5296481f2099017ac4004837` |
+| Built by | job `package:portable`, pipeline `3198248220`, on the Windows runner `dqix-windows-jay-pc` |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
 
 ## Verification that exists for this file
 
 | Check | Result | Where it is written |
 |---|---|---|
-| `smoke:runner` | success | runner log, pipeline `3197270832` |
-| `validate:repository` | success | runner log, pipeline `3197270832` |
-| `build:desktop` (`dotnet build`, 0 errors) | success | runner log, pipeline `3197270832` |
-| `test:rom-free-gate` | success | runner log, pipeline `3197270832` |
-| `package:portable`, with its disk checks after the publish | success | runner log, pipeline `3197270832` |
-| ROM-free gate on this PC | **PASS, all 134 suites, 12 skip reports, exit 0** | `%TEMP%\gate-3887f5d.log`, on this exact commit |
-| Test registry | PASS, 2836 checks, 243 scripts, 134 gate suites | run on this PC |
+| `docs:check` | success | runner log, pipeline `3198248220`, job `18966526626` |
+| `smoke:runner` | success | runner log, pipeline `3198248220`, job `18966526627` |
+| `validate:repository` | success | runner log, pipeline `3198248220`, job `18966526628` |
+| `build:desktop` (`dotnet build`, 0 errors) | success | runner log, pipeline `3198248220`, job `18966526629` |
+| `test:rom-free-gate` (1007.8 s) | success | runner log, pipeline `3198248220`, job `18966526630` |
+| `package:portable`, with its disk checks after the publish (215.6 s) | success | runner log, pipeline `3198248220`, job `18966526631` |
+| ROM-free gate on this PC | **PASS, all 134 suites, 12 skip reports, exit 0** | `%TEMP%\gate-05d3e78.log`, on this exact commit |
+| Test registry | PASS, 2842 checks, 244 scripts, 134 gate suites | run on this PC |
+| Movies page suite (`tests/v1-01/Test-DqixMovieCatalogPage.ps1`) | PASS, 27 checks, exit 0, on the accepted reference; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
 | Area scenes, real checks | PASS, 56 checks, exit 0, workspace `a5bbe96f69256d97/b-0cf8eb52468f` (clean, prepared 2026-12-14) | `tests/registry.json`, run on this PC |
 | Helper pair drift (`Test-DqixHelperDrift.ps1`) | PASS, 18 checks, record refreshed in `2adcdba` | run on this PC |
 
 The job text of the CI jobs is not readable without an API token, which this project does not use.
-The runner log records each job as success, with no failure in pipeline `3197058463`.
+The runner log records each job as success, with no failure in pipeline `3198248220`.
 
 ## Accepted clean-reference build, 2026-12-14
 
@@ -92,7 +94,15 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 
 ## What this head carries and what it does not
 
-- Merged: `fix/p0-selftest-map-wait` twice (`f242782`, then `42fb649`) and `feat/movies-a2` (`fb16c06`).
+- Merged: `fix/p0-selftest-map-wait` twice (`f242782`, then `42fb649`), `feat/movies-a2` (`fb16c06`) and
+  `fix/gap2-movies-catalog` (`0ae02cd`), which changed only the six files it names.
+- The Movies page now lists its rows from the build catalog (`TEXTURE_EXPORT\files.csv`) through
+  `DqixMovieCensus.Read`, the reader `-FamilyProbe movie` uses. No `Directory.GetFiles` or
+  `Directory.EnumerateFiles` remains on that path, so the 36-row folder walk is gone. The suite is
+  registered `real-checkpoint`, so the gate stays at 134 suites and is not padded to 135.
+- Unruled, not fixed: `-MovieProbe` throws at its own `Application.SetUnhandledExceptionMode` line
+  (`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not compare
+  against the base build, so the cause is not known.
 - Carried gap, not a pass: `Test-DqixLibraryStage.ps1` is not reported, because the library has the
   same pixels at a different stored resolution.
 - The movie census is corrected to Agent 4's independent verification. Meaningful preview and the full
@@ -109,6 +119,10 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 - Byte-for-byte reproducibility was not measured: this commit has not been built twice.
 - Meaningful movie preview was not tested. A window was not opened.
 - The full movie intersection was not tested.
+- The Movies page was not seen drawn. The suite reads the listing through `MovieListing`, and no window
+  was opened.
+- The accepted reference build was prepared from tree `4b74939`, before this merge, so the new listing
+  code has not run inside a fresh preparation.
 - No fresh ROM preparation was run by Agent 1. A fresh prepare in the standalone app stays unproved.
 - A window was not opened from this file.
 
@@ -119,6 +133,8 @@ The build it names is the pipeline above, and no code differs.
 
 | Source commit | Path | Size | SHA-256 |
 |---|---|---:|---|
+| `00f0574` | `C:\ci\artifacts\DQIXAssetExplorer-00f0574b7331.exe` | 299,660,118 | `f7b126a06bf1b017db21defa250dbf86683b2bbc5296481f2099017ac4004837` |
+| `3887f5d` | `C:\ci\artifacts\DQIXAssetExplorer-3887f5d88064.exe` | 299,656,022 | `02752c7e7b34af2f1abd06b693f5cca88353a16cb86984a4e665588b863422af` |
 | `7b884f1` | `C:\ci\artifacts\DQIXAssetExplorer-7b884f16cf10.exe` | 299,656,022 | `8b12dde5e2884d7caf74e6feeef4ef154fc3b5288cb6154b0b7d56688d13ebcc` |
 | `a22e3f2` | `C:\ci\artifacts\DQIXAssetExplorer-a22e3f25ad0f.exe` | 299,647,830 | `ae5dba0efb16ec353513962a5d05bdf0485dde14e48107e178879a616fff01b1` |
 | `6cdd062` | `C:\ci\artifacts\DQIXAssetExplorer-6cdd062a65e5.exe` | 299,623,254 | `e5de11d1d18b7f37c59efec799ea1f38b5012c38623c4250b67edb4b54b2ece8` |
