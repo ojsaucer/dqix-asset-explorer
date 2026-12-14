@@ -23,7 +23,7 @@ public sealed class DqixModelOptions
     // The verified converter, already resolved by startup: beside the application, in the workspace
     // Runtime folder, or in the folder a single-file bundle extracted itself into. Null keeps the
     // source-tree rule (beside the code directory).
-public string ConverterPath;
+    public string ConverterPath;
     // Where the helper sources actually are for a single-file package: the workspace Runtime
     // folder that startup materialized. Null keeps the source-tree rule (beside the code directory).
     public string CodeFolder;
@@ -419,7 +419,7 @@ public sealed class DqixModelResources
     }
     static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
     static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
-// The helper source a start recorded: the code directory first, so a source tree and a folder
+    // The helper source a start recorded: the code directory first, so a source tree and a folder
     // build read exactly the file they read before, then the workspace Runtime folder that a
     // single-file package writes its sources into. LocalPath still refuses a link or an escape.
     public static string HelperFile(DqixModelOptions options, string codeDirectory, string name)

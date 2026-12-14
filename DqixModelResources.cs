@@ -420,8 +420,9 @@ public sealed class DqixModelResources
     }
     static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
     static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
-    // The helper source a start recorded: the workspace Runtime folder for a single-file package,
-    // otherwise the code directory the build sits in. LocalPath still refuses a link or an escape.
+    // The helper source a start recorded: the code directory first, so a source tree and a folder
+    // build read exactly the file they read before, then the workspace Runtime folder that a
+    // single-file package writes its sources into. LocalPath still refuses a link or an escape.
     public static string HelperFile(DqixModelOptions options, string codeDirectory, string name)
     {
         if (File.Exists(Path.Combine(Path.GetFullPath(codeDirectory), name))) return LocalPath(codeDirectory, name);
@@ -458,8 +459,6 @@ public sealed class DqixModelResources
     }
     private void VerifyCode(CancellationToken token)
     {
-        // A3's HelperFile reads the helper from the code directory or from the workspace Runtime folder,
-        // which is where a single-file package writes it. Both paths go through LocalPath.
         foreach (var entry in options.HelperHashes) Check(Same(Hash(HelperFile(options, codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
     }
