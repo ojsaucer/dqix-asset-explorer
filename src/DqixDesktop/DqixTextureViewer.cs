@@ -5093,6 +5093,7 @@ public sealed class DqixTextureViewer : Form
         tabs.TabPages.Add(animationsTab);
         TabPage moviesTab = new TabPage("Movies") { Name = "MoviesTab" };
         MoviesBrowser = new MoviesPage();
+        MoviesBrowser.LayoutDirectory = shellLayoutDirectory;
         moviesTab.Controls.Add(MoviesBrowser);
         tabs.TabPages.Add(moviesTab);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))

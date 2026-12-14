@@ -13,8 +13,23 @@ using System.Windows.Forms;
 // `mobiclip` video decoder, so a newer FFmpeg opens a .mods file directly; this repo carries no
 // FFmpeg code. The binary is located once and its own decoder list is checked before any work starts,
 // so a converter that cannot open a .mods file is refused by name instead of failing halfway.
+// How the preview fits the movie into its panel. Fit keeps the movie's own aspect and centres it;
+// Fill stretches to the panel; OneToOne draws the native pixels and crops when the panel is smaller.
+public enum DqixMoviePreviewScale
+{
+    Fit,
+    Fill,
+    OneToOne
+}
+
 public static class DqixMovieTools
 {
+    // The Mobiclip decoder emits 8-bit 4:2:0 YCgCo planes (12 bits per pixel). The rest of the
+    // pipeline, including the MPEG-4 encoder and Windows players, expects BT.709 YCbCr. This one
+    // filter does that matrix conversion for both the preview pipe and the MP4 export, so the two
+    // paths cannot disagree about colour.
+    public const string YcgcoToBt709 = "colorspace=space=bt709:range=tv:primaries=bt709:trc=bt709:ispace=ycgco:irange=pc:iprimaries=bt709:itrc=bt709";
+
     // The workspace Runtime folder first, because a single-file build materialises its tools there.
     // Then the application's own folder, where the source tree and the release bundle keep it, then the
     // folders a bundle extracted itself into. There is no current-directory search and no PATH search:
@@ -386,7 +401,7 @@ public static class DqixMovieTools
         try
         {
             // The LGPL build has no libx264, so the MP4 carries MPEG-4 Part 2 video, which every player opens.
-            string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + part + "\"";
+            string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -vf \"" + YcgcoToBt709 + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + part + "\"";
             ProcessStartInfo info = new ProcessStartInfo(binary, arguments);
             info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
             using (Process process = Process.Start(info))
@@ -517,10 +532,10 @@ public sealed class DqixProcessResult
     public string ErrorOrOutput { get { return String.IsNullOrEmpty(Output) ? Error : Output; } }
 }
 
-// Small preview surface. FFmpeg writes raw YUV420p frames to its standard output; the reader converts
-// each frame with the documented YCgCo formula (Cg in the U plane, Co in the V plane, as the DS
-// variant stores them) and the surface paints the newest one at the file's own rate. Stop kills the
-// child, waits for it and joins both readers, so closing the app leaves no converter running.
+// Small preview surface. FFmpeg writes raw BT.709 YUV420p frames to its standard output after the
+// same YCgCo-to-BT.709 filter the exporter uses; the reader converts each frame with the standard
+// BT.709 matrix and the surface paints the newest one at the file's own rate. Stop kills the child,
+// waits for it and joins both readers, so closing the app leaves no converter running.
 public sealed class DqixMoviePlayer : Control
 {
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -535,7 +550,37 @@ public sealed class DqixMoviePlayer : Control
     public Bitmap CurrentFrame { get { return frame; } }
     int width, height;
     float fps;
+    DqixMoviePreviewScale previewScale = DqixMoviePreviewScale.Fit;
     public string StatusText { get; private set; }
+
+    /// <summary>How the newest frame fills this control. Fit is the default.</summary>
+    public DqixMoviePreviewScale PreviewScale
+    {
+        get { return previewScale; }
+        set
+        {
+            if (previewScale == value) return;
+            previewScale = value;
+            Invalidate();
+        }
+    }
+
+    /// <summary>
+    /// The rectangle a frame occupies inside a panel. Fit is the largest box with the frame's own
+    /// aspect, centred; Fill is the whole panel; OneToOne is the native frame size, centred and
+    /// cropped by the panel when it is smaller. A zero panel or frame gives an empty rectangle.
+    /// </summary>
+    public static Rectangle FrameBox(Size panel, int frameWidth, int frameHeight, DqixMoviePreviewScale mode)
+    {
+        if (panel.Width <= 0 || panel.Height <= 0 || frameWidth <= 0 || frameHeight <= 0) return Rectangle.Empty;
+        if (mode == DqixMoviePreviewScale.Fill) return new Rectangle(0, 0, panel.Width, panel.Height);
+        if (mode == DqixMoviePreviewScale.OneToOne)
+            return new Rectangle((panel.Width - frameWidth) / 2, (panel.Height - frameHeight) / 2, frameWidth, frameHeight);
+        double scale = Math.Min((double)panel.Width / frameWidth, (double)panel.Height / frameHeight);
+        int width = Math.Max(1, (int)Math.Round(frameWidth * scale));
+        int height = Math.Max(1, (int)Math.Round(frameHeight * scale));
+        return new Rectangle((panel.Width - width) / 2, (panel.Height - height) / 2, width, height);
+    }
 
     // Held for the swap of the newest picture and for the paint that draws it, so a picture is never
     // disposed under the pen.
@@ -584,7 +629,7 @@ public sealed class DqixMoviePlayer : Control
         }
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         width = movie.Width; height = movie.Height; fps = movie.Fps <= 0 ? 12f : movie.Fps;
-        ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -hide_banner -nostdin -i \"" + moviePath + "\" -f rawvideo -pix_fmt yuv420p -");
+        ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -hide_banner -nostdin -i \"" + moviePath + "\" -vf \"" + DqixMovieTools.YcgcoToBt709 + "\" -f rawvideo -pix_fmt yuv420p -");
         info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
         process = Process.Start(info);
         DqixMovieTools.Own(process);
@@ -721,10 +766,13 @@ public sealed class DqixMoviePlayer : Control
                 for (int x = 0; x < width; x++)
                 {
                     int value = yuv[row + x];
-                    int cg = yuv[chromaOffset + chromaRow + (x / 2)] - 128;
-                    int co = yuv[chromaOffset + width * height / 4 + chromaRow + (x / 2)] - 128;
-                    int t = value - cg;
-                    line[x * 4 + 2] = Clip(t + co); line[x * 4 + 1] = Clip(value + cg); line[x * 4] = Clip(t - co);
+                    int u = yuv[chromaOffset + chromaRow + (x / 2)] - 128;
+                    int v = yuv[chromaOffset + width * height / 4 + chromaRow + (x / 2)] - 128;
+                    int c = value - 16;
+                    // BT.709 limited-range YCbCr to RGB, the same matrix FFmpeg wrote into the pipe.
+                    line[x * 4 + 2] = Clip((298 * c + 459 * v + 128) >> 8);
+                    line[x * 4 + 1] = Clip((298 * c - 55 * u - 136 * v + 128) >> 8);
+                    line[x * 4] = Clip((298 * c + 541 * u + 128) >> 8);
                 }
                 System.Runtime.InteropServices.Marshal.Copy(line, 0, data.Scan0 + y * stride, stride);
             }
@@ -746,8 +794,11 @@ public sealed class DqixMoviePlayer : Control
                 e.Graphics.Clear(Color.Black);
                 return;
             }
+            e.Graphics.Clear(BackColor);
+            Rectangle box = FrameBox(ClientSize, current.Width, current.Height, previewScale);
+            if (box.Width <= 0 || box.Height <= 0) return;
             e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
-            e.Graphics.DrawImage(current, new Rectangle(0, 0, Width, Height));
+            e.Graphics.DrawImage(current, box);
         }
     }
 
