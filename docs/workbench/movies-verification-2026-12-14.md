@@ -4,9 +4,12 @@ Agent 4's signature on the movie evidence produced by Agent 2. Measurement only.
 or record of another agent was edited. No window was opened. The damaged workspace `b-251d452f2153`
 was not read, measured or touched.
 
-Workspace for every number here: `DQIX_DATA/a5bbe96f69256d97`, build `b-50987fd22d0f-35e64eab`.
+Workspace for every number here: `DQIX_DATA/a5bbe96f69256d97`, build `b-0cf8eb52468f`.
 Sources: its `UNPACKED/data/data/movie`. MP4s: `C:\Users\johnn\Desktop\v1-acceptance\movies-a2-b251v3`,
 written by Agent 2; I hashed and decoded them here.
+
+QA verified that the six `.mods` files in `b-0cf8eb52468f` hash identically to the ones in
+`b-50987fd22d0f-35e64eab`, so every number below carries to the accepted build unchanged.
 
 ## What I compared with
 

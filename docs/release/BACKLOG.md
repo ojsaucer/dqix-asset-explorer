@@ -12,9 +12,10 @@ Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 scene and pattern headers, raster addressing) need no ROM and stay in the ROM-free gate. The real ones read
 F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and exit 2 with NOT RUN
 without one. The real ones are now their own entry, `Test-DqixAreaScenesReal.ps1`, classified
-`real-checkpoint`; the synthetic ones keep the gate entry. The gate runs 134 suites. First real result: 56
-checks, exit 0, on `b-251d452f2153`, the workspace A2 damaged; the map tree in it was intact, and the
-record says the workspace was not clean.
+`real-checkpoint`; the synthetic ones keep the gate entry. The gate runs 134 suites. Real result: 56
+checks, exit 0, on `b-0cf8eb52468f`, the accepted clean build prepared 2026-12-14. The first real run was
+on `b-251d452f2153`, the workspace A2 damaged; the map tree in it was intact, and the record says that
+workspace was not clean.
 
 ## Blocks a fresh user
 

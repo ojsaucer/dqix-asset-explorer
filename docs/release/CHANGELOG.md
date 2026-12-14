@@ -5,12 +5,16 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- The accepted clean reference is build `b-0cf8eb52468f`, prepared from clean tree `4b74939`. QA verified
+  it; `BUILD-RECEIPT.md` names it with its three limits and its +65 asset and +88 row count change. It
+  replaces `b-50987fd22d0f-35e64eab`.
 - `2adcdba` The two model-helper copies are in step after the merge, and the reviewed difference record
   is refreshed with them.
 - The area-scenes suite is split: `Test-DqixAreaScenes.ps1` keeps its synthetic checks in the gate and
   `Test-DqixAreaScenesReal.ps1` holds the real ones as `real-checkpoint`. Its 2026-12-08 PASS came from a
-  run that skipped the real checks; today's run is 56 checks, exit 0, on `b-251d452f2153`, and the record
-  says that workspace was not clean. The gate is 134 suites.
+  run that skipped the real checks; today's run is 56 checks, exit 0, on `b-0cf8eb52468f`, a clean build.
+  The first real run was on `b-251d452f2153`, and its record says that workspace was not clean. The gate
+  is 134 suites.
 - The accepted language set in `DqixCatalogIntegrity.ps1`, `New-DqixViewerCheckpoint.ps1` and
   `Test-CuratedDqixLibrary.ps1` now names `de`, `es`, `fr`, `it` and `Unknown` beside `English` and
   `Neutral`, because the library writes 65 such sprite parts and they are valid.

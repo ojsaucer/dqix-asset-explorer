@@ -24,11 +24,71 @@ One receipt per canonical head. Older figures keep their own commit.
 | `package:portable`, with its disk checks after the publish | success | runner log, pipeline `3197270832` |
 | ROM-free gate on this PC | **PASS, all 134 suites, 12 skip reports, exit 0** | `%TEMP%\gate-3887f5d.log`, on this exact commit |
 | Test registry | PASS, 2836 checks, 243 scripts, 134 gate suites | run on this PC |
-| Area scenes, real checks | PASS, 56 checks, exit 0, workspace `b-251d452f2153`, not clean | `tests/registry.json`, run on this PC |
+| Area scenes, real checks | PASS, 56 checks, exit 0, workspace `a5bbe96f69256d97/b-0cf8eb52468f` (clean, prepared 2026-12-14) | `tests/registry.json`, run on this PC |
 | Helper pair drift (`Test-DqixHelperDrift.ps1`) | PASS, 18 checks, record refreshed in `2adcdba` | run on this PC |
 
 The job text of the CI jobs is not readable without an API token, which this project does not use.
 The runner log records each job as success, with no failure in pipeline `3197058463`.
+
+## Accepted clean-reference build, 2026-12-14
+
+QA's verified preparation, from Agent 2's prepare and Agent 4's independent check. This folder
+replaces `b-50987fd22d0f-35e64eab` as the accepted clean reference. This entry is records only: no
+code, no merge and no pipeline ran for it.
+
+| Field | Value |
+|---|---|
+| Build folder | `C:\Users\johnn\Desktop\v1-acceptance\ws-a2\a5bbe96f69256d97\b-0cf8eb52468f` |
+| Contents | 154,376 files, 26,993 folders, 1,786,082,501 bytes |
+| Prepared from | clean tree `4b74939`, exit 0, 55.36 minutes |
+| ROM | `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`, game `YDQE` |
+| `INCOMPLETE.txt` | absent |
+| Stage receipts | 12 of 12 |
+| Listed files on disk | 154,358, 0 missing |
+| Data fingerprint | `0cf8eb52…` |
+| Application fingerprint | `1631ae82…` |
+| Checkpoint | `checkpoint\viewer-checkpoint.json`, 4,465 B, SHA-256 `2DE50779…F3483`, 16,026 assets, 21,042 occurrences, 27 of 27 pins match |
+| Stage folders (`Assert-DqixBuildStageFolders`) | accepted, exit 0, integration tree |
+| Catalog integrity (`DqixCatalogIntegrity.ps1`) | exit 0: 16,026 assets, 21,042 occurrences, 21,001 native images, 278,697 ms |
+| Curated library (`Test-CuratedDqixLibrary.ps1`) | exit 0, `FailureCount` 0 |
+| Area scenes, real checks (`Test-DqixAreaScenesReal.ps1`) | PASS, 56 checks, exit 0 |
+
+The area-scenes run used a byte copy of `UNPACKED`, because the path guard rejects junctions. Three UI
+checks were skipped with `-SkipUI`, and a skip is not a pass.
+
+### The three limits QA requires beside it
+
+1. **Three of twelve stages are donor bytes.** Extraction (7,521 files), symbols (120) and maps (2) came
+   from `b-c4a12209a2e3` under the donor rule. QA rehashed all 7,643 files: every hash equals this
+   build's own receipt, every receipt row equals the donor's, and all three stage keys are equal
+   (`bb93410e…`, `2811dc8e…`, `30e938ea…`). Extraction was **not** re-run from the ROM on this machine.
+   QA says no stage must be made fresh.
+2. **Tool checksums are only partly recorded.** The receipts hold 75 dependency rows: 39 with a SHA-256
+   and 36 marked `legacy-script-not-shipped`, which is every `.ps1` dependency, 4 of 4 in `maps`. The
+   stages ran in C#, so no external tool was needed, but the receipt cannot name a script version.
+3. **`VIEWER_USER_DATA\startup-cache\` is in the build.** It holds `build.lock`, `catalog.bin`
+   (145,972,845 B) and `startup-31132.json`. These are 3 of the 18 files that no receipt lists. It is
+   the application's own warm-start cache: the catalog the exe writes so that the next start can skip a
+   rebuild, plus the lock that says a start owns it. A build folder therefore carries live application
+   state, not only preparation output.
+
+No timing and no window result is claimed for this build. None was taken on it.
+
+### The count change, as QA measured it
+
+The build holds 16,026 assets and 21,042 occurrences. The previous accepted build held 15,961 and
+20,954. The whole delta is +65 assets and +88 rows:
+
+- **+65 assets**, the localised sprite parts: `de` 9, `es` 9, `fr` 14, `it` 13, `Unknown` 20. They carry
+  **67 occurrence rows**. No old id is lost.
+- **+25 rows** on 5 existing assets whose localised members are pixel-identical parts:
+  `sg12_en_f000_part02_2502f58ddb303c3b` +10, `sg12_en_f000_part03_3cfc7d4e3b84af0f` +10,
+  `al_qu_f000_part03_21e86fe5eca993c0` +3, `sg12_en_f000_part01_a42f339b715f06b6` +1,
+  `bt_combo1_en_f000_part01_a51cd59e1fd43301` +1.
+- **−4 rows** on `bt_combo1_en_f000_part00` (−2), `bt_combo1_en_f000_part01` (−1) and
+  `bt_combo2_en_f000_part01` (−1): all `.svn\text-base` shadow members inside `btarc.nsarc`. Occurrence
+  rows holding `svn-base` fall 45 → 41, candidate rows 48 → 44.
+- 67 + 25 − 4 = 88. That is the whole delta.
 
 ## What this head carries and what it does not
 
