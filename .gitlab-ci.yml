@@ -236,6 +236,28 @@ publish:probe:
   rules:
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
 
+# Cross-build probe on a GitLab hosted Linux runner. The Windows runner stays the gate; this job
+# only asks one question: can the same single-file Windows exe be built on Linux at all? It fetches
+# the pinned FFmpeg, proves both hashes, runs the same build and publish with EnableWindowsTargeting,
+# and prints the name, size, sha256, file type and the files it wrote. It publishes nothing. If the
+# build cannot produce a complete artifact, it says why and stops.
+build:linux-portable:
+  stage: package
+  needs: []
+  when: manual
+  allow_failure: false
+  tags:
+    - saas-linux-medium-amd64
+  image: mcr.microsoft.com/dotnet/sdk:10.0
+  before_script: []
+  variables:
+    DQIX_FFMPEG_URL: "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip"
+  script:
+    - bash ci/build-linux-portable.sh
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+
 # There is no separate verify job. Its checks run inside package:portable, right after the
 # publish, against the exe on the same disk, so a failed package can never skip them and a
 # 300 MB artifact never has to travel through GitLab.
