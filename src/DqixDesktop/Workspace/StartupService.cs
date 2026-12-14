@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -119,6 +119,7 @@ namespace Dqix.Working
             // published single file; write them into the workspace the same way, so this start needs
             // nothing from a source tree.
             DqixBundledSources.Materialize(dataWorkspace);
+            modelOptions.CodeFolder = DqixBundledSources.CodeFolder;
             modelOptions.ConverterPath = DqixRuntimeLayout.FindConverter(dataWorkspace, AppDomain.CurrentDomain.BaseDirectory);
             // The preview cache stays inside the data workspace, as the launcher sets it. The
             // workspace guard refuses a cache elsewhere, and that refusal is kept.

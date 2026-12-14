@@ -4266,8 +4266,9 @@ public sealed class DqixTextureViewer : Form
         MapBrowser.QueryChanged += delegate(string value) { SyncQuery(2, value); };
         // 3D map view under the map-tile browser: the panel decodes the chosen map's own BMD0 and
         // BTX0 banks, draws it on a worker thread and exports the drawn image.
-        MapView = new DqixMapViewPanel(library.ModelOptions, library.ModelOptions == null ? null :
-            System.IO.Path.Combine(library.ModelOptions.Workspace, @"UNPACKED\data\data\map"));
+        // The unpacked ROM lives inside the prepared build, not at the workspace root.
+        string mapFolder = library.ModelOptions == null ? null : DqixAreaScenes.MapFolder(library.ModelOptions.Workspace);
+        MapView = new DqixMapViewPanel(library.ModelOptions, mapFolder);
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
         MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
         mapSplit = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };

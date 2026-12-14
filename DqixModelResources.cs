@@ -24,7 +24,14 @@ public sealed class DqixModelOptions
     // The verified converter, already resolved by startup: beside the application, in the workspace
     // Runtime folder, or in the folder a single-file bundle extracted itself into. Null keeps the
     // source-tree rule (beside the code directory).
-    public string ConverterPath;
+public string ConverterPath;
+    // Where the helper sources actually are for a single-file package: the workspace Runtime
+    // folder that startup materialized. Null keeps the source-tree rule (beside the code directory).
+    public string CodeFolder;
+    // Where the helper sources actually are. A single-file package writes them into the workspace
+    // Runtime folder, and startup records that folder here; a source tree leaves it null and the
+    // helpers are read beside the code directory. Either way the same hash check runs.
+    public string CodeFolder;
     public readonly List<string> PreviewProtectedDirectories = new List<string>();
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
     // A single-file build has no helper sources beside it. The compiled app then binds its own build
@@ -417,6 +424,15 @@ public sealed class DqixModelResources
     }
     static string HashBytes(byte[] bytes) { using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant(); }
     static string Key(string text) { return HashBytes(Encoding.UTF8.GetBytes(text)); }
+    // The helper source a start recorded: the workspace Runtime folder for a single-file package,
+    // otherwise the code directory the build sits in. LocalPath still refuses a link or an escape.
+    public static string HelperFile(DqixModelOptions options, string codeDirectory, string name)
+    {
+        if (File.Exists(Path.Combine(Path.GetFullPath(codeDirectory), name))) return LocalPath(codeDirectory, name);
+        if (options != null && !String.IsNullOrEmpty(options.CodeFolder) && File.Exists(Path.Combine(Path.GetFullPath(options.CodeFolder), name)))
+            return LocalPath(options.CodeFolder, name);
+        return LocalPath(codeDirectory, name);
+    }
     public static string LocalPath(string root, string path)
     {
         Check(!String.IsNullOrEmpty(path) && !path.StartsWith("\\\\", StringComparison.Ordinal) && path.IndexOf('\0') < 0, "Only explicit local paths are allowed.");
@@ -446,7 +462,7 @@ public sealed class DqixModelResources
     }
     private void VerifyCode(CancellationToken token)
     {
-        foreach (var entry in options.HelperHashes) Check(Same(Hash(Dqix.Working.DqixBundledSources.CodeFile(codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        foreach (var entry in options.HelperHashes) Check(Same(Hash(HelperFile(options, codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
     }
     public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)
