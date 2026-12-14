@@ -5368,7 +5368,7 @@ public sealed class DqixTextureViewer : Form
             }
         };
         selectSpriteParts.Click += delegate { Guard(SelectCurrentSpriteTextures); };
-        cancelExport.Click += delegate { cancelRequested = true; cancelExport.Enabled = false; status.Text = "Cancellation requested; partial output will remain marked incomplete."; };
+        cancelExport.Click += delegate { cancelRequested = true; cancelExport.Enabled = false; status.Text = "Cancellation requested; the partial folder will be removed."; };
         VisibleChanged += delegate(object sender, EventArgs e) { V1Trace("VisibleChanged visible=" + Visible); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
             V1Trace("FormClosing reason=" + e.CloseReason + " cancel=" + e.Cancel);
@@ -7471,7 +7471,7 @@ public sealed class DqixTextureViewer : Form
                     status.Text = "Verified export complete: " + result.AssetCount + " original PNGs, " + result.OccurrenceCount + " occurrences. " + result.OutputDirectory;
                 });
             }
-            catch (OperationCanceledException error) { OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = error.Message + " Partial output is marked incomplete."; }); }
+            catch (OperationCanceledException error) { OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); status.Text = error.Message + " The partial folder was removed."; }); }
             catch (Exception error) { OnUi(delegate { exporting = false; cancelExport.Enabled = false; UpdateSelection(); ShowError(error); }); }
         });
     }
