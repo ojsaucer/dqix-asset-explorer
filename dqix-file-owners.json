@@ -1,4 +1,4 @@
-﻿{
+{
     "SchemaVersion":  1,
     "Phase":  "Phase 0 (no resource category active)",
     "IntegrationCommit":  "b44fc38",
@@ -267,6 +267,7 @@
                   "src/DqixDesktop/Shell/DqixThemedTabs.cs":  "A3",
                   "src/DqixDesktop/Shell/DqixWindowTheme.cs":  "A3",
                   "src/DqixDesktop/Shell/MoviesPage.cs":  "A3",
+                  "src/DqixDesktop/Shell/MovieListing.cs":  "A3",
                   "src/DqixDesktop/SystemWebScriptSerialization.cs":  "A2",
                   "src/DqixDesktop/Workspace/BuildActivation.cs":  "A1",
                   "src/DqixDesktop/Workspace/BundledSources.cs":  "A1",

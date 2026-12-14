@@ -1978,25 +1978,22 @@ namespace Dqix
             Console.Out.WriteLine("movie tool " + DqixMovieTools.Source);
             DqixFfmpegProbe probe = DqixMovieTools.Probe();
             Console.Out.WriteLine("movie tool capability: " + (probe == null ? "unreadable" : probe.Describe()));
-            string catalog = DqixMovieCensus.FindCatalog(workspace);
+            string tried;
+            string catalog = DqixMovieCensus.FindCatalog(workspace, out tried);
             List<DqixMovieResource> movies;
             try
             {
                 if (String.IsNullOrEmpty(catalog))
                 {
-                    // No catalog: the files are read anyway, and the record says no row backs them.
-                    Console.Out.WriteLine("no TEXTURE_EXPORT\\files.csv under " + workspace + "; reading the .mods files without a catalog row");
-                    movies = new List<DqixMovieResource>();
-                    List<string> loose = new List<string>(Directory.GetFiles(workspace, "*.mods", SearchOption.AllDirectories));
-                    loose.Sort(StringComparer.OrdinalIgnoreCase);
-                    foreach (string path in loose)
-                        movies.Add(DqixMovieResource.FromFile(null, path, path, 0, null));
+                    // The rows come from the build catalog. A folder walk here reported six movies six
+                    // times, once per build folder, so it is gone: a workspace without a catalog is
+                    // refused by name instead of being described from whatever .mods files it holds.
+                    Console.Error.WriteLine("no build catalog (TEXTURE_EXPORT\\files.csv) under " + workspace
+                        + "; the movie rows come from the catalog, so no .mods file was read from a folder scan. Looked in: " + tried);
+                    return 2;
                 }
-                else
-                {
-                    Console.Out.WriteLine("build catalog " + catalog);
-                    movies = DqixMovieCensus.Read(catalog);
-                }
+                Console.Out.WriteLine("build catalog " + catalog);
+                movies = DqixMovieCensus.Read(catalog);
             }
             catch (Exception error)
             {

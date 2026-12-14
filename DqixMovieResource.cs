@@ -139,17 +139,60 @@ public sealed class DqixMovieExport
 // exported MP4 with the pinned FFmpeg. The catalog is the list of rows; nothing here invents a row.
 public static class DqixMovieCensus
 {
-    // The folder that holds TEXTURE_EXPORT\files.csv, searched under a prepared workspace root.
+    // The catalog file itself. A prepared build holds TEXTURE_EXPORT beside its checkpoint, and that build
+    // folder is what the application hands its pages, so the direct path is the normal one. A caller that
+    // passes the workspace root instead of its build folder is answered by looking two folders down, the
+    // same depth DqixAreaScenes.MapFolder uses. Only folder names are read: this lookup never enumerates
+    // files, so a catalog is not found by searching a tree of resources.
     public static string FindCatalog(string root)
     {
-        if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
-        foreach (string candidate in Directory.GetFiles(root, "files.csv", SearchOption.AllDirectories))
-            if (String.Equals(Path.GetFileName(Path.GetDirectoryName(candidate)), "TEXTURE_EXPORT", StringComparison.OrdinalIgnoreCase))
-                return candidate;
+        string tried;
+        return FindCatalog(root, out tried);
+    }
+
+    // The same lookup, and the paths it tried, so a caller can name them instead of saying "not found".
+    public static string FindCatalog(string root, out string tried)
+    {
+        List<string> paths = new List<string>();
+        string full = String.IsNullOrEmpty(root) ? null : Path.GetFullPath(root);
+        if (full == null || !Directory.Exists(full))
+        {
+            tried = (root ?? "no workspace") + " (not there)";
+            return null;
+        }
+        string direct = Path.Combine(full, @"TEXTURE_EXPORT\files.csv");
+        if (File.Exists(direct)) { tried = direct; return direct; }
+        paths.Add(direct);
+        try
+        {
+            foreach (string first in Directory.GetDirectories(full))
+            {
+                string one = Path.Combine(first, @"TEXTURE_EXPORT\files.csv");
+                if (File.Exists(one)) { tried = one; return one; }
+                paths.Add(one);
+                foreach (string second in Directory.GetDirectories(first))
+                {
+                    string two = Path.Combine(second, @"TEXTURE_EXPORT\files.csv");
+                    if (File.Exists(two)) { tried = two; return two; }
+                    paths.Add(two);
+                }
+            }
+        }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+        tried = String.Join("; ", paths.ToArray());
         return null;
     }
 
     public static List<DqixMovieResource> Read(string catalogPath)
+    {
+        return Read(catalogPath, null);
+    }
+
+    // The same rows, and every row that cannot be read written into differences instead of ending the
+    // whole list. A page needs one bad row named next to the good ones; a proof needs the strict form
+    // above, which still throws. A bad row is named and left out: it is never repaired and never guessed.
+    public static List<DqixMovieResource> Read(string catalogPath, IList<string> differences)
     {
         if (String.IsNullOrEmpty(catalogPath) || !File.Exists(catalogPath))
             throw new FileNotFoundException("No build catalog at " + catalogPath + ".", catalogPath);
@@ -170,8 +213,13 @@ public static class DqixMovieCensus
             if (!signature.StartsWith("MODS", StringComparison.Ordinal)) continue;
             long bytes = 0;
             Int64.TryParse(Cell(row, columns["Bytes"]), NumberStyles.Integer, CultureInfo.InvariantCulture, out bytes);
-            movies.Add(DqixMovieResource.FromFile(Cell(row, columns["Id"]), Cell(row, columns["Source"]),
-                Cell(row, columns["Path"]), bytes, Cell(row, columns["SHA256"])));
+            string id = Cell(row, columns["Id"]), source = Cell(row, columns["Source"]), path = Cell(row, columns["Path"]);
+            try { movies.Add(DqixMovieResource.FromFile(id, source, path, bytes, Cell(row, columns["SHA256"]))); }
+            catch (Exception error)
+            {
+                if (differences == null) throw;
+                differences.Add("catalog row " + id + " names " + source + " (" + path + ") and the workspace cannot supply it: " + error.Message);
+            }
         }
         movies.Sort(delegate(DqixMovieResource a, DqixMovieResource b) { return String.CompareOrdinal(a.Id, b.Id); });
         return movies;

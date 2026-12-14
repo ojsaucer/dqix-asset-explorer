@@ -32,6 +32,7 @@ namespace Dqix.Working
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanMovies" };
         readonly System.Windows.Forms.Timer frameTimer = new System.Windows.Forms.Timer { Interval = 250 };
         readonly List<string> rows = new List<string>();
+        MovieListing listing;
         CancellationTokenSource loadCancellation;
         string workspace;
         bool loaded;
@@ -128,8 +129,8 @@ namespace Dqix.Working
             if (loadCancellation != null) { loadCancellation.Cancel(); loadCancellation.Dispose(); }
             loadCancellation = new CancellationTokenSource();
             CancellationToken token = loadCancellation.Token;
-            status.Text = "Movies: scanning " + workspace + " on a worker...";
-            Task.Run(delegate { return Scan(workspace, token); }, token).ContinueWith(delegate(Task<List<string>> task)
+            status.Text = "Movies: reading the build catalog of " + workspace + " on a worker...";
+            Task.Run(delegate { return Scan(workspace, token); }, token).ContinueWith(delegate(Task<MovieListing> task)
             {
                 if (IsDisposed) return;
                 try
@@ -137,54 +138,62 @@ namespace Dqix.Working
                     BeginInvoke((Action)delegate
                     {
                         rows.Clear();
-                        if (task.Status == TaskStatus.RanToCompletion) rows.AddRange(task.Result);
+                        listing = null;
+                        if (task.Status == TaskStatus.RanToCompletion)
+                        {
+                            listing = task.Result;
+                            rows.AddRange(listing.Rows);
+                        }
                         list.BeginUpdate();
-                        try { list.Items.Clear(); foreach (string path in rows) list.Items.Add(path); }
+                        try { list.Items.Clear(); foreach (string row in rows) list.Items.Add(row); }
                         finally { list.EndUpdate(); }
                         if (list.Items.Count > 0) list.SelectedIndex = 0;
                         status.Text = task.Status == TaskStatus.RanToCompletion
-                            ? (rows.Count == 0 ? "Movies: no .mods movie sits in this workspace." : "Movies: " + rows.Count + " movie file(s) found.")
-                            : "Movies: the scan did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
+                            ? listing.Summary
+                            : "Movies: the catalog read did not finish: " + (task.Exception == null ? "cancelled" : task.Exception.GetBaseException().Message);
                         if (DecoderState != null) status.Text = "Movies: " + DecoderState;
                         if (rows.Count > 0) ShowSelected();
+                        else { details.Text = listing == null ? (DecoderState ?? "") : listing.Detail(); }
                     });
                 }
                 catch (InvalidOperationException) { }
             });
         }
 
-        List<string> Scan(string root, CancellationToken token)
+        // The list comes from the build catalog through MovieListing, which reads it with the same
+        // DqixMovieCensus the headless movie proof uses. No folder is searched for .mods files here: a
+        // movie the catalog does not name is not shown and not added, and a catalog row whose file is
+        // missing is a named difference on the page.
+        MovieListing Scan(string root, CancellationToken token)
         {
-            List<string> found = new List<string>();
-            string tree = Path.Combine(root, "UNPACKED");
-            if (Directory.Exists(tree)) root = tree;
-            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            EnumerationOptions options = new EnumerationOptions
-            {
-                RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, MaxRecursionDepth = 12
-            };
-            foreach (string path in Directory.EnumerateFiles(root, "*.mods", options))
-            {
-                if (token.IsCancellationRequested) break;
-                if (found.Count >= MaxMovies || DateTime.UtcNow > deadline) break;
-                if (DqixMovieTools.IsMovie(path)) found.Add(path);
-            }
-            return found;
+            return MovieListing.Read(root, MaxMovies, token);
+        }
+
+        // The movie the row under the cursor names, or null when nothing is selected.
+        DqixMovieResource Selected()
+        {
+            int index = list.SelectedIndex;
+            if (listing == null || index < 0 || index >= listing.Movies.Count) return null;
+            return listing.Movies[index];
         }
 
         void ShowSelected()
         {
-            string path = list.SelectedItem as string;
+            DqixMovieResource movie = Selected();
             // A movie can be described without a decoder, so Play and Export are what a missing decoder
             // turns off. The reason is printed with the description, never left implicit.
             bool canUse = DecoderState == null;
-            play.Enabled = canUse && path != null;
-            export.Enabled = canUse && path != null;
-            stop.Enabled = path != null;
-            if (path == null) { details.Text = DecoderState == null ? "" : DecoderState; return; }
+            play.Enabled = canUse && movie != null;
+            export.Enabled = canUse && movie != null;
+            stop.Enabled = movie != null;
+            if (movie == null) { details.Text = listing == null ? (DecoderState ?? "") : listing.Detail(); return; }
+            string path = movie.Path;
             try
             {
-                details.Text = path + Environment.NewLine + Environment.NewLine + DqixMovieTools.Describe(path)
+                details.Text = path + Environment.NewLine
+                    + "Catalog row " + (movie.Id ?? "no id") + ", source " + (movie.Source ?? "no source")
+                    + ", from " + listing.Catalog + Environment.NewLine + Environment.NewLine + DqixMovieTools.Describe(path)
+                    + (listing.Differences.Count == 0 ? "" : Environment.NewLine + Environment.NewLine + listing.Detail())
                     + (DecoderState == null ? "" : Environment.NewLine + Environment.NewLine + DecoderState);
                 status.Text = "Movies: selected " + Path.GetFileName(path);
             }
@@ -197,7 +206,8 @@ namespace Dqix.Working
 
         void PlaySelected()
         {
-            string path = list.SelectedItem as string;
+            DqixMovieResource selected = Selected();
+            string path = selected == null ? null : selected.Path;
             if (path == null) { status.Text = "Movies: select a movie first."; return; }
             string message = player.Play(path);
             if (!player.Playing) { status.Text = "Movies: the player refused: " + message; return; }
@@ -216,7 +226,8 @@ namespace Dqix.Working
 
         void ExportSelected()
         {
-            string path = list.SelectedItem as string;
+            DqixMovieResource selected = Selected();
+            string path = selected == null ? null : selected.Path;
             if (path == null) { status.Text = "Movies: select a movie first."; return; }
             using (SaveFileDialog dialog = new SaveFileDialog())
             {
