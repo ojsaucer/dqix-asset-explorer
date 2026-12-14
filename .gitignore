@@ -41,6 +41,13 @@
 !/.github/workflows/
 !/.github/workflows/*.yml
 
+# GitLab pipeline definition and the local script that runs the same stages.
+# Authored text only; the publish output it writes goes to /dist/, which stays ignored.
+!/.gitlab-ci.yml
+!/ci/
+!/ci/**
+/ci/**/*.log
+
 # C# migration probe: authored project files only, no build output.
 !/porting/
 !/porting/**

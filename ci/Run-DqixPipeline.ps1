@@ -1,0 +1,435 @@
+<# .SYNOPSIS
+Runs the DQIX pipeline stages on this machine, the same way .gitlab-ci.yml runs them on GitLab.
+
+.DESCRIPTION
+There is one implementation of each stage and GitLab calls it, so the local run and the
+pipeline run cannot drift apart. Every stage fails loudly with exit 1 and a line that names
+the stage and the reason. No stage uploads, publishes, or opens a window.
+
+.PARAMETER Stage
+docs, validate, build, test, package, verify, accept, or all. `all` runs validate, build,
+test, package and verify in that order. `accept` never runs as part of `all`.
+
+.PARAMETER RepoRoot
+The tree to check. Defaults to the parent of this script's folder.
+
+.PARAMETER DistDirectory
+Where the published executable and its receipt go. Relative to RepoRoot. Defaults to `dist`,
+which .gitignore keeps out of version control.
+
+.PARAMETER ConfirmAcceptance
+Required by the `accept` stage. Release acceptance is a human decision, not a step.
+
+.EXAMPLE
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage validate
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('docs', 'validate', 'build', 'test', 'package', 'verify', 'accept', 'all')]
+    [string]$Stage = 'validate',
+    [string]$RepoRoot = '',
+    [string]$DistDirectory = 'dist',
+    [switch]$ConfirmAcceptance
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
+$RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
+
+# Pinned facts. A change here is a decision, not a tweak: the pipeline must fetch exactly
+# these tools and build with exactly this SDK, or stop.
+$script:Pin = @{
+    DotnetSdk          = '10.0.405'
+    GitMinimum         = [version]'2.30.0'
+    ApiculaPath        = 'apicula-latest-windows/apicula.exe'
+    ApiculaSha256      = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
+    FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
+    FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
+    ExpectedSuiteCount = 134
+    MaxTrackedBytes    = 52428800
+}
+$script:CurrentStage = $Stage
+$script:Checks = 0
+
+function Write-Step([string]$Text) { Write-Host ('-- ' + $Text) }
+function Fail([string]$Text) { throw ('PIPELINE FAILED [' + $script:CurrentStage + ']: ' + $Text) }
+function Passed([string]$Text) { $script:Checks++; Write-Host ('PASS ' + $Text) }
+
+function Invoke-Native([string]$FilePath, [string[]]$Arguments, [string]$WorkingDirectory) {
+    $previous = (Get-Location).Path
+    try {
+        if ($WorkingDirectory) { Set-Location -LiteralPath $WorkingDirectory }
+        # Capture the child's output so this function returns one integer, never a mix of
+        # its output and its exit code.
+        $output = & $FilePath @Arguments 2>&1
+        $code = $LASTEXITCODE
+        foreach ($line in @($output)) { if ($null -ne $line) { Write-Host ([string]$line) } }
+        return [int]$code
+    } finally { Set-Location -LiteralPath $previous }
+}
+
+function Get-NativeText([string]$FilePath, [string[]]$Arguments) {
+    $output = & $FilePath @Arguments 2>&1
+    $code = $LASTEXITCODE
+    return [pscustomobject]@{ ExitCode = $code; Text = (@($output) -join "`n") }
+}
+
+function Get-HeadCommit {
+    $text = Get-NativeText 'git' @('-C', $RepoRoot, 'rev-parse', 'HEAD')
+    if ($text.ExitCode -ne 0) { Fail 'git rev-parse HEAD failed; this is not a git checkout.' }
+    return $text.Text.Trim()
+}
+
+function Assert-CleanTrackedTree {
+    $text = Get-NativeText 'git' @('-C', $RepoRoot, 'status', '--porcelain', '--untracked-files=no')
+    if ($text.ExitCode -ne 0) { Fail 'git status failed.' }
+    if ($text.Text.Trim().Length -gt 0) {
+        Fail ('the tracked tree has uncommitted changes, so no artifact can name its commit:' + "`n" + $text.Text.Trim())
+    }
+    Passed 'tracked tree is clean, so a build here can name its commit'
+}
+
+function Assert-Sha256([string]$RelativePath, [string]$Expected, [string]$ToolName) {
+    $path = Join-Path $RepoRoot $RelativePath
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+        Fail ($ToolName + ' is missing at ' + $RelativePath + '. Run ci/Get-DqixToolchain.ps1 with the tool URL set; the pipeline never assumes a tool is present.')
+    }
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne $Expected) { Fail ($ToolName + ' hash is ' + $hash + ', expected ' + $Expected + '. A different binary is not accepted.') }
+    Passed ($ToolName + ' matches its pinned SHA-256 (' + $hash.Substring(0, 12) + '...)')
+}
+
+function Get-DistPath {
+    # Join-Path glues a rooted child onto the repo root, so an absolute -DistDirectory must
+    # be taken as it is.
+    if ([IO.Path]::IsPathRooted($DistDirectory)) { return $DistDirectory }
+    return (Join-Path $RepoRoot $DistDirectory)
+}
+
+function Get-DotnetPath {
+    $local = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
+    if (Test-Path -LiteralPath $local) { return $local }
+    $command = Get-Command 'dotnet' -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    Fail ('no dotnet found. Install .NET SDK ' + $script:Pin.DotnetSdk + ', or set it at ' + $local + '.')
+}
+
+# ---------------------------------------------------------------- stage: docs
+
+function Invoke-DocsStage {
+    Write-Step 'docs: every tracked markdown file has a first heading and is not empty'
+    $files = @((Get-NativeText 'git' @('-C', $RepoRoot, 'ls-files', '--', '*.md')).Text -split "`n")
+    $files = @($files | Where-Object { $_.Trim().Length -gt 0 })
+    if ($files.Count -eq 0) { Fail 'no tracked markdown file was found.' }
+    # An empty file is a defect. A missing first heading is the author's choice, so it is
+    # reported and counted, not treated as a failure of the pipeline.
+    $bad = @()
+    $noHeading = @()
+    foreach ($relative in $files) {
+        $path = Join-Path $RepoRoot $relative.Trim()
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { $bad += ($relative.Trim() + ' (listed by git, not on disk)'); continue }
+        if ((Get-Item -LiteralPath $path).Length -eq 0) { $bad += ($relative.Trim() + ' (0 bytes)'); continue }
+        $lines = @(Get-Content -LiteralPath $path -TotalCount 20 -Encoding UTF8)
+        $heading = @($lines | Where-Object { $_ -match '^#\s+\S' })
+        if ($heading.Count -eq 0) { $noHeading += $relative.Trim() }
+    }
+    if ($bad.Count -gt 0) { Fail ('markdown files that are missing or empty:' + "`n  " + ($bad -join "`n  ")) }
+    Passed ($files.Count.ToString() + ' tracked markdown files are present and not empty; this is the docs-only light check')
+    if ($noHeading.Count -gt 0) {
+        Write-Host ('   note: ' + $noHeading.Count + ' file(s) have no "# " heading in the first 20 lines; this does not fail the stage:')
+        foreach ($relative in ($noHeading | Select-Object -First 10)) { Write-Host ('     ' + $relative) }
+    }
+}
+
+# ------------------------------------------------------------ stage: validate
+
+function Invoke-ValidateStage {
+    Write-Step 'validate: tool versions'
+    $git = Get-NativeText 'git' @('--version')
+    if ($git.ExitCode -ne 0) { Fail 'git is not available.' }
+    $gitText = $git.Text.Trim()
+    if ($gitText -notmatch '(\d+\.\d+\.\d+)') { Fail ('cannot read a version from: ' + $gitText) }
+    $gitVersion = [version]$Matches[1]
+    if ($gitVersion -lt $script:Pin.GitMinimum) { Fail ('git ' + $gitVersion + ' is older than the required ' + $script:Pin.GitMinimum + '.') }
+    Passed ('git ' + $gitVersion + ' (minimum ' + $script:Pin.GitMinimum + ')')
+    Write-Host ('   ' + $gitText)
+
+    Write-Step 'validate: .NET SDK is the pinned version'
+    $dotnet = Get-DotnetPath
+    $sdk = Get-NativeText $dotnet @('--version')
+    if ($sdk.ExitCode -ne 0) { Fail ('dotnet --version failed with exit ' + $sdk.ExitCode + '.') }
+    if ($sdk.Text.Trim() -ne $script:Pin.DotnetSdk) {
+        Fail ('the SDK is ' + $sdk.Text.Trim() + ', the pipeline pins ' + $script:Pin.DotnetSdk + '. Set DQIX_DOTNET_SDK_VERSION and install that SDK; do not build with another one.')
+    }
+    Passed ('dotnet ' + $script:Pin.DotnetSdk + ' is the pinned SDK')
+
+    Write-Step 'validate: commit and tree state'
+    $commit = Get-HeadCommit
+    Passed ('HEAD is ' + $commit.Substring(0, 12) + ' (' + $commit + ')')
+    Assert-CleanTrackedTree
+    $short = (Get-NativeText 'git' @('-C', $RepoRoot, 'rev-parse', '--short=12', 'HEAD')).Text.Trim()
+    Passed ('the build will cite ' + $short)
+
+    Write-Step 'validate: required files'
+    $required = @(
+        'AGENTS.md', 'LICENSE', 'THIRD-PARTY-NOTICES.txt', 'dqix-release-files.json',
+        'tests/registry.json', 'Test-DqixPublicReadiness.ps1', 'Test-DqixTestRegistry.ps1',
+        'Publish-DqixSingleFile.ps1', 'Verify-DqixDependencies.ps1', '.gitattributes'
+    )
+    $missing = @()
+    foreach ($relative in $required) {
+        if (!(Test-Path -LiteralPath (Join-Path $RepoRoot $relative) -PathType Leaf)) { $missing += $relative }
+    }
+    if ($missing.Count -gt 0) { Fail ('required files are missing: ' + ($missing -join ', ')) }
+    Passed ($required.Count.ToString() + ' required files are present')
+
+    Write-Step 'validate: no game data, no third-party binary, no LFS pointer is tracked'
+    $tracked = @((Get-NativeText 'git' @('-C', $RepoRoot, 'ls-files')).Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
+    if ($tracked.Count -eq 0) { Fail 'git ls-files returned nothing.' }
+    $forbidden = @()
+    foreach ($relative in $tracked) {
+        $name = $relative.Trim()
+        # The licence and source note under apicula-latest-windows/ are authored text and
+        # are tracked on purpose. Only the binary itself is forbidden.
+        if ($name -match '\.nds$' -or $name -match '^apicula-latest-windows/apicula\.exe$' -or
+            $name -match '^tools/ffmpeg/ffmpeg\.exe$' -or $name -match '^tools/dotnet/.*\.(exe|dll)$' -or $name -match '^UNPACKED/' -or
+            $name -match '^TEXTURE_LIBRARY' -or $name -match '^FONT_MASK_LIBRARY/' -or
+            $name -match '^SYMBOL_LIBRARY') { $forbidden += $name }
+    }
+    if ($forbidden.Count -gt 0) { Fail ('game-derived or third-party binary files are tracked:' + "`n  " + (($forbidden | Select-Object -First 20) -join "`n  ")) }
+    Passed ($tracked.Count.ToString() + ' tracked files hold no ROM, no extracted asset and no third-party binary')
+
+    $pointers = Get-NativeText 'git' @('-C', $RepoRoot, 'grep', '-l', '-I', 'https://git-lfs.github.com/spec')
+    if ($pointers.ExitCode -eq 0 -and $pointers.Text.Trim().Length -gt 0) { Fail ('LFS pointer files are tracked:' + "`n" + $pointers.Text) }
+    Passed 'no Git LFS pointer file is tracked'
+
+    $big = @()
+    foreach ($relative in $tracked) {
+        $path = Join-Path $RepoRoot $relative.Trim()
+        if (Test-Path -LiteralPath $path -PathType Leaf) {
+            $length = (Get-Item -LiteralPath $path).Length
+            if ($length -gt $script:Pin.MaxTrackedBytes) { $big += ($relative.Trim() + ' (' + $length + ' bytes)') }
+        }
+    }
+    if ($big.Count -gt 0) { Fail ('tracked files above ' + $script:Pin.MaxTrackedBytes + ' bytes:' + "`n  " + ($big -join "`n  ")) }
+    Passed ('no tracked file is above ' + $script:Pin.MaxTrackedBytes + ' bytes')
+
+    Write-Step 'validate: the pinned tools are present and unmodified'
+    Assert-Sha256 $script:Pin.ApiculaPath $script:Pin.ApiculaSha256 'Apicula'
+    Assert-Sha256 $script:Pin.FfmpegPath $script:Pin.FfmpegSha256 'FFmpeg'
+
+    Write-Step 'validate: the test registry agrees with the gate'
+    $registry = Join-Path $RepoRoot 'Test-DqixTestRegistry.ps1'
+    $code = Invoke-Native (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $registry) $RepoRoot
+    if ($code -ne 0) { Fail ('Test-DqixTestRegistry.ps1 exited ' + $code + '. A test script that is not registered, or a registry entry the gate does not run, stops here.') }
+    Passed 'the test registry and the gate agree'
+}
+
+# --------------------------------------------------------------- stage: build
+
+function Invoke-BuildStage {
+    Write-Step 'build: compile the desktop project'
+    $dotnet = Get-DotnetPath
+    $sdk = Get-NativeText $dotnet @('--version')
+    if ($sdk.ExitCode -ne 0 -or $sdk.Text.Trim() -ne $script:Pin.DotnetSdk) {
+        Fail ('the SDK is not the pinned ' + $script:Pin.DotnetSdk + '; run the validate stage first.')
+    }
+    $project = Join-Path $RepoRoot 'src/DqixDesktop/DqixDesktop.csproj'
+    if (!(Test-Path -LiteralPath $project)) { Fail 'src/DqixDesktop/DqixDesktop.csproj is missing.' }
+    $result = Get-NativeText $dotnet @('build', $project, '-c', 'Release', '-r', 'win-x64')
+    Write-Host $result.Text
+    if ($result.ExitCode -ne 0) { Fail ('dotnet build exited ' + $result.ExitCode + '.') }
+    if ($result.Text -notmatch '(\d+) Error\(s\)') { Fail 'the build output did not report an error count; cannot prove 0 errors.' }
+    $errors = [int]$Matches[1]
+    $warnings = 0
+    if ($result.Text -match '(\d+) Warning\(s\)') { $warnings = [int]$Matches[1] }
+    if ($errors -ne 0) { Fail ('dotnet build reported ' + $errors + ' error(s).') }
+    Passed ('dotnet build reported 0 errors and ' + $warnings + ' warning(s)')
+    return [pscustomobject]@{ Warnings = $warnings }
+}
+
+# ---------------------------------------------------------------- stage: test
+
+function Invoke-TestStage {
+    Write-Step 'test: the full ROM-free readiness gate'
+    $gate = Join-Path $RepoRoot 'Test-DqixPublicReadiness.ps1'
+    if (!(Test-Path -LiteralPath $gate)) { Fail 'Test-DqixPublicReadiness.ps1 is missing.' }
+    $log = Join-Path ([IO.Path]::GetTempPath()) ('dqix-pipeline-gate-' + [guid]::NewGuid().ToString('N') + '.log')
+    $errLog = $log + '.err'
+    # The gate prints its own skip lines; keep the whole log so a failure names its first line.
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $gate + '"'
+    $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $RepoRoot -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError $errLog
+    $code = $process.ExitCode
+    $text = ''
+    if (Test-Path -LiteralPath $log) { $text += (Get-Content -LiteralPath $log -Raw) }
+    if (Test-Path -LiteralPath $errLog) { $text += (Get-Content -LiteralPath $errLog -Raw) }
+    if ($code -ne 0) {
+        $firstFailure = @(($text -split "`r?`n") | Where-Object { $_ -match 'gate failed|FAILED|Exception calling' } | Select-Object -First 1)
+        Fail ('the gate exited ' + $code + '. First failing line: ' + ($(if ($firstFailure.Count -gt 0) { $firstFailure[0] } else { '(none matched)' })))
+    }
+    if ($text -notmatch 'PASS: all (\d+) ROM-free readiness suites with (\d+) skip report') {
+        Fail 'the gate exited 0 but did not print its PASS summary line; a green run must say what it covered.'
+    }
+    $suites = [int]$Matches[1]
+    $skips = [int]$Matches[2]
+    if ($suites -ne $script:Pin.ExpectedSuiteCount) {
+        Fail ('the gate ran ' + $suites + ' suites, the pipeline pins ' + $script:Pin.ExpectedSuiteCount + '. A suite left the gate without this pin changing; restore it or change the pin on purpose.')
+    }
+    Passed ('gate passed ' + $suites + ' suites with ' + $skips + ' skip report(s); a skip is not a pass')
+    $skipLines = @(($text -split "`r?`n") | Where-Object { $_ -match '^SKIPS:|^\s+\S+\.ps1:\s' })
+    foreach ($line in $skipLines) { Write-Host ('   skip: ' + $line.Trim()) }
+    # A small receipt the pipeline can keep even when the 300 MB exe is not kept.
+    $dist = Join-Path $RepoRoot 'dist'
+    if (!(Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
+    $summary = @('gate ' + $suites + ' suites, 0 failure(s), ' + $skips + ' skip report(s), exit 0', 'commit ' + (Get-HeadCommit), 'log ' + $log)
+    foreach ($line in $skipLines) { $summary += ('skip ' + $line.Trim()) }
+    Set-Content -LiteralPath (Join-Path $dist 'gate-summary.txt') -Value $summary -Encoding ASCII
+    return [pscustomobject]@{ Suites = $suites; Skips = $skips; Log = $log }
+}
+
+# ------------------------------------------------------------- stage: package
+
+function Invoke-PackageStage {
+    Write-Step 'package: one self-contained executable'
+    Assert-CleanTrackedTree
+    $publish = Join-Path $RepoRoot 'Publish-DqixSingleFile.ps1'
+    if (!(Test-Path -LiteralPath $publish)) { Fail 'Publish-DqixSingleFile.ps1 is missing.' }
+    $out = Get-DistPath
+    if (!(Test-Path -LiteralPath $out)) { New-Item -ItemType Directory -Path $out -Force | Out-Null }
+    $code = Invoke-Native (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $publish, '-Output', $out) $RepoRoot
+    if ($code -ne 0) { Fail ('Publish-DqixSingleFile.ps1 exited ' + $code + '.') }
+    $exe = Join-Path $out 'DQIXAssetExplorer.exe'
+    if (!(Test-Path -LiteralPath $exe)) { Fail ('no DQIXAssetExplorer.exe in ' + $out) }
+    $item = Get-Item -LiteralPath $exe
+    $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    $commit = Get-HeadCommit
+    $version = Get-NativeText $exe @('-Version')
+    if ($version.ExitCode -ne 0) { Fail ('the published exe answered -Version with exit ' + $version.ExitCode + '.') }
+    # This is a GUI-subsystem exe, so PowerShell does not capture its console output. The
+    # file metadata carries the same ProductVersion and is what the receipt records.
+    $productVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+    if ([string]::IsNullOrWhiteSpace($productVersion)) { Fail 'the published exe has no ProductVersion in its file metadata.' }
+    if (![string]::IsNullOrWhiteSpace($version.Text.Trim())) { Write-Host ('   -Version said  ' + $version.Text.Trim()) }
+    $dotnet = Get-DotnetPath
+    $receipt = [ordered]@{
+        SchemaVersion = 1
+        Commit        = $commit
+        Path          = $exe
+        Bytes         = $item.Length
+        Sha256        = $hash
+        VersionReport = $productVersion
+        DotnetSdk     = (Get-NativeText $dotnet @('--version')).Text.Trim()
+        BuiltAtUtc    = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+    }
+    $receiptPath = Join-Path $out 'artifact.json'
+    ($receipt | ConvertTo-Json) | Set-Content -LiteralPath $receiptPath -Encoding ASCII
+    Passed ('published ' + $exe)
+    Write-Host ('   bytes         ' + $item.Length)
+    Write-Host ('   sha256        ' + $hash)
+    Write-Host ('   version       ' + $productVersion)
+    Write-Host ('   commit        ' + $commit)
+    Write-Host ('   receipt       ' + $receiptPath)
+    return $receipt
+}
+
+# -------------------------------------------------------------- stage: verify
+
+function Invoke-VerifyStage {
+    Write-Step 'verify: the artifact matches its receipt and runs alone'
+    $out = Get-DistPath
+    $receiptPath = Join-Path $out 'artifact.json'
+    if (!(Test-Path -LiteralPath $receiptPath)) { Fail ('no receipt at ' + $receiptPath + '. Run the package stage first.') }
+    $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+    $exe = [string]$receipt.Path
+    if (!(Test-Path -LiteralPath $exe)) {
+        # In the pipeline the package and verify stages can land on different runners, so the
+        # absolute path in the receipt may not exist here. The artifact itself is the receipt's
+        # sibling, and its hash still has to match.
+        $fallback = Join-Path $out 'DQIXAssetExplorer.exe'
+        if (!(Test-Path -LiteralPath $fallback)) { Fail ('the receipt names ' + $exe + ', which is not there, and no copy sits beside the receipt.') }
+        Write-Host ('   note: the receipt path does not exist here; verifying ' + $fallback + ' instead, against the recorded hash')
+        $exe = $fallback
+    }
+    $item = Get-Item -LiteralPath $exe
+    if ($item.Length -ne [int64]$receipt.Bytes) { Fail ('size is ' + $item.Length + ', the receipt says ' + $receipt.Bytes + '.') }
+    Passed ('size matches the receipt: ' + $item.Length + ' bytes')
+    $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne [string]$receipt.Sha256) { Fail ('sha256 is ' + $hash + ', the receipt says ' + $receipt.Sha256 + '.') }
+    Passed ('sha256 matches the receipt: ' + $hash)
+    $head = Get-HeadCommit
+    if ($head -ne [string]$receipt.Commit) { Fail ('the receipt names commit ' + $receipt.Commit + ', HEAD is ' + $head + '.') }
+    Passed ('the receipt names HEAD ' + $head.Substring(0, 12))
+    $short = $head.Substring(0, 12)
+    $productVersion = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
+    if ($productVersion -ne [string]$receipt.VersionReport) { Fail ('ProductVersion is ' + $productVersion + ', the receipt says ' + $receipt.VersionReport + '.') }
+    if ($productVersion -notmatch [regex]::Escape($short)) { Fail ('ProductVersion does not cite ' + $short + ': ' + $productVersion) }
+    Passed ('the exe cites its own commit in ProductVersion: ' + $productVersion)
+
+    Write-Step 'verify: the exe runs with nothing beside it'
+    $alone = Join-Path ([IO.Path]::GetTempPath()) ('dqix-alone-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $alone | Out-Null
+    $copy = Join-Path $alone 'DQIXAssetExplorer.exe'
+    try {
+        Copy-Item -LiteralPath $exe -Destination $copy
+        $aloneVersion = Get-NativeText $copy @('-Version')
+        if ($aloneVersion.ExitCode -ne 0) { Fail ('the exe alone in an empty folder answered -Version with exit ' + $aloneVersion.ExitCode + '.') }
+        $aloneProduct = (Get-Item -LiteralPath $copy).VersionInfo.ProductVersion
+        if ($aloneProduct -ne $productVersion) { Fail ('the exe alone reports ProductVersion ' + $aloneProduct + ', not ' + $productVersion + '.') }
+        Passed ('the exe runs alone in an empty folder, exit 0, ProductVersion ' + $aloneProduct)
+        $extra = @(Get-ChildItem -LiteralPath $alone -File | Where-Object { $_.Name -ne 'DQIXAssetExplorer.exe' })
+        if ($extra.Count -gt 0) { Fail ('the exe wrote ' + $extra.Count + ' file(s) next to itself on -Version: ' + ($extra.Name -join ', ')) }
+        Passed 'the exe writes nothing beside itself'
+    } finally {
+        Remove-Item -LiteralPath $alone -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host '   this stage only calls -Version, which needs no window and no workspace'
+}
+
+# -------------------------------------------------------------- stage: accept
+
+function Invoke-AcceptStage {
+    Write-Step 'accept: release acceptance is a human decision'
+    if (!$ConfirmAcceptance) {
+        Fail 'release acceptance is manual. Run it with -ConfirmAcceptance only after the artifact passed verify and a person accepted it.'
+    }
+    $out = Get-DistPath
+    $receiptPath = Join-Path $out 'artifact.json'
+    if (!(Test-Path -LiteralPath $receiptPath)) { Fail 'no receipt to accept.' }
+    $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+    $exe = [string]$receipt.Path
+    $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne [string]$receipt.Sha256) { Fail 'the artifact changed since it was verified; verify again before accepting.' }
+    Passed ('accepted artifact ' + $exe)
+    Write-Host ('   bytes   ' + $receipt.Bytes)
+    Write-Host ('   sha256  ' + $hash)
+    Write-Host ('   commit  ' + $receipt.Commit)
+    Write-Host '   Nothing was uploaded or published. Publishing needs the owner''s word.'
+}
+
+# -------------------------------------------------------------------- runner
+
+try {
+    Write-Host ('stage ' + $Stage + ' | ' + $RepoRoot)
+    if ($Stage -eq 'docs') { Invoke-DocsStage }
+    elseif ($Stage -eq 'validate') { Invoke-ValidateStage }
+    elseif ($Stage -eq 'build') { $null = Invoke-BuildStage }
+    elseif ($Stage -eq 'test') { $null = Invoke-TestStage }
+    elseif ($Stage -eq 'package') { $null = Invoke-PackageStage }
+    elseif ($Stage -eq 'verify') { Invoke-VerifyStage }
+    elseif ($Stage -eq 'accept') { Invoke-AcceptStage }
+    elseif ($Stage -eq 'all') {
+        Invoke-ValidateStage
+        $build = Invoke-BuildStage
+        $test = Invoke-TestStage
+        $null = Invoke-PackageStage
+        Invoke-VerifyStage
+        Write-Host ('build warnings ' + $build.Warnings + ', gate suites ' + $test.Suites + ', skip reports ' + $test.Skips + ', gate log ' + $test.Log)
+    }
+    Write-Host ('STAGE ' + $Stage + ': PASS (' + $script:Checks + ' check(s))')
+    exit 0
+} catch {
+    Write-Host ('STAGE ' + $Stage + ': FAIL')
+    Write-Host $_.Exception.Message
+    exit 1
+}

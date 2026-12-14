@@ -1,0 +1,189 @@
+# GitLab CI for the DQIX Asset Explorer.
+#
+# Everything below is a plan, not a result: no pipeline has run yet. It is written so that
+# the local script (ci/Run-DqixPipeline.ps1) and this file run the same six stages with one
+# implementation each. Nothing here uploads, publishes or releases anything on its own.
+#
+# BEFORE THIS CAN RUN, all of the following must be true on the GitLab project. None of it
+# is true yet, and none of it is guessed below.
+#
+#   1. Runner type. A GitLab Runner on Windows with the `windows` tag, using the `shell`
+#      executor (not docker). Windows containers are not assumed. The runner must be
+#      registered to this project, not only to the group.
+#   2. Runner software. Windows PowerShell 5.1 (`powershell.exe`), Git 2.30 or newer, and
+#      .NET SDK 10.0.405 either preinstalled or installable by the job. The pipeline pins
+#      the SDK and stops on another version.
+#   3. Verification. The runner must be able to download the two pinned build inputs:
+#      `DQIX_APICULA_URL` and `DQIX_FFMPEG_URL` must be set as project variables, because
+#      the repository does not carry those binaries. Each download is checked against a
+#      SHA-256 written into ci/Get-DqixToolchain.ps1; a different file is rejected.
+#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 134 suites
+#      and the package stage writes a single-file executable of about 300 MB. Plan for a
+#      job timeout of at least 90 minutes for `test` and 60 for `package`, and for roughly
+#      2 GB of free disk during `package`.
+#   5. Artifact storage. The published executable is about 300 MB. Confirm the project's
+#      artifact quota covers at least two copies (package job plus a download by the verify
+#      job) with the expiry set below. If it does not, drop the exe from the package job's
+#      `artifacts:` list and keep only the JSON receipt, then run package and verify in one
+#      job instead of two.
+#   6. Protected-branch and tag rules. `accept` is manual on purpose. Release acceptance is
+#      a person's decision, and publishing waits for the owner.
+#
+# Anything unknown above is a blocker, not a default.
+
+stages:
+  - validate
+  - build
+  - test
+  - package
+  - verify
+  - accept
+
+variables:
+  DQIX_DOTNET_SDK_VERSION: "10.0.405"
+  DQIX_DIST: "dist"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  # A build must name its own commit, so the clone cannot be shallow.
+  GIT_DEPTH: "0"
+
+default:
+  tags:
+    - windows
+  interruptible: true
+  before_script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Show-RunnerFacts.ps1
+
+# ---------------------------------------------------------------- light pipeline
+
+# A documentation-only change runs this one job and nothing else. It is deliberately not a
+# pointer to the heavy chain: no ROM-dependent work and no packaging for a text change.
+docs:check:
+  stage: validate
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage docs
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "docs/**/*"
+        - "*.md"
+    - if: '$CI_COMMIT_BRANCH'
+      changes:
+        - "docs/**/*"
+        - "*.md"
+
+# ---------------------------------------------------------------- full pipeline
+
+validate:repository:
+  stage: validate
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Get-DqixToolchain.ps1
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage validate
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "src/**/*"
+        - "tests/**/*"
+        - "ci/**/*"
+        - "*.ps1"
+        - "*.cs"
+        - "*.json"
+        - ".gitlab-ci.yml"
+
+build:desktop:
+  stage: build
+  needs: ["validate:repository"]
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage build
+  cache:
+    key: dqix-nuget
+    paths:
+      - .nuget/packages/
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "src/**/*"
+        - "tests/**/*"
+        - "ci/**/*"
+        - "*.ps1"
+        - "*.cs"
+        - "*.json"
+        - ".gitlab-ci.yml"
+
+test:rom-free-gate:
+  stage: test
+  needs: ["build:desktop"]
+  timeout: 90m
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage test
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths:
+      - "$CI_PROJECT_DIR/dist/gate-summary.txt"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "src/**/*"
+        - "tests/**/*"
+        - "ci/**/*"
+        - "*.ps1"
+        - "*.cs"
+        - "*.json"
+        - ".gitlab-ci.yml"
+
+package:portable:
+  stage: package
+  needs: ["test:rom-free-gate"]
+  timeout: 60m
+  resource_group: dqix-package
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage package
+  artifacts:
+    expire_in: 3 days
+    paths:
+      - "$CI_PROJECT_DIR/dist/artifact.json"
+      - "$CI_PROJECT_DIR/dist/DQIXAssetExplorer.exe"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+verify:artifact:
+  stage: verify
+  needs:
+    - job: "package:portable"
+      artifacts: true
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage verify
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "$CI_PROJECT_DIR/dist/artifact.json"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Release acceptance is manual and never automatic. Pressing it records that a person
+# looked at the verified artifact; it does not publish, sign or upload anything.
+accept:release:
+  stage: accept
+  needs: ["verify:artifact"]
+  when: manual
+  allow_failure: false
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage accept -ConfirmAcceptance
+  rules:
+    - if: '$CI_COMMIT_TAG'
