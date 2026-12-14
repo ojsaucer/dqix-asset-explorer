@@ -78,7 +78,7 @@ function Assert-DqixPreparationWorkspace([string]$Workspace, [string]$RomPath, [
     # Never allow data to contain code. The only code-child exception is the
     # reserved flat-layout data root, not an arbitrary application subdirectory.
     if ((Test-DqixInside $code $data) -or ((Test-DqixInside $data $code) -and $data.TrimEnd('\') -ine $reserved.TrimEnd('\'))) {
-        throw 'Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.'
+        throw "The data folder must not be the program folder, and must not contain it. Program folder: $code. Data folder: $data. Choose a separate folder for the prepared data, for example D:\DQIX_DATA."
     }
     if ($RomPath -and (Test-DqixInside (Get-DqixLocalPath $RomPath) $data)) {
         throw 'The ROM input must be outside the managed data workspace.'

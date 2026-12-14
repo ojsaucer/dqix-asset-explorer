@@ -188,7 +188,8 @@ namespace Dqix.Working
             bool codeInsideData = IsInside(code, data);
             bool codeIsAppManaged = codeInsideData && IsInside(code, runtimeFolder);
             if ((codeInsideData && !codeIsAppManaged) || (IsInside(data, code) && !String.Equals(data.TrimEnd('\\', '/'), reserved.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Use a dedicated data workspace: DQIX_DATA under a flat app, or data beside a marked app directory.");
+                throw new InvalidOperationException("The data folder must not be the program folder, and must not contain it. Program folder: "
+                    + code + ". Data folder: " + data + ". Choose a separate folder for the prepared data, for example D:\\DQIX_DATA.");
             if (!String.IsNullOrEmpty(romPath) && IsInside(Path.GetFullPath(romPath), data))
                 throw new InvalidOperationException("The ROM input must be outside the managed data workspace.");
 

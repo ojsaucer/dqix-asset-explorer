@@ -3546,7 +3546,14 @@ public sealed class DqixTextureViewer : Form
         // Outside the workspace on purpose: the export guards refuse a destination inside the ROM, the data
         // workspace, the application folder or a prepared build, and the self-test must meet that guard the
         // way a user does. The folder is created, named on the report line, and holds what the export wrote.
-        string folder = Path.Combine(Path.GetTempPath(), "dqix-selftest-map-export-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+        string tempBase = Path.GetTempPath();
+        foreach (string protectedRoot in DqixExportRules.ProtectedRoots())
+            if (Dqix.Working.WorkspaceLocator.IsInside(tempBase, protectedRoot))
+            {
+                tempBase = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DQIXAssetExplorer", "self-test");
+                break;
+            }
+        string folder = Path.Combine(tempBase, "dqix-selftest-map-export-" + Guid.NewGuid().ToString("N").Substring(0, 8));
         Directory.CreateDirectory(folder);
         string success = "";
         string refusal = "";
@@ -3685,7 +3692,7 @@ public sealed class DqixTextureViewer : Form
         step.Detail = (opened.Length > 0 ? "opened " + Path.GetFileName(modelPath) + "; " : "") + parts.ToString(CultureInfo.InvariantCulture) +
             " part(s), " + textured.ToString(CultureInfo.InvariantCulture) + " with a texture, " +
             flat.ToString(CultureInfo.InvariantCulture) + " flat; status: " +
-            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote + "; " + pictureSkip;
+            (status.Length > 160 ? status.Substring(0, 160) + "..." : status) + (render.Length > 0 ? "; render: " + render : "") + "; index: " + ModelBrowser.IndexNote + "; list: " + ModelBrowser.MatchingContextCount.ToString(CultureInfo.InvariantCulture) + " model file(s); " + pictureSkip;
         return step;
     }
 
