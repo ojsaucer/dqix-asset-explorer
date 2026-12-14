@@ -6,6 +6,46 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
+## Branch audit, 2026-12-14: one canonical branch, nothing useful stranded
+
+Every branch on `origin` and `gitlab-dqix` was compared with `40cb5e5`. No branch was deleted,
+reset or force-pushed.
+
+- **Already merged (20).** Zero commits ahead of `40cb5e5`: `a1-integration`, `csharp-migration`,
+  `f26-selftest-index`, `feat/movies-a2`, `fix/gap2-movies-catalog`, `fix/movies-page-playback`,
+  `fix/p0-interface`, `fix/p0-selftest-map-wait`, `fix/movies-green-aspect-stage` (Agent 3's live
+  branch), `gui-consolidation`, `master`, `phase0/a1-gate-fix`, `phase0/a2-reconcile`,
+  `phase0/ci-port`, `release/v1.0-integration`, `v1/02-catalog`, `v1/05-audio-port`,
+  `v1/05-multimedia`, `v1/06-desktop`, `v1/07-multimedia`. They stay where they are.
+- **Merged today (2).** `research/unidentified` into `1c3441a`: 20 research notes under
+  `research/`, all new files, no overlap with the Movies work. `dotnet10-compat` into `48cc687`:
+  one bounded note, `docs/workbench/dotnet10-investigation.md`. The ROM-free gate passed 134 suites
+  with exit 0 after each merge.
+- **Superseded (1).** `phase0/a2-evidence`: its one commit's content is already in canonical
+  `docs/workbench/per-resource-capability.md`, which holds it plus the 238-line 2026-12-13
+  reconciliation. Canonical adds nothing from the branch, so the branch is left alone.
+- **Stop and ask (29).** Each conflicts with current code or cannot be judged.
+  `v1/01-infrastructure` (16 conflicts), `v1/03-census` (3), `v1/04-qa` (4) and `v1/04-shell`
+  (9) are the pre-port line: they edit root viewer files the C# port replaced, and many of their
+  files no longer exist. `phase0/a2-model-line` (6 conflicts) edits
+  `ci/Run-DqixPipeline.ps1` and `.gitlab-ci.yml`; its registry commit `aa024a3` is already on
+  canonical as `feba702`, and the rest needs a review call. `checkpoint/root-uncommitted-2026-12-13`
+  (2 conflicts) and `checkpoint/v1-07-audio-2026-12-13` (1) were committed as "not reviewed and not
+  integrated". The 22 `archive/*` branches are deliberate WIP snapshots:
+  `archive/initial-root-5e36378` has no common ancestor with canonical, and the others conflict or
+  hold unreviewed work: `archive/stash-csharp-migration-2026-12-10-0403`,
+  `archive/stash-csharp-migration-2026-12-10-0403b`, `archive/stash-csharp-migration-2026-12-10-0404`,
+  `archive/stash-csharp-migration-2026-12-11-0417`, `archive/stash-csharp-migration-2026-12-11-0432`,
+  `archive/stash-csharp-migration-2026-12-11-0432-full`,
+  `archive/stash-csharp-migration-2026-12-11-1116`, `archive/stash-master-2026-10-16-1536`,
+  `archive/stash-master-2026-10-18-0150`, `archive/stash-master-2026-10-18-0317`,
+  `archive/stash-master-2026-10-18-0449`, `archive/stash-master-2026-10-18-0454`,
+  `archive/stash-master-2026-10-18-1815`, `archive/stash-release-v1.0-integration-2026-12-12-0339`,
+  `archive/stash-v1-03-census-2026-12-12-0318`, `archive/superseded-a1-integration-bb0981b`,
+  `archive/superseded-csharp-migration-184b992`, `archive/superseded-csharp-migration-1d35571`,
+  `archive/superseded-csharp-migration-5cf3109`, `archive/superseded-csharp-migration-5daf032`,
+  `archive/superseded-master-c518634`.
+
 ## 2026-12-14, the area-scenes suite was split, not dropped
 
 `Test-DqixAreaScenes.ps1` holds two kinds of check. The synthetic ones (script header, rejected malformed
