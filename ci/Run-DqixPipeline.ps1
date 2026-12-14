@@ -346,7 +346,15 @@ function Invoke-PackageStage {
     # child of the child keeps a copy of it, and the wait would never end.
     $code = Invoke-Native $publishRun @() $RepoRoot
     $text = ''
-    foreach ($p in @($publishOut, $publishErr)) { if (Test-Path -LiteralPath $p) { $text += ([IO.File]::ReadAllText($p) + [string][char]10) } }
+    foreach ($p in @($publishOut, $publishErr)) {
+        if (Test-Path -LiteralPath $p) {
+            # A process the publish leaves behind can still hold the file, so read it with sharing.
+            $reader = $null
+            $stream = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try { $reader = New-Object IO.StreamReader($stream); $text += ($reader.ReadToEnd() + [string][char]10) }
+            finally { if ($reader) { $reader.Dispose() }; $stream.Dispose() }
+        }
+    }
     if ($code -ne 0) {
         $lines = @(($text -split '\r?\n') | Where-Object { $_.Trim().Length -gt 0 })
         $tail = @($lines | Select-Object -Last 40)
