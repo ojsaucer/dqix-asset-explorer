@@ -6,6 +6,13 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
+## Branch cleanup, 2026-12-14
+
+- 21 fully merged branches were deleted: 18 on `origin`, 17 on `gitlab-dqix` and 9 local. Both remotes
+  refused `master` (GitHub: the current branch; GitLab: protected, and its message says to use the web
+  interface). 12 local refs stay because a worktree still checks them out. Every `archive/*` snapshot,
+  the four `v1/0x` branches, `phase0/a2-model-line` and the two checkpoints were kept.
+
 ## Branch audit, 2026-12-14: one canonical branch, nothing useful stranded
 
 Every branch on `origin` and `gitlab-dqix` was compared with `40cb5e5`. No branch was deleted,
