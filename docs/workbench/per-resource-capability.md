@@ -1280,6 +1280,11 @@ development copies are family `unknown` in the census and were never in the figu
 
 ### 5. What is still open
 
+**37 rows are refused on one ground and are queued.** Each of the 37 is byte-distinct from its English
+member, and its own version-4 layout is not yet verified, so no approval can be copied from the English row.
+Each one names that reason in `resource-failures.csv` (class `SPRITE-LANGUAGE-ADMITTED-WIDE-V4`, status FAIL).
+The owner decides later whether to spend effort on them; nothing is left silent.
+
 - The 37 wide version-4 rows need an asset-specific layout approval to preview. They are byte-distinct from
 their approved English members, so the approval cannot be copied from them; it needs its own evidence. This
 is the owner's call.
