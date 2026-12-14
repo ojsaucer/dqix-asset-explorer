@@ -338,9 +338,13 @@ function Invoke-PackageStage {
     $publishErr = Join-Path $RepoRoot 'publish-error.log'
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $q = [string][char]34
-    $publishArgs = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', ($q + $publish + $q), '-Output', ($q + $out + $q))
-    $proc = Start-Process -FilePath $psExe -ArgumentList $publishArgs -WorkingDirectory $RepoRoot -NoNewWindow -Wait -PassThru -RedirectStandardOutput $publishOut -RedirectStandardError $publishErr
-    $code = $proc.ExitCode
+    $publishRun = Join-Path $RepoRoot 'publish-run.cmd'
+    $publishLines = @('@echo off')
+    $publishLines += ($q + $psExe + $q + ' -NoProfile -STA -ExecutionPolicy Bypass -File ' + $q + $publish + $q + ' -Output ' + $q + $out + $q + ' > ' + $q + $publishOut + $q + ' 2> ' + $q + $publishErr + $q)
+    Set-Content -LiteralPath $publishRun -Value ($publishLines -join "`r`n") -Encoding ASCII
+    # cmd writes the child's output straight to the two files. A pipe here would stay open while any
+    # child of the child keeps a copy of it, and the wait would never end.
+    $code = Invoke-Native $publishRun @() $RepoRoot
     $text = ''
     foreach ($p in @($publishOut, $publishErr)) { if (Test-Path -LiteralPath $p) { $text += ([IO.File]::ReadAllText($p) + [string][char]10) } }
     if ($code -ne 0) {
