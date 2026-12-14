@@ -51,6 +51,9 @@ namespace Dqix.Preparation
         public static PreparationRun Run(string sourceRoot, string romPath, string workspaceRoot, CancellationToken token, Action<string> progress)
         {
             if (progress == null) progress = delegate(string message) { };
+            // The folder is refused here, before one byte is written, with the same rule startup applies:
+            // a workspace inside the program folder is never prepared and then refused on the next start.
+            Dqix.Working.WorkspaceLocator.AssertPreparationWorkspace(workspaceRoot, sourceRoot, romPath);
             DqixRomIdentity rom = DqixRomImport.Read(romPath);
             if (!rom.Supported) throw new InvalidDataException(rom.Reason);
 

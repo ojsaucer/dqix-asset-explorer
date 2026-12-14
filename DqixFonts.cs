@@ -659,10 +659,36 @@ public sealed class DqixGameFont
         return font;
     }
     // workspace is the prepared data root; the pack_lv5 folder holds both banks.
+    // A prepared build keeps the unpacked ROM under <workspace>\<rom>\<build>\UNPACKED, while a flat
+    // workspace may hold it at the root. Both layouts are checked, two levels deep, and a miss names
+    // every folder that was tried so the message says where the files are expected.
+    static string PreparedPackFolder(string workspace)
+    {
+        string root = Path.GetFullPath(workspace);
+        List<string> tried = new List<string>();
+        string direct = Path.Combine(root, "UNPACKED", "data", "data", "pack_lv5");
+        tried.Add(direct);
+        if (Directory.Exists(direct)) return direct;
+        if (Directory.Exists(root))
+            foreach (string first in Directory.GetDirectories(root))
+            {
+                string one = Path.Combine(first, "UNPACKED", "data", "data", "pack_lv5");
+                tried.Add(one);
+                if (Directory.Exists(one)) return one;
+                foreach (string second in Directory.GetDirectories(first))
+                {
+                    string two = Path.Combine(second, "UNPACKED", "data", "data", "pack_lv5");
+                    tried.Add(two);
+                    if (Directory.Exists(two)) return two;
+                }
+            }
+        throw new InvalidOperationException("The game font banks are not in this workspace. Looked in: "
+            + String.Join("; ", tried.ToArray()) + ". Prepare a workspace that holds the unpacked ROM, or choose another one.");
+    }
     public static DqixGameFont ReadBank(string workspace, string bank)
     {
         Require(!String.IsNullOrEmpty(workspace), "A prepared workspace is required for the game font.");
-        string pack = Path.Combine(Path.GetFullPath(workspace), "UNPACKED", "data", "data", "pack_lv5");
+        string pack = PreparedPackFolder(workspace);
         return Read(Path.Combine(pack, "fi_" + bank + ".bin"), Path.Combine(pack, "fd_" + bank + ".bin"), bank);
     }
     public static DqixGameFont Parse(byte[] fi, byte[] fd, string bank)

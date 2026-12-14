@@ -355,6 +355,9 @@ public static class DqixTextureCatalog
                 graphics.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
                 graphics.DrawImage(source, new Rectangle(0, 0, width, height),
                     0, 0, source.Width, source.Height, GraphicsUnit.Pixel);
+                // One fixed resolution: a thumbnail is a browsing derivative, and its stored
+                // resolution must not depend on the picture it came from or on this machine's screen.
+                thumbnail.SetResolution(96f, 96f);
                 thumbnail.Save(output, ImageFormat.Png);
             }
         }

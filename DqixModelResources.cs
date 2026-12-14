@@ -446,7 +446,7 @@ public sealed class DqixModelResources
     }
     private void VerifyCode(CancellationToken token)
     {
-        foreach (var entry in options.HelperHashes) Check(Same(Hash(LocalPath(codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
+        foreach (var entry in options.HelperHashes) Check(Same(Hash(Dqix.Working.DqixBundledSources.CodeFile(codeDirectory, entry.Key), token), entry.Value), "Model helper changed; restart the viewer: " + entry.Key);
         Check(Same(Hash(tool, token), ConverterSHA256), "Unsupported/changed Apicula executable; the verified 3d4e91e build is required.");
     }
     public DqixModelResources(DqixViewerLibrary library, DqixModelOptions options)

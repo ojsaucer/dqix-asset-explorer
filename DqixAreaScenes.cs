@@ -500,6 +500,26 @@ public static class DqixAreaScenes
     {
         Range(b, 0, 16); Need(Encoding.ASCII.GetString(b, 0, 4) == magic && Offset(b, 8) == b.Length, "Invalid scene native " + magic + ".");
     }
+    // The converter may sit beside the code files (a source build, or the PowerShell app), or in the
+    // workspace Runtime tools folder that a one-file build writes it to, because a published single file
+    // has nothing beside itself. Every place is tried; the hash check that follows is unchanged, so a
+    // different binary is still refused. Without this the map view never drew in a one-file build: it
+    // looked only beside the code files and found nothing.
+    static string ResolveConverter(DqixModelOptions options, string codeRoot)
+    {
+        var tried = new List<string>();
+        if (options != null && !String.IsNullOrEmpty(options.ConverterPath)) tried.Add(options.ConverterPath);
+        foreach (string folder in new[] { codeRoot, options == null ? null : options.Workspace })
+        {
+            if (String.IsNullOrEmpty(folder)) continue;
+            tried.Add(System.IO.Path.Combine(folder, @"apicula-latest-windows\apicula.exe"));
+            tried.Add(System.IO.Path.Combine(folder, @"apicula.exe"));
+            tried.Add(System.IO.Path.Combine(folder, @"Runtime\tools\apicula-latest-windows\apicula.exe"));
+        }
+        foreach (string candidate in tried) if (System.IO.File.Exists(candidate)) return candidate;
+        throw new InvalidDataException("The map view cannot find its converter (apicula.exe). Looked in: " +
+            String.Join(", ", tried.ToArray()));
+    }
     public static Scene Load(DqixModelOptions options, string area, CancellationToken token, Action<string> progress)
     {
         if (options == null) throw new ArgumentNullException("options");
@@ -508,8 +528,8 @@ public static class DqixAreaScenes
         Need(area == Stem(area) && area.All(c => Char.IsLetterOrDigit(c) || c == '_'), "Invalid area name.");
         string codeRoot = String.IsNullOrEmpty(options.CodeDirectory) ? options.Workspace : options.CodeDirectory;
         foreach (var h in options.HelperHashes) Need(DqixModelResources.Hash(DqixModelResources.LocalPath(codeRoot, h.Key), token).Equals(h.Value, StringComparison.OrdinalIgnoreCase), "Viewer helper changed; restart viewer.");
-        string converter = DqixModelResources.LocalPath(codeRoot, @"apicula-latest-windows\apicula.exe");
-        Need(DqixModelResources.Hash(converter, token) == DqixModelResources.ConverterSHA256, "Unsupported scene converter.");
+        string converter = ResolveConverter(options, codeRoot);
+        Need(DqixModelResources.Hash(converter, token) == DqixModelResources.ConverterSHA256, "Unsupported scene converter: " + converter);
         string map = DqixModelResources.LocalPath(options.Workspace, @"UNPACKED\data\data\map");
         string amblPath = ResolveAmblPath(map, area, token);
         Need(amblPath != null, "No BMBL companion for area.");
@@ -1838,6 +1858,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     int generation;
     Bitmap image;
     string area;
+    string lastError;
     public int PartCount, TriangleCount, MarkerCount;
     public long LoadMilliseconds;
     /// <summary>True while the labelled collision switch in the toolbar is on.</summary>
@@ -1909,7 +1930,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         cancel = new CancellationTokenSource();
         CancellationToken token = cancel.Token;
         int mine = ++generation;
-        image = null; canvas.Image = null; exportButton.Enabled = false;
+        image = null; canvas.Image = null; exportButton.Enabled = false; lastError = null;
         status.Text = "Loading " + mapId + " ...";
         Thread worker = new Thread(delegate()
         {
@@ -1954,6 +1975,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
             catch (Exception error)
             {
                 if (mine != generation) return;
+                // Published where it happens, for the same reason the picture is: a caller waiting for a
+                // picture can then end its wait at once and report this sentence instead of a timeout.
+                lastError = error.Message;
                 Post(delegate
                 {
                     if (mine != generation) return;
@@ -1987,6 +2011,10 @@ public sealed class DqixMapViewPanel : Forms.UserControl
 
     public Bitmap SnapshotImage() { return image == null ? null : new Bitmap(image); }
     public bool Ready { get { return image != null; } }
+    /// <summary>The reason the last attempt drew nothing, or null. Null while a draw is in progress.</summary>
+    public string LastError { get { return lastError; } }
+    /// <summary>True when the last attempt ended in an error, so a waiting caller can stop at once.</summary>
+    public bool Failed { get { return lastError != null; } }
     public string CurrentMap { get { return area; } }
 
     public DqixPreviewExport.StillResult Export(string parent)
