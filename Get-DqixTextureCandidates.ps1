@@ -150,6 +150,9 @@ function Split-InfoPaths([string[]]$Paths) {
     if ($batch.Count -gt 0) { $batches.Add($batch.ToArray()) }
     return ,$batches
 }
+# Canonical text for a converter that will not start. CandidateNitro.cs writes the same sentence, so
+# a missing tool reads the same in review.csv whichever runtime reports it.
+$script:MissingToolMessage = 'The Nitro metadata tool could not be started: apicula-latest-windows\apicula.exe'
 function Read-InfoBatch([string[]]$Paths, [string]$Id) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = "$PSScriptRoot\apicula-latest-windows\apicula.exe"
@@ -162,7 +165,8 @@ function Read-InfoBatch([string[]]$Paths, [string]$Id) {
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $start
     try {
-        $null = $process.Start()
+        try { $null = $process.Start() }
+        catch { throw $script:MissingToolMessage }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         $clock=[Diagnostics.Stopwatch]::StartNew()
