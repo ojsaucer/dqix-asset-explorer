@@ -697,3 +697,20 @@ merge request on the project is blocked by a pipeline that cannot start.
 The release branch was protected with the deploy key on the allowed-to-push list, so the permission
 was tested rather than assumed. The test ran after the settings above, from a commit ahead of the
 remote, against the protected branch itself:
+
+```
+git push --dry-run gitlab-dqix HEAD:release/v1.0-integration
+```
+
+The local head was `ca451b4`, one commit ahead of the remote `080464d`. Exit code 0. The server
+answered on standard error with the ref update it would accept, and it rejected nothing:
+
+```
+To https://gitlab.com/ojsauce-group2/dqix-asset-explorer.git
+   080464d..ca451b4  HEAD -> release/v1.0-integration
+```
+
+`--dry-run` transfers no object and moves no ref, so this wrote nothing. The result means the protected
+branch and the deploy key's allowed-to-push list agree with this agent: protection does not lock it out.
+Force push stays off, and no force push was attempted. The same two commits were then pushed to both
+remotes without force.
