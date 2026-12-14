@@ -34,8 +34,37 @@ from a record; meaningful in-app preview is **NOT tested**, because it needs a w
 intersection is **NOT tested**.
 
 Unruled, not fixed here: `-MovieProbe` throws at its own `Application.SetUnhandledExceptionMode` line
-(`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not compare
-against the base build, so the cause is not known; the line is left alone.
+(`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not reproduce it:
+on `8d4dd75`, `0ae02cd` and `9184e7a` each build exited 0. Line 570 is inside `MovieProbe` only, and
+`Main` sets the exception mode at line 182, so the page path cannot reach it. The cause is still not
+known; the line is left alone.
+
+## Two faults closed, 2026-12-14: the Movies page and its pacing
+
+Jay saw two faults on his own screen. Both are measured, fixed at `9184e7a` and merged at `49decf6`.
+
+The list could not be seen. `MoviesPage` had no `Dock = DockStyle.Fill`, so inside its tab it kept the
+Windows Forms `UserControl` default of 150x150. The right-docked 340 px stage squeezed the split and
+`MovieList` to width -190 and height 35. The six rows loaded and the page auto-selected the first, so
+only that one was named. The page now fills the tab. `tests/v1-01/Test-DqixMoviePageList.ps1` (11 checks)
+failed 3 of 11 on `8d4dd75` and passes 11 of 11 here; it hosts the real page in a hidden tab of the accept
+size, so no window is shown.
+
+The movie played too fast. The player read the header rate but used it only for a repaint timer, and its
+reader published every frame as fast as FFmpeg gave them. Frame `n` is now held until `n / fps` from the
+first frame at that movie's own header rate, and the repaint timer rounds up (84 ms at 12 fps, 67 ms at
+15 fps). `tests/v1-01/Test-DqixMoviePacing.ps1` (12 checks) failed 11 of 12 on `8d4dd75` and passes 12 of
+12 here. Real FFmpeg measurements: `a006407` 1,196 frames in 99.580 s (expected 99.583), `a006408` 285
+frames in 18.942 s (expected 18.933). Both suites need a prepared build, so both are `real-checkpoint`
+and the gate stays at 134 suites.
+
+Not proven: the fixed page has not been seen on a screen. The screen check on the new exe is still open.
+
+## Open, 2026-12-14: AnimationsPage has no Dock fill
+
+`src/DqixDesktop/Shell/AnimationsPage.cs` gives `AnimationList` and its split `Dock = DockStyle.Fill` but
+sets no `Dock` on the page itself, so it has the same defect `MoviesPage` had: inside its tab it keeps the
+150x150 default. Agent 3 saw it. Not fixed here and not measured.
 
 ## Blocks a fresh user
 
@@ -60,7 +89,6 @@ against the base build, so the cause is not known; the line is left alone.
 | 7 | Batch export (`-ExportAll`, textures, music, volume) | A3 | `v1/04-shell` `265d8ac`, `00af047`, `61239b6`, `b32245d`, `da71d81` |
 | 8 | Sprite export volume and audio page completion | A3 | `v1/04-shell` `16b9d64`, `ab0ff5d`, `3da33cc` |
 | 9 | Scenario text page and `SCRIPT_STRINGS` in the page and the export | A2, A3 | `v1/03-census` `29433b7`, `58d0250`; the stage and `Export-DqixScriptStrings.ps1` already exist |
-| 10 | Movie pacing correction | A3 | `v1/04-shell` `555cbae`, `89037d2` |
 
 ## Carried by the merge of `fix/p0-selftest-map-wait` (f242782), 2026-12-14
 

@@ -6,31 +6,33 @@ One receipt per canonical head. Older figures keep their own commit.
 |---|---|
 | Date | 2026-12-14 |
 | Branch | `release/v1.0-integration` (canonical) |
-| Source commit | `00f0574` (the merge `05d3e78` of `fix/gap2-movies-catalog` at `0ae02cd`, then the registry entry and the Gap 2 records at `00f0574`) |
-| Build path | `C:\ci\artifacts\DQIXAssetExplorer-00f0574b7331.exe` |
+| Source commit | `49decf6` (the merge of `fix/movies-page-playback` at `9184e7a` into the previous receipt head `8d4dd75`) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-49decf68a274.exe` |
 | Size | 299,660,118 bytes |
-| SHA-256 | `f7b126a06bf1b017db21defa250dbf86683b2bbc5296481f2099017ac4004837` |
-| Built by | job `package:portable`, pipeline `3198248220`, on the Windows runner `dqix-windows-jay-pc` |
+| SHA-256 | `623532fb11dd93aae5465ff385407841108804fab8eed40f37a0347eb6ae6461` |
+| Built by | job `18971112811` `package:portable`, pipeline `3198868525`, on the Windows runner `dqix-windows-jay-pc` |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
 
 ## Verification that exists for this file
 
 | Check | Result | Where it is written |
 |---|---|---|
-| `docs:check` | success | runner log, pipeline `3198248220`, job `18966526626` |
-| `smoke:runner` | success | runner log, pipeline `3198248220`, job `18966526627` |
-| `validate:repository` | success | runner log, pipeline `3198248220`, job `18966526628` |
-| `build:desktop` (`dotnet build`, 0 errors) | success | runner log, pipeline `3198248220`, job `18966526629` |
-| `test:rom-free-gate` (1007.8 s) | success | runner log, pipeline `3198248220`, job `18966526630` |
-| `package:portable`, with its disk checks after the publish (215.6 s) | success | runner log, pipeline `3198248220`, job `18966526631` |
-| ROM-free gate on this PC | **PASS, all 134 suites, 12 skip reports, exit 0** | `%TEMP%\gate-05d3e78.log`, on this exact commit |
-| Test registry | PASS, 2842 checks, 244 scripts, 134 gate suites | run on this PC |
+| `docs:check` | no result: pipeline `3198868525` has no such job, because the source commit changed no file under `docs` | runner log, pipeline `3198868525` |
+| `smoke:runner` (22.0 s) | success | runner log, pipeline `3198868525`, job `18971112807` |
+| `validate:repository` (43.7 s) | success | runner log, pipeline `3198868525`, job `18971112808` |
+| `build:desktop` (`dotnet build`, 0 errors, 63.9 s) | success | runner log, pipeline `3198868525`, job `18971112809` |
+| `test:rom-free-gate` (1106.8 s) | success | runner log, pipeline `3198868525`, job `18971112810` |
+| `package:portable`, with its disk checks after the publish (178.0 s) | success | runner log, pipeline `3198868525`, job `18971112811` |
+| ROM-free gate on this PC | **PASS, all 134 suites, 0 skip reports, exit 0** | `%TEMP%\gate-49decf6.log`, on this exact commit |
+| Test registry | PASS, 2854 checks, 246 scripts, 134 gate suites | run on this PC |
 | Movies page suite (`tests/v1-01/Test-DqixMovieCatalogPage.ps1`) | PASS, 27 checks, exit 0, on the accepted reference; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
+| Movies page list (`tests/v1-01/Test-DqixMoviePageList.ps1`) | PASS, 11 checks, exit 0, on the accepted reference; 3 of 11 failed on `8d4dd75`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
+| Movie pacing (`tests/v1-01/Test-DqixMoviePacing.ps1`) | PASS, 12 checks, exit 0, on the accepted reference; 11 of 12 failed on `8d4dd75`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
 | Area scenes, real checks | PASS, 56 checks, exit 0, workspace `a5bbe96f69256d97/b-0cf8eb52468f` (clean, prepared 2026-12-14) | `tests/registry.json`, run on this PC |
 | Helper pair drift (`Test-DqixHelperDrift.ps1`) | PASS, 18 checks, record refreshed in `2adcdba` | run on this PC |
 
 The job text of the CI jobs is not readable without an API token, which this project does not use.
-The runner log records each job as success, with no failure in pipeline `3198248220`.
+The runner log records every job of pipeline `3198868525` that ran as success, with no failure.
 
 ## Accepted clean-reference build, 2026-12-14
 
@@ -96,13 +98,23 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 
 - Merged: `fix/p0-selftest-map-wait` twice (`f242782`, then `42fb649`), `feat/movies-a2` (`fb16c06`) and
   `fix/gap2-movies-catalog` (`0ae02cd`), which changed only the six files it names.
+- Merged here: `fix/movies-page-playback` (`9184e7a`) at `49decf6`, which changed only the five files it
+  names: `DqixMovieTools.cs`, `src/DqixDesktop/Shell/MoviesPage.cs`, `tests/registry.json` and the two new
+  suites.
 - The Movies page now lists its rows from the build catalog (`TEXTURE_EXPORT\files.csv`) through
   `DqixMovieCensus.Read`, the reader `-FamilyProbe movie` uses. No `Directory.GetFiles` or
   `Directory.EnumerateFiles` remains on that path, so the 36-row folder walk is gone. The suite is
   registered `real-checkpoint`, so the gate stays at 134 suites and is not padded to 135.
+- Two faults Jay saw are fixed in the same merge. `MoviesPage` had no `Dock = DockStyle.Fill`, so inside
+  its tab it kept the `UserControl` default of 150x150 and the 340 px stage left the list at -190 px
+  width; the page now fills the tab. The player used the header rate only for a repaint timer and
+  published every frame at decoder speed; frame `n` is now held until `n / fps` at that movie's own
+  rate, and the timer rounds up. Both new suites fail on `8d4dd75` (3 of 11 and 11 of 12) and pass here
+  (11 and 12).
 - Unruled, not fixed: `-MovieProbe` throws at its own `Application.SetUnhandledExceptionMode` line
-  (`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not compare
-  against the base build, so the cause is not known.
+  (`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not reproduce
+  it on `8d4dd75`, `0ae02cd` or `9184e7a`: each build exited 0. The line is inside `MovieProbe` only, and
+  `Main` sets the exception mode at line 182, so the page path cannot reach it. The cause is not known.
 - Carried gap, not a pass: `Test-DqixLibraryStage.ps1` is not reported, because the library has the
   same pixels at a different stored resolution.
 - The movie census is corrected to Agent 4's independent verification. Meaningful preview and the full
@@ -121,6 +133,8 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 - The full movie intersection was not tested.
 - The Movies page was not seen drawn. The suite reads the listing through `MovieListing`, and no window
   was opened.
+- The fixed Movies page was not seen on a screen, and this exe was not opened. The screen check on this
+  exe is still pending, and so is the pacing check in a real window.
 - The accepted reference build was prepared from tree `4b74939`, before this merge, so the new listing
   code has not run inside a fresh preparation.
 - No fresh ROM preparation was run by Agent 1. A fresh prepare in the standalone app stays unproved.
@@ -133,6 +147,7 @@ The build it names is the pipeline above, and no code differs.
 
 | Source commit | Path | Size | SHA-256 |
 |---|---|---:|---|
+| `49decf6` | `C:\ci\artifacts\DQIXAssetExplorer-49decf68a274.exe` | 299,660,118 | `623532fb11dd93aae5465ff385407841108804fab8eed40f37a0347eb6ae6461` |
 | `00f0574` | `C:\ci\artifacts\DQIXAssetExplorer-00f0574b7331.exe` | 299,660,118 | `f7b126a06bf1b017db21defa250dbf86683b2bbc5296481f2099017ac4004837` |
 | `3887f5d` | `C:\ci\artifacts\DQIXAssetExplorer-3887f5d88064.exe` | 299,656,022 | `02752c7e7b34af2f1abd06b693f5cca88353a16cb86984a4e665588b863422af` |
 | `7b884f1` | `C:\ci\artifacts\DQIXAssetExplorer-7b884f16cf10.exe` | 299,656,022 | `8b12dde5e2884d7caf74e6feeef4ef154fc3b5288cb6154b0b7d56688d13ebcc` |

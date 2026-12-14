@@ -5,6 +5,17 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- `49decf6` Merge `fix/movies-page-playback` at `9184e7a`: two faults Jay saw on the Movies tab are
+  fixed. `MoviesPage` had no `Dock = DockStyle.Fill`, so inside its tab it kept the Windows Forms
+  `UserControl` default of 150x150, and the 340 px stage left the split and `MovieList` at width -190;
+  the six rows loaded but the list could not be seen, and the page auto-selected the first row. The
+  player read the movie header rate but used it only for a repaint timer, and its reader published every
+  frame as fast as FFmpeg gave them. Frame `n` is now held until `n / fps` from the first frame at that
+  movie's own rate, and the timer rounds up. New `tests/v1-01/Test-DqixMoviePageList.ps1` (11 checks)
+  failed 3 of 11 on `8d4dd75` and passes 11 of 11 here; new `tests/v1-01/Test-DqixMoviePacing.ps1` (12
+  checks) failed 11 of 12 on `8d4dd75` and passes 12 of 12 here. Both are `real-checkpoint`, so the gate
+  stays at 134 suites. FFmpeg measured 1,196 frames in 99.580 s and 285 frames in 18.942 s, against
+  99.583 and 18.933 expected. The screen check on the new exe is still pending.
 - `0ae02cd` The Movies page lists its rows from the build catalog through `DqixMovieCensus`, the reader
   `-FamilyProbe movie` uses, so the folder walk that showed 36 `.mods` rows is gone. New
   `tests/v1-01/Test-DqixMovieCatalogPage.ps1`: 27 checks, exit 0 on the accepted reference; it is
