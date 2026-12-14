@@ -729,11 +729,11 @@
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenesReal.ps1 -Workspace C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153 -SkipUI \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenesReal.ps1 -Workspace C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f -SkipUI \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
-                      "Note":  "The real-area checks of Test-DqixAreaScenes.ps1: they read F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and are not rom-free. With no workspace it prints NOT RUN and exits 2. Command above, run 2026-12-14: 56 checks, exit 0. Workspace: b-251d452f2153, the build A2 damaged (its texture export stage was reused and is 1,009 rows short), so this was not a clean-workspace pass; the map tree in it was intact, so the area checks themselves are real. No window was opened: -SkipUI."
+                      "Note":  "The real-area checks of Test-DqixAreaScenes.ps1: they read F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and are not rom-free. With no workspace it prints NOT RUN and exits 2. Run 2026-12-14 on the accepted clean reference a5bbe96f69256d97/b-0cf8eb52468f (clean, prepared 2026-12-14): PASS, 56 checks, exit 0. Command above names that build; the signed run replaced -Workspace with a byte copy of its UNPACKED, because the path guard rejects junctions. Three UI checks were skipped with -SkipUI, and a skip is not a pass."
 
                   },
                   {
@@ -4549,6 +4549,28 @@
                                  },
                       "Note":  "Run on csharp-migration 2026-12-11 with the published launcher (136,742,912 bytes): checks 8 failed 0.",
                       "Blocker":  "Not run on this branch: v1/01 shipped the script without a receipt. Run it once and record the result before trusting it."
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixMovieCatalogPage.ps1",
+                      "Area":  "video",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "A prepared build with TEXTURE_EXPORT\\files.csv; the default is the accepted reference a5bbe96f69256d97/b-0cf8eb52468f, and -Build names another"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMovieCatalogPage.ps1 -Build C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-14"
+                                   },
+                      "Note":  "Proves the Movies page lists its rows from the build catalog (TEXTURE_EXPORT files.csv) through DqixMovieCensus, the reader -FamilyProbe movie also uses, and not from a folder walk. Checks the six retail movies with the family record's name, frames, rate and total; the page ids and the catalog ids are equal in both directions; a catalog row whose file is missing is a named difference, and a .mods file that no row names is never listed (TEMP fixture, synthetic bytes, never the real workspace); and MoviesPage.cs, MovieListing.cs and DqixMovieResource.cs hold no Directory.GetFiles or Directory.EnumerateFiles. It needs a prepared build, so it is real-checkpoint and not in the ROM-free gate. Run on the accepted reference 2026-12-14: 27 checks, 0 failed, exit 0; with a build that is absent it prints NOT RUN and exits 2. No window was opened.",
+                      "Blocker":  ""
                   },
                   {
                       "Name":  "tests/v1-01/Test-DqixMovieOneFile.ps1",

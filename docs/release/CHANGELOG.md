@@ -5,6 +5,11 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- `0ae02cd` The Movies page lists its rows from the build catalog through `DqixMovieCensus`, the reader
+  `-FamilyProbe movie` uses, so the folder walk that showed 36 `.mods` rows is gone. New
+  `tests/v1-01/Test-DqixMovieCatalogPage.ps1`: 27 checks, exit 0 on the accepted reference; it is
+  `real-checkpoint`, so the gate stays at 134 suites. Standard export is confirmed for TD only; the
+  other five are read from a record; meaningful in-app preview and the full intersection are not tested.
 - The accepted clean reference is build `b-0cf8eb52468f`, prepared from clean tree `4b74939`. QA verified
   it; `BUILD-RECEIPT.md` names it with its three limits and its +65 asset and +88 row count change. It
   replaces `b-50987fd22d0f-35e64eab`.

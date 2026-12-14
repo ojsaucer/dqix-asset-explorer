@@ -17,6 +17,26 @@ checks, exit 0, on `b-0cf8eb52468f`, the accepted clean build prepared 2026-12-1
 on `b-251d452f2153`, the workspace A2 damaged; the map tree in it was intact, and the record says that
 workspace was not clean.
 
+## Gap 2 closed, 2026-12-14: the Movies page lists from the build catalog
+
+The Movies page built its rows with a recursive `*.mods` walk of the whole workspace, so it showed 36
+rows in a workspace that held six movies in six build folders. The page now reads
+`TEXTURE_EXPORT\files.csv` through `DqixMovieCensus.Read`, the same reader `-FamilyProbe movie` uses,
+and `Directory.GetFiles` and `Directory.EnumerateFiles` are gone from that path. It came in with
+`fix/gap2-movies-catalog` at `0ae02cd`. New suite `tests/v1-01/Test-DqixMovieCatalogPage.ps1`: 27
+checks, 0 failed, exit 0 on `a5bbe96f69256d97/b-0cf8eb52468f`; with a build that is absent it prints NOT
+RUN and exits 2, so it is registered `real-checkpoint` and the gate stays at 134 suites.
+
+Evidence, at the labels the record already carries: discovery, identification, structural decode and
+original extraction are confirmed for all six movies; standard export is confirmed for TD only
+(6,904,431 bytes, 256x192, 12 fps, `mp4 decode: exit 0 with no error`); the other five exports are read
+from a record; meaningful in-app preview is **NOT tested**, because it needs a window; the full
+intersection is **NOT tested**.
+
+Unruled, not fixed here: `-MovieProbe` throws at its own `Application.SetUnhandledExceptionMode` line
+(`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not compare
+against the base build, so the cause is not known; the line is left alone.
+
 ## Blocks a fresh user
 
 | # | Item | Owner | Why it blocks | Evidence of the state |
