@@ -2,7 +2,7 @@
 
 Date: 2026-12-14.
 Branch: `release/v1.0-integration` (canonical).
-Integration commit: `5a76262`.
+Integration commit: `6cdd062`.
 Phase 0 is open. No resource category is active. Owner: not yet accepted. Nothing is published.
 
 The three records beside this file are the ones to read first: `BUILD-RECEIPT.md` (the exe of this
@@ -20,9 +20,10 @@ through. Distribution is a release requirement, not a development step.
 
 | Field | Value |
 |---|---|
-| Integration commit | `5a76262` |
-| Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-5a762620d2aa.exe`, 299,623,254 bytes, SHA-256 `d848568b…3ed05e` |
-| Pipeline of this head | `3195608896`: runner smoke, repository validation, build, ROM-free gate and package all success; the probe job failed and is now removed |
+| Integration commit | `6cdd062` |
+| Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-6cdd062a65e5.exe`, 299,623,254 bytes, SHA-256 `e5de11d1…b2ece8` |
+| Pipeline of this head | `3195892608`: runner smoke, repository validation, build, ROM-free gate and package all success |
+| Replay in this head | Movie cancel kills FFmpeg at once (`19bc144`), a stopped map export removes its folder (`a0dd8d5`), library output refuses a junction and the viewer names the removed folder (`b131606`); the last upload probe leaves CI (`f040bd3`) |
 | App code difference since `156d26d` | none: only `.gitlab-ci.yml` and `ci/*.ps1` changed |
 
 Earlier heads: `156d26d` (exe `6f9d2957…9d8c`), `d3cf15a`, `080464d`, `b44fc38`, `6b230a2`.
