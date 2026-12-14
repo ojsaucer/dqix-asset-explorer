@@ -22,7 +22,9 @@
 #      stops on any other bytes. The upstream apicula link is a rolling release, so it is
 #      deliberately unused and no variable points at it. FFmpeg is downloaded once from
 #      `DQIX_FFMPEG_URL`, which names the dated release autobuild-2026-12-08-12-40; those
-#      bytes cannot change, and the download is checked against its pin. Measured
+#      bytes cannot change, and both the archive size and hash and the extracted exe hash
+#      are checked against pins in ci/Get-DqixToolchain.ps1. The validate and package jobs
+#      each fetch it, because a job starts from its own clean checkout. Measured
 #      2026-12-14: the apicula file is on the owner's PC at the pinned hash but no branch
 #      tracks it, so a fresh clone or a clean runner folder must be given the file.
 #   4. Compute allowance. The gate starts a fresh PowerShell process for each of 134 suites
@@ -185,12 +187,19 @@ package:portable:
   needs: ["test:rom-free-gate"]
   timeout: 60m
   resource_group: dqix-package
+  # The one-file publish stops without a movie decoder, and a fresh checkout has no
+  # tools/ffmpeg/ffmpeg.exe because .gitignore keeps it out of git. The job fetches the dated
+  # release itself; ci/Get-DqixToolchain.ps1 checks the archive size and hash, then the exe
+  # hash, and stops on any mismatch. The download takes about eight minutes on this runner.
+  variables:
+    DQIX_FFMPEG_URL: "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip"
   # A job must not inherit the last job's output. The runner reuses one build folder, and the
   # test job leaves TEST_* and *.work folders whose generated paths are long enough to break a
   # later checkout. The cleanup runs before any build step and fails the job when it cannot
   # remove one. GIT_CLEAN_FLAGS is left at its default and is not used to hide this.
   before_script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Clear-DqixJobOutput.ps1
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Get-DqixToolchain.ps1
   script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage package
   artifacts:

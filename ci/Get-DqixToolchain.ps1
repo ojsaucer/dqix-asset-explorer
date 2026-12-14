@@ -57,9 +57,11 @@ $tools = @(
         Name      = 'FFmpeg'
         Variable  = 'DQIX_FFMPEG_URL'
         Url       = $env:DQIX_FFMPEG_URL
-        Member    = 'ffmpeg.exe'
-        Target    = 'tools/ffmpeg/ffmpeg.exe'
-        Sha256    = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
+        Member        = 'ffmpeg.exe'
+        Target        = 'tools/ffmpeg/ffmpeg.exe'
+        ArchiveBytes  = 179597070
+        ArchiveSha256 = '358467820200295c208e2c58c42f8abb810b998fd794fc80ac41350bb865d048'
+        Sha256        = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
         Reference = 'N-129650-g2b5f17425f-20261208, LGPL v3, see tools/ffmpeg/README.txt'
         How       = 'Set DQIX_FFMPEG_URL to the dated release autobuild-2026-12-08-12-40, or place the pinned binary at tools/ffmpeg/ffmpeg.exe.'
     }
@@ -88,10 +90,27 @@ try {
         }
         $archive = Join-Path $ArchivesDirectory ('dqix-' + $tool.Name.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N') + '.zip')
         Write-Host ('GET  ' + $tool.Name + ' from ' + $tool.Url)
+        $watch = [Diagnostics.Stopwatch]::StartNew()
         try {
             Invoke-WebRequest -Uri $tool.Url -OutFile $archive -UseBasicParsing
         } catch {
-            Fail ($tool.Name + ' download failed: ' + $_.Exception.Message)
+            Fail ($tool.Name + ' download did not complete from ' + $tool.Url + ': ' + $_.Exception.Message)
+        }
+        $watch.Stop()
+        if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { Fail ($tool.Name + ' download did not complete: no file at ' + $archive + '.') }
+        $archiveFile = Get-Item -LiteralPath $archive
+        $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host ('     url             ' + $tool.Url)
+        Write-Host ('     archive bytes   ' + $archiveFile.Length)
+        Write-Host ('     archive sha256  ' + $archiveHash)
+        Write-Host ('     download time   ' + [int]$watch.Elapsed.TotalSeconds + ' s')
+        if ($null -ne $tool.ArchiveBytes -and $archiveFile.Length -ne [int64]$tool.ArchiveBytes) {
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            Fail ($tool.Name + ' archive size check failed: the file is ' + $archiveFile.Length + ' bytes, the pin is ' + $tool.ArchiveBytes + ' bytes. Nothing was installed.')
+        }
+        if ($null -ne $tool.ArchiveSha256 -and $archiveHash -ne [string]$tool.ArchiveSha256) {
+            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
+            Fail ($tool.Name + ' archive sha256 check failed: the file is ' + $archiveHash + ', the pin is ' + $tool.ArchiveSha256 + '. Nothing was installed.')
         }
         $extract = Join-Path $ArchivesDirectory ('dqix-' + $tool.Name.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $extract | Out-Null
@@ -103,8 +122,9 @@ try {
         $found = @(Get-ChildItem -LiteralPath $extract -Recurse -File -Filter $tool.Member | Select-Object -First 1)
         if ($found.Count -eq 0) { Fail ($tool.Name + ' archive holds no ' + $tool.Member + '.') }
         $downloaded = (Get-FileHash -LiteralPath $found[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host ('     exe sha256      ' + $downloaded)
         if ($downloaded -ne $tool.Sha256) {
-            Fail ($tool.Name + ' download has hash ' + $downloaded + ', the pinned value is ' + $tool.Sha256 + '. The file was rejected and not installed.')
+            Fail ($tool.Name + ' exe sha256 check failed: the extracted file is ' + $downloaded + ', the pin is ' + $tool.Sha256 + '. The file was rejected and not installed.')
         }
         $folder = Split-Path -Parent $target
         if (!(Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
