@@ -49,7 +49,9 @@ foreach ($asset in $assets) {
             if ([DqixTextureCatalog]::Equal($pixels,$other)) { throw 'Exact decoded duplicate in canonical texture library.' }
         }
         $hashes[$pixels.Hash] = $path
-        if ($asset.Language -notin @('English','Neutral')) { throw 'Non-English/unknown language admitted to primary library.' }
+        # Accepted set, same as the checkpoint and catalog checks: English, Neutral, and the localised
+        # tags the library really writes (de, es, fr, it, Unknown).
+        if ($asset.Language -notin @('English','Neutral','de','es','fr','it','Unknown')) { throw 'Language outside the accepted set admitted to primary library.' }
         if ($asset.Kind -notin @('nitro-texture','sprite-part','native-tile-sheet','obg-tile')) { throw 'Composed/unsupported image kind admitted.' }
         if ($asset.Kind -eq 'obg-tile' -and ($pixels.Width -ne 8 -or $pixels.Height -ne 8)) {
             throw 'OBG canonical targets must be native 8x8 tiles, not assembled maps.'

@@ -138,7 +138,9 @@ $pixels=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
 $approved=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach($asset in $assets){
     if(!$asset.AssetId -or $asset.PixelHash -notmatch '^[0-9a-f]{64}$' -or
-        $asset.Language -notin @('English','Neutral') -or
+        # The same accepted set as DqixCatalogIntegrity.ps1: the library writes 65 localised sprite
+        # parts tagged de, es, fr, it or Unknown, and they are valid rows.
+        $asset.Language -notin @('English','Neutral','de','es','fr','it','Unknown') -or
         $asset.Kind -notin @('nitro-texture','sprite-part','native-tile-sheet','obg-tile')){throw 'Invalid native canonical asset.'}
     if(!$asset.Source -or !$asset.OriginalId -or !$asset.Evidence -or !$asset.Layout){throw 'Canonical asset lacks native provenance.'}
     $path=Image-Path $manifests $asset.Path

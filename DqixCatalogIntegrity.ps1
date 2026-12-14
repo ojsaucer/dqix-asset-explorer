@@ -24,10 +24,16 @@ function Assert-DqixCatalogIntegrity([string]$ManifestDirectory, [string]$Source
         if (!$sourceHashes.ContainsKey($p)) { $sourceHashes[$p] = [DqixPreparationFiles]::Hash($p,$CancellationToken) }
         if ($sourceHashes[$p] -ine $Row.SourceSHA256) { throw 'Native source hash differs from its catalog identity.' }
     }
+    # The accepted language set names what the library really writes. The library holds 16,026 assets,
+    # and 65 of them are localised sprite parts tagged de 9, es 9, fr 14, it 13 and Unknown 20, from
+    # sources such as sg12_de.spr and bt_combo1_fr.spr. Agent 2 measured all 65 on 2026-12-14: ids
+    # unique 65 of 65, canonical file shared 0, pixel identity shared 0, provenance key shared 0,
+    # occurrence counts 0 mismatches. The old list accepted English and Neutral only, so it refused
+    # correct data. Nothing else is loosened: the id, file, pixel and provenance checks stay strict.
     foreach ($asset in $assets) {
         $CancellationToken.ThrowIfCancellationRequested()
         if (!$asset.AssetId -or $byId.ContainsKey($asset.AssetId) -or $asset.PixelHash -cnotmatch '^[0-9a-f]{64}$' -or
-            $asset.Language -notin @('English','Neutral') -or $asset.Kind -notin @('nitro-texture','sprite-part','native-tile-sheet','obg-tile') -or
+            $asset.Language -notin @('English','Neutral','de','es','fr','it','Unknown') -or $asset.Kind -notin @('nitro-texture','sprite-part','native-tile-sheet','obg-tile') -or
             !$asset.Source -or !$asset.SourcePath -or !$asset.OriginalId -or !$asset.Evidence -or !$asset.Layout) { throw 'Invalid or duplicate canonical asset/provenance.' }
         $path = CanonicalPath $asset.Path
         $pixels = [DqixTextureCatalog]::Read($path)

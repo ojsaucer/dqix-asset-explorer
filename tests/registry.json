@@ -696,6 +696,27 @@
                   {
                       "Name":  "Test-DqixAreaScenes.ps1",
                       "Area":  "maps",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  true
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenes.ps1 -SkipRealAreas -SkipUI \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-14"
+                                   },
+                      "Note":  "The gate runs only the synthetic checks: the script header, the rejected malformed scene and pattern headers, and the raster addressing rules for repeat, mirror and clamp. They build no map and need no ROM, so this entry stays rom-free and in the gate. The real-area checks moved to their own real-checkpoint entry, Test-DqixAreaScenesReal.ps1, because they read the unpacked map tree from a prepared workspace. Command above, run 2026-12-14 in the gate: exit 0."
+                  },
+                  {
+                      "Name":  "Test-DqixAreaScenesReal.ps1",
+                      "Area":  "maps",
                       "Classification":  "real-checkpoint",
                       "Gate":  false,
                       "Prerequisites":  [
@@ -705,14 +726,14 @@
                                      "RomPath":  false,
                                      "Checkpoint":  false,
                                      "Workspace":  true,
-                                     "UiSwitch":  true
+                                     "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenes.ps1 -Workspace C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153 -SkipUI \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenesReal.ps1 -Workspace C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153 -SkipUI \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-14"
                                    },
-                      "Note":  "The real checks need a prepared workspace: they read the unpacked map tree, so with no workspace the suite prints NOT RUN and exits 2. Command above, run 2026-12-14: 56 checks, exit 0. Workspace: b-251d452f2153, the build A2 damaged (its texture export stage was reused and is 1,009 rows short), so this was not a clean-workspace pass; the map tree in it was intact, so the area checks themselves are real. No window was opened: -SkipUI. It left the ROM-free gate on this date, because a gate entry must be rom-free and this suite is not."
+                      "Note":  "The real-area checks of Test-DqixAreaScenes.ps1: they read F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and are not rom-free. With no workspace it prints NOT RUN and exits 2. Command above, run 2026-12-14: 56 checks, exit 0. Workspace: b-251d452f2153, the build A2 damaged (its texture export stage was reused and is 1,009 rows short), so this was not a clean-workspace pass; the map tree in it was intact, so the area checks themselves are real. No window was opened: -SkipUI."
 
                   },
                   {

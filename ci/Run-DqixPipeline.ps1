@@ -45,10 +45,10 @@ $script:Pin = @{
     ApiculaSha256      = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
     FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
     FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
-    # 133 since 2026-12-14, when Test-DqixAreaScenes.ps1 left the gate for real-checkpoint: its real
-    # checks need a prepared workspace and print NOT RUN with exit 2 without one. The pin moved on
-    # purpose with that commit; every later change to this number needs the same reason.
-    ExpectedSuiteCount = 133
+    # 134: the area-scenes suite was split on 2026-12-14, not dropped. Test-DqixAreaScenes.ps1 stays in
+    # the gate with its synthetic checks only, and Test-DqixAreaScenesReal.ps1 holds the real checks as
+    # a real-checkpoint entry. Every change to this number needs a reason written here.
+    ExpectedSuiteCount = 134
     MaxTrackedBytes    = 52428800
 }
 $script:CurrentStage = $Stage
