@@ -332,8 +332,37 @@ function Invoke-PackageStage {
     if (!(Test-Path -LiteralPath $publish)) { Fail 'Publish-DqixSingleFile.ps1 is missing.' }
     $out = Get-DistPath
     if (!(Test-Path -LiteralPath $out)) { New-Item -ItemType Directory -Path $out -Force | Out-Null }
-    $code = Invoke-Native (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', $publish, '-Output', $out) $RepoRoot
-    if ($code -ne 0) { Fail ('Publish-DqixSingleFile.ps1 exited ' + $code + '.') }
+    # A child PowerShell keeps Write-Host off this job's pipe, so dotnet's own words were lost when
+    # the publish failed. Send them to two files and echo the tail here, before the same Fail runs.
+    $publishOut = Join-Path $RepoRoot 'publish-output.log'
+    $publishErr = Join-Path $RepoRoot 'publish-error.log'
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $q = [string][char]34
+    $publishRun = Join-Path $RepoRoot 'publish-run.cmd'
+    $publishLines = @('@echo off')
+    $publishLines += ($q + $psExe + $q + ' -NoProfile -STA -ExecutionPolicy Bypass -File ' + $q + $publish + $q + ' -Output ' + $q + $out + $q + ' > ' + $q + $publishOut + $q + ' 2> ' + $q + $publishErr + $q)
+    Set-Content -LiteralPath $publishRun -Value ($publishLines -join "`r`n") -Encoding ASCII
+    # cmd writes the child's output straight to the two files. A pipe here would stay open while any
+    # child of the child keeps a copy of it, and the wait would never end.
+    $code = Invoke-Native $publishRun @() $RepoRoot
+    $text = ''
+    foreach ($p in @($publishOut, $publishErr)) {
+        if (Test-Path -LiteralPath $p) {
+            # A process the publish leaves behind can still hold the file, so read it with sharing.
+            $reader = $null
+            $stream = [IO.File]::Open($p, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try { $reader = New-Object IO.StreamReader($stream); $text += ($reader.ReadToEnd() + [string][char]10) }
+            finally { if ($reader) { $reader.Dispose() }; $stream.Dispose() }
+        }
+    }
+    if ($code -ne 0) {
+        $lines = @(($text -split '\r?\n') | Where-Object { $_.Trim().Length -gt 0 })
+        $tail = @($lines | Select-Object -Last 40)
+        Write-Host ('--- publish output, last ' + $tail.Count + ' of ' + $lines.Count + ' line(s); full text in ' + $publishOut + ' and ' + $publishErr + ' ---')
+        foreach ($line in $tail) { Write-Host ('   ' + $line) }
+        Fail ('Publish-DqixSingleFile.ps1 exited ' + $code + '.')
+    }
+    Write-Host ('publish output kept in ' + $publishOut + ' and ' + $publishErr)
     $exe = Join-Path $out 'DQIXAssetExplorer.exe'
     if (!(Test-Path -LiteralPath $exe)) { Fail ('no DQIXAssetExplorer.exe in ' + $out) }
     $item = Get-Item -LiteralPath $exe
