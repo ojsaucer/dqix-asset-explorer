@@ -218,23 +218,8 @@ package:portable:
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
-# Diagnosis job, kept for good. It does not build and runs no suite: it takes the newest exe a
-# package job already left in C:\ci\artifacts and sends it to the package registry with one
-# curl.exe request, then prints the HTTP code, the bytes sent, the wall time, the URL and the
-# curl exit code. Any answer other than 201 fails the job. This measures the link, and it
-# never reports success for an upload that did not land.
-publish:probe:
-  stage: package
-  needs: []
-  when: manual
-  allow_failure: false
-  variables:
-    FF_USE_FASTZIP: "true"
-    ARTIFACT_COMPRESSION_LEVEL: "fastest"
-  script:
-    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Send-DqixPublishProbe.ps1
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+# The single-upload diagnosis job was removed on 2026-12-14 with the chunked one. Transport is out
+# of scope: a dormant probe is still a probe. ci/Send-DqixPublishProbe.ps1 stays as the record.
 
 # Compile-only check on a GitLab hosted Linux runner. The Windows runner stays the gate. This job
 # asks one question only: does the single-file Windows build compile on Linux at all? It fetches the
