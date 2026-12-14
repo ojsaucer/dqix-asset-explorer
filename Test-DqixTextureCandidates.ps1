@@ -127,6 +127,10 @@ try {
             Copy-Item -LiteralPath $from -Destination $to
         }
     }
+    # The stage key covers the C# body of every stage, so the synthetic source root carries the real
+    # preparation sources. Without them the identity cannot be computed and no stage runs.
+    [void][IO.Directory]::CreateDirectory((Join-Path $stageSource 'src\DqixDesktop'))
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation') -Destination (Join-Path $stageSource 'src\DqixDesktop') -Recurse
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'apicula-latest-windows') -Destination $stageSource -Recurse
     Set-Content -LiteralPath (Join-Path $stageSource 'dqix-sprite-layout-evidence.json') -Value '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}' -Encoding UTF8 -NoNewline
     $sourceFiles = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\files.csv') -TotalCount 2)
