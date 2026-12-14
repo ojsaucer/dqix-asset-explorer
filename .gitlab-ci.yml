@@ -262,27 +262,6 @@ build:linux-portable:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
 
-# Probe: can the built 300 MB exe leave this PC if it travels in 1 MiB pieces? It takes the exe that
-# is already in C:\ci\artifacts, splits it, uploads the pieces and an index to the package registry,
-# downloads them back and proves the rebuilt file is byte for byte the same. It builds nothing, wires
-# into nothing and accepts no release.
-#
-# It runs by itself on pushes to this branch, because a manual job cannot be played without an API
-# token and this project does not use one. needs: [] keeps it out of the stage order, so it starts on
-# the first free runner slot and its own result is the whole point of the job.
-publish:probe-chunked:
-  stage: package
-  needs: []
-  allow_failure: false
-  timeout: 60m
-  variables:
-    FF_USE_FASTZIP: "true"
-    ARTIFACT_COMPRESSION_LEVEL: "fastest"
-  script:
-    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Send-DqixChunkedProbe.ps1
-  rules:
-    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
-
 # There is no separate verify job. Its checks run inside package:portable, right after the
 # publish, against the exe on the same disk, so a failed package can never skip them and a
 # 300 MB artifact never has to travel through GitLab.

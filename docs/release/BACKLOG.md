@@ -1,0 +1,38 @@
+# Backlog, V1.0 integration
+
+The one backlog for the release branch. An item leaves this file when a commit and a check close it.
+`docs/workbench/post-release-backlog.md` is a different list: it holds work that is out of V1.0 scope.
+`docs/release/STATUS.md` keeps the current facts; this file keeps the open work.
+
+Owner key: A1 integration, A2 readers, A3 window, A4 QA.
+
+## Blocks a fresh user
+
+| # | Item | Owner | Why it blocks | Evidence of the state |
+|---|---|---|---|---|
+| 1 | The one-file app cannot find the map converter, and waits blind for it | A3, then A1 | A fresh ROM can start preparation and then stall at the map stage | `fix/p0-selftest-map-wait` holds `4b45ead`, `ba280f2`, `239ec5b`, `2fabb19`; not merged. A3 finishes the three clean-test faults. |
+| 2 | Build identity: a stage folder can be reused without proof that the current code writes the same output | A1 | A prepared build can mix old output with new code | `Test-DqixBuildIdentity.ps1` refuses a folder nothing accounts for (`fe1e24c`). The receipt-vs-current-key check is still open. |
+| 3 | The map resolver returns 268 rows of a 15,680-row catalog | A3 | The model index starts nearly empty | `STATUS.md`, P1 |
+
+## Release records and infrastructure
+
+| # | Item | Owner | Note |
+|---|---|---|---|
+| 4 | Replay of `v1/01` (cancel and containment) and `v1/04-qa` (refusal proofs) | A1 | One commit group at a time, gate after each. See `BRANCH-RECONCILIATION.md`. |
+| 5 | Transport and distribution of the 300 MB exe | owner | **Stopped by directive on 2026-12-14.** Distribution is a release requirement, not a development step. The chunked probe failed on `piece-0181` with the same TLS error as one large send, and the job is removed from CI. |
+| 6 | Byte-for-byte reproducibility of the portable exe | A1 | Not measured. The version string carries the commit, so a same-commit double build is the only honest test. |
+
+## Feature work, after Phase 0 closes
+
+| # | Item | Owner | Branch |
+|---|---|---|---|
+| 7 | Batch export (`-ExportAll`, textures, music, volume) | A3 | `v1/04-shell` `265d8ac`, `00af047`, `61239b6`, `b32245d`, `da71d81` |
+| 8 | Sprite export volume and audio page completion | A3 | `v1/04-shell` `16b9d64`, `ab0ff5d`, `3da33cc` |
+| 9 | Scenario text page and `SCRIPT_STRINGS` in the page and the export | A2, A3 | `v1/03-census` `29433b7`, `58d0250`; the stage and `Export-DqixScriptStrings.ps1` already exist |
+| 10 | Movie pacing correction | A3 | `v1/04-shell` `555cbae`, `89037d2` |
+
+## Kept as reference, not as work
+
+- `research/unidentified` (6 commits): `.col2` and BMBL notes. The reader in the tree wins.
+- `dotnet10-compat` (1 commit): a `WFO1000` suppression the tree does not need.
+- `checkpoint/*` (8 commits): unreviewed snapshots, captured as-is.

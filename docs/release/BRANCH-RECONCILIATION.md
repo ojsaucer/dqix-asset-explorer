@@ -34,3 +34,42 @@ reviewed owner by owner, and a branch is closed as a source only when it holds n
    need) and `research/unidentified` (notes only).
 4. No replay has run yet. Until it does, a behaviour that exists only on one of those four branches is
    **not** in the product, and no report may claim it.
+
+---
+
+# Refresh, 2026-12-14, from `5a76262`
+
+Counts are `git rev-list --count 5a76262..<branch>`. "Equivalent" is `git cherry` (a commit whose patch
+is already in the head, shown as `-`). Archive branches are left out. The earlier report of about 125
+branch-ahead commits is out of date: the real figure is **169** across eleven branches.
+
+| Branch | Ahead | Equivalent | Class | Reason |
+|---|---:|---:|---|---|
+| `v1/04-shell` | 46 | 0 | deferred, plus reference only | Most commits are probes, receipts and page notes. The export volumes, the model and audio page work and the movie pacing are feature work and wait for Phase 0. Row binding `97325a9` is a conflict to settle: the tree has its own row-ownership check (`Test-DqixRowOwnership.ps1`, `1546b53`), and A3's catalog binding is not in the tree. |
+| `v1/04-qa` | 41 | 0 | applies to the active category, and deferred for the sign-off pages | The refusal-sentence comparison, the F-09 call-site record, the synthetic dataset and the defect driver are the QA evidence Phase 0 items need. The beta sign-off pages wait. |
+| `v1/03-census` | 39 | 0 | applies to the active category, plus deferred | Census commits are A2 evidence. `67d68d0` and `2a6cf16` report the build-identity defect; the text page contract waits for Phase 0. |
+| `phase0/a2-model-line` | 13 | 3 | already integrated (3), reference only (10) | The parity part came in through `a7ab29e`. The rest is model coverage specification. |
+| `v1/01-infrastructure` | 8 | 0 | applies to the active category | Bounded cancel, the containment note and the shipped-copy dispatch. The tree has cancel in the texture selection path from the first import and holds `WORKSPACE-CONTAINMENT.md`, but the branch's own commits are not in it. |
+| `checkpoint/root-uncommitted-2026-12-13` | 7 | 1 | reference only | An unreviewed snapshot, captured as-is. |
+| `research/unidentified` | 6 | 0 | reference only | Research notes on `.col2` and BMBL. The reader in the tree wins. |
+| `fix/p0-selftest-map-wait` | 6 | 0 | **immediately required** | The only branch whose work blocks a fresh start: the one-file build cannot find the map converter and waits blind (`4b45ead`), the `DQIX_DATA` link comes before the candidates stage (`ba280f2`), the identity files are classified (`239ec5b`), and both parity suites get a real source tree and build folder (`2fabb19`). A3 finishes it; A1 integrates it. |
+| `phase0/a2-evidence` | 1 | 1 | already integrated | Patch-equivalent in the head. |
+| `dotnet10-compat` | 1 | 0 | superseded | A `WFO1000` suppression the tree does not need. |
+| `checkpoint/v1-07-audio-2026-12-13` | 1 | 0 | reference only | An unreviewed snapshot of audio work. |
+
+No branch is merged whole. A take is one commit on the integration head with its own check.
+
+## The nine areas named by the directive
+
+| Area | State on `5a76262` | Class |
+|---|---|---|
+| Resource row ownership | The contract and `Test-DqixRowOwnership.ps1` are in the tree. A3's catalog row binding `97325a9` is not. | conflicting, one decision needed |
+| Preparation identity | `Test-DqixBuildIdentity.ps1` (`fe1e24c`) and `Test-DqixPreparationIncremental.ps1` are in the tree. The receipt-against-current-key check is open, and the classification of the files identity needs sits on `fix/p0-selftest-map-wait`. | applies to the active category |
+| Portable map conversion | Not in the tree: `Program.cs` and `ApplicationFiles.cs` on `fix/p0-selftest-map-wait` are the fix. | immediately required |
+| Cancellation | Present for texture selection from the first import. The branch cancel points (FFmpeg, map writer, Apicula wait) are not in the tree. | applies to the active category |
+| Batch export infrastructure | `-ExportAll` exists only on `v1/04-shell` (`265d8ac`). Nothing in the tree. | deferred |
+| Resource readers | Readers are in the tree. `v1/03-census` adds evidence and specs around them. | reference only |
+| Script and text extraction | The stage and `Export-DqixScriptStrings.ps1` are in the tree. Offering it in the page and the export is open. | deferred |
+| Sprite export coverage | The volume run `16b9d64` (1,381 rows, 1,369 exported, 4,411 PNGs) is branch-only. | deferred |
+| Audio export coverage | `-ExportMusic` and `-ExportVolume` are branch-only; the audio checkpoints are unreviewed. | deferred |
+| Viewer corrections | The 150% scale fix `37b179a` is merged. Model controls and movie pacing are branch-only. | deferred |

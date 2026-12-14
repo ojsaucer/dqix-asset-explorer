@@ -1,10 +1,39 @@
 # Status, V1.0 integration
 
+Date: 2026-12-14.
+Branch: `release/v1.0-integration` (canonical).
+Integration commit: `5a76262`.
+Phase 0 is open. No resource category is active. Owner: not yet accepted. Nothing is published.
+
+The three records beside this file are the ones to read first: `BUILD-RECEIPT.md` (the exe of this
+head), `BACKLOG.md` (open work), `CHANGELOG.md` (what changed). The machine-readable census is
+`docs/workbench/resource-coverage-summary.json`. Everything below this line is history and keeps the
+date it was written; where it disagrees with the current head, the current head wins.
+
+**Stop-work, 2026-12-14.** Transport and distribution experiments are stopped by owner directive.
+`publish:probe-chunked` is removed from `.gitlab-ci.yml`. `publish:probe` stays manual and dormant;
+it uploads nothing unless a person plays it. The chunked probe failed on `piece-0181.bin` with
+`schannel: SEC_E_MESSAGE_ALTERED`, the same TLS error as one large send, after 182 pieces had gone
+through. Distribution is a release requirement, not a development step.
+
+## Head at 2026-12-14
+
+| Field | Value |
+|---|---|
+| Integration commit | `5a76262` |
+| Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-5a762620d2aa.exe`, 299,623,254 bytes, SHA-256 `d848568b…3ed05e` |
+| Pipeline of this head | `3195608896`: runner smoke, repository validation, build, ROM-free gate and package all success; the probe job failed and is now removed |
+| App code difference since `156d26d` | none: only `.gitlab-ci.yml` and `ci/*.ps1` changed |
+
+Earlier heads: `156d26d` (exe `6f9d2957…9d8c`), `d3cf15a`, `080464d`, `b44fc38`, `6b230a2`.
+
+---
+
+## History, written 2026-12-13
+
 Date: 2026-12-13.
-Branch: `release/v1.0-integration`.
 Base commit: `d7acc36` (`csharp-migration`, gate green).
-Integration commit: `d3cf15a` (newest head; the gate ran on it, green with 11 named skips).
-Owner: not yet accepted. Nothing is published.
+Integration commit at that date: `d3cf15a` (the gate ran on it, green with 11 named skips).
 
 ## Acceptance workspace
 

@@ -22,6 +22,9 @@
 # Version      the package version
 # PieceBytes   the size of one piece, 1 MiB by default
 #
+# Not wired into CI. The job was removed on 2026-12-14 by owner directive after it failed on
+# piece-0181. This file stays as the record of the probe; nothing runs it on a push.
+#
 # Example: powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Send-DqixChunkedProbe.ps1
 [CmdletBinding()]
 param(

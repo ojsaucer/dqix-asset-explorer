@@ -1,0 +1,39 @@
+# Changelog, V1.0 integration
+
+Newest first. One line per commit that a user or an owner can see. `RELEASE_NOTES.md` is the
+user-facing description of the product and stays separate.
+
+## 2026-12-14
+
+- `5a76262` Chunked upload probe writes its result to a file on this PC.
+- `f3d587a` The probe starts by itself on this branch instead of waiting for a manual play.
+- `5f0007a` Probe: split the built exe into 1 MiB pieces and send them through the package registry.
+- `156d26d` Compile-only Linux job: it compiles, then stops, because the preparation manifest needs
+  the Windows app to run. The job is manual, has no upload step, and ships nothing.
+- `5264d89` GitHub release workflow, kept but never run: the account is locked on billing.
+- `0121147` Manual single-upload probe, kept manual; it is dormant and runs nothing by itself.
+- `516a2d6` The package job takes the pinned FFmpeg from the local tool cache first.
+- `a7ab29e` Merge `phase0/a2-reconcile`: preparation parity fix, and the parity suites now use a real
+  source tree and a real build folder.
+
+## 2026-12-13
+
+- `34f7851` The package job verifies the exe on disk and keeps it on this PC; nothing is uploaded.
+- `6c1f936` The package job fetches the pinned FFmpeg and proves both hashes.
+- `3981045`, `39211f7`, `bf09e44` A failed publish now says why, cannot hang the step, and its log can
+  be read while another process holds it.
+- `e2707d5`, `d4659b1`, `491ecab` The pinned apicula binary is tracked, so the toolchain check needs
+  no download; FFmpeg is the only download.
+- `a7c81c3` A converter that will not start gets one message in both languages.
+- `1082a82` Merge of the CI port: GitLab runs docs, validation, build, the ROM-free gate and the
+  package job on the Windows runner.
+- `080464d` Merge of the interface fixes, including the form scale back at 150% display.
+- `ca451b4` Second cycle recorded; Phase 0B closed as written but not run.
+
+## 2026-12-12
+
+- Phase 0 records: cycle start, ownership map, row-ownership contract, containment note, capability
+  matrix, progress report, branch reconciliation decision table.
+- Fixes of record: thread-exception mode set before any control exists (F-09); the workspace join
+  follows the checkpoint's build; the single-file artifact opens a prepared workspace; the start with
+  no path keeps the chosen workspace beside the program.
