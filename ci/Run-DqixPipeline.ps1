@@ -201,12 +201,28 @@ function Invoke-ValidateStage {
         # accepted only at this exact path.
         'tools/ffmpeg/ffmpeg.exe'
     )
+    # The two approved folders are listed by their permitted text files. Any other tracked file in
+    # them is treated as an unapproved binary, so the exception covers the two named paths and
+    # nothing beside them. Measured before this rule existed: a 1 KB dummy at
+    # apicula-latest-windows/other.exe passed the old rule and failed later for another reason, so
+    # the old rule did not enforce what its name says.
+    $trackedTextAllow = @(
+        'apicula-latest-windows/LICENSE.txt',
+        'apicula-latest-windows/SOURCE.txt',
+        'tools/ffmpeg/LICENSE.txt',
+        'tools/ffmpeg/README.txt'
+    )
     $forbidden = @()
     foreach ($relative in $tracked) {
         $name = $relative.Trim()
         # The licence and source note under apicula-latest-windows/ are authored text and
         # are tracked on purpose. The two binaries above are the only tracked binaries.
         if ($trackedBinaryAllow -ccontains $name) { continue }
+        if ($name -match '^apicula-latest-windows/' -or $name -match '^tools/ffmpeg/') {
+            if ($trackedTextAllow -ccontains $name) { continue }
+            $forbidden += $name
+            continue
+        }
         if ($name -match '\.nds$' -or $name -match '^tools/dotnet/.*\.(exe|dll)$' -or $name -match '^UNPACKED/' -or
             $name -match '^TEXTURE_LIBRARY' -or $name -match '^FONT_MASK_LIBRARY/' -or
             $name -match '^SYMBOL_LIBRARY') { $forbidden += $name }
