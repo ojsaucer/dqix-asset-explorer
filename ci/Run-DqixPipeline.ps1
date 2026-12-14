@@ -186,18 +186,33 @@ function Invoke-ValidateStage {
     Write-Step 'validate: no game data, no third-party binary, no LFS pointer is tracked'
     $tracked = @((Get-NativeText 'git' @('-C', $RepoRoot, 'ls-files')).Text -split "`n" | Where-Object { $_.Trim().Length -gt 0 })
     if ($tracked.Count -eq 0) { Fail 'git ls-files returned nothing.' }
+    # Owner-approved exception to the tracked-binary rule, dated 2026-12-14. Exactly these two
+    # files may be tracked, and a new entry needs a new owner approval. Each entry is compared
+    # with the whole tracked path, case for case, so a lookalike path, a copy under another name
+    # and every other binary path still fail below.
+    $trackedBinaryAllow = @(
+        # Apicula: the Nitro metadata tool. 0BSD, 1,874,944 bytes, SHA-256
+        # b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8. The toolchain check
+        # requires it, no variable fetches it, and its upstream release rolls, so the file travels
+        # in the repository instead of being downloaded.
+        'apicula-latest-windows/apicula.exe',
+        # FFmpeg: downloaded from the dated DQIX_FFMPEG_URL release and pinned to SHA-256
+        # 6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d. A tracked copy is
+        # accepted only at this exact path.
+        'tools/ffmpeg/ffmpeg.exe'
+    )
     $forbidden = @()
     foreach ($relative in $tracked) {
         $name = $relative.Trim()
         # The licence and source note under apicula-latest-windows/ are authored text and
-        # are tracked on purpose. Only the binary itself is forbidden.
-        if ($name -match '\.nds$' -or $name -match '^apicula-latest-windows/apicula\.exe$' -or
-            $name -match '^tools/ffmpeg/ffmpeg\.exe$' -or $name -match '^tools/dotnet/.*\.(exe|dll)$' -or $name -match '^UNPACKED/' -or
+        # are tracked on purpose. The two binaries above are the only tracked binaries.
+        if ($trackedBinaryAllow -ccontains $name) { continue }
+        if ($name -match '\.nds$' -or $name -match '^tools/dotnet/.*\.(exe|dll)$' -or $name -match '^UNPACKED/' -or
             $name -match '^TEXTURE_LIBRARY' -or $name -match '^FONT_MASK_LIBRARY/' -or
             $name -match '^SYMBOL_LIBRARY') { $forbidden += $name }
     }
     if ($forbidden.Count -gt 0) { Fail ('game-derived or third-party binary files are tracked:' + "`n  " + (($forbidden | Select-Object -First 20) -join "`n  ")) }
-    Passed ($tracked.Count.ToString() + ' tracked files hold no ROM, no extracted asset and no third-party binary')
+    Passed ($tracked.Count.ToString() + ' tracked files hold no ROM, no extracted asset and no unapproved third-party binary')
 
     # A Git LFS pointer is a short text file whose first line is exactly this string. The
     # bare URL also appears inside this script, because this script is what looks for it, so
