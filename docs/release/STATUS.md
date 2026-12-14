@@ -2,7 +2,7 @@
 
 Date: 2026-12-14.
 Branch: `release/v1.0-integration` (canonical).
-Integration commit: `6cdd062`.
+Integration commit: `2b556fd` (the merge of `fix/p0-selftest-map-wait` and `feat/movies-a2`).
 Phase 0 is open. No resource category is active. Owner: not yet accepted. Nothing is published.
 
 The three records beside this file are the ones to read first: `BUILD-RECEIPT.md` (the exe of this
@@ -24,6 +24,9 @@ through. Distribution is a release requirement, not a development step.
 | Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-6cdd062a65e5.exe`, 299,623,254 bytes, SHA-256 `e5de11d1…b2ece8` |
 | Pipeline of this head | `3195892608`: runner smoke, repository validation, build, ROM-free gate and package all success |
 | Replay in this head | Movie cancel kills FFmpeg at once (`19bc144`), a stopped map export removes its folder (`a0dd8d5`), library output refuses a junction and the viewer names the removed folder (`b131606`); the last upload probe leaves CI (`f040bd3`) |
+| Merged 2026-12-14 | `fix/p0-selftest-map-wait` (`f242782`): the one-file build finds the map converter and stops waiting blind. `feat/movies-a2` (`fb16c06`): the movie record type, the duration in the page and six exports; it adds no preparation stage key |
+| Carried gap | `Test-DqixLibraryStage.ps1` is not reported, because the library has the same pixels at a different stored resolution |
+| Movie census | Corrected to Agent 4's verification: no meaningful preview, one export confirmed (TD), five read from a record, no full intersection. Record: `docs/workbench/movies-verification-2026-12-14.md` |
 | App code difference since `156d26d` | none: only `.gitlab-ci.yml` and `ci/*.ps1` changed |
 
 Earlier heads: `156d26d` (exe `6f9d2957…9d8c`), `d3cf15a`, `080464d`, `b44fc38`, `6b230a2`.

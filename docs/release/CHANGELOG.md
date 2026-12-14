@@ -5,6 +5,15 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- `2b556fd` `DqixMovieResource.cs` is registered in the release allowlist, the PowerShell compile list
+  and the application-only classification. No stage key moves.
+- `4b0c9c1` The new movie record file has an owner (A2).
+- `3a92370` The PowerShell helper compile works after the merges, and the movie census cells now say
+  what Agent 4 proved.
+- `42d163c` Merge `feat/movies-a2` at `fb16c06`: one movie record type, the duration in the page, six
+  exports, and the movie census file.
+- `f0fd54b` Merge `fix/p0-selftest-map-wait` at `f242782`: a one-file build finds the map converter and
+  stops waiting blind.
 - `f040bd3` The last upload probe leaves CI. The script stays as the record; nothing runs it.
 - `b131606` The library output refuses a junction, and the export status says the partial folder was
   removed instead of marked incomplete. A cancel now removes the partial folder it names.
