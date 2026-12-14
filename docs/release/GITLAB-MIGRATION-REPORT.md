@@ -621,11 +621,13 @@ Why apicula is not a download: its only upstream archive sits on a tag that is f
 push to the project's `master`, so the same link can serve different bytes. A pinned check and a rolling
 link cannot both hold. The file is fixed instead, and the script only checks it.
 
-One gap: the file is not tracked by this repository on any branch. `git ls-tree` on `phase0/ci-port` and
-on `release/v1.0-integration` lists only `apicula-latest-windows/LICENSE.txt` and
-`apicula-latest-windows/SOURCE.txt`, `git log --all` for the exe path is empty, and `.gitignore` excludes
-it. So a fresh clone or a clean runner folder has no apicula, and `ci/Get-DqixToolchain.ps1` stops with
-the pinned message until the file is placed there. Measured, not assumed.
+The file is now tracked on this branch. It is the repository's one committed binary: blob
+`8ee43eb56597dfde2bb14bfd987011152c72b811`, 1,874,944 bytes, and reading the blob gives the pin
+`b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`. `.gitignore` re-includes that one
+path and leaves every other rule as it was. The reason is in the row above: a pinned hash and a moving
+link cannot both hold, so the file is carried in the repository instead of fetched. The 0BSD
+`LICENSE.txt` and the `SOURCE.txt` note were already tracked beside it, so the redistribution terms
+travel with the binary. Section 17.7 shows the clean clone that proves it.
 
 The FFmpeg address is a dated autobuild release published `2026-12-08T12:41:47Z`, and its asset cannot
 change. Its `ffmpeg.exe -version` prints `N-129650-g2b5f17425f-20261208`, which is the build the pin was
@@ -667,8 +669,8 @@ pass.
 The order that unblocks it:
 
 1. Verify the GitLab account. Without this, no job starts. Owner only.
-2. Give the runner folder the two inputs: place `apicula-latest-windows/apicula.exe` at the pinned hash
-   inside the checkout the runner uses, and let `DQIX_FFMPEG_URL` supply FFmpeg (17.1).
+2. Set `DQIX_FFMPEG_URL` on the project, so a job can fetch FFmpeg. Apicula needs nothing: it arrives
+   with the clone (17.7).
 3. Read the `smoke:runner` job on `phase0/ci-port`, then run `validate`, then the gate once.
 4. Only after a green pipeline, set `only_allow_merge_if_pipeline_succeeds` true and merge
    `phase0/ci-port`.
@@ -679,8 +681,7 @@ merge request on the project is blocked by a pipeline that cannot start.
 ### 17.5 What is still unverified
 
 - Whether GitLab parses `.gitlab-ci.yml` as this PC does. No job has run.
-- Whether the runner keeps its own copy of the pinned apicula file between jobs, or whether every job
-  needs it placed again.
+- How long the FFmpeg download takes on the runner. It took about eight minutes here (17.7).
 - The artifact quota and the job timeouts. A deploy key cannot read those settings.
 - Anything read from the GitLab API. The settings in 17.2 rest on the owner's report, not a read-back.
 
@@ -702,11 +703,49 @@ own fact check; this agent did not read the runner.
 | Git | 2.56.0.windows.2 |
 | .NET SDK | 10.0.405 at `C:\Users\johnn\AppData\Local\dotnet10\dotnet.exe`. The scripts call that full path, so the older bare `dotnet` (5.0.301) is not used. |
 | Free disk on C: | 58.99 GB |
+| `%LOCALAPPDATA%` | `C:\Users\johnn\AppData\Local`, 28 characters, read on this PC on 2026-12-14 |
 
-Section 11a asks for PowerShell 5.1, git 2.30 or newer, the pinned SDK, at least 2 GB free and a short
-`%LOCALAPPDATA%`. The first four hold. `%LOCALAPPDATA%` on the runner was not reported, and
-`Test-DqixTransactionPathBudget.ps1` depends on it (section 11a). That remains the one machine fact yet
-to check.
+Section 11a asks for PowerShell 5.1, git 2.30 or newer, the pinned SDK, at least 2 GB free and a
+`%LOCALAPPDATA%` path that keeps its real depth. The first four hold. The fifth was read on this PC and
+is `C:\Users\johnn\AppData\Local`, 28 characters, which is the same depth section 11a measured as
+passing. The runner is on this same PC under the same user, so it should see the same value, but the
+runner's own environment was not read.
+
+### 17.7 Clean-clone proof, 2026-12-14
+
+A clone of `phase0/ci-port` at `e2707d5` was made into an empty temporary folder. Nothing was copied in
+by hand, so the clone alone had to supply the apicula binary.
+
+| Check | Result |
+|---|---|
+| `git rev-parse HEAD:apicula-latest-windows/apicula.exe` | `8ee43eb56597dfde2bb14bfd987011152c72b811` |
+| `git cat-file -s` of that blob | 1,874,944 bytes |
+| `git cat-file -p` of that blob, hashed | `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`, the pin |
+| the file on disk in the clone | `apicula-latest-windows/apicula.exe`, 1,874,944 bytes |
+
+`ci/Get-DqixToolchain.ps1` in that clone, with no project variable set, printed exactly this:
+
+```
+OK   Apicula already present and pinned at apicula-latest-windows/apicula.exe
+TOOLCHAIN: FAIL
+TOOLCHAIN FAILED: FFmpeg is missing or wrong at tools/ffmpeg/ffmpeg.exe. Set DQIX_FFMPEG_URL to the dated release autobuild-2026-12-08-12-40, or place the pinned binary at tools/ffmpeg/ffmpeg.exe. This script will not accept another build.
+```
+
+Exit code 1. That is the intended result. The apicula check passes from the clone alone, and the run stops
+at FFmpeg, which is the one input that must be downloaded. Nothing was copied in to hide it.
+
+The same clone, with `DQIX_FFMPEG_URL` set to the address in 17.1, printed:
+
+```
+OK   Apicula already present and pinned at apicula-latest-windows/apicula.exe
+GET  FFmpeg from https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip
+OK   FFmpeg installed at tools/ffmpeg/ffmpeg.exe (sha256 6e1e81c2a396...)
+TOOLCHAIN: PASS
+```
+
+Exit code 0. The installed file is 139,274,240 bytes and matches the pin. The download took about eight
+minutes through `Invoke-WebRequest` on this PC, so a job timeout must allow for it. The clone was deleted
+after the test.
 
 ## 18. Deploy-key push test after protection
 
