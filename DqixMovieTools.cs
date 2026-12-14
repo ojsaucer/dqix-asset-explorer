@@ -527,8 +527,10 @@ public sealed class DqixMoviePlayer : Control
     Process process;
     Thread reader, errorReader;
     volatile bool stopped;
+    // Set when the decoder's pipe closes, so Playing turns false at the last frame without a Stop.
+    volatile bool ended;
     volatile Bitmap frame;
-    int frames;
+    volatile int frames;
     public int FramesShown { get { return frames; } }
     public Bitmap CurrentFrame { get { return frame; } }
     int width, height;
@@ -546,11 +548,19 @@ public sealed class DqixMoviePlayer : Control
         timer.Tick += delegate { Invalidate(); };
     }
 
-    public bool Playing { get { Process active = process; return active != null && !stopped; } }
+    public bool Playing { get { Process active = process; return active != null && !stopped && !ended; } }
 
     // The rate Play used, and whether the decoder child has finished. A probe that stops at a fixed
     // frame count cannot tell a whole movie from a broken one, so it waits on these instead.
     public float Rate { get { return fps; } }
+    // The delay between frames in milliseconds, from the file's own rate. Zero before Play.
+    public double FrameDelayMilliseconds { get { return FrameDelayFor(fps); } }
+
+    // One frame's slot at a rate read from the movie header or a catalog row. Never a fixed rate.
+    public static double FrameDelayFor(float rate)
+    {
+        return rate > 0f ? 1000.0 / rate : 0.0;
+    }
     public bool Finished
     {
         get
@@ -582,12 +592,15 @@ public sealed class DqixMoviePlayer : Control
         // during a read cannot turn into a null reference inside a background thread.
         Process child = process;
         string source = probe.Source;
-        stopped = false; frames = 0;
+        stopped = false; ended = false; frames = 0;
         int frameBytes = width * height * 3 / 2;
         Thread thread = new Thread(delegate()
         {
             byte[] buffer = new byte[frameBytes];
             Stream output = child.StandardOutput.BaseStream;
+            // Paced from the first frame that is ready: frame n is presented at n / fps seconds.
+            // The reader free-ran before, so a 99.67 s movie played through in about 2 s.
+            System.Diagnostics.Stopwatch clock = null;
             try
             {
                 while (!stopped)
@@ -599,6 +612,16 @@ public sealed class DqixMoviePlayer : Control
                         if (step <= 0) return;
                         read += step;
                     }
+                    if (clock == null) clock = System.Diagnostics.Stopwatch.StartNew();
+                    // Hold this frame until its slot at the file's own rate. The wait stops when the
+                    // pipe is behind, and the last few milliseconds spin because Sleep rounds up to
+                    // the system timer.
+                    long due = (long)(frames * (double)System.Diagnostics.Stopwatch.Frequency / fps);
+                    long margin = System.Diagnostics.Stopwatch.Frequency / 64;
+                    long ahead;
+                    while (!stopped && (ahead = due - clock.ElapsedTicks) > margin) Thread.Sleep(2);
+                    while (!stopped && clock.ElapsedTicks < due) Thread.SpinWait(50);
+                    if (stopped) return;
                     Bitmap next = Convert(buffer, width, height);
                     // The picture the window is drawing stays alive until the window has finished with
                     // it: the swap and the dispose take the same short lock as the paint. Without this,
@@ -610,6 +633,17 @@ public sealed class DqixMoviePlayer : Control
                 }
             }
             catch (Exception) { }
+            finally
+            {
+                // The pipe closed: the movie is over. A user Stop sets stopped first, so this only
+                // speaks for a movie that ran to its last frame.
+                if (!stopped)
+                {
+                    ended = true;
+                    timer.Stop();
+                    StatusText = "End of movie after " + frames + " frame(s).";
+                }
+            }
         });
         thread.IsBackground = true; reader = thread;
         thread.Start();
@@ -628,7 +662,8 @@ public sealed class DqixMoviePlayer : Control
         });
         drain.IsBackground = true; errorReader = drain;
         drain.Start();
-        timer.Interval = Math.Max(10, (int)(1000 / fps));
+        // Round up, so the repaint timer never fires faster than the movie frame rate.
+        timer.Interval = Math.Max(10, (int)Math.Ceiling(FrameDelayFor(fps)));
         timer.Start();
         StatusText = "Playing " + Path.GetFileName(moviePath) + " at " + fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " fps with " + source + ".";
         // A binary that starts but writes no frames must say so, and name itself.

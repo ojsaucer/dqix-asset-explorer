@@ -40,6 +40,10 @@ namespace Dqix.Working
         public MoviesPage()
         {
             Name = "MoviesPage";
+            // A tab page does not size a child that is not docked: without this the page stayed at
+            // its 150x150 default, the 340 px stage squeezed the list to a negative width, and the
+            // auto-selected first movie was the only one the person could see named.
+            Dock = DockStyle.Fill;
             FlowLayoutPanel tools = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, WrapContents = false };
             tools.Controls.Add(play);
             tools.Controls.Add(stop);
