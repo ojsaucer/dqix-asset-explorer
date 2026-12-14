@@ -31,6 +31,26 @@ Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 | 9 | Scenario text page and `SCRIPT_STRINGS` in the page and the export | A2, A3 | `v1/03-census` `29433b7`, `58d0250`; the stage and `Export-DqixScriptStrings.ps1` already exist |
 | 10 | Movie pacing correction | A3 | `v1/04-shell` `555cbae`, `89037d2` |
 
+## Replay, 2026-12-14
+
+Taken, one commit each, with the targeted test named:
+
+| Piece | From | Test that ran |
+|---|---|---|
+| FFmpeg stops at once on a movie cancel | `v1/01` `af4eaf7` | `Test-DqixMovieStaging.ps1` 13 checks 0 failed; `Test-DqixExportSafety.ps1` 22 assertions |
+| A stopped or failed map export removes its fresh folder | `v1/01` `c47e517` | `Test-DqixMapGeometryContract.ps1` 10 checks |
+| Library output refuses a junction; both viewer copies name the removed folder | `v1/01` `2398cc7` | build 0 errors; `Test-DqixExportSafety.ps1` |
+| Refusal-sentence check and F-09 call site | `v1/04-qa` `783818d`, `18bf7ea` | **Nothing to take**: `tests/qa/Check-DqixRefusalWording.ps1` and `Check-DqixKnownDefects.ps1` are identical to the branch tip in this tree. Only the branch's report pages are missing |
+
+Left out, with the reason:
+
+| Item | Why it is left out |
+|---|---|
+| `v1/04-shell` `97325a9` (every row bound to the member it came from) | It conflicts with `Test-DqixRowOwnership.ps1` in this tree. Two row-ownership rules would stand at once. Settle which one is the rule before either goes in. |
+| `v1/01` `Program.cs` cancel-sweep switches and `tests/v1-01/Test-DqixCancelSweep.ps1` | The test drives `-CancelSweep` style switches that this head does not have. Adding them means new switches in `Program.cs`, which A3 is in for the map converter. |
+| `v1/01` token-aware ROM read (`DqixRomImport.Read(romPath, token)`) and the Apicula stop | Preparation and startup path. A3 is in that path now; one agent at a time. |
+| `v1/01` `Test-DqixTextureWrites.ps1` | A new `Test-Dqix*.ps1` needs a `tests/registry.json` entry and a gate hook; it does not come in with a one-line replay. |
+
 ## Kept as reference, not as work
 
 - `research/unidentified` (6 commits): `.col2` and BMBL notes. The reader in the tree wins.

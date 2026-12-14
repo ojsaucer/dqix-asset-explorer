@@ -5,6 +5,14 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- `f040bd3` The last upload probe leaves CI. The script stays as the record; nothing runs it.
+- `b131606` The library output refuses a junction, and the export status says the partial folder was
+  removed instead of marked incomplete. A cancel now removes the partial folder it names.
+- `a0dd8d5` A stopped or failed map export deletes its fresh folder, so no half-written OBJ or JSON
+  stays behind.
+- `19bc144` A movie cancel kills FFmpeg at once. The export no longer waits for a blocked log read.
+- `ca4985a` Transport work stops: the chunked probe leaves CI, the branch reconciliation is refreshed
+  at `5a76262`, and the build receipt, backlog and changelog join `STATUS.md`.
 - `5a76262` Chunked upload probe writes its result to a file on this PC.
 - `f3d587a` The probe starts by itself on this branch instead of waiting for a manual play.
 - `5f0007a` Probe: split the built exe into 1 MiB pieces and send them through the package registry.
