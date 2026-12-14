@@ -72,3 +72,62 @@ suite that reads both sides.
 | 7. Real window launch | done: window painted, catalog loaded, screen captured |
 | 8. Capability matrix | not written |
 | 9. Progress report | not written |
+
+# Cycle start, 2026-12-14 (second cycle)
+
+Published by A1 (migration) on 2026-12-14. Sections 1 to 5 above belong to the first cycle and stay as
+written. This block starts the second cycle and records its own integration commit, scope and needs.
+
+## 1. Integration commit
+
+| Field | Value |
+|---|---|
+| Branch | `release/v1.0-integration` (canonical) |
+| Commit at cycle start | `080464d` |
+| Merge in this cycle | `080464d` merges `fix/p0-interface` (`37b179a`) into `70e346a`; normal merge commit, no rebase, no force push |
+| Last green gate | `080464d`: 134 ROM-free suites, 622 `PASS:` lines, 12 skip reports from 11 suites, exit 0 |
+| Remotes | GitHub and GitLab both at `080464d` |
+| GitLab default branch | `release/v1.0-integration`, protected, project private |
+| Work in progress not merged | `phase0/ci-port` (`58fa46b`), GitLab only, three commits, never run |
+
+The gate numbers above are from a run on this PC with `%LOCALAPPDATA%` redirected to
+`J:\Users\johnn\AppData\Local`. The 11 skip suites skip for a missing ROM-built input or a missing
+fixture. A skip is not a verified case (section 17.4 of the migration report).
+
+## 2. Active work
+
+Phase 0 only, and within it the closeout of Phase 0A and Phase 0B. No resource category is active.
+Nothing new is built until CI can run: the port is written, reviewed against the local commands, and
+waiting on an account check and a runner.
+
+## 3. Ownership map
+
+Unchanged. `dqix-file-owners.json` still lists A1, A2, A3 and A4, and the counts in section 3 above still
+hold. This cycle adds and moves no production file. It changes two documents only:
+`docs/release/GITLAB-MIGRATION-REPORT.md` and this file.
+
+Two areas belong to other agents and are out of scope here: the 12 modified and 7 untracked files of the
+model and texture work in the main worktree (`phase0/a2-model-line`), and the `-SelfTest` Models row.
+
+## 4. Rules in force for this cycle
+
+1. The GitLab project stays private. No second project is created.
+2. Authentication stays on the deploy key in `~/.ssh/dqix_gitlab_deploy`. Nothing is typed by the owner
+   into an agent tool, and no token is stored.
+3. No `git gc`, no destructive reset, no force push, no recursive deletion. Named files only, every
+   number names its source, and a skip is not a pass.
+4. The CI branch is ported from the integration head and is not merged in this cycle.
+5. No hosted CI job gets a ROM, a save, a key file or extracted assets.
+6. Hosted CI is not retried to learn a known answer. Pipelines stay out until the account is verified.
+
+## 5. What this cycle still needs
+
+| Item | State |
+|---|---|
+| GitLab account identity verification | owner; blocks every job with HTTP 400 |
+| Windows runner, `shell` executor, tag `windows` | owner; blocks every job after verification |
+| `DQIX_APICULA_URL`, `DQIX_FFMPEG_URL` | addresses and pins measured (report 17.1), values not set |
+| First pipeline read, then `validate`, then the gate | waits on the two items above |
+| `only_allow_merge_if_pipeline_succeeds` | false on purpose until one job has run |
+| Merge of `phase0/ci-port` | waits on a green pipeline |
+| Release records and the two zip assets on GitLab | waits on an API-capable credential, or stays on GitHub with a note |
