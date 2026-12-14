@@ -2916,7 +2916,8 @@
                                        "DurationSeconds":  3
                                    },
                       "Note":  "Phase 0 ownership check: every production file carries exactly one owner from the per-file map dqix-file-owners.json, no map entry is stale, both copies of a paired source carry one owner, and a second copy of a component that is not a named pair fails the suite. 334 checks, PASS 2026-12-12."
-                  },                  {
+                  },
+                  {
                       "Name":  "Test-DqixBuildIdentity.ps1",
                       "Area":  "workspace",
                       "Classification":  "rom-free",
@@ -2937,7 +2938,8 @@
                                        "DurationSeconds":  4
                                    },
                       "Note":  "A build must account for every stage folder. Real-folder proof: a folder with no receipt and a receipt from another stage key are both refused by name, and an accounted folder is accepted. 4 checks, PASS 2026-12-12."
-                  },                  {
+                  },
+                  {
                       "Name":  "Test-DqixRowOwnership.ps1",
                       "Area":  "shell",
                       "Classification":  "rom-free",
@@ -4570,6 +4572,50 @@
                                        "Date":  "2026-12-14"
                                    },
                       "Note":  "Proves the Movies page lists its rows from the build catalog (TEXTURE_EXPORT files.csv) through DqixMovieCensus, the reader -FamilyProbe movie also uses, and not from a folder walk. Checks the six retail movies with the family record's name, frames, rate and total; the page ids and the catalog ids are equal in both directions; a catalog row whose file is missing is a named difference, and a .mods file that no row names is never listed (TEMP fixture, synthetic bytes, never the real workspace); and MoviesPage.cs, MovieListing.cs and DqixMovieResource.cs hold no Directory.GetFiles or Directory.EnumerateFiles. It needs a prepared build, so it is real-checkpoint and not in the ROM-free gate. Run on the accepted reference 2026-12-14: 27 checks, 0 failed, exit 0; with a build that is absent it prints NOT RUN and exits 2. No window was opened.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixMoviePageList.ps1",
+                      "Area":  "video",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "A prepared build with TEXTURE_EXPORT\\files.csv; the default is the accepted reference a5bbe96f69256d97/b-0cf8eb52468f, and -Build names another"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMoviePageList.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-14"
+                                   },
+                      "Note":  "Proves the real MoviesPage, hosted hidden in a tab of the accept size, docks to fill the tab and shows a usable list with all six catalog ids and a working selector. Reproduces the fault measured on 8d4dd75: MoviesPage had no Dock = Fill, so it stayed at the 150x150 UserControl default and the 340 px stage left the list at -190 px width; this suite failed 3 of 11 checks on 8d4dd75 (Dock=None, page 150x150, list -190x35) and passes 11 checks on fix/movies-page-playback (page fills the 1192x774 tab, list 852x238, six rows, each selection updates details and status, and Play hands row a006408 and a006407 to the player at 15 and 12 fps). A stub decoder holds the pipe, so no FFmpeg is needed; no window is shown. Needs a prepared build, so real-checkpoint and not in the ROM-free gate. Run on the accepted reference 2026-12-14: 11 checks, 0 failed, exit 0; with a build that is absent it prints NOT RUN and exits 2.",
+                      "Blocker":  ""
+                  },
+                  {
+                      "Name":  "tests/v1-01/Test-DqixMoviePacing.ps1",
+                      "Area":  "video",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "A prepared build with TEXTURE_EXPORT\\files.csv and the six movie files; the default is the accepted reference a5bbe96f69256d97/b-0cf8eb52468f, and -Build names another"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMoviePacing.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-14"
+                                   },
+                      "Note":  "Proves the movie player paces frames by the rate on each catalog row. Reads FrameDelayMilliseconds for all six rows (83.333 ms for the 12 fps rows a006407, a006410, a006411, a006412; 66.667 ms for the 15 fps rows a006408, a006409), then samples a stub decoder that emits raw frames as fast as it can and checks about 12 fps and 15 fps over real clock seconds. On 8d4dd75 the reader free-ran: this suite failed 11 of 12 checks there (no FrameDelayMilliseconds and 100 frames at 1 s). On fix/movies-page-playback 12 checks pass, exit 0. Beside the suite, real FFmpeg measured a006408 (285 frames, 15 fps) playing 18.942 s from first frame to last; a006407 is 1196 frames at 12 fps. Needs a prepared build, so real-checkpoint and not in the ROM-free gate; no window is shown; an absent build prints NOT RUN and exits 2.",
                       "Blocker":  ""
                   },
                   {
