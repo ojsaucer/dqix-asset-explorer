@@ -31,6 +31,12 @@ if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($root)
 $previous = $ErrorActionPreference
 try {
+    # What this suite does not cover: the wording for a converter that will not start. That text was
+    # compared by hand, not here. With apicula.exe hidden, both halves exited 0 and wrote one review.csv,
+    # byte identical at sha256 9763EED9C7BAA2B64259DCA3F9A0498CB2D5063C1D006E6525A45C192DC395D7, with
+    # 5,111 rows of that one sentence on each side. This suite cannot reach those rows: its synthetic
+    # stage fixture has no Nitro context, so no row of that kind can appear. That evidence is stale as
+    # soon as the wording code changes, so repeat the hand comparison after such a change.
     # Two folders of the same name length keep every recorded path the same length.
     $scriptOutput = Join-Path $root 'script'
     $csharpOutput = Join-Path $root 'csharp'
