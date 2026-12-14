@@ -1079,12 +1079,24 @@ namespace Dqix
                 string unpacked = UnpackedOf(resolved.Workspace);
                 if (unpacked != null) { viewer.AttachPackages(unpacked); Console.Out.WriteLine("Packages root: " + unpacked); }
                 viewer.AttachGameFonts(resolved.Workspace);
-                List<DqixTextureViewer.SelfTestStep> steps = viewer.RunSelfTest(pictures, Value(args, "-Model"));
+                // -WindowLayoutOnly is a partial run: the window and layout rows alone. Its report says so
+                // and names every step it did not run, so nobody can read it as a whole self-test.
+                bool partial = HasSwitch(args, "-WindowLayoutOnly");
+                List<DqixTextureViewer.SelfTestStep> steps = partial
+                    ? viewer.RunWindowLayoutSelfTest(pictures)
+                    : viewer.RunSelfTest(pictures, Value(args, "-Model"));
                 // A skipped step is counted on its own. It is never a pass and never a failure, and the
                 // report names it so nobody has to read a zero as a proven path.
                 int passed = 0, failed = 0, skipped = 0;
                 List<string> skippedNames = new List<string>();
                 report.AppendLine();
+                if (partial)
+                {
+                    // The label sits above the table, so the rows cannot be quoted as a whole self-test.
+                    report.AppendLine("PARTIAL RUN - window and layout steps only");
+                    report.AppendLine("Steps not run: " + String.Join(", ", PartialRunStepsNotRun()));
+                    report.AppendLine();
+                }
                 report.AppendLine("Panel                    Result  Detail");
                 foreach (DqixTextureViewer.SelfTestStep step in steps)
                 {
@@ -1094,33 +1106,45 @@ namespace Dqix
                     report.AppendLine(step.Panel.PadRight(24) +
                         (step.Skipped ? "SKIP    " : step.Passed ? "PASS    " : "FAIL    ") + step.Detail);
                 }
-                report.AppendLine();
-                report.AppendLine("Library sections");
-                foreach (Dqix.Working.SectionCheck.Result section in Dqix.Working.SectionCheck.Run(viewer))
+                // A partial run tests the window and layout rows only, so the library, repair and first
+                // launch rows are not run at all: they are named as not run instead of counted as passes.
+                if (!partial)
                 {
-                    if (section.Opened) passed++; else failed++;
-                    report.AppendLine(section.Section.PadRight(24) + (section.Opened ? "PASS" : "FAIL    " + section.Error));
+                    report.AppendLine();
+                    report.AppendLine("Library sections");
+                    foreach (Dqix.Working.SectionCheck.Result section in Dqix.Working.SectionCheck.Run(viewer))
+                    {
+                        if (section.Opened) passed++; else failed++;
+                        report.AppendLine(section.Section.PadRight(24) + (section.Opened ? "PASS" : "FAIL    " + section.Error));
+                    }
+                    report.AppendLine();
+                    report.AppendLine("Workspace repair");
+                    DqixTextureViewer.SelfTestStep repairStep = WorkspaceStep(pictures, resolved.Workspace);
+                    if (repairStep.Passed) passed++; else failed++;
+                    report.AppendLine(repairStep.Panel.PadRight(24) + (repairStep.Passed ? "PASS    " : "FAIL    ") + repairStep.Detail);
+                    report.AppendLine();
+                    report.AppendLine("First launch");
+                    DqixTextureViewer.SelfTestStep first = FirstLaunchStep(pictures);
+                    if (first.Passed) passed++; else failed++;
+                    report.AppendLine(first.Panel.PadRight(24) + (first.Passed ? "PASS    " : "FAIL    ") + first.Detail);
                 }
-                report.AppendLine();
-                report.AppendLine("Workspace repair");
-                DqixTextureViewer.SelfTestStep repairStep = WorkspaceStep(pictures, resolved.Workspace);
-                if (repairStep.Passed) passed++; else failed++;
-                report.AppendLine(repairStep.Panel.PadRight(24) + (repairStep.Passed ? "PASS    " : "FAIL    ") + repairStep.Detail);
-                report.AppendLine();
-                report.AppendLine("First launch");
-                DqixTextureViewer.SelfTestStep first = FirstLaunchStep(pictures);
-                if (first.Passed) passed++; else failed++;
-                report.AppendLine(first.Panel.PadRight(24) + (first.Passed ? "PASS    " : "FAIL    ") + first.Detail);
                 report.AppendLine();
                 report.AppendLine("Skipped steps");
                 report.AppendLine(skipped == 0 ? "(none)" : String.Join(", ", skippedNames.ToArray()));
                 report.AppendLine();
                 report.AppendLine("Pictures: " + Path.GetFullPath(pictures));
                 report.AppendLine("Rows: " + startup.AssetRows.ToString(CultureInfo.InvariantCulture) + ", map rows: " + startup.Maps.Length.ToString(CultureInfo.InvariantCulture));
-                report.AppendLine("Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")") +
-                    " - " + passed.ToString(CultureInfo.InvariantCulture) + " passed, " +
-                    failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
-                    skipped.ToString(CultureInfo.InvariantCulture) + " skipped");
+                // A partial run never prints the full self-test result line: its own line names the rows
+                // it tested and says which ones it did not.
+                report.AppendLine(partial
+                    ? "Result: PARTIAL - " + passed.ToString(CultureInfo.InvariantCulture) + " passed, " +
+                        failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
+                        skipped.ToString(CultureInfo.InvariantCulture) + " skipped; window and layout steps only; not run: " +
+                        String.Join(", ", PartialRunStepsNotRun())
+                    : "Result: " + (failed == 0 ? "PASS" : "FAIL (" + failed.ToString(CultureInfo.InvariantCulture) + ")") +
+                        " - " + passed.ToString(CultureInfo.InvariantCulture) + " passed, " +
+                        failed.ToString(CultureInfo.InvariantCulture) + " failed, " +
+                        skipped.ToString(CultureInfo.InvariantCulture) + " skipped");
                 File.WriteAllText(reportPath, report.ToString());
                 // A result without its report is not a result: a run that writes no report is a failure.
                 if (!File.Exists(reportPath))
@@ -1128,7 +1152,14 @@ namespace Dqix
                     Console.Error.WriteLine("SELFTEST FAIL: no report was written to " + reportPath);
                     return 1;
                 }
-                Console.Out.WriteLine("SELFTEST " + (failed == 0 ? "PASS" : "FAIL") + ": " + reportPath);
+                // The console says it too, so a partial run cannot be quoted as a whole self-test from
+                // its output alone, and the rows it did not run are named there as well.
+                if (partial)
+                    Console.Out.WriteLine("PARTIAL RUN - window and layout steps only. Steps not run: " +
+                        String.Join(", ", PartialRunStepsNotRun()));
+                Console.Out.WriteLine(partial
+                    ? "SELFTEST PARTIAL (window and layout steps only, " + (failed == 0 ? "PASS" : "FAIL") + "): " + reportPath
+                    : "SELFTEST " + (failed == 0 ? "PASS" : "FAIL") + ": " + reportPath);
                 return failed == 0 ? 0 : 1;
             }
             catch (Exception failure)
@@ -1143,6 +1174,21 @@ namespace Dqix
                 if (viewer != null) viewer.Dispose();
                 startup.Dispose();
             }
+        }
+
+        // The rows a partial run does not touch. Named in its report so the label above the table and the
+        // result line both say what was left out, not only what was run.
+        static string[] PartialRunStepsNotRun()
+        {
+            return new string[]
+            {
+                "Texture list", "Texture preview", "Texture zoom", "Selection change", "Cell view",
+                "Maps (derived preview)", "Audio", "All Files", "Models (texture binding)",
+                "Map geometry export", "Workspace Textures", "Workspace Sprites", "Workspace Maps",
+                "Workspace Models", "Workspace Fonts", "Workspace Symbols", "Workspace Audio",
+                "Workspace Player Preview", "Workspace All Files", "Workspace Text", "Workspace Research",
+                "Library sections", "Workspace repair", "First launch"
+            };
         }
 
         // The catalog on a real workspace, off screen: load it, page forward twice, click a row the way

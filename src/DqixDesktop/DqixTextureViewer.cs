@@ -2844,6 +2844,28 @@ public sealed class DqixTextureViewer : Form
         return steps;
     }
 
+    // The window and layout rows alone: the window layout on Maps, the 1920x1080 window in both themes,
+    // the 1366x768 window, the 150% display simulation and the restart row. This is a partial run, for
+    // a reviewer who wants those rows without the map and model steps. The caller labels it as partial
+    // and names the steps it did not run; nothing here can claim a whole self-test passed.
+    public List<SelfTestStep> RunWindowLayoutSelfTest(string screenshotDirectory)
+    {
+        List<SelfTestStep> steps = new List<SelfTestStep>();
+        Directory.CreateDirectory(screenshotDirectory);
+        if (!Visible)
+        {
+            CreateControl();
+            StartPosition = FormStartPosition.Manual;
+            Location = new Point(-20000, -20000);
+            Show();
+        }
+        Pump(400);
+        // The same order as the full run: the layout row first, then the window sizes and the restart.
+        steps.Add(WindowLayoutStep(screenshotDirectory));
+        steps.AddRange(ShellWorkspaceSteps(screenshotDirectory, true));
+        return steps;
+    }
+
     // Drives the cell view the way the window drives it: open Sprites, choose a bank in the cell box,
     // wait for the decode, and measure the control's own picture. No mouse is needed. The expected size
     // is read from the NCER entry the bank holds, not from the control's caption, so a control that
@@ -2948,9 +2970,16 @@ public sealed class DqixTextureViewer : Form
     // shows in the photograph.
     List<SelfTestStep> ShellWorkspaceSteps(string directory)
     {
+        return ShellWorkspaceSteps(directory, false);
+    }
+
+    // windowAndLayoutOnly: the window sizes and the restart row alone, without the eleven family rows.
+    // The partial run uses it, so a reviewer can check the layout rows without the map and model steps.
+    List<SelfTestStep> ShellWorkspaceSteps(string directory, bool windowAndLayoutOnly)
+    {
         List<SelfTestStep> steps = new List<SelfTestStep>();
         Directory.CreateDirectory(directory);
-        string[] families = { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Research" };
+        string[] families = windowAndLayoutOnly ? new string[0] : new string[] { "Textures", "Sprites", "Maps", "Models", "Fonts", "Symbols", "Audio", "Player Preview", "All Files", "Text", "Research" };
         string[] names = { "textures", "sprites", "maps", "models", "fonts", "battle-ui", "audio", "player-preview", "all-files", "text", "research" };
         // Every family, at the two window sizes the acceptance names. One clipped control leaves its
         // size out of the step, so a family cannot pass by being photographed at the larger size only.
@@ -3425,6 +3454,26 @@ public sealed class DqixTextureViewer : Form
         return problems.Count == 0 ? "no clipping found" : String.Join("; ", problems.ToArray());
     }
 
+    // Waits for the map panel to publish a picture or to report why it has none. Returns an empty
+    // string when the picture arrived, and the panel's own sentence when the decode failed or the bound
+    // ran out. A panel that reports a failure ends the wait at once, so a missing tool is named in
+    // seconds instead of after a long wait.
+    string WaitForMapPanel(int timeoutMilliseconds)
+    {
+        DateTime end = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (DateTime.UtcNow < end)
+        {
+            if (MapView.Ready) return "";
+            if (MapView.Failed) return MapView.LastError;
+            Application.DoEvents();
+            System.Threading.Thread.Sleep(50);
+        }
+        if (MapView.Ready) return "";
+        return MapView.Failed ? MapView.LastError
+            : "the map view reported neither a picture nor an error within " + (timeoutMilliseconds / 1000).ToString(CultureInfo.InvariantCulture) +
+                " s; its line says: " + MapView.StatusLine;
+    }
+
     // A picture of the whole window on the Maps tab, after the default layout gives the map view room.
     // This is the picture a user would see on a fresh start, not a picture of the panel alone.
     SelfTestStep WindowLayoutStep(string screenshotDirectory)
@@ -3470,13 +3519,29 @@ public sealed class DqixTextureViewer : Form
         {
             Control[] pickers = MapView.Controls.Find("MapId", true);
             ComboBox picker = pickers.Length > 0 ? pickers[0] as ComboBox : null;
-            // The picker fills from the workspace asynchronously, so wait for an entry before choosing.
-            if (picker != null) PumpUntil(delegate { return picker.Items.Count > 0; }, 120000, "the map list to fill");
-            if (picker != null && picker.Items.Count > 0) picker.SelectedIndex = 0;
-            PumpUntil(delegate { return MapView.Ready; }, 300000, "the map view to finish drawing");
-            // The picker path can stay unready; try one known map directly and say why in the detail.
-            if (!MapView.Ready) { try { MapView.Start("B01M05"); } catch (Exception error) { mapError = error.Message; } }
-            PumpUntil(delegate { return MapView.Ready; }, 300000, "the map view to finish drawing");
+            // The picker fills from the workspace when the panel is made, so its count is known now. A
+            // panel with no map ids cannot draw one, and that is reported instead of waited for.
+            if (picker == null || picker.Items.Count == 0)
+                mapError = "the map panel lists no map ids, so there is nothing to draw; its line says: " + MapView.StatusLine;
+            else
+            {
+                picker.SelectedIndex = 0;
+                // The panel draws on its own worker and reports either a picture or the reason it has none.
+                // This waits for either, so a decode that fails is named at once instead of after a timeout.
+                mapError = WaitForMapPanel(120000);
+                // A chosen id that cannot be decoded may still leave a known map to try. The panel's own
+                // sentence for the failed one is kept only when this second attempt succeeds, so the row
+                // names the last thing that went wrong.
+                if (!MapView.Ready)
+                {
+                    string firstError = mapError;
+                    mapError = "";
+                    try { MapView.Start("B01M05"); } catch (Exception error) { mapError = "starting B01M05 failed: " + error.Message; }
+                    if (mapError.Length == 0) mapError = WaitForMapPanel(120000);
+                    if (MapView.Ready) mapError = "";
+                    else if (firstError.Length > 0 && mapError.Length == 0) mapError = firstError;
+                }
+            }
         }
         // Outside the workspace on purpose: the export guards refuse a destination inside the ROM, the data
         // workspace, the application folder or a prepared build, and the self-test must meet that guard the
