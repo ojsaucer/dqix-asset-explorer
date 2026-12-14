@@ -3104,6 +3104,19 @@ public sealed class DqixTextureViewer : Form
             scaled.Passed = false;
             scaled.Detail = "the scaled window could not be drawn: " + error.Message;
         }
+        finally
+        {
+            // The simulation changed the form's scale, and that is global state: a later Size
+            // assignment is multiplied by it (1500x900 landed as 1500x955). A step that simulates a
+            // display scale puts the form back the way it found it before the next step runs.
+            try
+            {
+                Scale(new SizeF(1f / 1.5f, 1f / 1.5f));
+                Application.DoEvents();
+                Pump(400);
+            }
+            catch (Exception) { }
+        }
         steps.Add(scaled);
 
         // The layout after a restart. The close path's own save writes the file, and a second process
