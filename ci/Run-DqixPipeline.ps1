@@ -199,7 +199,11 @@ function Invoke-ValidateStage {
     if ($forbidden.Count -gt 0) { Fail ('game-derived or third-party binary files are tracked:' + "`n  " + (($forbidden | Select-Object -First 20) -join "`n  ")) }
     Passed ($tracked.Count.ToString() + ' tracked files hold no ROM, no extracted asset and no third-party binary')
 
-    $pointers = Get-NativeText 'git' @('-C', $RepoRoot, 'grep', '-l', '-I', 'https://git-lfs.github.com/spec')
+    # A Git LFS pointer is a short text file whose first line is exactly this string. The
+    # bare URL also appears inside this script, because this script is what looks for it, so
+    # matching the bare URL made the guard flag itself and fail every tree that carried it.
+    # Anchor on the line a real pointer starts with; that is stricter, not weaker.
+    $pointers = Get-NativeText 'git' @('-C', $RepoRoot, 'grep', '-l', '-I', '-E', '^version https://git-lfs\.github\.com/spec/v1$')
     if ($pointers.ExitCode -eq 0 -and $pointers.Text.Trim().Length -gt 0) { Fail ('LFS pointer files are tracked:' + "`n" + $pointers.Text) }
     Passed 'no Git LFS pointer file is tracked'
 
