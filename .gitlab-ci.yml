@@ -185,6 +185,12 @@ package:portable:
   needs: ["test:rom-free-gate"]
   timeout: 60m
   resource_group: dqix-package
+  # A job must not inherit the last job's output. The runner reuses one build folder, and the
+  # test job leaves TEST_* and *.work folders whose generated paths are long enough to break a
+  # later checkout. The cleanup runs before any build step and fails the job when it cannot
+  # remove one. GIT_CLEAN_FLAGS is left at its default and is not used to hide this.
+  before_script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Clear-DqixJobOutput.ps1
   script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage package
   artifacts:
