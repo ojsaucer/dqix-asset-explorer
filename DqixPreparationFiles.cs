@@ -25,7 +25,7 @@ public static class DqixPreparationFiles
             try
             {
                 if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("Reparse-point path rejected: " + p);
+                    throw new IOException("Reparse-point path rejected: \"" + p + "\" is reached through a link (a junction or a symbolic link), which is not allowed here.");
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
@@ -55,7 +55,7 @@ public static class DqixPreparationFiles
         {
             token.ThrowIfCancellationRequested();
             FileAttributes attributes = File.GetAttributes(entry);
-            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Reparse-point path rejected: " + entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Reparse-point path rejected: \"" + entry + "\" is reached through a link (a junction or a symbolic link), which is not allowed here.");
             if ((attributes & FileAttributes.Directory) != 0)
             { foreach (string file in Walk(entry, token)) yield return file; }
             else yield return entry;

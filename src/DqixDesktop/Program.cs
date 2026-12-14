@@ -43,6 +43,8 @@ namespace Dqix
                 sentence = "Cannot read " + path + ". The file or folder is missing. Choose a prepared workspace that still holds it, then run again.";
             else if ((error.Message ?? "").IndexOf("already holds files", StringComparison.OrdinalIgnoreCase) >= 0)
                 sentence = "Cannot write to " + path + ". It already holds files. Choose an empty folder, then run again.";
+            else if ((error.Message ?? "").IndexOf("Reparse-point path rejected", StringComparison.Ordinal) >= 0)
+                sentence = "Cannot use " + path + ". The path goes through a link (a junction or a symbolic link), and a link is not allowed here. Choose the real folder it points to, then run again.";
             else
                 sentence = "Cannot read " + path + ". Its contents are not readable as a prepared workspace or checkpoint. Prepare the workspace again, or choose a different one.";
             return SayRefusal(sentence, error);
