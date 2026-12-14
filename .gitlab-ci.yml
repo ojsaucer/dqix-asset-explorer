@@ -31,11 +31,11 @@
 #      and the package stage writes a single-file executable of about 300 MB. Plan for a
 #      job timeout of at least 90 minutes for `test` and 60 for `package`, and for roughly
 #      2 GB of free disk during `package`.
-#   5. Artifact storage. The published executable is about 300 MB. Confirm the project's
-#      artifact quota covers at least two copies (package job plus a download by the verify
-#      job) with the expiry set below. If it does not, drop the exe from the package job's
-#      `artifacts:` list and keep only the JSON receipt, then run package and verify in one
-#      job instead of two.
+#   5. Artifact storage. The published executable is about 300 MB and this link could not
+#      upload it: the first attempt closed the connection three times. So the package job
+#      keeps only the JSON receipt as its artifact and runs the verify checks itself, right
+#      after the publish, in the same job. The exe stays on the owner's PC under C:\ci\artifacts,
+#      outside the folder the next job cleans.
 #   6. Protected-branch and tag rules. `accept` is manual on purpose. Release acceptance is
 #      a person's decision, and publishing waits for the owner.
 #
@@ -202,38 +202,27 @@ package:portable:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Get-DqixToolchain.ps1
   script:
     - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage package
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Save-DqixArtifact.ps1
   artifacts:
     expire_in: 3 days
+    # Only the receipt is uploaded. The 300 MB exe stays on the owner's PC: this link closed
+    # the connection on every upload attempt, and the file is already there.
     paths:
       - "$CI_PROJECT_DIR/dist/artifact.json"
-      - "$CI_PROJECT_DIR/dist/DQIXAssetExplorer.exe"
   rules:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
-verify:artifact:
-  stage: verify
-  needs:
-    - job: "package:portable"
-      artifacts: true
-  script:
-    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage verify
-  artifacts:
-    when: always
-    expire_in: 30 days
-    paths:
-      - "$CI_PROJECT_DIR/dist/artifact.json"
-  rules:
-    - if: '$CI_COMMIT_TAG'
-    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
-    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+# There is no separate verify job. Its checks run inside package:portable, right after the
+# publish, against the exe on the same disk, so a failed package can never skip them and a
+# 300 MB artifact never has to travel through GitLab.
 
 # Release acceptance is manual and never automatic. Pressing it records that a person
 # looked at the verified artifact; it does not publish, sign or upload anything.
 accept:release:
   stage: accept
-  needs: ["verify:artifact"]
+  needs: ["package:portable"]
   when: manual
   allow_failure: false
   script:

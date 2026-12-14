@@ -479,7 +479,9 @@ try {
     elseif ($Stage -eq 'validate') { Invoke-ValidateStage }
     elseif ($Stage -eq 'build') { $null = Invoke-BuildStage }
     elseif ($Stage -eq 'test') { $null = Invoke-TestStage }
-    elseif ($Stage -eq 'package') { $null = Invoke-PackageStage }
+    # The package stage runs its own verification, so no job can skip it. The exe that was just
+    # published is checked against its receipt right here, on the same disk.
+    elseif ($Stage -eq 'package') { $null = Invoke-PackageStage; Invoke-VerifyStage }
     elseif ($Stage -eq 'verify') { Invoke-VerifyStage }
     elseif ($Stage -eq 'accept') { Invoke-AcceptStage }
     elseif ($Stage -eq 'all') {
