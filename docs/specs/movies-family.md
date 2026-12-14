@@ -97,46 +97,109 @@ Every MP4 is MPEG-4 Part 2 Simple Profile (`mp4v`), 256x192, at the source's rat
 stream and no audio stream. The re-encode is at `-q:v 3`, so the picture is close to the original but
 not the original.
 
-## Does any path handle a movie with sound? No. It is a named limit.
+## A movie with sound: the reader refuses it, and the exporter would drop it silently
 
-- **Reader.** `DqixModsMovie` counts each chunk's audio-block count in `FrameAudioBlocks`, but the
-  walk advances `cursor += 4 + payloadSize` and never skips those audio bytes. A file with audio
-  would therefore land off the keyframe table and be refused: "MODS frame chunks end at X but the
-  frame data ends at Y". Sound is not parsed.
-- **Exporter.** `DqixMovieTools.ExportMp4` always passes `-an`, so a soundtrack would be dropped.
-- **Player.** `DqixMoviePlayer.Play` asks for `-f rawvideo -pix_fmt yuv420p -` with no audio map. A
-  probe of that exact argument shape on a synthetic file with an AAC track exits 0 and writes video
-  frames only, so the sound is silently dropped, never decoded, never played.
+These are two different behaviours and both are named here.
+
+- **Reader: a deliberate refusal.** `DqixModsMovie` counts each chunk's audio-block count in
+  `FrameAudioBlocks`, but the walk advances `cursor += 4 + payloadSize` and never skips those audio
+  bytes. A file that carries audio blocks therefore lands off the keyframe table and is **refused**:
+  "MODS frame chunks end at X but the frame data ends at Y". That is a refusal by design, not a silent
+  drop: no audio is parsed, so the file is not described.
+- **Exporter: a silent drop, and it is not hidden.** `DqixMovieTools.ExportMp4` always passes `-an`.
+  A movie that somehow reached the exporter with a soundtrack would lose that sound without a
+  message. A probe of the exporter's exact argument shape on a synthetic file with an AAC track
+  exited 0 and wrote one video track. This is the behaviour a future audio path must replace.
+- **Player: the sound is dropped too.** `DqixMoviePlayer.Play` asks for `-f rawvideo -pix_fmt
+  yuv420p -` with no audio map, so the same synthetic probe wrote video frames only.
 - **Data.** All six retail files carry audio codec 0 and zero audio blocks in 285 to 2,310 chunks.
 
-So no audio path exists, and none of the six needs one. This is the family's limit, not a defect.
+So the family is silent: a sound movie is refused before export, and the exporter would drop the
+sound if one reached it. None of the six needs an audio path.
+
+## Playback, six of six (2026-12-14)
+
+`-MoviePlay` drives the page's own `DqixMoviePlayer` on one file and waits until the decoder child has
+finished and the frame count stops moving. Every movie presented its declared frame count, at the
+rate the container declares.
+
+| Movie | Declared frames | Frames presented | Rate used | Play seconds |
+| --- | ---: | ---: | ---: | ---: |
+| TD_nouhin_DS_form | 1,196 | 1,196 | 12 fps | 5.932 |
+| to_be_conteinued_A | 285 | 285 | 15 fps | 2.622 |
+| to_be_conteinued_B | 285 | 285 | 15 fps | 3.045 |
+| xenlon_DR_henshu_DS | 2,310 | 2,310 | 12 fps | 6.120 |
+| xenlon_OP_A | 1,960 | 1,960 | 12 fps | 5.656 |
+| xenlon_OP_B | 1,960 | 1,960 | 12 fps | 6.358 |
+
+The seconds are how long the decode took, not the film's length. The player consumes frames as fast
+as FFmpeg produces them and paints the newest one at the file's rate, so 99.7 s of movie is decoded in
+about 6 s. The content's duration stays frames / rate, and the exported MP4 keeps it.
+
+## Batch export, and what a cancel does
+
+`-MovieBatch` runs `DqixMovieTools.ExportMp4` over every catalog row in one pass. Measured 2026-12-14:
+
+- Progress: one `progress i of 6: <id> <file>` line before each movie and one `progress i of 6: done in
+  N s` after it. Measured times: 1.574, 0.396, 0.415, 2.111, 1.497, 1.732 s.
+- End: `staging leftovers: 0 item(s)`, `mp4 files written: 6 of 6`, `movies proved 6; refused or
+  unverified 0; rows 6`, exit 0.
+
+With `-CancelAfter 1` the cancel was armed before the first movie:
+
+- Movie 1 finished in 1.176 s. The cancel fired during movie 2, 0.024 s in.
+- Output: `cancelled: a006408 stopped after 0.024 s; the export did not move a file to
+  ...\to_be_conteinued_A.mp4`, then `staging leftovers: 0 item(s)`, `mp4 files written: 1 of 6`,
+  `batch cancelled after 2 of 6`, exit 3.
+- The destination folder held only `TD_nouhin_DS_form.mp4` and the census file. The staging folder
+  held no part file, the destination held no half-written MP4, and no `ffmpeg.exe` process remained.
+  (`batch cancelled after 2 of 6` counts the movie the cancel stopped; one MP4 was written.)
 
 ## Reproduce
 
 ```bat
 set BIN=src\DqixDesktop\bin\Release\net10.0-windows
 xcopy /Y tools\ffmpeg\ffmpeg.exe %BIN%\tools\ffmpeg\
-%BIN%\DQIXAssetExplorer.exe -FamilyProbe movie ^
-  -Workspace C:\Users\johnn\Desktop\v1-acceptance\ws-clean\a5bbe96f69256d97\b-251d452f2153 ^
-  -Out <a new empty folder> ^
-  -RomPath C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+set BUILD=C:\Users\johnn\Desktop\v1-acceptance\ws-clean\a5bbe96f69256d97\b-251d452f2153
+
+rem Batch export of all six, with progress, no prepared workspace read and no preparation started
+%BIN%\DQIXAssetExplorer.exe -MovieBatch -Build "%BUILD%" -Out <a new empty folder> ^
+  -Staging %TEMP%\movie-staging -RomPath C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds
+
+rem One movie through the page's own player
+%BIN%\DQIXAssetExplorer.exe -MoviePlay "%BUILD%\UNPACKED\data\data\movie\xenlon_OP_A.mods" ^
+  -Out <a new empty folder> -Staging %TEMP%\movie-staging
+
+rem The same batch with a cancel armed after 1 second
+%BIN%\DQIXAssetExplorer.exe -MovieBatch -Build "%BUILD%" -Out <another new empty folder> ^
+  -Staging %TEMP%\movie-staging -CancelAfter 1
 ```
 
-Expected: `movie rows 6`, `movie files found 6 of 6`, six `exported` lines each ending
-"verified against the container", `movies proved 6; refused or unverified 0; rows 6`, exit 0, and
-`movies-census.json` in the output folder.
+Expected for the batch: `movie rows 6`, `progress 1 of 6` to `progress 6 of 6`, six `exported` lines
+each ending "verified against the container", `staging leftovers: 0 item(s)`, `mp4 files written: 6 of 6`,
+`movies proved 6; refused or unverified 0; rows 6`, exit 0, and `movies-census.json` in the output folder.
+
+Expected for the play: `frames shown` equal to `declared frames`, the declared `player rate`, exit 0.
+
+The older `-FamilyProbe movie` path still works and now does the same six exports and decodes, but it
+opens the prepared workspace through startup, so the two switches above are the ones to use when a
+build must not be touched.
 
 ## What is still missing for a full 6/6
 
 6 of 6 is met for export and decode. What the family still does not have:
 
-1. **No sound path, by design.** A movie with audio would be refused by the reader today. Named limit.
-2. **Picture fidelity is unproved.** No MP4 frame was compared with the game's own picture, and the
-   player's own YCgCo conversion may convert a colour space FFmpeg already produced.
+1. **Sound is refused, not supported.** A file with audio blocks is refused by the chunk walk, and the
+   exporter would drop a soundtrack silently (`-an`). All six retail files are silent.
+2. **Fidelity rests on one decoder.** The only Mobiclip decoder here is the shipped FFmpeg
+   `N-129650-g2b5f17425f-20261208`. The player and the MP4 both come from it, so the re-decode of each
+   MP4 proves the file decodes and matches the container's frame count and duration. It does not prove
+   the picture is faithful: the same tool cannot check itself. A faithful-picture claim needs a second,
+   independent decoder; tell the owner before one is used.
 3. **The bitstream is FFmpeg's.** The frame counts and durations are container facts confirmed by a
    decode; the pictures are not read by this project.
-4. **No windowed acceptance run.** Agent 4 runs the real acceptance; this turn used no window.
-5. **The player was not proved on all six.** The page, the play button and the stop button were not
-   driven here. Only the export and the decode were.
-6. **One container version and one codec id.** `MODSN2`, another video codec id, and any file with
+4. **The player ran headless, not on screen.** `-MoviePlay` drove `DqixMoviePlayer` on all six, but a
+   person did not open a window, and Stop was not clicked. Agent 4 runs the screen acceptance:
+   `docs/workbench/movies-acceptance-2026-12-14.md`.
+5. **One container version and one codec id.** `MODSN2`, another video codec id, and any file with
    audio are unproved.

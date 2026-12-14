@@ -144,7 +144,37 @@ all six rows of the accepted build's catalog, then decoded each written file wit
   (machine-readable), `BACKLOG.md`, `CHANGELOG.md`.
 - **Sound is a named limit.** No path reads it: the container walk does not skip audio blocks, the
   exporter passes `-an`, the player maps video only. All six retail files carry audio codec 0.
-- Not done here: no window was opened, no movie was played, and Agent 4 still runs the acceptance.
+- Not done here: no window was opened, and Agent 4 still runs the screen acceptance.
+
+### Playback and batch, measured 2026-12-14 (second pass)
+
+- `-MoviePlay` drove the page's own `DqixMoviePlayer` on all six. Each presented its declared frame
+  count at the declared rate: 1,196 at 12 fps, 285 at 15 fps, 285 at 15 fps, 2,310 at 12 fps, 1,960 at
+  12 fps, 1,960 at 12 fps. Play seconds were 5.932, 2.622, 3.045, 6.120, 5.656 and 6.358; the player
+  decodes faster than real time, so those seconds are decode time, not film length. All six exit 0.
+- `-MovieBatch` exported all six in one pass with `progress i of 6` lines, `staging leftovers: 0`,
+  `mp4 files written: 6 of 6`, exit 0. With `-CancelAfter 1` the cancel landed 0.024 s into movie 2:
+  one MP4 written, no part file, no half-written MP4, no `ffmpeg.exe` left, exit 3.
+- The two new switches (`-MoviePlay`, `-MovieBatch`) read no prepared workspace and start no
+  preparation. `-FamilyProbe movie` still works and does the same six exports.
+
+### Incident: the accepted build lost its textures receipt
+
+While measuring the player I started `-MovieProbe` with `-Workspace`; that path opens the prepared
+workspace, and the build `b-251d452f2153` was treated as stale for stage `textures` because
+`DqixPreparationStages.ps1` had been edited (it is a declared dependency of that stage). The run began
+re-preparing `textures` in place. I stopped it. The app's own recovery then restored the earlier
+output, and the engine's recovery deletes the stage receipt when it restores.
+
+- Restored: `TEXTURE_EXPORT\files.csv` is back at **77,360 rows**, with the six movie rows present.
+  The partial output from the interrupted attempt is kept as
+  `TEXTURE_EXPORT.failed-67bc8a44c35b4580bf9a6f7045a59340` and must be deleted after the next preparation.
+-   **Missing: `stage-textures.json`.** The folder has no receipt, so a consumer that verifies receipts
+  will refuse this build. `INCOMPLETE.txt` is present and correct: the preparation is incomplete.
+- A repair run of `-Stage textures` was attempted and failed with exit 127 after 12,000 of about 15,000
+  inspections, twice in the same place, with no error line. That is a preparation defect, not a movie
+  one; it needs the owner's decision and a fresh preparation. The six movie proofs do not depend on the
+  catalog beyond the six rows, and those are present.
 
 ## Build
 
@@ -218,7 +248,7 @@ every close.
 | Models and animations | integrated; newer animation work is open on `v1/02` |
 | Fonts and Symbols | integrated, suites pass |
 | Audio | integrated, measured |
-| Movies | integrated; 6 of 6 exported, decoded and verified on the owner's ROM; sound is a named limit |
+| Movies | integrated; 6 of 6 exported, decoded, played and verified on the owner's ROM; sound is a refusal and a silent drop in the exporter, both named |
 
 ## Open tasks
 

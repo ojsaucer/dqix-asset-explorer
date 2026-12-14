@@ -1,26 +1,37 @@
 # Backlog
 
-Open work that no agent has closed. One line per item, with the owner and what would prove it done.
+Open work that no agent has closed. One item per entry, with the owner and what would prove it done.
 This file is a record, not a plan: an item leaves only when its proof exists.
 
 ## Movies (Agent 2, resource engineering)
 
-1. **Sound is a named limit.** No path reads a movie's audio: the container walk does not skip audio
-   blocks, the exporter passes `-an`, and the player maps video only. All six retail movies are silent.
-   Done when a synthetic or retail MODS file with audio is either refused by name at the reader or
-   handled end to end, and a suite proves it.
-2. **Player proved on one movie only.** `-MovieProbe` was run on `xenlon_OP_A.mods`. The other five were
-   exported and decoded, not played. Done when each of the six paints frames in a headless run.
-3. **Windowed acceptance is not run.** The Movies page, Play, Stop and Export were not clicked. Agent 4
-   owns this run.
-4. **Colour is unproved.** `DqixMoviePlayer` applies the YCgCo inverse to FFmpeg's `yuv420p` output. No
-   frame was compared with the game's picture, and FFmpeg may already have converted the colour space.
-   Done when one frame of one movie is compared with a captured game frame, or the double conversion is
-   ruled out.
-5. **Picture fidelity is unproved.** The MP4 is a `-q:v 3` re-encode. No MP4 frame was compared with the
-   source's own decoded frame beyond having the same count and timing.
+1. **Sound path: refused by design, so it is a limit, not a feature gap.** `DqixModsMovie` counts each
+   chunk's audio blocks but the walk advances `cursor += 4 + payloadSize`, so a file that carries
+   audio blocks lands off the keyframe table and is **refused** with "MODS frame chunks end at X but
+   the frame data ends at Y". That refusal is deliberate: no audio is parsed. Separately, the exporter
+   `DqixMovieTools.ExportMp4` always passes `-an`, so if a sound movie ever reached it the sound would
+   be dropped silently. That is the part this entry does not hide.
+   Done when either (a) a synthetic MODS file with audio blocks is refused by name at the reader, and
+   the exporter's refusal is named too, or (b) an audio path exists end to end. All six retail files
+   carry audio codec 0, so neither is needed for the six today.
 
-## Carried from other records
+2. **Fidelity has one decoder, so it is unproved.** The only Mobiclip decoder here is the shipped
+   FFmpeg `N-129650-g2b5f17425f-20261208`. The player and the MP4 both come from it, so a re-decode of
+   the MP4 proves the file decodes and its frame count and duration match the container; it does not
+   prove the picture is the game's own. No frame was compared with a captured game frame.
+   Done when an independent Mobiclip decoder is available (tell the owner before using one) and a
+   frame from at least one movie is compared with a reference picture, or the owner rules that the
+   single-decoder comparison is enough.
 
-- `docs/release/STATUS.md` "Open tasks" holds the cross-category items; they are not repeated here.
-- `docs/workbench/post-release-backlog.md` holds the older workbench list.
+3. **One container version and one codec id only.** All six files are `MODSN3` with video codec id 10
+   at 256x192, 12 or 15 fps. `MODSN2`, any other codec id, any other size or rate, and any file with
+   audio are unproved. The reader would accept `MODSN2` by signature but no such file was tested.
+   Done when a file of another version, codec id or size is read, described and exported, or a named
+   refusal is written for it.
+
+## Not in the movie family
+
+- Windowed acceptance of the Movies page (play, stop, export on screen) belongs to Agent 4; the
+  procedure is `docs/workbench/movies-acceptance-2026-12-14.md`.
+- Cross-category items stay in `docs/release/STATUS.md` "Open tasks" and
+  `docs/workbench/post-release-backlog.md`; they are not repeated here.
