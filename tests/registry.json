@@ -3485,6 +3485,7 @@
                   },
                   {
                       "Name":  "Test-DqixSymbolNativeAudit.ps1",
+                      "OptionalInputs":  true,
                       "Area":  "symbols",
                       "Classification":  "rom-free",
                       "Gate":  true,

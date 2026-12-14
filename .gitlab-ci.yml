@@ -1,0 +1,233 @@
+# GitLab CI for the DQIX Asset Explorer.
+#
+# The first pipeline on this project ran no job; the reason is written beside the
+# `workflow:` block below. Everything here is still a plan rather than a result: no job has
+# executed. It is written so that the local script (ci/Run-DqixPipeline.ps1) and this file
+# run the same six stages with one implementation each. Nothing here uploads, publishes or
+# releases anything on its own.
+#
+# BEFORE THIS CAN RUN, all of the following must be true on the GitLab project. Items 1, 2
+# and 3 are now measured on the project runner; the owner's identity verification and item
+# 5 are not settled. Nothing below is guessed.
+#
+#   1. Runner type. A GitLab Runner on Windows with the `windows` tag, using the `shell`
+#      executor (not docker). Windows containers are not assumed. The runner must be
+#      registered to this project, not only to the group.
+#   2. Runner software. Windows PowerShell 5.1 (`powershell.exe`), Git 2.30 or newer, and
+#      .NET SDK 10.0.405 either preinstalled or installable by the job. The pipeline pins
+#      the SDK and stops on another version.
+#   3. Build inputs. Only one input is a download. Apicula is a fixed file and is never
+#      downloaded: it must sit at apicula-latest-windows/apicula.exe before the job starts,
+#      and ci/Get-DqixToolchain.ps1 checks it against the SHA-256 pin inside that script and
+#      stops on any other bytes. The upstream apicula link is a rolling release, so it is
+#      deliberately unused and no variable points at it. FFmpeg is downloaded once from
+#      `DQIX_FFMPEG_URL`, which names the dated release autobuild-2026-12-08-12-40; those
+#      bytes cannot change, and the download is checked against its pin. Measured
+#      2026-12-14: the apicula file is on the owner's PC at the pinned hash but no branch
+#      tracks it, so a fresh clone or a clean runner folder must be given the file.
+#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 134 suites
+#      and the package stage writes a single-file executable of about 300 MB. Plan for a
+#      job timeout of at least 90 minutes for `test` and 60 for `package`, and for roughly
+#      2 GB of free disk during `package`.
+#   5. Artifact storage. The published executable is about 300 MB. Confirm the project's
+#      artifact quota covers at least two copies (package job plus a download by the verify
+#      job) with the expiry set below. If it does not, drop the exe from the package job's
+#      `artifacts:` list and keep only the JSON receipt, then run package and verify in one
+#      job instead of two.
+#   6. Protected-branch and tag rules. `accept` is manual on purpose. Release acceptance is
+#      a person's decision, and publishing waits for the owner.
+#
+# Anything unknown above is a blocker, not a default.
+
+stages:
+  - validate
+  - build
+  - test
+  - package
+  - verify
+  - accept
+
+variables:
+  DQIX_DOTNET_SDK_VERSION: "10.0.405"
+  DQIX_DIST: "dist"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+  # A build must name its own commit, so the clone cannot be shallow.
+  GIT_DEPTH: "0"
+
+# Why the first pipeline on this project created no jobs. There was no `workflow:` block,
+# and every job's rules admitted only a tag, the integration branch, the default branch, or
+# a merge request. A push to any other branch matched no job, so GitLab recorded a pipeline
+# with an empty job list. A branch whose tree has no .gitlab-ci.yml at all creates no
+# pipeline, which was true of every branch except the one that carried this file.
+#
+# This block creates a pipeline for a branch push, a merge request, a tag or a manual run,
+# and suppresses the duplicate push pipeline while a merge request is open for the branch.
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
+      when: never
+    - if: '$CI_COMMIT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+default:
+  tags:
+    - windows
+  interruptible: true
+  before_script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Show-RunnerFacts.ps1
+
+# ---------------------------------------------------------------- light pipeline
+
+# A documentation-only change runs this one job and nothing else. It is deliberately not a
+# pointer to the heavy chain: no ROM-dependent work and no packaging for a text change.
+docs:check:
+  stage: validate
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage docs
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "docs/**/*"
+        - "*.md"
+    - if: '$CI_COMMIT_BRANCH'
+      changes:
+        - "docs/**/*"
+        - "*.md"
+
+# The cheapest job that can exist: it proves a runner picked up the pipeline before any
+# expensive job is queued. It runs on every branch push and every merge request, and it
+# overrides before_script so the facts script runs once, not twice.
+smoke:runner:
+  stage: validate
+  before_script: []
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Show-RunnerFacts.ps1
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "web"'
+
+# ---------------------------------------------------------------- full pipeline
+
+validate:repository:
+  stage: validate
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Get-DqixToolchain.ps1
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage validate
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "src/**/*"
+        - "tests/**/*"
+        - "ci/**/*"
+        - "*.ps1"
+        - "*.cs"
+        - "*.json"
+        - ".gitlab-ci.yml"
+
+build:desktop:
+  stage: build
+  needs: ["validate:repository"]
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage build
+  cache:
+    key: dqix-nuget
+    paths:
+      - .nuget/packages/
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "src/**/*"
+        - "tests/**/*"
+        - "ci/**/*"
+        - "*.ps1"
+        - "*.cs"
+        - "*.json"
+        - ".gitlab-ci.yml"
+
+test:rom-free-gate:
+  stage: test
+  needs: ["build:desktop"]
+  timeout: 90m
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage test
+  artifacts:
+    when: always
+    expire_in: 3 days
+    paths:
+      - "$CI_PROJECT_DIR/dist/gate-summary.txt"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+      changes:
+        - "src/**/*"
+        - "tests/**/*"
+        - "ci/**/*"
+        - "*.ps1"
+        - "*.cs"
+        - "*.json"
+        - ".gitlab-ci.yml"
+
+package:portable:
+  stage: package
+  needs: ["test:rom-free-gate"]
+  timeout: 60m
+  resource_group: dqix-package
+  # A job must not inherit the last job's output. The runner reuses one build folder, and the
+  # test job leaves TEST_* and *.work folders whose generated paths are long enough to break a
+  # later checkout. The cleanup runs before any build step and fails the job when it cannot
+  # remove one. GIT_CLEAN_FLAGS is left at its default and is not used to hide this.
+  before_script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Clear-DqixJobOutput.ps1
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage package
+  artifacts:
+    expire_in: 3 days
+    paths:
+      - "$CI_PROJECT_DIR/dist/artifact.json"
+      - "$CI_PROJECT_DIR/dist/DQIXAssetExplorer.exe"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+verify:artifact:
+  stage: verify
+  needs:
+    - job: "package:portable"
+      artifacts: true
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage verify
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - "$CI_PROJECT_DIR/dist/artifact.json"
+  rules:
+    - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Release acceptance is manual and never automatic. Pressing it records that a person
+# looked at the verified artifact; it does not publish, sign or upload anything.
+accept:release:
+  stage: accept
+  needs: ["verify:artifact"]
+  when: manual
+  allow_failure: false
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Run-DqixPipeline.ps1 -Stage accept -ConfirmAcceptance
+  rules:
+    - if: '$CI_COMMIT_TAG'

@@ -21,8 +21,10 @@
 /artifacts/
 
 !/LICENSE
-# The FFmpeg binary is a 139 MB build input like apicula and stays ignored; the licence and the
-# build note for it are authored text, so they are tracked and ship beside the published app.
+# The FFmpeg binary is a 139 MB build input and stays ignored; the licence and the build note for
+# it are authored text, so they are tracked and ship beside the published app. Apicula is the one
+# committed binary, because no date-stable upstream file exists to download; see the migration
+# report, section 17.
 !/tools/
 /tools/*
 !/tools/ffmpeg/
@@ -40,6 +42,13 @@
 /.github/*
 !/.github/workflows/
 !/.github/workflows/*.yml
+
+# GitLab pipeline definition and the local script that runs the same stages.
+# Authored text only; the publish output it writes goes to /dist/, which stays ignored.
+!/.gitlab-ci.yml
+!/ci/
+!/ci/**
+/ci/**/*.log
 
 # C# migration probe: authored project files only, no build output.
 !/porting/
@@ -69,7 +78,17 @@
 *.nds
 # Third-party binaries:
 NitroPaint.exe
+# Apicula is the one committed third-party binary: 1,874,944 bytes, SHA-256
+# b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8, the pin in
+# ci/Get-DqixToolchain.ps1. Its upstream release rolls, so it cannot be downloaded and pinned at
+# the same time; the pipeline takes it from the repository instead. Its 0BSD LICENSE.txt and its
+# SOURCE.txt are tracked beside it.
 apicula-latest-windows/
+!apicula-latest-windows/
+apicula-latest-windows/*
+!apicula-latest-windows/LICENSE.txt
+!apicula-latest-windows/SOURCE.txt
+!apicula-latest-windows/apicula.exe
 # Derived / sealed / private artifact trees:
 TEXTURE_LIBRARY_V2.work/
 TEXTURE_LIBRARY/
