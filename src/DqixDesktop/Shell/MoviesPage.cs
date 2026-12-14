@@ -30,12 +30,22 @@ namespace Dqix.Working
         readonly Button stop = new Button { Text = "Stop", AutoSize = true, Enabled = false, Name = "StopMovie" };
         readonly Button export = new Button { Text = "Export MP4...", AutoSize = true, Enabled = false, Name = "ExportMovieMp4" };
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanMovies" };
+        readonly Label scaleLabel = new Label { Text = "Preview", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
+        readonly ComboBox scaleMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Name = "MovieScaleMode" };
         readonly System.Windows.Forms.Timer frameTimer = new System.Windows.Forms.Timer { Interval = 250 };
         readonly List<string> rows = new List<string>();
+        readonly Panel stage;
+        readonly Splitter stageSplitter;
         MovieListing listing;
         CancellationTokenSource loadCancellation;
         string workspace;
+        string layoutDirectory;
+        int stageWidth = DefaultStageWidth;
+        bool applyingStageWidth;
         bool loaded;
+        public const int MinStageWidth = 160;
+        public const int MinListWidth = 240;
+        public const int DefaultStageWidth = 340;
 
         public MoviesPage()
         {
@@ -49,6 +59,15 @@ namespace Dqix.Working
             tools.Controls.Add(stop);
             tools.Controls.Add(export);
             tools.Controls.Add(reload);
+            tools.Controls.Add(scaleLabel);
+            tools.Controls.Add(scaleMode);
+            scaleMode.Items.AddRange(new object[] { "Fit", "Fill", "1:1" });
+            scaleMode.SelectedIndex = 0;
+            scaleMode.SelectedIndexChanged += delegate
+            {
+                player.PreviewScale = scaleMode.SelectedIndex == 1 ? DqixMoviePreviewScale.Fill
+                    : scaleMode.SelectedIndex == 2 ? DqixMoviePreviewScale.OneToOne : DqixMoviePreviewScale.Fit;
+            };
 
             SplitContainer split = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(list);
@@ -63,11 +82,21 @@ namespace Dqix.Working
                 catch (ArgumentException) { }
             };
             Controls.Add(split);
-            Panel stage = new Panel { Dock = DockStyle.Right, Width = 340, Padding = new Padding(4) };
+            // The stage is a docked panel beside a real splitter. The splitter clamps the stage to a
+            // usable width and leaves the list a usable width too; the width is remembered below.
+            stageSplitter = new Splitter
+            {
+                Dock = DockStyle.Right, Width = 6, MinSize = MinStageWidth, MinExtra = MinListWidth,
+                Name = "MovieStageSplitter"
+            };
+            Controls.Add(stageSplitter);
+            stage = new Panel { Dock = DockStyle.Right, Width = DefaultStageWidth, Padding = new Padding(4), Name = "MovieStage" };
             stage.Controls.Add(player);
             Controls.Add(stage);
             Controls.Add(tools);
             Controls.Add(status);
+            stageSplitter.SplitterMoved += delegate { stageWidth = stage.Width; SaveStageWidth(); };
+            SizeChanged += delegate { ApplyStageWidth(stageWidth, false); };
 
             list.SelectedIndexChanged += delegate { ShowSelected(); };
             play.Click += delegate { Guarded(PlaySelected); };
@@ -99,6 +128,8 @@ namespace Dqix.Working
             if (!String.IsNullOrEmpty(player.Name)) names.Add(player.Name);
             foreach (Button button in new Button[] { play, stop, export, reload })
                 if (!String.IsNullOrEmpty(button.Name)) names.Add(button.Name);
+            if (!String.IsNullOrEmpty(scaleMode.Name)) names.Add(scaleMode.Name);
+            if (!String.IsNullOrEmpty(stageSplitter.Name)) names.Add(stageSplitter.Name);
             if (!String.IsNullOrEmpty(status.Name)) names.Add(status.Name);
             names.Sort(StringComparer.Ordinal);
             return String.Join(",", names.ToArray()) + "; Player=" + (player != null) + " Exporter=" + (DqixMovieTools.Probe() != null)
@@ -107,7 +138,7 @@ namespace Dqix.Working
         public static readonly string[] RequiredControls = new string[]
         {
             "MovieList", "MovieDetails", "MoviePlayer", "PlayMovie", "StopMovie",
-            "ExportMovieMp4", "RescanMovies", "MovieStatus"
+            "ExportMovieMp4", "RescanMovies", "MovieScaleMode", "MovieStageSplitter", "MovieStatus"
         };
         public static List<string> MissingControls(string report)
         {
@@ -115,6 +146,72 @@ namespace Dqix.Working
             foreach (string token in RequiredControls)
                 if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
             return missing;
+        }
+
+        /// <summary>The folder the shell keeps display state in, or null when there is none.</summary>
+        public string LayoutDirectory
+        {
+            get { return layoutDirectory; }
+            set { layoutDirectory = value; LoadStageWidth(); }
+        }
+
+        /// <summary>The stage width in pixels. A set is clamped to the usable range and remembered.</summary>
+        public int StageWidth
+        {
+            get { return stage == null ? stageWidth : stage.Width; }
+            set { ApplyStageWidth(value, true); }
+        }
+
+        void ApplyStageWidth(int width, bool save)
+        {
+            if (applyingStageWidth) return;
+            // Before the page has room for both panes, keep the requested width; the first real
+            // layout applies it. This also stops the 150 px UserControl default from pinning the
+            // stage to its minimum before the page is placed in its tab.
+            int needed = MinStageWidth + MinListWidth + (stageSplitter == null ? 0 : stageSplitter.Width);
+            if (ClientSize.Width < needed)
+            {
+                stageWidth = Math.Max(MinStageWidth, width);
+                if (save) SaveStageWidth();
+                return;
+            }
+            int available = ClientSize.Width - MinListWidth - (stageSplitter == null ? 0 : stageSplitter.Width);
+            int maximum = Math.Max(MinStageWidth, available);
+            int clamped = Math.Max(MinStageWidth, Math.Min(width, maximum));
+            stageWidth = clamped;
+            if (stage == null) return;
+            applyingStageWidth = true;
+            try { if (stage.Width != clamped) stage.Width = clamped; }
+            finally { applyingStageWidth = false; }
+            if (save) SaveStageWidth();
+        }
+
+        void LoadStageWidth()
+        {
+            if (String.IsNullOrEmpty(layoutDirectory)) return;
+            try
+            {
+                string path = Path.Combine(layoutDirectory, "movies-stage-width.txt");
+                if (!File.Exists(path)) return;
+                int width;
+                if (Int32.TryParse(File.ReadAllText(path).Trim(), out width))
+                {
+                    stageWidth = Math.Max(MinStageWidth, width);
+                    if (ClientSize.Width > 0) ApplyStageWidth(stageWidth, false);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        void SaveStageWidth()
+        {
+            if (String.IsNullOrEmpty(layoutDirectory)) return;
+            try
+            {
+                Directory.CreateDirectory(layoutDirectory);
+                File.WriteAllText(Path.Combine(layoutDirectory, "movies-stage-width.txt"), stageWidth.ToString());
+            }
+            catch (Exception) { }
         }
 
         public void SetWorkspace(string root)
