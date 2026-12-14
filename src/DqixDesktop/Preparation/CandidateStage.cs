@@ -69,7 +69,9 @@ namespace Dqix.Preparation
 
         static readonly Regex LanguageTag = new Regex(@"(?i)(?:_|-)(en|de|fr|es|it|jp|ja)(?=[_.\\ >-]|$)", RegexOptions.CultureInvariant);
         static readonly Regex TextWord = new Regex(@"(?i)(?:^|[\\ >_])(font|message|mes|word|text|label)(?:[\\ >_.-]|$)", RegexOptions.CultureInvariant);
-        static readonly Regex SvmAnywhere = new Regex(@"[\\/]\.svn[\\/]", RegexOptions.CultureInvariant);
+        // The separator before a member inside an archive is " > ", so the rule must catch both forms.
+        static readonly Regex SvmAnywhere = new Regex(@"(?:[\\/]| > )\.svn[\\/]", RegexOptions.CultureInvariant);
+        static readonly Regex SpriteLanguageSuffix = new Regex("(?i)_(de|es|fr|it)(?=\\.spr$)", RegexOptions.CultureInvariant);
         static readonly Regex Hex64 = new Regex("^[0-9a-fA-F]{64}$", RegexOptions.CultureInvariant);
 
         /// <summary>Runs only the 2D passes. Used for the slice parity check and the stage tests.</summary>
@@ -108,6 +110,9 @@ namespace Dqix.Preparation
             // files.csv rows keep the export identity; the 2D passes name them with the 2D namespace.
             Dictionary<string, TwoFile> exportFiles = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, TwoFile> twoFiles = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
+            // Sprite records by source identity, for the byte-identity check against the English member.
+            Dictionary<string, TwoFile> spriteSources = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> ambiguousSpriteSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, TwoFile> sources = new Dictionary<string, TwoFile>(StringComparer.Ordinal);
             Dictionary<string, TwoFile> byPath = new Dictionary<string, TwoFile>(StringComparer.OrdinalIgnoreCase);
             List<string[]> filesRows = ReadCsv(Path.Combine(twoRoot, "files.csv"));
@@ -137,7 +142,15 @@ namespace Dqix.Preparation
                 sources[record.Key] = record;
                 byPath[record.Path] = record;
                 exportFiles[Cell(row, fileIndex, "Id")] = record;
-                twoFiles[Cell(row, fileIndex, "Id")] = new TwoFile { Key = twoNamespace + ":" + Cell(row, fileIndex, "Id"), Source = record.Source, Path = record.Path, Kind = record.Kind };
+                TwoFile two = new TwoFile { Key = twoNamespace + ":" + Cell(row, fileIndex, "Id"), Source = record.Source, Path = record.Path, Kind = record.Kind };
+                twoFiles[Cell(row, fileIndex, "Id")] = two;
+                if (String.Equals(two.Kind, "SPR", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A source that names two records cannot prove which member is the English peer, so the
+                    // byte-identity check never uses it and the row is admitted.
+                    if (spriteSources.ContainsKey(two.Source)) { spriteSources.Remove(two.Source); ambiguousSpriteSources.Add(two.Source); }
+                    else if (!ambiguousSpriteSources.Contains(two.Source)) spriteSources[two.Source] = two;
+                }
             }
             // The Nitro half reads the export manifest: those rows carry the archive extension and the
             // decoded copy of an unresolved resource.
@@ -234,7 +247,8 @@ namespace Dqix.Preparation
                 TwoFile record;
                 if (group.Name == null || !twoFiles.TryGetValue(group.Name, out record)) continue;
                 if (SvmAnywhere.IsMatch(record.Source)) { review.Add(ReviewOf(record, "Development copy excluded from primary runtime candidates.")); continue; }
-                if (!TextLanguageOk(record.Source)) { review.Add(ReviewOf(record, "Non-English or uncertain text language.")); continue; }
+                string languageReview;
+                if (!SpriteAdmitted(record, spriteSources, token, out languageReview)) { review.Add(ReviewOf(record, languageReview)); continue; }
                 try
                 {
                     byte[] spriteBytes = Call("ReadAllBytes", 1, delegate { return File.ReadAllBytes(record.Path); });
@@ -535,6 +549,32 @@ namespace Dqix.Preparation
         {
             string language = GetLanguage(source);
             return language == "English" || language == "Neutral";
+        }
+
+        /// <summary>
+        /// The ROM ships the sprite family in French, Spanish, German and Italian, so those parts are
+        /// applicable resources. A non-English sprite part is admitted unless its bytes equal the English
+        /// member's bytes with the same name; a byte-identical part adds no content and is named in the
+        /// review as a duplicate by content identity. Everything that is not one of those four languages
+        /// keeps the English-or-neutral rule.
+        /// </summary>
+        static bool SpriteAdmitted(TwoFile record, Dictionary<string, TwoFile> spriteSources, CancellationToken token, out string reason)
+        {
+            reason = "";
+            if (TextLanguageOk(record.Source)) return true;
+            string language = GetLanguage(record.Source);
+            if (language != "de" && language != "es" && language != "fr" && language != "it")
+            {
+                reason = "Non-English or uncertain text language.";
+                return false;
+            }
+            string peerSource = SpriteLanguageSuffix.Replace(record.Source, "_en");
+            TwoFile peer;
+            if (String.Equals(peerSource, record.Source, StringComparison.Ordinal) || !spriteSources.TryGetValue(peerSource, out peer)) return true;
+            if (!File.Exists(record.Path) || !File.Exists(peer.Path)) return true;
+            if (!String.Equals(DqixPreparationFiles.Hash(record.Path, token), DqixPreparationFiles.Hash(peer.Path, token), StringComparison.OrdinalIgnoreCase)) return true;
+            reason = "Byte-identical to the English member " + peerSource + "; skipped as a duplicate by content identity, not by language.";
+            return false;
         }
 
         static string GetCategory(string source)

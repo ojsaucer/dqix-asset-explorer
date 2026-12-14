@@ -17,6 +17,7 @@ public sealed class DqixTextureRecord
     public string Key;
     public bool Development;
     public string Language { get { return Values[8]; } }
+    public string Kind { get { return Values[6]; } }
     public string ImagePath { get { return Values[0]; } }
     public string SourcePath { get { return Values[2]; } }
     public string SourceTexture { get { return Values[3]; } }

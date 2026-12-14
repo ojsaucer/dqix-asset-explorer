@@ -61,14 +61,14 @@ namespace Dqix.Preparation
         public sealed class Summary
         {
             public int CandidateCount, CanonicalAssets, Occurrences, ReviewRows;
-            public int VerifiedCopies, CopyFailures, InvalidImages, LanguageExcluded;
+            public int VerifiedCopies, CopyFailures, InvalidImages, LanguageExcluded, NonEnglishSpriteParts;
             public int DevelopmentOnly, DevelopmentAliases, RuntimeAdmitted, CollectorReview;
             public string OutputDirectory;
         }
 
         sealed class Counts
         {
-            public int LanguageExcluded, DevelopmentOnly, InvalidImages, CopyFailures, VerifiedCopies, RuntimeAdmitted, DevelopmentAliases;
+            public int LanguageExcluded, DevelopmentOnly, InvalidImages, CopyFailures, VerifiedCopies, RuntimeAdmitted, DevelopmentAliases, NonEnglishSpriteParts;
         }
 
         public static Summary Run(string dataDirectory, string outputDirectory, Action<string> log, CancellationToken token)
@@ -127,8 +127,12 @@ namespace Dqix.Preparation
                 token.ThrowIfCancellationRequested();
                 DqixTextureRecord row = prepared[index];
                 string language = row.Language;
-                if (!String.Equals(language, "English", StringComparison.OrdinalIgnoreCase) &&
-                    !String.Equals(language, "Neutral", StringComparison.OrdinalIgnoreCase))
+                // A sprite part in French, Spanish, German or Italian is an applicable resource. The candidates
+                // stage already dropped the ones whose bytes equal the English member's bytes.
+                bool spritePart = String.Equals(row.Kind, "sprite-part", StringComparison.OrdinalIgnoreCase);
+                bool readableLanguage = String.Equals(language, "English", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(language, "Neutral", StringComparison.OrdinalIgnoreCase);
+                if (!readableLanguage && !spritePart)
                 {
                     counts.LanguageExcluded++;
                     string reason = String.Equals(language, "Unknown", StringComparison.OrdinalIgnoreCase) || String.IsNullOrEmpty(language)
@@ -136,6 +140,7 @@ namespace Dqix.Preparation
                     Review(reviews, row, reason, "", "");
                     continue;
                 }
+                if (!readableLanguage) counts.NonEnglishSpriteParts++;
                 string image = row.ImagePath;
                 if (!Path.IsPathRooted(image)) image = Path.Combine(Path.GetDirectoryName(manifest), image);
                 DqixTexturePixels pixels;
@@ -263,6 +268,7 @@ namespace Dqix.Preparation
             summary.Add(Pair("RuntimeAdmitted", counts.RuntimeAdmitted));
             summary.Add(Pair("DevelopmentAliases", counts.DevelopmentAliases));
             summary.Add(Pair("LanguageExcluded", counts.LanguageExcluded));
+            summary.Add(Pair("NonEnglishSpriteParts", counts.NonEnglishSpriteParts));
             summary.Add(Pair("DevelopmentOnlyExcluded", counts.DevelopmentOnly));
             summary.Add(Pair("InvalidImages", counts.InvalidImages));
             summary.Add(Pair("CollectorReview", upstream.Count));
@@ -322,6 +328,7 @@ namespace Dqix.Preparation
                 CopyFailures = counts.CopyFailures,
                 InvalidImages = counts.InvalidImages,
                 LanguageExcluded = counts.LanguageExcluded,
+                NonEnglishSpriteParts = counts.NonEnglishSpriteParts,
                 DevelopmentOnly = counts.DevelopmentOnly,
                 DevelopmentAliases = counts.DevelopmentAliases,
                 RuntimeAdmitted = counts.RuntimeAdmitted,

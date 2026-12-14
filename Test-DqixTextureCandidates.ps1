@@ -31,6 +31,12 @@ if (Test-Path -LiteralPath $root) { throw 'Test root must be fresh.' }
 [void][IO.Directory]::CreateDirectory($root)
 $previous = $ErrorActionPreference
 try {
+    # What this suite does not cover: the wording for a converter that will not start. That text was
+    # compared by hand, not here. With apicula.exe hidden, both halves exited 0 and wrote one review.csv,
+    # byte identical at sha256 9763EED9C7BAA2B64259DCA3F9A0498CB2D5063C1D006E6525A45C192DC395D7, with
+    # 5,111 rows of that one sentence on each side. This suite cannot reach those rows: its synthetic
+    # stage fixture has no Nitro context, so no row of that kind can appear. That evidence is stale as
+    # soon as the wording code changes, so repeat the hand comparison after such a change.
     # Two folders of the same name length keep every recorded path the same length.
     $scriptOutput = Join-Path $root 'script'
     $csharpOutput = Join-Path $root 'csharp'
@@ -106,6 +112,25 @@ try {
             Copy-Item -LiteralPath $from -Destination $to
         }
     }
+    # The stage key covers the C# body of every stage, so the synthetic source root carries the real
+    # preparation sources. Without them the identity cannot be computed and no stage runs.
+    [void][IO.Directory]::CreateDirectory((Join-Path $stageSource 'src\DqixDesktop'))
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation') -Destination (Join-Path $stageSource 'src\DqixDesktop') -Recurse
+    # The copy is taken from the live folder at run time, and every copied file is hashed against its
+    # source before a stage runs. A fixture copy that differs from src\DqixDesktop\Preparation by one
+    # byte fails here, so this check cannot drift away from the code it is meant to exercise.
+    $bodySource = Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation'
+    $bodyCopy = Join-Path $stageSource 'src\DqixDesktop\Preparation'
+    $bodySourceFiles = @(Get-ChildItem -LiteralPath $bodySource -File -Recurse)
+    $bodyCopyFiles = @(Get-ChildItem -LiteralPath $bodyCopy -File -Recurse)
+    $bodyDrift = [Math]::Abs($bodyCopyFiles.Count - $bodySourceFiles.Count)
+    foreach ($bodyFile in $bodySourceFiles) {
+        $relative = $bodyFile.FullName.Substring($bodySource.Length).TrimStart('\')
+        $twin = Join-Path $bodyCopy $relative
+        if (-not (Test-Path -LiteralPath $twin -PathType Leaf)) { $bodyDrift++; continue }
+        if ((Get-FileHash -LiteralPath $bodyFile.FullName -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $twin -Algorithm SHA256).Hash) { $bodyDrift++ }
+    }
+    Assert 'the fixture carries the real preparation sources, byte for byte' ($bodyDrift -eq 0)
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'apicula-latest-windows') -Destination $stageSource -Recurse
     Set-Content -LiteralPath (Join-Path $stageSource 'dqix-sprite-layout-evidence.json') -Value '{"SchemaVersion":1,"RuntimeResources":[],"Approvals":[]}' -Encoding UTF8 -NoNewline
     $sourceFiles = @(Get-Content -LiteralPath (Join-Path $build 'TEXTURE_2D\files.csv') -TotalCount 2)

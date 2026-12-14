@@ -292,14 +292,16 @@ namespace Dqix.Preparation
             return text.ToString();
         }
 
+        /// <summary>
+        /// Canonical text for a converter that will not start. Get-DqixTextureCandidates.ps1 writes the
+        /// same sentence, so a missing tool reads the same in review.csv whichever runtime reports it.
+        /// </summary>
+        public const string MissingToolMessage = "The Nitro metadata tool could not be started: apicula-latest-windows\\apicula.exe";
+
         static string ReadInfoBatch(string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
         {
             ProcessStartInfo start = new ProcessStartInfo();
-            // A published single file carries the converter inside itself and the first run writes it
-            // into the workspace Runtime folder, so the workspace rule comes first and the source tree
-            // is the fallback it has always been.
-            start.FileName = Dqix.Working.DqixRuntimeLayout.FindConverter(Dqix.Working.DqixRuntimeLayout.Workspace, AppDomain.CurrentDomain.BaseDirectory)
-                ?? Path.Combine(Path.Combine(sourceRoot, "apicula-latest-windows"), "apicula.exe");
+            start.FileName = Path.Combine(Path.Combine(sourceRoot, "apicula-latest-windows"), "apicula.exe");
             StringBuilder arguments = new StringBuilder("info ");
             for (int i = 0; i < paths.Count; i++)
             {
@@ -317,7 +319,10 @@ namespace Dqix.Preparation
                 process.StartInfo = start;
                 try
                 {
-                    if (!process.Start()) throw new InvalidDataException("Could not start the Nitro metadata tool.");
+                    bool started;
+                    try { started = process.Start(); }
+                    catch (Exception) { throw new InvalidDataException(MissingToolMessage); }
+                    if (!started) throw new InvalidDataException(MissingToolMessage);
                     System.Threading.Tasks.Task<string> stdout = process.StandardOutput.ReadToEndAsync();
                     System.Threading.Tasks.Task<string> stderr = process.StandardError.ReadToEndAsync();
                     Stopwatch clock = Stopwatch.StartNew();

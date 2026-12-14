@@ -50,6 +50,15 @@ namespace Dqix.Preparation
         static readonly string[] AssetKinds = new string[] { "nitro-texture", "sprite-part", "native-tile-sheet", "obg-tile" };
         static readonly string[] Languages = new string[] { "English", "Neutral" };
 
+        /// <summary>
+        /// A sprite part in French, Spanish, German or Italian is an applicable resource; the library stage
+        /// keeps it and the candidates stage already dropped the parts whose bytes equal the English one's.
+        /// </summary>
+        static bool LanguageAccepted(string language, string kind)
+        {
+            return Array.IndexOf(Languages, language) >= 0 || String.Equals(kind, "sprite-part", StringComparison.Ordinal);
+        }
+
         static readonly Regex PixelHash = new Regex("^[0-9a-f]{64}$", RegexOptions.CultureInvariant);
         static readonly Regex SourceHash = new Regex("^[a-fA-F0-9]{64}$", RegexOptions.CultureInvariant);
         static readonly Regex IntegerText = new Regex("^[0-9]+$", RegexOptions.CultureInvariant);
@@ -208,7 +217,7 @@ namespace Dqix.Preparation
                 string id = Cell(row, assetIndex, "AssetId");
                 string pixelHash = Cell(row, assetIndex, "PixelHash");
                 if (String.IsNullOrEmpty(id) || byId.ContainsKey(id) || pixelHash == null || !PixelHash.IsMatch(pixelHash) ||
-                    Array.IndexOf(Languages, Cell(row, assetIndex, "Language")) < 0 ||
+                    !LanguageAccepted(Cell(row, assetIndex, "Language"), Cell(row, assetIndex, "Kind")) ||
                     Array.IndexOf(AssetKinds, Cell(row, assetIndex, "Kind")) < 0 ||
                     String.IsNullOrEmpty(Cell(row, assetIndex, "Source")) ||
                     String.IsNullOrEmpty(Cell(row, assetIndex, "SourcePath")) ||

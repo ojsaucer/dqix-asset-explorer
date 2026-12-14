@@ -150,6 +150,9 @@ function Split-InfoPaths([string[]]$Paths) {
     if ($batch.Count -gt 0) { $batches.Add($batch.ToArray()) }
     return ,$batches
 }
+# Canonical text for a converter that will not start. CandidateNitro.cs writes the same sentence, so
+# a missing tool reads the same in review.csv whichever runtime reports it.
+$script:MissingToolMessage = 'The Nitro metadata tool could not be started: apicula-latest-windows\apicula.exe'
 function Read-InfoBatch([string[]]$Paths, [string]$Id) {
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = "$PSScriptRoot\apicula-latest-windows\apicula.exe"
@@ -162,7 +165,8 @@ function Read-InfoBatch([string[]]$Paths, [string]$Id) {
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $start
     try {
-        $null = $process.Start()
+        try { $null = $process.Start() }
+        catch { throw $script:MissingToolMessage }
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
         $clock=[Diagnostics.Stopwatch]::StartNew()
@@ -447,9 +451,18 @@ try {
 
     $twoFiles = @{}
     $failedSpriteRecords=[Collections.Generic.List[object]]::new()
+    $spriteBySource = @{}
+    $ambiguousSpriteSources = @{}
     foreach ($row in (Import-Csv -LiteralPath "$twoRoot\files.csv")) {
-        $twoFiles[$row.Id] = [pscustomobject]@{
+        $record = [pscustomobject]@{
             Key = $twoNamespace + ':' + $row.Id; Source = $row.Source; Path = $row.Path; Kind = $row.Kind
+        }
+        $twoFiles[$row.Id] = $record
+        if ($row.Kind -eq 'SPR') {
+            # A source that names two records cannot prove which member is the English peer, so the
+            # byte-identity check never uses it and the row is admitted.
+            if ($spriteBySource.ContainsKey($row.Source)) { $spriteBySource.Remove($row.Source); $ambiguousSpriteSources[$row.Source] = $true }
+            elseif (!$ambiguousSpriteSources.ContainsKey($row.Source)) { $spriteBySource[$row.Source] = $record }
         }
         if ($row.Kind -eq 'SPR' -and $row.Status -eq 'failed') {
             $failedSpriteRecords.Add([pscustomobject]@{ Name=$row.Id; Group=@($row) })
@@ -467,8 +480,26 @@ try {
         $CancellationToken.ThrowIfCancellationRequested()
         $record = $twoFiles[$group.Name]
         if($twoSourceFilter.Count -gt 0 -and !$twoSourceFilter.Contains($record.Source)){continue}
-        if ($record.Source -match '[\\/]\.svn[\\/]') { Add-Review $record 'Development copy excluded from primary runtime candidates.'; continue }
-        if ((Get-Language $record.Source) -notin @('English','Neutral')) { Add-Review $record 'Non-English or uncertain text language.'; continue }
+        # The separator before a member inside an archive is ' > ', so the rule must catch both forms.
+        if ($record.Source -match '(?:[\\/]| > )\.svn[\\/]') { Add-Review $record 'Development copy excluded from primary runtime candidates.'; continue }
+        $language = Get-Language $record.Source
+        if ($language -notin @('English','Neutral')) {
+            # The ROM ships the sprite family in French, Spanish, German and Italian, so those parts are
+            # applicable resources. A part is dropped only when its bytes equal the English member's bytes.
+            if ($language -notin @('de','es','fr','it')) { Add-Review $record 'Non-English or uncertain text language.'; continue }
+            $peerSource = $record.Source -replace '_(de|es|fr|it)(?=\.spr$)','_en'
+            $peer = $spriteBySource[$peerSource]
+            $duplicate = $false
+            if ($peerSource -ne $record.Source -and $peer -and (Test-Path -LiteralPath $peer.Path -PathType Leaf) -and
+                (Test-Path -LiteralPath $record.Path -PathType Leaf)) {
+                $duplicate = ((Get-FileHash -LiteralPath $record.Path -Algorithm SHA256).Hash -eq
+                    (Get-FileHash -LiteralPath $peer.Path -Algorithm SHA256).Hash)
+            }
+            if ($duplicate) {
+                Add-Review $record ("Byte-identical to the English member " + $peerSource + "; skipped as a duplicate by content identity, not by language.")
+                continue
+            }
+        }
         try {
             $sprite = [DqixGraphics]::ReadSprite([IO.File]::ReadAllBytes($record.Path))
             $layoutApproval = Get-DqixSpriteLayoutApproval $spriteLayoutApprovals $record.Source $record.Path
@@ -500,7 +531,7 @@ try {
         $CancellationToken.ThrowIfCancellationRequested()
         $record = $twoFiles[$group.Name]
         if($twoSourceFilter.Count -gt 0 -and !$twoSourceFilter.Contains($record.Source)){continue}
-        if ($record.Source -match '[\\/]\.svn[\\/]') { Add-Review $record 'Development copy excluded.'; continue }
+        if ($record.Source -match '(?:[\\/]| > )\.svn[\\/]') { Add-Review $record 'Development copy excluded.'; continue }
         $first = $group.Group[0]
         try {
             $bytes = [IO.File]::ReadAllBytes($record.Path)

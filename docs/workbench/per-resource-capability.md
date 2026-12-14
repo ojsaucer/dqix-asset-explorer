@@ -1052,3 +1052,241 @@ resource, the refusal is written here in plain words, and those rows stay in `fa
 - Status: not a pass. The sprite family cannot be called export-complete until the approval record
   travels with every catalog row.
 - Evidence: `docs/workbench/phase0-a2-2026-12-12.md`, section 3.
+
+## Reconciliation with evidence, 2026-12-13
+
+Start commit `b43e093b72b8510599ab320550e076ad2f6489fa`, branch `phase0/a2-reconcile`. ROM
+`a5bbe96f…599b32` (YDQE, USA, En/Fr/Es, 268,435,456 bytes). Two populations are used and never mixed:
+the **catalog** (`TEXTURE_EXPORT/files.csv`, 77,359 rows, 77,075 after the 284 `.svn` rows) and the
+**census** (`tests/census` v4, 70,211 occurrences = 7,516 FAT files + 62,695 members, 54,463 unique
+contents). Every figure below names which one it counts.
+
+Machine-readable: `resource-coverage-by-family.csv` (24 rows), `resource-coverage.csv` (24 status
+rows), `resource-coverage-summary.json`, `resource-failures.csv` (1,755 named rows),
+`resource-regressions.csv` (10 rows).
+
+### 1. Textures: 9,440 and 15,961 are both generated PNG counts
+
+| Number | What it counts | Source |
+| --- | --- | --- |
+| 15,961 | generated PNGs, one per asset row, each with its own pixel hash | `TEXTURE_LIBRARY/assets.csv` of `b-1d73e6bb6acf` |
+| 9,440 | the part of those PNGs that is **not** a bank texture: 9,264 `sprite-part` + 176 `native-tile-sheet` | the `Kind` column of the same file |
+| 6,521 | the rest: `nitro-texture`, one image per `.nsbtx` bank entry | the same |
+| 20,954 | occurrences: one row per place an image is used | `occurrences.csv` |
+| 4,749 | distinct source paths that provide them, one per container or member | distinct `SourcePath` in `assets.csv` |
+| 5,626 | unique source contents | distinct `SourceSHA256` in `occurrences.csv` |
+
+The join is `assets.csv.ImagePath → SourceTexture → Source → SourceSHA256`; `occurrences.csv` carries
+the same `Source` key, so every PNG maps to one container and one member. 9,440 + 6,521 = 15,961
+exactly, so the two numbers are a split of one population, not two populations. Neither is a count of
+ROM files: the ROM holds 2,226 `.nsbtx` banks plus the containers that carry the sprite parts.
+
+### 2. BCFG: the 1,009 does not exist at head
+
+`.bcfg` at head: **3,718 occurrences, 2,038 unique contents**, every one a container member (3,585 in
+`.chr`/`.gp2`/`.cchr`, 133 in `.pac`). Both readable builds write **3,718 rows and 3,718 files**.
+So no `.bcfg` is absent at head, and the three causes the owner named resolve as:
+
+- never written: **0** at head; the 1,009 was the reused stage of `b-251d452f2153` (12,893 rows against
+  13,902 the current code writes);
+- written under another name: **0**; every row's `Source` names its container and member, and the file on disk carries that member's name;
+- the reader never asked: **0**; the texture export asks for every `.bcfg` member.
+
+The 1,009 cannot be named: that build is no longer on disk. Recorded as `R-006` in
+`resource-regressions.csv` with state BLOCKED, not explained away.
+
+### 3. Models: three counts, three rules
+
+| Count | Value | Rule |
+| --- | --- | --- |
+| Physical files | **8,784** | distinct model files whose bytes are a model container, after the 5 `.svn-base` rows are withdrawn |
+| Occurrences | **8,787** | census rows whose family is `model`, i.e. every path and member where model bytes appear |
+| Asset contexts | **13,105** | catalog rows whose family is `model`, i.e. every place the inventory names a model, including `.pac` member names and compressed copies |
+
+8,787 − 8,784 = 3: three model contents appear at two paths each. 13,105 − 8,787 = 4,318: catalog
+rows that name a model inside a container whose member the census reaches by a different path, plus
+the 4,321 packed copies the model exporter names as their own outcome. The export line is
+8,629 exported + 155 read with no shapes + 4,321 packed copies = 13,105, 0 failed.
+
+### 4. Sprites: 78 were never offered, 12 were refused, and they do not overlap
+
+| Set | Count | Status | Reason |
+| --- | --- | --- | --- |
+| `.spr` occurrences inside a `.gp2` container | **78** | UNTESTED | the sprite row list does not include a `.spr` held in a `.gp2`; the run never saw them |
+| wide version-4 rows refused by the reader | **12** | FAIL | `Wide version-4 sprite selectors >=5 require exact-source caller layout approval.` |
+| exported | 1,369 | PASS | 4,411 PNG files |
+
+1,369 + 12 + 78 = 1,459 catalog rows. The 78 are **not** decoder refusals; calling them that was
+wrong. They are the `.spr` occurrences inside `.gp2` containers, and the head offers 18 of them.
+
+**The 60 were proved from their own bytes, 2026-12-13.** Each of the 78 was read at its first 16
+bytes: 12 start `01 00 03 00` (sprite version 3) and 48 start `01 00 04 00` (sprite version 4). None
+starts `BTX0`, so none is a texture bank. The split is 18 offered (6 version 3, 12 version 4) and 60
+not offered (12 version 3, 48 version 4). All 60 carry a `de`, `es`, `fr` or `it` tag in the member
+name.
+
+**The cause is a language rule, not a kind rule.** The 2D stage does read them: `sg13_fr.spr` is row
+`d0007675` in `TEXTURE_2D/images.csv` with kind `sprite-frame`. The sprite candidate loop then drops
+them at `src/DqixDesktop/Preparation/CandidateStage.cs`, the line
+`if (!TextLanguageOk(record.Source)) { review.Add(ReviewOf(record, "Non-English or uncertain text
+language.")); continue; }`, and `TextLanguageOk` (line 534) accepts only `English` or `Neutral`. So
+the kind is right, the sprite page's `Kind == "sprite-part"` filter is right, and no classification
+rule is wrong. Admitting the 60 would change the library's English-primary policy, which is a scope
+decision, not a defect fix. No code was changed.
+
+Status of the 60 on 2026-12-13: **NOT_APPLICABLE**, excluded by that rule, not a coverage gap. They stay
+named in `resource-failures.csv`; the 18 offered are class `SPRITE-GP2-OFFERED`, status PASS, inside the
+1,369 exported.
+
+**Ruled 2026-12-14: the English-primary rule no longer drops them.** A non-English sprite part is admitted
+unless its bytes are identical to its English member's. The class `SPRITE-GP2-NON-ENGLISH` is gone; the 60
+are now `SPRITE-LANGUAGE-DUPLICATE` (11), `SPRITE-LANGUAGE-ADMITTED-WIDE-V4` (37) and
+`SPRITE-LANGUAGE-ADMITTED` (12 of the 26, with 14 more outside `.gp2`). Counts and the run are in "The
+language ruling, 2026-12-14" at the end of this page. The figure does not move on the ruling alone. The 12 wide version-4 refusals sit
+inside the 1,381 rows the run did read, so they are disjoint from the 78. The 12 cannot be named: the
+volume writes no per-row failure file; the contract is `docs/workbench/resource-evidence-contracts.md`.
+
+### 5. `.mes`: 529 occurrences, not 296, all inside two font containers
+
+| Reading | Value |
+| --- | --- |
+| Occurrences | **529** (528 in `font.gp2`, 1 in `font_lv5.gp2`) |
+| Unique contents | **232** |
+| Family | 504 `text`, 25 `font` |
+| Structure | `unchecked` on all 529 |
+| What it fails at | the text reader: `DqixTextTableHead.IsTable` (`DqixAllFilesBrowser.cs:3461`) does not accept the head, so the row is refused as not text |
+
+296 was counted before the container member layer read `font.gp2`; the members were always there.
+All 529 are named in `resource-failures.csv` (class `MES`). No layout is claimed for them.
+
+### 6. The derived 71,821 of 75,342 does not hold
+
+No run, CSV or rule in this tree produces either number, and they do not add to any recorded
+population (70,211 census occurrences, 77,075 catalog rows). The rule that does hold at head:
+
+- **catalog rule**: a row is structurally covered when a check read its first bytes and the size or
+  offset arithmetic closed on its own byte count. 66,609 of 77,075 rows were checked, 64,553 passed,
+  2,056 were refused, 10,466 were never checked.
+- **census rule**: 37,227 of 70,211 occurrences were checked (29,307 verified, 1,141 refused, 6,779
+  wrapper-only), 32,984 unchecked.
+
+The claim is withdrawn and replaced by those two lines. `resource-coverage-summary.json` records the
+withdrawal under `StructureRule.DerivedClaimNotReproduced`.
+
+### Reader defects found, to route
+
+1. **Sprite row list skips `.gp2` members.** 78 `.spr` occurrences are never offered. The list is not
+   at head (it lives on `v1/04-shell`), so the fix belongs to whoever owns that branch's sprite scan.
+2. **The sprite volume writes no per-row failure file.** The 12 refusals exist only as a count in a
+   log line, so they cannot be named. Owner: `Program.cs` (A1).
+3. **`.mes` is refused without a named reason.** `DqixAllFilesBrowser.cs:3461`
+   (`DqixTextTableHead.IsTable`) returns false and the row falls through to "not text"; the family is
+   known (`font.gp2` glyph metrics), so the refusal should say so.
+4. **The model page still lists 5 `.svn-base` rows** as model rows (`DqixTextureViewer.cs`, A3).
+   The export is not affected.
+
+### The figure to quote, 2026-12-13
+
+**29,307 of 70,211 ROM occurrences (41.7%)** is the current compatibility figure. The rule: one
+occurrence counts when the census read its first bytes and its structure check closed on its own byte
+count (`ok` or `ok (PAC)`). The family-level reader and preview claim is 64,312 of 70,211 (91.6%) and
+is reported apart; it is never added to the per-occurrence figure. What the figure does not cover: a
+per-file preview or export proof (the flags come from the family ledger), the members of the 10
+refused containers, the 78 `.gp2` sprite occurrences no run has read, the 12 wide version-4 refusals
+with no per-row record, the 1,009 `.bcfg` rows that stay BLOCKED, and the 32,984 occurrences whose
+structure was never checked. The evidence contracts that would close the last three are in
+`docs/workbench/resource-evidence-contracts.md`.
+
+The 26 sprite occurrences that the 2026-12-14 language ruling admits are inside the 32,984 unchecked, so
+they cannot enter this numerator before a census run reads them. The rise to expect on that run is **+26,
+to 29,333 of 70,211 (41.8%)**, if all 26 check clean. It is not written as a result here, because no census
+run has been made for them. The 37 refusals and the 11 duplicates never enter it.
+
+## The language ruling, 2026-12-14
+
+Start commit `70eba04`, branch `phase0/a2-reconcile`, worktree `C:/Users/johnn/Desktop/dqix-wt/a2-reconcile`.
+ROM `a5bbe96f…599b32` (YDQE, USA, En/Fr/Es, 268,435,456 bytes). Prepared build
+`dqix-proof\ws\a5bbe96f69256d97\b-251d452f2153`. Run: `-Candidates2d` (the 2D half of the candidates stage)
+twice on that build, before and after the change. 11,815 rows before, 11,879 after.
+
+The rule the owner set: **admit a non-English sprite part unless its bytes are identical to its English
+member's bytes.** It replaces the English-primary test at the four places that carried it, and nowhere
+else: the sprite loop in `src/DqixDesktop/Preparation/CandidateStage.cs`, its parity twin
+`Get-DqixTextureCandidates.ps1`, the library gate in `src/DqixDesktop/Preparation/LibraryStage.cs` and
+`Build-DqixTextureLibrary.ps1`, and the catalog invariant in
+`src/DqixDesktop/Preparation/CheckpointStage.cs`. Textures, tile sheets and every other kind keep the
+English-or-neutral rule.
+
+### 1. The 60 `.gp2` rows, compared with the English member
+
+One hash comparison per row: the row's SHA-256 against the SHA-256 of `<same stem>_en.spr` in the same
+container (census v4).
+
+| Split | Count | Version | Names |
+| --- | --- | --- | --- |
+| byte-identical to the English member | **11** | 4 | `dqa_02_de`…`dqa_12_de` |
+| distinct | **49** | 12 version 3, 37 version 4 | `sg12`–`sg14` × `de/es/fr/it`; `dqa_01`–`dqa_12` other tags |
+| no English member to compare with | **0** | — | every one has its `_en` peer |
+
+### 2. The same rule outside `.gp2`
+
+`.spr` files that carry a `de/es/fr/it` tag and sit in another container: **14** rows, all distinct, none
+byte-identical. Two are `eq_e_mark_de` and `eq_e_mark_fr` in `spr_eq.pac`; twelve are `bt_combo1`, `bt_combo2`
+and `bt_combo_dama` × `de/es/fr/it` in `btarc.nsarc`. The four `bt_combo_dama` names have no English member
+at all, so they are their own content by definition. Before this turn they were dropped by the same language
+test; the ruling covers them because it is a rule about sprite parts, not about `.gp2`.
+
+### 3. What the run did
+
+| Outcome | Sources | Rows |
+| --- | --- | --- |
+| admitted and previewed | **26** (12 `sg.gp2`, 2 `spr_eq.pac`, 12 `btarc.nsarc`) | 68 sprite-part rows, 68 PNG files |
+| admitted, then refused by the wide version-4 rule | **37** (`dqa_01`–`dqa_12`, other tags) | 74 review rows, two wide parts each |
+| byte-identical, kept out and named | **11** | 0 |
+| not offered for another reason | **0** | 0 |
+
+Offered, exported, refused, skipped, in sprite sources:
+
+- offered **1,478** (1,454 before the ruling)
+- exported and previewed **1,441**
+- refused **37**
+- skipped **0**
+- 1,441 + 37 + 0 = **1,478**
+
+Named before offering, so not in that sum: 11 duplicates by content identity and 79 development copies
+(`79 = 77` that the language rule used to drop plus 2 `_en` copies it used to admit).
+
+**One correction the ruling forced.** 12 `.svn` development copies inside `btarc.nsarc` entered the list as
+soon as the language rule stopped dropping them, because the `.svn` pattern matched `\.svn\` and the member
+separator is ` > `. The pattern now matches both forms, so those 12 stay out and the 2 `_en` copies that the
+old rule admitted go out with them. That is why offered is 1,478 and not 1,490: 26 added, 2 removed
+(`bt_combo1_en`, `bt_combo2_en`).
+
+**The library gate admits them too, measured.** `Build-DqixTextureLibrary.ps1` on the 11,879-row candidate
+set wrote 9,547 assets and 11,863 occurrences, counted `NonEnglishSpriteParts = 68` (the 26 sources hold 68
+part rows), and left `LanguageExcluded = 16` for the non-sprite rows that keep the old rule. So the ruling
+reaches the browsable library, not only the candidate list.
+
+The owner's target of 1,388 → 1,448 does not match this run and is not used. 1,388 and 1,448 are arithmetic
+on a different build; the measured pair for the build named above is 1,454 → 1,478. The 1,381/1,459 pair
+belongs to the `v1/04-shell` page run and is unchanged by this turn.
+
+### 4. What the ruling does to the figure
+
+All 74 rows are `unchecked` in census v4, so none of them is inside 29,307. The 26 that now preview are
+the only ones that can lift it: **+26, to 29,333 of 70,211 (41.8%)**, once a census run reads them. The 37
+refusals are named rows that stay out; the 11 duplicates add no content, so they stay out; the 79
+development copies are family `unknown` in the census and were never in the figure.
+
+### 5. What is still open
+
+**37 rows are refused on one ground and are queued.** Each of the 37 is byte-distinct from its English
+member, and its own version-4 layout is not yet verified, so no approval can be copied from the English row.
+Each one names that reason in `resource-failures.csv` (class `SPRITE-LANGUAGE-ADMITTED-WIDE-V4`, status FAIL).
+The owner decides later whether to spend effort on them; nothing is left silent.
+
+- The 37 wide version-4 rows need an asset-specific layout approval to preview. They are byte-distinct from
+their approved English members, so the approval cannot be copied from them; it needs its own evidence. This
+is the owner's call.
+- The 26 admitted rows are previewed on `b-251d452f2153` only. A fresh census run and a full preparation run
+on the build of record are needed before the figure is rewritten.
