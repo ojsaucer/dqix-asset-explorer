@@ -540,7 +540,9 @@ Rollback, with no rewrite and no force:
 
 ### 16.1 Why the first pipeline ran no job
 
-Both causes are in the configuration. Neither is billing or minutes.
+Two causes were in the configuration, and both are fixed on `phase0/ci-port`. Neither is billing or
+minutes. A third cause was measured later; it is outside the repository and it still blocks every job
+(section 17.3).
 
 1. `.gitlab-ci.yml` existed on one branch only, `phase0/a2-model-line`. Every other branch had no
    file, so a push there created no pipeline at all.
@@ -551,6 +553,8 @@ Both causes are in the configuration. Neither is billing or minutes.
 There was no `workflow:` block, which is what normally decides whether a branch pipeline exists.
 Runner eligibility is a separate question and is still unproven: with no jobs there was nothing to
 assign to a runner.
+
+Neither fix produces a job while the account is unverified (section 17.3).
 
 ### 16.2 The port branch
 
@@ -591,9 +595,105 @@ The two pinned binaries were copied in from this PC and their SHA-256 matched th
 
 ### 16.5 Still blocked
 
+The list below is what was known when this section was written. Section 17 names the real cause, gives
+the two addresses, and states the order that unblocks CI.
+
 - No runner is proven to exist. Pipeline state cannot be read without the GitLab API, and the push of
   `phase0/ci-port` printed no pipeline reference.
 - `DQIX_APICULA_URL` and `DQIX_FFMPEG_URL` are unset, so `validate:repository` cannot fetch the two
   tools on a clean runner.
 - Project variables, artifact quota and job timeouts are API or UI settings, so they cannot be set
   from this PC with a deploy key.
+
+## 17. Phase 0B closeout, measured 2026-12-14
+
+### 17.1 The two download addresses
+
+Each address was checked by a real download on this PC, not by reading a page. The archive was
+unpacked and the binary hashed. Each hash equals the pin already in `ci/Get-DqixToolchain.ps1`, so the
+two project variables can be set to these addresses without changing a pin.
+
+| Tool | Address | Binary, bytes | SHA-256 of the binary | Result |
+|---|---|---|---:|---|
+| Apicula | `https://github.com/scurest/apicula/releases/download/continuous/apicula-latest-windows.zip` | 1,874,944 | `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8` | archive 727,186 bytes holds `apicula.exe` at its root; hash matched the pin |
+| FFmpeg | `https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip` | 139,274,240 | `6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d` | archive 179,597,070 bytes, its own SHA-256 `358467820200295c208e2c58c42f8abb810b998fd794fc80ac41350bb865d048`; holds `bin/ffmpeg.exe`, which matched the pin |
+
+Durability differs, and that matters for a pinned check:
+
+- The FFmpeg address is a dated autobuild release, `autobuild-2026-12-08-12-40`, published
+  `2026-12-08T12:41:47Z`. The asset does not change. The archive was built 2026-12-08 05:36 and its
+  `ffmpeg.exe -version` prints `N-129650-g2b5f17425f-20261208`, which is the version the pin was taken
+  from. The digest the release metadata reports for that asset equals the digest of the download.
+- The apicula address sits on the `continuous` tag, and that tag is force-updated on every push to
+  apicula's `master`. It served the pinned bytes on 2026-12-14, but it can serve other bytes later.
+  There is no dated or versioned apicula asset to pin instead: the project publishes only this rolling
+  release. When the upstream file changes, the check fails closed with a clear message and the pin
+  needs a reviewed update. A runner can also keep the pinned `apicula.exe` in its own tool cache, and
+  then no download happens at all.
+
+`ci/Get-DqixToolchain.ps1` unpacks with `Expand-Archive` and searches the tree for the member name, so
+the nested `bin/` folder in the FFmpeg archive is found. Both variables are still unset on the project.
+
+### 17.2 Project settings now in force
+
+The owner set these on 2026-12-14 in the GitLab web interface, on project 90268046. This agent changed
+no setting. They are recorded from the owner's report; the one item this agent measured is the push
+test in section 18.
+
+| Setting | Value |
+|---|---|
+| Visibility | private |
+| Default branch | `release/v1.0-integration` |
+| Protected branches | `master`, `release/v1.0-integration`, `release/*`; push and merge by Maintainers |
+| Force push on protected branches | off |
+| Protected tags | `v*`, created by Maintainers |
+| Deploy key 22413362, "dqix-asset-explorer deploy key, agent 1" | on the allowed-to-push list of both release rules |
+| `only_allow_merge_if_pipeline_succeeds` | false, and it stays false until one job has run |
+| CI/CD variables | none |
+
+### 17.3 Why no job has ever run
+
+GitLab refuses to create jobs for this account. Creating a pipeline answers HTTP 400, "Identity
+verification is required in order to run CI jobs". The account must be verified with a phone number or
+a card. Until that happens every branch pipeline records an empty job list, whatever the YAML holds.
+This is outside the repository and outside this agent's reach, and it is not a defect in
+`phase0/ci-port`.
+
+A second cause is independent of verification. The project has no Windows runner. Its shared runners
+are Linux and macOS, and the jobs need the tag `windows` with the `shell` executor, Windows PowerShell
+5.1, git 2.30 or newer, .NET SDK 10.0.405, at least 2 GB free, and a short `%LOCALAPPDATA%`
+(section 11a). After verification every job would still wait for a runner.
+
+### 17.4 Closeout: the port is complete and not executable
+
+`phase0/ci-port` (`58fa46b`) holds the whole CI port in three commits, is not merged, and has never
+run on GitLab. The same commands pass on this PC (section 16.4), and nothing in the branch is known to
+be wrong. Complete is not the same as verified: no GitLab job has read the YAML, so the server-side
+parse is unproven, and a skip is not a pass.
+
+The order that unblocks it, each step owned by the owner or by a later cycle:
+
+1. Verify the GitLab account. Without this, no job starts.
+2. Add a Windows runner with the `shell` executor and the tag `windows`, and the machine facts in
+   section 11a.
+3. Set `DQIX_APICULA_URL` and `DQIX_FFMPEG_URL` to the addresses in 17.1, and keep the pins unchanged.
+4. Read the `smoke:runner` job on `phase0/ci-port`, then run `validate`, then the gate once.
+5. Only after a green pipeline, set `only_allow_merge_if_pipeline_succeeds` true and merge
+   `phase0/ci-port`.
+
+Do not retry a pipeline to learn the same 400. Do not set the merge requirement before step 4, or every
+merge request on the project is blocked by a pipeline that cannot start.
+
+### 17.5 What is still unverified
+
+- Whether GitLab parses `.gitlab-ci.yml` as this PC does. No job has run.
+- Whether a runner exists that satisfies the job tags. None was observed.
+- How long the apicula pin stays true. The address is rolling; the FFmpeg address is fixed.
+- Anything read from the GitLab API. A deploy key cannot call it, so the settings above rest on the
+  owner's report, not on a read-back.
+
+## 18. Deploy-key push test after protection
+
+The release branch was protected with the deploy key on the allowed-to-push list, so the permission
+was tested rather than assumed. The test ran after the settings above, from a commit ahead of the
+remote, against the protected branch itself:
