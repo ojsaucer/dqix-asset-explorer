@@ -193,6 +193,10 @@ package:portable:
   # hash, and stops on any mismatch. The download takes about eight minutes on this runner.
   variables:
     DQIX_FFMPEG_URL: "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-08-12-40/ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip"
+    # Artifact transport settings, kept for good. The receipt is small, but the same settings
+    # serve the probe below and any job that has to move a large file.
+    FF_USE_FASTZIP: "true"
+    ARTIFACT_COMPRESSION_LEVEL: "fastest"
   # A job must not inherit the last job's output. The runner reuses one build folder, and the
   # test job leaves TEST_* and *.work folders whose generated paths are long enough to break a
   # later checkout. The cleanup runs before any build step and fails the job when it cannot
@@ -213,6 +217,24 @@ package:portable:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
     - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+# Diagnosis job, kept for good. It does not build and runs no suite: it takes the newest exe a
+# package job already left in C:\ci\artifacts and sends it to the package registry with one
+# curl.exe request, then prints the HTTP code, the bytes sent, the wall time, the URL and the
+# curl exit code. Any answer other than 201 fails the job. This measures the link, and it
+# never reports success for an upload that did not land.
+publish:probe:
+  stage: package
+  needs: []
+  when: manual
+  allow_failure: false
+  variables:
+    FF_USE_FASTZIP: "true"
+    ARTIFACT_COMPRESSION_LEVEL: "fastest"
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Send-DqixPublishProbe.ps1
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
 
 # There is no separate verify job. Its checks run inside package:portable, right after the
 # publish, against the exe on the same disk, so a failed package can never skip them and a
