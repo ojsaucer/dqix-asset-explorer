@@ -180,7 +180,15 @@ public static class DqixMovieTools
     {
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         return "Movie: " + movie.Width + "x" + movie.Height + " at " + movie.Fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-            + " fps, " + movie.FrameCount + " frame(s), " + movie.KeyFrameCount + " keyframe(s).";
+            + " fps, " + movie.FrameCount + " frame(s), duration " + DurationText(movie.FrameCount, movie.Fps)
+            + ", " + movie.KeyFrameCount + " keyframe(s), audio " + DqixModsMovie.AudioCodecName(movie.AudioCodec) + ".";
+    }
+
+    // Frames over rate is the only duration these bytes describe: the container holds no timestamp.
+    public static string DurationText(int frames, float rate)
+    {
+        if (rate <= 0f) return "no rate";
+        return TimeSpan.FromSeconds(frames / (double)rate).ToString(@"hh\:mm\:ss\.fff", System.Globalization.CultureInfo.InvariantCulture);
     }
 
     // Writes an MP4 at the file's own size and rate. The destination is refused when it exists.
@@ -371,6 +379,19 @@ public sealed class DqixMoviePlayer : Control
     }
 
     public bool Playing { get { Process active = process; return active != null && !stopped; } }
+
+    // The rate Play used, and whether the decoder child has finished. A probe that stops at a fixed
+    // frame count cannot tell a whole movie from a broken one, so it waits on these instead.
+    public float Rate { get { return fps; } }
+    public bool Finished
+    {
+        get
+        {
+            Process active = process;
+            if (active == null) return true;
+            try { return active.HasExited; } catch (Exception) { return true; }
+        }
+    }
 
     public string Play(string moviePath)
     {

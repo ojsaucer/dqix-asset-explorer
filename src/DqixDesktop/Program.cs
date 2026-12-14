@@ -372,7 +372,7 @@ namespace Dqix
         /// <summary>The modes that are started from a shell or a build, where no person can answer a dialog.</summary>
         static bool HeadlessMode(string[] args)
         {
-            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
+            return HasSwitch(args, "-MapGeometry") || HasSwitch(args, "-Prepare") || HasSwitch(args, "-Identity") || HasSwitch(args, "-Gltf") || HasSwitch(args, "-Repair") || HasSwitch(args, "-RepairShot") || HasSwitch(args, "-WritePreparationManifest") || HasSwitch(args, "-Stage2d") || HasSwitch(args, "-StageMaps") || HasSwitch(args, "-StageCandidates") || HasSwitch(args, "-Stage") || HasSwitch(args, "-StageCheckpoint") || HasSwitch(args, "-StageLibrary") || HasSwitch(args, "-StageMetadata") || HasSwitch(args, "-Context") || HasSwitch(args, "-ShellProbe") || HasSwitch(args, "-MovieProbe") || HasSwitch(args, "-MoviePlay") || HasSwitch(args, "-MovieBatch") || HasSwitch(args, "-ConverterProbe") || HasSwitch(args, "-AdoptWorkspace") || HasSwitch(args, "-CoverageProbe") || HasSwitch(args, "-FamilyProbe") || HasSwitch(args, "-ArchiveProbe") || HasSwitch(args, "-ArchiveMember") || HasSwitch(args, "-ArchiveCensus") || HasSwitch(args, "-ActivationProbe") || HasSwitch(args, "-ApiculaProbe");
         }
 
         /// <summary>True when the command line or the environment names a workspace folder.</summary>
@@ -441,6 +441,96 @@ namespace Dqix
             }
         }
 
+        // Plays one movie with the page's own player and waits for the whole file. It reads no prepared
+        // workspace: the only workspace use is a scratch staging folder for the exporter's part file, so
+        // a headless play proof cannot start preparation or touch a build.
+        static int MoviePlayProbe(string[] args, string moviePath)
+        {
+            string outDir = Value(args, "-Out");
+            if (String.IsNullOrEmpty(outDir)) throw new ArgumentException("-Out <folder> is required with -MoviePlay.");
+            outDir = Path.GetFullPath(outDir);
+            Directory.CreateDirectory(outDir);
+            string staging = Value(args, "-Staging");
+            if (String.IsNullOrEmpty(staging)) staging = outDir;
+            DqixMovieTools.UseWorkspace(staging);
+            string source = DqixMovieTools.Source;
+            if (source == null) { Console.Error.WriteLine(DqixMovieTools.Requirement); return 2; }
+            Console.Out.WriteLine("binary: " + source);
+            moviePath = Path.GetFullPath(moviePath);
+            DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
+            Console.Out.WriteLine("declared frames: " + movie.FrameCount.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("declared rate: " + movie.Fps.ToString("0.###", CultureInfo.InvariantCulture) + " fps");
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+            using (Form host = new Form())
+            {
+                host.Width = 300; host.Height = 240; host.ShowInTaskbar = false;
+                host.StartPosition = FormStartPosition.Manual; host.Location = new Point(-4000, -4000);
+                DqixMoviePlayer player = new DqixMoviePlayer();
+                player.Dock = DockStyle.Fill;
+                host.Controls.Add(player);
+                host.Show();
+                Application.DoEvents();
+                DateTime started = DateTime.UtcNow;
+                Console.Out.WriteLine(player.Play(moviePath));
+                int waited = 0, last = 0, stable = 0;
+                while (waited < 900000)
+                {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(20);
+                    waited += 20;
+                    if (player.FramesShown != last) { last = player.FramesShown; stable = 0; }
+                    else if (player.Finished) stable += 20;
+                    if (player.Finished && stable >= 1000) break;
+                }
+                double seconds = (DateTime.UtcNow - started).TotalSeconds;
+                player.Invalidate();
+                Application.DoEvents();
+                host.Refresh();
+                Application.DoEvents();
+                int shown = player.FramesShown;
+                Console.Out.WriteLine("frames shown: " + shown.ToString(CultureInfo.InvariantCulture));
+                Console.Out.WriteLine("player rate: " + player.Rate.ToString("0.###", CultureInfo.InvariantCulture) + " fps");
+                Console.Out.WriteLine("play seconds: " + seconds.ToString("0.###", CultureInfo.InvariantCulture));
+                string png = Path.Combine(outDir, "player.png");
+                try
+                {
+                    using (Bitmap shot = new Bitmap(Math.Max(1, player.Width), Math.Max(1, player.Height)))
+                    {
+                        player.DrawToBitmap(shot, new Rectangle(0, 0, player.Width, player.Height));
+                        shot.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    Console.Out.WriteLine("player picture: " + png + " (" + new FileInfo(png).Length.ToString(CultureInfo.InvariantCulture) + " bytes)");
+                }
+                catch (Exception picture)
+                {
+                    Console.Out.WriteLine("player picture: failed, " + picture.GetType().Name + ": " + picture.Message);
+                }
+                Console.Out.WriteLine("status: " + player.StatusText);
+                player.Stop();
+                return shown == movie.FrameCount ? 0 : 5;
+            }
+        }
+
+        // The whole family through the exporter in one pass, with progress and an optional cancel. It
+        // reads the build catalog directly, so it never starts preparation or opens a prepared workspace.
+        static int MovieBatchProbe(string[] args)
+        {
+            string build = Value(args, "-Build");
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) { Console.Error.WriteLine("-Build <prepared build folder> is required with -MovieBatch."); return 2; }
+            string folder = Value(args, "-Out");
+            if (String.IsNullOrEmpty(folder)) throw new ArgumentException("-Out <folder> is required with -MovieBatch.");
+            folder = Path.GetFullPath(folder);
+            DqixExportRules.RequireNewFolder(folder);
+            Directory.CreateDirectory(folder);
+            string staging = Value(args, "-Staging");
+            if (String.IsNullOrEmpty(staging)) staging = folder;
+            DqixMovieTools.UseWorkspace(staging);
+            int cancelAfter = 0;
+            string cancelText = Value(args, "-CancelAfter");
+            if (!String.IsNullOrEmpty(cancelText)) int.TryParse(cancelText, out cancelAfter);
+            return MovieFamilyProof(build, folder, Int32.MaxValue, Value(args, "-RomPath"), cancelAfter);
+        }
+
         // One fact per line, so a log alone shows which binary ran, what it wrote, and how many
         // frames the player painted.
         static int MovieProbe(string[] args, string moviePath)
@@ -488,14 +578,42 @@ namespace Dqix
                 host.Show();
                 Application.DoEvents();
                 Console.Out.WriteLine(player.Play(moviePath));
+                // Two waits: the short one the probe always had, and -PlayAll, which waits for the whole
+                // movie. The long wait ends only when the decoder child has exited and the frame count has
+                // stopped moving, so a movie that stops after a few frames fails by its own count.
+                bool playAll = HasSwitch(args, "-PlayAll");
+                DateTime playStart = DateTime.UtcNow;
+                int declared = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath).FrameCount;
+                int wanted = playAll ? declared : 12;
                 int waited = 0;
-                while (player.FramesShown < 12 && waited < 30000) { Application.DoEvents(); System.Threading.Thread.Sleep(20); waited += 20; }
+                while (player.FramesShown < wanted && waited < 30000 && !(playAll && player.Finished))
+                {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(20);
+                    waited += 20;
+                }
+                if (playAll)
+                {
+                    int last = player.FramesShown, stable = 0;
+                    while (stable < 1500 && waited < 600000)
+                    {
+                        Application.DoEvents();
+                        System.Threading.Thread.Sleep(20);
+                        waited += 20;
+                        if (player.FramesShown != last) { last = player.FramesShown; stable = 0; }
+                        else stable = player.Finished ? stable + 20 : 0;
+                    }
+                }
+                double playSeconds = (DateTime.UtcNow - playStart).TotalSeconds;
                 player.Invalidate();
                 Application.DoEvents();
                 host.Refresh();
                 Application.DoEvents();
                 int shown = player.FramesShown;
                 Console.Out.WriteLine("frames shown: " + shown.ToString(CultureInfo.InvariantCulture));
+                Console.Out.WriteLine("declared frames: " + declared.ToString(CultureInfo.InvariantCulture));
+                Console.Out.WriteLine("player rate: " + player.Rate.ToString("0.###", CultureInfo.InvariantCulture) + " fps");
+                Console.Out.WriteLine("play seconds: " + playSeconds.ToString("0.###", CultureInfo.InvariantCulture));
                 string png = Path.Combine(outDir, "player.png");
                 try
                 {
@@ -514,6 +632,7 @@ namespace Dqix
                 string status = player.StatusText;
                 player.Stop();
                 Console.Out.WriteLine("status: " + status);
+                if (playAll && shown != declared) return 5;
                 if (shown < 12) return 4;
             }
             return 0;
@@ -777,6 +896,11 @@ namespace Dqix
 
         static int Run(string[] args, bool validateOnly, bool selfCheck)
         {
+            // Two movie proofs that read no prepared workspace at all. They use the same DqixMoviePlayer
+            // and DqixMovieTools the Movies page uses, and nothing else.
+            string playMovie = Value(args, "-MoviePlay");
+            if (!String.IsNullOrEmpty(playMovie)) return MoviePlayProbe(args, playMovie);
+            if (HasSwitch(args, "-MovieBatch")) return MovieBatchProbe(args);
             // The build writes its own preparation manifest into the build folder. It needs no workspace,
             // and a build must never open a folder dialog or wait on a window, so it is answered first.
             string manifestOut = Value(args, "-WritePreparationManifest");
@@ -1512,13 +1636,18 @@ namespace Dqix
             // The glTF exporter makes its own fresh folder, so it is called before this one is made.
             if (family == "model") return ModelFamilyProof(Value(args, "-Input"), folder);
             Directory.CreateDirectory(folder);
-            int limit = 3;
+            // A movie proof covers the whole family unless a caller asks for fewer: the six retail
+            // movies are the unit of the category, not a sample of three.
+            int limit = family == "movie" ? Int32.MaxValue : 3;
             string requested = Value(args, "-Limit");
             if (!String.IsNullOrEmpty(requested)) int.TryParse(requested, out limit);
             if (family == "animation") return AnimationFamilyProof(resolved.Workspace, folder, limit);
             if (family == "package") return PackageFamilyProof(resolved.Workspace, folder, limit);
             if (family == "map") return MapFamilyProof(resolved.Workspace, folder, limit);
-            if (family == "movie") return MovieFamilyProof(resolved.Workspace, folder, limit);
+            int cancelAfter = 0;
+            string cancelText = Value(args, "-CancelAfter");
+            if (!String.IsNullOrEmpty(cancelText)) int.TryParse(cancelText, out cancelAfter);
+            if (family == "movie") return MovieFamilyProof(resolved.Workspace, folder, limit, Value(args, "-RomPath"), cancelAfter);
             if (family == "font") return FontFamilyProof(resolved.Workspace, folder);
             if (family == "audio") return AudioFamilyProof(resolved.Workspace, folder);
             if (family == "cell") return CellFamilyProof(resolved.Workspace, folder, limit, Value(args, "-CellPackage"));
@@ -1833,36 +1962,233 @@ namespace Dqix
             return written.Length > 0 ? 0 : 1;
         }
 
-        // Movie: the MP4 export needs the pinned tool; without it the reason is printed, not a claim.
-        static int MovieFamilyProof(string workspace, string folder, int limit)
+        // Movie: every .mods row of the build catalog is exported through the application's own
+        // DqixMovieTools.ExportMp4, then the written MP4 is decoded again by the shipped FFmpeg. The
+        // record names each file's size, hash, frame count and duration, and the application build that
+        // wrote it. A row whose bytes are not the bytes on disk, an export that fails, or a decode that
+        // disagrees with the container is a failure, never a warning.
+        static int MovieFamilyProof(string workspace, string folder, int limit, string romPath, int cancelAfterSeconds)
         {
-            List<string> files = new List<string>(Directory.GetFiles(workspace, "*.mods", SearchOption.AllDirectories));
-            files.Sort(StringComparer.OrdinalIgnoreCase);
-            Console.Out.WriteLine("movie files in the workspace " + files.Count);
             string tool = DqixMovieTools.Locate();
             if (String.IsNullOrEmpty(tool))
             {
                 Console.Out.WriteLine("movie export needs the pinned MP4 tool: " + DqixMovieTools.MissingReason);
                 return 1;
             }
-            Console.Out.WriteLine("movie tool " + tool);
-            int proved = 0, refused = 0;
-            foreach (string path in files)
+            Console.Out.WriteLine("movie tool " + DqixMovieTools.Source);
+            DqixFfmpegProbe probe = DqixMovieTools.Probe();
+            Console.Out.WriteLine("movie tool capability: " + (probe == null ? "unreadable" : probe.Describe()));
+            string catalog = DqixMovieCensus.FindCatalog(workspace);
+            List<DqixMovieResource> movies;
+            try
             {
-                if (proved >= limit) break;
+                if (String.IsNullOrEmpty(catalog))
+                {
+                    // No catalog: the files are read anyway, and the record says no row backs them.
+                    Console.Out.WriteLine("no TEXTURE_EXPORT\\files.csv under " + workspace + "; reading the .mods files without a catalog row");
+                    movies = new List<DqixMovieResource>();
+                    List<string> loose = new List<string>(Directory.GetFiles(workspace, "*.mods", SearchOption.AllDirectories));
+                    loose.Sort(StringComparer.OrdinalIgnoreCase);
+                    foreach (string path in loose)
+                        movies.Add(DqixMovieResource.FromFile(null, path, path, 0, null));
+                }
+                else
+                {
+                    Console.Out.WriteLine("build catalog " + catalog);
+                    movies = DqixMovieCensus.Read(catalog);
+                }
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("the movie rows were refused: " + error.Message);
+                return 2;
+            }
+            Console.Out.WriteLine("movie rows " + movies.Count);
+            for (int i = 0; i < movies.Count; i++) Console.Out.WriteLine("  row " + (i + 1) + " " + movies[i].Describe());
+            // The ROM is optional, and only a proof when it is named: each whole file must appear in it.
+            byte[] rom = null;
+            if (!String.IsNullOrEmpty(romPath))
+            {
+                if (!File.Exists(romPath)) { Console.Error.WriteLine("No ROM at " + romPath); return 2; }
+                rom = File.ReadAllBytes(romPath);
+                string romHash = DqixMovieCensus.HashBytes(rom);
+                int found = DqixMovieCensus.LocateInRom(rom, movies);
+                Console.Out.WriteLine("rom " + romPath + " " + rom.Length + " byte(s), sha256 " + romHash + ", movie files found " + found + " of " + movies.Count);
+                foreach (DqixMovieResource movie in movies)
+                    Console.Out.WriteLine("  " + (movie.Id ?? Path.GetFileName(movie.Path)) + " at rom offset " + (movie.RomOffset < 0 ? "not found" : movie.RomOffset.ToString(CultureInfo.InvariantCulture) + " (0x" + movie.RomOffset.ToString("X", CultureInfo.InvariantCulture) + ")"));
+            }
+            // A cancel is armed by seconds, so the mid-batch case is measured the same way a person
+            // presses Cancel: the export in flight kills its decoder, and the destination receives nothing.
+            CancellationTokenSource cancelSource = null;
+            System.Threading.Timer cancelTimer = null;
+            if (cancelAfterSeconds > 0)
+            {
+                cancelSource = new CancellationTokenSource();
+                cancelTimer = new System.Threading.Timer(delegate(object state) { try { cancelSource.Cancel(); } catch (Exception) { } }, null, cancelAfterSeconds * 1000, Timeout.Infinite);
+                Console.Out.WriteLine("cancel armed for " + cancelAfterSeconds.ToString(CultureInfo.InvariantCulture) + " s");
+            }
+            Console.Out.WriteLine("batch export: " + movies.Count + " movie(s) into " + folder);
+            int proved = 0, failed = 0, exported = 0;
+            bool cancelled = false;
+            foreach (DqixMovieResource movie in movies)
+            {
+                if (exported >= limit) break;
+                exported++;
+                string destination = Path.Combine(folder, Path.GetFileNameWithoutExtension(movie.Path) + ".mp4");
+                Console.Out.WriteLine("progress " + exported.ToString(CultureInfo.InvariantCulture) + " of " + movies.Count.ToString(CultureInfo.InvariantCulture) + ": " + (movie.Id ?? "row") + " " + Path.GetFileName(movie.Path));
+                DateTime started = DateTime.UtcNow;
                 try
                 {
-                    string destination = Path.Combine(folder, Path.GetFileNameWithoutExtension(path) + ".mp4");
-                    // The export answers with a sentence, so the file itself is the proof.
-                    string written = DqixMovieTools.ExportMp4(path, destination);
-                    if (!File.Exists(destination)) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + written); continue; }
-                    Console.Out.WriteLine("exported " + Path.GetFileName(path) + " -> " + destination + " " + (new FileInfo(destination).Length) + " byte(s); " + written);
-                    proved++;
+                    // The product export path, unchanged: the movie page calls this same method.
+                    CancellationToken token = cancelSource == null ? CancellationToken.None : cancelSource.Token;
+                    string written = DqixMovieTools.ExportMp4(movie.Path, destination, token);
+                    movie.Export = DqixMovieCensus.Verify(movie, destination);
+                    Console.Out.WriteLine("exported " + (movie.Id ?? "row") + " " + Path.GetFileName(movie.Path) + " -> " + Path.GetFileName(destination) + ": " + movie.Export.Sentence());
+                    if (movie.Export.Verified) proved++; else failed++;
+                    Console.Out.WriteLine("progress " + exported.ToString(CultureInfo.InvariantCulture) + " of " + movies.Count.ToString(CultureInfo.InvariantCulture) + ": done in " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " s");
                 }
-                catch (Exception e) { refused++; Console.Out.WriteLine("refused " + Path.GetFileName(path) + ": " + e.Message); }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                    Console.Out.WriteLine("cancelled: " + (movie.Id ?? "row") + " stopped after " + (DateTime.UtcNow - started).TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture) + " s; the export did not move a file to " + destination);
+                    break;
+                }
+                catch (Exception error)
+                {
+                    failed++;
+                    movie.Export = new DqixMovieExport();
+                    movie.Export.File = destination;
+                    movie.Export.Detail = error.Message;
+                    Console.Out.WriteLine("refused " + (movie.Id ?? "row") + " " + Path.GetFileName(movie.Path) + ": " + error.Message);
+                }
             }
-            Console.Out.WriteLine("movies proved " + proved + "; refused " + refused);
-            return proved > 0 ? 0 : 1;
+            if (cancelTimer != null) { try { cancelTimer.Dispose(); } catch (Exception) { } }
+            if (cancelSource != null) { try { cancelSource.Dispose(); } catch (Exception) { } }
+            string census = Path.Combine(folder, "movies-census.json");
+            try { File.WriteAllText(census, MovieCensusJson(movies, catalog, romPath, rom)); Console.Out.WriteLine("census " + census); }
+            catch (Exception error) { Console.Out.WriteLine("census not written: " + error.Message); }
+            // The leftovers are counted, not assumed: a cancelled export must leave no part file behind.
+            string staging = DqixMovieTools.StagingFolder;
+            int leftover = 0;
+            if (!String.IsNullOrEmpty(staging) && Directory.Exists(staging))
+            {
+                try { leftover = Directory.GetFileSystemEntries(staging, "*", SearchOption.AllDirectories).Length; }
+                catch (Exception) { }
+            }
+            int finished = 0;
+            try { finished = Directory.GetFiles(folder, "*.mp4").Length; } catch (Exception) { }
+            Console.Out.WriteLine("staging leftovers: " + leftover.ToString(CultureInfo.InvariantCulture) + " item(s) under " + (String.IsNullOrEmpty(staging) ? "no staging folder" : staging));
+            Console.Out.WriteLine("mp4 files written: " + finished.ToString(CultureInfo.InvariantCulture) + " of " + movies.Count.ToString(CultureInfo.InvariantCulture));
+            if (cancelled) Console.Out.WriteLine("batch cancelled after " + exported.ToString(CultureInfo.InvariantCulture) + " of " + movies.Count.ToString(CultureInfo.InvariantCulture));
+            Console.Out.WriteLine("movies proved " + proved + "; refused or unverified " + failed + "; rows " + movies.Count);
+            if (cancelled) return 3;
+            return proved > 0 && failed == 0 ? 0 : 1;
+        }
+
+        // The machine-readable record: each movie's contract fields, its ROM offset when a ROM was
+        // named, and what the export wrote and the decode said. The build that did the work is named
+        // by path, size, version and hash, so the record cannot refer to an unnamed binary.
+        static string MovieCensusJson(List<DqixMovieResource> movies, string catalog, string romPath, byte[] rom)
+        {
+            StringBuilder json = new StringBuilder();
+            json.Append("{\n  \"family\": \"movie\",\n");
+            json.Append("  \"generated\": \"").Append(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture)).Append("\",\n");
+            string app = null;
+            try { app = Environment.ProcessPath; } catch (Exception) { }
+            if (String.IsNullOrEmpty(app)) { try { app = Application.ExecutablePath; } catch (Exception) { } }
+            json.Append("  \"app\": {");
+            if (!String.IsNullOrEmpty(app) && File.Exists(app))
+            {
+                json.Append("\"exe\": \"").Append(DqixMovieCensus.Escape(app)).Append("\", \"bytes\": ").Append(new FileInfo(app).Length.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"sha256\": \"").Append(DqixMovieCensus.HashFile(app)).Append("\"");
+                try { json.Append(", \"version\": \"").Append(DqixMovieCensus.Escape(System.Diagnostics.FileVersionInfo.GetVersionInfo(app).FileVersion ?? "" )).Append("\""); } catch (Exception) { }
+            }
+            else json.Append("\"exe\": \"\", \"note\": \"the process path was not readable\"");
+            json.Append("},\n");
+            DqixFfmpegProbe tool = DqixMovieTools.Probe();
+            json.Append("  \"ffmpeg\": {");
+            if (tool != null)
+            {
+                json.Append("\"path\": \"").Append(DqixMovieCensus.Escape(tool.BinaryPath)).Append("\", \"version\": \"").Append(DqixMovieCensus.Escape(tool.Version)).Append("\"");
+                json.Append(", \"mods\": ").Append(tool.Mods ? "true" : "false").Append(", \"mobiclip\": ").Append(tool.Mobiclip ? "true" : "false");
+                try { json.Append(", \"sha256\": \"").Append(DqixMovieCensus.HashFile(tool.BinaryPath)).Append("\""); } catch (Exception) { }
+            }
+            else json.Append("\"note\": \"the converter was not found\"");
+            json.Append("},\n");
+            json.Append("  \"rom\": {");
+            if (rom != null)
+            {
+                json.Append("\"path\": \"").Append(DqixMovieCensus.Escape(romPath)).Append("\", \"bytes\": ").Append(rom.Length.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"sha256\": \"").Append(DqixMovieCensus.HashBytes(rom)).Append("\", \"checked\": true");
+            }
+            else json.Append("\"checked\": false, \"note\": \"no -RomPath was given, so no row was compared with the ROM\"");
+            json.Append("},\n");
+            json.Append("  \"catalog\": \"").Append(DqixMovieCensus.Escape(catalog ?? "none")).Append("\",\n");
+            json.Append("  \"movies\": [");
+            long frames = 0;
+            double seconds = 0.0;
+            int audio = 0, exported = 0, verified = 0;
+            for (int i = 0; i < movies.Count; i++)
+            {
+                DqixMovieResource movie = movies[i];
+                frames += movie.FrameCount;
+                seconds += movie.DurationSeconds;
+                if (movie.HasAudio) audio++;
+                if (movie.Export != null && movie.Export.Produced) exported++;
+                if (movie.Export != null && movie.Export.Verified) verified++;
+                if (i > 0) json.Append(',');
+                json.Append("\n    {\"id\": \"").Append(DqixMovieCensus.Escape(movie.Id)).Append("\"");
+                json.Append(", \"source\": \"").Append(DqixMovieCensus.Escape(movie.Source)).Append("\"");
+                json.Append(", \"path\": \"").Append(DqixMovieCensus.Escape(movie.Path)).Append("\"");
+                json.Append(", \"bytes\": ").Append(movie.Bytes.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"sha256\": \"").Append(movie.Sha256).Append("\"");
+                json.Append(", \"container\": \"").Append(DqixMovieCensus.Escape(movie.Container)).Append("\"");
+                json.Append(", \"videoCodec\": ").Append(movie.VideoCodec.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"codec\": \"").Append(DqixMovieCensus.Escape(movie.CodecName)).Append("\"");
+                json.Append(", \"width\": ").Append(movie.Width.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"height\": ").Append(movie.Height.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"frameRate\": ").Append(movie.FrameRate.ToString("0.###", CultureInfo.InvariantCulture));
+                json.Append(", \"frameCount\": ").Append(movie.FrameCount.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"durationSeconds\": ").Append(movie.DurationSeconds.ToString("0.######", CultureInfo.InvariantCulture));
+                json.Append(", \"duration\": \"").Append(movie.DurationText).Append("\"");
+                json.Append(", \"hasAudio\": ").Append(movie.HasAudio ? "true" : "false");
+                json.Append(", \"audioCodec\": ").Append(movie.AudioCodec.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"channels\": ").Append(movie.Channels.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"sampleRate\": ").Append(movie.SampleRate.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"keyFrames\": ").Append(movie.KeyFrameCount.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"romOffset\": ").Append(movie.RomOffset.ToString(CultureInfo.InvariantCulture));
+                json.Append(", \"exportCapability\": \"MP4 (MPEG-4 Part 2), one video track, no audio track\"");
+                json.Append(", \"export\": ");
+                if (movie.Export == null) json.Append("null");
+                else
+                {
+                    json.Append("{\"produced\": ").Append(movie.Export.Produced ? "true" : "false");
+                    json.Append(", \"file\": \"").Append(DqixMovieCensus.Escape(movie.Export.File)).Append("\"");
+                    if (movie.Export.Produced)
+                    {
+                        json.Append(", \"bytes\": ").Append(movie.Export.Bytes.ToString(CultureInfo.InvariantCulture));
+                        json.Append(", \"sha256\": \"").Append(movie.Export.Sha256).Append("\"");
+                        json.Append(", \"decodedFrames\": ").Append(movie.Export.DecodedFrames.ToString(CultureInfo.InvariantCulture));
+                        json.Append(", \"decodedSeconds\": ").Append(movie.Export.DecodedSeconds.ToString("0.######", CultureInfo.InvariantCulture));
+                        json.Append(", \"width\": ").Append(movie.Export.DecodedWidth.ToString(CultureInfo.InvariantCulture));
+                        json.Append(", \"height\": ").Append(movie.Export.DecodedHeight.ToString(CultureInfo.InvariantCulture));
+                        json.Append(", \"frameRate\": ").Append(movie.Export.DecodedRate.ToString("0.###", CultureInfo.InvariantCulture));
+                        json.Append(", \"videoCodec\": \"").Append(DqixMovieCensus.Escape(movie.Export.VideoCodec)).Append("\"");
+                    }
+                    json.Append(", \"verified\": ").Append(movie.Export.Verified ? "true" : "false");
+                    json.Append(", \"detail\": \"").Append(DqixMovieCensus.Escape(movie.Export.Detail)).Append("\"}");
+                }
+                // The export object is closed above; this closes the movie object itself.
+                json.Append("}");
+            }
+            json.Append("\n  ],\n");
+            json.Append("  \"totals\": {\"movies\": ").Append(movies.Count.ToString(CultureInfo.InvariantCulture));
+            json.Append(", \"frames\": ").Append(frames.ToString(CultureInfo.InvariantCulture));
+            json.Append(", \"durationSeconds\": ").Append(seconds.ToString("0.######", CultureInfo.InvariantCulture));
+            json.Append(", \"withAudio\": ").Append(audio.ToString(CultureInfo.InvariantCulture));
+            json.Append(", \"exported\": ").Append(exported.ToString(CultureInfo.InvariantCulture));
+            json.Append(", \"verified\": ").Append(verified.ToString(CultureInfo.InvariantCulture)).Append("}\n}\n");
+            return json.ToString();
         }
 
         // Map: the existing map geometry export writes an OBJ model, an OBJ collision mesh and a report.
