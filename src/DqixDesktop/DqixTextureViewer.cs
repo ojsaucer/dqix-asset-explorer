@@ -5443,8 +5443,23 @@ public sealed class DqixTextureViewer : Form
         // back and must be able to show it, and a width the splitter refuses would come back changed.
         if (browserSplit != null && browserSplit.Width > 0 && browserSplit.SplitterDistance > 0)
         {
-            int placeable = browserSplit.Width - browserSplit.Panel2MinSize - browserSplit.SplitterWidth;
-            int asked = Math.Max(browserSplit.SplitterDistance, browserSplitAsked);
+            // The pane's own maximum, asked of the split itself. A limit worked out from the form
+            // width misses the nav column and the splitter, and the next window then cannot hold the
+            // width this file records. Placing the splitter past its maximum makes the control clamp
+            // to the room the pane really has, and the distance is put back before the window closes.
+            int held = browserSplit.SplitterDistance;
+            int placeable = held;
+            try
+            {
+                browserSplit.SplitterDistance = browserSplit.Width;
+                placeable = browserSplit.SplitterDistance;
+            }
+            catch (ArgumentException) { }
+            finally
+            {
+                try { browserSplit.SplitterDistance = held; } catch (ArgumentException) { }
+            }
+            int asked = Math.Max(held, browserSplitAsked);
             if (placeable > 0 && asked > placeable) asked = placeable;
             shellLayout.BrowserSplitWidth = asked;
         }
