@@ -136,7 +136,6 @@ $suites=@(
     @{File='Test-DqixModelGeometryPreview.ps1';Args=@()},
     @{File='Test-DqixValidationSnapshot.ps1';Args=@()},
     @{File='Test-DqixTextureRoundTrip.ps1';Args=@('-SyntheticOnly')},
-    @{File='Test-DqixAreaScenes.ps1';Args=@('-SkipRealAreas','-SkipUI')},
     @{File='Test-DqixSymbols.ps1';Args=@()},
     @{File='Test-DqixFontMasks.ps1';Args=@()},
     @{File='Test-DqixRomSymbols.ps1';Args=@()},

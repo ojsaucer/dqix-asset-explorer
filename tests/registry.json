@@ -696,22 +696,24 @@
                   {
                       "Name":  "Test-DqixAreaScenes.ps1",
                       "Area":  "maps",
-                      "Classification":  "rom-free",
-                      "Gate":  true,
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
                       "Prerequisites":  [
-
+                                            "Prepared workspace with the unpacked map tree (UNPACKED\\data\\data\\map)"
                                         ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  false,
+                                     "Workspace":  true,
                                      "UiSwitch":  true
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenes.ps1 \u003c /dev/null",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAreaScenes.ps1 -Workspace C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153 -SkipUI \u003c /dev/null",
                                        "Result":  "PASS",
-                                       "Date":  "2026-12-08"
-                                   }
+                                       "Date":  "2026-12-14"
+                                   },
+                      "Note":  "The real checks need a prepared workspace: they read the unpacked map tree, so with no workspace the suite prints NOT RUN and exits 2. Command above, run 2026-12-14: 56 checks, exit 0. Workspace: b-251d452f2153, the build A2 damaged (its texture export stage was reused and is 1,009 rows short), so this was not a clean-workspace pass; the map tree in it was intact, so the area checks themselves are real. No window was opened: -SkipUI. It left the ROM-free gate on this date, because a gate entry must be rom-free and this suite is not."
+
                   },
                   {
                       "Name":  "Test-DqixAssetCapabilityAdapter.ps1",

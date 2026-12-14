@@ -6,6 +6,15 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
+## 2026-12-14, coverage that left the ROM-free gate
+
+`Test-DqixAreaScenes.ps1` left the ROM-free gate when it was reclassified `real-checkpoint`. It needs a
+prepared workspace and exits 2 with NOT RUN without one, so a gate entry (which must be rom-free) was the
+wrong home for it. Its synthetic header and raster checks no longer run in the gate. The real checks now
+run by hand with `-Workspace`. First real result: 56 checks, exit 0, on `b-251d452f2153`, the workspace A2
+damaged; the map tree in it was intact, and the record says the workspace was not clean. The gate therefore
+runs 133 suites, not 134.
+
 ## Blocks a fresh user
 
 | # | Item | Owner | Why it blocks | Evidence of the state |
