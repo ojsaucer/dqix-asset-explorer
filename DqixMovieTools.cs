@@ -175,12 +175,14 @@ public static class DqixMovieTools
         return !String.IsNullOrEmpty(path) && String.Equals(Path.GetExtension(path), ".mods", StringComparison.OrdinalIgnoreCase);
     }
 
-    // The file's own size and rate come from the container reader, not from a guess.
+    // The file's own size and rate come from the container reader, not from a guess. The duration is
+    // frames / rate: the container carries no timestamp, so this is the only duration the bytes hold.
     public static string Describe(string moviePath)
     {
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         return "Movie: " + movie.Width + "x" + movie.Height + " at " + movie.Fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
-            + " fps, " + movie.FrameCount + " frame(s), " + movie.KeyFrameCount + " keyframe(s).";
+            + " fps, " + movie.FrameCount + " frame(s), duration " + DqixMovieResource.FormatDuration(movie.FrameCount, movie.Fps)
+            + ", " + movie.KeyFrameCount + " keyframe(s), audio " + DqixModsMovie.AudioCodecName(movie.AudioCodec) + ".";
     }
 
     // Writes an MP4 at the file's own size and rate. The destination is refused when it exists.

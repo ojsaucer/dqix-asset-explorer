@@ -121,6 +121,31 @@ section list on the left. That is a real window, not a headless check. The same 
 thread-exception-mode crash (F-09) and made the package page follow the checkpoint's build for
 `UNPACKED`; the earlier run of that page showed 0 packages.
 
+## Movies, 2026-12-14, branch `feat/movies-a2`
+
+The movie family is complete as a resource family. Agent 2 ran the application's own export path on
+all six rows of the accepted build's catalog, then decoded each written file with the bundled FFmpeg.
+
+| Id | File | MP4 bytes | Decoded frames | Duration | Verified |
+| --- | --- | ---: | ---: | ---: | --- |
+| a006407 | TD_nouhin_DS_form.mods | 6,904,431 | 1,196 | 99.666667 s | yes |
+| a006408 | to_be_conteinued_A.mods | 302,152 | 285 | 19 s | yes |
+| a006409 | to_be_conteinued_B.mods | 133,143 | 285 | 19 s | yes |
+| a006410 | xenlon_DR_henshu_DS.mods | 11,647,051 | 2,310 | 192.5 s | yes |
+| a006411 | xenlon_OP_A.mods | 8,453,544 | 1,960 | 163.333333 s | yes |
+| a006412 | xenlon_OP_B.mods | 7,286,690 | 1,960 | 163.333333 s | yes |
+
+- `-FamilyProbe movie` exited 0: `movies proved 6; refused or unverified 0; rows 6`.
+- Population: six `.mods` rows, every row's bytes and SHA-256 matched the file on disk, and every whole
+  file was found in the ROM (6 of 6) at the offsets in `docs/specs/movies-family.md`.
+- App build that wrote them: `bin\Release\net10.0-windows\DQIXAssetExplorer.exe`, 162,816 bytes,
+  SHA-256 `C4612F6A1EB721F1474469B536DA779168E300036A985D769B6CE08B84DC6483`. The census names it.
+- Records: `docs/specs/movies-family.md` (contract and limits), `docs/release/census-movies.json`
+  (machine-readable), `BACKLOG.md`, `CHANGELOG.md`.
+- **Sound is a named limit.** No path reads it: the container walk does not skip audio blocks, the
+  exporter passes `-an`, the player maps video only. All six retail files carry audio codec 0.
+- Not done here: no window was opened, no movie was played, and Agent 4 still runs the acceptance.
+
 ## Build
 
 | Check | Result |
@@ -193,7 +218,7 @@ every close.
 | Models and animations | integrated; newer animation work is open on `v1/02` |
 | Fonts and Symbols | integrated, suites pass |
 | Audio | integrated, measured |
-| Movies | built, not run here |
+| Movies | integrated; 6 of 6 exported, decoded and verified on the owner's ROM; sound is a named limit |
 
 ## Open tasks
 
