@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Text;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -72,6 +73,13 @@ public static class DqixMovieTools
                 if (File.Exists(candidate)) { located = Path.GetFullPath(candidate); shipped = true; probe = null; return located; }
             }
         }
+        // The copy the application already carries. A source-tree build keeps it in tools\ffmpeg of the
+        // tree it runs from; a published build carries it inside its own assembly. Both are checked
+        // against the recorded hash, so a file of the right name is never taken for the tool.
+        string tree = PinnedInTree();
+        if (tree != null) { located = tree; shipped = true; probe = null; return located; }
+        string carried = PinnedFromAssembly();
+        if (carried != null) { located = carried; shipped = true; probe = null; return located; }
         // One explicit override, for a build that carries no copy. It is a path a user or a test names,
         // not a search of whatever happens to be on the machine.
         string chosen = Environment.GetEnvironmentVariable("DQIX_FFMPEG");
@@ -89,6 +97,164 @@ public static class DqixMovieTools
             if (found == null) return null;
             return found + (shipped ? " (shipped with the app)" : " (named by DQIX_FFMPEG, not shipped with the app)");
         }
+    }
+
+    // The pinned movie decoder. The same value is recorded by the runtime layout that writes the
+    // embedded copy into a workspace; this class checks the file it will run against it.
+    public const string FfmpegSHA256 = "6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d";
+    const string FfmpegResourceName = "DQIXAssetExplorer.Tools.ffmpeg.exe";
+
+    // The full path, or null when the file is absent or is not the pinned bytes.
+    static string Pinned(string path)
+    {
+        try
+        {
+            if (String.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            {
+                string hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                return String.Equals(hash, FfmpegSHA256, StringComparison.OrdinalIgnoreCase) ? Path.GetFullPath(path) : null;
+            }
+        }
+        catch (Exception) { return null; }
+    }
+
+    // tools\ffmpeg\ffmpeg.exe above the application folder: the tree a built application runs from.
+    static string PinnedInTree()
+    {
+        try
+        {
+            string folder = AppDomain.CurrentDomain.BaseDirectory;
+            for (int step = 0; step < 6 && !String.IsNullOrEmpty(folder); step++)
+            {
+                string candidate = Pinned(Path.Combine(Path.Combine(Path.Combine(folder, "tools"), "ffmpeg"), "ffmpeg.exe"));
+                if (candidate != null) return candidate;
+                folder = Path.GetDirectoryName(folder.TrimEnd('\\', '/'));
+            }
+        }
+        catch (Exception) { }
+        return null;
+    }
+
+    // The copy inside this assembly, written into the workspace tool folder as startup does for the
+    // model converter, then checked before it is used.
+    static string PinnedFromAssembly()
+    {
+        if (String.IsNullOrEmpty(RuntimeToolsFolder)) return null;
+        try
+        {
+            System.Reflection.Assembly assembly = System.Reflection.Assembly.GetEntryAssembly() ?? System.Reflection.Assembly.GetExecutingAssembly();
+            using (Stream embedded = assembly.GetManifestResourceStream(FfmpegResourceName))
+            {
+                if (embedded == null) return null;
+                string target = Path.Combine(RuntimeToolsFolder, "ffmpeg.exe");
+                string present = Pinned(target);
+                if (present != null) return present;
+                Directory.CreateDirectory(RuntimeToolsFolder);
+                string part = target + ".part";
+                using (FileStream output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None)) embedded.CopyTo(output);
+                if (Pinned(part) == null) { try { File.Delete(part); } catch (Exception) { } return null; }
+                if (File.Exists(target)) File.Delete(target);
+                File.Move(part, target);
+                return Pinned(target);
+            }
+        }
+        catch (Exception) { return null; }
+    }
+
+    // Windows kills every process in a job object when the last handle of that job closes, and this
+    // application's handle closes when the application ends, however it ends. Every converter started
+    // here is put in that one job, so a killed application cannot leave a converter running.
+    static IntPtr job;
+    const int JobObjectExtendedLimitInformation = 9;
+    const uint KillOnJobClose = 0x2000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JobBasicLimits
+    {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize, Affinity;
+        public uint ActiveProcessLimit, PriorityClass, SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JobIoCounters
+    {
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount;
+        public ulong ReadTransferCount, WriteTransferCount, OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JobExtendedLimits
+    {
+        public JobBasicLimits BasicLimitInformation;
+        public JobIoCounters IoInfo;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetInformationJobObject(IntPtr handle, int informationClass, IntPtr information, uint length);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool AssignProcessToJobObject(IntPtr handle, IntPtr process);
+
+    static IntPtr Job()
+    {
+        if (job != IntPtr.Zero) return job;
+        IntPtr created = CreateJobObject(IntPtr.Zero, null);
+        if (created == IntPtr.Zero) return IntPtr.Zero;
+        JobExtendedLimits limits = new JobExtendedLimits();
+        limits.BasicLimitInformation.LimitFlags = KillOnJobClose;
+        int size = Marshal.SizeOf(typeof(JobExtendedLimits));
+        IntPtr block = Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.StructureToPtr(limits, block, false);
+            SetInformationJobObject(created, JobObjectExtendedLimitInformation, block, (uint)size);
+        }
+        finally { Marshal.FreeHGlobal(block); }
+        job = created;
+        return job;
+    }
+
+    /// <summary>Puts a converter this class started into the application's job, so it dies with the application.</summary>
+    internal static void Own(Process process)
+    {
+        if (process == null) return;
+        try
+        {
+            IntPtr handle = Job();
+            if (handle == IntPtr.Zero) return;
+            AssignProcessToJobObject(handle, process.Handle);
+        }
+        catch (Exception) { }
+    }
+
+    // A hard kill skips the finally that removes the staged folder, and a converter cannot clean up a
+    // file it was writing when it died. One hidden watcher therefore owns that folder: it waits while the
+    // folder exists and this application is alive, and removes the folder once the application is gone.
+    // It is started only for an export, it names one folder, and it deletes nothing else.
+    static void WatchStage(string stage)
+    {
+        try
+        {
+            string command = "$ErrorActionPreference='SilentlyContinue';"
+                + " $stage='" + stage.Replace("'", "''") + "'; $owner=" + Process.GetCurrentProcess().Id.ToString() + ";"
+                + " while ((Test-Path -LiteralPath $stage) -and (Get-Process -Id $owner -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 400 }"
+                + " for ($i=0; $i -lt 40; $i++) { if (-not (Test-Path -LiteralPath $stage)) { break }; Remove-Item -LiteralPath $stage -Recurse -Force; Start-Sleep -Milliseconds 250 }";
+            ProcessStartInfo info = new ProcessStartInfo("powershell.exe",
+                "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"" + command.Replace("\"", "'") + "\"");
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.WindowStyle = ProcessWindowStyle.Hidden;
+            using (Process watcher = Process.Start(info)) { }
+        }
+        catch (Exception) { }
     }
 
     public static void Forget() { located = null; shipped = false; searched = false; probe = null; }
@@ -207,6 +373,7 @@ public static class DqixMovieTools
         // destination never receives a file that FFmpeg did not finish.
         string stage = Path.Combine(StagingFolder, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
+        WatchStage(stage);
         string part = Path.Combine(stage, "movie.part.mp4");
         try
         {
@@ -216,6 +383,7 @@ public static class DqixMovieTools
             info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
             using (Process process = Process.Start(info))
             {
+                Own(process);
                 cancel.Register(delegate { try { if (!process.HasExited) process.Kill(); } catch (Exception) { } });
                 string error = process.StandardError.ReadToEnd();
                 process.WaitForExit();
@@ -258,6 +426,7 @@ public static class DqixMovieTools
         StringBuilder error = new StringBuilder();
         StringBuilder output = new StringBuilder();
         process.Start();
+        Own(process);
         Thread drainError = Drain(process.StandardError, error);
         Thread drainOutput = Drain(process.StandardOutput, output);
         bool cancelled = false;
@@ -373,6 +542,7 @@ public sealed class DqixMoviePlayer : Control
         ProcessStartInfo info = new ProcessStartInfo(ffmpeg, "-v error -hide_banner -nostdin -i \"" + moviePath + "\" -f rawvideo -pix_fmt yuv420p -");
         info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
         process = Process.Start(info);
+        DqixMovieTools.Own(process);
         // The readers hold the child they were started for, not the field Stop() clears, so a Stop
         // during a read cannot turn into a null reference inside a background thread.
         Process child = process;
