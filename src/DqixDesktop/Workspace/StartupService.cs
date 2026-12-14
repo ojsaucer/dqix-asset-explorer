@@ -69,6 +69,11 @@ namespace Dqix.Working
 
             string romSha256 = Text(checkpoint, "RomSHA256");
             string recorded = place.Data;
+            // What makes the workspace: the ROM it was read from, the stage keys that produced its
+            // folders, and the tool checksums those stages used. A rebuilt application is not part of
+            // that, so an ordinary rebuild opens an existing workspace unchanged. A mismatch is
+            // refused here, before anything is written, and nothing is repaired or removed.
+            AssertPreparationIdentity(place.Data, checkpointPath, romSha256);
             if (!String.IsNullOrEmpty(romSha256) && !System.Text.RegularExpressions.Regex.IsMatch(romSha256, "^[a-f0-9]{64}$"))
                 throw new InvalidDataException("The checkpoint does not carry a full ROM SHA256.");
 
@@ -184,6 +189,58 @@ namespace Dqix.Working
         }
 
         /// <summary>The compiled build identity, for a build that ships no helper sources. Startup fills it.</summary>
+        // The workspace records its preparation identity in preparation-identity.json and in one
+        // receipt per stage. This compares the record with the receipts and with the pinned tool, so
+        // a folder made by another preparation is refused and a folder made by another build of this
+        // application is not. It reads only; it writes, repairs and deletes nothing.
+        static void AssertPreparationIdentity(string buildDirectory, string checkpointPath, string romSha256)
+        {
+            string message = "This workspace was prepared by a different build. Prepare it again with this build, or use the build that made it.";
+            if (String.IsNullOrEmpty(buildDirectory) || !Directory.Exists(buildDirectory)) return;
+            string recordPath = Path.Combine(buildDirectory, "preparation-identity.json");
+            if (!File.Exists(recordPath)) return;
+            Dictionary<string, object> record = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(recordPath), Dqix.Preparation.StageReceipt.MaxRecordLength) as Dictionary<string, object>;
+            if (record == null) return;
+            string recordedRom = Text(record, "RomSHA256");
+            if (!String.IsNullOrEmpty(romSha256) && !String.IsNullOrEmpty(recordedRom) &&
+                !String.Equals(romSha256, recordedRom, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(message + " What differs: the ROM hash.");
+            object stagesValue;
+            if (!record.TryGetValue("Stages", out stagesValue)) return;
+            foreach (object item in AsList(stagesValue))
+            {
+                Dictionary<string, object> stage = item as Dictionary<string, object>;
+                if (stage == null) continue;
+                string name = Text(stage, "Stage"), key = Text(stage, "StageKey");
+                if (String.IsNullOrEmpty(name) || String.IsNullOrEmpty(key)) continue;
+                string receiptPath = Path.Combine(buildDirectory, "stage-" + name + ".json");
+                if (!File.Exists(receiptPath))
+                    throw new InvalidDataException(message + " What differs: the stage keys (the " + name + " stage has no receipt).");
+                Dictionary<string, object> receipt = new DqixJsonSerializer().DeserializeObject(File.ReadAllText(receiptPath), Dqix.Preparation.StageReceipt.MaxRecordLength) as Dictionary<string, object>;
+                string receiptKey = receipt == null ? null : Text(receipt, "StageKey");
+                if (!String.Equals(key, receiptKey, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(message + " What differs: the stage keys (the " + name + " stage was not made by this preparation).");
+                if (!String.IsNullOrEmpty(recordedRom) && !String.Equals(Text(receipt, "RomSHA256"), recordedRom, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException(message + " What differs: the ROM hash (the " + name + " stage was made from another ROM).");
+            }
+            // The converter is a pinned file; a preparation made with another one is not this workspace.
+            string tool = DqixModelResources.ConverterSHA256;
+            foreach (object item in AsList(stagesValue))
+            {
+                Dictionary<string, object> stage = item as Dictionary<string, object>;
+                object dependencies;
+                if (stage == null || !stage.TryGetValue("Dependencies", out dependencies)) continue;
+                foreach (object entry in AsList(dependencies))
+                {
+                    Dictionary<string, object> file = entry as Dictionary<string, object>;
+                    if (file == null) continue;
+                    string name = Text(file, "Path");
+                    if (String.IsNullOrEmpty(name) || !name.EndsWith("apicula.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!String.Equals(Text(file, "SHA256"), tool, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException(message + " What differs: the tool checksum.");
+                }
+            }
+        }
         public static void BindCompiledIdentity(DqixModelOptions options)
         {
             System.Reflection.Assembly entry = System.Reflection.Assembly.GetEntryAssembly() ?? System.Reflection.Assembly.GetExecutingAssembly();

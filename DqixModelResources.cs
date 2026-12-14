@@ -24,13 +24,9 @@ public sealed class DqixModelOptions
     // The verified converter, already resolved by startup: beside the application, in the workspace
     // Runtime folder, or in the folder a single-file bundle extracted itself into. Null keeps the
     // source-tree rule (beside the code directory).
-public string ConverterPath;
+    public string ConverterPath;
     // Where the helper sources actually are for a single-file package: the workspace Runtime
     // folder that startup materialized. Null keeps the source-tree rule (beside the code directory).
-    public string CodeFolder;
-    // Where the helper sources actually are. A single-file package writes them into the workspace
-    // Runtime folder, and startup records that folder here; a source tree leaves it null and the
-    // helpers are read beside the code directory. Either way the same hash check runs.
     public string CodeFolder;
     public readonly List<string> PreviewProtectedDirectories = new List<string>();
     public readonly Dictionary<string, string> HelperHashes = new Dictionary<string, string>(StringComparer.Ordinal);
