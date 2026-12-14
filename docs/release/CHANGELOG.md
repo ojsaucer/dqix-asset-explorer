@@ -5,6 +5,13 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-14
 
+- `2adcdba` The two model-helper copies are in step after the merge, and the reviewed difference record
+  is refreshed with them.
+- `4d99660` `Test-DqixAreaScenes.ps1` is `real-checkpoint` and leaves the ROM-free gate. Its 2026-12-08
+  PASS came from a run that skipped the real checks; today's run is 56 checks, exit 0, on
+  `b-251d452f2153`, and the record says that workspace was not clean.
+- `af88521` Merge `fix/p0-selftest-map-wait` at `42fb649`: A3's map tree and helper lookup in both builds,
+  the startup preparation-identity refusal, the movie converter's lifetime, and the area-scenes suite.
 - `2b556fd` `DqixMovieResource.cs` is registered in the release allowlist, the PowerShell compile list
   and the application-only classification. No stage key moves.
 - `4b0c9c1` The new movie record file has an owner (A2).
