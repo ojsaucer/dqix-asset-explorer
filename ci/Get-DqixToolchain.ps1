@@ -17,8 +17,24 @@ The two inputs are not the same kind of input.
   the file is present on the owner's PC at the pinned hash, but `.gitignore` excludes that
   path and no branch tracks the blob, so a fresh clone or a clean runner folder must be
   given the file.
-- FFmpeg is a download from a dated release whose bytes cannot change. It comes from
-  `DQIX_FFMPEG_URL`, and the download is checked against the pin below.
+- FFmpeg is a 179 MB download from a dated release whose bytes cannot change. It comes
+  from `DQIX_FFMPEG_URL`, and the download is checked against the pins below.
+
+FFmpeg is looked up in a tool cache first. Pinned tools live on the runner, in a folder the
+build cleanup never touches, and this line drops long transfers at random points, so a
+download is the last resort and not the first step:
+
+- `TOOLCHAIN: cache hit` means a cached exe matched the pinned size and sha256 and was
+  copied into place. Nothing was downloaded.
+- `TOOLCHAIN: downloaded` means no usable cached exe existed, the pinned URL was fetched,
+  the archive passed its size and sha256 check, the extracted exe passed its own check, and
+  both files were written into the cache for the next run.
+- `TOOLCHAIN: already present` means the workspace file was already the pinned bytes.
+
+A download gets two retries at most, and every attempt starts a fresh request. Every
+attempt is checked before it is accepted; a partial or altered file is deleted and named
+in the log. The pinned URL is the only source, so a retry never switches host and a
+failure never falls back.
 
 Each pin was taken from a real file that was hashed on this PC.
 
@@ -35,13 +51,15 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Get-DqixToolch
 [CmdletBinding()]
 param(
     [string]$RepoRoot = '',
-    [string]$ArchivesDirectory = ''
+    [string]$ArchivesDirectory = '',
+    [string]$ToolCacheDirectory = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 if ([string]::IsNullOrWhiteSpace($ArchivesDirectory)) { $ArchivesDirectory = [IO.Path]::GetTempPath() }
+if ([string]::IsNullOrWhiteSpace($ToolCacheDirectory)) { $ToolCacheDirectory = 'C:\ci\toolcache' }
 
 $tools = @(
     @{
@@ -62,16 +80,72 @@ $tools = @(
         ArchiveBytes  = 179597070
         ArchiveSha256 = '358467820200295c208e2c58c42f8abb810b998fd794fc80ac41350bb865d048'
         Sha256        = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
+        CacheExe      = 'ffmpeg.exe'
+        CacheArchive  = 'ffmpeg-N-129650-g2b5f17425f-win64-lgpl.zip'
+        CachePins     = 'pins.txt'
         Reference = 'N-129650-g2b5f17425f-20261208, LGPL v3, see tools/ffmpeg/README.txt'
-        How       = 'Set DQIX_FFMPEG_URL to the dated release autobuild-2026-12-08-12-40, or place the pinned binary at tools/ffmpeg/ffmpeg.exe.'
+        How       = 'Set DQIX_FFMPEG_URL to the dated release autobuild-2026-12-08-12-40, place the pinned binary at tools/ffmpeg/ffmpeg.exe, or seed the tool cache at C:\ci\toolcache.'
     }
 )
 
 function Fail([string]$Text) { throw ('TOOLCHAIN FAILED: ' + $Text) }
 
+function Get-HashedFile([string]$Path) {
+    $item = Get-Item -LiteralPath $Path
+    return @{
+        Bytes  = [int64]$item.Length
+        Sha256 = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
+
+# Keeps the two files and their hashes on this PC so the next run does not depend on the line.
+function Save-ToCache($Tool, [string]$SourceArchive, [string]$SourceExe) {
+    try {
+        if (!(Test-Path -LiteralPath $ToolCacheDirectory)) {
+            New-Item -ItemType Directory -Path $ToolCacheDirectory -Force | Out-Null
+        }
+        $cachedArchive = Join-Path $ToolCacheDirectory $Tool.CacheArchive
+        $cachedExe = Join-Path $ToolCacheDirectory $Tool.CacheExe
+        Copy-Item -LiteralPath $SourceArchive -Destination $cachedArchive -Force
+        Copy-Item -LiteralPath $SourceExe -Destination $cachedExe -Force
+        $lines = @(
+            '# DQIX tool cache. Written by ci/Get-DqixToolchain.ps1 and by hand when seeding.',
+            ('# Source: ' + $Tool.Url),
+            ('archive=' + $Tool.ArchiveSha256),
+            ('archive-bytes=' + $Tool.ArchiveBytes),
+            ('exe=' + $Tool.Sha256),
+            ('exe-bytes=' + (Get-Item -LiteralPath $cachedExe).Length)
+        )
+        Set-Content -LiteralPath (Join-Path $ToolCacheDirectory $Tool.CachePins) -Value $lines -Encoding ASCII
+        Write-Host ('CACHE filled ' + $ToolCacheDirectory + ' with the archive, the exe and ' + $Tool.CachePins)
+    } catch {
+        Write-Host ('WARN the tool cache could not be written at ' + $ToolCacheDirectory + ': ' + $_.Exception.Message)
+    }
+}
+
 try {
     foreach ($tool in $tools) {
         $target = Join-Path $RepoRoot $tool.Target
+        if ($tool.ContainsKey('CacheExe')) {
+            $cachedExe = Join-Path $ToolCacheDirectory $tool.CacheExe
+            if (Test-Path -LiteralPath $cachedExe -PathType Leaf) {
+                $cached = Get-HashedFile $cachedExe
+                if ($cached.Sha256 -eq $tool.Sha256) {
+                    $folder = Split-Path -Parent $target
+                    if (!(Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
+                    Copy-Item -LiteralPath $cachedExe -Destination $target -Force
+                    Write-Host 'TOOLCHAIN: cache hit'
+                    Write-Host ('     cache exe       ' + $cachedExe)
+                    Write-Host ('     exe bytes       ' + $cached.Bytes)
+                    Write-Host ('     exe sha256      ' + $cached.Sha256)
+                    Write-Host ('OK   ' + $tool.Name + ' installed at ' + $tool.Target + ' from the cache; nothing was downloaded')
+                    continue
+                }
+                Write-Host ('WARN the cached ' + $tool.Name + ' exe is ' + $cached.Bytes + ' bytes, sha256 ' + $cached.Sha256 + '; it does not match the pin and will be replaced')
+            } else {
+                Write-Host ('NOTE no cached ' + $tool.Name + ' exe at ' + $cachedExe)
+            }
+        }
         $present = $false
         $hash = ''
         if (Test-Path -LiteralPath $target -PathType Leaf) {
@@ -80,6 +154,12 @@ try {
         }
         if ($present -and $hash -eq $tool.Sha256) {
             Write-Host ('OK   ' + $tool.Name + ' already present and pinned at ' + $tool.Target)
+            if ($tool.ContainsKey('CacheExe')) {
+                Write-Host 'TOOLCHAIN: already present'
+                Write-Host ('     exe path        ' + $target)
+                Write-Host ('     exe bytes       ' + (Get-Item -LiteralPath $target).Length)
+                Write-Host ('     exe sha256      ' + $hash)
+            }
             continue
         }
         if ($present) {
@@ -88,29 +168,45 @@ try {
         if ([string]::IsNullOrWhiteSpace([string]$tool.Url)) {
             Fail ($tool.Name + ' is missing or wrong at ' + $tool.Target + '. ' + $tool.How + ' This script will not accept another build.')
         }
-        $archive = Join-Path $ArchivesDirectory ('dqix-' + $tool.Name.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N') + '.zip')
-        Write-Host ('GET  ' + $tool.Name + ' from ' + $tool.Url)
-        $watch = [Diagnostics.Stopwatch]::StartNew()
-        try {
-            Invoke-WebRequest -Uri $tool.Url -OutFile $archive -UseBasicParsing
-        } catch {
-            Fail ($tool.Name + ' download did not complete from ' + $tool.Url + ': ' + $_.Exception.Message)
-        }
-        $watch.Stop()
-        if (!(Test-Path -LiteralPath $archive -PathType Leaf)) { Fail ($tool.Name + ' download did not complete: no file at ' + $archive + '.') }
-        $archiveFile = Get-Item -LiteralPath $archive
-        $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-        Write-Host ('     url             ' + $tool.Url)
-        Write-Host ('     archive bytes   ' + $archiveFile.Length)
-        Write-Host ('     archive sha256  ' + $archiveHash)
-        Write-Host ('     download time   ' + [int]$watch.Elapsed.TotalSeconds + ' s')
-        if ($null -ne $tool.ArchiveBytes -and $archiveFile.Length -ne [int64]$tool.ArchiveBytes) {
+        # Two retries at most. Each attempt is a fresh request to the same pinned URL, and each
+        # attempt is checked before it is accepted, so an unverified file is never installed.
+        $maxAttempts = 3
+        $attempt = 0
+        $archive = ''
+        while ($true) {
+            $attempt++
+            $archive = Join-Path $ArchivesDirectory ('dqix-' + $tool.Name.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N') + '.zip')
+            Write-Host ('GET  ' + $tool.Name + ' from ' + $tool.Url + ' (attempt ' + $attempt + ' of ' + $maxAttempts + ')')
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $reason = ''
+            try {
+                Invoke-WebRequest -Uri $tool.Url -OutFile $archive -UseBasicParsing
+            } catch {
+                $reason = 'the transfer did not complete: ' + $_.Exception.Message
+            }
+            $watch.Stop()
+            if ($reason -eq '' -and !(Test-Path -LiteralPath $archive -PathType Leaf)) {
+                $reason = 'the transfer wrote no file at ' + $archive
+            }
+            if ($reason -eq '') {
+                $archiveFile = Get-Item -LiteralPath $archive
+                $archiveHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+                Write-Host ('     url             ' + $tool.Url)
+                Write-Host ('     archive bytes   ' + $archiveFile.Length)
+                Write-Host ('     archive sha256  ' + $archiveHash)
+                Write-Host ('     download time   ' + [int]$watch.Elapsed.TotalSeconds + ' s')
+                if ($null -ne $tool.ArchiveBytes -and $archiveFile.Length -ne [int64]$tool.ArchiveBytes) {
+                    $reason = 'the archive is ' + $archiveFile.Length + ' bytes, the pin is ' + $tool.ArchiveBytes + ' bytes'
+                } elseif ($null -ne $tool.ArchiveSha256 -and $archiveHash -ne [string]$tool.ArchiveSha256) {
+                    $reason = 'the archive sha256 is ' + $archiveHash + ', the pin is ' + $tool.ArchiveSha256
+                }
+            }
+            if ($reason -eq '') { break }
             Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
-            Fail ($tool.Name + ' archive size check failed: the file is ' + $archiveFile.Length + ' bytes, the pin is ' + $tool.ArchiveBytes + ' bytes. Nothing was installed.')
-        }
-        if ($null -ne $tool.ArchiveSha256 -and $archiveHash -ne [string]$tool.ArchiveSha256) {
-            Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
-            Fail ($tool.Name + ' archive sha256 check failed: the file is ' + $archiveHash + ', the pin is ' + $tool.ArchiveSha256 + '. Nothing was installed.')
+            if ($attempt -ge $maxAttempts) {
+                Fail ($tool.Name + ' download failed on all ' + $maxAttempts + ' attempts from ' + $tool.Url + '. Last reason: ' + $reason + '. Nothing was installed and no other source was tried.')
+            }
+            Write-Host ('RETRY ' + $tool.Name + ' attempt ' + $attempt + ' was rejected: ' + $reason + '. A fresh request starts now.')
         }
         $extract = Join-Path $ArchivesDirectory ('dqix-' + $tool.Name.ToLowerInvariant() + '-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $extract | Out-Null
@@ -129,9 +225,14 @@ try {
         $folder = Split-Path -Parent $target
         if (!(Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder | Out-Null }
         Copy-Item -LiteralPath $found[0].FullName -Destination $target -Force
+        if ($tool.ContainsKey('CacheExe')) { Save-ToCache $tool $archive $found[0].FullName }
         Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue
-        Write-Host ('OK   ' + $tool.Name + ' installed at ' + $tool.Target + ' (sha256 ' + $tool.Sha256.Substring(0, 12) + '...)')
+        Write-Host 'TOOLCHAIN: downloaded'
+        Write-Host ('     exe path        ' + $target)
+        Write-Host ('     exe bytes       ' + (Get-Item -LiteralPath $target).Length)
+        Write-Host ('     exe sha256      ' + $downloaded)
+        Write-Host ('OK   ' + $tool.Name + ' installed at ' + $tool.Target + ' after ' + $attempt + ' download attempt(s)')
     }
     Write-Host 'TOOLCHAIN: PASS'
     exit 0
