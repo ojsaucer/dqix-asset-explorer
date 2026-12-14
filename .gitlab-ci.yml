@@ -236,11 +236,15 @@ publish:probe:
   rules:
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
 
-# Cross-build probe on a GitLab hosted Linux runner. The Windows runner stays the gate; this job
-# only asks one question: can the same single-file Windows exe be built on Linux at all? It fetches
-# the pinned FFmpeg, proves both hashes, runs the same build and publish with EnableWindowsTargeting,
-# and prints the name, size, sha256, file type and the files it wrote. It publishes nothing. If the
-# build cannot produce a complete artifact, it says why and stops.
+# Compile-only check on a GitLab hosted Linux runner. The Windows runner stays the gate. This job
+# asks one question only: does the single-file Windows build compile on Linux at all? It fetches the
+# pinned FFmpeg, proves both hashes, runs the same build and one-file dotnet publish with
+# EnableWindowsTargeting, and prints the name, size, sha256, file type and the files it wrote.
+#
+# It is a check, not a release step: there is no upload, no registry step and no release step in it,
+# and it cannot ship a file. Measured 2026-12-14: the compile passes, but the preparation manifest is
+# written by running the built Windows exe, which a Linux runner cannot start, so the job stops
+# before it publishes anything.
 build:linux-portable:
   stage: package
   needs: []
@@ -256,6 +260,24 @@ build:linux-portable:
     - bash ci/build-linux-portable.sh
   rules:
     - if: '$CI_COMMIT_TAG'
+    - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
+
+# Probe: can the built 300 MB exe leave this PC if it travels in 1 MiB pieces? It takes the exe that
+# is already in C:\ci\artifacts, splits it, uploads the pieces and an index to the package registry,
+# downloads them back and proves the rebuilt file is byte for byte the same. It builds nothing, wires
+# into nothing, accepts no release and is allowed to fail, so it never blocks a pipeline.
+publish:probe-chunked:
+  stage: package
+  needs: []
+  when: manual
+  allow_failure: true
+  timeout: 60m
+  variables:
+    FF_USE_FASTZIP: "true"
+    ARTIFACT_COMPRESSION_LEVEL: "fastest"
+  script:
+    - powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\ci\Send-DqixChunkedProbe.ps1
+  rules:
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
 
 # There is no separate verify job. Its checks run inside package:portable, right after the
