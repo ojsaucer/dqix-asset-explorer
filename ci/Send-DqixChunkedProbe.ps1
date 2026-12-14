@@ -36,6 +36,16 @@ $ErrorActionPreference = 'Stop'
 $ExpectedBytes = 299623254
 $ExpectedSha256 = '6f9d2957fafd317b48f2dff73e0b5178b8022702d28508b531ab69e22f069d8c'
 
+# The job trace needs an API token to read, which this project does not use, so every line also goes
+# to a file on this PC that the owner and the shell can read directly.
+$ReportPath = 'C:\ci\artifacts\chunked-probe-report.txt'
+function Say([string]$Text) {
+    Write-Host $Text
+    try { [IO.File]::AppendAllText($ReportPath, ([string]$Text) + "`r`n") } catch { }
+}
+
+try { Remove-Item -LiteralPath $ReportPath -Force -ErrorAction Stop } catch { }
+
 function Fail([string]$Text) { throw ('CHUNKED PROBE FAILED: ' + $Text) }
 
 function Invoke-Curl([string[]]$Arguments) {
@@ -100,11 +110,11 @@ try {
     if (!(Test-Path -LiteralPath $ExePath -PathType Leaf)) { Fail ('no file at ' + $ExePath + '.') }
     $source = Get-Item -LiteralPath $ExePath
     $sourceHash = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
-    Write-Host 'CHUNKED PROBE'
-    Write-Host ('   file           ' + $source.FullName)
-    Write-Host ('   bytes          ' + $source.Length + '  (expected ' + $ExpectedBytes + ')')
-    Write-Host ('   sha256         ' + $sourceHash)
-    Write-Host ('   expected       ' + $ExpectedSha256)
+    Say 'CHUNKED PROBE'
+    Say ('   file           ' + $source.FullName)
+    Say ('   bytes          ' + $source.Length + '  (expected ' + $ExpectedBytes + ')')
+    Say ('   sha256         ' + $sourceHash)
+    Say ('   expected       ' + $ExpectedSha256)
     if ($source.Length -ne $ExpectedBytes) { Fail ('the file is ' + $source.Length + ' bytes, the expected size is ' + $ExpectedBytes + '.') }
     if ($sourceHash -ne $ExpectedSha256) { Fail ('the file sha256 is ' + $sourceHash + ', the expected sha256 is ' + $ExpectedSha256 + '.') }
 
@@ -114,8 +124,8 @@ try {
     New-Item -ItemType Directory -Path $sendDir -Force | Out-Null
     New-Item -ItemType Directory -Path $backDir -Force | Out-Null
 
-    Write-Host ''
-    Write-Host ('splitting into ' + $PieceBytes + '-byte pieces')
+    Say ''
+    Say ('splitting into ' + $PieceBytes + '-byte pieces')
     $pieces = New-Object System.Collections.Generic.List[object]
     $reader = [IO.File]::OpenRead($ExePath)
     try {
@@ -145,8 +155,8 @@ try {
     if ($pieces.Count -eq 0) { Fail 'the file split into no pieces.' }
     $totalBytes = 0
     foreach ($piece in $pieces) { $totalBytes += $piece.Bytes }
-    Write-Host ('   pieces         ' + $pieces.Count)
-    Write-Host ('   bytes covered  ' + $totalBytes)
+    Say ('   pieces         ' + $pieces.Count)
+    Say ('   bytes covered  ' + $totalBytes)
     if ($totalBytes -ne $source.Length) { Fail ('the pieces cover ' + $totalBytes + ' bytes, the file is ' + $source.Length + '.') }
 
     $indexPath = Join-Path $sendDir 'index.json'
@@ -162,11 +172,11 @@ try {
         Commit        = [string]$env:CI_COMMIT_SHA
     }
     ($indexDocument | ConvertTo-Json -Depth 5) | Set-Content -LiteralPath $indexPath -Encoding ASCII
-    Write-Host ('   index          ' + $indexPath + ' (' + (Get-Item -LiteralPath $indexPath).Length + ' bytes)')
+    Say ('   index          ' + $indexPath + ' (' + (Get-Item -LiteralPath $indexPath).Length + ' bytes)')
 
     $base = $api.TrimEnd('/') + '/projects/' + $project + '/packages/generic/' + $PackageName + '/' + $Version + '/'
-    Write-Host ''
-    Write-Host ('uploading to ' + $base)
+    Say ''
+    Say ('uploading to ' + $base)
 
     $uploadOrder = @()
     $uploadOrder += [pscustomobject]@{ Name = 'index.json'; Path = $indexPath }
@@ -183,16 +193,16 @@ try {
         $result = Start-Upload $item.Path $url $token
         if ($result.Exit -eq 0 -and $result.Http -eq '201') {
             $firstTry++
-            Write-Host ('   ' + $item.Name + '  ' + $bytes + ' B  201  ' + $result.Bytes + ' B sent  ' + $result.Seconds + ' s  first try')
+            Say ('   ' + $item.Name + '  ' + $bytes + ' B  201  ' + $result.Bytes + ' B sent  ' + $result.Seconds + ' s  first try')
             continue
         }
-        Write-Host ('   ' + $item.Name + '  ' + $bytes + ' B  http ' + $result.Http + '  curl ' + $result.Exit + '  failed on the first try')
-        if (![string]::IsNullOrWhiteSpace($result.Said)) { Write-Host ('      said: ' + $result.Said) }
-        Write-Host ('      retrying ' + $item.Name + ' once')
+        Say ('   ' + $item.Name + '  ' + $bytes + ' B  http ' + $result.Http + '  curl ' + $result.Exit + '  failed on the first try')
+        if (![string]::IsNullOrWhiteSpace($result.Said)) { Say ('      said: ' + $result.Said) }
+        Say ('      retrying ' + $item.Name + ' once')
         $retry = Start-Upload $item.Path $url $token
         if ($retry.Exit -eq 0 -and $retry.Http -eq '201') {
             $retried++
-            Write-Host ('   ' + $item.Name + '  ' + $bytes + ' B  201  ' + $retry.Bytes + ' B sent  ' + $retry.Seconds + ' s  on the retry')
+            Say ('   ' + $item.Name + '  ' + $bytes + ' B  201  ' + $retry.Bytes + ' B sent  ' + $retry.Seconds + ' s  on the retry')
             continue
         }
         $failedTwice += $item.Name
@@ -202,11 +212,11 @@ try {
         Fail $detail
     }
 
-    Write-Host ''
-    Write-Host ('uploaded ' + $uploadOrder.Count + ' file(s): ' + $firstTry + ' first try, ' + $retried + ' on a retry, ' + $failedTwice.Count + ' failed twice')
+    Say ''
+    Say ('uploaded ' + $uploadOrder.Count + ' file(s): ' + $firstTry + ' first try, ' + $retried + ' on a retry, ' + $failedTwice.Count + ' failed twice')
 
-    Write-Host ''
-    Write-Host 'downloading every file back and comparing'
+    Say ''
+    Say 'downloading every file back and comparing'
     $different = @()
     $missing = @()
     foreach ($item in $uploadOrder) {
@@ -220,10 +230,10 @@ try {
         $backHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($localHash -ne $backHash) { $different += ($item.Name + ' (' + $localHash + ' sent, ' + $backHash + ' back)') }
     }
-    Write-Host ('   missing on the way back: ' + $missing.Count)
-    foreach ($line in $missing) { Write-Host ('      ' + $line) }
-    Write-Host ('   different on the way back: ' + $different.Count)
-    foreach ($line in $different) { Write-Host ('      ' + $line) }
+    Say ('   missing on the way back: ' + $missing.Count)
+    foreach ($line in $missing) { Say ('      ' + $line) }
+    Say ('   different on the way back: ' + $different.Count)
+    foreach ($line in $different) { Say ('      ' + $line) }
 
     $rebuilt = Join-Path $work 'rebuilt.bin'
     $stream = [IO.File]::Open($rebuilt, [IO.FileMode]::Create, [IO.FileAccess]::Write)
@@ -256,31 +266,31 @@ try {
         $packagePage = ''
     }
 
-    Write-Host ''
-    Write-Host 'RESULT'
-    Write-Host ('   pieces           ' + $pieces.Count + ' pieces plus the index')
-    Write-Host ('   first try        ' + $firstTry)
-    Write-Host ('   on the retry     ' + $retried)
-    Write-Host ('   failed twice     ' + $failedTwice.Count)
-    Write-Host ('   different back   ' + $different.Count)
-    Write-Host ('   rebuilt bytes    ' + $rebuiltItem.Length)
-    Write-Host ('   rebuilt sha256   ' + $rebuiltHash)
-    Write-Host ('   expected sha256  ' + $ExpectedSha256)
-    Write-Host ('   match            ' + $(if ($match) { 'yes' } else { 'no' }))
-    Write-Host ('   package files    ' + $base)
-    if ($packagePage) { Write-Host ('   package page     ' + $packagePage) }
+    Say ''
+    Say 'RESULT'
+    Say ('   pieces           ' + $pieces.Count + ' pieces plus the index')
+    Say ('   first try        ' + $firstTry)
+    Say ('   on the retry     ' + $retried)
+    Say ('   failed twice     ' + $failedTwice.Count)
+    Say ('   different back   ' + $different.Count)
+    Say ('   rebuilt bytes    ' + $rebuiltItem.Length)
+    Say ('   rebuilt sha256   ' + $rebuiltHash)
+    Say ('   expected sha256  ' + $ExpectedSha256)
+    Say ('   match            ' + $(if ($match) { 'yes' } else { 'no' }))
+    Say ('   package files    ' + $base)
+    if ($packagePage) { Say ('   package page     ' + $packagePage) }
 
     if ($different.Count -gt 0) { Fail ('these files came back different: ' + ($different -join '; ')) }
     if ($missing.Count -gt 0) { Fail ('these files did not come back: ' + ($missing -join '; ')) }
     if (!$match) { Fail ('the rebuilt file is ' + $rebuiltItem.Length + ' bytes with sha256 ' + $rebuiltHash + ', which is not the original.') }
 
-    Write-Host ''
-    Write-Host 'CHUNKED PROBE: PASS'
+    Say ''
+    Say 'CHUNKED PROBE: PASS'
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
-    Write-Host ''
-    Write-Host 'CHUNKED PROBE: FAIL'
-    Write-Host $_.Exception.Message
+    Say ''
+    Say 'CHUNKED PROBE: FAIL'
+    Say $_.Exception.Message
     # A thrown error would print a second, confusing dump; set the exit code instead so CI fails
     # the job while the message above stays readable.
     $null = $host.SetShouldExit(1)
