@@ -177,7 +177,7 @@ namespace Dqix.Preparation
         /// <item>the kept-aside folder is gone but the folder and its old record are here means the move
         /// aside never happened: the folder is the old, valid output and is kept;</item>
         /// <item>otherwise this attempt is unfinished: its folders are dropped and the kept-aside folder is
-        /// put back;</item>
+        /// put back, and the older record is kept when it still matches the journal's record hash;</item>
         /// <item>when the kept-aside folder the journal names is gone and the folder is gone too, nothing
         /// can be put back: recovery stops and keeps every byte for inspection.</item>
         /// </list>
@@ -238,14 +238,28 @@ namespace Dqix.Preparation
             }
             else
             {
-                outcome.Action = Directory.Exists(previous) ? "restored-previous" : "dropped-unfinished";
-                outcome.Detail = Directory.Exists(previous)
+                bool restoredPrevious = Directory.Exists(previous);
+                outcome.Action = restoredPrevious ? "restored-previous" : "dropped-unfinished";
+                outcome.Detail = restoredPrevious
                     ? "The unfinished attempt was dropped and the output from before it is back in place."
                     : "The unfinished attempt was dropped; it had no earlier output, so the stage has none.";
                 DeleteFolder(staging);
                 DeleteFolder(target);
-                if (File.Exists(receiptPath)) File.Delete(receiptPath);
-                if (Directory.Exists(previous)) Directory.Move(previous, target);
+                if (restoredPrevious) Directory.Move(previous, target);
+                // The older record still describes the restored output when it is the exact record
+                // the journal saw before this attempt. Keep it so the stage stays verifiable and reusable;
+                // drop it when it is absent or describes the unfinished output instead.
+                bool keepReceipt = false;
+                if (restoredPrevious && !String.IsNullOrEmpty(receiptBefore) && File.Exists(receiptPath))
+                {
+                    try
+                    {
+                        keepReceipt = String.Equals(PreparationIdentityCalculator.HashFile(receiptPath), receiptBefore, StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch (IOException) { keepReceipt = false; }
+                    catch (UnauthorizedAccessException) { keepReceipt = false; }
+                }
+                if (!keepReceipt && File.Exists(receiptPath)) File.Delete(receiptPath);
             }
             if (File.Exists(marker)) File.Delete(marker);
 
