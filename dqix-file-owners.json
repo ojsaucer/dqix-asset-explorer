@@ -52,6 +52,7 @@
                   "DqixAllFilesBrowser.cs":  "A3",
                   "DqixAnimatedExport.cs":  "A3",
                   "DqixArchiveExtraction.cs":  "A1",
+                  "DqixResourceAccess.cs":  "A2",
                   "DqixAreaModelManifest.cs":  "A3",
                   "DqixAreaScenes.cs":  "A3",
                   "DqixAssetCapability.cs":  "A2",

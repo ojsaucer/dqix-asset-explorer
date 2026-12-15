@@ -4982,6 +4982,27 @@
                       "Note":  "Runs -PerformanceProbe on the prepared workspace and writes the eight named numbers to a CSV and a Markdown table. Fails when any of the eight names is missing. A row that needs a window says so in its own row. Measured 2026-12-12: 8 rows, 5 measured, 3 not measured: needs window."
                   },
                   {
+                      "Name":  "Test-DqixResourceAccess.ps1",
+                      "Area":  "archive",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Test-DqixResourceAccess.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-15"
+                                   },
+                      "Note":  "Synthetic gate for the ResourceId read/extract path: FAT, region, gap, NARC, GPC1, GPC2 (including GPC methods 2/3), prefixed .gp1, PAC, count+offset, LZ10 wrapper, nested PAC/prefixed/count+offset ancestors, bounded range with true offsets, EOF truncation, per-call cap, destination/overwrite/workspace refusals, malformed container refusals, an 8300-member NARC and a NARC over 64 MiB. Measured 2026-12-15: 127 checks."
+                  },
+                  {
                       "Name":  "Test-DqixUniversalInventory.ps1",
                       "Area":  "coverage",
                       "Classification":  "rom-free",
