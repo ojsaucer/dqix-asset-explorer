@@ -958,6 +958,31 @@ public static class DqixAreaAssociationReader
         return new MapLink { Area = targets.Count == 1 ? targets[0].Area : null, Group = targets.Count == 1 ? targets[0].Group : null,
             Targets = targets.ToArray(), MapSource = source, MapSHA256 = fingerprint };
     }
+    // Plain reason why map links cannot be resolved, or null when a completed manifest is readable.
+    // A missing or broken manifest is a workspace condition, not a missing match for one map.
+    public static string LinkUnavailableReason(string workspace, string output)
+    {
+        string root;
+        try { root = Root(workspace, output); }
+        catch (Exception error)
+        {
+            return "AREA_MODEL_MANIFEST cannot be used: " + error.Message +
+                " Run Get-DqixAreaModelManifest.ps1 to create a fresh manifest, then reopen the viewer.";
+        }
+        string summary = Path.Combine(root, "dqix-area-model-manifest-summary.json");
+        if (!Directory.Exists(root) || !File.Exists(summary))
+        {
+            string unpacked = String.IsNullOrEmpty(workspace) ? "UNPACKED" : Path.Combine(Path.GetFullPath(workspace), "UNPACKED");
+            return "AREA_MODEL_MANIFEST is missing. Run Get-DqixAreaModelManifest.ps1 -UnpackedDirectory \"" + unpacked +
+                "\" -OutputDirectory \"" + root + "\" once, then reopen the viewer and select the 2D map again.";
+        }
+        try { Summary(root, CancellationToken.None); return null; }
+        catch (Exception error)
+        {
+            return "AREA_MODEL_MANIFEST cannot be read: " + error.Message +
+                " Run Get-DqixAreaModelManifest.ps1 to create a fresh manifest, then reopen the viewer.";
+        }
+    }
     public static Dictionary<string, object> Area(string workspace, string output, string area, CancellationToken token)
     {
         if (String.IsNullOrEmpty(area) || !System.Text.RegularExpressions.Regex.IsMatch(area, "^[A-Za-z0-9_]+$"))

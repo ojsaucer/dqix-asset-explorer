@@ -24,7 +24,7 @@ function Assert([string]$Name,[bool]$Pass){if(!$Pass){throw "FAIL: $Name"};$scri
 function Pump([scriptblock]$Ready,[int]$Seconds=90){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while(!(& $Ready)){
-        [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 15
+        [Windows.Forms.Application]::DoEvents();[Threading.SynchronizationContext]::SetSynchronizationContext($uiSync);Start-Sleep -Milliseconds 15
         if($viewer -and $viewer.MapBrowser -and $viewer.MapBrowser.LastError){throw "Map preview failed: $($viewer.MapBrowser.LastError)"}
         if($clock.Elapsed.TotalSeconds -gt $Seconds){throw 'Map-area auto-select wait timed out.'}
     }
@@ -32,12 +32,12 @@ function Pump([scriptblock]$Ready,[int]$Seconds=90){
 function Control([string]$Name){return $viewer.Controls.Find($Name,$true)[0]}
 function Select-Preview([string]$Identity){
     $viewer.MapBrowser.SelectSource($Identity)
-    Pump { $viewer.MapBrowser.CurrentSource -ceq $Identity -and $viewer.MapBrowser.PreviewReady }
+    Pump { $viewer.MapBrowser.CurrentSource -ceq $Identity -and $viewer.MapBrowser.PreviewReady -and $viewer.MapBrowser.StatusText -like 'Preview only*' }
 }
 function Wait-MapView([string]$Expected,[int]$Seconds=90){
     $clock=[Diagnostics.Stopwatch]::StartNew()
     while($true){
-        [Windows.Forms.Application]::DoEvents()
+        [Windows.Forms.Application]::DoEvents();[Threading.SynchronizationContext]::SetSynchronizationContext($uiSync)
         $mv=$viewer.MapView
         if($mv.CurrentMap -cne $Expected){
             if($clock.Elapsed.TotalSeconds -gt $Seconds){throw "3D map did not load $Expected; selected=$($mv.SelectedMapId); current=$($mv.CurrentMap); status=$($mv.StatusLine)"}
@@ -52,7 +52,7 @@ function Wait-MapView([string]$Expected,[int]$Seconds=90){
 $startupClock=[Diagnostics.Stopwatch]::StartNew()
 $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $CheckpointPath -CacheDirectory (Join-Path $run 'startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
 $startupMs=$startupClock.ElapsedMilliseconds
-[Threading.SynchronizationContext]::SetSynchronizationContext([Windows.Forms.WindowsFormsSynchronizationContext]::new())
+$uiSync=[Windows.Forms.WindowsFormsSynchronizationContext]::new(); [Threading.SynchronizationContext]::SetSynchronizationContext($uiSync)
 $mapRoot=$startup.DataWorkspace
 $realMapFolder=Join-Path $mapRoot 'UNPACKED\data\data\map'
 $tempWorkspace=Join-Path $run 'workspace'
@@ -111,6 +111,7 @@ try{
     Select-Preview 'data\pack_lv5\minimap.gp2 > F20M0001.obg';Pump {$viewer.MapBrowser.StatusText -like '*No 3D map selected*'}
     Assert 'Blocked F20 map reports the blocker plainly without drawing a 3D map' ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.StatusLine -like '*F20 (3D blocked: Missing BMBL shared texture bank*' -and !$viewer.MapView.Ready -and $null -eq $viewer.MapView.LastError -and @([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 0)
     Select-Preview 'data\pack_lv5\minimap.gp2 > name0.obg'
+    Pump {$viewer.MapView.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $viewer.MapBrowser.StatusText -like '*No matching 3D map area.*'}
     Assert ("UI-only minimap under auto-select shows no matching area without an error [sel={0} cur={1} ready={2} status='{3}' mb='{4}' err={5}]" -f $viewer.MapView.SelectedMapId,$viewer.MapView.CurrentMap,$viewer.MapView.Ready,$viewer.MapView.StatusLine,$viewer.MapBrowser.StatusText,$viewer.MapView.LastError) ($null -eq $viewer.MapView.SelectedMapId -and $viewer.MapView.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and $viewer.MapBrowser.StatusText -like '*No matching 3D map area.*' -and $null -eq $viewer.MapView.LastError)
     $auto.Checked=$false;[Windows.Forms.Application]::DoEvents()
     $autoPrefs=[DqixViewerPreferences]::new((Join-Path $run 'preferences'))
@@ -129,5 +130,55 @@ try{
     $remembered=$second.Controls.Find('AutoSelect3DMap',$true)[0]
     Assert 'A new viewer keeps the remembered auto-select option on' ($remembered.Checked -and $second.MapBrowser.AutoSelect3DMap)
 }finally{$second.Dispose()}
+# Reproduce Jay's workspace: no AREA_MODEL_MANIFEST in the workspace and none named by the environment.
+$savedManifest=$env:DQIX_AREA_MODEL_MANIFEST
+$fault=$null
+try{
+    $env:DQIX_AREA_MODEL_MANIFEST=$null
+    $realCodeDirectory=$library.ModelOptions.CodeDirectory
+    $realConverterPath=$library.ModelOptions.ConverterPath
+    $emptyCode=Join-Path $run 'empty-code';[void][IO.Directory]::CreateDirectory($emptyCode)
+    foreach($helperName in $library.ModelOptions.HelperHashes.Keys){Copy-Item -LiteralPath (Join-Path $realCodeDirectory $helperName) -Destination (Join-Path $emptyCode $helperName)}
+    $converterCandidate=Join-Path $realCodeDirectory 'apicula-latest-windows\apicula.exe'
+    if(Test-Path -LiteralPath $converterCandidate -PathType Leaf){$library.ModelOptions.ConverterPath=$converterCandidate}
+    $library.ModelOptions.CodeDirectory=$emptyCode
+    $fault=[DqixTextureViewer]::new($library,(Join-Path $run 'fault\selections-missing-manifest'))
+    $fault.SuppressErrorDialogs=$true;$fault.AttachMaps($startup.Maps)
+    $fault.Show();Pump {$fault.PageReady}
+    $fault.NavigateTo('Maps')
+    $faultAuto=$fault.Controls.Find('AutoSelect3DMap',$true)[0]
+    Assert 'A manifest-free workspace shows the Auto-select 3D map switch off by default' ($null -ne $faultAuto -and $faultAuto -is [Windows.Forms.CheckBox] -and !$faultAuto.Checked -and !$fault.MapBrowser.AutoSelect3DMap)
+    $fault.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > C01M0001.obg')
+    Pump {$fault.MapBrowser.CurrentSource -ceq 'data\pack_lv5\minimap.gp2 > C01M0001.obg' -and $fault.MapBrowser.PreviewReady -and $fault.MapBrowser.StatusText -like 'Preview only*'}
+    Assert 'The manifest-free workspace still previews the 2D C01 minimap' ($fault.MapBrowser.PreviewReady -and !$fault.MapBrowser.LastError)
+    Assert 'With auto-select off the 3D panel stays unchanged in the manifest-free workspace' ($null -eq $fault.MapView.SelectedMapId -and $fault.MapView.StatusLine -notlike '*AREA_MODEL_MANIFEST*')
+    Assert 'The 3D map panel itself lists and draws C01 in the manifest-free workspace with auto-select off' ($fault.MapView.HasMap('C01') -and $fault.MapView.SelectMap('C01'))
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while($true){
+        [Windows.Forms.Application]::DoEvents()
+        if($fault.MapView.CurrentMap -ceq 'C01' -and $fault.MapView.Ready){break}
+        if($fault.MapView.Failed){throw "Manual C01 3D map failed: $($fault.MapView.LastError)"}
+        if($clock.Elapsed.TotalSeconds -gt 90){throw "Manual C01 3D map not ready: $($fault.MapView.StatusLine)"}
+        Start-Sleep -Milliseconds 20
+    }
+    Assert 'The manifest-free workspace 3D panel status reports C01 drawn' ($fault.MapView.CurrentMap -ceq 'C01' -and $fault.MapView.SelectedMapId -ceq 'C01' -and $fault.MapView.Ready -and $fault.MapView.StatusLine -like 'C01:*loaded in*')
+    $faultAuto.Checked=$true
+    $faultClock=[Diagnostics.Stopwatch]::StartNew()
+    while($true){
+        [Windows.Forms.Application]::DoEvents()
+        if($fault.MapView.StatusLine -like 'No 3D map selected:*AREA_MODEL_MANIFEST is missing*' -and $fault.MapBrowser.StatusText -like '*AREA_MODEL_MANIFEST is missing*'){break}
+        if($faultClock.Elapsed.TotalSeconds -gt 15){break}
+        Start-Sleep -Milliseconds 20
+    }
+    $faultMessage=$fault.MapView.StatusLine
+    Assert "Auto-select in the manifest-free workspace explains the missing manifest instead of saying no match [status='$faultMessage']" ($null -eq $fault.MapView.SelectedMapId -and !$fault.MapView.Ready -and $null -eq $fault.MapView.LastError -and $faultMessage -like 'No 3D map selected:*AREA_MODEL_MANIFEST is missing*' -and $faultMessage.Contains('Get-DqixAreaModelManifest.ps1') -and $faultMessage.Contains((Join-Path $tempWorkspace 'UNPACKED')) -and $faultMessage.Contains((Join-Path $tempWorkspace 'AREA_MODEL_MANIFEST')) -and $fault.MapBrowser.StatusText.Contains($faultMessage))
+    Assert 'The manifest-free workspace map browser names the missing manifest link problem' ($fault.MapBrowser.CurrentAreaLinkProblem -like '*AREA_MODEL_MANIFEST is missing*' -and $fault.MapBrowser.CurrentAreaLinkProblem.Contains('Get-DqixAreaModelManifest.ps1'))
+    Write-Host "INFO: manifest-free fault status: $faultMessage"
+}finally{
+    if($null -ne $fault){$fault.Close();$fault.Dispose()}
+    $env:DQIX_AREA_MODEL_MANIFEST=$savedManifest
+    if($realCodeDirectory){$library.ModelOptions.CodeDirectory=$realCodeDirectory}
+    $library.ModelOptions.ConverterPath=$realConverterPath
+}
 foreach($path in $protected.Keys){Assert "Protected source unchanged: $([IO.Path]::GetFileName($path))" ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ceq $protected[$path])}
 Write-Host "INFO: startup $startupMs ms; $checks map-area auto-select real-data checks passed. Artifacts: $run"
