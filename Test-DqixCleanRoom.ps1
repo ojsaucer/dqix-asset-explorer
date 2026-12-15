@@ -25,6 +25,19 @@ $prepared = Read-DqixPreparedWorkspace (Get-DqixRomScope $dataRoot $romHash) $ro
 if (!$prepared) { throw 'Clean-room preparation did not produce a verified checkpoint receipt.' }
 $checkpoint = Get-Content -LiteralPath $prepared.Checkpoint -Raw | ConvertFrom-Json
 if ($checkpoint.Status -cne 'validated' -or !$checkpoint.ArtifactValidated -or $checkpoint.CanonicalAssets -lt 1 -or $checkpoint.Occurrences -lt 1) { throw 'Clean-room catalog is empty or unvalidated.' }
+# The retail USA YDQE ROM has a fixed expected library: 16,026 canonical assets and 21,042
+# occurrences. The Nitro candidate half is produced only when the pinned apicula tool runs during
+# automatic preparation; without it the counts fall to 9,505 / 11,821. A lower count is a failed
+# clean-room preparation, not an accepted workspace.
+$expectedAssets = 16026
+$expectedOccurrences = 21042
+if ($checkpoint.CanonicalAssets -ne $expectedAssets -or $checkpoint.Occurrences -ne $expectedOccurrences) {
+    throw ("Clean-room checkpoint counts are {0} assets and {1} occurrences; the expected retail-ROM counts are {2} assets and {3} occurrences. A fresh preparation must reach both counts before it can pass." -f $checkpoint.CanonicalAssets, $checkpoint.Occurrences, $expectedAssets, $expectedOccurrences)
+}
+$contextReview = Join-Path $prepared.DataWorkspace 'TEXTURE_CONTEXT\review.csv'
+if (!(Test-Path -LiteralPath $contextReview -PathType Leaf)) { throw 'Clean-room preparation wrote no TEXTURE_CONTEXT\review.csv.' }
+$toolFailures = @(Select-String -LiteralPath $contextReview -SimpleMatch -Pattern 'The Nitro metadata tool could not be started' -ErrorAction SilentlyContinue)
+if ($toolFailures.Count -gt 0) { throw ("Clean-room preparation could not start the Nitro metadata tool (apicula) in {0} review row(s); the fresh workspace is incomplete." -f $toolFailures.Count) }
 if(!$checkpoint.PSObject.Properties['ResourcePackages']){throw 'Clean-room checkpoint omitted ROM-generated fonts/symbols.'}
 . "$PSScriptRoot\DqixResourcePackages.ps1"
 Confirm-DqixResourcePackages $prepared.DataWorkspace $romHash $checkpoint.ResourcePackages

@@ -1027,7 +1027,24 @@
                                      "Workspace":  true,
                                      "UiSwitch":  false
                                  },
-                      "Note":  "Requires the supported USA YDQE ROM; never run unattended by the gate."
+                      "Note":  "Requires the supported USA YDQE ROM; never run unattended by the gate. Now also requires exactly 16,026 canonical assets and 21,042 occurrences in the fresh checkpoint and no missing Nitro tool row in TEXTURE_CONTEXT\\review.csv."
+                  },
+                  {
+                      "Name":  "Test-DqixFreshPreparationCounts.ps1",
+                      "Area":  "release",
+                      "Classification":  "fresh-rom",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "USA YDQE ROM",
+                                            "Portable single-file executable"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Runs the portable exe with -Prepare into a new workspace and requires exit 0, Complete: True, 12 executed stages, checkpoint CanonicalAssets 16026 and Occurrences 21042, pinned apicula in Runtime\\tools, and zero missing-tool review rows. Never run unattended by the gate."
                   },
                   {
                       "Name":  "Test-DqixContactSheet.ps1",
