@@ -39,8 +39,8 @@ Add-Type -Path @(
     (Join-Path $root 'DqixNarc.cs'),
     (Join-Path $root 'DqixGraphics.cs'),
     (Join-Path $root 'DqixRomImport.cs'),
-    (Join-Path $PSScriptRoot 'DqixRomCensus.cs'),
-    (Join-Path $PSScriptRoot 'DqixUniversalInventory.cs')
+    (Join-Path $root 'DqixCensusRules.cs'),
+    (Join-Path $root 'DqixUniversalInventory.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Drawing') -ErrorAction Stop
 
 $started = Get-Date

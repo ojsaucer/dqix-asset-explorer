@@ -37,7 +37,7 @@ function WithChange([string[]]$Names){
 }
 $base=Identity $hashes $rom
 $registry=Get-DqixPreparationRegistry
-$expectedStages=@('extraction','recovery','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint')
+$expectedStages=@('extraction','recovery','fonts','symbols','textures','2d','maps','candidates','context','metadata','library','checkpoint','inventory')
 Assert (@($registry.Keys).Count -eq $expectedStages.Count) 'Registry stage count changed without updating this acceptance matrix.'
 foreach($stage in $expectedStages){Assert ($registry.Contains($stage)) "Registry lost stage $stage"}
 Assert ($base.StageKeys.Count -eq $expectedStages.Count) 'Stage key count differs from the registry.'

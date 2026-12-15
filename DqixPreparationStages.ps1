@@ -151,6 +151,13 @@ function Get-DqixPreparationRegistry {
         Files     = @($declared + @('DqixGraphics.cs', 'DqixTextureCatalog.cs',
             'DqixPreparationFiles.cs'))
     }
+    $stages['inventory'] = [pscustomobject]@{
+        Directory = 'UNIVERSAL_INVENTORY'
+        Upstream  = @('extraction')
+        Files     = @($declared + @('DqixUniversalInventory.cs', 'DqixCensusRules.cs', 'DqixRomImport.cs',
+            'DqixLzDecompressor.cs', 'DqixNarc.cs', 'DqixGpcVerifier.cs', 'DqixGraphics.cs',
+            'DqixAssetContainers.cs', 'DqixGp2Extractor.cs'))
+    }
     return $stages
 }
 

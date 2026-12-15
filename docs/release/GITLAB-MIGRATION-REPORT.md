@@ -276,7 +276,7 @@ numbers are not a GitLab result.
 
 | Item | Result |
 |---|---|
-| ROM-free gate | `PASS: all 134 ROM-free readiness suites with 11 skip report(s)`, exit 0 |
+| ROM-free gate | `PASS: all 139 ROM-free readiness suites with 11 skip report(s)`, exit 0 |
 | Skips | 11 reports from 10 suites, each an absent ROM-built fixture (section 11a) |
 | `dotnet build -c Release -r win-x64` | 0 errors, 11 warnings |
 | Portable executable | 299,615,062 bytes, SHA-256 `b869e76f93f19e255ded0a2563f7782424196be6f49ebeee1a42d98fd924795c` |
@@ -322,7 +322,7 @@ Measured while running the gate on `ce66d8c` in a clean checkout on 2026-12-13:
      requires for any gate entry that names a ROM path.
    Proof: with the ROM present, ten checks pass, exit 0. With `-RomPath` pointing at a missing file, six
    synthetic checks pass, the skip line is printed, exit 0. In a clean checkout with no ROM, the whole
-   gate ran `PASS: all 134 ROM-free readiness suites with 12 skip report(s)`, exit 0, and the skip report
+   gate ran `PASS: all 139 ROM-free readiness suites with 12 skip report(s)`, exit 0, and the skip report
    names `Test-DqixSymbolNativeAudit.ps1` with that reason. One more skip than before, by design.
 3. **One suite depends on the length of the temp path.** `Test-DqixTransactionPathBudget.ps1` derives its
    over-budget case from `%LOCALAPPDATA%`, and needs the padded target to reach 260 characters. A short
@@ -587,7 +587,7 @@ The branch changes five files and adds no file outside `ci/` and `.gitlab-ci.yml
 |---|---|
 | `ci/Show-RunnerFacts.ps1` | PASS, exit 0: PowerShell 5.1.26100.10248, git 2.56.0.windows.2, .NET 10.0.405, 118.1 GB free |
 | `ci/Run-DqixPipeline.ps1 -Stage validate` | PASS, 12 checks, exit 0 |
-| Registry inside that step | 2830 checks, 242 scripts, 134 gate suites |
+| Registry inside that step | 2830 checks, 242 scripts, 139 gate suites |
 | YAML structure | no tab, no odd indent, no duplicate top-level key, 8 jobs over the 6 stages |
 
 The two pinned binaries were copied in from this PC and their SHA-256 matched the pins

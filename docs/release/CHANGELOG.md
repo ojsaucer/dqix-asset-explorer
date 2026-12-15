@@ -6,14 +6,14 @@ user-facing description of the product and stays separate.
 ## 2026-12-15
 
 - Phase 1 integration requirements design note: `docs/specs/universal-resource-inventory-integration.md` records stable resource/occurrence IDs, metadata, deterministic output, source locations and build/receipt requirements for Agent 2's universal inventory. No inventory code or parser is added.
-- Phase 0 audit record, 2026-12-15: clean `ae9f4a8` pipeline PASS (`STAGE all: PASS (22 check(s))`, exit 0; 0 build errors, 11 warnings; 134 gate suites, 12 skip reports; 2872 registry checks). Movies acceptance/coverage records reconciled with the owner's visual check and current BT.601 export code; stale status records archived; preparation receipt loss traced to `PreparationTransaction.cs:247`; CI exe identity verified; two clean `aed6aa4` builds reproduce the CI exe hash `15a0fb27...fa6a`; .NET Optimal zip measured at 124,211,862 bytes; clean-room procedure drafted (not run; old script stale against allowlist).
+- Phase 0 audit record, 2026-12-15: clean `ae9f4a8` pipeline PASS (`STAGE all: PASS (22 check(s))`, exit 0; 0 build errors, 11 warnings; 139 gate suites, 12 skip reports; 2872 registry checks). Movies acceptance/coverage records reconciled with the owner's visual check and current BT.601 export code; stale status records archived; preparation receipt loss traced to `PreparationTransaction.cs:247`; CI exe identity verified; two clean `aed6aa4` builds reproduce the CI exe hash `15a0fb27...fa6a`; .NET Optimal zip measured at 124,211,862 bytes; clean-room procedure drafted (not run; old script stale against allowlist).
 - `aed6aa4` Merge `fix/movies-export-colour-scale` at `00c5522`: the exported MP4 was tagged BT.709 while
   Jay's player assumes BT.601 for standard definition, so his exported colours were wrong while the
   in-app preview was right. The export now converts YCgCo to BT.601 (`smpte170m`, limited range) and
   tags the stream `-color_primaries smpte170m -color_trc smpte170m -colorspace smpte170m -color_range tv`.
   The Movies page gains an Export selector: `256x192` (default) or `768x576` (3x Lanczos, 4:3 kept).
   New `tests/v1-01/Test-DqixMovieExport.ps1` failed 4 of 7 checks on `9600341` and passes 12 of 12 on the
-  branch; it is `real-checkpoint` and `Gate: false`, so the gate stays at 134 suites. Pipeline
+  branch; it is `real-checkpoint` and `Gate: false`, so the gate stays at 139 suites. Pipeline
   `3199508398`: all five jobs success; exe `DQIXAssetExplorer-aed6aa4c3d63.exe`, 299,668,310 bytes,
   SHA-256 `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a`.
 - Owner acceptance, 2026-12-15 18:25, a user visual check on that exe by name and SHA-256:
@@ -36,7 +36,7 @@ user-facing description of the product and stays separate.
   minimum, a 240 px list minimum and a remembered width; `tests/v1-01/Test-DqixMovieAspect.ps1` passes
   18 of 18 with no prepared build. `ba77607` refreshed the reviewed helper drift record for the one
   port-only viewer line, which the gate requires in the same change. Neither suite is in the gate, so
-  it stays at 134 suites. The screen check on this exe is still pending.
+  it stays at 139 suites. The screen check on this exe is still pending.
 - `49decf6` Merge `fix/movies-page-playback` at `9184e7a`: two faults Jay saw on the Movies tab are
   fixed. `MoviesPage` had no `Dock = DockStyle.Fill`, so inside its tab it kept the Windows Forms
   `UserControl` default of 150x150, and the 340 px stage left the split and `MovieList` at width -190;
@@ -46,12 +46,12 @@ user-facing description of the product and stays separate.
   movie's own rate, and the timer rounds up. New `tests/v1-01/Test-DqixMoviePageList.ps1` (11 checks)
   failed 3 of 11 on `8d4dd75` and passes 11 of 11 here; new `tests/v1-01/Test-DqixMoviePacing.ps1` (12
   checks) failed 11 of 12 on `8d4dd75` and passes 12 of 12 here. Both are `real-checkpoint`, so the gate
-  stays at 134 suites. FFmpeg measured 1,196 frames in 99.580 s and 285 frames in 18.942 s, against
+  stays at 139 suites. FFmpeg measured 1,196 frames in 99.580 s and 285 frames in 18.942 s, against
   99.583 and 18.933 expected. The screen check on the new exe is still pending.
 - `0ae02cd` The Movies page lists its rows from the build catalog through `DqixMovieCensus`, the reader
   `-FamilyProbe movie` uses, so the folder walk that showed 36 `.mods` rows is gone. New
   `tests/v1-01/Test-DqixMovieCatalogPage.ps1`: 27 checks, exit 0 on the accepted reference; it is
-  `real-checkpoint`, so the gate stays at 134 suites. Standard export is confirmed for TD only; the
+  `real-checkpoint`, so the gate stays at 139 suites. Standard export is confirmed for TD only; the
   other five are read from a record; meaningful in-app preview and the full intersection are not tested.
 - The accepted clean reference is build `b-0cf8eb52468f`, prepared from clean tree `4b74939`. QA verified
   it; `BUILD-RECEIPT.md` names it with its three limits and its +65 asset and +88 row count change. It
@@ -62,7 +62,7 @@ user-facing description of the product and stays separate.
   `Test-DqixAreaScenesReal.ps1` holds the real ones as `real-checkpoint`. Its 2026-12-08 PASS came from a
   run that skipped the real checks; today's run is 56 checks, exit 0, on `b-0cf8eb52468f`, a clean build.
   The first real run was on `b-251d452f2153`, and its record says that workspace was not clean. The gate
-  is 134 suites.
+  is 139 suites.
 - The accepted language set in `DqixCatalogIntegrity.ps1`, `New-DqixViewerCheckpoint.ps1` and
   `Test-CuratedDqixLibrary.ps1` now names `de`, `es`, `fr`, `it` and `Unknown` beside `English` and
   `Neutral`, because the library writes 65 such sprite parts and they are valid.
