@@ -277,8 +277,20 @@ public static class DqixMovieTools
             // Only the application's own executable can run the helper. A host that compiled this
             // helper into another program (Windows PowerShell, a test host) or a dll started directly
             // (dotnet app.dll) gives another executable path, which would start the wrong program.
+            // A published artifact is renamed with its commit suffix by ci/Save-DqixArtifact.ps1
+            // (DQIXAssetExplorer-<12 hex>.exe), so that exact artifact name is accepted too.
             System.Reflection.Assembly self = typeof(DqixMovieTools).Assembly;
-            if (!String.Equals(Path.GetFileNameWithoutExtension(exe), self.GetName().Name, StringComparison.OrdinalIgnoreCase)) return;
+            string selfName = self.GetName().Name;
+            string fileName = Path.GetFileNameWithoutExtension(exe);
+            bool ownName = String.Equals(fileName, selfName, StringComparison.OrdinalIgnoreCase);
+            bool artifactName = fileName.Length == selfName.Length + 13
+                && fileName.StartsWith(selfName + "-", StringComparison.OrdinalIgnoreCase);
+            if (artifactName)
+            {
+                for (int digit = selfName.Length + 1; digit < fileName.Length; digit++)
+                    if (!Uri.IsHexDigit(fileName[digit])) { artifactName = false; break; }
+            }
+            if (!ownName && !artifactName) return;
             string arguments = "-SweepStagedFolder \"" + stage.Replace("\"", "\\\"") + "\" -Owner "
                 + Process.GetCurrentProcess().Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
             ProcessStartInfo info = new ProcessStartInfo(exe, arguments);

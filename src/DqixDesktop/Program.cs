@@ -3416,7 +3416,9 @@ namespace Dqix
         {
             try
             {
-                string full = Path.GetFullPath(folder).TrimEnd('\\', '/');
+                string full;
+                try { full = Dqix.Preparation.AtomicFile.Resolve(folder).TrimEnd('\\', '/'); }
+                catch (Exception) { return 2; }
                 string name = Path.GetFileName(full);
                 if (name == null || name.Length != 32) return 2;
                 foreach (char digit in name) if (!Uri.IsHexDigit(digit)) return 2;
@@ -3433,7 +3435,15 @@ namespace Dqix
                 while (owner > 0 && Directory.Exists(full) && OwnerAlive(owner)) Thread.Sleep(400);
                 for (int attempt = 0; attempt < 40 && Directory.Exists(full); attempt++)
                 {
-                    try { Directory.Delete(full, true); } catch (Exception) { }
+                    // Refuse a path that became a link or gained a linked ancestor while waiting.
+                    try { Dqix.Preparation.AtomicFile.Resolve(full); }
+                    catch (Exception) { return 2; }
+                    try
+                    {
+                        if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) return 2;
+                        Directory.Delete(full, true);
+                    }
+                    catch (Exception) { }
                     if (Directory.Exists(full)) Thread.Sleep(250);
                 }
                 return Directory.Exists(full) ? 1 : 0;
