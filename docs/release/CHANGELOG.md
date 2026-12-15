@@ -5,6 +5,7 @@ user-facing description of the product and stays separate.
 
 ## 2026-12-15
 
+- Phase 1 integration requirements design note: `docs/specs/universal-resource-inventory-integration.md` records stable resource/occurrence IDs, metadata, deterministic output, source locations and build/receipt requirements for Agent 2's universal inventory. No inventory code or parser is added.
 - Phase 0 audit record, 2026-12-15: clean `ae9f4a8` pipeline PASS (`STAGE all: PASS (22 check(s))`, exit 0; 0 build errors, 11 warnings; 134 gate suites, 12 skip reports; 2872 registry checks). Movies acceptance/coverage records reconciled with the owner's visual check and current BT.601 export code; stale status records archived; preparation receipt loss traced to `PreparationTransaction.cs:247`; CI exe identity verified; two clean `aed6aa4` builds reproduce the CI exe hash `15a0fb27...fa6a`; .NET Optimal zip measured at 124,211,862 bytes; clean-room procedure drafted (not run; old script stale against allowlist).
 - `aed6aa4` Merge `fix/movies-export-colour-scale` at `00c5522`: the exported MP4 was tagged BT.709 while
   Jay's player assumes BT.601 for standard definition, so his exported colours were wrong while the
