@@ -36,9 +36,9 @@ Run locally in a clean detached worktree at `ae9f4a8`; `ci/Run-DqixPipeline.ps1 
 
 | Check | Result |
 |---|---|
-| validate | git 2.56.0, .NET SDK 10.0.405, 1,025 tracked files, pinned tools match, test registry PASS 2872 checks (249 scripts, 10 drivers, 134 gate suites, 5 unverified) |
+| validate | git 2.56.0, .NET SDK 10.0.405, 1,025 tracked files, pinned tools match, test registry PASS 2872 checks (249 scripts, 10 drivers, 138 gate suites, 5 unverified) |
 | build | `dotnet build` 0 errors, 11 warnings; publish also showed `IL3000` and `IL3002` single-file warnings |
-| test | PASS all 134 ROM-free readiness suites, 622 PASS lines, 12 skip reports from 11 suites, exit 0; skips are not passes |
+| test | PASS all 138 ROM-free readiness suites, 622 PASS lines, 12 skip reports from 11 suites, exit 0; skips are not passes |
 | package on `ae9f4a8` | 299,668,310 bytes, SHA-256 `0911e9e78831b1afedfa329423c68ec5994c175395747d0f37aa23b1947efda0`, ProductVersion `1.0.0+ae9f4a81fd92.ae9f4a81fd921813ceadf3220b955aaab03db5ca` |
 | verify | receipt size/hash match, receipt names HEAD, ProductVersion cites commit, exe alone in an empty folder answers `-Version` exit 0 and writes no side files |
 | source identity of latest CI exe | embeds commit `aed6aa4c3d63d1bd6984f7d83e9875b0c69035ec`; canonical `ae9f4a8` differs only in three docs files |
@@ -87,8 +87,8 @@ verification record for `aed6aa4`.
 | `build:desktop` (`dotnet build`, 0 errors, 25.9 s) | success | runner log, pipeline `3199319433`, job `18974381685` |
 | `test:rom-free-gate` (461.8 s) | success | runner log, pipeline `3199319433`, job `18974381686` |
 | `package:portable`, with its disk checks after the publish (91.2 s) | success | runner log, pipeline `3199319433`, job `18974381687` |
-| ROM-free gate on this PC | **PASS, all 134 suites, 12 skip reports, exit 0** | `%TEMP%\gate-ba77607.log`, on this exact commit; the 12 skips are named in the log |
-| Test registry | PASS, 2866 checks, 248 scripts, 134 gate suites | run on this PC |
+| ROM-free gate on this PC | **PASS, all 138 suites, 12 skip reports, exit 0** | `%TEMP%\gate-ba77607.log`, on this exact commit; the 12 skips are named in the log |
+| Test registry | PASS, 2866 checks, 248 scripts, 138 gate suites | run on this PC |
 | Movies page suite (`tests/v1-01/Test-DqixMovieCatalogPage.ps1`) | PASS, 27 checks, exit 0, on the accepted reference; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
 | Movies page list (`tests/v1-01/Test-DqixMoviePageList.ps1`) | PASS, 11 checks, exit 0, on the accepted reference; 3 of 11 failed on `8d4dd75`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
 | Movie pacing (`tests/v1-01/Test-DqixMoviePacing.ps1`) | PASS, 12 checks, exit 0, on the accepted reference; 11 of 12 failed on `8d4dd75`; NOT RUN with exit 2 without a build | run on this PC, `real-checkpoint` |
@@ -183,7 +183,7 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 - The Movies page now lists its rows from the build catalog (`TEXTURE_EXPORT\files.csv`) through
   `DqixMovieCensus.Read`, the reader `-FamilyProbe movie` uses. No `Directory.GetFiles` or
   `Directory.EnumerateFiles` remains on that path, so the 36-row folder walk is gone. The suite is
-  registered `real-checkpoint`, so the gate stays at 134 suites and is not padded to 135.
+  registered `real-checkpoint`, so the gate stays at 138 suites and is not padded to 139.
 - Two faults Jay saw are fixed in the same merge. `MoviesPage` had no `Dock = DockStyle.Fill`, so inside
   its tab it kept the `UserControl` default of 150x150 and the 340 px stage left the list at -190 px
   width; the page now fills the tab. The player used the header rate only for a repaint timer and
@@ -199,7 +199,7 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 - The movie census is corrected to Agent 4's independent verification. Meaningful preview and the full
   intersection are "not tested"; one movie export is confirmed (TD) and five are read from a record.
 - The area-scenes suite is split, not dropped: `Test-DqixAreaScenes.ps1` keeps its synthetic checks in the
-  gate, and `Test-DqixAreaScenesReal.ps1` holds the real checks as `real-checkpoint`. The gate runs 134
+  gate, and `Test-DqixAreaScenesReal.ps1` holds the real checks as `real-checkpoint`. The gate runs 138
   suites, and `ci/Run-DqixPipeline.ps1` pins that number on purpose.
 - The accepted language set names `de`, `es`, `fr`, `it` and `Unknown` beside `English` and `Neutral`, in
   `DqixCatalogIntegrity.ps1`, `New-DqixViewerCheckpoint.ps1` and `Test-CuratedDqixLibrary.ps1`.

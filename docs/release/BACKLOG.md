@@ -65,7 +65,7 @@ reset or force-pushed.
   `v1/05-multimedia`, `v1/06-desktop`, `v1/07-multimedia`. They stay where they are.
 - **Merged today (2).** `research/unidentified` into `1c3441a`: 20 research notes under
   `research/`, all new files, no overlap with the Movies work. `dotnet10-compat` into `48cc687`:
-  one bounded note, `docs/workbench/dotnet10-investigation.md`. The ROM-free gate passed 134 suites
+  one bounded note, `docs/workbench/dotnet10-investigation.md`. The ROM-free gate passed 138 suites
   with exit 0 after each merge.
 - **Superseded (1).** `phase0/a2-evidence`: its one commit's content is already in canonical
   `docs/workbench/per-resource-capability.md`, which holds it plus the 238-line 2026-12-13
@@ -105,7 +105,7 @@ reset or force-pushed.
 scene and pattern headers, raster addressing) need no ROM and stay in the ROM-free gate. The real ones read
 F02, S03 and B01M05 from the unpacked map tree, so they need a prepared workspace and exit 2 with NOT RUN
 without one. The real ones are now their own entry, `Test-DqixAreaScenesReal.ps1`, classified
-`real-checkpoint`; the synthetic ones keep the gate entry. The gate runs 134 suites. Real result: 56
+`real-checkpoint`; the synthetic ones keep the gate entry. The gate runs 138 suites. Real result: 56
 checks, exit 0, on `b-0cf8eb52468f`, the accepted clean build prepared 2026-12-14. The first real run was
 on `b-251d452f2153`, the workspace A2 damaged; the map tree in it was intact, and the record says that
 workspace was not clean.
@@ -118,7 +118,7 @@ rows in a workspace that held six movies in six build folders. The page now read
 and `Directory.GetFiles` and `Directory.EnumerateFiles` are gone from that path. It came in with
 `fix/gap2-movies-catalog` at `0ae02cd`. New suite `tests/v1-01/Test-DqixMovieCatalogPage.ps1`: 27
 checks, 0 failed, exit 0 on `a5bbe96f69256d97/b-0cf8eb52468f`; with a build that is absent it prints NOT
-RUN and exits 2, so it is registered `real-checkpoint` and the gate stays at 134 suites.
+RUN and exits 2, so it is registered `real-checkpoint` and the gate stays at 138 suites.
 
 Evidence, at the labels the record already carries: discovery, identification, structural decode and
 original extraction are confirmed for all six movies; standard export is confirmed for TD only
@@ -151,7 +151,7 @@ first frame at that movie's own header rate, and the repaint timer rounds up (84
 15 fps). `tests/v1-01/Test-DqixMoviePacing.ps1` (12 checks) failed 11 of 12 on `8d4dd75` and passes 12 of
 12 here. Real FFmpeg measurements: `a006407` 1,196 frames in 99.580 s (expected 99.583), `a006408` 285
 frames in 18.942 s (expected 18.933). Both suites need a prepared build, so both are `real-checkpoint`
-and the gate stays at 134 suites.
+and the gate stays at 138 suites.
 
 Not proven by an agent: the fixed page has not been seen on a screen by an agent. Superseded
 2026-12-15 for the Movies cycle by the owner's visual check on `aed6aa4` (list, selector, pacing

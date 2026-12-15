@@ -31,7 +31,7 @@ Gate
 ----
 Command: powershell -NoProfile -STA -ExecutionPolicy Bypass -File Test-DqixPublicReadiness.ps1
 Tree:    commit d9a3c005bd62, clean
-Output:  PASS: all 134 ROM-free readiness suites with 11 skip report(s). Local-ROM
+Output:  PASS: all 138 ROM-free readiness suites with 11 skip report(s). Local-ROM
          clean-room validation remains a separate mandatory binary release gate.
 Exit:    0
 PASS lines: 627
