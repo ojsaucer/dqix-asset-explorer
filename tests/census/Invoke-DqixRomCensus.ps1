@@ -12,8 +12,12 @@ $romPath = (Resolve-Path $Rom).Path
 if (-not (Test-Path -LiteralPath $Out)) { New-Item -ItemType Directory -Path $Out -Force | Out-Null }
 $outPath = (Resolve-Path -LiteralPath $Out).Path
 
-Add-Type -Path (Join-Path $PSScriptRoot 'DqixRomCensus.cs') `
-    -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Add-Type -Path @(
+    (Join-Path $root 'DqixLzDecompressor.cs'),
+    (Join-Path $root 'DqixCensusRules.cs'),
+    (Join-Path $PSScriptRoot 'DqixRomCensus.cs')
+) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions') -ErrorAction Stop
 
 $json = [DqixRomCensus]::Run($romPath, $outPath, [bool]$Members)
 $summary = Get-Content -LiteralPath $json -Raw | ConvertFrom-Json

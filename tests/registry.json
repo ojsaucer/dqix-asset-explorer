@@ -1124,24 +1124,24 @@
                   {
                       "Name":  "Test-DqixAllFilesPage.ps1",
                       "Area":  "shell",
-                      "Classification":  "real-checkpoint",
-                      "Gate":  false,
+                      "Classification":  "rom-free",
+                      "Gate":  true,
                       "Prerequisites":  [
-                                            "Universal inventory JSON with its prepared workspace (pass -Inventory/-Workspace or set DQIX_UNIVERSAL_INVENTORY/DQIX_WORKSPACE; the summary beside the JSON can supply the workspace)"
+
                                         ],
                       "Params":  {
                                      "RomPath":  false,
                                      "Checkpoint":  false,
-                                     "Workspace":  true,
+                                     "Workspace":  false,
                                      "UiSwitch":  false
                                  },
                       "Evidence":  {
-                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAllFilesPage.ps1 -Inventory universal-inventory.json -Workspace prepared-workspace -Rom dqix.nds",
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixAllFilesPage.ps1",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15",
-                                       "DurationSeconds":  36.6
+                                       "DurationSeconds":  4.0
                                    },
-                      "Note":  "Opens the new universal All Files page headlessly against the real accepted-workspace inventory and checks controls, lazy load, all 24 metadata fields, unknown/wrapper-only/refused marking, paging, nested tree breadcrumbs, search and every filter count against an independent JSON scan, hex bytes against workspace and ROM source bytes, single and batch extraction with no-overwrite and outside-workspace rules, unknown raw extraction and OpenHandler dispatch. Measured 2026-12-15: 99 checks; entries 103,946; unknown 8,489; wrapper-only 504; refused 314; load 2,572 ms; 500 rows per page, 208 pages; 36.6 s total.",
+                      "Note":  "Gate default builds a synthetic NDS ROM and workspace in temp, runs the app's universal inventory producer into the workspace UNIVERSAL_INVENTORY folder, and checks controls, lazy load, all 24 metadata fields, unknown/wrapper-only/refused marking, paging, nested breadcrumbs, search and every filter count against an independent JSON scan, contract errors, single and batch extraction, disk-read SHA-256, and decoding of exported flat, nested and container rows. Optional -Workspace/-Rom runs the same chain on real data with the default in-workspace inventory. Measured 2026-12-15: synthetic 142 checks, 34 entries, 4.0 s; real ROM 146 checks, 104,031 entries, CountOffset 5 containers with 85 children, load 3,993 ms, 209 pages, 27.4 s.",
                       "Blocker":  ""
                   },
                   {

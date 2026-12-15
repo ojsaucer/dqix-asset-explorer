@@ -233,7 +233,7 @@ public static class DqixUniversalInventory
         result.Title = identity.Title;
         result.MakerCode = identity.MakerCode;
         result.Method = "Reads the ROM bytes read-only. Discovery: every FAT entry named from the FNT or the "
-            + "overlay tables; every member of every NARC, GPC1/GPC2 and PAC container occurrence recursively "
+            + "overlay tables; every member of every NARC, GPC1/GPC2, PAC and count+offset container occurrence recursively "
             + "(content repeats are expanded, cycles stop on the ancestor chain, depth guard " + MaxContainerDepth
             + "), using the existing readers NarcReader, DqixGpcVerifier, DqixGraphics.ReadPac and "
             + "DqixLzDecompressor; named non-FAT ROM regions; unreferenced ROM gaps. Identification uses the "
@@ -690,6 +690,14 @@ public static class DqixUniversalInventory
             }
             catch (Exception error) { return Refused("PAC", error.Message); }
         }
+        // The count+offset packages are .pac files. Restricting the shape check to that suffix
+        // keeps arbitrary binary files whose first bytes happen to look like a small count from
+        // being misread as containers.
+        if (Leaf(path).EndsWith(".pac", StringComparison.OrdinalIgnoreCase))
+        {
+            ContainerInfo countOffset;
+            if (TryCountOffsetContainer(data, out countOffset)) return countOffset;
+        }
         if (Leaf(path).EndsWith(".gp1", StringComparison.OrdinalIgnoreCase))
         {
             try
@@ -720,6 +728,45 @@ public static class DqixUniversalInventory
             catch (Exception) { }
         }
         return none;
+    }
+
+    // Same rule as DqixResourceAccess's DqixResCountOffsetContainer.TryOpen: a u32 entry count,
+    // a table of ascending u32 offsets starting after the table, and every member ending at the
+    // next offset (or the end of the container). Members have no names; the caller's existing
+    // fallback supplies NNNN.bin. No child ID is invented here beyond the existing index rule.
+    static bool TryCountOffsetContainer(byte[] data, out ContainerInfo info)
+    {
+        info = null;
+        if (data == null || data.Length < 8) return false;
+        long length = data.Length;
+        long count = U32(data, 0);
+        if (count < 1 || count > 1000000) return false;
+        long header = 4 + count * 4;
+        if (header > length) return false;
+        long previous = header;
+        long[] starts = new long[count];
+        for (int i = 0; i < count; i++)
+        {
+            long value = U32(data, checked(4 + i * 4));
+            if (value < header || value > length || value < previous) return false;
+            starts[i] = value;
+            previous = value;
+        }
+        ContainerInfo found = new ContainerInfo();
+        found.IsContainer = true; found.Kind = "CountOffset"; found.Opened = true;
+        for (int i = 0; i < count; i++)
+        {
+            long start = starts[i];
+            long end = i + 1 < count ? starts[i + 1] : length;
+            MemberInfo member = new MemberInfo();
+            member.Index = i;
+            member.Offset = start;
+            member.StoredSize = end - start;
+            member.Data = Slice(data, checked((int)start), checked((int)(end - start)));
+            found.Members.Add(member);
+        }
+        info = found;
+        return true;
     }
 
     static ContainerInfo Refused(string kind, string message)

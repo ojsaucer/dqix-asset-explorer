@@ -145,6 +145,7 @@ $suites=@(
     @{File='Test-DqixResourcePackages.ps1';Args=@()},
     @{File='Test-DqixUniversalInventory.ps1';Args=@()},
     @{File='Test-DqixResourceAccess.ps1';Args=@()},
+    @{File='Test-DqixAllFilesPage.ps1';Args=@()},
     @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )
@@ -180,7 +181,7 @@ function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
             if (![string]::IsNullOrWhiteSpace($text)) {
                 Write-Host $text.TrimEnd()
                 foreach ($line in ($text -split "`r?`n")) {
-                    $reported = $line -match '^(SKIPPED:|SKIP )' -or $line -match '^WARNING:.*\bskip'
+                    $reported = $line -match '^(SKIPPED:|SKIP:|SKIP )' -or $line -match '^WARNING:.*\bskip'
                     if (!$reported -and $line -match '(\d+) skipped') { $reported = [int]$Matches[1] -gt 0 }
                     if ($reported) { $script:skips += [pscustomobject]@{ Suite = $File; Line = $line.Trim() } }
                 }

@@ -21,8 +21,8 @@ Add-Type -Path @(
     (Join-Path $PSScriptRoot 'DqixNarc.cs'),
     (Join-Path $PSScriptRoot 'DqixGraphics.cs'),
     (Join-Path $PSScriptRoot 'DqixRomImport.cs'),
-    (Join-Path $PSScriptRoot 'tests/census/DqixRomCensus.cs'),
-    (Join-Path $PSScriptRoot 'tests/census/DqixUniversalInventory.cs')
+    (Join-Path $PSScriptRoot 'DqixCensusRules.cs'),
+    (Join-Path $PSScriptRoot 'DqixUniversalInventory.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Drawing') -ErrorAction Stop
 
 function New-List { return ,(New-Object 'System.Collections.Generic.List[byte]') }
@@ -171,6 +171,30 @@ function New-Pac([string]$name, [byte[]]$data) {
     return ,$b
 }
 
+function New-CountOffset([object[]]$datas) {
+    $count = $datas.Length
+    $header = 4 + 4 * $count
+    $offsets = New-Object int[] $count
+    $cursor = $header
+    for ($i = 0; $i -lt $count; $i++) {
+        $offsets[$i] = $cursor
+        $cursor += ([byte[]]$datas[$i]).Length
+    }
+    $l = New-List
+    Add-U32 $l $count
+    foreach ($off in $offsets) { Add-U32 $l $off }
+    foreach ($d in $datas) { Add-Bytes $l ([byte[]]$d) }
+    return ,([byte[]]$l.ToArray())
+}
+
+function New-CountOffsetContainer([byte[]]$data) {
+    $payload = New-List
+    Add-U32 $payload $data.Length
+    Add-U32 $payload (4 + 4)
+    Add-Bytes $payload $data
+    return ,([byte[]]$payload.ToArray())
+}
+
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('dqix-universal-inventory-' + [Guid]::NewGuid().ToString('N'))
 try {
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
@@ -180,7 +204,8 @@ try {
     $plain = [byte[]]@(0xDE, 0xAD, 0xBE, 0xEF)
     $deepBytes = [byte[]]@(0x01, 0x02, 0x03, 0x04)
     $deepNarc = New-Narc -names @('deep.bin') -datas @(,$deepBytes)
-    $innerNarc = New-Narc -names @('model.bmd', 'plain.bin', 'nested.narc') -datas @($bmd0, $plain, $deepNarc)
+    $countOffset = New-CountOffset -datas @($bmd0, [byte[]]@(0x55, 0x66, 0x77, 0x88))
+    $innerNarc = New-Narc -names @('model.bmd', 'plain.bin', 'nested.narc', 'countoffset.pac') -datas @($bmd0, $plain, $deepNarc, $countOffset)
     $gpc1 = New-Gpc1 -name 'm.bin' -data ([byte[]]@(0x41, 0x42, 0x43, 0x44))
     $prefix = [int]($gpc1.Length -shl 3)
     $packedGp1 = New-Object byte[] (4 + $gpc1.Length)
@@ -322,11 +347,11 @@ try {
     Assert ($summaryRoot.Kind -ceq 'dqix-universal-resource-inventory-summary') 'Summary kind is wrong.'
     Assert ($sum.TotalEntries -eq @($inv.Entries).Count) 'TotalEntries does not match the entries array.'
     Assert ($sum.Layers.RomFiles -eq 10) 'Expected 10 FAT files.'
-    Assert ($sum.Layers.ArchiveMembers -eq 10) 'Expected 10 archive member occurrences.'
+    Assert ($sum.Layers.ArchiveMembers -eq 16) 'Expected 16 archive member occurrences.'
     Assert ($sum.Layers.NonFatRegions -eq 7) 'Expected 7 non-FAT ROM regions.'
     Assert ($sum.Layers.Gaps -gt 0) 'Expected at least one unreferenced gap.'
-    Assert ($sum.Containers.Discovered -eq 7) 'Expected 7 container occurrences discovered.'
-    Assert ($sum.Containers.Opened -eq 6) 'Expected 6 containers opened.'
+    Assert ($sum.Containers.Discovered -eq 9) 'Expected 9 container occurrences discovered.'
+    Assert ($sum.Containers.Opened -eq 8) 'Expected 8 containers opened.'
     Assert ($sum.Containers.Refused -eq 1) 'Expected 1 container refused.'
     Assert ($sum.Containers.MaxDepth -eq 2) 'Expected nested container depth 2.'
     Assert ($sum.BytePartition.Matches -eq $true) 'Byte partition does not match the ROM length.'
@@ -360,7 +385,7 @@ try {
     $e = Entry 'fat:0'
     Assert ($e.OriginalPath -eq 'data/inner.narc' -and $e.OriginalFilename -eq 'inner.narc' -and $e.SourceContainer -eq 'ROM') 'fat:0 path/container is wrong.'
     Assert ($e.ResourceCategory -eq 'package' -and $e.DetectedFormat -eq 'NARC' -and $e.DetectionConfidence -eq 'confirmed' -and $e.IdentificationStatus -eq 'identified') 'fat:0 identification is wrong.'
-    Assert ($e.ParsingStatus -eq 'parsed' -and $e.ChildCount -eq 3 -and $e.ParentResourceId -eq '' -and $e.Layer -eq 'rom') 'fat:0 parse/parent is wrong.'
+    Assert ($e.ParsingStatus -eq 'parsed' -and $e.ChildCount -eq 4 -and $e.ParentResourceId -eq '' -and $e.Layer -eq 'rom') 'fat:0 parse/parent is wrong.'
     Assert ($e.ExtractionAvailability -eq 'workspace' -and $e.WorkspacePath -eq 'UNPACKED/data/inner.narc') 'fat:0 workspace match is wrong.'
     Assert ($e.DuplicateOf -eq '') 'fat:0 must be the first duplicate occurrence.'
 
@@ -376,9 +401,18 @@ try {
     $e = Entry 'fat:0!2!0'
     Assert ($e.OriginalPath -eq 'data/inner.narc!nested.narc!deep.bin' -and $e.SourceContainer -eq 'data/inner.narc!nested.narc' -and $e.ParentResourceId -eq 'fat:0!2' -and $e.Depth -eq 2) 'Nested member path/parent is wrong.'
     Assert ($e.ResourceCategory -eq 'unknown' -and $e.IdentificationStatus -eq 'unknown') 'Nested unknown member was not retained.'
+    $e = Entry 'fat:0!3'
+    Assert ($e.OriginalPath -eq 'data/inner.narc!countoffset.pac' -and $e.ParentResourceId -eq 'fat:0' -and $e.Depth -eq 1) 'Count+offset container path/parent is wrong.'
+    Assert ($e.ResourceCategory -eq 'package' -and $e.DetectedFormat -eq 'CountOffset' -and $e.ParsingStatus -eq 'parsed' -and $e.ChildCount -eq 2) 'Count+offset container identification is wrong.'
+    $e = Entry 'fat:0!3!0'
+    Assert ($e.OriginalFilename -eq '0000.bin' -and $e.OriginalPath -eq 'data/inner.narc!countoffset.pac!0000.bin' -and $e.ParentResourceId -eq 'fat:0!3' -and $e.Depth -eq 2) 'Count+offset first member identity is wrong.'
+    Assert ($e.DetectedFormat -eq 'BMD0' -and $e.Size -eq 32 -and $e.IdentificationStatus -eq 'identified') 'Count+offset first member classification is wrong.'
+    Assert ($e.Offset -eq 12) 'Count+offset first member offset is wrong.'
+    $e = Entry 'fat:0!3!1'
+    Assert ($e.OriginalFilename -eq '0001.bin' -and $e.Size -eq 4 -and $e.IdentificationStatus -eq 'unknown') 'Count+offset second member is wrong.'
 
     $e = Entry 'fat:1'
-    Assert ($e.OriginalPath -eq 'data/dup.narc' -and $e.DuplicateOf -eq 'fat:0' -and $e.ChildCount -eq 3) 'Duplicate container occurrence is wrong.'
+    Assert ($e.OriginalPath -eq 'data/dup.narc' -and $e.DuplicateOf -eq 'fat:0' -and $e.ChildCount -eq 4) 'Duplicate container occurrence is wrong.'
     Assert ($e.ExtractionAvailability -eq 'mismatch' -and $e.WorkspacePath -eq 'UNPACKED/data/dup.narc') 'Workspace mismatch status is wrong.'
     Assert ((Entry 'fat:1!0').DuplicateOf -eq 'fat:0!0' -and (Entry 'fat:1!0').ResourceId -ne 'fat:0!0') 'Duplicate member identity/link is wrong.'
     Assert ((Entry 'fat:1!2!0').DuplicateOf -eq 'fat:0!2!0') 'Duplicate nested member link is wrong.'
@@ -422,7 +456,7 @@ try {
     Assert ($gapEntries.Count -gt 0 -and $gapEntries[0].ResourceCategory -eq 'unreferenced' -and $gapEntries[0].IdentificationStatus -eq 'unknown' -and $gapEntries[0].ExtractionAvailability -eq 'on-demand') 'Gap entry is wrong.'
 
     $unknownNonGap = @($inv.Entries | Where-Object { $_.IdentificationStatus -eq 'unknown' -and $_.Layer -ne 'gap' })
-    Assert ($unknownNonGap.Count -eq 8) "Expected 8 unknown non-gap occurrences, got $($unknownNonGap.Count)."
+    Assert ($unknownNonGap.Count -eq 10) "Expected 10 unknown non-gap occurrences, got $($unknownNonGap.Count)."
     Assert ($sum.UnknownEntries -eq ($unknownNonGap.Count + $gapEntries.Count)) 'UnknownEntries summary does not reconcile.'
 
     $noWorkspace = [DqixUniversalInventory]::Build($romPath, '')

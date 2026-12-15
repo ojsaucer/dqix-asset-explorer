@@ -45,12 +45,13 @@ $script:Pin = @{
     ApiculaSha256      = 'b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8'
     FfmpegPath         = 'tools/ffmpeg/ffmpeg.exe'
     FfmpegSha256       = '6e1e81c2a3968d6bc365a6ee2acd00578e8882751bd25b68ddbf13062b15d15d'
-    # 138: the universal-inventory merge added Test-DqixUniversalInventory.ps1 and Test-DqixResourceAccess.ps1
-    # on 2026-12-15; the map auto-select merge added Test-DqixMapAreaAutoSelect.ps1 (136).
-    # Test-DqixAllFilesPage.ps1 is not a gate suite. The earlier 135 pin came when
-    # Test-DqixPreparationRecovery.ps1 was added on 2026-12-15, and 134 from splitting area-scenes on
-    # 2026-12-14. Every change to this number needs a reason written here.
-    ExpectedSuiteCount = 138
+    # 139: Test-DqixAllFilesPage.ps1 joined the ROM-free gate on 2026-12-15 with a synthetic fixture
+    # (it is no longer a real-checkpoint suite). The previous 138 came from the universal-inventory
+    # merge adding Test-DqixUniversalInventory.ps1 and Test-DqixResourceAccess.ps1 on 2026-12-15;
+    # the map auto-select merge added Test-DqixMapAreaAutoSelect.ps1 (136). The earlier 135 pin came
+    # when Test-DqixPreparationRecovery.ps1 was added on 2026-12-15, and 134 from splitting
+    # area-scenes on 2026-12-14. Every change to this number needs a reason written here.
+    ExpectedSuiteCount = 139
     MaxTrackedBytes    = 52428800
 }
 $script:CurrentStage = $Stage
