@@ -16,6 +16,7 @@ $suites=@(
     @{File='Test-DqixSdatSampleDecode.ps1';Args=@()},
     @{File='Test-DqixSseqRender.ps1';Args=@()},
     @{File='Test-DqixMapGeometryContract.ps1';Args=@()},
+    @{File='Test-DqixMapAreaAutoSelect.ps1';Args=@()},
     @{File='Test-DqixNsbcaClipExport.ps1';Args=@()},
     @{File='Test-DqixPackageMemberExtract.ps1';Args=@()},
     @{File='Test-DqixWorkers.ps1';Args=@()},
