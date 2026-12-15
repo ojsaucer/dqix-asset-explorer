@@ -157,9 +157,11 @@ named commit, executable and dataset.
 - Gate skips are honest gaps, not passes; `Test-DqixPreparationRecovery.ps1` skips in clean CI
   without the Release DLL.
 - Universal inventory schema v1 does not yet emit `PFE`, `PDR`, `VSL`, `UnexploredBytes` or
-  `UnexploredRegions` summary fields. The accounting contract defines them and states that the
-  next summary revision must add them. Refused container rows stay visible (known real-ROM example:
-  `fat:7514!0..4` refused PAC rows, 85 unlisted children).
+  `UnexploredRegions` summary fields. The accounting contract defines them and states that
+  `Summary.PartiallyDiscoveredEntries` would be a schema v2 field (not added now). On the
+  canonical retail-ROM inventory, `PDR = 0`: all 8,193 discovered containers opened and the
+  five `tdata` PAC containers `fat:7514!0..4` are parsed `CountOffset` rows with 17 children
+  each (85 child rows present). Refused rows (309 non-container rows) stay visible.
 - The accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`; real-ROM verification of
   the inventory files and new receipt fields requires a fresh preparation.
 - The baseline exe `915b7ac8ee0d` does not contain the receipt fields or JUnit changes from

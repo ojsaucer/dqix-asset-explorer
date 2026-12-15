@@ -96,11 +96,13 @@ for what it can and cannot guarantee.
 - **Text strings have no slot binding.** Strings come out in table order. The tool does not know
   which string belongs to which menu or dialogue slot.
 - **Universal Inventory is not a completeness proof.** Schema v1 leaves partly discovered,
-  valid-source-location and unexplored summary fields for the next revision; unknown rows and
-  refused containers (for example `fat:7514!0..4` with 85 unlisted children on the retail ROM)
-  remain explicit. The directive baseline exe `915b7ac8` predates the new inventory receipt
-  fields; the latest exe `44ad09b` includes them. The accepted workspace `b-0cf8eb52468f`
-  predates `UNIVERSAL_INVENTORY`; a fresh preparation is needed for real-ROM inventory evidence.
+  valid-source-location and unexplored summary fields for the next revision; unknown rows
+  (8,574 on the retail ROM) and refused rows (309) remain explicit. The five `tdata` PAC
+  containers `fat:7514!0..4` are parsed as `CountOffset` with 17 children each (85 child rows
+  present), so `PDR = 0` for this producer and they are not refused rows. The directive
+  baseline exe `915b7ac8` predates the new inventory receipt fields; the latest exe `44ad09b`
+  includes them. The accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`; a
+  fresh preparation is needed for real-ROM inventory evidence.
 - **Windowed acceptance is limited.** Jay's 2026-12-15 visual check accepted the Movies cycle on
   `aed6aa4` by name and SHA-256. Other screens are covered by automated tests; no full windowed
   acceptance of every screen was recorded on `44ad09b` (or the baseline `915b7ac8`).

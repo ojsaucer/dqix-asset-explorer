@@ -174,8 +174,10 @@ power-loss, exFAT and removable-media behavior is not certified.
 - Universal Inventory does not prove every ROM byte was explored or identified.
   Schema v1 does not yet emit the contract's partially-discovered,
   valid-source-location or unexplored summary fields; unknown rows, refused
-  containers (for example the retail-ROM `fat:7514!0..4` PAC rows with 85 unlisted
-  children) and gaps stay visible. The accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`;
+  rows and gaps stay visible. On the retail ROM the canonical inventory has
+  104,031 entries and 8,193 opened containers; the five `tdata` PAC containers
+  `fat:7514!0..4` are parsed `CountOffset` rows with 17 child rows each (85
+  children), not refused rows. The accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`;
   prepare a fresh workspace for All Files evidence.
 - Model renders and preview exports are inspection derivatives with approximate
   timing. Candidate palettes remain unverified.

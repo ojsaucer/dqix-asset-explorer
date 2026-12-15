@@ -3,7 +3,10 @@
 Status: shared contract for V1.0 universal access. Date: 2026-12-15. Owners:
 Agent 2 (inventory producer and reconciliation), Agent 3 (All Files consumer),
 Agent 1 (integration, receipts and release evidence). Canonical baseline:
-`release/v1.0-integration` at `915b7ac8` (code head `be5faea6`).
+`release/v1.0-integration`. Count examples use the canonical USA-ROM inventory
+measured on 2026-12-15: 104,031 entries, 8,193 opened containers, 0 refused
+containers, inventory SHA-256
+`7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`.
 
 This contract fixes the accounting terms used by the Universal Inventory
 (`universal-inventory.json`, `universal-inventory-summary.json`, SchemaVersion 1,
@@ -42,7 +45,7 @@ field names until both agree.
 | Duplicate occurrences (`DO`) | Number of rows after the first occurrence for their `SHA256`. Test: `DO == TE - UCH`; each row with non-empty `DuplicateOf` names the first row with the same `SHA256` and that first row has `DuplicateOf == ""`; duplicate rows are never removed or merged. Duplicate groups = number of hashes with two or more rows; test: `DuplicateGroups == Count(groups with Occurrences >= 2)`. | `Summary.DuplicateOccurrences`, `DuplicateGroups`, `DuplicateGroupsTop`, entry `DuplicateOf` |
 | Unknown resources (`UR`) | Number of rows with `IdentificationStatus=unknown`. Includes unidentified game bytes, wrapper-only payloads and unreferenced gaps. Test: `UR == UnknownEntries == Count(IdentificationStatus == "unknown")`; split by `Layer` and `ResourceCategory` in every report so gaps are not reported as unknown game resources. An unknown row still has `ResourceId`, location, `Size`, `SHA256` and `Signature`. | `Summary.UnknownEntries` |
 | Refused resources (`RR`) | Number of rows with `ParsingStatus=refused`. A refusal means an existing reader or structure check refused the row; the row keeps its raw bytes and reason in `ParseMessage`. Refused is not a pass, not skipped and not the same as unknown; count overlaps explicitly (`unknown and refused`) when reporting both. Test: `RR == RefusedEntries == Count(ParsingStatus == "refused")`. | `Summary.RefusedEntries`, entry `ParsingStatus`, `ParseMessage` |
-| Partially discovered resources (`PDR`) | Number of rows whose outer bytes are recorded but whose child occurrences or byte coverage are not complete. A row is partially discovered when any of these holds: (a) a container reader stopped after enumerating some children, (b) the row is a recognised container format with `ParsingStatus=refused` and `ChildCount=0`, (c) a depth guard, cycle guard or size/entry cap stopped expansion, or (d) the producer cannot prove that all bytes of a declared container are enumerated. Test: each `PDR` row names a reason; `PDR` is disjoint from proven-complete opened containers; normal leaves and gaps are not `PDR`. Report the known real-ROM case: `fat:7514!0` through `fat:7514!4` are refused PAC rows with 85 unlisted child members. | Not serialised in SchemaVersion 1 summary. Add `Summary.PartiallyDiscoveredEntries` (and per-row reason or note) in the next schema revision; until then derive from refused container rows and keep them visible as refused. |
+| Partially discovered resources (`PDR`) | Number of rows whose outer bytes are recorded but whose child occurrences or byte coverage are not complete. A row is partially discovered when any of these holds: (a) a container reader stopped after enumerating some children, (b) the row is a recognised container format with `ParsingStatus=refused` and `ChildCount=0`, (c) a depth guard, cycle guard or size/entry cap stopped expansion, or (d) the producer cannot prove that all bytes of a declared container are enumerated. Test: each `PDR` row names a reason; `PDR` is disjoint from proven-complete opened containers; normal leaves and gaps are not `PDR`. For the canonical producer on the USA ROM, `PDR = 0`: all 8,193 discovered containers are opened (`Containers.Refused = 0`), no depth, cycle or cap stop occurs, and the five `tdata` PAC containers `fat:7514!0..4` are parsed `CountOffset` containers with 17 children each (85 child rows present, browsable and extractable). | Not serialised in SchemaVersion 1 summary. `Summary.PartiallyDiscoveredEntries` (and a per-row reason or note) would be a schema v2 field; do not add it now. Until then derive `PDR` from refused container rows and stop reasons; it is 0 when none exist. |
 | Valid source location (`VSL`) | A row has a valid source location only when all checks pass: (1) `Layer=rom`, `region` or `gap` has `ParentResourceId=""`; `Layer=member` names an earlier parent row with `ChildCount>0` and `ParsingStatus=parsed`. (2) `Offset>=0`, `CompressedSize>=0`, `Size>=0`, and the stored range lies inside its source: `Offset+CompressedSize <= Rom.Bytes` for top-level ROM rows, or inside the parent's decoded byte length for member rows. (3) The parent chain has no cycle, starts at a top-level row, and has `Depth <= 16` with `Depth == chain length`. (4) Reslicing the source ROM/container from the recorded parent, offset and size and applying only the recorded wrapper/container transform gives `Size` bytes with lowercase SHA-256 equal to `SHA256`. `VSL` = count of rows passing all four checks. Test: slice every row (or a registered fixture plus a real-ROM audit) and compare `SHA256` and length; any failure names the `ResourceId` and fails the check. | Source fields: `Layer`, `ParentResourceId`, `SourceContainer`, `OriginalPath`, `Offset`, `CompressedSize`, `DecompressedSize`, `Size`, `SHA256`, `Depth`. No `VSL` summary field in SchemaVersion 1; add `ValidSourceLocations` in the next summary revision. |
 | Unexplored ROM regions (`UUR`) | Count and byte total of ROM spans that no row covers after the inventory partition is applied. For one ROM, `UnexploredBytes = Rom.Bytes - CoveredBytes - GapBytes`; valid partition requires `OverlapBytes == 0`, `CoveredBytes + GapBytes == Rom.Bytes`, hence `UnexploredBytes == 0` and `UUR == 0`. If not zero, list every unexplored span as offset and length and mark coverage incomplete. This is not the same as unreferenced ROM gap rows: a gap is located, sized and hashed (`Layer=gap`, `ResourceCategory=unreferenced`), while an unexplored region is bytes with no row at all. Test: assert `BytePartition.Matches == true`, `OverlapBytes == 0`, and `UnexploredBytes == 0`; if a producer skips a region, the test fails instead of hiding it. | `Summary.BytePartition` (`RomBytes`, `FatEntryBytes`, `RegionBytes`, `GapBytes`, `OverlapBytes`, `CoveredBytes`, `Matches`) and `Summary.Layers.Gaps`; add `UnexploredBytes` and `UnexploredRegions` in the next summary revision. |
 
@@ -54,7 +57,7 @@ field names until both agree.
 4. `DO == TE - UniqueContents`
 5. `UR + (TE - UR) == TE`, and `UR` splits by `Layer` into gaps plus non-gap unknown rows
 6. `RR <= TE`; a row may be both unknown and refused, so do not add `UR + RR` as a partition
-7. `PDR <= RR` only for refused container rows; opened containers with all children enumerated are not `PDR`
+7. `PDR <= RR` only for refused container rows; opened containers with all children enumerated are not `PDR`. For the canonical producer, `PDR = 0` and `RR = 309`; the 309 refused rows are non-container formats (BMED 12, BMMP 283, DAT 13, SADL 1), so no refused container row has `ChildCount = 0`
 8. `VSL == TE` in a complete inventory; every failed row is listed by `ResourceId`
 9. `CoveredBytes + GapBytes == Rom.Bytes`, `OverlapBytes == 0`, `UnexploredBytes == 0`, `BytePartition.Matches == true`
 
@@ -83,8 +86,11 @@ field names until both agree.
 - It cannot identify bytes that no reader or rule identifies. `unknown`,
   `probable` and `wrapper-only` are real states, not temporary errors.
 - It cannot guarantee child rows for members of a container that a reader
-  refuses or does not support. The known real-ROM gap is five `tdata` PAC
-  containers (`fat:7514!0..4`) whose 85 children are not inventory rows.
+  refuses or does not support. This is a general limit only: the canonical
+  USA-ROM inventory has 0 refused containers, and all 85 children of the five
+  `tdata` PAC containers (`fat:7514!0..4`, parsed as `CountOffset`) are present
+  as inventory rows. Any future refused or unsupported container can still
+  have unlisted children and must be reported as a refusal.
 - It cannot prove complete coverage inside a refused or partially discovered
   container from the outer byte partition alone.
 - It cannot turn `UniqueContents` into a count of distinct game assets, formats
@@ -119,9 +125,11 @@ field names until both agree.
 
 ## 6. What All Files cannot guarantee
 
-- It cannot show child rows for members that the inventory does not contain
-  (for example the 85 children of the five refused `tdata` PAC rows). It must
-  not invent those `ResourceId`s.
+- It cannot show child rows for members that the inventory does not contain.
+  It must not invent those `ResourceId`s. In the canonical USA-ROM inventory
+  the five `tdata` PAC containers `fat:7514!0..4` are parsed `CountOffset` rows
+  with all 17 children each (85 rows) present, browsable and extractable; the
+  general limitation applies only to rows the producer refuses or misses.
 - It cannot show a resource that the producer missed or a member inside a
   refused/partially discovered container; adding those rows needs a reviewed
   producer/schema change, not a parallel scanner in the browser.

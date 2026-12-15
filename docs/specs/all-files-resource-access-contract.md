@@ -136,17 +136,14 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ./tests/census/Invo
   65,535; GPC count field 4,095. Real ROM peaks: container 15,843,860 B, member 161,696 B,
   child count 1,385; no row hits a cap; no real package exceeds 64 MiB or 8,192 members.
 
-No inventory row failed read or extraction: all 103,946 rows resolved, matched their size, and
-matched their inventory SHA-256 from bytes read through `DqixResourceAccess`; extraction passed for
-all 70 observed kind/state buckets and for all 2,251 PAC/packed-GP1 rows. The only remaining gap is
-discoverability, not reading:
-five `data/data/tmap/tdata.gp2!tdata_*.pac` rows (`fat:7514!0` through `fat:7514!4`) are
-count+offset packages. The inventory producer marks them `DetectedFormat=PAC` (probable),
-`ParsingStatus=refused`, `ChildCount=0` with `ParseMessage="refused: no NARC, GPC1/GPC2 (plain or
-prefixed) or PAC magic."`; their 85 child members (17 each) have no inventory rows. The access
-helper resolves those child IDs directly (`fat:7514!2!0` etc), but Agent 3 must not synthesize rows:
-only rows supplied by the inventory are listed. Adding these rows requires a reviewed inventory
-producer/schema change, not a parallel scanner in All Files.
+No inventory row failed read or extraction: at the earlier `118ef1e` audit, all 103,946 rows
+resolved, matched their size, and matched their inventory SHA-256 from bytes read through
+`DqixResourceAccess`; extraction passed for all 70 observed kind/state buckets and for all 2,251
+PAC/packed-GP1 rows. Update 2026-12-15: the canonical inventory now has 104,031 rows, and the five
+`data/data/tmap/tdata.gp2!tdata_*.pac` rows (`fat:7514!0` through `fat:7514!4`) are parsed as
+`CountOffset` containers with `ChildCount=17` each; all 85 child rows exist, are browsable and
+extract through the same access helper. Refused rows stay visible with their reasons; All Files
+lists only rows supplied by the inventory and never synthesizes missing rows.
 
 ## 5. Agent 3 contract: consume the inventory and one read/extract path
 
@@ -215,6 +212,6 @@ producer/schema change, not a parallel scanner in All Files.
      `ArgumentException("ROM path is required.", "romPath")` and
      `FileNotFoundException("ROM not found: " + romPath, "romPath")`.
 5. **Count+offset note for Agent 3.** Only look up `ResourceId`s that exist in `Entries`. The five
-   `fat:7514!0..4` containers currently have `ChildCount=0`; do not invent child IDs in the page.
-   When the inventory owner adds those rows, the same lookup and `DqixResourceAccess` calls work
-   unchanged.
+   `fat:7514!0..4` containers are parsed `CountOffset` rows with `ChildCount=17` each in the
+   canonical inventory; their 85 child rows exist and the same lookup and `DqixResourceAccess`
+   calls work unchanged. Do not invent child IDs for any container the inventory refuses or omits.
