@@ -1,10 +1,32 @@
 {
   "family": "movie",
   "generated": "2026-12-14T12:37:48Z",
+  "recordStatus": "historical measurement, reconciled 2026-12-15; source movie rows remain valid, while app/catalog/export values below describe the earlier feat/movies-a2 run",
   "app": {"exe": "C:\\Users\\johnn\\Desktop\\dqix-wt\\movies\\src\\DqixDesktop\\bin\\Release\\net10.0-windows\\DQIXAssetExplorer.exe", "bytes": 162816, "sha256": "D590E78DE78966D55A081F9787A0E96C19520A31965611298334D384B55E158D", "version": "1.0.0.0"},
   "ffmpeg": {"path": "C:\\Users\\johnn\\Desktop\\dqix-wt\\movies\\src\\DqixDesktop\\bin\\Release\\net10.0-windows\\tools\\ffmpeg\\ffmpeg.exe", "version": "ffmpeg version N-129650-g2b5f17425f-20261208", "mods": true, "mobiclip": true, "sha256": "6E1E81C2A3968D6BC365A6EE2ACD00578E8882751BD25B68DDBF13062B15D15D"},
   "rom": {"path": "C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds", "bytes": 268435456, "sha256": "A5BBE96F69256D973C145D92E69BB8813B6F07EDF28ABFD9D69B9C2C75599B32", "checked": true},
   "catalog": "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153\\TEXTURE_EXPORT\\files.csv",
+  "reconciliation": {
+    "date": "2026-12-15",
+    "canonicalHead": "ae9f4a8",
+    "binarySourceCommit": "aed6aa4",
+    "canonicalExe": {
+      "path": "C:\\ci\\artifacts\\DQIXAssetExplorer-aed6aa4c3d63.exe",
+      "bytes": 299668310,
+      "sha256": "15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a"
+    },
+    "cleanReferenceBuild": "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-a2\\a5bbe96f69256d97\\b-0cf8eb52468f",
+    "app": "The app block above is the historical feat/movies-a2 bin exe D590E78D..., not the canonical exe; no movie number changes.",
+    "catalog": "The catalog above names damaged build b-251d452f2153. The clean reference b-0cf8eb52468f holds the same six .mods files with identical source SHA-256 values, the same 77,359 data rows and six .mods rows.",
+    "exports": "The six export values above are historical pre-BT.601 256x192 outputs. At ae9f4a8/aed6aa4 DqixMovieTools.ExportMp4 converts YCgCo to BT.601 with smpte170m/tv tags and offers 256x192 or 768x576 (3x Lanczos, 4:3 kept); no current-code per-movie export hashes are recorded here.",
+    "ownerAcceptance": "2026-12-15 18:25, owner visual check on the canonical exe by name and SHA-256, exact words 'everything seems to be functioning correctly!'. It covers preview colour, movie list and selector, playback pacing, Fit / Fill / 1:1, splitter width, exported MP4 colour and 768x576 smooth export. The manual accept CI stage was not run. It is one Movies-cycle check, not per-movie evidence.",
+    "limits": [
+      "one decoder only (bundled FFmpeg), so fidelity is unproven",
+      "sound is a named refusal and the exporter passes -an",
+      "MODSN2, other codecs/sizes/rates and files with audio are unproved",
+      "clean-room gate and accept job not run"
+    ]
+  },
   "movies": [
     {"id": "a006407", "source": "data\\movie\\TD_nouhin_DS_form.mods", "path": "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153\\UNPACKED\\data\\data\\movie\\TD_nouhin_DS_form.mods", "bytes": 1898140, "sha256": "F94A513550F8AAD935BDEE83C9B805706FCD996BE8B10EE7CDFA85986B3CA0A5", "container": "MODSN3", "videoCodec": 10, "codec": "Mobiclip", "width": 256, "height": 192, "frameRate": 12, "frameCount": 1196, "durationSeconds": 99.666667, "duration": "00:01:39.666", "hasAudio": false, "audioCodec": 0, "channels": 0, "sampleRate": 0, "keyFrames": 57, "romOffset": 203843072, "exportCapability": "MP4 (MPEG-4 Part 2), one video track, no audio track", "export": {"produced": true, "file": "C:/Users/johnn/Desktop/v1-acceptance/movies-a2-b251v3\\TD_nouhin_DS_form.mp4", "bytes": 6904431, "sha256": "070F3AB42D655C123AF31BDF4F8928AAD74716C02CA7AA1C97E97BA3A92F003C", "decodedFrames": 1196, "decodedSeconds": 99.666667, "width": 256, "height": 192, "frameRate": 12, "videoCodec": "mpeg4 (Simple Profile) (mp4v / 0x7634706D)", "verified": true, "detail": "the header, the export and the decode agree"}},
     {"id": "a006408", "source": "data\\movie\\to_be_conteinued_A.mods", "path": "C:\\Users\\johnn\\Desktop\\v1-acceptance\\ws-clean\\a5bbe96f69256d97\\b-251d452f2153\\UNPACKED\\data\\data\\movie\\to_be_conteinued_A.mods", "bytes": 245148, "sha256": "E49B19A794AD5528C540062FA6CC806369F156E9A3335C199C487794E124CBBC", "container": "MODSN3", "videoCodec": 10, "codec": "Mobiclip", "width": 256, "height": 192, "frameRate": 15, "frameCount": 285, "durationSeconds": 19, "duration": "00:00:19.000", "hasAudio": false, "audioCodec": 0, "channels": 0, "sampleRate": 0, "keyFrames": 1, "romOffset": 205742080, "exportCapability": "MP4 (MPEG-4 Part 2), one video track, no audio track", "export": {"produced": true, "file": "C:/Users/johnn/Desktop/v1-acceptance/movies-a2-b251v3\\to_be_conteinued_A.mp4", "bytes": 302152, "sha256": "333B16F35BA634ED2E8F4DFC91FDE37E9951CEC743052D12A9EFD363C6D32247", "decodedFrames": 285, "decodedSeconds": 19, "width": 256, "height": 192, "frameRate": 15, "videoCodec": "mpeg4 (Simple Profile) (mp4v / 0x7634706D)", "verified": true, "detail": "the header, the export and the decode agree"}},

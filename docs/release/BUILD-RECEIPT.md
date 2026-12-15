@@ -9,6 +9,7 @@ One receipt per canonical head. Older figures keep their own commit.
 | Date | 2026-12-15 |
 | Branch | `release/v1.0-integration` (canonical) |
 | Source commit | `aed6aa4` (the merge of `fix/movies-export-colour-scale` at `00c5522` into `9600341`) |
+| Canonical head at audit start | `ae9f4a8` (2026-12-15; only `STATUS.md`, `CHANGELOG.md` and `BUILD-RECEIPT.md` after `aed6aa4`) |
 | Build path | `C:\ci\artifacts\DQIXAssetExplorer-aed6aa4c3d63.exe` |
 | Size | 299,668,310 bytes |
 | SHA-256 | `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a` |
@@ -27,14 +28,34 @@ One receipt per canonical head. Older figures keep their own commit.
 | `package:portable` (79.3 s) | `18975803396` | success |
 | `accept` | not run | manual in `.gitlab-ci.yml`; the owner's screen check above is not that job |
 
+### Phase 0 audit, 2026-12-15
+
+Run locally in a clean detached worktree at `ae9f4a8`; `ci/Run-DqixPipeline.ps1 -Stage all` ->
+`STAGE all: PASS (22 check(s))`, `EXIT=0`. Evidence: `%TEMP%\dqix-audit-pipeline-ae9.log` and
+`%TEMP%\dqix-pipeline-gate-28fa8a90a61d4ebaaa321ac6f66e1d48.log`.
+
+| Check | Result |
+|---|---|
+| validate | git 2.56.0, .NET SDK 10.0.405, 1,025 tracked files, pinned tools match, test registry PASS 2872 checks (249 scripts, 10 drivers, 134 gate suites, 5 unverified) |
+| build | `dotnet build` 0 errors, 11 warnings; publish also showed `IL3000` and `IL3002` single-file warnings |
+| test | PASS all 134 ROM-free readiness suites, 622 PASS lines, 12 skip reports from 11 suites, exit 0; skips are not passes |
+| package on `ae9f4a8` | 299,668,310 bytes, SHA-256 `0911e9e78831b1afedfa329423c68ec5994c175395747d0f37aa23b1947efda0`, ProductVersion `1.0.0+ae9f4a81fd92.ae9f4a81fd921813ceadf3220b955aaab03db5ca` |
+| verify | receipt size/hash match, receipt names HEAD, ProductVersion cites commit, exe alone in an empty folder answers `-Version` exit 0 and writes no side files |
+| source identity of latest CI exe | embeds commit `aed6aa4c3d63d1bd6984f7d83e9875b0c69035ec`; canonical `ae9f4a8` differs only in three docs files |
+| byte reproducibility | PASS on this machine/toolchain: two clean publishes at `aed6aa4` both 299,668,310 bytes and SHA-256 `15a0fb27...fa6a`, equal to the CI artifact; no cross-machine/SDK/culture/path or second-CI-pipeline proof; `ae9f4a8` docs-only head hash `0911e9e7...7efda0` because commit string differs |
+
 ### What this file is not proved to do
 
 - **Movie fidelity, one decoder only.** Every check reads the bundled FFmpeg Mobiclip decoder. No
   second decoder was compared against it, so a decoder fault would look like a correct export.
-- **The clean-room gate was not run on this head.** `Test-DqixCleanRoom.ps1` needs a ROM and about
-  20 to 40 minutes, and it needs explicit approval.
-- **Byte reproducibility is unmeasured.** This file was built once. No second build's bytes were
-  compared, so a repeat build is not known to give the same SHA-256.
+- **The clean-room gate was not run on this head.** Jay declined it earlier on 2026-12-15. A draft
+  portable-exe procedure is in `STATUS.md` section 8; the old `Test-DqixCleanRoom.ps1` calls scripts
+  absent from the current 96-file allowlist and is not usable as-is.
+- **Byte reproducibility was measured only on this machine/toolchain.** Two clean builds at
+  `aed6aa4` (SDK 10.0.405, pinned tools, `bin`/`obj` deleted before each) both gave 299,668,310 bytes,
+  SHA-256 `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a`, equal to this CI
+  artifact. Cross-machine/SDK/culture/path, a second CI pipeline, publish-folder side files and full
+  app launch remain unproved. `ae9f4a8` differs only in embedded commit/docs (`0911e9e7...7efda0`).
 - **`tests/v1-01/Test-DqixMovieExport.ps1` was not run on this exe by anyone.** Its record of 12
   checks and 0 failed, dated 2026-12-14, is on the branch commit `00c5522`, not on this file.
 - The suites measured on `ba77607` in the table below were not re-run on this head. They keep their
@@ -53,7 +74,10 @@ One receipt per canonical head. Older figures keep their own commit.
 | Built by | job `18974381687` `package:portable`, pipeline `3199319433`, on the Windows runner `dqix-windows-jay-pc` |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
 
-## Verification that exists for this file
+## Verification that exists for `ba77607` (not this head)
+
+The table below belongs to the previous head `ba77607` and keeps its own commit. It is not a
+verification record for `aed6aa4`.
 
 | Check | Result | Where it is written |
 |---|---|---|
@@ -180,7 +204,10 @@ The build holds 16,026 assets and 21,042 occurrences. The previous accepted buil
 - The accepted language set names `de`, `es`, `fr`, `it` and `Unknown` beside `English` and `Neutral`, in
   `DqixCatalogIntegrity.ps1`, `New-DqixViewerCheckpoint.ps1` and `Test-CuratedDqixLibrary.ps1`.
 
-## What is not verified on this file
+## What was not verified on `ba77607` (2026-12-14 snapshot)
+
+These limits are kept as written for `ba77607`. For `aed6aa4`, see "What this file is not proved to
+do" above; Jay's visual acceptance covers the Movies cycle on the exact exe/hash.
 
 - The clean-room gate did not run. It needs a ROM and the owner's approval.
 - Byte-for-byte reproducibility was not measured: this commit has not been built twice.

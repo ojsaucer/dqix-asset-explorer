@@ -1,5 +1,7 @@
 # Workbench completion status
 
+> Archived historical snapshot, dated 2026-10-20. This is not current release status. Read `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md` for the canonical head; this file is kept for its old workbench counts only and conflicts with the current C# app and ROM-free gate.
+
 Date: 2026-10-20. Maintained per AGENT-HANDOFF.md. Replaces the 2026-10-18 snapshot,
 whose test counts (17/17, 41 store checks, 23 workflow checks) were stale.
 

@@ -1,5 +1,7 @@
 # Phase 0 cycle start
 
+> Historical cycle-start block from 2026-12-12. Its commit, exe hash, size note and active work are superseded by the 2026-12-15 audit in `docs/release/STATUS.md`.
+
 Published by A1 (integration) on 2026-12-12. This block starts a cycle. It holds the integration commit,
 the one active work item, the exclusive file ownership map, and the shared interface contracts.
 

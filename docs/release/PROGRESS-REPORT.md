@@ -1,5 +1,7 @@
 # Progress report, Phase 0
 
+> Historical Phase 0 progress report, written 2026-12-12. Heads, exe hashes, gate counts and open items below are superseded by the 2026-12-15 audit in `docs/release/STATUS.md`.
+
 The directive names 15 fields. This file holds 15 numbered fields. Each one states the fact it records,
 the evidence, and the commit or run that produced it. Evidence from two executables is never mixed in
 one figure; where a number comes from an older build, the field says so.

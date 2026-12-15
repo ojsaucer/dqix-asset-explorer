@@ -2,8 +2,8 @@
 
 Date: 2026-12-15.
 Branch: `release/v1.0-integration` (canonical).
-Integration commit: `aed6aa4`, the head named in `BUILD-RECEIPT.md` (the merge of `fix/movies-export-colour-scale` at `00c5522`).
-Phase 0 is open. No resource category is active. Owner: accepted on 2026-12-15 by a visual check on that head's exe, by name and SHA-256; the `accept` CI stage was not run. Nothing is published.
+Code head: `aed6aa4`, the head named in `BUILD-RECEIPT.md` (the merge of `fix/movies-export-colour-scale` at `00c5522`). Canonical docs head at the start of this audit: `ae9f4a8` (only `STATUS.md`, `CHANGELOG.md` and `BUILD-RECEIPT.md` after `aed6aa4`).
+Phase 0 stabilization audit completed 2026-12-15; open Phase 0 items remain below and in `BACKLOG.md`. Phase 1 Universal Resource Access follows Phase 0; no resource category is active. Owner: accepted on 2026-12-15 by a visual check on that head's exe, by name and SHA-256; the `accept` CI stage was not run. Nothing is published.
 
 The three records beside this file are the ones to read first: `BUILD-RECEIPT.md` (the exe of this
 head), `BACKLOG.md` (open work), `CHANGELOG.md` (what changed). The machine-readable census is
@@ -20,14 +20,197 @@ through. Distribution is a release requirement, not a development step.
 
 | Field | Value |
 |---|---|
-| Integration commit | `aed6aa4` |
+| Integration commit | Code head `aed6aa4`; canonical head at audit start `ae9f4a8` (docs only after it) |
 | Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-aed6aa4c3d63.exe`, 299,668,310 bytes, SHA-256 `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a` |
 | Pipeline of this head | `3199508398`: runner smoke, repository validation, build, ROM-free gate and package all success (jobs `18975803392` to `18975803396`) |
 | Merged 2026-12-15 | `fix/movies-export-colour-scale` (`00c5522`): the export converts YCgCo to BT.601 and tags the stream `smpte170m` / `tv`, so a standard-definition player shows the colours the preview shows; the Movies page gains an Export selector, `256x192` (default) or `768x576` (3x Lanczos, 4:3 kept) |
 | Owner acceptance, 2026-12-15 18:25 | A user visual check by the owner, Jay, on this exact file, by name and SHA-256, on his own screen. His words: "everything seems to be functioning correctly!" It covers the Movies cycle: preview colour, the movie list and selector, playback pacing, Fit / Fill / 1:1, splitter width, the exported MP4 colour in his usual player, the new Export selector fitting the toolbar, and the 768x576 smooth export |
 | `accept` stage | Manual in `.gitlab-ci.yml`, and NOT run. The acceptance above is the owner's own screen check, not that job |
-| Still open on this head | One decoder only: the bundled FFmpeg Mobiclip decoder, and no second decoder was compared. The clean-room gate `Test-DqixCleanRoom.ps1` was not run on this head. Byte reproducibility is unmeasured: this file was built once and no second build's bytes were compared. `tests/v1-01/Test-DqixMovieExport.ps1` was not run on this exe; its record of 12 checks and 0 failed is on the branch commit `00c5522`. The gate stays at 134 suites because that suite is `Gate: false` |
+| Still open on this head | One decoder only: the bundled FFmpeg Mobiclip decoder, and no second decoder was compared. The clean-room gate was not run (draft procedure in section 8 below; the existing script targets the retired PowerShell allowlist). Byte reproducibility: see section 6 below. `tests/v1-01/Test-DqixMovieExport.ps1` was not run on this exe; its record of 12 checks and 0 failed is on branch commit `00c5522`. The gate stays at 134 suites because that suite is `Gate: false` |
 | Suites measured earlier | The movie suites keep the commit they were measured on (`ba77607`) and were not re-run on this head: `Test-DqixMovieCatalogPage.ps1` 27 checks, `Test-DqixMoviePageList.ps1` 11, `Test-DqixMoviePacing.ps1` 12, `Test-DqixMovieGreen.ps1` 9, `Test-DqixMovieAspect.ps1` 18 |
+
+## Phase 0 stabilization audit, 2026-12-15
+
+Agent 1 audit of canonical `release/v1.0-integration` at `ae9f4a8`, in a clean detached worktree. Local log:
+`%TEMP%\dqix-audit-pipeline-ae9.log`; gate log:
+`%TEMP%\dqix-pipeline-gate-28fa8a90a61d4ebaaa321ac6f66e1d48.log`.
+
+### 1. Canonical integration branch audit
+
+- Remote refs `release/v1.0-integration` on `gitlab-dqix` and `origin` were both at `ae9f4a8` at audit
+  start. The shared local worktree `C:/Users/johnn/Desktop/dqix-wt-shell` was on branch
+  `chore/remove-powershell-dependency`, not canonical. During the audit another process committed
+  its two uncommitted files (`DqixMovieTools.cs`, `src/DqixDesktop/Program.cs`) as `6f78acc` and
+  pushed that short-lived branch to both remotes. It is unmerged and not part of canonical. This
+  audit did not touch it and worked in a separate worktree.
+- Clean tracked worktree at `ae9f4a8`: `ci/Run-DqixPipeline.ps1 -Stage all` -> `STAGE all: PASS (22 check(s))`,
+  `EXIT=0`.
+  - validate: git 2.56.0, .NET SDK 10.0.405, 1,025 tracked files, pinned tools match, test registry
+    `2872 checks (249 scripts, 10 drivers, 134 gate suites, 5 unverified)`.
+  - build: `dotnet build` 0 errors, 11 warnings. Publish output also listed `IL3000` and `IL3002`
+    single-file warnings.
+  - test: all 134 ROM-free readiness suites, 622 PASS lines, 12 skip reports from 11 suites, exit 0.
+    Skips are named gaps, not passes.
+  - package and verify: exe 299,668,310 bytes, SHA-256
+    `0911e9e78831b1afedfa329423c68ec5994c175395747d0f37aa23b1947efda0`, ProductVersion
+    `1.0.0+ae9f4a81fd92.ae9f4a81fd921813ceadf3220b955aaab03db5ca`; receipt match, HEAD citation,
+    alone-in-empty-folder run and no side-file writes all PASS (`-Version` only in verify).
+- Outcome: canonical code builds clean and the ROM-free gate passes. No source failure was found.
+  Conflicting status records and the preparation recovery defect below remain the findings.
+
+### 2. Movies acceptance versus coverage records
+
+Agreements after reconciliation:
+
+- All six `.mods` rows agree between the clean reference `b-0cf8eb52468f`, Agent 4's verification and
+  the source hashes. Both `TEXTURE_EXPORT/files.csv` files have 77,359 data rows and six `.mods` rows.
+- Real code at `ae9f4a8`: `DqixMovieTools.ExportMp4` converts YCgCo to BT.601 and tags `smpte170m` /
+  `tv`; the Movies page offers `256x192` (default) and `768x576` (3x Lanczos, 4:3 kept).
+  `tests/v1-01/Test-DqixMovieExport.ps1` has 12 checks and 0 failed on branch `00c5522`; it is
+  `real-checkpoint`, `Gate: false`, and was not run on the exe.
+- Owner acceptance 2026-12-15 18:25 is on the exact `aed6aa4` exe by name and SHA-256, words
+  "everything seems to be functioning correctly!". It covers the Movies cycle, not per-movie counts,
+  and is not the manual `accept` CI job.
+
+Disagreements found and corrected in the records:
+
+| Record | Disagreement | Action |
+|---|---|---|
+| `docs/workbench/resource-coverage-summary.json` | `PlayRun` said each movie presented the declared rate while `CapabilityRules.meaningful preview` said `PlaySeconds` 5.932 for a 99.667 s movie made that impossible | Corrected `PlayRun` to decode-completion wording; recorded pacing fix `9184e7a` and two headless pacing measurements; no agent window check |
+| Same | Active family still named branch `feat/movies-a2`, date 2026-12-14, catalog `b-251d452f2153`, preview 0 / not tested, and standard-export 6 as if current code | Reconciled to canonical head, clean reference `b-0cf8eb52468f`; owner visual check added; old six export hashes marked historical pre-BT.601; current-code note and missing per-movie proof kept explicit |
+| `docs/release/census-movies.json` | App block named old bin exe `D590E78D...`, catalog/movie paths named damaged `b-251d452f2153`, exports were pre-BT.601 256x192 with old hashes | Added historical status and reconciliation block; source rows and hashes unchanged; old byte hashes preserved as historical |
+| `docs/release/CAPABILITY-MATRIX.md` | Movies row said `not measured` / one export and footer said no owner sign-off exists | Corrected Movies row and footer; marked historical matrix |
+| `docs/workbench/feature-status.md` | Said Movies only expose MODS slices and Mobiclip pictures are unsupported; said no manual acceptance | Archived banner names current MP4/Mobiclip behavior and current records |
+| `docs/workbench/per-resource-capability.md` | Movie row still said export 3 of 6 | Archived snapshot banner points to reconciled coverage and spec |
+| `docs/release/PROGRESS-REPORT.md`, `INTEGRATION_LEDGER.md`, `PHASE0-CYCLE-START.md`, `docs/workbench/completion-status.md`, `AGENTS.md` | Old heads, exe hashes, 158 MB artifact and old completion-status authority | Historical/archived banners and pointer fixed |
+| `docs/release/BACKLOG.md`, `BUILD-RECEIPT.md`, `CHANGELOG.md` | Stale blockers (`fix/p0-selftest-map-wait` unmerged, screen check pending), old table headed as current verification, old reproducibility claim | Reconciled below |
+
+Kept as written: `docs/workbench/movies-verification-2026-12-14.md` and
+`docs/workbench/movies-acceptance-2026-12-14.md`. Agent 4's per-movie cells remain unchanged; his
+acceptance checklist was not run. `docs/specs/movies-family.md` remains the family contract.
+
+### 3. Stale or conflicting status records
+
+Corrected or archived: the records named in section 2 plus `docs/workbench/completion-status.md`
+(archived 2026-10-20), `docs/workbench/feature-status.md`, `docs/workbench/per-resource-capability.md`,
+`docs/release/PROGRESS-REPORT.md`, `docs/release/INTEGRATION_LEDGER.md` and
+`docs/release/PHASE0-CYCLE-START.md`. `AGENTS.md` now points to `docs/release/STATUS.md` and
+`docs/release/BUILD-RECEIPT.md` as current release truth, not the 2026-10-20 workbench file.
+
+### 4. Preparation receipt and integrity issue
+
+What it is, measured on the two builds:
+
+- `C:/Users/johnn/Desktop/v1-acceptance/ws-clean/a5bbe96f69256d97/b-251d452f2153` has
+  `INCOMPLETE.txt` ("Preparation is incomplete until all stages and launcher validation succeed."),
+  10 of 12 stage receipts; `stage-textures.json` and `stage-recovery.json` are absent. Its
+  `TEXTURE_EXPORT/files.csv` is intact: 77,359 data rows, six `.mods` rows. `.textures.partial` and
+  `TEXTURE_EXPORT.failed-67bc8a44c35b4580bf9a6f7045a59340` (12,275-row `files.csv`) remain.
+- Clean reference `C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f`
+  has 12 of 12 receipts, no `INCOMPLETE.txt`, and `stage-textures.json` present (executed mode).
+- Root cause in real code: `src/DqixDesktop/Preparation/PreparationTransaction.cs:247` deletes the
+  stage receipt unconditionally in the restore branch before moving `.previous-*` back:
+  `if (File.Exists(receiptPath)) File.Delete(receiptPath); if (Directory.Exists(previous)) Directory.Move(previous, target);`.
+  The prior output's receipt still described the restored folder, but recovery destroyed it. Direct
+  mode had kept the old receipt until that recovery deleted it. Two recovery records in the damaged
+  build name `restored-previous` for `textures`.
+- App behavior: startup/checkpoint activation refuses this build because `INCOMPLETE.txt` is present
+  and the stage receipt is missing; `BuildActivation` checks stage keys but does not verify every
+  receipt's file hashes at startup (`StageReceipt.Verify` runs on reuse and during recovery checks).
+- Not the movie data: all six `.mods` files are intact and hash-identical in the clean reference. The
+  earlier exit-127 repair failure after ~12,000 inspections was not reproduced or re-run in this
+  audit. Fix belongs in `PreparationTransaction.Recover` plus a focused interrupted-restore regression
+  test, then a fresh preparation/clean-room run. No runtime code changed in this audit.
+
+### 5. Latest portable executable source identity
+
+| Field | Value |
+|---|---|
+| Path | `C:\ci\artifacts\DQIXAssetExplorer-aed6aa4c3d63.exe` |
+| Size / mtime | 299,668,310 bytes; 2026-12-14 17:56:25 -0700 |
+| SHA-256 | `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a` |
+| ProductVersion | `1.0.0+aed6aa4c3d63.aed6aa4c3d63d1bd6984f7d83e9875b0c69035ec` |
+| Source identity | Cites `aed6aa4`; canonical `ae9f4a8` differs only in three docs files (`STATUS.md`, `CHANGELOG.md`, `BUILD-RECEIPT.md`) |
+| Pipeline | `3199508398`: runner smoke, validation, build, gate and package success; no `accept` job ran |
+| Embedded tools | FFmpeg 139,274,240 bytes SHA-256 `6e1e81c2...15d15d`; Apicula 1,874,944 bytes |
+
+The artifact directory was not modified. The clean `ae9f4a8` audit build produced a different hash
+(`0911e9e7...`) because its commit string is `ae9f4a8`, not `aed6aa4`.
+
+### 6. CI artifact generation and packaging reproducibility
+
+**What was proved.** On this PC with SDK 10.0.405 and the pinned Apicula/FFmpeg, two clean publishes at
+`aed6aa4` (each with `src/DqixDesktop/bin` and `obj` deleted first) produced the same file:
+299,668,310 bytes, SHA-256
+`15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a`. Both equal the CI artifact
+`DQIXAssetExplorer-aed6aa4c3d63.exe` byte-for-byte. Build 1 ran 19:12:00-19:14:06, build 2
+19:14:10-19:15:58 (`%TEMP%\dqix-repro.log`). The clean `ae9f4a8` audit build also produced
+299,668,310 bytes but hash `0911e9e78831b1afedfa329423c68ec5994c175395747d0f37aa23b1947efda0`,
+because its embedded commit string is `ae9f4a8`; canonical differs only in three docs files.
+
+**What was not proved.** Reproducibility across machines, OS versions, SDKs, cultures or checkout
+paths; a second GitLab CI pipeline build of the same commit; incremental builds over existing
+bin/obj; the loose side files in the publish folder (only the exe was compared); and full app
+launch/behavior of the rebuilt exe (verify only runs `-Version` alone). No upload or release was run.
+
+### 7. Distribution of the 300 MB executable
+
+- Composition: the exe is 299,668,310 bytes; `tools/ffmpeg/ffmpeg.exe` is 139,274,240 bytes (46.5%
+  of the raw exe). `Publish-DqixSingleFile.ps1` hardcodes `-p:EnableCompressionInSingleFile=false`.
+- Measured 2026-12-15: .NET Optimal zip of the single exe gives 124,211,862 bytes, 175,456,448 bytes
+  smaller (58.6%) in 31.2 s. The temp zip was deleted; it is a transport-size candidate, not adopted.
+- Remaining blocker is transport, not local packaging. `.gitlab-ci.yml` uploads only `artifact.json`
+  from `package:portable`; `Save-DqixArtifact.ps1` keeps the exe at `C:\ci\artifacts`. The recorded
+  chunked probe failed twice at `piece-0181.bin` with `SEC_E_MESSAGE_ALTERED` after 182 pieces; GitHub
+  release is blocked by a billing lock. Per directive, no upload experiment was run. A 124 MB zip
+  still needs an approved transport test and a functional check before adoption.
+
+### 8. Clean-room verification procedure (draft, NOT RUN)
+
+Jay declined to run the clean-room gate earlier on 2026-12-15. Nothing below was run. The draft
+procedure is for his approval.
+
+**Blocking finding in the old script.** `Test-DqixCleanRoom.ps1` stages the allowlisted bundle with
+`Build-DqixRelease.ps1` (`dqix-release-files.json` has 96 files), then calls
+`Prepare-DqixWorkspace.ps1` and `Start-DqixTextureViewer.ps1` inside that bundle. Neither script,
+nor `Invoke-DqixRomPreparation.ps1` / `DqixWorkspace.ps1`, is in the allowlist; the bundle has no
+such files. The script targets the retired PowerShell bundle and cannot run against the current C#
+release allowlist. It must not be treated as a current gate or run as-is.
+
+**Draft procedure using the current portable exe** (to approve; fresh workspace, never reuse an
+existing run folder):
+
+1. Verify the ROM is readable and SHA-256 is
+   `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`; choose a fresh workspace
+   folder outside the repo and ROM folder. Clean reference size is 1,786,082,501 bytes / 154,376
+   files, so allow >= 5 GB free and about 60 minutes (clean reference preparation took 55.36 min).
+2. Record canonical commit and exe identity: SHA-256
+   `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a` and ProductVersion citing
+   `aed6aa4` (or a newer approved build with its own hash). Copy the exe alone to a fresh app folder
+   if proving single-file operation.
+3. Run headless preparation with the fresh workspace, capturing stdout/stderr to files in the run
+   folder: `<exe> -Prepare "<rom>" -Workspace "<fresh-workspace>" -NoOpen`. Expected exit 0, a new
+   build folder under `<rom-hash-prefix>`, no `INCOMPLETE.txt`, and 12 stage receipts.
+4. Run headless validation against that workspace: `<exe> -Workspace "<fresh-workspace>" -SelfCheck`.
+   Expected exit 0 and every section opened; no window is shown. Check no `startup-error.txt`.
+5. Verify the 12 `stage-*.json` receipts, `checkpoint\viewer-checkpoint.json` (validated, positive
+   assets/occurrences) and absence of `INCOMPLETE.txt`, `.partial` markers or `.failed-*` folders.
+   Record commit, exe/ROM hashes, workspace path, elapsed time, exit codes and receipt count in
+   `BUILD-RECEIPT.md` / `STATUS.md`. Do not delete the run folder unless Jay approves.
+6. What it would prove: fresh standalone preparation from the ROM, complete stage receipts/
+   checkpoint, and headless startup validation. What it would not prove: window painting or
+   interaction, movie fidelity (one decoder), per-family content proof, `accept` CI job or
+   cross-machine reproducibility.
+
+**Needs from Jay:** explicit approval to run the clean-room gate; confirmation of the ROM path and
+read access; a fresh workspace path with about 5 GB free; choice between the current `aed6aa4` exe
+or a later build (for example after the recovery fix); permission to create the ~1.8 GB workspace
+and later remove it; about 60 minutes; and a decision whether to repair `Test-DqixCleanRoom.ps1`
+for the C# allowlist first (separate integration task) or accept this portable-exe procedure as the
+clean-room gate for v1.0.
+
+Phase 1 design note (integration requirements for the universal inventory): see
+`docs/specs/universal-resource-inventory-integration.md`.
 
 ## Head at 2026-12-14 (superseded by `aed6aa4`)
 
@@ -65,9 +248,9 @@ Both Agent 4 and the owner use this one folder; nobody runs a second preparation
 - ROM file: `C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds`
 - Sound archives: `<build>\UNPACKED\data\data\sound\se_norm.sdat`, `se_btl.sdat`
 
-## Artifact
+## Artifact (historical, 2026-12-13; superseded by `aed6aa4`)
 
-**Artifact of record** (the owner confirmed this file; QA re-tests this hash):
+**Artifact of record at 2026-12-13 (superseded by `aed6aa4`; current receipt in `BUILD-RECEIPT.md`)** (the owner confirmed this file; QA re-tests this hash):
 
 | Field | Value |
 |---|---|
@@ -225,6 +408,12 @@ output, and the engine's recovery deletes the stage receipt when it restores.
   one; it needs the owner's decision and a fresh preparation. The six movie proofs do not depend on the
   catalog beyond the six rows, and those are present.
 
+**Investigated 2026-12-15 (Phase 0 audit, section 4 above):** `PreparationTransaction.Recover` deletes
+`stage-textures.json` unconditionally before restoring `.previous-textures`; the restored folder has
+intact output (77,359 data rows, six movie rows) but no receipt, and `INCOMPLETE.txt` stays. The
+clean reference `b-0cf8eb52468f` has 12/12 receipts and no `INCOMPLETE.txt`. The exit-127 repair
+failure was not reproduced or re-run in the audit.
+
 ## Build
 
 | Check | Result |
@@ -299,7 +488,7 @@ every close.
 | Audio | integrated, measured |
 | Movies | integrated; 6 of 6 exported, decoded, played and verified on the owner's ROM; sound is a refusal and a silent drop in the exporter, both named |
 
-## Open tasks
+## Open tasks (snapshot 2026-12-13; current list in `BACKLOG.md` and the Phase 0 audit above)
 
 1. Fix the build-identity defect (notes 55, 56): a build can hold a stage folder with no receipt, and a
    reused stage is accepted without proof that the current code would write the same output. Before any
@@ -330,7 +519,7 @@ other's quantity:
 | 8,806 | model files | what the Models page lists: 8,789 distinct paths, 17 files that two paths use, 19 entries that come through `.svn\text-base` copies |
 | 13,114 | model occurrences | the older count: one row per place a model appears inside a container, so one file that two archives hold counts twice |
 
-## Issues
+## Issues (snapshot 2026-12-13; statuses superseded by the current head and Phase 0 audit where later work closed them)
 
 **P0** — the single-file artifact could not open a prepared workspace.
 - Cause: the launcher unpacks itself to `<workspace>\Runtime\app\<hash>`, which lies inside the chosen
@@ -357,7 +546,7 @@ other's quantity:
 
 ## Known limits
 
-- Windowed acceptance is not run by any agent.
+- Windowed acceptance is not run by any agent. The owner's 2026-12-15 visual check is one user check on the exact exe/hash, not an agent window test or per-movie proof.
 - No branch was merged without a gate run after it.
 - A skipped suite is never counted as a pass.
 
@@ -368,4 +557,4 @@ other's quantity:
 
 ## Next gate
 
-The ROM-free gate on this branch after the retirement commit, then `v1/01` integration.
+Current next work (2026-12-15): fix the preparation recovery receipt defect with a focused test, get Jay's decision on the clean-room procedure and transport blocker, and write/maintain the Phase 1 universal inventory integration requirements. No specialized feature expansion.
