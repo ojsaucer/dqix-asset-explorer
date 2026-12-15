@@ -260,6 +260,7 @@
                   "src/DqixDesktop/Preparation/TextureStage.cs":  "A1",
                   "src/DqixDesktop/Preparation/TwoDStage.cs":  "A1",
                   "src/DqixDesktop/Program.cs":  "A1",
+                  "src/DqixDesktop/Shell/AllFilesPage.cs":  "A3",
                   "src/DqixDesktop/Shell/AnimationsPage.cs":  "A3",
                   "src/DqixDesktop/Shell/DqixMenuTheme.cs":  "A3",
                   "src/DqixDesktop/Shell/DqixShellLayout.cs":  "A3",

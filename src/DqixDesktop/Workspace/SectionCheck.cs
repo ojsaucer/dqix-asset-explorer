@@ -82,14 +82,13 @@ namespace Dqix.Working
             {
                 textureControls.Error = failure.ToString();
             }
-            // The archive and file viewer: its ancestry path is the only way to the members, so a
-            // missing control there costs the most resources.
-            Result archiveControls = new Result { Section = "Archive controls" };
+            // The universal All Files page: one read-only surface over every inventory entry.
+            Result archiveControls = new Result { Section = "All Files page controls" };
             try
             {
-                if (viewer.AllFilesBrowser == null) throw new InvalidOperationException("The All Files section did not construct the browser.");
-                string report = viewer.AllFilesBrowser.ArchiveControlReport();
-                System.Collections.Generic.List<string> missing = DqixAllFilesBrowser.MissingArchiveControls(report);
+                if (viewer.AllFilesBrowser == null) throw new InvalidOperationException("The All Files section did not construct the page.");
+                string report = viewer.AllFilesBrowser.ControlReport();
+                System.Collections.Generic.List<string> missing = Dqix.Working.AllFilesPage.MissingControls(report);
                 archiveControls.Opened = missing.Count == 0;
                 if (!archiveControls.Opened) archiveControls.Error = "Missing: " + String.Join(", ", missing.ToArray()) + " in " + report;
             }

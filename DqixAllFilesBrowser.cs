@@ -188,6 +188,16 @@ public static class DqixAllFiles
         return RenderRows(bytes, start, take, start);
     }
 
+    // A bounded slice read from a resource at a known byte offset: the buffer holds only
+    // the requested bytes, and every row label is the true resource-relative offset.
+    public static string RenderHexSlice(byte[] bytes, long byteOffset)
+    {
+        if (bytes == null) throw new ArgumentNullException("bytes");
+        if (byteOffset < 0) throw new ArgumentOutOfRangeException("byteOffset");
+        if (bytes.Length == 0) return EmptyFileText;
+        return RenderRows(bytes, 0, bytes.Length, byteOffset);
+    }
+
     // labelBase is the true file offset of bytes[start], so a buffer that begins at
     // a requested offset still prints the offsets the file actually has.
     private static string RenderRows(byte[] bytes, int start, int take, long labelBase)
