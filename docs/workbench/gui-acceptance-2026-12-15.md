@@ -6,10 +6,17 @@ below.
 
 ## What was checked without a visible window
 
-- Latest exe `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe`:
+- Headless checks below used exe `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe`:
   SHA-256 `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279`,
-  299,823,958 bytes; `-Version` reports
+  299,823,958 bytes; `-Version` reported
   `1.0.0+915b7ac8ee0d.915b7ac8ee0d8f56a199c2769e6a277c8decb413`.
+- Use the fresh current-head exe for the manual checklist:
+  `C:\ci\artifacts\DQIXAssetExplorer-065fcf778aec.exe`, SHA-256
+  `5ff2cbce983379d60e297c705b721debf8ad6be929e36381615da3df2fbd25df`, 299,832,150 bytes;
+  `-Version` reports
+  `1.0.0+065fcf778aec.065fcf778aeccf1c2ec8441883ef6cf3e0b045b9`. It comes from
+  canonical head `065fcf7` (same executable code as `44ad09b` plus docs-only contract and
+  report merges); no screen check is recorded on it yet.
 - Headless `-Stage inventory` reproduced the canonical 104,031-entry inventory
   from the real ROM (exit 0, 168.9 s; see
   [all-files-acceptance-2026-12-15.md](all-files-acceptance-2026-12-15.md)).
@@ -49,7 +56,7 @@ Open PowerShell and run:
 
 ```powershell
 $env:DQIX_ROM = 'C:\Users\johnn\Desktop\v1-acceptance\rom\dqix.nds'
-& 'C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe' -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws'
+& 'C:\ci\artifacts\DQIXAssetExplorer-065fcf778aec.exe' -Workspace 'C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws'
 ```
 
 1. **Startup:** the main window opens with no error dialog. The status/workspace
