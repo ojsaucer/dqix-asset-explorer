@@ -1,12 +1,15 @@
 # Dragon Quest IX Asset Explorer V1.0
 
-> Current status (2026-12-15): baseline artifact head `915b7ac8` (code commit
-> `be5faea` plus documentation only), pipeline `3201808107` (#105), artifact
-> `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe` (299,823,958 bytes, SHA-256
-> `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279`). Later
-> canonical source head `6ed0f54` adds receipt metadata, a JUnit gate report and CI
-> separation; no portable exe for it is verified yet. Release truth:
-> `docs/release/STATUS.md`, `docs/release/BUILD-RECEIPT.md` and
+> Current status (2026-12-15): latest artifact head `44ad09b`, pipeline
+> `3203959894`, artifact `C:\ci\artifacts\DQIXAssetExplorer-44ad09b6033a.exe`
+> (299,832,150 bytes, SHA-256
+> `9a56467c9e0d1ddcd0077964fbc79a9c7c8ad824d0b5448794f70613718bdcf7`). It contains
+> the receipt metadata, JUnit gate report and CI separation from `6ed0f54`, plus All
+> Files acceptance work from `13e6191`. Directive baseline artifact: `915b7ac8` (code
+> commit `be5faea` plus documentation only), pipeline `3201808107` (#105), artifact
+> `DQIXAssetExplorer-915b7ac8ee0d.exe` (299,823,958 bytes, SHA-256
+> `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279`). Release
+> truth: `docs/release/STATUS.md`, `docs/release/BUILD-RECEIPT.md` and
 > `docs/release/RELEASE-EVIDENCE-CHECKLIST.md`; documentation map: `docs/README.md`.
 
 ## What this is
@@ -95,12 +98,12 @@ for what it can and cannot guarantee.
 - **Universal Inventory is not a completeness proof.** Schema v1 leaves partly discovered,
   valid-source-location and unexplored summary fields for the next revision; unknown rows and
   refused containers (for example `fat:7514!0..4` with 85 unlisted children on the retail ROM)
-  remain explicit. The baseline exe predates the new inventory receipt fields, and the accepted workspace
-  `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`; a fresh preparation is needed for real-ROM
-  inventory evidence.
+  remain explicit. The directive baseline exe `915b7ac8` predates the new inventory receipt
+  fields; the latest exe `44ad09b` includes them. The accepted workspace `b-0cf8eb52468f`
+  predates `UNIVERSAL_INVENTORY`; a fresh preparation is needed for real-ROM inventory evidence.
 - **Windowed acceptance is limited.** Jay's 2026-12-15 visual check accepted the Movies cycle on
   `aed6aa4` by name and SHA-256. Other screens are covered by automated tests; no full windowed
-  acceptance of every screen was recorded on `915b7ac8`.
+  acceptance of every screen was recorded on `44ad09b` (or the baseline `915b7ac8`).
 
 ## Not supported
 

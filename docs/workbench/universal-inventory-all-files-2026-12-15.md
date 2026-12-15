@@ -66,7 +66,10 @@ Commit `6ed0f54` adds these fields to stage receipts and the preparation run/ide
 
 Old receipts without these fields are still readable; the new fields are written only for newly
 executed stages. The baseline executable `DQIXAssetExplorer-915b7ac8ee0d.exe` was built at
-`915b7ac8` before commit `6ed0f54` and does not contain these new receipt fields.
+`915b7ac8` before commit `6ed0f54` and does not contain these new receipt fields. The latest
+executable `DQIXAssetExplorer-44ad09b6033a.exe` (pipeline `3203959894`) is built from code that
+includes `6ed0f54`; its receipt fields have synthetic local test proof, not a fresh real-ROM
+preparation record in this note.
 
 Local checks at `6ed0f54` on the Windows PC `JAY`: `Test-DqixUniversalInventory.ps1` passed 1006
 checks with its synthetic NDS fixture, and `Test-DqixPreparationRecovery.ps1` passed 22 checks

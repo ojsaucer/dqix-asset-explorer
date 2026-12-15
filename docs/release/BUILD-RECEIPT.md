@@ -2,7 +2,54 @@
 
 One receipt per canonical head. Older figures keep their own commit.
 
-## Artifact head `915b7ac8ee0d8f56a199c2769e6a277c8decb413`, 2026-12-15 (latest verified portable exe)
+## Latest artifact head `44ad09b6033a0c84d818d5a8b114221bb0362421`, 2026-12-15
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Branch | `release/v1.0-integration` (canonical) |
+| Source/artifact commit | `44ad09b6033a0c84d818d5a8b114221bb0362421` (merge integrating All Files acceptance driver/metrics `13e6191` and workbench reports `d0b12be`, `d01972b`; contains the receipt/JUnit/CI code from `6ed0f54`) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-44ad09b6033a.exe` |
+| Size | 299,832,150 bytes |
+| SHA-256 | `9a56467c9e0d1ddcd0077964fbc79a9c7c8ad824d0b5448794f70613718bdcf7` |
+| VersionReport | `1.0.0+44ad09b6033a.44ad09b6033a0c84d818d5a8b114221bb0362421` |
+| Built by | job `19009647187` `package:portable`, pipeline `3203959894`, on the Windows runner `dqix-windows-jay-pc`; `dist/artifact.json` says `BuiltAtUtc` `2026-12-15T19:20:51Z`, .NET SDK `10.0.405` |
+| Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
+| Accepted by the owner | not yet on this exact file; the 2026-12-15 owner visual check was on `aed6aa4` (history below) |
+| Later record | Any docs-only records commit after `44ad09b` does not change this exe's code; the exe commit string stays `44ad09b` |
+
+### Pipeline `3203959894` of this head
+
+| Job | Id | Duration | Result |
+|---|---|---|---|
+| `docs:check` | `19009647182` | 17.835 s | success |
+| `smoke:runner` | `19009647183` | 14.647 s | success |
+| `validate:repository` | `19009647184` | 25.531 s | success |
+| `build:desktop` | `19009647185` | 37.413 s | success |
+| `test:rom-free-gate` | `19009647186` | 518.682 s | success; PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 501,549 ms; `GATE-END 2026-12-15T12:18:53.0119318-07:00` on `JAY`; this job also writes/verifies `dist/gate-junit.xml` and uploads it as the GitLab JUnit report |
+| `package:portable` | `19009647187` | 119.310 s | success; `dist/artifact.json` records commit `44ad09b6033a...`, size 299,832,150, SHA-256 `9a56467c...dcf7` |
+| `build:linux-portable` | not started | - | manual optional job; no GitLab API token on this PC |
+| `accept:release` | not run | - | manual tag-only human gate |
+
+### Verification on this head
+
+| Check | Result |
+|---|---|
+| Local artifact check | `C:\ci\artifacts\DQIXAssetExplorer-44ad09b6033a.exe` exists, 299,832,150 bytes, SHA-256 `9a56467c9e0d1ddcd0077964fbc79a9c7c8ad824d0b5448794f70613718bdcf7`, ProductVersion `1.0.0+44ad09b6033a.44ad09b6033a0c84d818d5a8b114221bb0362421` |
+| Pipeline artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit, 299,832,150 bytes, SHA-256 and VersionReport agree; schema 1 |
+| Gate evidence | Runner log records all six automatic jobs success with the durations above; gate log records PASS all 139 suites, 14 skip reports from 13 suites, total 501,549 ms on `JAY`. `Test-DqixPreparationRecovery.ps1` skipped in clean CI because the desktop Release DLL was absent; skipped is not passed |
+| JUnit report | The gate job succeeded after `Run-DqixPipeline` verified `dist/gate-junit.xml` exists; `.gitlab-ci.yml` uploads it as `reports.junit`. The XML file was not left in the build folder after the later package job/cleanup, and GitLab UI counts cannot be fetched without an API token; local `Write-JunitReport` sample check produced 4 test cases, 1 skip, 1 failure and 1 system-err as designed |
+| Real-ROM status | Agent 1 did not run real-ROM acceptance on this head. Other agents' All Files acceptance/QA reports are in `docs/workbench/`; the accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY` |
+
+### What this file is not proved to do
+
+- The clean-room gate was not run on this head. `Test-DqixCleanRoom.ps1` targets the retired PowerShell allowlist; draft procedures are in `STATUS.md` section 8 and the agent 4 workbench note.
+- One movie decoder only (bundled FFmpeg Mobiclip); no second decoder compared.
+- No owner screen check is recorded for the `44ad09b` exe; the owner check above is `aed6aa4`.
+- `build:linux-portable` (manual optional) has no result on this pipeline; `accept:release` did not run.
+- Direct GitLab web UI test-case count and the uploaded JUnit file were not fetched without an API token; CI job success and the local writer sample are the available evidence.
+
+## Baseline artifact head `915b7ac8ee0d8f56a199c2769e6a277c8decb413`, 2026-12-15 (directive baseline exe)
 
 | Field | Value |
 |---|---|
@@ -18,7 +65,7 @@ One receipt per canonical head. Older figures keep their own commit.
 | Built by | job `18992069726` `package:portable`, pipeline `3201808107` (pipeline #105), on the Windows runner `dqix-windows-jay-pc` |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
 | Accepted by the owner | not yet on this exact file; the 2026-12-15 owner visual check was on `aed6aa4` (history below) |
-| Later canonical commits | `875b9f9` shared resource accounting contract (docs only); `6ed0f54` receipt metadata, JUnit report, CI required/optional separation and tests. Neither is in `915b7ac8ee0d`; `6ed0f54` started a new pipeline whose results are tracked below when finished. |
+| Later canonical commits | `875b9f9` shared resource accounting contract (docs only); `6ed0f54` receipt metadata, JUnit report, CI required/optional separation and tests; `5f382d8`, `d01972b`, `13e6191`, `d0b12be` and `44ad09b` followed. None is in `915b7ac8ee0d`; the later integrated exe above is the newer verification record, while this block keeps the baseline evidence. |
 
 ### Pipeline of this head
 

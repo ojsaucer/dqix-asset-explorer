@@ -12,6 +12,7 @@ map is `docs/README.md`.
 - [gitlab-ci-reporting-2026-12-15.md](gitlab-ci-reporting-2026-12-15.md) — why
   GitLab showed zero test cases, the JUnit gate report implementation and the
   required vs optional manual job split.
+- All Files acceptance and independent QA records: [all-files-acceptance-2026-12-15.md](all-files-acceptance-2026-12-15.md), [extraction-verification-2026-12-15.md](extraction-verification-2026-12-15.md), [hash-comparison-2026-12-15.md](hash-comparison-2026-12-15.md), [gui-acceptance-2026-12-15.md](gui-acceptance-2026-12-15.md), [performance-all-files-2026-12-15.md](performance-all-files-2026-12-15.md), [failed-resources-2026-12-15.md](failed-resources-2026-12-15.md), [v1-independent-qa-2026-12-15.md](v1-independent-qa-2026-12-15.md), [v1-performance-baseline-2026-12-15.md](v1-performance-baseline-2026-12-15.md), [clean-room-procedure-2026-12-15-agent4.md](clean-room-procedure-2026-12-15-agent4.md).
 - [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md) — fixed names for load
   metrics (`load.*`), the earlier-name mapping, local gate before/after measurements,
   CI gate measurements and load timings.

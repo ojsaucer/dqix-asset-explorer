@@ -32,10 +32,16 @@ no weakened assertions:
 - `.gitlab-ci.yml` keeps `dist/gate-summary.txt` and adds
   `artifacts.reports.junit: "dist/gate-junit.xml"` for `test:rom-free-gate`.
 
-Local verification at `6ed0f54` used the focused tests plus a gate run with `-JunitPath` to inspect
-the XML count, skip mapping and parseability. CI verification of the new report on the pipeline
-for `6ed0f54` is recorded in the runner log/artifact when that pipeline completes; GitLab's web
-report still cannot be fetched on this PC without an API token.
+Local verification used a sample `Write-JunitReport` call (4 cases, 1 skip, 1 failure and 1
+system-err as designed) plus the focused receipt tests. CI verification is pipeline `3203959894`
+on `44ad09b`: the gate job `19009647186` succeeded (518.682 s; PASS 139 suites, 0 failures, 14
+skip reports from 13 suites, gate total 501,549 ms, `GATE-END 2026-12-15T12:18:53.0119318-07:00`),
+and `Run-DqixPipeline` fails the stage if `dist/gate-junit.xml` is missing, so the successful job
+proves the report existed at upload time. The XML file was not left in the build folder after the
+package job/cleanup, and GitLab's web test count cannot be fetched on this PC without an API
+token. Earlier pushes (`5f382d8`, `d01972b`) also reached PASS 139 suites with this code, but
+their gate jobs were canceled after the gate when other agents advanced canonical; no package
+artifact was produced by those runs.
 
 ## Required versus optional CI jobs
 
@@ -52,6 +58,8 @@ The comments at the top of `.gitlab-ci.yml` now separate the jobs:
 | `build:linux-portable` | manual | Optional (`allow_failure: true`) | none; compile-only check |
 | `accept:release` | manual, tag pipelines only | Human gate (`allow_failure: false`) | none; records owner acceptance only |
 
+These automatic jobs also run on pushed feature branches when the workflow rules match; the
+required/optional split above describes their blocking role, not a restriction to one branch.
 `build:linux-portable` remains optional. It is not a Linux deliverable and stops before publishing
 because the preparation manifest needs the built Windows exe. No job in this change presses Play.
 There is no GitLab API token on this PC; Jay must press Play if he wants the optional Linux check

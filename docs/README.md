@@ -4,10 +4,12 @@ This map names the current records first and marks older records as history. If 
 dated document disagrees with `docs/release/STATUS.md` or
 `docs/release/BUILD-RECEIPT.md`, the current release record wins.
 
-Current source head at this map update: `6ed0f54` (receipt metadata, JUnit gate
-report and CI separation). Latest verified portable exe: artifact head
-`915b7ac8` built from code commit `be5faea614c92ef18205510b434f275cfff588c0`
-plus documentation only (2026-12-15).
+Current source/artifact head at this map update: `44ad09b` (merges the
+`6ed0f54` receipt metadata/JUnit/CI changes and `13e6191` All Files acceptance
+driver/metrics with reports and records). Latest verified portable exe:
+`DQIXAssetExplorer-44ad09b6033a.exe` from pipeline `3203959894` (2026-12-15).
+Directive baseline exe: `DQIXAssetExplorer-915b7ac8ee0d.exe` built from code
+commit `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
 
 ## Current release records
 
@@ -40,6 +42,15 @@ plus documentation only (2026-12-15).
   — automatic `AREA_MODEL_MANIFEST` build, reuse, counts and the F20 bank alias.
 - [docs/workbench/preparation-cache.md](workbench/preparation-cache.md) —
   preparation stage cache and incremental reuse.
+- All Files acceptance and independent QA records (other agents):
+  [all-files-acceptance-2026-12-15.md](workbench/all-files-acceptance-2026-12-15.md),
+  [extraction-verification-2026-12-15.md](workbench/extraction-verification-2026-12-15.md),
+  [hash-comparison-2026-12-15.md](workbench/hash-comparison-2026-12-15.md),
+  [gui-acceptance-2026-12-15.md](workbench/gui-acceptance-2026-12-15.md),
+  [performance-all-files-2026-12-15.md](workbench/performance-all-files-2026-12-15.md),
+  [failed-resources-2026-12-15.md](workbench/failed-resources-2026-12-15.md),
+  [v1-independent-qa-2026-12-15.md](workbench/v1-independent-qa-2026-12-15.md),
+  [v1-performance-baseline-2026-12-15.md](workbench/v1-performance-baseline-2026-12-15.md).
 - [docs/workbench/README.md](workbench/README.md) — index of current workbench
   notes and dated workbench records.
 - [docs/specs/README.md](specs/README.md) — index of format and contract specs.
