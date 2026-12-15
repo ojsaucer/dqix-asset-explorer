@@ -2,6 +2,46 @@
 
 One receipt per canonical head. Older figures keep their own commit.
 
+## Head `aed6aa4`, 2026-12-15
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Branch | `release/v1.0-integration` (canonical) |
+| Source commit | `aed6aa4` (the merge of `fix/movies-export-colour-scale` at `00c5522` into `9600341`) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-aed6aa4c3d63.exe` |
+| Size | 299,668,310 bytes |
+| SHA-256 | `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a` |
+| Built by | job `18975803396` `package:portable`, pipeline `3199508398`, on the Windows runner `dqix-windows-jay-pc` |
+| Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
+| Accepted by the owner | yes: a user visual check by Jay on his own screen, 2026-12-15 18:25, on this exact file by name and SHA-256. His words: "everything seems to be functioning correctly!" It covers the Movies cycle: preview colour, the movie list and selector, playback pacing, Fit / Fill / 1:1, splitter width, the exported MP4 colour in his usual player, the new Export selector fitting the toolbar, and the 768x576 smooth export |
+
+### Pipeline of this head
+
+| Job | Id | Result |
+|---|---|---|
+| `smoke:runner` | `18975803392` | success |
+| `validate:repository` | `18975803393` | success |
+| `build:desktop` | `18975803394` | success |
+| `test:rom-free-gate` (484.9 s) | `18975803395` | success |
+| `package:portable` (79.3 s) | `18975803396` | success |
+| `accept` | not run | manual in `.gitlab-ci.yml`; the owner's screen check above is not that job |
+
+### What this file is not proved to do
+
+- **Movie fidelity, one decoder only.** Every check reads the bundled FFmpeg Mobiclip decoder. No
+  second decoder was compared against it, so a decoder fault would look like a correct export.
+- **The clean-room gate was not run on this head.** `Test-DqixCleanRoom.ps1` needs a ROM and about
+  20 to 40 minutes, and it needs explicit approval.
+- **Byte reproducibility is unmeasured.** This file was built once. No second build's bytes were
+  compared, so a repeat build is not known to give the same SHA-256.
+- **`tests/v1-01/Test-DqixMovieExport.ps1` was not run on this exe by anyone.** Its record of 12
+  checks and 0 failed, dated 2026-12-14, is on the branch commit `00c5522`, not on this file.
+- The suites measured on `ba77607` in the table below were not re-run on this head. They keep their
+  own commit.
+
+## Previous head, `ba77607`, 2026-12-14
+
 | Field | Value |
 |---|---|
 | Date | 2026-12-14 |

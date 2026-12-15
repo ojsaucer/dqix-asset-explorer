@@ -3,6 +3,24 @@
 Newest first. One line per commit that a user or an owner can see. `RELEASE_NOTES.md` is the
 user-facing description of the product and stays separate.
 
+## 2026-12-15
+
+- `aed6aa4` Merge `fix/movies-export-colour-scale` at `00c5522`: the exported MP4 was tagged BT.709 while
+  Jay's player assumes BT.601 for standard definition, so his exported colours were wrong while the
+  in-app preview was right. The export now converts YCgCo to BT.601 (`smpte170m`, limited range) and
+  tags the stream `-color_primaries smpte170m -color_trc smpte170m -colorspace smpte170m -color_range tv`.
+  The Movies page gains an Export selector: `256x192` (default) or `768x576` (3x Lanczos, 4:3 kept).
+  New `tests/v1-01/Test-DqixMovieExport.ps1` failed 4 of 7 checks on `9600341` and passes 12 of 12 on the
+  branch; it is `real-checkpoint` and `Gate: false`, so the gate stays at 134 suites. Pipeline
+  `3199508398`: all five jobs success; exe `DQIXAssetExplorer-aed6aa4c3d63.exe`, 299,668,310 bytes,
+  SHA-256 `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a`.
+- Owner acceptance, 2026-12-15 18:25, a user visual check on that exe by name and SHA-256:
+  "everything seems to be functioning correctly!" It covers the Movies cycle: preview colour, movie
+  list and selector, playback pacing, Fit / Fill / 1:1, splitter width, exported MP4 colour in his usual
+  player, the new Export selector fitting the toolbar, and the 768x576 smooth export. The `accept` CI
+  stage is manual and was not run. Still open: one decoder only, the clean-room gate not run on this
+  head, byte reproducibility unmeasured, and `Test-DqixMovieExport.ps1` not run on this exe.
+
 ## 2026-12-14
 
 - `d801047` Merge `fix/movies-green-aspect-stage` at `bbec3a0`: the Movies preview and export turned

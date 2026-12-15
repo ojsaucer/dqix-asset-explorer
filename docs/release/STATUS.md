@@ -1,9 +1,9 @@
 # Status, V1.0 integration
 
-Date: 2026-12-14.
+Date: 2026-12-15.
 Branch: `release/v1.0-integration` (canonical).
-Integration commit: the head named in `BUILD-RECEIPT.md` (two merges of `fix/p0-selftest-map-wait`, one of `feat/movies-a2`).
-Phase 0 is open. No resource category is active. Owner: not yet accepted. Nothing is published.
+Integration commit: `aed6aa4`, the head named in `BUILD-RECEIPT.md` (the merge of `fix/movies-export-colour-scale` at `00c5522`).
+Phase 0 is open. No resource category is active. Owner: accepted on 2026-12-15 by a visual check on that head's exe, by name and SHA-256; the `accept` CI stage was not run. Nothing is published.
 
 The three records beside this file are the ones to read first: `BUILD-RECEIPT.md` (the exe of this
 head), `BACKLOG.md` (open work), `CHANGELOG.md` (what changed). The machine-readable census is
@@ -16,7 +16,20 @@ it uploads nothing unless a person plays it. The chunked probe failed on `piece-
 `schannel: SEC_E_MESSAGE_ALTERED`, the same TLS error as one large send, after 182 pieces had gone
 through. Distribution is a release requirement, not a development step.
 
-## Head at 2026-12-14
+## Head at 2026-12-15
+
+| Field | Value |
+|---|---|
+| Integration commit | `aed6aa4` |
+| Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-aed6aa4c3d63.exe`, 299,668,310 bytes, SHA-256 `15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a` |
+| Pipeline of this head | `3199508398`: runner smoke, repository validation, build, ROM-free gate and package all success (jobs `18975803392` to `18975803396`) |
+| Merged 2026-12-15 | `fix/movies-export-colour-scale` (`00c5522`): the export converts YCgCo to BT.601 and tags the stream `smpte170m` / `tv`, so a standard-definition player shows the colours the preview shows; the Movies page gains an Export selector, `256x192` (default) or `768x576` (3x Lanczos, 4:3 kept) |
+| Owner acceptance, 2026-12-15 18:25 | A user visual check by the owner, Jay, on this exact file, by name and SHA-256, on his own screen. His words: "everything seems to be functioning correctly!" It covers the Movies cycle: preview colour, the movie list and selector, playback pacing, Fit / Fill / 1:1, splitter width, the exported MP4 colour in his usual player, the new Export selector fitting the toolbar, and the 768x576 smooth export |
+| `accept` stage | Manual in `.gitlab-ci.yml`, and NOT run. The acceptance above is the owner's own screen check, not that job |
+| Still open on this head | One decoder only: the bundled FFmpeg Mobiclip decoder, and no second decoder was compared. The clean-room gate `Test-DqixCleanRoom.ps1` was not run on this head. Byte reproducibility is unmeasured: this file was built once and no second build's bytes were compared. `tests/v1-01/Test-DqixMovieExport.ps1` was not run on this exe; its record of 12 checks and 0 failed is on the branch commit `00c5522`. The gate stays at 134 suites because that suite is `Gate: false` |
+| Suites measured earlier | The movie suites keep the commit they were measured on (`ba77607`) and were not re-run on this head: `Test-DqixMovieCatalogPage.ps1` 27 checks, `Test-DqixMoviePageList.ps1` 11, `Test-DqixMoviePacing.ps1` 12, `Test-DqixMovieGreen.ps1` 9, `Test-DqixMovieAspect.ps1` 18 |
+
+## Head at 2026-12-14 (superseded by `aed6aa4`)
 
 | Field | Value |
 |---|---|
