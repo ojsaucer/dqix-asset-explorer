@@ -55,20 +55,21 @@ freshly built inventory so the same run can load it.
 
 Both runs used `Test-DqixPublicReadiness.ps1` on machine `JAY`, canonical worktree
 `C:/Users/johnn/Desktop/dqix-wt-canonical`. Baseline was commit `f59d6d2` (before the cache
-changes); after was commit `5b7d143` with the helper compile cache. Both runs used
-`Workers = 1`.
+changes); after was the final merged head `e14e5ca` (cache changes plus the release branch
+change `bd7d3d8`). Both runs used `Workers = 1`. An earlier after run at branch commit
+`5b7d143` took 426,038 ms with the same counts.
 
-| Gate result | Baseline `f59d6d2` | After `5b7d143` |
+| Gate result | Baseline `f59d6d2` | After `e14e5ca` |
 | --- | ---: | ---: |
 | Suites | 139 | 139 |
 | Failed suites | 0 | 0 |
 | Skip reports | 13 | 13 |
 | Skipped suites | 9 | 9 |
 | Exit code | 0 | 0 |
-| Start (local) | 2026-12-15 02:37:55 | 2026-12-15 03:50:47 |
-| End (local) | 2026-12-15 02:46:40 | 2026-12-15 03:57:53 |
-| Total wall | 525,340 ms (8m 45s) | 426,038 ms (7m 06s) |
-| Change | | -99,302 ms (-18.9%) |
+| Start (local) | 2026-12-15 02:37:55 | 2026-12-15 04:02:58 |
+| End (local) | 2026-12-15 02:46:40 | 2026-12-15 04:10:01 |
+| Total wall | 525,340 ms (8m 45s) | 422,999 ms (7m 03s) |
+| Change | | -102,341 ms (-19.5%) |
 
 The skipped suite set and the per-suite run/skip status are identical in both runs.
 The 13 skip reports come from 9 skipped suites plus 3 suites that ran and wrote an
@@ -77,38 +78,38 @@ internal skip report (`Test-DqixMapGeometryContract.ps1`, `Test-DqixObg.ps1`,
 
 | Gate driver stage | Baseline (ms) | After (ms) | Change (ms) |
 | --- | ---: | ---: | ---: |
-| `setup` | 75 | 101 | +26 |
-| `process_wait` | 522,593 | 423,378 | -99,215 |
-| `output_scan` | 200 | 208 | +8 |
-| `suite_run` (sum of suite wall) | 524,908 | 425,302 | -99,606 |
-| `summary` | 9 | 9 | 0 |
-| `total` | 525,340 | 426,038 | -99,302 |
+| `setup` | 75 | 111 | +36 |
+| `process_wait` | 522,593 | 420,383 | -102,210 |
+| `output_scan` | 200 | 183 | -17 |
+| `suite_run` (sum of suite wall) | 524,908 | 422,270 | -102,638 |
+| `summary` | 9 | 8 | -1 |
+| `total` | 525,340 | 422,999 | -102,341 |
 
 | Top suite (baseline) | Status | Baseline (ms) | After (ms) |
 | --- | --- | ---: | ---: |
-| `Test-DqixPreparationCleanup.ps1` | ran | 23,576 | 20,869 |
-| `Test-DqixSymbols.ps1` | ran | 21,689 | 18,441 |
-| `Test-DqixExportThroughput.ps1` | ran | 18,461 | 16,003 |
-| `Test-DqixNavigationDpi.ps1` | ran | 15,017 | 9,391 |
-| `Test-DqixModelViewportResize.ps1` | ran | 14,957 | 14,155 |
-| `Test-DqixViewerCheckpoint.ps1` | ran | 12,755 | 12,742 |
-| `Test-DqixRomCheckpoint.ps1` | ran | 12,221 | 11,213 |
-| `Test-DqixMapAreaAutoSelect.ps1` | ran | 12,083 | 10,341 |
-| `Test-DqixAllFilesBrowser.ps1` | ran | 11,887 | 8,763 |
-| `Test-DqixBundleReadiness.ps1` | ran | 10,211 | 9,980 |
+| `Test-DqixPreparationCleanup.ps1` | ran | 23,576 | 19,634 |
+| `Test-DqixSymbols.ps1` | ran | 21,689 | 18,411 |
+| `Test-DqixExportThroughput.ps1` | ran | 18,461 | 15,778 |
+| `Test-DqixModelViewportResize.ps1` | ran | 14,957 | 14,183 |
+| `Test-DqixViewerCheckpoint.ps1` | ran | 12,755 | 13,231 |
+| `Test-DqixRomCheckpoint.ps1` | ran | 12,221 | 11,966 |
+| `Test-DqixBundleReadiness.ps1` | ran | 10,211 | 9,926 |
+| `Test-DqixMapAreaAutoSelect.ps1` | ran | 12,083 | 9,520 |
+| `Test-DqixNavigationDpi.ps1` | ran | 15,017 | 9,514 |
+| `Test-DqixModelAutoLoad.ps1` | ran | 9,914 | 9,445 |
 
 | Largest suite saving | Baseline (ms) | After (ms) | Saved (ms) |
 | --- | ---: | ---: | ---: |
-| `Test-DqixAudioBrowser.ps1` | 8,373 | 2,479 | 5,894 |
-| `Test-DqixNavigationDpi.ps1` | 15,017 | 9,391 | 5,626 |
-| `Test-DqixPlayerPreviewWorkspaceInventory.ps1` | 5,447 | 577 | 4,870 |
-| `Test-DqixResearchReviewCorrections.ps1` | 8,213 | 3,771 | 4,442 |
-| `Test-DqixGltfExternalTexture.ps1` | 5,792 | 1,461 | 4,331 |
-| `Test-DqixViewerResearchSelection.ps1` | 9,868 | 5,637 | 4,231 |
-| `Test-DqixViewerShellBinding.ps1` | 8,939 | 5,209 | 3,730 |
-| `Test-DqixAreaScenes.ps1` | 4,943 | 1,216 | 3,727 |
-| `Test-DqixSseqRender.ps1` | 4,803 | 1,357 | 3,446 |
-| `Test-DqixSymbols.ps1` | 21,689 | 18,441 | 3,248 |
+| `Test-DqixAudioBrowser.ps1` | 8,373 | 2,509 | 5,864 |
+| `Test-DqixNavigationDpi.ps1` | 15,017 | 9,514 | 5,503 |
+| `Test-DqixPlayerPreviewWorkspaceInventory.ps1` | 5,447 | 639 | 4,808 |
+| `Test-DqixResearchReviewCorrections.ps1` | 8,213 | 3,878 | 4,335 |
+| `Test-DqixGltfExternalTexture.ps1` | 5,792 | 1,467 | 4,325 |
+| `Test-DqixViewerResearchSelection.ps1` | 9,868 | 5,552 | 4,316 |
+| `Test-DqixAllFilesBrowser.ps1` | 11,887 | 7,750 | 4,137 |
+| `Test-DqixViewerShellBinding.ps1` | 8,939 | 4,863 | 4,076 |
+| `Test-DqixPreparationCleanup.ps1` | 23,576 | 19,634 | 3,942 |
+| `Test-DqixSseqRender.ps1` | 4,803 | 1,070 | 3,733 |
 
 ## Load metrics before and after
 
@@ -116,28 +117,32 @@ The earlier probe printed eight long names; five were measured and three need a 
 The new probe keeps the same measurement code and adds the fixed names. Before values are
 from the old probe run at 02:57 on the same machine, workspace (`dqix-ws-nops2`) and ROM
 (SHA-256 `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`). After values
-are from the new probe run at 03:59 with `-Rom` and `-Inventory`, same workspace and ROM.
-The app load code paths were not changed in this job; only measurement code was added.
+are from the new probe run at 04:11 on final head `e14e5ca` with `-Rom` and `-Inventory`,
+same workspace and ROM. The app load code paths were not changed in this job except that the
+merged release commit `bd7d3d8` now builds the area model manifest during startup. The earlier
+probe run on branch commit `5b7d143` (before that merge) measured `load.workspace_open` 4,936 ms
+and `load.inventory_build` 45,887 ms; the final run measured 16,721 ms and 10,520 ms. Disk cache
+state and the merged startup work affect those two rows. Only measurement code changed here.
 
 | Fixed metric | Before (ms) | After (ms) | Note |
 | --- | ---: | ---: | --- |
 | `load.window_cold_start` | not measured | not measured | needs window |
-| `load.workspace_open` | 12,375 | 4,936 | measured both |
-| `load.catalog_build` | 15,123 | 8,155 | measured both |
-| `load.inventory_build` | not measured | 45,887 | new metric; retail ROM |
-| `load.inventory_load` | not measured | 1,009 | new metric |
-| `load.all_files_first_page` | not measured | 1,202 | new metric |
-| `load.all_files_page_change` | not measured | 3 | new metric |
-| `load.map_2d` | not measured | 1 | new metric |
-| `load.area_3d` | not measured | 3,781 | new metric |
+| `load.workspace_open` | 12,375 | 16,721 | measured both; merged startup work |
+| `load.catalog_build` | 15,123 | 7,878 | measured both |
+| `load.inventory_build` | not measured | 10,520 | new metric; retail ROM |
+| `load.inventory_load` | not measured | 1,254 | new metric |
+| `load.all_files_first_page` | not measured | 940 | new metric |
+| `load.all_files_page_change` | not measured | 1 | new metric |
+| `load.map_2d` | not measured | 0 | new metric |
+| `load.area_3d` | not measured | 3,400 | new metric |
 | `load.model` | not measured | 16 | new metric |
 | `load.movie` | not measured | 2 | new metric |
-| `load.audio` | 33 | 9 | measured both |
+| `load.audio` | 33 | 10 | measured both |
 | `load.archive_expand` | 21 | 7 | measured both |
 | `load.model_preview_first_frame` | not measured | not measured | needs window |
 | `load.texture_page` | not measured | not measured | needs window |
-| `load.export` | 118 | 38 | measured both |
-| `load.export_verify` | not measured | 10 | new metric |
+| `load.export` | 118 | 30 | measured both |
+| `load.export_verify` | not measured | 2 | new metric |
 
 The new probe also read the preparation stage receipts in the workspace build
 `b-7cba6c682658` (these are recorded stage totals, not a sum of sequential work):
