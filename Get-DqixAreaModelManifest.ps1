@@ -76,7 +76,7 @@ function Convert-ManifestArea($area,$amblPath,$ambl,$amdjPath,$amdj,$result){
     foreach($u in $result.Unattached){$unattached.Add((Get-ManifestIdentity $u))}
     $banks=[Collections.Generic.List[object]]::new()
     foreach($b in $result.Banks){
-        $banks.Add([ordered]@{Name=$b.Name;Stored=($null -ne $b.Member);Index=$(if($b.Member){$b.Member.Index}else{$null});StoredSHA256=$(if($b.Member){$b.Member.StoredHash}else{$null});DecodedSHA256=$(if($b.Member){$b.Member.NativeHash}else{$null});Signature=$(if($b.Member){$b.Member.Signature}else{$null})})
+        $banks.Add([ordered]@{Name=$b.Name;StoredName=$(if($b.StoredName){$b.StoredName}else{$b.Name});Aliased=$b.Aliased;Stored=($null -ne $b.Member);Index=$(if($b.Member){$b.Member.Index}else{$null});StoredSHA256=$(if($b.Member){$b.Member.StoredHash}else{$null});DecodedSHA256=$(if($b.Member){$b.Member.NativeHash}else{$null});Signature=$(if($b.Member){$b.Member.Signature}else{$null})})
     }
     $matchedScripts=0;$stored=0;$scriptCount=0
     foreach($s in $result.Scripts){if($s.Matched){$matchedScripts++}}

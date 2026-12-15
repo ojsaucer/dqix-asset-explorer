@@ -111,6 +111,15 @@ namespace Dqix.Working
             // folder they write caches to, and the code folder that holds the tools.
             string dataWorkspace = String.IsNullOrEmpty(recorded) ? data : recorded;
             if (place.Relocated) progress("Build moved: paths resolved beside the checkpoint");
+            try
+            {
+                DqixAreaModelManifestBuilder.EnsureResult areaManifest = DqixAreaModelManifestBuilder.Ensure(dataWorkspace, progress, token);
+                if (!String.IsNullOrEmpty(areaManifest.Message)) progress("Area model manifest: " + areaManifest.Message);
+            }
+            catch (Exception areaError)
+            {
+                progress("Area model manifest unavailable: " + areaError.Message);
+            }
             DqixModelOptions modelOptions = new DqixModelOptions();
             modelOptions.Workspace = dataWorkspace;
             modelOptions.CodeDirectory = AppDomain.CurrentDomain.BaseDirectory;
