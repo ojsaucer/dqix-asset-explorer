@@ -1461,6 +1461,239 @@ namespace Dqix
             return found.Length == 0 ? null : found[0];
         }
 
+        // All Files operation names measured after the first page and page change, in the same
+        // fixed-name PERF protocol. Memory samples use POINT lines in megabytes.
+        static readonly string[] AllFilesOperationNames = new string[]
+        {
+            "load.all_files_search", "load.all_files_filter", "load.all_files_nested_navigation",
+            "load.all_files_hex", "load.all_files_export_single", "load.all_files_export_batch",
+            "load.all_files_hash_verify"
+        };
+
+        static string WorkingSetMb(long bytes)
+        {
+            return (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        static string AllFilesFileHash(string path)
+        {
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+        }
+
+        sealed class PerfMemorySampler : IDisposable
+        {
+            readonly Thread thread;
+            volatile bool stopped;
+            long peak;
+
+            public PerfMemorySampler()
+            {
+                peak = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64;
+                thread = new Thread(delegate()
+                {
+                    while (!stopped)
+                    {
+                        long now = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64;
+                        long previous;
+                        do
+                        {
+                            previous = Interlocked.Read(ref peak);
+                            if (now <= previous) break;
+                        } while (Interlocked.CompareExchange(ref peak, now, previous) != previous);
+                        Thread.Sleep(20);
+                    }
+                });
+                thread.IsBackground = true;
+                thread.Start();
+            }
+
+            public long PeakBytes { get { return Interlocked.Read(ref peak); } }
+
+            public void Dispose()
+            {
+                stopped = true;
+                try { thread.Join(1000); } catch (Exception) { }
+            }
+        }
+
+        // All Files operations on the loaded page: search, filter, nested drill-down, hex read,
+        // single and batch raw export, and a disk read-back hash check of every exported file.
+        // The temporary export folder is outside the workspace and is removed at the end.
+        static void MeasureAllFilesOperations(AllFilesPage page, string romPath)
+        {
+            HashSet<string> done = new HashSet<string>(StringComparer.Ordinal);
+            try { page.GoToPage(0); page.ResetFilters(); } catch (Exception) { }
+            DqixInventoryRow flatRow = null, containerRow = null, nestedContainerRow = null;
+            if (page.Inventory != null && page.Inventory.Entries != null)
+            {
+                foreach (DqixInventoryRow candidate in page.Inventory.Entries)
+                {
+                    if (candidate == null) continue;
+                    if (flatRow == null && String.Equals(candidate.Layer, "rom", StringComparison.OrdinalIgnoreCase)
+                        && candidate.ChildCount == 0 && candidate.Size > 0 && candidate.Size <= DqixResourceAccess.MaxRangeBytes) flatRow = candidate;
+                    if (containerRow == null && candidate.ChildCount > 0
+                        && String.Equals(candidate.ParsingStatus, "parsed", StringComparison.OrdinalIgnoreCase)) containerRow = candidate;
+                    if (nestedContainerRow == null && candidate.ChildCount > 0 && !String.IsNullOrEmpty(candidate.ParentResourceId)
+                        && String.Equals(candidate.ParsingStatus, "parsed", StringComparison.OrdinalIgnoreCase)) nestedContainerRow = candidate;
+                }
+            }
+            bool hasRom = !String.IsNullOrEmpty(romPath) && File.Exists(romPath);
+            page.SetRomPath(hasRom ? romPath : "");
+
+            PerfMemorySampler browseMemory = new PerfMemorySampler();
+            try
+            {
+                try
+                {
+                    page.ResetFilters();
+                    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                    page.SearchText = "nsbmd";
+                    Perf("load.all_files_search", watch); done.Add("load.all_files_search");
+                    PerfPoint("all files search matches", page.VisibleCount.ToString(CultureInfo.InvariantCulture));
+                    page.SearchText = "";
+                }
+                catch (Exception error) { PerfNotMeasured("load.all_files_search", error.Message); done.Add("load.all_files_search"); }
+                try
+                {
+                    page.ResetFilters();
+                    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                    page.SetFormat("NARC");
+                    Perf("load.all_files_filter", watch); done.Add("load.all_files_filter");
+                    PerfPoint("all files filter matches", page.VisibleCount.ToString(CultureInfo.InvariantCulture));
+                    page.ResetFilters();
+                }
+                catch (Exception error) { PerfNotMeasured("load.all_files_filter", error.Message); done.Add("load.all_files_filter"); }
+                try
+                {
+                    page.ResetFilters();
+                    DqixInventoryRow target = nestedContainerRow ?? containerRow;
+                    if (target == null) throw new InvalidDataException("no container row in the inventory");
+                    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                    page.DrillInto(target);
+                    int children = page.VisibleCount;
+                    page.ShowAllEntries();
+                    Perf("load.all_files_nested_navigation", watch); done.Add("load.all_files_nested_navigation");
+                    PerfPoint("all files nested row", target.ResourceId);
+                    PerfPoint("all files nested children", children.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("load.all_files_nested_navigation", error.Message); done.Add("load.all_files_nested_navigation"); }
+                try
+                {
+                    if (!hasRom) throw new InvalidDataException("pass -Rom <file>");
+                    if (flatRow == null) throw new InvalidDataException("no flat ROM row in the inventory");
+                    int length = flatRow.Size < 256 ? (int)flatRow.Size : 256;
+                    System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                    page.ShowBytes(flatRow, 0, length);
+                    if ((page.HexText ?? "").StartsWith("Hex unavailable", StringComparison.Ordinal))
+                        throw new InvalidDataException(page.HexText);
+                    Perf("load.all_files_hex", watch); done.Add("load.all_files_hex");
+                    PerfPoint("all files hex row", flatRow.ResourceId);
+                }
+                catch (Exception error) { PerfNotMeasured("load.all_files_hex", error.Message); done.Add("load.all_files_hex"); }
+                PerfPoint("all_files_browse_working_set_mb", WorkingSetMb(System.Diagnostics.Process.GetCurrentProcess().WorkingSet64));
+                PerfPoint("all_files_browse_peak_working_set_mb", WorkingSetMb(browseMemory.PeakBytes));
+            }
+            finally { browseMemory.Dispose(); }
+
+            if (!hasRom)
+            {
+                foreach (string name in new string[] { "load.all_files_export_single", "load.all_files_export_batch", "load.all_files_hash_verify" })
+                {
+                    PerfNotMeasured(name, "pass -Rom <file>"); done.Add(name);
+                }
+            }
+            else
+            {
+                string tempExport = Path.Combine(Path.GetTempPath(), "dqix-all-files-perf-" + Guid.NewGuid().ToString("N"));
+                List<DqixInventoryRow> batchRows = new List<DqixInventoryRow>();
+                if (page.Inventory != null && page.Inventory.Entries != null)
+                {
+                    foreach (DqixInventoryRow candidate in page.Inventory.Entries)
+                    {
+                        if (batchRows.Count >= 100) break;
+                        if (candidate == null || candidate.Size <= 0 || candidate.Size > 65536) continue;
+                        batchRows.Add(candidate);
+                    }
+                }
+                try
+                {
+                    Directory.CreateDirectory(tempExport);
+                    string singlePath = null;
+                    PerfMemorySampler exportMemory = new PerfMemorySampler();
+                    try
+                    {
+                        try
+                        {
+                            if (flatRow == null) throw new InvalidDataException("no flat ROM row in the inventory");
+                            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                            DqixExtractionResult single = page.ExtractSingle(flatRow, Path.Combine(tempExport, "single"));
+                            Perf("load.all_files_export_single", watch); done.Add("load.all_files_export_single");
+                            if (single.Written != 1 || single.Failures.Count != 0)
+                                throw new InvalidDataException("single export failed: " + (single.Failures.Count > 0 ? single.Failures[0] : "no file written"));
+                            singlePath = Path.Combine(tempExport, "single", DqixAllFilesStore.SafeFileName(flatRow));
+                            if (!File.Exists(singlePath)) throw new InvalidDataException("single export file is missing: " + singlePath);
+                            PerfPoint("all files single export row", flatRow.ResourceId);
+                        }
+                        catch (Exception error) { PerfNotMeasured("load.all_files_export_single", error.Message); done.Add("load.all_files_export_single"); }
+                        string batchDir = Path.Combine(tempExport, "batch");
+                        try
+                        {
+                            if (batchRows.Count == 0) throw new InvalidDataException("no small rows for a batch export");
+                            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                            DqixExtractionResult batch = page.ExtractBatch(batchRows, batchDir, 100);
+                            Perf("load.all_files_export_batch", watch); done.Add("load.all_files_export_batch");
+                            if (batch.Written != batchRows.Count || batch.Failures.Count != 0)
+                                throw new InvalidDataException("batch export wrote " + batch.Written.ToString(CultureInfo.InvariantCulture) + " of " + batchRows.Count.ToString(CultureInfo.InvariantCulture) + (batch.Failures.Count > 0 ? ": " + batch.Failures[0] : ""));
+                            PerfPoint("all files batch export files", batch.Written.ToString(CultureInfo.InvariantCulture));
+                        }
+                        catch (Exception error) { PerfNotMeasured("load.all_files_export_batch", error.Message); done.Add("load.all_files_export_batch"); }
+                        try
+                        {
+                            System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+                            int verified = 0;
+                            if (singlePath != null && File.Exists(singlePath) && flatRow != null)
+                            {
+                                if (!String.Equals(AllFilesFileHash(singlePath), flatRow.SHA256, StringComparison.OrdinalIgnoreCase))
+                                    throw new InvalidDataException("single export hash differs from the inventory: " + flatRow.ResourceId);
+                                verified++;
+                            }
+                            if (batchRows.Count > 0 && Directory.Exists(batchDir))
+                            {
+                                foreach (DqixInventoryRow row in batchRows)
+                                {
+                                    string target = Path.Combine(batchDir, DqixAllFilesStore.SafeRelativePath(row));
+                                    if (!File.Exists(target)) throw new InvalidDataException("batch export file is missing: " + target);
+                                    if (!String.Equals(AllFilesFileHash(target), row.SHA256, StringComparison.OrdinalIgnoreCase))
+                                        throw new InvalidDataException("batch export hash differs from the inventory: " + row.ResourceId);
+                                    verified++;
+                                }
+                            }
+                            if (verified == 0) throw new InvalidDataException("no exported file was available to hash");
+                            Perf("load.all_files_hash_verify", watch); done.Add("load.all_files_hash_verify");
+                            PerfPoint("all files hash verified files", verified.ToString(CultureInfo.InvariantCulture));
+                        }
+                        catch (Exception error) { PerfNotMeasured("load.all_files_hash_verify", error.Message); done.Add("load.all_files_hash_verify"); }
+                        PerfPoint("all_files_export_working_set_mb", WorkingSetMb(System.Diagnostics.Process.GetCurrentProcess().WorkingSet64));
+                        PerfPoint("all_files_export_peak_working_set_mb", WorkingSetMb(exportMemory.PeakBytes));
+                    }
+                    finally { exportMemory.Dispose(); }
+                }
+                catch (Exception error)
+                {
+                    foreach (string name in new string[] { "load.all_files_export_single", "load.all_files_export_batch", "load.all_files_hash_verify" })
+                        if (!done.Contains(name)) { PerfNotMeasured(name, error.Message); done.Add(name); }
+                }
+                finally
+                {
+                    try { if (Directory.Exists(tempExport)) Directory.Delete(tempExport, true); } catch (Exception) { }
+                }
+            }
+            foreach (string name in AllFilesOperationNames)
+                if (!done.Contains(name)) { PerfNotMeasured(name, "measurement did not run"); done.Add(name); }
+        }
+
         static int PerformanceProbe(string[] args)
         {
             string workspace = Value(args, "-Workspace");
@@ -1549,6 +1782,7 @@ namespace Dqix
                 PerfNotMeasured("load.inventory_load", "pass -Inventory <file> or -Rom with -InventoryOut");
                 PerfNotMeasured("load.all_files_first_page", "no inventory JSON");
                 PerfNotMeasured("load.all_files_page_change", "no inventory JSON");
+                foreach (string name in AllFilesOperationNames) PerfNotMeasured(name, "no inventory JSON");
             }
             else
             {
@@ -1592,8 +1826,13 @@ namespace Dqix
                         }
                     }
                     catch (Exception error) { PerfNotMeasured("load.all_files_page_change", error.Message); }
+                    MeasureAllFilesOperations(page, romPath);
                 }
-                else PerfNotMeasured("load.all_files_page_change", "first page did not load");
+                else
+                {
+                    PerfNotMeasured("load.all_files_page_change", "first page did not load");
+                    foreach (string name in AllFilesOperationNames) PerfNotMeasured(name, "first page did not load");
+                }
                 if (page != null) { try { page.Dispose(); } catch (Exception) { } }
             }
 
