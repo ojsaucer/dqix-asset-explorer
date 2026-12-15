@@ -1,0 +1,65 @@
+# Workbench index
+
+The workbench holds current technical notes and dated records. The release truth is
+`docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`; the full documentation
+map is `docs/README.md`.
+
+## Current notes
+
+- [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md) — fixed names for load
+  metrics (`load.*`), the earlier-name mapping, local gate before/after measurements,
+  CI gate measurements and load timings.
+- [helper-compile-cache.md](helper-compile-cache.md) — how the gate compiles helper
+  sources once per run and uses `DQIX_COMPILE_CACHE`.
+- [area-model-manifest-2026-12-15.md](area-model-manifest-2026-12-15.md) — current
+  `AREA_MODEL_MANIFEST` build and reuse, 669 areas / 661 supported / 8 blocked, and
+  the F20 bank alias.
+- [preparation-cache.md](preparation-cache.md) — preparation stage dependency map,
+  stage identity and incremental reuse.
+- [movies-verification-2026-12-14.md](movies-verification-2026-12-14.md) and
+  [movies-acceptance-2026-12-14.md](movies-acceptance-2026-12-14.md) — movie family
+  verification and acceptance records.
+- [clean-room-procedure-2026-12-15.md](clean-room-procedure-2026-12-15.md) — draft
+  portable-exe clean-room procedure; **not run**.
+- [resource-coverage-summary.json](resource-coverage-summary.json) — machine-readable
+  resource coverage record; its provenance and known drift are recorded in
+  `docs/release/STATUS.md`.
+
+## Dated records and historical snapshots
+
+These files keep the date and numbers of the run or date that made them. They are
+records, not current instructions. Where one disagrees with the current release
+records, the current release records win.
+
+- Phase 0 QA and status records:
+  [phase0-agent4-qa-2026-12-15.md](phase0-agent4-qa-2026-12-15.md) (on `ae9f4a8` /
+  `aed6aa4`), [completion-status.md](completion-status.md) (archived 2026-10-20),
+  [feature-status.md](feature-status.md), [per-resource-capability.md](per-resource-capability.md).
+- Older performance records:
+  [performance-baseline-2026-10-19.md](performance-baseline-2026-10-19.md),
+  [ux-performance-baseline.md](ux-performance-baseline.md),
+  [performance-baseline-2026-12-14.md](performance-baseline-2026-12-14.md),
+  [optimization-backlog-2026-12-14.md](optimization-backlog-2026-12-14.md).
+  Current names and measurements are in [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md).
+- Area and placement research:
+  [placement-b01m05.md](placement-b01m05.md), [placement-c01m14.md](placement-c01m14.md),
+  [placement-dialects-2026-12-12.md](placement-dialects-2026-12-12.md),
+  [workspace-contract.md](workspace-contract.md).
+- Resource and data-table records: [master-handoff-2026-12-11.md](master-handoff-2026-12-11.md),
+  [resource-census-2026-12-11.md](resource-census-2026-12-11.md),
+  [census-v4-2026-12-11.md](census-v4-2026-12-11.md),
+  [export-proof-2026-12-11.md](export-proof-2026-12-11.md),
+  [whole-rom-coverage.md](whole-rom-coverage.md), [narc-census.md](narc-census.md),
+  [narc-reader-change-list.md](narc-reader-change-list.md),
+  [per-file-pass-2026-12-11.md](per-file-pass-2026-12-11.md),
+  [refused-families-2026-12-11.md](refused-families-2026-12-11.md),
+  [model-texture-lost-16.md](model-texture-lost-16.md),
+  [unidentified-2026-12-11.md](unidentified-2026-12-11.md),
+  [rule-gaps-2026-12-11.md](rule-gaps-2026-12-11.md),
+  [screen-layers-2026-12-11.md](screen-layers-2026-12-11.md),
+  and the dated `*-2026-12-11.md` table records.
+- Older design and execution records: `ASSET-COVERAGE-*.md`,
+  `GOAL-ALIGNMENT-EXECUTION-PLAN-2026-10-20.md`, `execution-2026-10-20/`,
+  `v1-*.md`, `csharp-migration-plan.md`, `release-notes-draft.md`,
+  `paint-stall-handoff.md`, `movie-paint-stall.md`, `AGENT-HANDOFF.md`,
+  `CREDIT-SAVER-HANDOFF.md`, and the 2026-10 research notes in this folder.

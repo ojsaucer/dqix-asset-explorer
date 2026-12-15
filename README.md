@@ -172,31 +172,38 @@ powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorks
 
 `-Plan` writes nothing and never prepares implicitly. The dependency map and the
 acceptance results are in [docs/workbench/preparation-cache.md](docs/workbench/preparation-cache.md).
+Preparation and startup build `AREA_MODEL_MANIFEST` in C# and reuse a matching
+manifest; see [docs/workbench/area-model-manifest-2026-12-15.md](docs/workbench/area-model-manifest-2026-12-15.md).
 
 ```powershell
-# Synthetic, ROM-free readiness (fast):
+# Synthetic, ROM-free readiness (fast; 139 suites in CI):
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
-
-# Full clean-room gate (needs a ROM, ~20-40 min):
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixCleanRoom.ps1 -RomPath "D:\Games\dqix.nds"
 
 # Package a release:
 .\Build-DqixRelease.ps1 -OutputPath "D:\Releases\dqix-new" -Zip
 ```
 
-The clean-room gate builds an isolated binary bundle, requires a nonempty
-validated catalog, and runs the actual launcher validator. It must pass before
-claiming a working release. Each preparation receipt records hashes and
-action/total timings. The gate allows 120 minutes per child process by default
-(`-TimeoutMinutes` to change). A timeout is a failed gate, not permission to
-skip stages. Outputs must be fresh; packaging never deletes an existing
-directory or archive. `-SourceOnly` creates a code-only bundle. The explicit
-release allowlist excludes ROMs, private packages, generated assets, tests,
-receipts, and unrelated tools.
+The ROM-free gate runs 139 suites and reports its skip counts separately; a skip
+is not a pass. The gate creates one temporary compiled-helper cache per run
+through `DQIX_COMPILE_CACHE`; see
+[docs/workbench/helper-compile-cache.md](docs/workbench/helper-compile-cache.md).
+Fixed load metric names and the latest gate and load measurements are in
+[docs/workbench/load-metrics-2026-12-15.md](docs/workbench/load-metrics-2026-12-15.md).
 
-Longer viewer/research notes live in `DQIX-VIEWER-README.md` (historical
-private experiments) and are not first-run instructions. Do not publish local
-logs or test artifacts without reviewing them for paths and game data.
+The old `Test-DqixCleanRoom.ps1` targets the retired PowerShell bundle allowlist
+and is not usable against the current C# allowlist. A portable-exe clean-room
+procedure is drafted in
+[docs/workbench/clean-room-procedure-2026-12-15.md](docs/workbench/clean-room-procedure-2026-12-15.md)
+and has not been run. Each preparation receipt still records hashes and
+action/total timings. Packaging never deletes an existing directory or archive;
+`-SourceOnly` creates a code-only bundle. The explicit release allowlist excludes
+ROMs, private packages, generated assets, tests, receipts, and unrelated tools.
+
+The documentation map is [docs/README.md](docs/README.md): it lists current release
+records, technical notes, the specs index and historical records kept as written.
+Longer viewer/research notes live in `DQIX-VIEWER-README.md` (historical private
+experiments) and are not first-run instructions. Do not publish local logs or
+test artifacts without reviewing them for paths and game data.
 
 ## License
 

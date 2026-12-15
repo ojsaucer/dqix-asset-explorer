@@ -1,5 +1,8 @@
 # Workspace containment audit
 
+> Historical audit record from 2026-12-12. Its code counts and run measurements keep
+> that date; current release state is in `docs/release/STATUS.md`.
+
 Goal: every generated resource, cache, runtime support file and diagnostic stays inside the user's
 workspace. Only an export the user asked for goes to a destination the user chose.
 

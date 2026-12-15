@@ -1,5 +1,10 @@
 # Performance baseline (2026-10-19)
 
+> Historical baseline of the older PowerShell viewer, written 2026-10-19. Current
+> metrics and measurements are in
+> [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md) and
+> [performance-baseline-2026-12-14.md](performance-baseline-2026-12-14.md).
+
 Date: 2026-10-19. Measurement only; no runtime changes. This is a baseline, not
 acceptance, and not an agreed budget.
 

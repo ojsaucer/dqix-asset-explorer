@@ -1,5 +1,8 @@
 # Branch reconciliation, Phase 0
 
+> Historical record from 2026-12-12. Branch heads and decisions below keep their
+> date; current release state is in `docs/release/STATUS.md` and `BACKLOG.md`.
+
 Written by A1 on 2026-12-12 from `release/v1.0-integration` at `fe160fa`. Counts are
 `git rev-list --count release/v1.0-integration..<branch>`.
 

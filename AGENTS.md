@@ -19,11 +19,13 @@ only authored source, docs, contract tests, and reviewed metadata.
 ## Layout
 
 - Root `*.ps1` — the application: preparation pipeline, launchers, builders,
-  and the test suite (`Test-Dqix*.ps1`, 162 scripts).
+  and the test suite (`Test-Dqix*.ps1`, 224 root scripts; `tests/registry.json`
+  lists every registered test script).
 - Root `*.cs` — helpers compiled at runtime with `Add-Type` for .NET Framework:
   the viewer form, model parsing/rasterizing, catalogs, research store, and
   symbol/palette evidence code.
-- `docs/workbench/` — status, gates, acceptance matrices, and research notes.
+- `docs/` — documentation map at `docs/README.md`; specs index at
+  `docs/specs/README.md`; workbench index at `docs/workbench/README.md`.
   Current release truth is `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`;
   older plan documents, including `docs/workbench/completion-status.md` (archived
   2026-10-20), are historical and can be stale.
@@ -57,6 +59,9 @@ Use Windows PowerShell 5.1 (`powershell.exe`), not `pwsh`. Build bundles with
 # Synthetic, ROM-free gate (fast; this is what CI runs). Each suite gets a
 # detached stdin and a bounded run, so a stall fails instead of hanging:
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
+# The gate creates one temporary compiled-helper cache per run through
+# DQIX_COMPILE_CACHE (docs/workbench/helper-compile-cache.md). Fixed load metric
+# names and measurements are in docs/workbench/load-metrics-2026-12-15.md.
 
 # Test registry: classifies every root Test-Dqix*.ps1 and must agree with the
 # gate. Adding a test script without registering it fails the gate:

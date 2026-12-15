@@ -1,5 +1,11 @@
 # DQIX areas, scene assembly, and area animation
 
+> Updated 2026-12-15: the area model manifest is now built automatically in C#
+> during preparation and startup (commit `bd7d3d8`); the F20 bank alias is recorded
+> and blocked areas are 8. See
+> [docs/workbench/area-model-manifest-2026-12-15.md](docs/workbench/area-model-manifest-2026-12-15.md).
+> The rest of this research note keeps its earlier evidence and limits.
+
 Research date: 2026-10-16. **The geometry and animation data are present. The
 missing abstraction is a zone resource/scene loader that connects compressed
 models, shared texture banks, placements, and material animation tracks.**
@@ -237,33 +243,39 @@ material bindings/visual fidelity.
    Build a zone manifest containing shared banks, BMBL-selected groups, resource
    declarations, animation associations, and placement records. Show unresolved
    references as evidence, including valid collision-only resources.
-   Implemented read-only as `Get-DqixAreaModelManifest.ps1` +
-   `DqixAreaModelManifest.cs` (test: `Test-DqixAreaModelManifest.ps1`). Association
+   Implemented in `DqixAreaModelManifest.cs`; `DqixAreaModelManifestBuilder.Ensure`
+   builds `AREA_MODEL_MANIFEST` during preparation and startup (merged at
+   `bd7d3d8`), and `Get-DqixAreaModelManifest.ps1` remains an optional manual
+   wrapper (test: `Test-DqixAreaModelManifest.ps1`). Association
    is declaration-only: a stored `.nsbmd` belongs to its `.amdj` when a BMBL-matched
    BMDJ script declares it through a `0x6c` record; stored members no declaration
    reaches are reported as unattached. Output is per-area detail plus an inverted
    decoded-SHA256 model index and a summary; every surveyed archive is re-hashed
    before the manifest is declared complete (`INCOMPLETE.txt` marks rejected or
    aborted runs). The 669-archive survey (5341 declarations, 4328 stored models,
-   122 unattached, nine blocked) surfaced retail anomalies that read like
+   122 unattached, eight blocked) surfaced retail anomalies that read like
    zone-resource-tree (`ARC:/`) semantics: nine areas declare shared banks under
-   names the AMBL does not store (B01M75 declares `B01M61T1`, F20 declares
-   `F020M00T1`, B01M73 declares `B07M73T1`), and C04M10 is a duplicate copy of
-   B06M03 (`files.csv` canonicalizes it), which explains 4328 manifest member rows
-   against 4321 inventory member rows.
+   names the AMBL does not store. B01M75 declares `B01M61T1`, B01M73 declares
+   `B07M73T1`, and F20 declares `F020M00T1` while its AMBL stores
+   `F20M00T1.nsbtx`; the unique leading-zero alias resolves F20 and is recorded
+   in the manifest with `StoredName` and `Aliased: true`, leaving 8 blocked areas.
+   C04M10 is a duplicate copy of B06M03 (`files.csv` canonicalizes it), which
+   explains 4328 manifest member rows against 4321 inventory member rows.
    The separate area viewer now has a read-only **Model associations** inspector:
    the generator emits hash-receipted per-area slices for bounded navigation,
    and the viewer rechecks each slice and the selected original archives before
    showing declared, unattached, missing and blocked records. This is metadata
    inspection only; the loader now selects original O00/O01 shared AMBLs when their
    BMBL groups name the requested `a`/`b` AMDJ variant exactly. All four variants
-   assemble 3D scenes; cross-archive texture-bank resolution is still unchanged.
+   assemble 3D scenes; other cross-archive texture-bank resolution is still
+   unchanged.
    The Maps tab links the 244 location OBGs in the 268-source index through an
    exact six-character zone key + BMBL `...00` group (for example `C01M0001.obg`
    -> `C01M0000` in C01) or pinned retail exceptions (`D01M0101_MG`, F38's
    extra-zero group, O00's two shared-AMBL variants). Two maps require an explicit
-   choice (O00a/b and S07/S07M07); three are evidence-only because their declared
-   banks cannot be resolved from their AMBL archives (D17M04, F20, F21). The
+   choice (O00a/b and S07/S07M07); two are evidence-only because their declared
+   banks cannot be resolved from their AMBL archives (D17M04, F21). F20 is a
+   supported 3D link through the recorded bank alias. The
    other 24 OBGs are UI graphics, not standalone location maps. Each click
    rechecks the original OBG and target area archives; this does not prove a
    runtime location-name assignment or associate models by similar filenames.

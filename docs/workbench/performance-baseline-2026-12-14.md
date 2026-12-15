@@ -1,5 +1,11 @@
 # Performance baseline, canonical compiled app (2026-12-14)
 
+> Historical baseline, measured 2026-12-14 on the build named below. It is kept
+> for its measurements. Current fixed metric names (`load.*`) and current gate and
+> load measurements are in [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md).
+> The movie folder-walk description below was replaced by the build-catalog read
+> at `0ae02cd` (merged `49decf6`, 2026-12-14).
+
 Measurement only. No app code, suite or architecture was changed. This is one
 baseline for the compiled desktop app, not for the older PowerShell viewer that
 `performance-baseline-2026-10-19.md` measured. The owner's rule is that this must
@@ -71,7 +77,8 @@ Reading of these numbers:
 
 Six movies, all silent. The count and the six rows come from the build catalog
 (`TEXTURE_EXPORT/files.csv`, ids `a006407`–`a006412`). The app does not read that
-catalog for movies: it walks folders, as the note under the table says.
+catalog for movies: it walks folders, as the note under the table says. (Historical:
+that walk was replaced by `DqixMovieCensus.Read` at `0ae02cd`, merged `49decf6`.)
 
 | Movie | Bytes | Frames | Rate | Seconds | MP4 bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -172,4 +179,5 @@ two lines could be attributed.
   folder; no resource data committed).
 - Raw probe logs: `DQIX_DATA/Diagnostics/perf-20261214/*.log`.
 - This report and `docs/workbench/optimization-backlog-2026-12-14.md` are the two
-  records.
+  historical records. Current names and current measurements are in
+  `docs/workbench/load-metrics-2026-12-15.md`.

@@ -1,5 +1,9 @@
 # GitHub readiness review
 
+> Historical review from 2026-10-18; its bundle counts and remediation status keep
+> that date. Current release state is in `docs/release/STATUS.md` and
+> `docs/release/BUILD-RECEIPT.md`.
+
 Reviewed 2026-10-18 against HEAD `4636e83` plus the existing working tree.
 
 ## Remediation status (2026-10-18)

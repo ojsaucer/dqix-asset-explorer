@@ -1,5 +1,8 @@
 # DQIX model animation research
 
+> Historical research record from 2026-10. Current release state is in
+> `docs/release/STATUS.md` and `docs/README.md`.
+
 Research-only record. Nothing in this document changes production behavior. Its purpose:
 establish what animation data exists for the 3D models the viewer already previews, how the
 pinned converter handles it, how animations are (and are not) assigned to models, and exactly

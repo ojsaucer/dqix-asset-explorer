@@ -1,5 +1,11 @@
 # Dragon Quest IX Asset Explorer V1.0
 
+> Current status (2026-12-15): canonical head `be5faea`, pipeline `3201576581`, artifact
+> `C:\ci\artifacts\DQIXAssetExplorer-be5faea614c9.exe` (299,823,958 bytes, SHA-256
+> `a3b46d3739d5684a3379e7a21245dd72a3c5cbe64af132c5becb3b7a704ccbe6`). Release truth:
+> `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`; documentation map:
+> `docs/README.md`.
+
 ## What this is
 
 A read-only browser and export tool for the USA Dragon Quest IX ROM (`YDQE`). It looks inside the
@@ -17,7 +23,7 @@ data is out of scope.
 - Windows with PowerShell 5.1 (`powershell.exe`, not `pwsh`).
 - Your own copy of the USA Dragon Quest IX ROM (`.nds`).
 - About 2.15 GB of free disk space for one prepared workspace. Source: the QA preparation receipt `prepare-c.txt` for build 61bcbff4, a 2.15 GB measured peak.
-- The first preparation takes 20 to 40 minutes. Later launches use the same workspace and are fast.
+- The first preparation takes about 40 to 60 minutes on a clean reference (55.36 minutes measured in `docs/release/BUILD-RECEIPT.md`). Later launches reuse the prepared workspace; no fast-start guarantee is made.
 
 ## How to run it
 
@@ -45,7 +51,7 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
 | Animation: `BCA0` clips and the `BTP0`/`BMA0` family | frame count, per-channel values, and the pose it makes on a model | original bytes, clip JSON, posed mesh |
 | Audio: `SDAT` banks (`SWAR` samples, `STRM` streams) | one row per item with codec and length, grouped by archive | original bytes, or WAV |
 | Text: `str_*.bin` string tables | string count, block size, encoding, and the strings in order | original bytes, UTF-8 text, JSON |
-| Movies: `MODS` | frame count, size, rate, codec, keyframe table | the original container, frame-table JSON, and one native slice per keyframe span |
+| Movies: `MODS` | frame count, size, rate, codec, keyframe table; preview and playback through the bundled FFmpeg Mobiclip decoder | the original container, frame-table JSON, one native slice per keyframe span, and MP4 (`256x192` or `768x576`, BT.601) |
 | Map archives: `.ambl` / `.amdj` | each member named for what it is: geometry block, `.dat` text, texture set with its count; `.amdj` models open like any model | members as original bytes, plus the model and texture exports above |
 | Anything else | its size and four signature bytes, and that there is no reader for it | its original bytes, unchanged |
 
@@ -71,12 +77,14 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
   reports the gap, file by file, and never puts in a guessed image.
 - **`BMBL` map geometry is not interpreted.** The bytes export, but the tool does not show map
   layout. Map models inside `.amdj` are fully supported, so this is narrower than it sounds.
-- **Movies have no picture.** The tool shows the container, the frame table and keyframe slices. It
-  does not decode Mobiclip video into pixels.
+- **Movies use one decoder and carry no sound.** Preview and MP4 export use the bundled FFmpeg
+  Mobiclip decoder; no second decoder was compared. The movie container carries audio codec 0 in all
+  six retail files and the exporter passes `-an`, so sound is not exported.
 - **Text strings have no slot binding.** Strings come out in table order. The tool does not know
   which string belongs to which menu or dialogue slot.
-- **No human has looked at the screens yet.** Every panel is covered by automated tests only. If a
-  panel looks wrong, that is new information, not a surprise.
+- **Windowed acceptance is limited.** Jay's 2026-12-15 visual check accepted the Movies cycle on
+  `aed6aa4` by name and SHA-256. Other screens are covered by automated tests; no full windowed
+  acceptance of every screen was recorded on `be5faea`.
 
 ## Not supported
 
@@ -85,10 +93,11 @@ regions other than the USA image.
 
 ## Where to look next
 
-- `docs/workbench/feature-status.md`: the full format summary and the change log.
-- `docs/workbench/v1-release-audit.md`: family-by-family verdict and the release blockers.
-- `docs/workbench/post-release-backlog.md`: work held back from V1.0, with size and risk.
-- `docs/workbench/gui-pass-checklist.md`: the short on-screen check that closes V1.0.
+- `docs/README.md`: documentation map (current records, technical notes and historical records).
+- `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`: current release state and artifact receipt.
+- `docs/release/CHANGELOG.md` and `docs/release/BACKLOG.md`: changes and open work.
+- `docs/workbench/load-metrics-2026-12-15.md`: fixed load metric names and measurements.
+- `docs/workbench/feature-status.md` and `docs/workbench/v1-release-audit.md`: historical snapshots, not current state.
 
 ## Gameplay data as typed records
 

@@ -1,5 +1,8 @@
 # Agent hand-off: complete the portable research workbench
 
+> Historical hand-off from 2026-10-18; its baseline and commands keep that date.
+> Current release state is in `docs/release/STATUS.md` and `docs/README.md`.
+
 Date: 2026-10-18. Status: ready for execution, not release approval.
 
 ## Mission and authority

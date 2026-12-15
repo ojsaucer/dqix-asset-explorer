@@ -1,5 +1,8 @@
 # Consistent UI, ROM-only setup, and universal preview export
 
+> Historical proposed plan from 2026-10-16. Current release state and records are
+> listed in `docs/README.md`.
+
 Status: proposed implementation plan, 2026-10-16. No runtime behavior is changed by
 this document. Existing uncommitted model/resource work is an input to review, not
 something to overwrite. This plan supersedes older planning statements that model

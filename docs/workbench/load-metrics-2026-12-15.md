@@ -71,10 +71,37 @@ change `bd7d3d8`). Both runs used `Workers = 1`. An earlier after run at branch 
 | Total wall | 525,340 ms (8m 45s) | 422,999 ms (7m 03s) |
 | Change | | -102,341 ms (-19.5%) |
 
-The skipped suite set and the per-suite run/skip status are identical in both runs.
+The skipped suite set and the per-suite run/skip status are identical in both local runs.
 The 13 skip reports come from 9 skipped suites plus 3 suites that ran and wrote an
 internal skip report (`Test-DqixMapGeometryContract.ps1`, `Test-DqixObg.ps1`,
 `Test-DqixSymbolNativeAudit.ps1`), with `Test-DqixTextureCoverage.ps1` writing two.
+
+## CI gate on `5b7a33b` and `be5faea`
+
+Source: runner log `C:\Users\johnn\Desktop\dqix-runner\runner.log` and the gate
+output of pipeline `3201576581` job `18990407518` (`GATE-START`, `GATE-END`,
+`GATE-METRIC` and `SKIPS` lines). The release CI gate is job `test:rom-free-gate`.
+
+| Measure | `5b7a33b` | `be5faea` |
+| --- | ---: | ---: |
+| Pipeline | `3200958429` | `3201576581` |
+| Gate job | `18985874102` | `18990407518` |
+| Job duration | 708.852 s | 409.303 s |
+| Change | | -299.549 s (-42.3%) |
+| Suites | 139 | 139 |
+| Failed suites | 0 | 0 |
+| Exit code | 0 | 0 |
+
+On `be5faea` the gate metric total was 396,069 ms (`setup` 90 ms,
+`process_wait` 393,104 ms, `output_scan` 187 ms, `suite_run` 394,918 ms,
+`summary` 19 ms). The gate passed all 139 suites with 14 skip reports from 13
+suites: 10 suites had status `skipped` and 3 suites ran with an internal skip
+report (`Test-DqixMapGeometryContract.ps1`, `Test-DqixObg.ps1`,
+`Test-DqixSymbolNativeAudit.ps1`), with `Test-DqixTextureCoverage.ps1` printing
+two lines. `Test-DqixPreparationRecovery.ps1` adds the extra skip report and
+skipped suite in the clean CI test job because the desktop Release DLL is absent
+(commit `b770fbb`); the local Workers=1 run on `e14e5ca` has the desktop build
+output and reports 13 skip reports from 12 suites (9 skipped suites).
 
 | Gate driver stage | Baseline (ms) | After (ms) | Change (ms) |
 | --- | ---: | ---: | ---: |
@@ -123,6 +150,9 @@ merged release commit `bd7d3d8` now builds the area model manifest during startu
 probe run on branch commit `5b7d143` (before that merge) measured `load.workspace_open` 4,936 ms
 and `load.inventory_build` 45,887 ms; the final run measured 16,721 ms and 10,520 ms. Disk cache
 state and the merged startup work affect those two rows. Only measurement code changed here.
+
+The area manifest build that runs at startup from the merged release commit
+`bd7d3d8` is described in `area-model-manifest-2026-12-15.md`.
 
 | Fixed metric | Before (ms) | After (ms) | Note |
 | --- | ---: | ---: | --- |

@@ -1,5 +1,11 @@
 # Placement on a second area with non-zero coordinates: C01M14 (2026-12-11)
 
+> Historical record, written 2026-12-11. The manual `Get-DqixAreaModelManifest.ps1`
+> command below was the method then; current preparation and startup build
+> `AREA_MODEL_MANIFEST` automatically in C# (merged at `bd7d3d8`), and the script
+> remains an optional wrapper. See
+> [area-model-manifest-2026-12-15.md](area-model-manifest-2026-12-15.md).
+
 ## What was unpacked and what it used
 
 - Workspace: `C:\Users\johnn\Desktop\dqix-wt\a03-ws2`

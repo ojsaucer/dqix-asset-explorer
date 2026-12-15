@@ -2,7 +2,53 @@
 
 One receipt per canonical head. Older figures keep their own commit.
 
-## Head `aed6aa4`, 2026-12-15
+## Head `be5faea614c92ef18205510b434f275cfff588c0`, 2026-12-15
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Branch | `release/v1.0-integration` (canonical) |
+| Source commit | `be5faea614c92ef18205510b434f275cfff588c0` (merge of `perf/gate-speed-and-load-metrics-2026-12-15` at `e14e5ca` into `bd7d3d8`, measurements at `be5faea`) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-be5faea614c9.exe` |
+| Size | 299,823,958 bytes |
+| SHA-256 | `a3b46d3739d5684a3379e7a21245dd72a3c5cbe64af132c5becb3b7a704ccbe6` |
+| VersionReport | `1.0.0+be5faea614c9.be5faea614c92ef18205510b434f275cfff588c0` |
+| Built by | job `18990407519` `package:portable`, pipeline `3201576581`, on the Windows runner `dqix-windows-jay-pc` |
+| Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
+| Accepted by the owner | not yet on this exact file; the 2026-12-15 owner visual check was on `aed6aa4` (history below) |
+
+### Pipeline of this head
+
+| Job | Id | Result |
+|---|---|---|
+| `docs:check` (10.8 s) | `18990407514` | success |
+| `smoke:runner` (9.5 s) | `18990407515` | success |
+| `validate:repository` (15.7 s) | `18990407516` | success |
+| `build:desktop` (26.3 s) | `18990407517` | success |
+| `test:rom-free-gate` (409.3 s) | `18990407518` | success; PASS all 139 suites, 0 failures, 14 skip reports from 13 suites (10 skipped-status suites + 3 ran with internal skip report), exit 0; gate metric total 396,069 ms |
+| `package:portable` (93.2 s) | `18990407519` | success |
+| `build:linux-portable` | not started | manual job in `.gitlab-ci.yml`; no GitLab API token was available on this PC to press it |
+
+### Verification on this head
+
+| Check | Result |
+|---|---|
+| CI gate | PASS, 139 suites, 14 skip reports from 13 suites, exit 0; `Test-DqixPreparationRecovery.ps1` reports SKIP in the clean CI job because the desktop Release DLL is absent |
+| Local gate baseline and after | `f59d6d2` 525,340 ms; `e14e5ca` 422,999 ms (-102,341 ms, -19.5%), Workers=1, source `docs/workbench/load-metrics-2026-12-15.md` |
+| CI gate comparison | pipeline `3200958429` on `5b7a33b`: 708.852 s; pipeline `3201576581` on `be5faea`: 409.303 s (-299.549 s, -42.3%, runner log + job `18990407518` gate output) |
+| Fixed load metrics | `docs/workbench/load-metrics-2026-12-15.md`; current merged-head probe values in the table there |
+| Area model manifest | `docs/workbench/area-model-manifest-2026-12-15.md`; full survey 669 areas, 661 supported, 8 blocked, F20 alias recorded |
+| Helper compile cache | `docs/workbench/helper-compile-cache.md`; `DQIX_COMPILE_CACHE` |
+| Artifact check | `/c/ci/artifacts/DQIXAssetExplorer-be5faea614c9.exe` matches `dist/artifact.json` at 299,823,958 bytes and SHA-256 `a3b46d37...be6` |
+
+### What this file is not proved to do
+
+- The clean-room gate was not run on this head. `Test-DqixCleanRoom.ps1` targets the retired PowerShell allowlist; draft procedure in `STATUS.md` section 8.
+- One movie decoder only (bundled FFmpeg Mobiclip); no second decoder compared.
+- No owner screen check is recorded for the `be5faea` exe; the accepted check above is `aed6aa4`.
+- `build:linux-portable` (manual) has no result on this pipeline.
+
+## Previous head, `aed6aa4`, 2026-12-15
 
 | Field | Value |
 |---|---|
@@ -231,6 +277,7 @@ The build it names is the pipeline above, and no code differs.
 
 | Source commit | Path | Size | SHA-256 |
 |---|---|---:|---|
+| `be5faea` | `C:\ci\artifacts\DQIXAssetExplorer-be5faea614c9.exe` | 299,823,958 | `a3b46d3739d5684a3379e7a21245dd72a3c5cbe64af132c5becb3b7a704ccbe6` |
 | `ba77607` | `C:\ci\artifacts\DQIXAssetExplorer-ba7760723589.exe` | 299,664,214 | `706f774109b288ee932a1fb46becee40dacd725ba43a4d416ed877b2afe20d3a` |
 | `49decf6` | `C:\ci\artifacts\DQIXAssetExplorer-49decf68a274.exe` | 299,660,118 | `623532fb11dd93aae5465ff385407841108804fab8eed40f37a0347eb6ae6461` |
 | `00f0574` | `C:\ci\artifacts\DQIXAssetExplorer-00f0574b7331.exe` | 299,660,118 | `f7b126a06bf1b017db21defa250dbf86683b2bbc5296481f2099017ac4004837` |

@@ -1,5 +1,8 @@
 # GitLab migration report
 
+> Historical record: written 2026-12-13 with its own measurements. Current release
+> state is in `docs/release/STATUS.md` and `BUILD-RECEIPT.md`.
+
 Date: 2026-12-13 (local time, UTC-07:00).
 Author: Agent 1 (integration, migration and release engineering).
 Status: GitHub is still authoritative. GitLab is not the source of record. Nothing is published.

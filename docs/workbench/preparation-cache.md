@@ -1,5 +1,9 @@
 # Preparation cache and incremental reuse
 
+The compiled helper cache used by the gate and tests (`DQIX_COMPILE_CACHE`) is
+separate from the preparation stage cache described here; see
+[helper-compile-cache.md](helper-compile-cache.md).
+
 Status: implemented and gate-verified on 2026-12-08. ROM-free acceptance:
 `Test-DqixPreparationIncremental.ps1` (436 checks). This document records the
 dependency map, the identity model, and what is deliberately still not done.

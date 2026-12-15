@@ -1,5 +1,8 @@
 # DQIX model animation — Phase 1 implementation plan
 
+> Historical plan from 2026-10; names and behavior may differ from current code.
+> Current release state is in `docs/release/STATUS.md` and `docs/README.md`.
+
 Companion to `DQIX-MODEL-ANIMATION-RESEARCH.md` (evidence and receipts). This document is a
 plan, not an implemented change: it specifies exactly what to change in the five model
 files (plus tests and documentation) to display **same-container skeletal (NSBCA)

@@ -1,5 +1,8 @@
 # Phase 0 QA report, Agent 4 (2026-12-15)
 
+> Historical QA report measured on `ae9f4a8` / `aed6aa4`. Current release state is
+> in `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`.
+
 Independent QA, regression and performance. Branch `qa/phase0-agent4-2026-12-15`, made from canonical head
 `ae9f4a8`. This commit adds two documents only. No app code, test, suite or record of another agent was
 edited. No window was opened. The clean-room gate was not run.

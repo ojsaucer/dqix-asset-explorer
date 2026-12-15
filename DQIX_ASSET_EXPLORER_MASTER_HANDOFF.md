@@ -1,5 +1,9 @@
 # DQIX Asset Explorer — Master Agent Handoff
 
+> Historical implementation directive from 2026-12-08; its baseline and counts keep
+> that date. Current release state is in `docs/release/STATUS.md` and the
+> documentation map is `docs/README.md`.
+
 **Review baseline:** 2026-12-08 · `ojsaucer/dqix-asset-explorer` · `master` · `20d1122c16c6f0839ac76fe128b34de5aece51ef`  
 **Primary mission:** universal, faithful, read-only DQIX asset discovery, browsing, inspection and export through one desktop application.  
 **First execution priority:** stop unnecessary database preparation and establish a fast, safe, reproducible development loop.

@@ -1,5 +1,10 @@
 # Optimization backlog, canonical compiled app (2026-12-14)
 
+> Historical backlog from the 2026-12-14 baseline. Item 1 (movie folder walk) was
+> fixed at `0ae02cd` (merged `49decf6`). Current fixed metric names and
+> measurements are in [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md). The
+> numbers below keep their original build and date.
+
 Prioritised from the measurements in `performance-baseline-2026-12-14.md`.
 Nothing here is implemented. This category measures only, so an item is a
 candidate with its measured cost, not a plan.

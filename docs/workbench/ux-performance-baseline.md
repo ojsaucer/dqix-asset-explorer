@@ -1,5 +1,10 @@
 # UX and performance baseline (Wave 0 D3)
 
+> Historical record, measured 2026-10-18/19 on the older PowerShell viewer, not the
+> compiled desktop app. Current metrics and measurements are in
+> [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md) and
+> [performance-baseline-2026-12-14.md](performance-baseline-2026-12-14.md).
+
 Status: discovery artifact, 2026-10-18. No runtime behavior changed.
 
 ## Scope

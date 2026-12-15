@@ -4,6 +4,8 @@
 > historical private validation/research notes; old checkpoint, timing, release,
 > and availability statements below are not the public first-run contract.
 > Public bundles never include the private font/symbol packages discussed here.
+> Map-area paragraphs were updated 2026-12-15 for automatic `AREA_MODEL_MANIFEST`
+> and the F20 bank alias; the rest keeps its dated records.
 
 Double-click **Open-DqixTextureViewer.cmd** (or **Open-DqixTextureViewer.vbs**) to open
 the Windows desktop app. The launcher starts the viewer without leaving a console
@@ -931,13 +933,17 @@ hashes. This is structural resource evidence, **not** a location-name proof or a
 model association based on similar filenames.
 
 All **244 location-map OBGs** in the verified 268-source Maps index now have a
-destination: **239 single supported scene links**, **two explicit choices**, and
-**three evidence-only blocked scenes**. O00's world map lets you choose O00a/O00b:
+destination: **240 single supported scene links**, **two explicit choices**, and
+**two evidence-only blocked scenes**. O00's world map lets you choose O00a/O00b:
 their original `O00.ambl` BMBL names both variants, and both 3D scenes load. The
 shared S07 group likewise requires a choice between S07 and S07M07; neither is
-silently preferred. D17M04, F20 and F21 declare texture banks not stored under
+silently preferred. D17M04 and F21 declare texture banks not stored under
 those names in their AMBL archives. Their button reads **View area evidence (3D
-blocked)** rather than claiming a working preview; no bank alias is guessed.
+blocked)** rather than claiming a working preview. F20 is supported: its BMBL
+declares `F020M00T1` and its AMBL stores `F20M00T1.nsbtx`; the unique leading-zero
+alias is recorded in the manifest (`StoredName`, `Aliased: true`), and the loader
+uses the same unique alias. Zero or multiple matches stay blocked; no other bank
+alias is guessed.
 The other **24 OBGs** are UI graphics, including bars, markers, backgrounds,
 setup screens and texture strips—not standalone location maps. A completed,
 current `AREA_MODEL_MANIFEST` is required. Run
@@ -957,24 +963,30 @@ O01a/b) have no same-stem `.ambl`, but their shared O00/O01 AMBL BMBL groups
 name each variant exactly; the manifest and loader use those original shared
 archives rather than treating the variants as unattached or inventing a bank.
 
-The inspector consumes a completed `AREA_MODEL_MANIFEST` in the workspace. Generate
-it once from a fresh PowerShell process with
-`powershell -NoProfile -File .\Get-DqixAreaModelManifest.ps1` (the output directory
-must not already exist). The generator adds hash-receipted `areas/<area>.json`
-slices alongside the full manifest and summary, so selecting an area never needs
-to parse the full survey. The inspector re-hashes the selected original AMBL/AMDJ
+The inspector consumes a completed `AREA_MODEL_MANIFEST` in the workspace.
+Preparation and startup build it automatically in C#
+(`DqixAreaModelManifestBuilder.Ensure`, merged at `bd7d3d8`) at
+`<workspace>\AREA_MODEL_MANIFEST`, with `dqix-area-model-manifest.json`, its
+summary, a source stamp and hash-receipted `areas/<area>.json` slices. A matching
+manifest is reused only after the source stamp and slice receipts verify; a
+changed source or older/incomplete output is rebuilt, and the previous output is
+kept until the replacement completes. `DQIX_AREA_MODEL_MANIFEST` can point to a
+separate output directory **before launching** the viewer; otherwise it uses the
+workspace's `AREA_MODEL_MANIFEST`. `Get-DqixAreaModelManifest.ps1` remains an
+optional manual generator that calls the same C# analyzer and writes the same
+hash-receipted slices. The inspector re-hashes the selected original AMBL/AMDJ
 and its slice before showing records; missing, changed, incomplete or older
-manifests show an explicit error. To inspect a separately generated fresh output,
-set `DQIX_AREA_MODEL_MANIFEST` to its local directory **before launching** the
-viewer; otherwise it uses the workspace's `AREA_MODEL_MANIFEST`. Move the default
-directory aside before generating a replacement: the generator never overwrites
-it. Reopen the inspector after changing the output. Generating or inspecting associations
-does not modify original archives, native texture picks, model caches or exports.
+manifests show an explicit error. Reopen the inspector after changing the output.
+Generating or inspecting associations does not modify original archives, native
+texture picks, model caches or exports.
 The only loader change is selecting an original shared AMBL when its BMBL names
-the requested O00/O01 variant. The verified pilots are F02, S03 and B01M05;
-`Test-DqixAreaModelManifest.ps1` also checks shared O00/O01 and C04M10/B06M03
-hashes. Unknown cross-archive texture-bank resolution remains a research question,
-not an automatic fallback.
+the requested O00/O01 variant, plus the unique leading-zero bank alias recorded
+in the manifest. The verified pilots are F02, S03 and B01M05;
+`Test-DqixAreaModelManifest.ps1` also checks shared O00/O01, C04M10/B06M03 and F20.
+Other cross-archive texture-bank resolution remains a research question, not an
+automatic fallback. The full survey at `bd7d3d8` has 669 areas, 661 supported
+and 8 blocked; see
+[docs/workbench/area-model-manifest-2026-12-15.md](docs/workbench/area-model-manifest-2026-12-15.md).
 
 In **Models**, choose **Areas / scenes...**, select an area resource code (for
 example `F02`, `S03`, or `B01M05`), then **Load area**. Restart an already-running

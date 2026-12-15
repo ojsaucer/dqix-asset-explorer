@@ -1,5 +1,8 @@
 # Portable research workbench implementation plan
 
+> Historical proposed plan from 2026-10-18. It is not current release state; see
+> `docs/README.md` and `docs/release/STATUS.md`.
+
 Status: proposed execution plan, 2026-10-18. This document changes no runtime behavior.
 
 ## 1. Release outcome

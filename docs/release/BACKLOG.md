@@ -6,6 +6,14 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
+## Current status, 2026-12-15 (head `be5faea`)
+
+- Phase 1 Universal Resource Access is merged: the universal resource inventory (`d61e9d4` via `eb7d8f8`), the `inventory` stage writing `universal-inventory.json`, and the All Files page (`2cfa730` via `8a5c6f4`). `Test-DqixAllFilesPage.ps1` is in the ROM-free gate at 139 suites and uses a synthetic fixture; real-workspace counts are not part of the gate.
+- The area model manifest is built in C# during preparation and startup at `4da485b` (merged `bd7d3d8`). The F20 bank alias changes blocked areas from 9 to 8. See `docs/workbench/area-model-manifest-2026-12-15.md`.
+- Gate speed and named load metrics are in `5b7d143` (merged `e14e5ca`, measurements `be5faea`): 139 suites, 14 skip reports from 13 suites in the latest CI gate, helper compile cache `DQIX_COMPILE_CACHE`. See `docs/workbench/load-metrics-2026-12-15.md` and `docs/workbench/helper-compile-cache.md`.
+- The preparation recovery receipt defect is closed at `62a4ad8` (merged `f55f40c`); `Test-DqixPreparationRecovery.ps1` is in the gate and skips only when the desktop Release DLL is absent, as in the clean CI test job.
+- Still open: clean-room gate (not run), `accept` CI stage (not run), transport/distribution decision, second movie decoder, and independent real-workspace proof of the All Files counts outside the ROM-free gate.
+
 ## Phase 0 audit and current direction, 2026-12-15
 
 - Jay's directive: finish Phase 0 stabilization, then Phase 1 Universal Resource Access (universal
@@ -168,7 +176,7 @@ sets no `Dock` on the page itself, so it has the same defect `MoviesPage` had: i
 | # | Item | Owner | Why it blocks | Evidence of the state |
 |---|---|---|---|---|
 | 1 | ~~The one-file app cannot find the map converter, and waits blind for it~~ | A3, then A1 | **Closed** by `f242782` and `42fb649` (merged 2026-12-14); kept as history. | `STATUS.md`, head at 2026-12-14. |
-| 2 | Build identity: recovery deletes a restored stage's receipt, and startup does not verify every receipt's file hashes | A1 | A recovered build can hold output with no stage receipt and is refused by startup; a build with missing hashes can pass startup | `src/DqixDesktop/Preparation/PreparationTransaction.cs:247` deletes `stage-<name>.json` unconditionally before restoring `.previous-*`. Clean reference `b-0cf8eb52468f` has 12/12 receipts and no `INCOMPLETE.txt`; damaged `b-251d452f2153` has 10/12 receipts plus `INCOMPLETE.txt`. |
+| 2 | Build identity: startup does not verify every receipt's file hashes | A1 | A build with missing hashes can pass startup. The recovery receipt loss is **closed** by `62a4ad8` (merged `f55f40c`); `Test-DqixPreparationRecovery.ps1` is in the gate and skips when the desktop Release DLL is absent. Kept as history: clean reference `b-0cf8eb52468f` had 12/12 receipts; damaged `b-251d452f2153` had 10/12 plus `INCOMPLETE.txt`. |
 | 3 | The map resolver returns 268 rows of a 15,680-row catalog | A3 | The model index starts nearly empty | `STATUS.md`, P1; not re-measured in the 2026-12-15 audit. |
 
 ## Release records and infrastructure

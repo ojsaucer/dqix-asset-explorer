@@ -2,13 +2,25 @@
 
 Date: 2026-12-15.
 Branch: `release/v1.0-integration` (canonical).
-Code head: `aed6aa4`, the head named in `BUILD-RECEIPT.md` (the merge of `fix/movies-export-colour-scale` at `00c5522`). Canonical docs head at the start of this audit: `ae9f4a8` (only `STATUS.md`, `CHANGELOG.md` and `BUILD-RECEIPT.md` after `aed6aa4`).
-Phase 0 stabilization audit completed 2026-12-15; open Phase 0 items remain below and in `BACKLOG.md`. Phase 1 Universal Resource Access follows Phase 0; no resource category is active. Owner: accepted on 2026-12-15 by a visual check on that head's exe, by name and SHA-256; the `accept` CI stage was not run. Nothing is published.
+Code head: `be5faea614c92ef18205510b434f275cfff588c0`, the head named in `BUILD-RECEIPT.md`. Previous accepted head: `aed6aa4` (kept below as history).
+Phase 0 stabilization audit completed 2026-12-15; Phase 1 Universal Resource Access is merged: the universal resource inventory (`d61e9d4`), the `inventory` stage and the All Files page (`2cfa730`) are in the head at `8a5c6f4`. The area model manifest is built in C# during preparation and startup at `bd7d3d8`. The ROM-free gate has 139 suites. Nothing is published. The `accept` CI stage was not run.
 
-The three records beside this file are the ones to read first: `BUILD-RECEIPT.md` (the exe of this
-head), `BACKLOG.md` (open work), `CHANGELOG.md` (what changed). The machine-readable census is
-`docs/workbench/resource-coverage-summary.json`. Everything below this line is history and keeps the
-date it was written; where it disagrees with the current head, the current head wins.
+The records to read first: `BUILD-RECEIPT.md` (the exe of this head), `BACKLOG.md` (open work), `CHANGELOG.md` (what changed), `docs/README.md` (documentation map), and `docs/workbench/load-metrics-2026-12-15.md` (fixed load metric names and measurements). The machine-readable census is `docs/workbench/resource-coverage-summary.json`. Everything below the current head block is history and keeps the date it was written; where it disagrees with the current head, the current head wins.
+
+## Current head at 2026-12-15
+
+| Field | Value |
+|---|---|
+| Integration commit | `be5faea614c92ef18205510b434f275cfff588c0` |
+| Portable exe | `C:\ci\artifacts\DQIXAssetExplorer-be5faea614c9.exe`, 299,823,958 bytes, SHA-256 `a3b46d3739d5684a3379e7a21245dd72a3c5cbe64af132c5becb3b7a704ccbe6` |
+| Pipeline of this head | `3201576581`: `docs:check` (10.8 s), `smoke:runner` (9.5 s), `validate:repository` (15.7 s), `build:desktop` (26.3 s), `test:rom-free-gate` (409.3 s) and `package:portable` (93.2 s) all success; `build:linux-portable` is manual and was not run on this PC (no GitLab API token) |
+| ROM-free gate on this head | PASS, 139 suites, 0 failures, 14 skip reports from 13 suites (10 suites reported `skipped`, 3 ran with an internal skip report; `Test-DqixTextureCoverage.ps1` prints two skip lines), exit 0. Gate metric total 396,069 ms; job duration 409.303 s. Previous release pipeline `3200958429` on `5b7a33b`: 708.852 s |
+| Merged 2026-12-15 after `aed6aa4` | `8a5c6f4` universal inventory and All Files access chain (`ed36dc1`), `95d141a` release docs count 139, `5b7a33b` map-area manifest message (`96ada4e`), `bd7d3d8` automatic C# area model manifest and F20 alias (`4da485b`), `5b7d143` helper compile cache and fixed load metrics, `14500c1`/`be5faea` measurements |
+| Area model manifest | Built by `DqixAreaModelManifestBuilder.Ensure` in preparation and startup; matching manifest reused. Full survey on `b-7cba6c682658`: 669 areas, 661 supported, 8 blocked; F20 bank `F020M00T1` aliases stored `F20M00T1.nsbtx` and is recorded (`StoredName`, `Aliased: true`). See `docs/workbench/area-model-manifest-2026-12-15.md` |
+| Helper compile cache | `5b7d143`: one compiled helper DLL per gate run via `DQIX_COMPILE_CACHE`; gate default `Workers = 1`. See `docs/workbench/helper-compile-cache.md` |
+| Fixed load metrics | `docs/workbench/load-metrics-2026-12-15.md`; local gate `f59d6d2` 525,340 ms to `e14e5ca` 422,999 ms (-19.5%); CI gate 708.852 s on `5b7a33b` to 409.303 s on `be5faea` |
+| Still open on this head | Clean-room gate not run (draft procedure in section 8 below; `Test-DqixCleanRoom.ps1` targets the retired PowerShell allowlist). `accept` stage not run. One decoder only for movies. `build:linux-portable` manual job not started on this PC (no GitLab API token). Preparation recovery receipt defect is closed at `62a4ad8` (merged `f55f40c`); its suite is in the gate and skips in CI when the desktop Release DLL is absent |
+| Owner acceptance | 2026-12-15 18:25 visual check by Jay on `aed6aa4` `DQIXAssetExplorer-aed6aa4c3d63.exe` for the Movies cycle, by name and SHA-256. Kept as history; no owner check of the `be5faea` exe is recorded |
 
 **Stop-work, 2026-12-14.** Transport and distribution experiments are stopped by owner directive.
 `publish:probe-chunked` is removed from `.gitlab-ci.yml`. `publish:probe` stays manual and dormant;
@@ -16,7 +28,7 @@ it uploads nothing unless a person plays it. The chunked probe failed on `piece-
 `schannel: SEC_E_MESSAGE_ALTERED`, the same TLS error as one large send, after 182 pieces had gone
 through. Distribution is a release requirement, not a development step.
 
-## Head at 2026-12-15
+## Head at aed6aa4, 2026-12-15 (superseded by be5faea)
 
 | Field | Value |
 |---|---|
@@ -557,4 +569,4 @@ other's quantity:
 
 ## Next gate
 
-Current next work (2026-12-15): fix the preparation recovery receipt defect with a focused test, get Jay's decision on the clean-room procedure and transport blocker, and write/maintain the Phase 1 universal inventory integration requirements. No specialized feature expansion.
+Current next work (2026-12-15): keep the documentation map and release records current with the merged head, decide the clean-room procedure and the transport blocker, complete the `build:linux-portable` manual job, and verify the All Files real-ROM proof outside the ROM-free gate. No specialized feature expansion.

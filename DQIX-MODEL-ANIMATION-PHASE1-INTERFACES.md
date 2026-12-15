@@ -1,5 +1,8 @@
 # DQIX model animation — Phase 1 frozen interfaces
 
+> Historical design record from 2026-10; it is not current release state. See
+> `docs/README.md` and `docs/release/STATUS.md`.
+
 **Status: FROZEN.** This document is authoritative for **names, signatures, field sets and exact
 message strings**. `DQIX-MODEL-ANIMATION-PHASE1-PLAN.md` remains authoritative for rationale,
 scope and acceptance gates. `DQIX-MODEL-ANIMATION-RESEARCH.md` holds the evidence receipts.
