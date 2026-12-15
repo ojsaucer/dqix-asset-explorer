@@ -16,10 +16,11 @@ Owner key: A1 integration, A2 readers, A3 window, A4 QA.
   stopped with unsaved work and keep both their worktree and branch: `v1/06-desktop` (one modified
   `src/DqixDesktop/DqixTextureViewer.cs`) and `v1/07-multimedia` (two modified audio sources and five
   untracked audio scripts).
-- Both stopped worktrees stay. In `v1/07-multimedia` all eight files are byte-identical to
-  `checkpoint/v1-07-audio-2026-12-13`, but `git worktree remove` refused the dirty tree and `--force`
-  is not allowed. In `v1-06-desktop` the one edit, a `CaptureFromScreen` guard in
-  `src/DqixDesktop/DqixTextureViewer.cs` (463,060 bytes, SHA-256 `3c6f8dc4…`), exists in no commit.
+- Both stopped worktrees stayed until the owner approved the two steps below. In `v1/07-multimedia`
+  all eight files are byte-identical to `checkpoint/v1-07-audio-2026-12-13`, but `git worktree remove`
+  refused the dirty tree and `--force` was not allowed yet. In `v1-06-desktop` the one edit, a
+  `CaptureFromScreen` guard in `src/DqixDesktop/DqixTextureViewer.cs` (463,060 bytes, SHA-256
+  `3c6f8dc4…`), existed in no commit then.
 - The `v1/07-multimedia` working files were removed with `--force`, because every one is byte-identical
   to `checkpoint/v1-07-audio-2026-12-13`. Re-hash the checkpoint at these paths to check that:
   `DqixAudioBrowser.cs` `26d1d0e97007fd54dc128edbb8857f068ed2aff9c0403bd166a12cdbce561ee3`;
