@@ -2,19 +2,19 @@
   "SchemaVersion": 2,
   "Kind": "resource-coverage-summary",
   "Provenance": {
-    "SourceCommit": "3e55abc",
-    "IntegrationHeadRead": "ce66d8c",
-    "WorkingBranch": "phase0/a2-reconcile",
+    "SourceCommit": "aed6aa4 (accepted portable exe source commit; QA report on branch qa/phase0-agent4-2026-12-15 at d3a0927)",
+    "IntegrationHeadRead": "ae9f4a8 (canonical head when QA report was written; this correction applied on canonical 9332bc4)",
+    "WorkingBranch": "release/v1.0-integration (reconciled with QA report qa/phase0-agent4-2026-12-15 at d3a0927)",
     "RomRevision": "YDQE, USA, English/French/Spanish",
     "RomBytes": 268435456,
     "RomSha256": "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
-    "PreparedBuildOfRecord": "v1-acceptance/ws-prep3/a5bbe96f69256d97/b-1d73e6bb6acf",
-    "PreparedBuildUsedForFiles": "dqix-ws-nops2/a5bbe96f69256d97/b-7cba6c682658",
-    "CensusRun": "tests/census/Invoke-DqixRomCensus.ps1 -Members, census v4, 2026-12-11",
-    "TestDate": "2026-12-13",
-    "ExecutableHash": "not applicable: every figure comes from the ROM, the catalog CSVs and the recorded runs, not from a new executable run",
+    "PreparedBuildOfRecord": "v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f",
+    "PreparedBuildUsedForFiles": "v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f",
+    "CensusRun": "tests/census/Invoke-DqixRomCensus.ps1 -Members, census v4, 2026-12-11 (census figures not re-run by QA); logicalAssets 16,026 from TEXTURE_LIBRARY/assets.csv on clean reference b-0cf8eb52468f (QA probe, QA report d3a0927)",
+    "TestDate": "2026-12-15 (QA report; machine clock artifact window 2026-12-14 19:03:39-19:19 -07:00)",
+    "ExecutableHash": "15a0fb27174b1e375008c3c59c7ffb878ca622080ca38e6015cb62286648fa6a (accepted portable exe C:\\ci\\artifacts\\DQIXAssetExplorer-aed6aa4c3d63.exe, source commit aed6aa4; QA probe, QA report d3a0927)",
     "ReconciledAt": "2026-12-15",
-    "ReconciledCanonicalHead": "ae9f4a8",
+    "ReconciledCanonicalHead": "9332bc4 (QA report read at ae9f4a8)",
     "ReconciledCodeHead": "aed6aa4",
     "ReconciledCleanBuild": "v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f"
   },
@@ -33,7 +33,7 @@
     "physicalRomFiles": 7516,
     "nestedOccurrences": 62695,
     "uniqueContents": 54463,
-    "logicalAssets": 15961,
+    "logicalAssets": 16026,
     "assetContexts": 13105,
     "generatedOutputFiles": 69880,
     "nonGameMetadata": 284
@@ -129,7 +129,7 @@
     "Owner": "Agent 2, resource engineering",
     "ReconciledBy": "Agent 1, integration, 2026-12-15",
     "Date": "2026-12-15",
-    "Branch": "release/v1.0-integration (feat/movies-a2 merged at aed6aa4; canonical head ae9f4a8)",
+    "Branch": "release/v1.0-integration (accepted code head aed6aa4; QA report qa/phase0-agent4-2026-12-15 at d3a0927)",
     "Population": {
       "CatalogRows": 6,
       "Ids": ["a006407", "a006408", "a006409", "a006410", "a006411", "a006412"],
@@ -153,48 +153,48 @@
       "discovery": "the build catalog has one .mods row with a path, a size and a SHA-256, and the file is in the prepared build",
       "identification": "the header is read: MODSN3, video codec 10, width, height, frame rate, frame count, keyframe count, audio codec",
       "structural decode": "the chunk walk lands exactly on the keyframe table and finds the declared frame count, and every keyframe entry points at a chunk word",
-      "meaningful preview": "owner visual check on 2026-12-15 of the Movies cycle on canonical exe aed6aa4 (SHA-256 15a0fb27...fa6a), not a per-movie agent measurement: preview colour, movie list and selector, playback pacing, Fit / Fill / 1:1, splitter width, exported MP4 colour and 768x576 smooth export. Earlier -MoviePlay runs completed decode and reported frame counts; their 2.622-6.358 s PlaySeconds are decode times, not real-time playback (pacing was later fixed at 9184e7a and measured headless on two movies). No agent opened the window.",
+      "meaningful preview": "owner visual check on 2026-12-15 of the Movies cycle on accepted exe aed6aa4 (SHA-256 15a0fb27...fa6a), not a per-movie agent measurement: preview colour, movie list and selector, playback pacing, Fit / Fill / 1:1, splitter width, exported MP4 colour and 768x576 smooth export. QA probe -MoviePlay on TD_nouhin_DS_form with the accepted exe measured 1,196 frames at 12 fps and play seconds 102.864 (exit 0); the other five were not replayed. No agent opened the window; per-movie meaningful preview remains not tested.",
       "original extraction": "the .mods file in the workspace is byte for byte the ROM's copy: its SHA-256 matches the catalog row and the whole file was found in the ROM at the offset recorded in docs/specs/movies-family.md. No separate movie export command is offered.",
-      "standard export": "the app's own export path wrote an MP4 that the shipped FFmpeg decoded to the container's frame count, duration, size and rate (historical pre-BT.601 256x192 batch). At canonical code head aed6aa4, ExportMp4 converts YCgCo to BT.601 with smpte170m/tv tags and offers 256x192 (default) or 768x576 (3x Lanczos, 4:3 kept). Agent 4 confirmed TD on the old code; five exports are read from a record; the owner visual check accepted exported MP4 colour and 768x576 smooth export on aed6aa4, not a per-movie hash.",
-      "full intersection": "not tested: no agent measured the seven-capability intersection per movie, and the six current-code export hashes were not re-measured; the owner visual check is one Movies-cycle acceptance, not per-movie evidence"
+      "standard export": "At accepted code head aed6aa4, DqixMovieTools.ExportMp4 converts YCgCo to BT.601 with smpte170m/tv tags and offers 256x192 (default) or 768x576 (3x Lanczos, 4:3 kept). QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4) exported, decoded and verified all 6 BT.601 256x192 MP4 files from clean reference b-0cf8eb52468f; each row's Export records the QA probe bytes, SHA-256 and decoded frame count. Owner visual check 2026-12-15 accepted exported MP4 colour and 768x576 smooth export on aed6aa4, not a per-movie hash.",
+      "full intersection": "not tested: no agent measured the seven-capability intersection per movie, and per-movie meaningful preview remains untested; the owner visual check is one Movies-cycle acceptance, not per-movie evidence"
     },
-    "CurrentCodeNote": "At canonical head ae9f4a8 (code head aed6aa4), DqixMovieTools.ExportMp4 converts YCgCo to BT.601 and tags smpte170m/tv; it offers 256x192 (default) or 768x576 (3x Lanczos, 4:3 kept). Each row's Export value below is the earlier pre-BT.601 256x192 output kept as a historical measurement, not a current-code output hash.",
+    "CurrentCodeNote": "At accepted code head aed6aa4, DqixMovieTools.ExportMp4 converts YCgCo to BT.601 and tags smpte170m/tv; it offers 256x192 (default) or 768x576 (3x Lanczos, 4:3 kept). Export values are QA probe -MovieBatch results on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4) from clean reference b-0cf8eb52468f; PlaySeconds 102.864 is the QA probe -MoviePlay result for TD_nouhin_DS_form. The other five PlaySeconds are null because QA did not replay them.",
     "Rows": [
-      {"Id": "a006407", "File": "TD_nouhin_DS_form.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (not per-movie)", "original extraction": "PASS", "standard export": "confirmed by me", "full intersection": "not tested", "Frames": 1196, "Rate": 12, "DurationSeconds": 99.666667, "FramesPresented": 1196, "PlaySeconds": 5.932, "Export": "historical pre-BT.601 256x192: 6,904,431 bytes, 070F3AB42D655C123AF31BDF4F8928AAD74716C02CA7AA1C97E97BA3A92F003C, 1,196 decoded frames"},
-      {"Id": "a006408", "File": "to_be_conteinued_A.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (not per-movie)", "original extraction": "PASS", "standard export": "read from a record", "full intersection": "not tested", "Frames": 285, "Rate": 15, "DurationSeconds": 19, "FramesPresented": 285, "PlaySeconds": 2.622, "Export": "historical pre-BT.601 256x192: 302,152 bytes, 333B16F35BA634ED2E8F4DFC91FDE37E9951CEC743052D12A9EFD363C6D32247, 285 decoded frames"},
-      {"Id": "a006409", "File": "to_be_conteinued_B.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (not per-movie)", "original extraction": "PASS", "standard export": "read from a record", "full intersection": "not tested", "Frames": 285, "Rate": 15, "DurationSeconds": 19, "FramesPresented": 285, "PlaySeconds": 3.045, "Export": "historical pre-BT.601 256x192: 133,143 bytes, 27A2CE32799C1FF81FD551FF5AD95B8242486CC63BEE3C503FB51AE6F964873A, 285 decoded frames"},
-      {"Id": "a006410", "File": "xenlon_DR_henshu_DS.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (not per-movie)", "original extraction": "PASS", "standard export": "read from a record", "full intersection": "not tested", "Frames": 2310, "Rate": 12, "DurationSeconds": 192.5, "FramesPresented": 2310, "PlaySeconds": 6.12, "Export": "historical pre-BT.601 256x192: 11,647,051 bytes, 911F09FF9926DF063A9900C5E01A2D8E06FEBB9ACCD8EC6C57AE8AA4733378A7, 2,310 decoded frames"},
-      {"Id": "a006411", "File": "xenlon_OP_A.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (not per-movie)", "original extraction": "PASS", "standard export": "read from a record", "full intersection": "not tested", "Frames": 1960, "Rate": 12, "DurationSeconds": 163.333333, "FramesPresented": 1960, "PlaySeconds": 5.656, "Export": "historical pre-BT.601 256x192: 8,453,544 bytes, 7345D750BECF0B11135D115EF9BD38E0FD780FB250F3D1B50BD37A3432A187C4, 1,960 decoded frames"},
-      {"Id": "a006412", "File": "xenlon_OP_B.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (not per-movie)", "original extraction": "PASS", "standard export": "read from a record", "full intersection": "not tested", "Frames": 1960, "Rate": 12, "DurationSeconds": 163.333333, "FramesPresented": 1960, "PlaySeconds": 6.358, "Export": "historical pre-BT.601 256x192: 7,286,690 bytes, 1CE29F56502AA2CE2FA934CCFD0755808B951130F1A49901A2E707C7FCFB3DFC, 1,960 decoded frames"}
+      {"Id": "a006407", "File": "TD_nouhin_DS_form.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (cycle-level, not per-movie)", "original extraction": "PASS", "standard export": "PASS (QA probe -MovieBatch on accepted exe aed6aa4)", "full intersection": "not tested", "Frames": 1196, "Rate": 12, "DurationSeconds": 99.666667, "FramesPresented": 1196, "PlaySeconds": 102.864, "Export": "BT.601 256x192, QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4; QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927): 6,219,395 bytes, 07186ADACFA06E90C54B57D4B8B112DA1E62C11088E5E4323B1F39485DB5A24E, 1,196 decoded frames"},
+      {"Id": "a006408", "File": "to_be_conteinued_A.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (cycle-level, not per-movie)", "original extraction": "PASS", "standard export": "PASS (QA probe -MovieBatch on accepted exe aed6aa4)", "full intersection": "not tested", "Frames": 285, "Rate": 15, "DurationSeconds": 19, "FramesPresented": 285, "PlaySeconds": null, "Export": "BT.601 256x192, QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4; QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927): 289,084 bytes, 863C0B2DC9AAE0B1F96AB1A933503DAE8017FA0294FB4CEA529D000A191C4307, 285 decoded frames"},
+      {"Id": "a006409", "File": "to_be_conteinued_B.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (cycle-level, not per-movie)", "original extraction": "PASS", "standard export": "PASS (QA probe -MovieBatch on accepted exe aed6aa4)", "full intersection": "not tested", "Frames": 285, "Rate": 15, "DurationSeconds": 19, "FramesPresented": 285, "PlaySeconds": null, "Export": "BT.601 256x192, QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4; QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927): 122,713 bytes, A29B152543F83F1017BD75213F9A024F7AA14C05137DCC8FD51C938B87337ED1, 285 decoded frames"},
+      {"Id": "a006410", "File": "xenlon_DR_henshu_DS.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (cycle-level, not per-movie)", "original extraction": "PASS", "standard export": "PASS (QA probe -MovieBatch on accepted exe aed6aa4)", "full intersection": "not tested", "Frames": 2310, "Rate": 12, "DurationSeconds": 192.5, "FramesPresented": 2310, "PlaySeconds": null, "Export": "BT.601 256x192, QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4; QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927): 10,363,882 bytes, 98D15BDDE1210A25535B55E22513901DAB06A49A55C72BE9E106776DF068A57C, 2,310 decoded frames"},
+      {"Id": "a006411", "File": "xenlon_OP_A.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (cycle-level, not per-movie)", "original extraction": "PASS", "standard export": "PASS (QA probe -MovieBatch on accepted exe aed6aa4)", "full intersection": "not tested", "Frames": 1960, "Rate": 12, "DurationSeconds": 163.333333, "FramesPresented": 1960, "PlaySeconds": null, "Export": "BT.601 256x192, QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4; QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927): 7,572,727 bytes, 7C57734762FBE5ED1CCEC454FECD918F1691E85CDFEBE66D9A750B8439E4595D, 1,960 decoded frames"},
+      {"Id": "a006412", "File": "xenlon_OP_B.mods", "discovery": "PASS", "identification": "PASS", "structural decode": "PASS", "meaningful preview": "owner visual check (cycle-level, not per-movie)", "original extraction": "PASS", "standard export": "PASS (QA probe -MovieBatch on accepted exe aed6aa4)", "full intersection": "not tested", "Frames": 1960, "Rate": 12, "DurationSeconds": 163.333333, "FramesPresented": 1960, "PlaySeconds": null, "Export": "BT.601 256x192, QA probe -MovieBatch on accepted exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4; QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927): 6,516,215 bytes, 0E59DA78E191FFD0689EF5FBFA2FDEA283EE197E5984D390492208178DC9C888, 1,960 decoded frames"}
     ],
     "Totals": {
       "discovery": 6,
       "identification": 6,
       "structural decode": 6,
-      "meaningful preview": "owner visual check (Movies cycle on aed6aa4; not a per-movie count)",
+      "meaningful preview": "owner visual check (Movies cycle on accepted exe aed6aa4; not a per-movie count; no agent window test)",
       "original extraction": 6,
-      "standard export": "6 historical pre-BT.601 exports (1 confirmed by Agent 4, 5 read from a record); owner visual check covered exported colour and 768x576 on aed6aa4, not each movie",
+      "standard export": "6 BT.601 exports verified by QA probe -MovieBatch on accepted exe aed6aa4 (decoded frames 1,196 / 285 / 285 / 2,310 / 1,960 / 1,960); owner visual check covered exported colour and 768x576 on aed6aa4, not each movie",
       "full intersection": 0
     },
     "VerifiedCells": {
-      "CorrectedBy": "Agent 1, 2026-12-14, from Agent 4's independent verification",
-      "Record": "docs/workbench/movies-verification-2026-12-14.md",
-      "Words": "Confirmed by Agent 4: discovery, identification, structural decode and original extraction on all six; standard export on TD_nouhin_DS_form only, which Agent 4 exported itself. Read from a record, not re-run: the other five exports, whose MP4s Agent 4 hashed and decoded. Not tested: meaningful preview, because it needs the window, and the full intersection, because it needs a tested preview. Agent 4's own table also says: 'meaningful preview, not tested ... That needs the window. I confirmed only that each MP4 decodes to every declared frame, which is a different claim.'",
-      "NotDeleted": "Agent 4's record stays as written; this file quotes it and does not replace it",
-      "ReconciledBy": "Agent 1, 2026-12-15: reconciled with canonical head ae9f4a8, clean reference b-0cf8eb52468f and the owner's 2026-12-15 visual acceptance. Agent 4's per-movie cells stay as measured; no agent opened the window."
+      "CorrectedBy": "Agent 1, integration, 2026-12-15, from QA report on branch qa/phase0-agent4-2026-12-15 at d3a0927",
+      "Record": "docs/workbench/phase0-agent4-qa-2026-12-15.md",
+      "Words": "Measured by QA probe on accepted portable exe C:\\ci\\artifacts\\DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4, SHA-256 15a0fb27...fa6a): -MovieBatch exported, decoded and verified all six BT.601 MP4 files from clean reference b-0cf8eb52468f; -MoviePlay on TD_nouhin_DS_form measured 1,196 frames at 12 fps and play seconds 102.864 (exit 0). The other five PlaySeconds are null because QA did not replay them. -MoviePlay did not test meaningful preview in a window; no agent opened the window; the owner cycle acceptance is not a per-movie count.",
+      "NotDeleted": "Agent 4's QA report and earlier records stay as written; this file quotes them and does not replace them",
+      "ReconciledBy": "Agent 1, 2026-12-15: reconciled with QA report commit d3a0927, accepted exe aed6aa4 and clean reference b-0cf8eb52468f; no agent opened the window."
     },
     "NotClaimed": [
       "sound: no path reads it; a file with audio blocks is refused by the chunk walk, and the exporter passes -an",
       "fidelity: one decoder, so a re-decode proves the file decodes, not that the picture is the game's own",
       "MODSN2, any other codec id, any other size or rate, and any file with audio are unproved",
       "per-movie windowed evidence by an agent: the owner's 2026-12-15 visual check is one Movies-cycle acceptance, not per-movie counts, and Agent 4's acceptance checklist was not run",
-      "current-code per-movie export hashes: the six Export values are historical pre-BT.601 outputs; a fresh export and hash on canonical code was not recorded for all six",
+      "per-movie PlaySeconds for five movies: QA replayed only TD_nouhin_DS_form (102.864 s); the other five PlaySeconds are null rather than estimated",
       "the manual accept CI stage was not run; the owner screen check is not that job"
     ],
     "Evidence": {
-      "ExportRun": "historical 2026-12-14 pre-BT.601 256x192 batch: -MovieBatch -Build <build> -Out movies-a2-b251v3, exit 0, 6 of 6 verified, staging leftovers 0; Agent 4 rehashed and decoded the six MP4s against clean reference b-0cf8eb52468f",
-      "CurrentCodeExport": "DqixMovieTools.ExportMp4 at ae9f4a8/aed6aa4 uses YCgCo->BT.601 and smpte170m/tv tags, with 256x192 default or 768x576 3x Lanczos; tests/v1-01/Test-DqixMovieExport.ps1 records 12/12 on branch commit 00c5522, not re-run on the exe; owner visual check 2026-12-15 on aed6aa4 accepted exported MP4 colour and 768x576 smooth export",
-      "PlayRun": "-MoviePlay on each of the six completed decode and reported the declared frame count (1,196 / 285 / 285 / 2,310 / 1,960 / 1,960), exit 0. PlaySeconds 2.622-6.358 are decode completion times, not real-time playback, so the earlier 'at the declared rate' wording was wrong; rate pacing was fixed at 9184e7a and measured headless on two movies (Test-DqixMoviePacing.ps1, 12 checks: 1,196 frames in 99.580 s, 285 frames in 18.942 s). The owner's 2026-12-15 visual check accepted playback pacing on aed6aa4.",
+      "ExportRun": "QA probe -MovieBatch on accepted portable exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4, SHA-256 15a0fb27...fa6a) from clean reference b-0cf8eb52468f: 6 of 6 BT.601 MP4 files exported, decoded and verified, exit 0, staging leftovers 0 (QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927). The older 2026-12-14 pre-BT.601 outputs are replaced here.",
+      "CurrentCodeExport": "At accepted code head aed6aa4, DqixMovieTools.ExportMp4 converts YCgCo to BT.601 and tags smpte170m/tv, with 256x192 default or 768x576 3x Lanczos; QA probe -MovieBatch on accepted exe aed6aa4 produced the six BT.601 exports recorded in Rows (QA report d3a0927). tests/v1-01/Test-DqixMovieExport.ps1 records 12/12 on branch commit 00c5522, not re-run on the exe; owner visual check 2026-12-15 on aed6aa4 accepted exported MP4 colour and 768x576 smooth export.",
+      "PlayRun": "QA probe -MoviePlay on TD_nouhin_DS_form with accepted portable exe DQIXAssetExplorer-aed6aa4c3d63.exe (commit aed6aa4, SHA-256 15a0fb27...fa6a): declared 1,196 frames at 12 fps, frames shown 1,196, player rate 12 fps, play seconds 102.864, exit 0, status 'End of movie after 1196 frame(s).' (QA report docs/workbench/phase0-agent4-qa-2026-12-15.md at d3a0927). The other five movies were not replayed by QA this pass, so their PlaySeconds are null; the older decode-completion values are removed. Rate pacing was fixed at 9184e7a; owner visual check accepted playback pacing on aed6aa4.",
       "Census": "docs/release/census-movies.json",
       "Spec": "docs/specs/movies-family.md"
     }
