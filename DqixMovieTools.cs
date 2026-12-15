@@ -22,13 +22,25 @@ public enum DqixMoviePreviewScale
     OneToOne
 }
 
+// The MP4 export size. Native is the movie's own 256x192. Large is 3x (768x576 for 256x192),
+// a smooth Lanczos upscale that keeps the same 4:3 aspect.
+public enum DqixMovieExportSize
+{
+    Native,
+    Large
+}
+
 public static class DqixMovieTools
 {
-    // The Mobiclip decoder emits 8-bit 4:2:0 YCgCo planes (12 bits per pixel). The rest of the
-    // pipeline, including the MPEG-4 encoder and Windows players, expects BT.709 YCbCr. This one
-    // filter does that matrix conversion for both the preview pipe and the MP4 export, so the two
-    // paths cannot disagree about colour.
+    // The Mobiclip decoder emits 8-bit 4:2:0 YCgCo planes (12 bits per pixel). The preview paints
+    // BT.709, which is the matrix the player converts. The MP4 export uses BT.601 because standard-
+    // definition MPEG-4 is commonly decoded with BT.601 even when the file carries a colour tag.
+    // The conversion is explicit and fast=true keeps the YCgCo-to-YCbCr matrix only, without a
+    // second transfer/gamut conversion that shifted cyan. The stream is tagged smpte170m so players
+    // that honour tags and players that assume BT.601 agree.
     public const string YcgcoToBt709 = "colorspace=space=bt709:range=tv:primaries=bt709:trc=bt709:ispace=ycgco:irange=pc:iprimaries=bt709:itrc=bt709";
+    public const string YcgcoToBt601 = "colorspace=space=smpte170m:range=tv:primaries=smpte170m:trc=smpte170m:ispace=ycgco:irange=pc:iprimaries=bt709:itrc=bt709:fast=true";
+    public const int LargeExportScale = 3;
 
     // The workspace Runtime folder first, because a single-file build materialises its tools there.
     // Then the application's own folder, where the source tree and the release bundle keep it, then the
@@ -373,14 +385,17 @@ public static class DqixMovieTools
     }
 
     // Writes an MP4 at the file's own size and rate. The destination is refused when it exists.
-    public static string ExportMp4(string moviePath, string destination) { return ExportMp4(moviePath, destination, CancellationToken.None); }
+    public static string ExportMp4(string moviePath, string destination) { return ExportMp4(moviePath, destination, DqixMovieExportSize.Native, CancellationToken.None); }
+    public static string ExportMp4(string moviePath, string destination, DqixMovieExportSize size) { return ExportMp4(moviePath, destination, size, CancellationToken.None); }
+    public static string ExportMp4(string moviePath, string destination, CancellationToken cancel) { return ExportMp4(moviePath, destination, DqixMovieExportSize.Native, cancel); }
 
     // The MP4 is written to a part file in the workspace Staging folder and moved to the destination
     // only when FFmpeg has finished with exit 0. A cancel, a crash or an FFmpeg failure therefore
     // leaves no partial MP4 at the destination; the part file is deleted on the way out, and a restart
     // sweeps anything a crash left behind.
-    public static string ExportMp4(string moviePath, string destination, CancellationToken cancel)
+    public static string ExportMp4(string moviePath, string destination, DqixMovieExportSize size, CancellationToken cancel)
     {
+        if (size != DqixMovieExportSize.Native && size != DqixMovieExportSize.Large) throw new ArgumentException("Unknown MP4 export size.", "size");
         if (String.IsNullOrEmpty(destination)) throw new ArgumentException("A destination path is required.", "destination");
         if (String.IsNullOrEmpty(StagingFolder)) throw new InvalidOperationException("No workspace is configured, so there is no Staging folder for the MP4 part file.");
         if (!File.Exists(moviePath)) throw new FileNotFoundException("Movie file not found.", moviePath);
@@ -392,6 +407,14 @@ public static class DqixMovieTools
             throw new InvalidOperationException("FFmpeg at " + binary + " cannot convert a .mods movie: " + (found == null ? "its capability list could not be read." : found.Reason) + "." + " " + Requirement);
         DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(moviePath), moviePath);
         string rate = movie.Fps.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        int outWidth = movie.Width, outHeight = movie.Height;
+        string filter = YcgcoToBt601;
+        if (size == DqixMovieExportSize.Large)
+        {
+            outWidth = movie.Width * LargeExportScale;
+            outHeight = movie.Height * LargeExportScale;
+            filter += ",scale=" + outWidth + ":" + outHeight + ":flags=lanczos";
+        }
         // One staged folder per export, so the start sweep removes a crashed export as a folder and the
         // destination never receives a file that FFmpeg did not finish.
         string stage = Path.Combine(StagingFolder, Guid.NewGuid().ToString("N"));
@@ -401,7 +424,9 @@ public static class DqixMovieTools
         try
         {
             // The LGPL build has no libx264, so the MP4 carries MPEG-4 Part 2 video, which every player opens.
-            string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -vf \"" + YcgcoToBt709 + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an \"" + part + "\"";
+            // The colour tags are written explicitly; the BT.601 matrix matches the fallback that SD
+            // MPEG-4 players use, so the picture does not depend on whether the player reads the tag.
+            string arguments = "-v error -nostdin -n -i \"" + moviePath + "\" -vf \"" + filter + "\" -c:v mpeg4 -q:v 3 -pix_fmt yuv420p -r " + rate + " -an -color_primaries smpte170m -color_trc smpte170m -colorspace smpte170m -color_range tv \"" + part + "\"";
             ProcessStartInfo info = new ProcessStartInfo(binary, arguments);
             info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardError = true;
             using (Process process = Process.Start(info))
@@ -432,7 +457,7 @@ public static class DqixMovieTools
             // The move is the only step that makes the destination appear, and it is one step.
             File.Move(part, full);
             long bytes = new FileInfo(full).Length;
-            return "Exported " + Path.GetFileName(full) + " (" + bytes + " bytes, " + movie.Width + "x" + movie.Height + " at " + rate + " fps).";
+            return "Exported " + Path.GetFileName(full) + " (" + bytes + " bytes, " + outWidth + "x" + outHeight + " at " + rate + " fps).";
         }
         finally
         {

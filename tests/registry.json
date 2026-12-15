@@ -4663,6 +4663,28 @@
                       "Note":  "Proves the preview and the exported MP4 keep the green channel of a real frame. The decoder reports yuv420p(ycgco): 8-bit 4:2:0, 12 bits per pixel, 73,728 bytes for 256x192, planes Y then U/Cg then V/Co. Frame 368 of TD_nouhin_DS_form is the real frame (green magic on screen); its YCgCo histogram is R distinct 256 [0..255], G distinct 256 [0..255], B distinct 256 [0..255], G==0 955/49152, G>=128 24275, green-dominant 3129. The suite exports the whole movie through DqixMovieTools.ExportMp4, decodes frame 368 from the MP4, and compares every pixel with the YCgCo conversion. On 40cb5e5 the export failed 2 of 9 checks: mean abs diff R 18.91 G 16.48 B 34.13, 30,958 pixels over 20, green-dominant 6,132 instead of 3,129. On fix/movies-green-aspect-stage 9 checks pass: mean abs diff R 3.37 G 2.48 B 3.42, 77 pixels over 20, green-dominant 3,338. The preview check paints the first frame of xenlon_DR_henshu_DS through the real DqixMoviePlayer and matches the YCgCo frame (mean 0.45/0.19/0.53). Needs a prepared build and real FFmpeg, so real-checkpoint and not in the ROM-free gate; no window is shown; an absent build or FFmpeg prints NOT RUN and exits 2.",
                       "Blocker":  ""
                   },                  {
+                      "Name":  "tests/v1-01/Test-DqixMovieExport.ps1",
+                      "Area":  "video",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "A prepared build with the six movie files; the default is the accepted reference a5bbe96f69256d97/b-0cf8eb52468f, and -Build names another",
+                                            "A real FFmpeg with the mods demuxer and mobiclip decoder, named by DQIX_FFMPEG, -Ffmpeg, or tools\\ffmpeg\\ffmpeg.exe"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\tests\\v1-01\\Test-DqixMovieExport.ps1 -Ffmpeg C:\\Users\\johnn\\Desktop\\dqix-wt-shell\\tools\\ffmpeg\\ffmpeg.exe",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-14"
+                                   },
+                      "Note":  "Proves the written MP4 decodes to the same picture the real preview paints, and proves a scaled 4:3 export exists. The reference is frame 0 of xenlon_DR_henshu_DS painted by DqixMoviePlayer. The suite exports the movie through DqixMovieTools.ExportMp4, decodes the MP4 with FFmpeg to RGB, and compares the decoded pixels against the preview screenshot, not against the frame before encoding. The threshold is mean 4.0 per channel: with the right matrix and q:v 3 the measured mean is about 2.0-2.5, while the old BT.709 stream read through a BT.601 player measures 5.0-6.6. On 9600341: tags honored mean abs diff R 2.29 G 1.96 B 2.47, max 28, over 20 = 23/49152; player BT.601 fallback mean R 6.59 G 4.98 B 2.69, max 35, over 20 = 237/49152; 7 checks, 4 failed, exit 1. On fix/movies-export-colour-scale: tags honored and BT.601 fallback both mean R 2.24 G 2.04 B 2.52, max 30, over 20 = 15/49152; 12 checks, 0 failed, exit 0. The old stream is tagged bt709/tv; the new stream is tagged smpte170m/tv (color_primaries, color_transfer, color_space all smpte170m), so tag-honouring and BT.601-assuming players agree. The scaled choice is 768x576 (3x Lanczos, DAR 4:3), 442,368 pixels instead of 49,152; on frame 0 of the test movie 19,306 of 442,368 pixels differ from a nearest 3x copy by over 8. A hidden form checks the MoviesPage MovieExportSize selector offers 256x192 (default) and 768x576. Needs a prepared build and real FFmpeg, so real-checkpoint and out of the ROM-free gate; no window is shown; an absent build or FFmpeg prints NOT RUN and exits 2.",
+                      "Blocker":  ""
+                  },                  {
                       "Name":  "tests/v1-01/Test-DqixMovieOneFile.ps1",
                       "Area":  "video",
                       "Classification":  "real-checkpoint",
