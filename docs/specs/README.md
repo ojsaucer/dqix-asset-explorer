@@ -8,6 +8,9 @@ current release record wins.
 
 Current integration contracts to read first:
 
+- [resource-accounting-contract.md](resource-accounting-contract.md) — shared
+  count definitions, reconciliation rules and guarantees for the universal
+  inventory and All Files.
 - [all-files-resource-access-contract.md](all-files-resource-access-contract.md) —
   universal inventory schema and All Files access contract.
 - [universal-resource-inventory.md](universal-resource-inventory.md) — universal
@@ -77,6 +80,7 @@ Current integration contracts to read first:
 | [placement-shapes.md](placement-shapes.md) | `.bmbl` placement shapes: `0x73` and its `0x74` body |
 | [quests-table.md](quests-table.md) | Quest tables |
 | [refusals.md](refusals.md) | Refusals: what the 661 refused rows are |
+| [resource-accounting-contract.md](resource-accounting-contract.md) | Resource accounting contract |
 | [refused-tables.md](refused-tables.md) | Tables the script reader refuses |
 | [screen-layers.md](screen-layers.md) | Screen layers: NCGR, NCLR, NSCR |
 | [script-family.md](script-family.md) | Script family: the tagged data table |
