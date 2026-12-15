@@ -85,9 +85,11 @@ is absent).
   into ROM files, archive/container member occurrences, non-FAT regions and gaps; unique content
   hashes and duplicate occurrences/groups agree with occurrence hashes; byte partition accounts
   for ROM bytes and reports overlap.
-- Unknown resources are retained instead of dropped. Refused container parsing is recorded rather
-  than hidden; for example the known real-ROM `fat:7514!0..4` refused PAC rows have 85 unlisted
-  children, which remain visible as unparsed/refused evidence.
+- Unknown resources are retained instead of dropped, and refused rows stay visible with their
+  reason instead of being hidden. On the canonical retail-ROM inventory (104,031 entries, 8,193
+  opened containers, 0 refused containers), the five `tdata` PAC containers `fat:7514!0..4` are
+  parsed as `CountOffset` containers with 17 children each; all 85 child rows are present,
+  browsable and extractable. `PDR = 0` for this producer.
 - Output is deterministic for the same input and schema, and synthetic tests compare output and
   identity across repeated runs (as exercised by `Test-DqixUniversalInventory.ps1`).
 
@@ -96,8 +98,9 @@ is absent).
 - It is not proof that every byte of the ROM has been explored or identified. Schema v1 does not
   yet emit the contract's `PFE` (physical filesystem entries), `PDR` (partially discovered
   resources), `VSL` (valid source locations), `UnexploredBytes` or `UnexploredRegions` summary
-  fields; the contract states the next summary revision must add them. Raw runs, gaps, refused
-  rows and unknown entries show why the total alone is not a completeness claim.
+  fields; `Summary.PartiallyDiscoveredEntries` would be a schema v2 field and is not added now.
+  Raw runs, gaps, refused rows and unknown entries show why the total alone is not a completeness
+  claim.
 - It does not infer hidden formats from signatures, and it does not invent identities for unknown
   resources. A probable entry is not a proven resource family.
 - All Files shows what the inventory discovered and lets you inspect/export original bytes. It
