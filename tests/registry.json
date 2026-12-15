@@ -4980,9 +4980,36 @@
                                        "Date":  "2026-12-12"
                                    },
                       "Note":  "Runs -PerformanceProbe on the prepared workspace and writes the eight named numbers to a CSV and a Markdown table. Fails when any of the eight names is missing. A row that needs a window says so in its own row. Measured 2026-12-12: 8 rows, 5 measured, 3 not measured: needs window."
+                  },
+                  {
+                      "Name":  "Test-DqixUniversalInventory.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\Test-DqixUniversalInventory.ps1",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-15"
+                                   },
+                      "Note":  "Builds a tiny synthetic NDS image in a temp folder and proves the universal inventory: contract fields per entry, stable IDs, duplicate links with every container occurrence expanded, nested and refused containers, unknown retention, workspace match/mismatch/missing/unmapped status, byte partition and byte-identical repeated output. Measured 2026-12-15: 832 checks, 28 entries."
                   }
               ],
     "Drivers":  [
+                    {
+                        "Name":  "tests/census/Invoke-DqixUniversalInventory.ps1",
+                        "Area":  "coverage",
+                        "Classification":  "fresh-rom",
+                        "Note":  "Read-only universal resource inventory driver: writes universal-inventory.json and universal-inventory-summary.json to -Out from -Rom and optional -Workspace. Needs -Rom; writes nothing to the ROM or workspace."
+                    },
                     {
                         "Name":  "tests/census/Invoke-DqixRomCensus.ps1",
                         "Area":  "coverage",
