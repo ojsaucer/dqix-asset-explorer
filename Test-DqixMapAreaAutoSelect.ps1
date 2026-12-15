@@ -29,12 +29,18 @@ Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.F
     (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),
     (Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),
     [Management.Automation.PSObject].Assembly.Location)
+$uiSync=[Windows.Forms.WindowsFormsSynchronizationContext]::new(); [Threading.SynchronizationContext]::SetSynchronizationContext($uiSync)
 $run=Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_'+[Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory("$run\fixture")
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Value){$checks.Add([pscustomobject]@{Test=$Name;Passed=$Value});if(!$Value){throw "FAIL: $Name"}}
+function Pump([scriptblock]$Ready,[int]$Seconds=30){$clock=[Diagnostics.Stopwatch]::StartNew();while(!(& $Ready)){[Windows.Forms.Application]::DoEvents();[Threading.SynchronizationContext]::SetSynchronizationContext($uiSync);Start-Sleep -Milliseconds 20;if($clock.Elapsed.TotalSeconds -gt $Seconds){throw 'Map-area auto-select wait timed out.'}}}
+function HashBytes([byte[]]$Bytes){$sha=[Security.Cryptography.SHA256]::Create();try{return [BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}}
+function W16([byte[]]$Bytes,[int]$Offset,[int]$Value){$Bytes[$Offset]=$Value -band 255;$Bytes[$Offset+1]=($Value -shr 8) -band 255}
 $viewer=$null
+$faultViewer=$null
 $mapView=$null
+$savedManifest=$env:DQIX_AREA_MODEL_MANIFEST
 try{
     $fresh=[DqixViewerPreferences]::new("$run\preferences")
     Assert 'A fresh preference store defaults the 3D map option to off' (!$fresh.Dark -and !$fresh.MapAreaAutoSelect -and !$fresh.LastError)
@@ -113,6 +119,53 @@ try{
     $mapView.ClearSelection('No matching 3D map area for this 2D map.')
     Assert 'Clearing the 3D map panel shows the plain no-match message without an error' ($mapView.StatusLine -ceq 'No matching 3D map area for this 2D map.' -and !$mapView.Ready -and $null -eq $mapView.LastError -and $mapView.SelectedMapId -eq $null)
 
+    # A workspace like the one in Jay's report: unpacked map folder and OBG previews exist,
+    # but AREA_MODEL_MANIFEST was never made. No code folder carries one either.
+    $env:DQIX_AREA_MODEL_MANIFEST=$null
+    $faultWs=Join-Path $run 'workspace-no-manifest'
+    [void][IO.Directory]::CreateDirectory((Join-Path $faultWs 'UNPACKED\data\data\map'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $faultWs 'empty-code'))
+    $obgBytes=New-Object byte[] 140
+    $obgBytes[0]=2;$obgBytes[1]=1;$obgBytes[3]=0xbd;$obgBytes[4]=3
+    W16 $obgBytes 8 0xffff; W16 $obgBytes 10 0x801f; W16 $obgBytes 12 0x03e0
+    for($i=0;$i -lt 32;$i++){$obgBytes[40+$i]=0x21;$obgBytes[72+$i]=0x21;$obgBytes[104+$i]=0x12}
+    W16 $obgBytes 138 0xc00
+    $obgHash=HashBytes $obgBytes
+    $mapRows=@()
+    foreach($stem in @('C01M0001','O00M0001')){
+        [IO.File]::WriteAllBytes((Join-Path $faultWs ($stem+'.obg')),$obgBytes)
+        $mapRows+=[pscustomobject]@{Name=($stem+'.obg');Source=('data\pack_lv5\minimap.gp2 > '+$stem+'.obg');SourcePath=($stem+'.obg');SourceSHA256=$obgHash;Width=16;Height=8;TileCount=3;Disposition='inspection-only-test-fixture'}
+    }
+    $library.ModelOptions=[DqixModelOptions]::new()
+    $library.ModelOptions.Workspace=$faultWs
+    $library.ModelOptions.CodeDirectory=(Join-Path $faultWs 'empty-code')
+    $faultViewer=[DqixTextureViewer]::new($library,(Join-Path $run 'fault\selections'))
+    $faultViewer.SuppressErrorDialogs=$true
+    $faultViewer.AttachMaps([Management.Automation.PSObject[]]$mapRows)
+    try{
+        $faultViewer.Show();Pump {$faultViewer.PageReady}
+        $faultViewer.NavigateTo('Maps')
+        $faultAuto=$faultViewer.Controls.Find('AutoSelect3DMap',$true)[0]
+        Assert 'A workspace without a manifest still shows the Auto-select 3D map checkbox, off by default' ($null -ne $faultAuto -and $faultAuto -is [Windows.Forms.CheckBox] -and !$faultAuto.Checked -and !$faultViewer.MapBrowser.AutoSelect3DMap)
+        $faultViewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > C01M0001.obg')
+        Pump {($faultViewer.MapBrowser.PreviewReady -and $faultViewer.MapBrowser.StatusText -like 'Preview only*') -or $faultViewer.MapBrowser.LastError}
+        Assert 'A workspace without AREA_MODEL_MANIFEST still previews the 2D C01 map' ($faultViewer.MapBrowser.PreviewReady -and !$faultViewer.MapBrowser.LastError -and $faultViewer.MapBrowser.CurrentSource -ceq 'data\pack_lv5\minimap.gp2 > C01M0001.obg')
+        Assert 'With auto-select off the 3D panel stays unchanged when the manifest is missing' ($null -eq $faultViewer.MapView.SelectedMapId -and $faultViewer.MapView.StatusLine -notlike '*AREA_MODEL_MANIFEST*')
+        $faultAuto.Checked=$true
+        Pump {$faultViewer.MapView.StatusLine -like 'No 3D map selected:*AREA_MODEL_MANIFEST is missing*' -and $faultViewer.MapBrowser.StatusText -like '*AREA_MODEL_MANIFEST is missing*'}
+        $faultMessage=$faultViewer.MapView.StatusLine
+        $expectedUnpacked=Join-Path $faultWs 'UNPACKED'
+        $expectedOutput=Join-Path $faultWs 'AREA_MODEL_MANIFEST'
+        Assert "Auto-select with no manifest explains why no 3D map is selected and what to do [status='$faultMessage']" ($null -eq $faultViewer.MapView.SelectedMapId -and $null -eq $faultViewer.MapView.LastError -and $faultMessage -like 'No 3D map selected:*AREA_MODEL_MANIFEST is missing*' -and $faultMessage.Contains('Get-DqixAreaModelManifest.ps1') -and $faultMessage.Contains('-UnpackedDirectory "'+$expectedUnpacked+'"') -and $faultMessage.Contains('-OutputDirectory "'+$expectedOutput+'"') -and $faultViewer.MapBrowser.StatusText.Contains($faultMessage))
+        Assert 'The map browser reports the missing manifest as the link problem' ($faultViewer.MapBrowser.CurrentAreaLinkProblem -like '*AREA_MODEL_MANIFEST is missing*' -and $faultViewer.MapBrowser.CurrentAreaLinkProblem.Contains('Get-DqixAreaModelManifest.ps1'))
+        [void][IO.Directory]::CreateDirectory($expectedOutput)
+        [IO.File]::WriteAllText((Join-Path $expectedOutput 'dqix-area-model-manifest-summary.json'),'{"SchemaVersion":1,"Version":"wrong","AssociationBasis":"Declarations only: test"}')
+        $faultViewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > O00M0001.obg')
+        Pump {$faultViewer.MapBrowser.CurrentSource -ceq 'data\pack_lv5\minimap.gp2 > O00M0001.obg' -and $faultViewer.MapBrowser.PreviewReady -and ($faultViewer.MapBrowser.StatusText -like '*AREA_MODEL_MANIFEST cannot be read*' -or $faultViewer.MapBrowser.LastError)}
+        $badMessage=$faultViewer.MapView.StatusLine
+        Assert "Auto-select with a broken manifest says it cannot be read and how to replace it [status='$badMessage']" ($null -eq $faultViewer.MapView.SelectedMapId -and $null -eq $faultViewer.MapView.LastError -and $badMessage -like 'No 3D map selected:*' -and $badMessage -like '*AREA_MODEL_MANIFEST cannot be read*' -and $badMessage.Contains('Get-DqixAreaModelManifest.ps1') -and $faultViewer.MapBrowser.StatusText.Contains($badMessage))
+    }finally{$faultViewer.Close();$faultViewer.Dispose();$faultViewer=$null}
+
     [ordered]@{Status='passed';Assertions=$checks.Count;FixtureDirectory=$run;Checks=$checks.ToArray()} |
         ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
     "$($checks.Count) map-area auto-select assertions passed: $run"
@@ -120,6 +173,8 @@ try{
     [ordered]@{Status='failed';Error=$_.Exception.ToString();Checks=$checks.ToArray();Run=$run}|ConvertTo-Json -Depth 6|Set-Content -LiteralPath "$run\summary.json" -Encoding UTF8
     throw
 }finally{
+    $env:DQIX_AREA_MODEL_MANIFEST=$savedManifest
+    if($null -ne $faultViewer){$faultViewer.Dispose()}
     if($null -ne $mapView){$mapView.Dispose()}
     if($null -ne $viewer){$viewer.Dispose()}
 }

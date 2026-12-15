@@ -2389,6 +2389,7 @@ public sealed class DqixTextureViewer : Form
         private readonly DqixModelOptions areaOptions;
         private readonly string dataRoot;
         private DqixAreaAssociationReader.MapLink areaLink;
+        private string areaLinkProblem;
         private Source current;
         private int version;
         public bool PreviewReady { get; private set; }
@@ -2403,6 +2404,7 @@ public sealed class DqixTextureViewer : Form
         public string DetailsText { get { return details.Text; } }
         public string CurrentAreaLink { get { return areaLink == null ? "" : String.Join(",", areaLink.Targets.Select(t => t.Area).ToArray()); } }
         public DqixAreaAssociationReader.MapLink CurrentAreaLinkData { get { return areaLink; } }
+        public string CurrentAreaLinkProblem { get { return areaLinkProblem; } }
         public bool AutoSelect3DMap { get; set; }
         public DqixPixelCanvas PreviewCanvas { get { return canvas; } }
         public event Action<string> QueryChanged;
@@ -2565,7 +2567,7 @@ public sealed class DqixTextureViewer : Form
         {
             using (DqixViewerTrace.Begin("map.clear-preview"))
             {
-            version++; current = null; areaLink = null; PreviewReady = false; inspect.Enabled = false; openArea.Enabled = false;
+            version++; current = null; areaLink = null; areaLinkProblem = null; PreviewReady = false; inspect.Enabled = false; openArea.Enabled = false;
             openArea.Text = "Open matching 3D area";
             canvas.SetImage(null);
             details.Text = ""; status.Text = "Preview only - exports use original PNGs. Choose a map file.";
@@ -2609,23 +2611,34 @@ public sealed class DqixTextureViewer : Form
                 if (obg.WidthTiles * 8 != selected.Width || obg.HeightTiles * 8 != selected.Height || obg.TileCount != selected.Tiles)
                     throw new InvalidDataException("OBG dimensions/count differ from index.");
                 DqixAreaAssociationReader.MapLink link = null;
-                if (areaOptions != null) try {
-                    link = DqixAreaAssociationReader.ResolveMap(areaOptions.Workspace,
-                        DqixAreaAssociationReader.ManifestPath(areaOptions.Workspace, areaOptions.CodeDirectory), selected.Identity, selected.Hash, System.Threading.CancellationToken.None);
-                } catch (IOException) { } catch (UnauthorizedAccessException) { } catch (InvalidDataException) { } catch (ArgumentException) { }
-                e.Result = new Tuple<Bitmap, DqixAreaAssociationReader.MapLink>(DqixObg.RenderMap(obg), link);
+                string linkProblem = null;
+                if (areaOptions != null)
+                {
+                    string manifestPath = null;
+                    try
+                    {
+                        manifestPath = DqixAreaAssociationReader.ManifestPath(areaOptions.Workspace, areaOptions.CodeDirectory);
+                        link = DqixAreaAssociationReader.ResolveMap(areaOptions.Workspace, manifestPath, selected.Identity, selected.Hash, System.Threading.CancellationToken.None);
+                        if (link == null) linkProblem = DqixAreaAssociationReader.LinkUnavailableReason(areaOptions.Workspace, manifestPath);
+                    }
+                    catch (IOException) { linkProblem = DqixAreaAssociationReader.LinkUnavailableReason(areaOptions.Workspace, manifestPath); }
+                    catch (UnauthorizedAccessException) { linkProblem = DqixAreaAssociationReader.LinkUnavailableReason(areaOptions.Workspace, manifestPath); }
+                    catch (InvalidDataException) { linkProblem = DqixAreaAssociationReader.LinkUnavailableReason(areaOptions.Workspace, manifestPath); }
+                    catch (ArgumentException) { linkProblem = DqixAreaAssociationReader.LinkUnavailableReason(areaOptions.Workspace, manifestPath); }
+                }
+                e.Result = new Tuple<Bitmap, DqixAreaAssociationReader.MapLink, string>(DqixObg.RenderMap(obg), link, linkProblem);
             };
             worker.RunWorkerCompleted += delegate(object sender, RunWorkerCompletedEventArgs e) {
                 worker.Dispose();
                 if (IsDisposed || request != version) {
-                    if (e.Error == null && e.Result != null) ((Tuple<Bitmap, DqixAreaAssociationReader.MapLink>)e.Result).Item1.Dispose();
+                    if (e.Error == null && e.Result != null) ((Tuple<Bitmap, DqixAreaAssociationReader.MapLink, string>)e.Result).Item1.Dispose();
                     return;
                 }
                 if (e.Error != null) {
                     LastError = e.Error.Message; status.Text = "Preview unavailable: " + LastError; return;
                 }
-                var result = (Tuple<Bitmap, DqixAreaAssociationReader.MapLink>)e.Result;
-                canvas.SetImage(result.Item1); PreviewReady = true; areaLink = result.Item2; openArea.Enabled = areaLink != null;
+                var result = (Tuple<Bitmap, DqixAreaAssociationReader.MapLink, string>)e.Result;
+                canvas.SetImage(result.Item1); PreviewReady = true; areaLink = result.Item2; areaLinkProblem = result.Item3; openArea.Enabled = areaLink != null;
                 if (areaLink != null) openArea.Text = areaLink.Targets.Length > 1 ? "Choose matching 3D area..." :
                     areaLink.Targets[0].Supported ? "Open matching 3D area" : "View area evidence (3D blocked)";
                 status.Text = "Preview only - " + selected.Width + " x " + selected.Height + "; " + selected.Native.Count +
@@ -3668,6 +3681,14 @@ public sealed class DqixTextureViewer : Form
         if (!autoSelect3DMap || MapView == null || MapBrowser == null) return;
         if (link == null)
         {
+            string problem = MapBrowser.CurrentAreaLinkProblem;
+            if (!String.IsNullOrEmpty(problem))
+            {
+                string reason = "No 3D map selected: " + problem;
+                MapView.ClearSelection(reason);
+                MapBrowser.AppendStatus(" " + reason);
+                return;
+            }
             MapView.ClearSelection("No matching 3D map area for this 2D map.");
             MapBrowser.AppendStatus(" No matching 3D map area.");
             return;
