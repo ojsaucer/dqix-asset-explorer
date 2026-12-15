@@ -8,6 +8,8 @@ param(
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+$gateClock=[Diagnostics.Stopwatch]::StartNew()
+$gateStarted=(Get-Date).ToString('o')
 $suites=@(
     @{File='Test-DqixExportDestination.ps1';Args=@()},
     @{File='Test-DqixHelperDrift.ps1';Args=@()},
@@ -154,7 +156,11 @@ $suites=@(
 # A suite that skips a case still exits 0, so a gate pass alone does not say the case ran. Every
 # skip line a suite prints is collected and reported with the pass, and the count is never hidden.
 $script:skips = @()
+$script:suiteTimings = New-Object System.Collections.ArrayList
+$script:processWaitMs = 0.0
+$script:outputScanMs = 0.0
 function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
+    $wallClock = [Diagnostics.Stopwatch]::StartNew()
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = Join-Path $PSHOME 'powershell.exe'
     $command = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot $File) + '"'
@@ -177,29 +183,65 @@ function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
                 throw "ROM-free release gate failed: $File did not finish within $SuiteTimeoutMinutes minutes."
             }
         }
+        $waitMilliseconds = $clock.Elapsed.TotalMilliseconds
+        $scanClock = [Diagnostics.Stopwatch]::StartNew()
+        $suiteSkips = 0
+        $passLines = 0
         foreach ($text in @($stdout.Result, $stderr.Result)) {
             if (![string]::IsNullOrWhiteSpace($text)) {
                 Write-Host $text.TrimEnd()
                 foreach ($line in ($text -split "`r?`n")) {
+                    if ($line -match '^PASS') { $passLines++ }
                     $reported = $line -match '^(SKIPPED:|SKIP:|SKIP )' -or $line -match '^WARNING:.*\bskip'
                     if (!$reported -and $line -match '(\d+) skipped') { $reported = [int]$Matches[1] -gt 0 }
-                    if ($reported) { $script:skips += [pscustomobject]@{ Suite = $File; Line = $line.Trim() } }
+                    if ($reported) {
+                        $suiteSkips++
+                        $script:skips += [pscustomobject]@{ Suite = $File; Line = $line.Trim() }
+                    }
                 }
             }
         }
+        $scanMilliseconds = $scanClock.Elapsed.TotalMilliseconds
+        $script:processWaitMs += $waitMilliseconds
+        $script:outputScanMs += $scanMilliseconds
+        $label = if ($suiteSkips -gt 0 -and $passLines -eq 0) { 'skipped' } else { 'ran' }
+        [void]$script:suiteTimings.Add([pscustomobject]@{
+            Suite = $File
+            Status = $label
+            WallMilliseconds = [int][Math]::Round($wallClock.Elapsed.TotalMilliseconds)
+            WaitMilliseconds = [int][Math]::Round($waitMilliseconds)
+            ScanMilliseconds = [int][Math]::Round($scanMilliseconds)
+            SkipReports = $suiteSkips
+            ExitCode = $process.ExitCode
+        })
+        Write-Host ("GATE-SUITE|" + $File + "|" + $label + "|" + [int][Math]::Round($wallClock.Elapsed.TotalMilliseconds) + "|" + $suiteSkips + "|" + $process.ExitCode)
         return $process.ExitCode
     } finally {
         $process.Dispose()
     }
 }
+$setupMilliseconds = $gateClock.Elapsed.TotalMilliseconds
+Write-Output ("GATE-START|" + $env:COMPUTERNAME + "|" + $gateStarted + "|" + $suites.Count)
 foreach($suite in $suites){
     Write-Host "Running $($suite.File)"
     $code = Invoke-Suite $suite.File $suite.Args
     if($code -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $code)."}
 }
+$summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)
     Write-Output "SKIPS: $($script:skips.Count) skip report(s) from $($skipSuites.Count) suite(s). A skip is not a verified case:"
     foreach($skip in $script:skips){ Write-Output ('  ' + $skip.Suite + ': ' + $skip.Line) }
 }
 Write-Output "PASS: all $($suites.Count) ROM-free readiness suites with $($script:skips.Count) skip report(s). Local-ROM clean-room validation remains a separate mandatory binary release gate."
+$totalMilliseconds = $gateClock.Elapsed.TotalMilliseconds
+$summaryMilliseconds = $summaryClock.Elapsed.TotalMilliseconds
+$suiteRunMilliseconds = 0.0
+foreach ($timing in $script:suiteTimings) { $suiteRunMilliseconds += $timing.WallMilliseconds }
+Write-Output ("GATE-METRIC|setup|" + [int][Math]::Round($setupMilliseconds))
+Write-Output ("GATE-METRIC|process_wait|" + [int][Math]::Round($script:processWaitMs))
+Write-Output ("GATE-METRIC|output_scan|" + [int][Math]::Round($script:outputScanMs))
+Write-Output ("GATE-METRIC|suite_run|" + [int][Math]::Round($script:suiteRunMilliseconds))
+Write-Output ("GATE-METRIC|summary|" + [int][Math]::Round($summaryMilliseconds))
+Write-Output ("GATE-METRIC|total|" + [int][Math]::Round($totalMilliseconds))
+Write-Output ("GATE-END|" + (Get-Date).ToString('o') + "|" + [int][Math]::Round($totalMilliseconds) + "|" + $env:COMPUTERNAME)
