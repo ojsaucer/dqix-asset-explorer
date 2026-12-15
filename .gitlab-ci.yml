@@ -41,6 +41,15 @@
 #
 # Anything unknown above is a blocker, not a default.
 
+# Required automatic jobs and optional manual jobs are kept separate:
+#   REQUIRED on release/v1.0-integration and default branches:
+#     smoke:runner, validate:repository, build:desktop, test:rom-free-gate, package:portable
+#   REQUIRED when a change touches docs (docs-only pipelines run docs:check and smoke:runner):
+#     docs:check
+#   OPTIONAL MANUAL (never blocks a branch pipeline unless a person starts it):
+#     build:linux-portable - compile-only Linux check, allow_failure: true, no upload
+#   MANUAL HUMAN GATE (tag pipelines only):
+#     accept:release - records owner acceptance, allow_failure: false, no upload
 stages:
   - validate
   - build
@@ -157,6 +166,8 @@ build:desktop:
         - "*.json"
         - ".gitlab-ci.yml"
 
+# Required gate job. It uploads gate-summary.txt and the JUnit XML written from the same
+# 139 suite results, so GitLab shows one test case per suite instead of zero test cases.
 test:rom-free-gate:
   stage: test
   needs: ["build:desktop"]
@@ -168,6 +179,8 @@ test:rom-free-gate:
     expire_in: 3 days
     paths:
       - "$CI_PROJECT_DIR/dist/gate-summary.txt"
+    reports:
+      junit: "dist/gate-junit.xml"
   rules:
     - if: '$CI_COMMIT_TAG'
     - if: '$CI_COMMIT_BRANCH == "release/v1.0-integration"'
@@ -221,20 +234,22 @@ package:portable:
 # The single-upload diagnosis job was removed on 2026-12-14 with the chunked one. Transport is out
 # of scope: a dormant probe is still a probe. ci/Send-DqixPublishProbe.ps1 stays as the record.
 
-# Compile-only check on a GitLab hosted Linux runner. The Windows runner stays the gate. This job
-# asks one question only: does the single-file Windows build compile on Linux at all? It fetches the
-# pinned FFmpeg, proves both hashes, runs the same build and one-file dotnet publish with
-# EnableWindowsTargeting, and prints the name, size, sha256, file type and the files it wrote.
+# OPTIONAL MANUAL job. Compile-only check on a GitLab hosted Linux runner. The Windows runner
+# stays the gate. This job asks one question only: does the single-file Windows build compile on
+# Linux at all? It fetches the pinned FFmpeg, proves both hashes, runs the same build and one-file
+# dotnet publish with EnableWindowsTargeting, and prints the name, size, sha256, file type and the
+# files it wrote.
 #
 # It is a check, not a release step: there is no upload, no registry step and no release step in it,
-# and it cannot ship a file. Measured 2026-12-14: the compile passes, but the preparation manifest is
-# written by running the built Windows exe, which a Linux runner cannot start, so the job stops
-# before it publishes anything.
+# and it cannot ship a file. It is optional (allow_failure: true) and does not block pipeline
+# success; Jay has not approved a Linux deliverable. Measured 2026-12-14: the compile passes, but
+# the preparation manifest is written by running the built Windows exe, which a Linux runner cannot
+# start, so the job stops before it publishes anything.
 build:linux-portable:
   stage: package
   needs: []
   when: manual
-  allow_failure: false
+  allow_failure: true
   tags:
     - saas-linux-medium-amd64
   image: mcr.microsoft.com/dotnet/sdk:10.0
@@ -251,8 +266,9 @@ build:linux-portable:
 # publish, against the exe on the same disk, so a failed package can never skip them and a
 # 300 MB artifact never has to travel through GitLab.
 
-# Release acceptance is manual and never automatic. Pressing it records that a person
-# looked at the verified artifact; it does not publish, sign or upload anything.
+# OPTIONAL MANUAL human gate (tag pipelines only). Release acceptance is manual and never
+# automatic. Pressing it records that a person looked at the verified artifact; it does not
+# publish, sign or upload anything. It remains allow_failure: false by design.
 accept:release:
   stage: accept
   needs: ["package:portable"]

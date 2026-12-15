@@ -132,7 +132,52 @@ try {
     $records = @(Get-ChildItem -LiteralPath $build -File -Filter 'recovery-*.json')
     Assert 'recovery writes its own record' ($records.Count -eq 1)
     Assert 'the recovery record names restored-previous' ((Get-Content -LiteralPath $records[0].FullName -Raw | ConvertFrom-Json).Action -eq 'restored-previous')
-    Write-Host ("PASS: $($script:checks) preparation recovery checks.")
+
+    # Preparation receipt fields: ROM SHA-256, preparation version and inventory metadata.
+    $romBytes = New-Object byte[] 0x29C
+    $title = [Text.Encoding]::ASCII.GetBytes('DQIXRECEIPT')
+    [Array]::Copy($title, 0, $romBytes, 0, $title.Length)
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('YDQE'), 0, $romBytes, 12, 4)
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('01'), 0, $romBytes, 16, 2)
+    function Set-U32([byte[]]$Bytes, [int]$Offset, [long]$Value) {
+        $tmp = [BitConverter]::GetBytes([int]$Value)
+        [Array]::Copy($tmp, 0, $Bytes, $Offset, 4)
+    }
+    $fnt = 0x280
+    $fat = 0x290
+    $data = 0x298
+    $fntBytes = [byte[]]@(8, 0, 0, 0, 0, 0, 1, 0, 5, 97, 46, 98, 105, 110, 0)
+    Set-U32 $romBytes 0x20 0x200; Set-U32 $romBytes 0x2C 0x40
+    Set-U32 $romBytes 0x30 0x240; Set-U32 $romBytes 0x3C 0x40
+    Set-U32 $romBytes 0x40 $fnt; Set-U32 $romBytes 0x44 $fntBytes.Length
+    Set-U32 $romBytes 0x48 $fat; Set-U32 $romBytes 0x4C 8
+    Set-U32 $romBytes 0x50 0; Set-U32 $romBytes 0x54 0
+    Set-U32 $romBytes 0x58 0; Set-U32 $romBytes 0x5C 0
+    Set-U32 $romBytes 0x68 0
+    [Array]::Copy($fntBytes, 0, $romBytes, $fnt, $fntBytes.Length)
+    Set-U32 $romBytes $fat $data
+    Set-U32 $romBytes ($fat + 4) ($data + 4)
+    $romPath = Join-Path $run 'receipt-fixture.nds'
+    [Array]::Copy([byte[]]@(0xDE, 0xAD, 0xBE, 0xEF), 0, $romBytes, $data, 4)
+    [IO.File]::WriteAllBytes($romPath, $romBytes)
+    $romHash = (Get-FileHash -LiteralPath $romPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $receiptBuild = Join-Path $run 'receipt-build'
+    [void][IO.Directory]::CreateDirectory($receiptBuild)
+    $inventoryStage = Invoke-App @('-Stage', 'inventory', '-Build', $receiptBuild, '-RomPath', $romPath, '-RomSHA256', $romHash, '-SourceRoot', $repo)
+    Assert 'the inventory stage writes its stage receipt' ($inventoryStage.Exit -eq 0) ("exit " + $inventoryStage.Exit + ': ' + $inventoryStage.Text)
+    $inventoryReceiptPath = Join-Path $receiptBuild 'stage-inventory.json'
+    Assert 'the inventory stage wrote stage-inventory.json' (Test-Path -LiteralPath $inventoryReceiptPath -PathType Leaf)
+    $inventoryReceipt = Get-Content -LiteralPath $inventoryReceiptPath -Raw | ConvertFrom-Json
+    $inventoryFile = Join-Path $receiptBuild 'UNIVERSAL_INVENTORY\universal-inventory.json'
+    $inventorySummary = Join-Path $receiptBuild 'UNIVERSAL_INVENTORY\universal-inventory-summary.json'
+    Assert 'the receipt records the ROM SHA-256' ([string]$inventoryReceipt.RomSHA256 -eq $romHash)
+    Assert 'the receipt records the preparation version' (-not [string]::IsNullOrWhiteSpace([string]$inventoryReceipt.PreparationVersion) -and ([string]$inventoryReceipt.PreparationVersion -match '^\d+\.\d+\.\d+'))
+    Assert 'the receipt records the inventory SHA-256' ([string]$inventoryReceipt.InventorySHA256 -eq (Get-FileHash -LiteralPath $inventoryFile -Algorithm SHA256).Hash.ToLowerInvariant())
+    Assert 'the receipt records the inventory schema version' ([int]$inventoryReceipt.InventorySchemaVersion -eq 1)
+    Assert 'the receipt records the inventory entry count' ([int]$inventoryReceipt.InventoryEntryCount -gt 0 -and [int]$inventoryReceipt.InventoryEntryCount -eq [int]((Get-Content -LiteralPath $inventorySummary -Raw | ConvertFrom-Json).Summary.TotalEntries))
+    Assert 'the receipt records the inventory generation duration' ([double]$inventoryReceipt.InventoryGenerationMilliseconds -ge 0 -and [double]$inventoryReceipt.TotalMilliseconds -gt 0)
+    Assert 'the receipt records the inventory summary location and hash' ([string]$inventoryReceipt.InventorySummaryPath -eq 'UNIVERSAL_INVENTORY/universal-inventory-summary.json' -and (Test-Path -LiteralPath $inventorySummary -PathType Leaf) -and [string]$inventoryReceipt.InventorySummarySHA256 -eq (Get-FileHash -LiteralPath $inventorySummary -Algorithm SHA256).Hash.ToLowerInvariant())
+    Write-Host ("PASS: $($script:checks) preparation recovery and receipt checks.")
 }
 finally {
     if (Test-Path -LiteralPath $run) { Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue }

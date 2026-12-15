@@ -299,7 +299,11 @@ function Invoke-TestStage {
     $errLog = $log + '.err'
     # The gate prints its own skip lines; keep the whole log so a failure names its first line.
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $gate + '"'
+    $dist = Join-Path $RepoRoot 'dist'
+    if (!(Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
+    $junitPath = Join-Path $dist 'gate-junit.xml'
+    if (Test-Path -LiteralPath $junitPath) { Remove-Item -LiteralPath $junitPath -Force }
+    $arguments = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + $gate + '" -JunitPath "' + $junitPath + '"'
     $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $RepoRoot -NoNewWindow -Wait -PassThru -RedirectStandardOutput $log -RedirectStandardError $errLog
     $code = $process.ExitCode
     $text = ''
@@ -318,11 +322,10 @@ function Invoke-TestStage {
         Fail ('the gate ran ' + $suites + ' suites, the pipeline pins ' + $script:Pin.ExpectedSuiteCount + '. A suite left the gate without this pin changing; restore it or change the pin on purpose.')
     }
     Passed ('gate passed ' + $suites + ' suites with ' + $skips + ' skip report(s); a skip is not a pass')
+    if (!(Test-Path -LiteralPath $junitPath -PathType Leaf)) { Fail ('the gate wrote no JUnit report at ' + $junitPath) }
+    Passed ('the gate wrote its JUnit test report from the same suite results: ' + $junitPath)
     $skipLines = @(($text -split "`r?`n") | Where-Object { $_ -match '^SKIPS:|^\s+\S+\.ps1:\s' })
     foreach ($line in $skipLines) { Write-Host ('   skip: ' + $line.Trim()) }
-    # A small receipt the pipeline can keep even when the 300 MB exe is not kept.
-    $dist = Join-Path $RepoRoot 'dist'
-    if (!(Test-Path -LiteralPath $dist)) { New-Item -ItemType Directory -Path $dist | Out-Null }
     $summary = @('gate ' + $suites + ' suites, 0 failure(s), ' + $skips + ' skip report(s), exit 0', 'commit ' + (Get-HeadCommit), 'log ' + $log)
     foreach ($line in $skipLines) { $summary += ('skip ' + $line.Trim()) }
     Set-Content -LiteralPath (Join-Path $dist 'gate-summary.txt') -Value $summary -Encoding ASCII
