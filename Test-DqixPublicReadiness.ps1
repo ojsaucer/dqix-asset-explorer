@@ -7,7 +7,10 @@ param(
     [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20,
     # Suites are independent child processes. 4 workers is safe on a 6-core/12-thread,
     # 16 GB development machine; set 1 to run the old one-at-a-time order.
-    [ValidateRange(1, 16)][int]$Workers = 1
+    [ValidateRange(1, 16)][int]$Workers = 1,
+    # Optional JUnit XML path written from the same suite results. CI sets dist\gate-junit.xml so
+    # GitLab shows one test case per suite; GitLab does not read plain text gate-summary.txt.
+    [string]$JunitPath = ''
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -200,6 +203,63 @@ function Read-SuiteResult($job) {
         Stderr = $stderrText
     }
 }
+function Write-JunitReport([string]$Path, $SuiteResults) {
+    if ([string]::IsNullOrWhiteSpace($Path)) { return }
+    $full = [IO.Path]::GetFullPath($Path)
+    $folder = [IO.Path]::GetDirectoryName($full)
+    if ($folder) { [void][IO.Directory]::CreateDirectory($folder) }
+    $ordered = @($SuiteResults | Sort-Object Index)
+    $failures = @($ordered | Where-Object { $_.ExitCode -ne 0 }).Count
+    $skipped = @($ordered | Where-Object { $_.ExitCode -eq 0 -and $_.Status -eq 'skipped' }).Count
+    $totalSeconds = 0.0
+    foreach ($item in $ordered) { $totalSeconds += ([double]$item.WallMilliseconds / 1000.0) }
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    $settings = New-Object System.Xml.XmlWriterSettings
+    $settings.Encoding = New-Object System.Text.UTF8Encoding($false)
+    $settings.Indent = $true
+    $settings.NewLineChars = "`r`n"
+    $writer = [System.Xml.XmlWriter]::Create($full, $settings)
+    try {
+        $writer.WriteStartDocument()
+        $writer.WriteStartElement('testsuites')
+        $writer.WriteStartElement('testsuite')
+        $writer.WriteAttributeString('name', 'DQIX ROM-free readiness gate')
+        $writer.WriteAttributeString('tests', [string]$ordered.Count)
+        $writer.WriteAttributeString('failures', [string]$failures)
+        $writer.WriteAttributeString('errors', '0')
+        $writer.WriteAttributeString('skipped', [string]$skipped)
+        $writer.WriteAttributeString('time', $totalSeconds.ToString('0.000', $culture))
+        foreach ($item in $ordered) {
+            $writer.WriteStartElement('testcase')
+            $writer.WriteAttributeString('classname', [IO.Path]::GetFileNameWithoutExtension([string]$item.File))
+            $writer.WriteAttributeString('name', [string]$item.File)
+            $writer.WriteAttributeString('time', (([double]$item.WallMilliseconds / 1000.0).ToString('0.000', $culture)))
+            if ($item.ExitCode -ne 0) {
+                $writer.WriteStartElement('failure')
+                $writer.WriteAttributeString('message', 'exit code ' + [string]$item.ExitCode)
+                $text = (([string]$item.Stdout) + "`n" + ([string]$item.Stderr)).Trim()
+                if ($text.Length -gt 4000) { $text = $text.Substring($text.Length - 4000) }
+                $writer.WriteString($text)
+                $writer.WriteEndElement()
+            } elseif ($item.Status -eq 'skipped') {
+                $writer.WriteStartElement('skipped')
+                $message = (@($item.SkipLines) -join ' | ')
+                if ([string]::IsNullOrWhiteSpace($message)) { $message = 'suite reported a skip' }
+                $writer.WriteAttributeString('message', $message)
+                $writer.WriteEndElement()
+            }
+            if (@($item.SkipLines).Count -gt 0 -and $item.Status -ne 'skipped') {
+                $writer.WriteStartElement('system-err')
+                $writer.WriteString((@($item.SkipLines) -join "`n"))
+                $writer.WriteEndElement()
+            }
+            $writer.WriteEndElement()
+        }
+        $writer.WriteEndElement()
+        $writer.WriteEndElement()
+        $writer.WriteEndDocument()
+    } finally { $writer.Dispose() }
+}
 Write-Output ("GATE-METRIC|workers|" + $Workers)
 $compileCache = Join-Path ([IO.Path]::GetTempPath()) ('dqix-gate-compile-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $compileCache -Force | Out-Null
@@ -210,6 +270,7 @@ $results = @{}
 $nextLaunch = 0
 $nextPrint = 0
 $stopLaunching = $false
+$gateError = $null
 try {
     while ($nextPrint -lt $suites.Count) {
         while (!$stopLaunching -and $active.Count -lt $Workers -and $nextLaunch -lt $suites.Count) {
@@ -286,6 +347,8 @@ try {
         }
         if (!$progressed -and $active.Count -gt 0) { Start-Sleep -Milliseconds 20 }
     }
+} catch {
+    $gateError = $_
 } finally {
     foreach ($job in $active) {
         try { if (!$job.Process.HasExited) { $job.Process.Kill() } } catch { }
@@ -294,6 +357,11 @@ try {
     if ($null -eq $previousCompileCache) { Remove-Item Env:DQIX_COMPILE_CACHE -ErrorAction SilentlyContinue } else { $env:DQIX_COMPILE_CACHE = $previousCompileCache }
     Remove-Item -LiteralPath $compileCache -Recurse -Force -ErrorAction SilentlyContinue
 }
+if ($null -ne $gateError) {
+    if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings }
+    throw $gateError
+}
+if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings }
 $summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)

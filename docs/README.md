@@ -4,17 +4,22 @@ This map names the current records first and marks older records as history. If 
 dated document disagrees with `docs/release/STATUS.md` or
 `docs/release/BUILD-RECEIPT.md`, the current release record wins.
 
-Current head at this map update: `be5faea614c92ef18205510b434f275cfff588c0`
-(2026-12-15).
+Current source head at this map update: `6ed0f54` (receipt metadata, JUnit gate
+report and CI separation). Latest verified portable exe: artifact head
+`915b7ac8` built from code commit `be5faea614c92ef18205510b434f275cfff588c0`
+plus documentation only (2026-12-15).
 
 ## Current release records
 
-- [Product README](../README.md) — install, first run, limits and developer notes.
+- [Product README](../README.md) — GitLab repository, install, first run, limits
+  and developer notes.
+- [docs/release/RELEASE-EVIDENCE-CHECKLIST.md](release/RELEASE-EVIDENCE-CHECKLIST.md)
+  — exact executable, source commit, hash, pipeline, test results and limits.
 - [docs/release/STATUS.md](release/STATUS.md) — current head, artifact, pipeline,
   merged changes, open items and limits. Sections below the current head block are
   dated history.
 - [docs/release/BUILD-RECEIPT.md](release/BUILD-RECEIPT.md) — the portable exe
-  receipt for the current head, with older receipts below it.
+  receipt for the current artifact head `915b7ac8`, with older receipts below it.
 - [docs/release/BACKLOG.md](release/BACKLOG.md) — open work and closed history.
 - [docs/release/CHANGELOG.md](release/CHANGELOG.md) — commit-level changes.
 - [docs/release/ROW-OWNERSHIP-CONTRACT.md](release/ROW-OWNERSHIP-CONTRACT.md) —
@@ -22,6 +27,11 @@ Current head at this map update: `be5faea614c92ef18205510b434f275cfff588c0`
 
 ## Current technical notes
 
+- [docs/workbench/universal-inventory-all-files-2026-12-15.md](workbench/universal-inventory-all-files-2026-12-15.md)
+  — Universal Inventory and All Files workflow, receipt fields, guarantees and limits.
+- [docs/workbench/gitlab-ci-reporting-2026-12-15.md](workbench/gitlab-ci-reporting-2026-12-15.md)
+  — why GitLab showed zero test cases, JUnit implementation and required vs
+  optional CI jobs.
 - [docs/workbench/load-metrics-2026-12-15.md](workbench/load-metrics-2026-12-15.md)
   — fixed load metric names, naming table, and gate and load measurements.
 - [docs/workbench/helper-compile-cache.md](workbench/helper-compile-cache.md) —

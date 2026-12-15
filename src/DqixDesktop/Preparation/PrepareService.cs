@@ -264,6 +264,7 @@ namespace Dqix.Preparation
             string partialMarker = transaction.PartialMarker;
             bool targetIsOurs = false;
             string summary;
+            StageReceipt.InventoryFields inventoryFields = null;
             try
             {
                 // From here until the record is written, this stage's output is an unfinished attempt.
@@ -320,6 +321,15 @@ namespace Dqix.Preparation
                     InventoryStage.Summary result = InventoryStage.Run(data, staging, romPath, logger, token);
                     summary = result.Entries.ToString(CultureInfo.InvariantCulture) + " entries, " +
                         result.Containers.ToString(CultureInfo.InvariantCulture) + " parsed containers.";
+                    inventoryFields = new StageReceipt.InventoryFields
+                    {
+                        SHA256 = result.InventorySHA256,
+                        SchemaVersion = result.SchemaVersion,
+                        EntryCount = result.Entries,
+                        GenerationMilliseconds = result.GenerationMilliseconds,
+                        SummaryPath = result.SummaryPath,
+                        SummarySHA256 = result.SummarySHA256
+                    };
                 }
                 else if (stage.Name == "candidates")
                 {
@@ -344,7 +354,7 @@ namespace Dqix.Preparation
                 // reader sees either the older record or this one, never a half-written file.
                 token.ThrowIfCancellationRequested();
                 progress("Hashing completed stage: " + stage.Name);
-                StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token);
+                StageReceipt.Write(data, identity, stage, "executed", clock.ElapsedMilliseconds, clock.Elapsed.TotalMilliseconds, "", token, inventoryFields);
             }
             catch
             {
@@ -435,6 +445,7 @@ namespace Dqix.Preparation
             record["SchemaVersion"] = 1;
             record["Kind"] = "dqix-preparation-identity";
             record["RomSHA256"] = identity.RomSHA256;
+            record["PreparationVersion"] = StageReceipt.ResolvePreparationVersion();
             record["DataFingerprint"] = identity.DataFingerprint;
             record["ApplicationFingerprint"] = identity.ApplicationFingerprint;
             record["Build"] = identity.Build;
@@ -460,6 +471,7 @@ namespace Dqix.Preparation
             record["SchemaVersion"] = 1;
             record["Kind"] = "dqix-preparation-run";
             record["RomSHA256"] = run.RomSHA256;
+            record["PreparationVersion"] = StageReceipt.ResolvePreparationVersion();
             record["Build"] = Path.GetFileName(run.BuildDirectory);
             record["DataFingerprint"] = run.DataFingerprint;
             record["Complete"] = run.Complete;

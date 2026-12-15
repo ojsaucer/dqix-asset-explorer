@@ -19,11 +19,22 @@ namespace Dqix.Preparation
         // A stage record lists every file the stage wrote, so the textures record passes 14 MB.
         public const int MaxRecordLength = 256 * 1024 * 1024;
 
+        public sealed class InventoryFields
+        {
+            public string SHA256;
+            public int SchemaVersion;
+            public int EntryCount;
+            public double GenerationMilliseconds;
+            public string SummaryPath;
+            public string SummarySHA256;
+        }
+
         public sealed class Receipt
         {
             public string Stage;
             public string Directory;
             public string RomSHA256;
+            public string PreparationVersion;
             public string Fingerprint;
             public string ApplicationFingerprint;
             public string StageKey;
@@ -32,9 +43,38 @@ namespace Dqix.Preparation
             public string Metric;
             public double ActionMilliseconds;
             public double TotalMilliseconds;
+            public string InventorySHA256;
+            public int InventorySchemaVersion;
+            public int InventoryEntryCount;
+            public double InventoryGenerationMilliseconds;
+            public string InventorySummaryPath;
+            public string InventorySummarySHA256;
             public Dictionary<string, string> UpstreamKeys = new Dictionary<string, string>(StringComparer.Ordinal);
             public List<KeyValuePair<string, string>> Dependencies = new List<KeyValuePair<string, string>>();
             public List<DqixPreparationFiles.ReceiptFile> Files = new List<DqixPreparationFiles.ReceiptFile>();
+        }
+
+        /// <summary>The version this build carries, which names the source commit it was built from.</summary>
+        public static string ResolvePreparationVersion()
+        {
+            try
+            {
+                System.Reflection.Assembly assembly = System.Reflection.Assembly.GetEntryAssembly();
+                if (assembly != null)
+                {
+                    object[] found = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);
+                    if (found != null && found.Length > 0)
+                        return ((System.Reflection.AssemblyInformationalVersionAttribute)found[0]).InformationalVersion;
+                }
+                assembly = typeof(StageReceipt).Assembly;
+                object[] own = assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false);
+                if (own != null && own.Length > 0)
+                    return ((System.Reflection.AssemblyInformationalVersionAttribute)own[0]).InformationalVersion;
+                Version version = assembly.GetName().Version;
+                if (version != null) return version.ToString();
+            }
+            catch (Exception) { }
+            return "unknown";
         }
 
         public static string PathFor(string buildDirectory, string stage)
@@ -57,6 +97,7 @@ namespace Dqix.Preparation
                 Stage = Text(root, "Stage"),
                 Directory = Text(root, "Directory"),
                 RomSHA256 = Text(root, "RomSHA256"),
+                PreparationVersion = Text(root, "PreparationVersion"),
                 Fingerprint = Text(root, "Fingerprint"),
                 ApplicationFingerprint = Text(root, "ApplicationFingerprint"),
                 StageKey = Text(root, "StageKey"),
@@ -64,7 +105,13 @@ namespace Dqix.Preparation
                 ReusedFrom = Text(root, "ReusedFrom"),
                 Metric = Text(root, "Metric"),
                 ActionMilliseconds = Number(root, "ActionMilliseconds"),
-                TotalMilliseconds = Number(root, "TotalMilliseconds")
+                TotalMilliseconds = Number(root, "TotalMilliseconds"),
+                InventorySHA256 = Text(root, "InventorySHA256"),
+                InventorySchemaVersion = (int)Number(root, "InventorySchemaVersion"),
+                InventoryEntryCount = (int)Number(root, "InventoryEntryCount"),
+                InventoryGenerationMilliseconds = Number(root, "InventoryGenerationMilliseconds"),
+                InventorySummaryPath = Text(root, "InventorySummaryPath"),
+                InventorySummarySHA256 = Text(root, "InventorySummarySHA256")
             };
             object upstream;
             if (root.TryGetValue("UpstreamKeys", out upstream))
@@ -101,7 +148,7 @@ namespace Dqix.Preparation
         }
 
         /// <summary>Writes the receipt for a stage that just ran, hashing every file it produced.</summary>
-        public static Receipt Write(string buildDirectory, PreparationIdentity identity, StageDefinition stage, string mode, double actionMilliseconds, double totalMilliseconds, string reusedFrom, CancellationToken token)
+        public static Receipt Write(string buildDirectory, PreparationIdentity identity, StageDefinition stage, string mode, double actionMilliseconds, double totalMilliseconds, string reusedFrom, CancellationToken token, InventoryFields inventory = null)
         {
             string directory = Path.Combine(buildDirectory, stage.Directory);
             DqixPreparationFiles.ReceiptFile[] files = DqixPreparationFiles.Capture(directory, buildDirectory, token);
@@ -112,6 +159,7 @@ namespace Dqix.Preparation
                 Stage = stage.Name,
                 Directory = stage.Directory,
                 RomSHA256 = identity.RomSHA256,
+                PreparationVersion = ResolvePreparationVersion(),
                 Fingerprint = identity.DataFingerprint,
                 ApplicationFingerprint = identity.ApplicationFingerprint,
                 StageKey = identity.StageKeys[stage.Name],
@@ -121,6 +169,15 @@ namespace Dqix.Preparation
                 ActionMilliseconds = actionMilliseconds,
                 TotalMilliseconds = totalMilliseconds
             };
+            if (inventory != null)
+            {
+                receipt.InventorySHA256 = inventory.SHA256;
+                receipt.InventorySchemaVersion = inventory.SchemaVersion;
+                receipt.InventoryEntryCount = inventory.EntryCount;
+                receipt.InventoryGenerationMilliseconds = inventory.GenerationMilliseconds;
+                receipt.InventorySummaryPath = inventory.SummaryPath;
+                receipt.InventorySummarySHA256 = inventory.SummarySHA256;
+            }
             foreach (string upstream in stage.Upstream) receipt.UpstreamKeys[upstream] = identity.StageKeys[upstream];
             List<string> declared = new List<string>(stage.Files);
             declared.AddRange(stage.Bodies);
@@ -167,6 +224,7 @@ namespace Dqix.Preparation
             root["Stage"] = receipt.Stage;
             root["Directory"] = receipt.Directory;
             root["RomSHA256"] = receipt.RomSHA256;
+            root["PreparationVersion"] = receipt.PreparationVersion ?? "";
             root["Fingerprint"] = receipt.Fingerprint;
             root["ApplicationFingerprint"] = receipt.ApplicationFingerprint;
             root["CacheSchemaVersion"] = CacheSchemaVersion;
@@ -188,6 +246,15 @@ namespace Dqix.Preparation
             root["Metric"] = String.IsNullOrEmpty(receipt.Metric) ? MetricName(receipt.Stage) : receipt.Metric;
             root["ActionMilliseconds"] = receipt.ActionMilliseconds;
             root["TotalMilliseconds"] = receipt.TotalMilliseconds;
+            if (!String.IsNullOrEmpty(receipt.InventorySHA256))
+            {
+                root["InventorySHA256"] = receipt.InventorySHA256;
+                root["InventorySchemaVersion"] = receipt.InventorySchemaVersion;
+                root["InventoryEntryCount"] = receipt.InventoryEntryCount;
+                root["InventoryGenerationMilliseconds"] = receipt.InventoryGenerationMilliseconds;
+                root["InventorySummaryPath"] = receipt.InventorySummaryPath ?? "";
+                root["InventorySummarySHA256"] = receipt.InventorySummarySHA256 ?? "";
+            }
             List<object> files = new List<object>();
             foreach (DqixPreparationFiles.ReceiptFile file in receipt.Files)
             {

@@ -10,6 +10,11 @@ and exporting its files. It is not a game runtime, engine port, emulator, or
 ROM-patching tool; the earlier experimental Switch port is no longer part of this
 repository.
 
+**Universal access:** preparation writes a `UNIVERSAL_INVENTORY` record, and the
+All Files page lists every discovered entry with its source location, status and
+limits. See [Universal Inventory and All Files workflow](docs/workbench/universal-inventory-all-files-2026-12-15.md).
+The repository is hosted on [GitLab](https://gitlab.com/ojsauce-group2/dqix-asset-explorer).
+
 > **Work in progress.** Supports the USA `YDQE` ROM family. Hash-bound evidence
 > may reject other revisions or modified ROMs. **No ROM or extracted game asset
 > is included.** Use your own legally obtained copy. This is an unofficial
@@ -26,41 +31,51 @@ repository.
 | .NET Framework | Yes | Ships with Windows. |
 | Your own DQIX ROM (USA `YDQE`) | For asset browsing | `.nds` file. Never modified by this tool. Metadata-only research review does not require it. |
 | Free disk space | Yes | About 2.15 GB for one prepared workspace. Source: the QA preparation receipt `prepare-c.txt` for build 61bcbff4, a 2.15 GB measured peak. |
-| Apicula converter | Bundled | Included in binary releases. Source checkouts need a pinned install (see [DEPENDENCIES.md](DEPENDENCIES.md)). |
+| Apicula converter | Bundled | Included in the portable executable. Source checkouts need a pinned install (see [DEPENDENCIES.md](DEPENDENCIES.md)). |
 
 ## 2. Install
 
-### Option A — Easy (binary release, recommended)
+### Option A — Portable executable (recommended)
 
-1. Download the latest `RELEASE_BUNDLE_CLEAN.zip` from the [Releases page](https://github.com/ojsaucer/dqix-asset-explorer/releases).
-2. Extract the zip to a folder you own, e.g. `C:\Tools\DQIX Asset Explorer\`.
+1. The repository is `https://gitlab.com/ojsauce-group2/dqix-asset-explorer` (private
+   GitLab project; SSH remote `gitlab-dqix` is
+   `git@gitlab-dqix:ojsauce-group2/dqix-asset-explorer.git`). Get the latest portable
+   exe from the canonical branch pipeline's `package:portable` artifact, or take the
+   file named in [BUILD-RECEIPT.md](docs/release/BUILD-RECEIPT.md) on the build PC
+   (for example `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe`). There is no
+   public GitHub release page for this project.
+2. Put the single exe in a folder you own, e.g. `C:\Tools\DQIX Asset Explorer\`.
     - **Do not** put it inside `Program Files` or a synced/cloud folder.
-    - Keep application and data roots short: Windows PowerShell/.NET path-length
-      limits still apply to generated files and retained recovery journals.
-3. That's it. No installer, no registry changes.
+    - Keep application and data roots short: Windows path-length limits still apply
+      to generated files and retained recovery journals.
+3. Verify the size and SHA-256 against
+   [RELEASE-EVIDENCE-CHECKLIST.md](docs/release/RELEASE-EVIDENCE-CHECKLIST.md) before use.
+   No installer or registry changes are needed.
 
 ### Option B — From source
 
 1. Clone the repository:
    ```powershell
-   git clone https://github.com/ojsaucer/dqix-asset-explorer.git
+   git clone https://gitlab.com/ojsauce-group2/dqix-asset-explorer.git
    cd dqix-asset-explorer
    ```
-2. Install the pinned Apicula tool (see [DEPENDENCIES.md](DEPENDENCIES.md)).
-3. Build a binary bundle:
+2. Install the pinned Apicula tool if your build needs it (see [DEPENDENCIES.md](DEPENDENCIES.md)).
+3. Build the portable single-file exe:
    ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Build-DqixRelease.ps1 -OutputPath .\RELEASE_BUNDLE -Zip
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Publish-DqixSingleFile.ps1 -Output dist
    ```
-4. Use the resulting `RELEASE_BUNDLE\` (or its zip) as in Option A.
+   The built exe and embedded FFmpeg are in `dist\`. A source-checkout bundle can
+   still be made with `Build-DqixRelease.ps1 -OutputPath .\RELEASE_BUNDLE -Zip`.
+4. Use the built portable exe as in Option A.
 
 ## 3. First run
 
-1. Double-click **`Open-DqixTextureViewer.cmd`**.
-2. On first launch a dialog asks for your ROM. Select your `.nds` file.
-3. A flat bundle or source checkout prepares data in its reserved `DQIX_DATA\`
-   child. A marked portable layout (`dqix-portable.json`, schema 1, with `app\`)
-   defaults to the sibling `data\` directory. **Nothing is uploaded and the ROM
-   is never modified.** Keep the ROM outside the managed data workspace.
+1. Start **`DQIXAssetExplorer.exe`**.
+2. On first launch choose your USA `YDQE` `.nds` ROM. Keep the ROM outside the
+   managed data workspace. **Nothing is uploaded and the ROM is never modified.**
+3. Preparation writes the workspace you choose (pass `-Workspace` for a fixed root).
+   It includes the universal inventory stage, which writes
+   `UNIVERSAL_INVENTORY\universal-inventory.json` and its summary.
 4. Preparation takes roughly **20–40 minutes** the first time. A progress window
    shows each stage. Please don't close it.
 5. When finished the viewer opens automatically. Later launches reuse prepared
@@ -70,23 +85,30 @@ repository.
 ### Command-line (window-free) preparation
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 `
-    -RomPath "D:\Games\dqix.nds" -NoGui
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTextureViewer.ps1 `
-    -RomPath "D:\Games\dqix.nds"
+DQIXAssetExplorer.exe -Prepare "D:\Games\dqix.nds" -Workspace "D:\DQIXData" -NoOpen
+DQIXAssetExplorer.exe -Workspace "D:\DQIXData"
+DQIXAssetExplorer.exe -Workspace "D:\DQIXData" -ValidateOnly
+DQIXAssetExplorer.exe -SelfCheck
+DQIXAssetExplorer.exe -Version
 ```
 
-- Workspace precedence is `-Workspace`, then `DQIX_WORKSPACE`, then
-  `DQIX_VIEWER_WORKSPACE`, then the layout default above. Use a dedicated data root;
-  `%LOCALAPPDATA%\DqixViewer` is not the current default.
+- Pass `-Workspace` explicitly and use a dedicated data root. Keep the ROM outside
+  that data workspace.
 - Selection is bound to the full ROM hash, so multiple prepared ROMs need an
-  explicit ROM or checkpoint path.
-- Verified stages can resume. An interrupted or unverified stage is retained;
-  add `-Force` to start a fresh build without deleting the previous one.
-- **Do not edit generated manifests.**
+  explicit ROM or workspace path.
+- Verified stages can resume. An interrupted or unverified stage is retained.
+- **Do not edit generated manifests.** Older wrapper scripts such as
+  `Prepare-DqixWorkspace.ps1`, `Start-DqixTextureViewer.ps1` and
+  `Open-DqixTextureViewer.cmd` belong to earlier source/bundle flows; use the
+  portable exe commands above for a current workspace.
 
 ## 4. Using the viewer
 
+- **All Files** lists every entry in the universal inventory, including unknown and
+  refused resources, with source location, identification and extraction availability.
+  Use it to inspect the full discovered set rather than only known families. Its
+  guarantees and limits are in the
+  [Universal Inventory and All Files workflow](docs/workbench/universal-inventory-all-files-2026-12-15.md).
 - Browse **Textures**, **Sprites**, **Maps**, **Models**, **Fonts**, and **Battle UI**
   (symbols) from the sections. Current source builds generate font masks and a
   bounded 53-identity symbol package locally during ROM preparation. Older bundles
@@ -149,6 +171,12 @@ power-loss, exFAT and removable-media behavior is not certified.
 
 - First-run setup builds supported Nitro textures and 2D source assets, not the
   entire historically reviewed private library. Opaque resources stay explicit.
+- Universal Inventory does not prove every ROM byte was explored or identified.
+  Schema v1 does not yet emit the contract's partially-discovered,
+  valid-source-location or unexplored summary fields; unknown rows, refused
+  containers (for example the retail-ROM `fat:7514!0..4` PAC rows with 85 unlisted
+  children) and gaps stay visible. The accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`;
+  prepare a fresh workspace for All Files evidence.
 - Model renders and preview exports are inspection derivatives with approximate
   timing. Candidate palettes remain unverified.
 - No ROM write-back, equipped-player assembly, or full-game completeness claim.
@@ -176,16 +204,25 @@ Preparation and startup build `AREA_MODEL_MANIFEST` in C# and reuse a matching
 manifest; see [docs/workbench/area-model-manifest-2026-12-15.md](docs/workbench/area-model-manifest-2026-12-15.md).
 
 ```powershell
-# Synthetic, ROM-free readiness (fast; 139 suites in CI):
+# Synthetic, ROM-free readiness (139 suites; CI runs this through Run-DqixPipeline):
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1
 
-# Package a release:
+# Write a JUnit report from the same suite results:
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Test-DqixPublicReadiness.ps1 -JunitPath .\dist\gate-junit.xml
+
+# Build the portable single-file exe:
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Publish-DqixSingleFile.ps1 -Output dist
+
+# Optional source-checkout bundle:
 .\Build-DqixRelease.ps1 -OutputPath "D:\Releases\dqix-new" -Zip
 ```
 
 The ROM-free gate runs 139 suites and reports its skip counts separately; a skip
-is not a pass. The gate creates one temporary compiled-helper cache per run
-through `DQIX_COMPILE_CACHE`; see
+is not a pass. CI uploads `dist\gate-summary.txt` and the JUnit report
+`dist\gate-junit.xml`; the zero-test-case cause and required/optional job split are in
+[docs/workbench/gitlab-ci-reporting-2026-12-15.md](docs/workbench/gitlab-ci-reporting-2026-12-15.md).
+The gate creates one temporary compiled-helper cache per run through
+`DQIX_COMPILE_CACHE`; see
 [docs/workbench/helper-compile-cache.md](docs/workbench/helper-compile-cache.md).
 Fixed load metric names and the latest gate and load measurements are in
 [docs/workbench/load-metrics-2026-12-15.md](docs/workbench/load-metrics-2026-12-15.md).
@@ -195,7 +232,10 @@ and is not usable against the current C# allowlist. A portable-exe clean-room
 procedure is drafted in
 [docs/workbench/clean-room-procedure-2026-12-15.md](docs/workbench/clean-room-procedure-2026-12-15.md)
 and has not been run. Each preparation receipt still records hashes and
-action/total timings. Packaging never deletes an existing directory or archive;
+action/total timings; commit `6ed0f54` adds `PreparationVersion` and inventory
+SHA-256, schema/version, entry count, generation time and summary location/hash
+to newly written receipts (the baseline `915b7ac8ee0d` exe predates these fields).
+Packaging never deletes an existing directory or archive;
 `-SourceOnly` creates a code-only bundle. The explicit release allowlist excludes
 ROMs, private packages, generated assets, tests, receipts, and unrelated tools.
 

@@ -22,7 +22,8 @@ Add-Type -Path @(
     (Join-Path $PSScriptRoot 'DqixGraphics.cs'),
     (Join-Path $PSScriptRoot 'DqixRomImport.cs'),
     (Join-Path $PSScriptRoot 'DqixCensusRules.cs'),
-    (Join-Path $PSScriptRoot 'DqixUniversalInventory.cs')
+    (Join-Path $PSScriptRoot 'DqixUniversalInventory.cs'),
+    (Join-Path $PSScriptRoot 'src\DqixDesktop\Preparation\InventoryStage.cs')
 ) -ReferencedAssemblies @('System.Core', 'System.Web.Extensions', 'System.Drawing') -ErrorAction Stop
 
 function New-List { return ,(New-Object 'System.Collections.Generic.List[byte]') }
@@ -467,6 +468,16 @@ try {
     foreach ($x in $noWorkspace.Entries) { if ($x.ResourceId -eq 'fat:0') { $rootEntry = $x } }
     Assert ($rootEntry -ne $null -and $rootEntry.ExtractionAvailability -eq 'on-demand') 'Without a workspace, a root entry must be on-demand.'
 
+    $stageOut = Join-Path $tmp 'stage-out'
+    $stage = [Dqix.Preparation.InventoryStage]::Run($ws, $stageOut, $romPath, $null, [Threading.CancellationToken]::None)
+    $stageInventory = Join-Path $stageOut 'universal-inventory.json'
+    $stageSummary = Join-Path $stageOut 'universal-inventory-summary.json'
+    Assert ($stage.SchemaVersion -eq 1) 'Inventory stage schema version is wrong.'
+    Assert ($stage.Entries -eq $sum.TotalEntries) 'Inventory stage entry count differs from the summary.'
+    Assert ($stage.InventorySHA256 -eq (Get-FileHash -LiteralPath $stageInventory -Algorithm SHA256).Hash.ToLowerInvariant()) 'Inventory stage SHA-256 differs from universal-inventory.json.'
+    Assert ($stage.SummarySHA256 -eq (Get-FileHash -LiteralPath $stageSummary -Algorithm SHA256).Hash.ToLowerInvariant()) 'Inventory stage summary SHA-256 differs from universal-inventory-summary.json.'
+    Assert ($stage.SummaryPath -eq 'UNIVERSAL_INVENTORY/universal-inventory-summary.json') 'Inventory stage summary path is wrong.'
+    Assert ($stage.GenerationMilliseconds -ge 0) 'Inventory stage generation duration is missing.'
     Write-Output ("PASS: $checks universal inventory checks. Synthetic entries: $($sum.TotalEntries); members: $($sum.Layers.ArchiveMembers); unknown non-gap: $($unknownNonGap.Count); gaps: $($gapEntries.Count); inventory sha256: $h1.")
 }
 finally {

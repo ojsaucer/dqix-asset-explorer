@@ -2,7 +2,59 @@
 
 One receipt per canonical head. Older figures keep their own commit.
 
-## Head `be5faea614c92ef18205510b434f275cfff588c0`, 2026-12-15
+## Artifact head `915b7ac8ee0d8f56a199c2769e6a277c8decb413`, 2026-12-15 (latest verified portable exe)
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Branch | `release/v1.0-integration` (canonical) |
+| Artifact/CI commit | `915b7ac8ee0d8f56a199c2769e6a277c8decb413` (adds documentation only) |
+| Effective code commit | `be5faea614c92ef18205510b434f275cfff588c0` |
+| Commit difference | `git diff --name-only be5faea..915b7ac8` lists 34 files, all `.md`; no code, test, CI or build file changed. The exe carries the `915b7ac8` commit string but no code changed after `be5faea`. |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe` |
+| Size | 299,823,958 bytes |
+| SHA-256 | `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279` |
+| VersionReport | `1.0.0+915b7ac8ee0d.915b7ac8ee0d8f56a199c2769e6a277c8decb413` |
+| Built by | job `18992069726` `package:portable`, pipeline `3201808107` (pipeline #105), on the Windows runner `dqix-windows-jay-pc` |
+| Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
+| Accepted by the owner | not yet on this exact file; the 2026-12-15 owner visual check was on `aed6aa4` (history below) |
+| Later canonical commits | `875b9f9` shared resource accounting contract (docs only); `6ed0f54` receipt metadata, JUnit report, CI required/optional separation and tests. Neither is in `915b7ac8ee0d`; `6ed0f54` started a new pipeline whose results are tracked below when finished. |
+
+### Pipeline of this head
+
+| Job | Id | Duration | Result |
+|---|---|---|---|
+| `docs:check` | `18992069721` | 20.448 s | success |
+| `smoke:runner` | `18992069722` | 11.954 s | success |
+| `validate:repository` | `18992069723` | 23.051 s | success |
+| `build:desktop` | `18992069724` | 34.963 s | success |
+| `test:rom-free-gate` | `18992069725` | 541.560 s | success; PASS all 139 suites, 0 failures, 14 skip reports from 13 suites (10 skipped-status suites + 3 ran with internal skip report), exit 0; gate metric total 525,792 ms |
+| `package:portable` | `18992069726` | 130.405 s | success |
+| `build:linux-portable` | not started | - | manual optional job; no GitLab API token was available on this PC |
+| `accept:release` | not run | - | manual tag-only human gate |
+
+### Verification on this head
+
+| Check | Result |
+|---|---|
+| Local artifact check | `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe` exists, 299,823,958 bytes, SHA-256 `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279`, ProductVersion `1.0.0+915b7ac8ee0d.915b7ac8ee0d8f56a199c2769e6a277c8decb413` |
+| Pipeline evidence | Runner log records all six automatic jobs success and job durations above; gate log records PASS all 139 suites, 14 skip reports from 13 suites, `GATE-END 2026-12-15T05:07:37.0290510-07:00|525792|JAY` |
+| GitLab artifact JSON | not fetched: private project API needs a token; the local file and runner log are the available verification. No GitLab API token is used by this project. |
+| CI test cases on GitLab | zero for pipeline #105 because the job uploaded only `dist/gate-summary.txt`; fixed in `6ed0f54` (see `docs/workbench/gitlab-ci-reporting-2026-12-15.md`) |
+| Gate skips | 14 skip reports from 13 suites; `Test-DqixPreparationRecovery.ps1` skipped in clean CI because the desktop Release DLL is absent; skipped is not passed |
+| Real-ROM status | not verified by this receipt; accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY` and was not re-prepared for this artifact |
+
+### What this file is not proved to do
+
+- The clean-room gate was not run on this head. `Test-DqixCleanRoom.ps1` targets the retired PowerShell allowlist; draft procedure in `STATUS.md` section 8.
+- One movie decoder only (bundled FFmpeg Mobiclip); no second decoder compared.
+- No owner screen check is recorded for the `915b7ac8` exe; the owner check above is `aed6aa4`.
+- No real-ROM verification of the Universal Inventory files or the new receipt fields in `6ed0f54`; the baseline exe predates those fields and the accepted workspace has no `UNIVERSAL_INVENTORY` folder.
+- `build:linux-portable` (manual optional) has no result on this pipeline.
+
+## Previous artifact head, `be5faea614c92ef18205510b434f275cfff588c0`, 2026-12-15
+
+This block records the earlier exe built at `be5faea`; it is kept as history.
 
 | Field | Value |
 |---|---|
