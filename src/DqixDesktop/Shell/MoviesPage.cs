@@ -30,6 +30,8 @@ namespace Dqix.Working
         readonly Button stop = new Button { Text = "Stop", AutoSize = true, Enabled = false, Name = "StopMovie" };
         readonly Button export = new Button { Text = "Export MP4...", AutoSize = true, Enabled = false, Name = "ExportMovieMp4" };
         readonly Button reload = new Button { Text = "Rescan", AutoSize = true, Name = "RescanMovies" };
+        readonly Label exportSizeLabel = new Label { Text = "Export", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
+        readonly ComboBox exportSizeBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 86, Name = "MovieExportSize" };
         readonly Label scaleLabel = new Label { Text = "Preview", AutoSize = true, Margin = new Padding(8, 8, 2, 4) };
         readonly ComboBox scaleMode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 70, Name = "MovieScaleMode" };
         readonly System.Windows.Forms.Timer frameTimer = new System.Windows.Forms.Timer { Interval = 250 };
@@ -58,9 +60,13 @@ namespace Dqix.Working
             tools.Controls.Add(play);
             tools.Controls.Add(stop);
             tools.Controls.Add(export);
+            tools.Controls.Add(exportSizeLabel);
+            tools.Controls.Add(exportSizeBox);
             tools.Controls.Add(reload);
             tools.Controls.Add(scaleLabel);
             tools.Controls.Add(scaleMode);
+            exportSizeBox.Items.AddRange(new object[] { "256x192", "768x576" });
+            exportSizeBox.SelectedIndex = 0;
             scaleMode.Items.AddRange(new object[] { "Fit", "Fill", "1:1" });
             scaleMode.SelectedIndex = 0;
             scaleMode.SelectedIndexChanged += delegate
@@ -128,6 +134,7 @@ namespace Dqix.Working
             if (!String.IsNullOrEmpty(player.Name)) names.Add(player.Name);
             foreach (Button button in new Button[] { play, stop, export, reload })
                 if (!String.IsNullOrEmpty(button.Name)) names.Add(button.Name);
+            if (!String.IsNullOrEmpty(exportSizeBox.Name)) names.Add(exportSizeBox.Name);
             if (!String.IsNullOrEmpty(scaleMode.Name)) names.Add(scaleMode.Name);
             if (!String.IsNullOrEmpty(stageSplitter.Name)) names.Add(stageSplitter.Name);
             if (!String.IsNullOrEmpty(status.Name)) names.Add(status.Name);
@@ -138,7 +145,7 @@ namespace Dqix.Working
         public static readonly string[] RequiredControls = new string[]
         {
             "MovieList", "MovieDetails", "MoviePlayer", "PlayMovie", "StopMovie",
-            "ExportMovieMp4", "RescanMovies", "MovieScaleMode", "MovieStageSplitter", "MovieStatus"
+            "ExportMovieMp4", "MovieExportSize", "RescanMovies", "MovieScaleMode", "MovieStageSplitter", "MovieStatus"
         };
         public static List<string> MissingControls(string report)
         {
@@ -330,13 +337,14 @@ namespace Dqix.Working
             DqixMovieResource selected = Selected();
             string path = selected == null ? null : selected.Path;
             if (path == null) { status.Text = "Movies: select a movie first."; return; }
+            DqixMovieExportSize size = exportSizeBox.SelectedIndex == 1 ? DqixMovieExportSize.Large : DqixMovieExportSize.Native;
             using (SaveFileDialog dialog = new SaveFileDialog())
             {
-                dialog.Title = "Export the movie as MP4";
+                dialog.Title = "Export the movie as MP4 (" + exportSizeBox.Text + ")";
                 dialog.Filter = "MP4 (*.mp4)|*.mp4|All files (*.*)|*.*";
                 dialog.FileName = Path.GetFileNameWithoutExtension(path) + ".mp4";
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                string result = DqixMovieTools.ExportMp4(path, dialog.FileName);
+                string result = DqixMovieTools.ExportMp4(path, dialog.FileName, size);
                 FileInfo written = new FileInfo(dialog.FileName);
                 status.Text = written.Exists
                     ? "Movies: exported " + written.Length + " bytes to " + dialog.FileName + ". " + result
