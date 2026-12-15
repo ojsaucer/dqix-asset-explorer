@@ -121,6 +121,16 @@ namespace Dqix.Preparation
                 outcome.Status = RunStage(data, identity, stage, rom, rom.Path, sourceRoot, token, progress, outcome);
             }
 
+            try
+            {
+                DqixAreaModelManifestBuilder.EnsureResult areaManifest = DqixAreaModelManifestBuilder.Ensure(data, progress, token);
+                if (!String.IsNullOrEmpty(areaManifest.Message)) progress("Area model manifest: " + areaManifest.Message);
+            }
+            catch (Exception areaError)
+            {
+                progress("Area model manifest unavailable: " + areaError.Message);
+            }
+
             run.Complete = AllStagesDone(run);
             run.RunPath = WriteRunRecord(data, run);
             // The activation pointer is written last, in one step, and names this build's own checkpoint.
