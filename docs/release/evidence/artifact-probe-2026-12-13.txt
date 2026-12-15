@@ -13,7 +13,7 @@ SHA-256:       e7f46dfeb0cd4c3863464b8bc8a692a87f0e4ed5c1c861e2931ebebbfe8a8aaf
 Source commit: d3cf15a13f4f (d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea)
 ProductVersion: 1.0.0+d3cf15a13f4f.d3cf15a13f4f1973ff5aacf0fe28b6482eb0fcea
 Published by:  Publish-DqixSingleFile.ps1 from a clean tree whose gate was green
-Gate on that commit: PASS: all 138 ROM-free readiness suites with 11 skip report(s), exit 0
+Gate on that commit: PASS: all 139 ROM-free readiness suites with 11 skip report(s), exit 0
 
 The file of record changed at this point of the cycle. The earlier 158,999,442-byte
 file at c733619f... is superseded: it carried no movie decoder and needed its .cs

@@ -87,7 +87,7 @@ written. This block starts the second cycle and records its own integration comm
 | Branch | `release/v1.0-integration` (canonical) |
 | Commit at cycle start | `080464d` |
 | Merge in this cycle | `080464d` merges `fix/p0-interface` (`37b179a`) into `70e346a`; normal merge commit, no rebase, no force push |
-| Last green gate | `080464d`: 138 ROM-free suites, 622 `PASS:` lines, 12 skip reports from 11 suites, exit 0 |
+| Last green gate | `080464d`: 139 ROM-free suites, 622 `PASS:` lines, 12 skip reports from 11 suites, exit 0 |
 | Remotes | GitHub and GitLab both at `080464d` |
 | GitLab default branch | `release/v1.0-integration`, protected, project private |
 | Work in progress not merged | `phase0/ci-port` (`58fa46b`), GitLab only, three commits, never run |
