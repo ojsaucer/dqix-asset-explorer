@@ -1665,6 +1665,44 @@
                                    }
                   },
                   {
+                      "Name":  "Test-DqixMapAreaAutoSelect.ps1",
+                      "Classification":  "rom-free",
+                      "Area":  "maps",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixMapAreaAutoSelect.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-15"
+                                   },
+                      "Note":  "Synthetic fixture only; no ROM, checkpoint or prepared workspace. Covers the default-off Auto-select 3D map view option, its viewer-preferences round trip, preservation with the theme, fail-closed bad preference files, the 3D map panel switch and its plain no-match message."
+                  },
+                  {
+                      "Name":  "Test-DqixMapAreaAutoSelectReal.ps1",
+                      "Classification":  "real-checkpoint",
+                      "Area":  "maps",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "prepared workspace checkpoint",
+                                            "completed AREA_MODEL_MANIFEST"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  true,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Prints SKIP without -CheckpointPath. Uses real prepared OBG map rows, AREA_MODEL_MANIFEST and UNPACKED map archives read-only to verify the opt-in Auto-select 3D map option: default off, C01 selection and drawing, O00a first-supported choice with O00b still shown, blocked F20 plain report, UI-only no-match report, preference round-trip, and unchanged source hashes."
+                  },
+                  {
                       "Name":  "Test-DqixMapGeometryExport.ps1",
                       "Area":  "maps",
                       "Classification":  "real-checkpoint",
@@ -2668,6 +2706,27 @@
                                        "Result":  "PASS",
                                        "Date":  "2026-12-08"
                                    }
+                  },
+                  {
+                      "Name":  "Test-DqixPreparationRecovery.ps1",
+                      "Area":  "workspace",
+                      "Classification":  "rom-free",
+                      "Gate":  true,
+                      "Prerequisites":  [
+
+                                        ],
+                      "Params":  {
+                                     "RomPath":  false,
+                                     "Checkpoint":  false,
+                                     "Workspace":  false,
+                                     "UiSwitch":  false
+                                 },
+                      "Evidence":  {
+                                       "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationRecovery.ps1 \u003c /dev/null",
+                                       "Result":  "PASS",
+                                       "Date":  "2026-12-15"
+                                   },
+                      "Note":  "Proves recovery after an interrupted restore keeps the matching stage receipt and the next run reuses the restored stage. Prints SKIP when the desktop Release DLL is not present, as in the clean GitLab test job."
                   },
                   {
                       "Name":  "Test-DqixPreparedResourceIntegration.ps1",

@@ -1874,6 +1874,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     readonly DqixModelOptions options;
     readonly string mapRoot;
     readonly Forms.ComboBox picker = new Forms.ComboBox();
+    readonly Forms.CheckBox autoSelectMap = new Forms.CheckBox { Text = "Auto-select 3D map", AutoSize = true, Name = "AutoSelect3DMap",
+        AccessibleName = "Auto-select 3D map", AccessibleDescription = "When on, choosing a 2D map preview also selects its matching 3D map area preview. Display-only; remembered with the other view options." };
     readonly Forms.PictureBox canvas = new Forms.PictureBox();
     readonly Forms.Label status = new Forms.Label();
     readonly Forms.Button exportButton = new Forms.Button();
@@ -1896,6 +1898,8 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     // Writes the map's own decoded geometry (OBJ plus a JSON record) to the chosen folder. Takes the
     // map id, because the drawn image and the geometry come from the same map.
     public Func<string, string, DqixMapGeometryExport.Result> GeometryAction;
+    public bool AutoSelectFrom2DMap { get { return autoSelectMap.Checked; } set { autoSelectMap.Checked = value; } }
+    public event Action<bool> AutoSelectFrom2DMapChanged;
 
     public DqixMapViewPanel(DqixModelOptions options, string mapRoot)
     {
@@ -1911,6 +1915,9 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         picker.Width = 150; picker.DropDownStyle = Forms.ComboBoxStyle.DropDownList; picker.Name = "MapId";
         picker.AccessibleName = "Map id";
         toolbar.Controls.Add(picker);
+        autoSelectMap.Margin = new Forms.Padding(8, 6, 4, 4);
+        autoSelectMap.CheckedChanged += delegate { Action<bool> handler = AutoSelectFrom2DMapChanged; if (handler != null) handler(autoSelectMap.Checked); };
+        toolbar.Controls.Add(autoSelectMap);
         exportButton.Text = "Export map image..."; exportButton.AutoSize = true; exportButton.Enabled = false;
         exportButton.Name = "ExportMapImage"; exportButton.AccessibleName = "Export the current map image as PNG";
         toolbar.Controls.Add(exportButton);
@@ -1932,7 +1939,7 @@ public sealed class DqixMapViewPanel : Forms.UserControl
         picker.SelectedIndexChanged += delegate
         {
             string chosen = picker.SelectedItem as string;
-            if (!String.IsNullOrEmpty(chosen)) Start(chosen);
+            if (!String.IsNullOrEmpty(chosen) && !String.Equals(area, chosen, StringComparison.Ordinal)) Start(chosen);
         };
         Populate();
     }
@@ -1948,6 +1955,40 @@ public sealed class DqixMapViewPanel : Forms.UserControl
     }
 
     public int MapCount { get { return picker.Items.Count; } }
+    public string SelectedMapId { get { return picker.SelectedItem as string; } }
+    public bool HasMap(string mapId) { return !String.IsNullOrEmpty(mapId) && picker.Items.Contains(mapId); }
+
+    // Chooses an existing map id from the list; the existing picker handler loads it. Returns false
+    // when this panel has no such map id, so a caller reports that instead of guessing.
+    public bool SelectMap(string mapId)
+    {
+        if (!HasMap(mapId)) return false;
+        if (String.Equals(SelectedMapId, mapId, StringComparison.Ordinal))
+        {
+            if (Failed) Start(mapId);
+            return true;
+        }
+        picker.SelectedItem = mapId;
+        // A picker changed while its worker completion is already on the stack can update the
+        // selection without raising SelectedIndexChanged. Start explicitly when it did not.
+        if (!String.Equals(area, mapId, StringComparison.Ordinal)) Start(mapId);
+        return true;
+    }
+
+    // Clears the drawn map and states why no map is selected. Used when a 2D map has no drawable
+    // linked 3D area; no exception is raised and the previous map is not left looking current.
+    public void ClearSelection(string message)
+    {
+        if (cancel != null) { try { cancel.Cancel(); } catch (ObjectDisposedException) { } }
+        generation++;
+        canvas.Image = null;
+        if (image != null) { image.Dispose(); image = null; }
+        picker.SelectedIndex = -1;
+        area = null; lastError = null;
+        exportButton.Enabled = false; geometryButton.Enabled = false;
+        PartCount = 0; TriangleCount = 0; MarkerCount = 0; LoadMilliseconds = 0;
+        status.Text = String.IsNullOrEmpty(message) ? "No matching 3D map area." : message;
+    }
 
     public void Start(string mapId)
     {

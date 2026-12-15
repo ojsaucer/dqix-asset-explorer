@@ -1,5 +1,7 @@
 # Capability matrix
 
+> Historical matrix from the 2026-12-12 cycle (build `b-1d73e6bb6acf`). Its Movies row and sign-off sentence were corrected on 2026-12-15 to agree with the accepted canonical exe `aed6aa4`; all other rows keep their dated build and measurements. Current release truth: `docs/release/STATUS.md`.
+
 One row per resource family. One set of denominators: the prepared build named at the top. Every figure
 carries a state from `implemented`, `integrated`, `verified`, `certified`. `not measured` is written where
 no run in this cycle produced the figure, and it is never replaced by a number from another build.
@@ -21,11 +23,11 @@ no run in this cycle produced the figure, and it is never replaced by a number f
 | Fonts | `not measured` this cycle | `not measured` | `not measured` | `integrated` | `integrated` (section opens) | `not measured` | `not measured` | implemented |
 | Symbols | `not measured` this cycle | `not measured` | `not measured` | `integrated` | `integrated` (section opens) | `not measured` | `not measured` | implemented |
 | Audio (A2's SDAT reader) | 5,131 entries | bgm 82 sequences / 723 samples / 3 streams; se_btl 936 archives / 835 samples; se_norm 462 archives / 543 samples | `verified` by A2, **not re-measured in this cycle** | `integrated` | `integrated` (section opens) | `not measured` this cycle | WAV export `verified` by A2 on se_btl only | implemented |
-| Movies | `not measured` this cycle | `not measured` | `not measured` | `integrated` | `integrated` (section opens) | n/a | MP4 export `verified` on one file by A4, not in this cycle | implemented |
+| Movies | 6 movie rows in clean reference `b-0cf8eb52468f` | 6 (same six source hashes) | `verified` by A4 on all six | `integrated` | owner visual check 2026-12-15 on `aed6aa4` (Movies cycle; not per-movie) | `verified` (original `.mods` in ROM and catalog) | MP4: A4 confirmed TD on pre-BT.601 code; five read from record; current export converts to BT.601 and offers 256x192 / 768x576; owner accepted exported colour and 768x576 | integrated |
 | Script strings | 94,797 strings from 13,457 scenario rows (A2's reader) | 78,489 joined lines, where A2 marks them "not proved" | `verified` by A2, **not in this cycle** | `integrated` | **not offered** by the Text page or the export | `not measured` | `not measured` | implemented |
 | Archives and packages | `not measured` this cycle | `not measured` | `not measured` | `integrated` | `integrated` (package tab attaches from the build folder as of this cycle) | `not measured` | n/a | implemented |
 
-`certified` appears nowhere: no owner sign-off exists for any row.
+`certified` is not used for any row. An owner visual check of the Movies cycle exists on `aed6aa4` (2026-12-15, by name and SHA-256); it is one user acceptance, not a per-movie fidelity certification, and the manual `accept` CI stage was not run.
 
 ## What this matrix replaces
 

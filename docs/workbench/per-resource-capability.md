@@ -1,5 +1,7 @@
 # Per-resource capability record
 
+> Historical coverage snapshot, dated 2026-12-11. The movie row (`preview 6/6`, `export 3/6`) is superseded by the 2026-12-15 reconciliation in `docs/workbench/resource-coverage-summary.json` and `docs/specs/movies-family.md`; current release truth is `docs/release/STATUS.md`.
+
 Date: 2026-12-11. Branch `v1/02-catalog`. Machine-readable form: the CSV the capability probe writes,
 one row per file plus a family block. This page replaces the method of `whole-rom-coverage.md`; the
 older page is kept for its family proofs, not for its buckets.

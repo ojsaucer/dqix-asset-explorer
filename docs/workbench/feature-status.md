@@ -1,5 +1,7 @@
 # Feature status
 
+> Archived historical snapshot (pre-v1.0 C# port), not current status. Its release summary below is stale: at canonical head `ae9f4a8`, Movies are decoded and exported as MP4 through the bundled FFmpeg (Mobiclip pictures are supported), not limited to MODS slices. Current records: `docs/release/STATUS.md`, `docs/release/BUILD-RECEIPT.md` and `docs/workbench/resource-coverage-summary.json`.
+
 ## Supported formats (V1.0 user summary)
 
 This is the authoritative summary for release. It says what the explorer can open, what it shows
