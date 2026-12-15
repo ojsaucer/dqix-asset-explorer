@@ -35,6 +35,13 @@ below.
   status/failure lists. See `acceptance-run1/allfiles-acceptance-receipt.json`.
 - No window was shown to the user and no app process was left running. The
   agent session cannot see the app window; no screenshots were captured.
+- Repaired 2026-12-15: the checklist temp workspace had directory junctions, and
+  the full viewer rejects reparse points during startup (`Reparse-point path
+  rejected: ...\ws\UNPACKED`, then `...\ws\TEXTURE_EXPORT`). The temp workspace was
+  converted to real folders (sound and small metadata files copied; prepared for
+  the All Files checklist). Its inventory file is unchanged, SHA-256
+  `7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`. On exe
+  `178ddad67bda` with `-Workspace ...\ws -SelfCheck`: exit 0 and all sections opened.
 
 ## What was not verified visually
 
@@ -47,8 +54,13 @@ minutes.
 
 ## Manual review checklist for Jay
 
-Use the **temp evidence workspace** (it has the canonical inventory and linked
-read-only data), not the accepted read-only workspace. The app may write its cache
+Use the **repaired temp evidence workspace**
+`C:\Users\johnn\Desktop\v1-acceptance\a3-acceptance-2026-12-15\ws`, not the accepted
+read-only workspace. It has the canonical inventory
+(`UNIVERSAL_INVENTORY\universal-inventory.json`, SHA-256
+`7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`) and real
+folders, not junctions. No inventory stage re-run is needed. This workspace is for
+the All Files checklist, not the full texture library. The app may write its cache
 in the temp workspace only. `DQIX_ROM` is needed because the All Files tab reads the
 ROM path from `DQIX_ROM` / `DQIX_ROM_PATH` at startup (there is no ROM picker on the
 All Files tab).
