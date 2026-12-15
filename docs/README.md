@@ -51,7 +51,8 @@ commit `be5faea614c92ef18205510b434f275cfff588c0` plus documentation only.
   [performance-all-files-2026-12-15.md](workbench/performance-all-files-2026-12-15.md),
   [failed-resources-2026-12-15.md](workbench/failed-resources-2026-12-15.md),
   [v1-independent-qa-2026-12-15.md](workbench/v1-independent-qa-2026-12-15.md),
-  [v1-performance-baseline-2026-12-15.md](workbench/v1-performance-baseline-2026-12-15.md).
+  [v1-performance-baseline-2026-12-15.md](workbench/v1-performance-baseline-2026-12-15.md),
+  [v1-acceptance-followup-2026-12-15-agent4.md](workbench/v1-acceptance-followup-2026-12-15-agent4.md).
 - [docs/workbench/README.md](workbench/README.md) — index of current workbench
   notes and dated workbench records.
 - [docs/specs/README.md](specs/README.md) — index of format and contract specs.

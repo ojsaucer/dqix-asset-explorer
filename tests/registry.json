@@ -5104,6 +5104,25 @@
                                        "Date":  "2026-12-15"
                                    },
                       "Note":  "Builds a tiny synthetic NDS image in a temp folder and proves the universal inventory: contract fields per entry, stable IDs, duplicate links with every container occurrence expanded, nested and refused containers, unknown retention, workspace match/mismatch/missing/unmapped status, byte partition and byte-identical repeated output. Measured 2026-12-15: 832 checks, 28 entries."
+                  },
+                  {
+                      "Name":  "Test-DqixUniversalInventoryReal.ps1",
+                      "Area":  "coverage",
+                      "Classification":  "real-checkpoint",
+                      "Gate":  false,
+                      "Prerequisites":  [
+                                            "Accepted USA YDQE ROM (SHA-256 a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32)",
+                                            "Canonical universal-inventory.json and universal-inventory-summary.json (SHA-256 7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802 and dc01556b60e4e5676280162da8966fe35cb5f21ad5d70f00144d7c2468c72c45)",
+                                            "Accepted prepared workspace for workspace file verification (optional)"
+                                        ],
+                      "Params":  {
+                                     "RomPath":  true,
+                                     "Checkpoint":  false,
+                                     "Workspace":  true,
+                                     "UiSwitch":  false
+                                 },
+                      "Note":  "Real-checkpoint audit of the universal inventory against the resource accounting contract: schema and ROM/inventory/summary identity, TE/NAO/CO/UCH/DO/UR/RR/PDR identities, duplicate links, container kinds and 8,191 opened containers with children, five tdata CountOffset containers with 85 children, structural VSL checks, a full independent byte reslice hash check of every entry, gap rows equal to the exact uncovered ROM intervals, byte partition and zero unexplored bytes, extraction counts, and workspace file existence with length and SHA-256. Not in the ROM-free gate. Measured 2026-12-15 on the accepted ROM and canonical inventory: PASS, 50 checks, 104,031 entries, VSL 104,031 of 104,031.",
+                      "Blocker":  ""
                   }
               ],
     "Drivers":  [
