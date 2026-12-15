@@ -940,7 +940,8 @@ namespace Dqix.Working
         readonly ComboBox extractionFilter = new ComboBox { Name = "AllFilesExtractionFilter", DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
         readonly CheckBox unknownsOnly = new CheckBox { Name = "AllFilesUnknownsOnly", Text = "Unknowns only", AutoSize = true, Margin = new Padding(4, 8, 4, 0) };
         readonly Button resetFilters = new Button { Name = "AllFilesResetFilters", Text = "Reset filters", AutoSize = true };
-        readonly FlowLayoutPanel tools = new FlowLayoutPanel { Name = "AllFilesTools", Dock = DockStyle.Top, Height = 36, WrapContents = false, AutoScroll = true };
+        // Two rows so every filter, the Unknowns only box and Reset filters fit at the 1350 px window width.
+        readonly FlowLayoutPanel tools = new FlowLayoutPanel { Name = "AllFilesTools", Dock = DockStyle.Top, Height = 68, WrapContents = true, AutoScroll = false };
         readonly FlowLayoutPanel navBar = new FlowLayoutPanel { Name = "AllFilesNavBar", Dock = DockStyle.Top, Height = 36, WrapContents = false, AutoScroll = true };
         readonly FlowLayoutPanel breadcrumbs = new FlowLayoutPanel { Name = "AllFilesBreadcrumbs", Dock = DockStyle.Top, Height = 32, WrapContents = false, AutoScroll = true };
         readonly ListBox list = new ListBox { Name = "AllFilesList", Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, SelectionMode = SelectionMode.MultiExtended };
