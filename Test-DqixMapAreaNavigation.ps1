@@ -42,7 +42,7 @@ $coveragePath=Join-Path $run 'map-area-coverage.json'
 [IO.File]::WriteAllText($coveragePath,([ordered]@{Basis='Verified OBG source identity plus exact BMBL zone group, with pinned retail exceptions; never visual similarity';Rows=@($coverage)}|ConvertTo-Json -Depth 7),[Text.Encoding]::UTF8)
 $statuses=@{};foreach($entry in $coverage){if(!$statuses.ContainsKey($entry.Status)){$statuses[$entry.Status]=0};$statuses[$entry.Status]++}
 Assert 'Coverage separates all 268 OBG sources into location maps and UI graphics' ($coverage.Count -eq 268 -and $statuses['ui-only'] -eq 24 -and !$statuses.ContainsKey('missing'))
-Assert 'Every location map has a link, choice or explicit 3D blocker' ($statuses['3d-preview'] -eq 239 -and $statuses['choose-variant'] -eq 2 -and $statuses['blocked-3d'] -eq 3)
+Assert 'Every location map has a link, choice or explicit 3D blocker' ($statuses['3d-preview'] -eq 240 -and $statuses['choose-variant'] -eq 2 -and $statuses['blocked-3d'] -eq 2)
 $viewer=[DqixTextureViewer]::new($library,(Join-Path $run 'selections'))
 $viewer.SuppressErrorDialogs=$true;$viewer.AttachMaps($startup.Maps)
 try{
@@ -88,17 +88,17 @@ try{
     Assert 'Explicit world-map choice opens O00b, not a guessed default' ($world.Controls.Find('AreaName',$true)[0].SelectedItem -ceq 'O00b')
     $world.Close();$world.Dispose()
     $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > F20M0001.obg');Pump {$viewer.MapBrowser.PreviewReady -and $viewer.MapBrowser.StatusText -like 'Preview only*'}
-    Assert 'Blocked F20 map offers evidence, not a 3D preview claim' ($viewer.MapBrowser.CurrentAreaLink -ceq 'F20' -and (Control 'OpenMapArea').Text -like 'View area evidence*' -and $viewer.MapBrowser.StatusText -like '*Missing BMBL shared texture bank*')
+    Assert 'F20 map is a supported 3D link through the recorded bank alias' ($viewer.MapBrowser.CurrentAreaLink -ceq 'F20' -and (Control 'OpenMapArea').Text -like 'Open matching 3D area*' -and $viewer.MapBrowser.StatusText -like '*Matching zone group: F20M0000 in F20.*')
     (Control 'OpenMapArea').PerformClick()
+    Pump {@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 1}
+    $f20Area=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'})[0]
     $wait=[Diagnostics.Stopwatch]::StartNew()
-    while(@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaAssociations'}).Count -ne 1){
+    while($f20Area.Controls.Find('AreaName',$true)[0].SelectedItem -cne 'F20'){
         [Windows.Forms.Application]::DoEvents();Start-Sleep -Milliseconds 15
-        if($wait.Elapsed.TotalSeconds -gt 20){throw "Blocked F20 evidence window unavailable: $($viewer.MapBrowser.StatusText); forms=$(@([Windows.Forms.Application]::OpenForms|ForEach-Object {$_.Name}) -join ',')"}
+        if($wait.Elapsed.TotalSeconds -gt 20){throw "F20 area window did not select F20: selected=$($f20Area.Controls.Find('AreaName',$true)[0].SelectedItem); status=$($f20Area.StatusText)"}
     }
-    $evidence=@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaAssociations'})[0]
-    Pump {$evidence.Controls.Find('AssociationArea',$true)[0].SelectedItem -ceq 'F20'}
-    Assert 'Blocked F20 route opens its source evidence without rendering an unsupported scene' (@([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaBrowser'}).Count -eq 0 -and $evidence.Controls.Find('AssociationArea',$true)[0].SelectedItem -ceq 'F20')
-    $evidence.Close();$evidence.Dispose()
+    Assert 'F20 route opens its 3D area, not the blocked evidence window' ($f20Area.Controls.Find('AreaName',$true)[0].SelectedItem -ceq 'F20' -and @([Windows.Forms.Application]::OpenForms|Where-Object {$_.Name -ceq 'AreaAssociations'}).Count -eq 0)
+    $f20Area.Close();$f20Area.Dispose()
     $viewer.MapBrowser.SelectSource('data\pack_lv5\minimap.gp2 > name0.obg');Pump {$viewer.MapBrowser.PreviewReady}
     Assert 'UI-only minimap image keeps the 3D jump disabled' ($viewer.MapBrowser.CurrentAreaLink -ceq '' -and !(Control 'OpenMapArea').Enabled)
 }finally{$viewer.Close();$viewer.Dispose()}

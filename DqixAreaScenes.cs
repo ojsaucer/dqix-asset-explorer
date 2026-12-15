@@ -240,6 +240,47 @@ public static class DqixAreaScenes
         }
         return null;
     }
+    // Resolve a BMBL-declared bank name to a stored .nsbtx member. Exact match wins.
+    // If no exact member exists, drop the leading zero run after the first letter
+    // (F020M00T1 -> F20M00T1) only when exactly one stored bank matches. Zero or
+    // more than one match leaves the bank unresolved and lets the caller report it.
+    public static string NormalizeBankAliasName(string name)
+    {
+        if (String.IsNullOrEmpty(name) || name.Length < 2 || !Char.IsLetter(name[0])) return name;
+        int i = 1;
+        while (i < name.Length && name[i] == '0') i++;
+        if (i <= 1 || i >= name.Length) return name;
+        return name.Substring(0, 1) + name.Substring(i);
+    }
+    public static Member ResolveBankMember(Archive ambl, string name, out string storedName, out string aliasError)
+    {
+        storedName = name; aliasError = null;
+        if (ambl == null || String.IsNullOrEmpty(name)) return null;
+        Member exact;
+        if (ambl.Members.TryGetValue(name + ".nsbtx", out exact)) return exact;
+        string normalized = NormalizeBankAliasName(name);
+        if (String.Equals(normalized, name, StringComparison.Ordinal)) return null;
+        List<Member> matches = new List<Member>();
+        foreach (var member in ambl.Members.Values)
+        {
+            if (!member.Name.EndsWith(".nsbtx", StringComparison.Ordinal)) continue;
+            string stem = member.Name.Substring(0, member.Name.Length - 6);
+            if (String.Equals(NormalizeBankAliasName(stem), normalized, StringComparison.Ordinal)) matches.Add(member);
+        }
+        if (matches.Count == 1)
+        {
+            storedName = matches[0].Name.Substring(0, matches[0].Name.Length - 6);
+            return matches[0];
+        }
+        if (matches.Count > 1)
+        {
+            matches.Sort(delegate(Member left, Member right) { return StringComparer.Ordinal.Compare(left.Name, right.Name); });
+            List<string> names = new List<string>();
+            foreach (var match in matches) names.Add(match.Name.Substring(0, match.Name.Length - 6));
+            aliasError = "Ambiguous BMBL shared texture bank alias: " + name + " matches " + String.Join(",", names.ToArray()) + ".";
+        }
+        return null;
+    }
     // Read names from the actual NARC filename table, not inventory heuristics. Retail area
     // archives have a flat root; unfamiliar directory structures fail closed.
     public static Archive ReadArchive(string path, CancellationToken token)
@@ -588,8 +629,10 @@ public static class DqixAreaScenes
             var banks = new List<Bank>();
             foreach (string name in bankNames)
             {
-                Member member;
-                if (!ambl.Members.TryGetValue(name + ".nsbtx", out member))
+                string storedBankName; string bankAliasError;
+                Member member = ResolveBankMember(ambl, name, out storedBankName, out bankAliasError);
+                if (bankAliasError != null) throw new InvalidDataException(bankAliasError);
+                if (member == null)
                 {
                     // A few areas declare banks that are stored in another area's AMBL (for example B01M75 -> B01M61T1).
                     // Resolve those banks from the shared map directory instead of failing the whole scene.
@@ -600,12 +643,13 @@ public static class DqixAreaScenes
                         try
                         {
                             var candidate = ReadArchive(candidatePath, token);
-                            if (candidate.Members.TryGetValue(name + ".nsbtx", out member)) break;
+                            if (candidate.Members.TryGetValue(name + ".nsbtx", out member)) { storedBankName = name; break; }
                         }
                         catch (InvalidDataException) { }
                     }
                 }
                 Need(member != null, "Missing BMBL shared texture bank: " + name);
+                if (!String.Equals(storedBankName, name, StringComparison.Ordinal)) evidence.AppendLine("Bank alias: " + name + " -> " + storedBankName + ".nsbtx");
                 Native(member.Data, "BTX0"); string path = System.IO.Path.Combine(root, name + ".nsbtx"); File.WriteAllBytes(path, member.Data);
                 banks.Add(new Bank { Name = name, Data = DqixTextureEvidence.ReadRawNamesForInspection(path) });
             }
@@ -967,20 +1011,20 @@ public static class DqixAreaAssociationReader
         catch (Exception error)
         {
             return "AREA_MODEL_MANIFEST cannot be used: " + error.Message +
-                " Run Get-DqixAreaModelManifest.ps1 to create a fresh manifest, then reopen the viewer.";
+                " Check the workspace map data and reopen the viewer.";
         }
         string summary = Path.Combine(root, "dqix-area-model-manifest-summary.json");
         if (!Directory.Exists(root) || !File.Exists(summary))
         {
             string unpacked = String.IsNullOrEmpty(workspace) ? "UNPACKED" : Path.Combine(Path.GetFullPath(workspace), "UNPACKED");
-            return "AREA_MODEL_MANIFEST is missing. Run Get-DqixAreaModelManifest.ps1 -UnpackedDirectory \"" + unpacked +
-                "\" -OutputDirectory \"" + root + "\" once, then reopen the viewer and select the 2D map again.";
+            return "AREA_MODEL_MANIFEST is missing and could not be built automatically. Check that \"" + unpacked +
+                "\" has .amdj and .ambl files under data\\data\\map, then reopen the viewer. Expected manifest folder: \"" + root + "\".";
         }
         try { Summary(root, CancellationToken.None); return null; }
         catch (Exception error)
         {
             return "AREA_MODEL_MANIFEST cannot be read: " + error.Message +
-                " Run Get-DqixAreaModelManifest.ps1 to create a fresh manifest, then reopen the viewer.";
+                " The viewer could not build a usable manifest automatically. Check the workspace map data and reopen the viewer. Expected manifest folder: \"" + root + "\".";
         }
     }
     public static Dictionary<string, object> Area(string workspace, string output, string area, CancellationToken token)
@@ -1153,7 +1197,7 @@ public sealed class DqixAreaAssociationsForm : Forms.Form
                 if (areas.Items.Count > 0 && !explicitSelection) SelectArea(areas.Items.Contains(initialArea) ? initialArea : (string)areas.Items[0]);
                 else if (areas.SelectedItem != null && pending == null) LoadArea((string)areas.SelectedItem);
             }
-            catch (Exception error) { status.Text = "Manifest unavailable: " + error.Message + " Run Get-DqixAreaModelManifest.ps1 into a fresh AREA_MODEL_MANIFEST directory."; }
+            catch (Exception error) { status.Text = "Manifest unavailable: " + error.Message + " Check the workspace map data and reopen the viewer."; }
         };
     }
     void InitializeAreas()

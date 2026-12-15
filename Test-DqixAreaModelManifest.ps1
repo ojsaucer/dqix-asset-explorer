@@ -197,8 +197,45 @@ $r=Get-FixtureResult $ambl @()
 Assert 'Fixture B blocks on a missing declared bank' ($r.Supported -eq $false -and $r.Blockers.Count -eq 1 -and $r.Blockers[0] -ceq 'Missing BMBL shared texture bank: GONEBANK' -and $r.Banks.Count -eq 0)
 $r=Get-FixtureResult @() @()
 Assert 'Fixture C blocks when no BMBL groups exist' ($r.Supported -eq $false -and $r.Blockers.Count -eq 1 -and $r.Blockers[0] -ceq 'No supported BMBL scene groups.')
+Write-Host '--- synthetic bank alias resolution'
+$ambl=@(
+    (New-Member 'F.bmbl' (New-DqixScriptBytes @((New-GroupOp 'F02'),(New-BankOp 'F020M00T1'))))
+    (New-Member 'F20M00T1.nsbtx' (New-Sig 'BTX0')))
+$r=Get-FixtureResult $ambl @(
+    (New-Member 'F02.bmdj' (New-DqixScriptBytes @((New-NameOp 'F020M00T1'),(New-RecordOp 0 'F020M0001' 0 1))))
+    (New-Member 'F020M0001.nsbmd' $bmd0))
+Assert 'Unique leading-zero bank alias is accepted when no exact stored bank exists' ($r.Supported -eq $true -and $r.Blockers.Count -eq 0 -and $r.Banks.Count -eq 1 -and $r.Banks[0].Name -ceq 'F020M00T1' -and $r.Banks[0].StoredName -ceq 'F20M00T1' -and $r.Banks[0].Aliased -eq $true -and $null -ne $r.Banks[0].Member -and $r.Banks[0].Member.Name -ceq 'F20M00T1.nsbtx' -and $null -eq $r.Declarations[0].Unavailable)
+$aliasAmbl=New-DqixArchive 'alias.ambl' @((New-Member 'F20M00T1.nsbtx' (New-Sig 'BTX0')))
+$aliasStored=$null;$aliasError=$null
+$aliasMember=[DqixAreaScenes]::ResolveBankMember($aliasAmbl,'F020M00T1',[ref]$aliasStored,[ref]$aliasError)
+Assert 'Loader resolves the same unique alias' ($null -ne $aliasMember -and $aliasMember.Name -ceq 'F20M00T1.nsbtx' -and $aliasStored -ceq 'F20M00T1' -and $null -eq $aliasError)
+$ambl=@(
+    (New-Member 'F.bmbl' (New-DqixScriptBytes @((New-GroupOp 'F02'),(New-BankOp 'F020M00T1'))))
+    (New-Member 'F020M00T1.nsbtx' (New-Sig 'BTX0'))
+    (New-Member 'F20M00T1.nsbtx' (New-Sig 'BTX1')))
+$r=Get-FixtureResult $ambl @()
+Assert 'Exact stored bank wins over an alias candidate' ($r.Supported -eq $true -and $r.Banks.Count -eq 1 -and $r.Banks[0].StoredName -ceq 'F020M00T1' -and $r.Banks[0].Aliased -eq $false -and $r.Banks[0].Member.Name -ceq 'F020M00T1.nsbtx')
+$aliasAmbl=New-DqixArchive 'alias.ambl' @((New-Member 'F020M00T1.nsbtx' (New-Sig 'BTX0')),(New-Member 'F20M00T1.nsbtx' (New-Sig 'BTX1')))
+$aliasStored=$null;$aliasError=$null
+$aliasMember=[DqixAreaScenes]::ResolveBankMember($aliasAmbl,'F020M00T1',[ref]$aliasStored,[ref]$aliasError)
+Assert 'Loader prefers the exact stored bank' ($null -ne $aliasMember -and $aliasMember.Name -ceq 'F020M00T1.nsbtx' -and $aliasStored -ceq 'F020M00T1' -and $null -eq $aliasError)
+$ambl=@(
+    (New-Member 'F.bmbl' (New-DqixScriptBytes @((New-GroupOp 'F02'),(New-BankOp 'F020M00T1'))))
+    (New-Member 'F20M00T2.nsbtx' (New-Sig 'BTX0')))
+$r=Get-FixtureResult $ambl @()
+Assert 'Zero alias matches keeps the area blocked' ($r.Supported -eq $false -and $r.Banks.Count -eq 0 -and $r.Blockers.Count -eq 1 -and $r.Blockers[0] -ceq 'Missing BMBL shared texture bank: F020M00T1')
+$ambl=@(
+    (New-Member 'F.bmbl' (New-DqixScriptBytes @((New-GroupOp 'F02'),(New-BankOp 'F020M00T1'))))
+    (New-Member 'F20M00T1.nsbtx' (New-Sig 'BTX0'))
+    (New-Member 'F0020M00T1.nsbtx' (New-Sig 'BTX0')))
+$r=Get-FixtureResult $ambl @()
+Assert 'Multiple alias matches keep the area blocked and name the candidates' ($r.Supported -eq $false -and $r.Banks.Count -eq 0 -and $r.Blockers.Count -eq 1 -and $r.Blockers[0] -ceq 'Ambiguous BMBL shared texture bank alias: F020M00T1 matches F0020M00T1,F20M00T1.')
+$aliasAmbl=New-DqixArchive 'alias.ambl' @((New-Member 'F20M00T1.nsbtx' (New-Sig 'BTX0')),(New-Member 'F0020M00T1.nsbtx' (New-Sig 'BTX0')))
+$aliasStored=$null;$aliasError=$null
+$aliasMember=[DqixAreaScenes]::ResolveBankMember($aliasAmbl,'F020M00T1',[ref]$aliasStored,[ref]$aliasError)
+Assert 'Loader refuses an ambiguous bank alias' ($null -eq $aliasMember -and $aliasError -ceq 'Ambiguous BMBL shared texture bank alias: F020M00T1 matches F0020M00T1,F20M00T1.')
 $r=Get-FixtureResult @((New-Member 'TEST.bmbl' ([byte[]]::new(8)))) @()
-Assert 'Fixture H records a malformed BMBL and the empty group scan' ($r.Supported -eq $false -and $r.Blockers.Count -eq 2 -and $r.Blockers[0] -ceq 'TEST.bmbl: Truncated area data.' -and $r.Blockers[1] -ceq 'No supported BMBL scene groups.')
+Assert 'Fixture H records a malformed BMBL and the empty group scan' ($r.Supported -eq $false -and $r.Blockers.Count -eq 2 -and $r.Blockers[0] -ceq 'TEST.bmbl: raw: Truncated area data.' -and $r.Blockers[1] -ceq 'No supported BMBL scene groups.')
 
 $ambl=@((New-Member 'TEST.bmbl' (New-DqixScriptBytes @((New-GroupOp 'TEST'),(New-BankOp 'TESTBANK')))),(New-Member 'TESTBANK.nsbtx' (New-Sig 'BTX0')))
 $failures=@(
@@ -208,7 +245,7 @@ $failures=@(
     @{Name='unsupported placement dialects';Script=(New-DqixScriptBytes @((New-Op 0x6f @((New-IntArg 0),(New-IntArg 1),(New-NumberArg 0),(New-NumberArg 0),(New-NumberArg 0),(New-IntArg 0)))));Message='Unsupported BMDJ placement dialect.'},
     @{Name='duplicate placement keys';Script=(New-DqixScriptBytes @((New-PlacementOp 0 0 0 0 0 0),(New-PlacementOp 0 0 0 0 0 0)));Message='Duplicate BMDJ placement key.'},
     @{Name='overloaded name lists';Script=(New-DqixScriptBytes @((New-NameOp 'A'),(New-NameOp 'B'),(New-NameOp 'C'),(New-NameOp 'D'),(New-NameOp 'E'),(New-NameOp 'F'),(New-NameOp 'G'),(New-NameOp 'H'),(New-NameOp 'I')));Message='Scene group bounds.'},
-    @{Name='nonfinite arguments';Script=(New-DqixScriptBytes @((New-Op 0x6d @((New-NumberArg ([double]::NaN))))));Message='Nonfinite scene argument.'})
+    @{Name='nonfinite arguments';Script=(New-DqixScriptBytes @((New-Op 0x6d @((New-NumberArg ([double]::NaN))))));Message='raw: Nonfinite scene argument.'})
 foreach($case in $failures){
     $r=Get-FixtureResult $ambl @((New-Member 'TEST.bmdj' $case.Script))
     Assert ("Fixture D records " + $case.Name + " as a blocker") ($r.Supported -eq $false -and $r.Declarations.Count -eq 0 -and $r.Scripts[0].Blockers.Count -eq 1 -and $r.Scripts[0].Blockers[0] -ceq $case.Message -and $r.Blockers[0] -ceq ('TEST.bmdj: '+$case.Message))
@@ -497,6 +534,43 @@ Assert 'Synth run reports the sorted area list' ((@($synthSummary.Areas|ForEach-
 Assert 'Synth run pins the aggregate counts' ($synthSummary.Totals.AreasSurveyed -eq 3 -and $synthSummary.Totals.SupportedAreas -eq 2 -and $synthSummary.Totals.BlockedAreas -eq 1 -and $synthSummary.Totals.Declarations -eq 42 -and $synthSummary.Totals.DeclaredModels -eq 37 -and $synthSummary.Totals.DeclaredCollisions -eq 5 -and $synthSummary.Totals.StoredModels -eq 52 -and $synthSummary.Totals.UnattachedModels -eq 15)
 Assert 'Synth run identifies the blocked area' ((@($synthSummary.BlockedAreas) -join ',') -ceq 'O00a')
 
+Write-Host '--- C# builder, app-path output and reuse'
+$builderLog=[Collections.Generic.List[string]]::new()
+$builderAction=[Action[string]]{param($message) $builderLog.Add($message)}
+$first=[DqixAreaModelManifestBuilder]::Ensure($synthWorkspace,$null,$builderAction,$token)
+$builderOut=$first.OutputDirectory
+Assert 'Builder writes a complete manifest at the workspace app path' ($first.Built -and !$first.Reused -and !$first.Skipped -and $first.Areas -eq 3 -and $first.Supported -eq 2 -and $first.Blocked -eq 1 -and $builderOut -ieq (Join-Path $synthWorkspace 'AREA_MODEL_MANIFEST') -and (Test-Path -LiteralPath (Join-Path $builderOut 'dqix-area-model-manifest.json')) -and (Test-Path -LiteralPath (Join-Path $builderOut 'dqix-area-model-manifest-summary.json')) -and (Test-Path -LiteralPath (Join-Path $builderOut 'dqix-area-model-manifest-source.json')) -and (Test-Path -LiteralPath (Join-Path $builderOut 'areas\F02.json')) -and !(Test-Path -LiteralPath (Join-Path $builderOut 'INCOMPLETE.txt')) -and @(Get-ChildItem -LiteralPath $synthWorkspace -Directory -Filter 'AREA_MODEL_MANIFEST.building-*').Count -eq 0)
+$builderSummary=Get-Content -LiteralPath (Join-Path $builderOut 'dqix-area-model-manifest-summary.json') -Raw|ConvertFrom-Json
+Assert 'Builder reproduces the generator summary counts' ($builderSummary.SchemaVersion -eq 1 -and $builderSummary.Version -ceq $synthSummary.Version -and $builderSummary.AssociationBasis -ceq $synthSummary.AssociationBasis -and $builderSummary.Sources.AmdjCount -eq 3 -and $builderSummary.Sources.AmblCount -eq 2 -and $builderSummary.Sources.PairedCount -eq 2 -and ($builderSummary.Sources.UnpairedAmdj -join ',') -ceq 'O00a' -and ($builderSummary.BlockedAreas -join ',') -ceq 'O00a' -and (@($builderSummary.Areas|ForEach-Object {$_.Area}) -join ',') -ceq 'F02,O00a,S03' -and $builderSummary.Totals.AreasSurveyed -eq $synthSummary.Totals.AreasSurveyed -and $builderSummary.Totals.SupportedAreas -eq $synthSummary.Totals.SupportedAreas -and $builderSummary.Totals.BlockedAreas -eq $synthSummary.Totals.BlockedAreas -and $builderSummary.Totals.Declarations -eq $synthSummary.Totals.Declarations -and $builderSummary.Totals.DeclaredModels -eq $synthSummary.Totals.DeclaredModels -and $builderSummary.Totals.DeclaredPackages -eq $synthSummary.Totals.DeclaredPackages -and $builderSummary.Totals.DeclaredCollisions -eq $synthSummary.Totals.DeclaredCollisions -and $builderSummary.Totals.MissingModelMembers -eq $synthSummary.Totals.MissingModelMembers -and $builderSummary.Totals.UnavailableRecords -eq $synthSummary.Totals.UnavailableRecords -and $builderSummary.Totals.Placements6F -eq $synthSummary.Totals.Placements6F -and $builderSummary.Totals.PlacementPairs73 -eq $synthSummary.Totals.PlacementPairs73 -and $builderSummary.Totals.StoredModels -eq $synthSummary.Totals.StoredModels -and $builderSummary.Totals.DeclaredStoredModels -eq $synthSummary.Totals.DeclaredStoredModels -and $builderSummary.Totals.UnattachedModels -eq $synthSummary.Totals.UnattachedModels -and $builderSummary.Totals.UniqueModelHashes -eq $synthSummary.Totals.UniqueModelHashes -and $builderSummary.Totals.SharedModelHashes -eq $synthSummary.Totals.SharedModelHashes)
+$builderF02=[DqixAreaAssociationReader]::Area($synthWorkspace,$builderOut,'F02',$token)
+Assert 'Viewer reader verifies the builder slice and hash receipt' ($builderF02['Area']['Area'] -ceq 'F02' -and @($builderF02['Area']['Declarations']).Count -eq 28 -and $builderSummary.AreaFiles.F02 -ceq (Get-FileHash -LiteralPath (Join-Path $builderOut 'areas\F02.json') -Algorithm SHA256).Hash.ToLowerInvariant())
+$builderF02Link=[DqixAreaAssociationReader]::ResolveMap($synthWorkspace,$builderOut,'data\pack_lv5\minimap.gp2 > F02M0001.obg','4fb8cbab8c00db683d068ff7cbd623e89b38d9f5e6a7f7fa9fd43f71fd01807b',$token)
+Assert 'Minimap link resolves from the builder manifest' ($null -ne $builderF02Link -and $builderF02Link.Area -ceq 'F02' -and $builderF02Link.Group -ceq 'F02M0000')
+$builderFiles=@('dqix-area-model-manifest.json','dqix-area-model-manifest-summary.json','dqix-area-model-manifest-source.json','areas\F02.json')
+$builderBefore=@{}
+foreach($name in $builderFiles){$file=Join-Path $builderOut $name;$builderBefore[$name]=@((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash,(Get-Item -LiteralPath $file).LastWriteTimeUtc.Ticks)}
+Start-Sleep -Milliseconds 60
+$second=[DqixAreaModelManifestBuilder]::Ensure($synthWorkspace,$null,$builderAction,$token)
+$unchanged=$true
+foreach($name in $builderFiles){$file=Join-Path $builderOut $name;$now=@((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash,(Get-Item -LiteralPath $file).LastWriteTimeUtc.Ticks);if($now[0] -cne $builderBefore[$name][0] -or $now[1] -ne $builderBefore[$name][1]){$unchanged=$false}}
+Assert 'Builder reuses a matching manifest without rewriting files' ($second.Reused -and !$second.Built -and $second.Areas -eq 3 -and $second.Supported -eq 2 -and $second.Blocked -eq 1 -and $second.Message -like 'Reused existing area manifest*' -and $unchanged)
+Assert 'Builder log reports the build once and reuse once' (@($builderLog|Where-Object {$_ -like 'Building area model manifest*'}).Count -eq 1)
+[IO.File]::Delete((Join-Path $builderOut 'areas\S03.json'))
+$sliceThird=[DqixAreaModelManifestBuilder]::Ensure($synthWorkspace,$null,$builderAction,$token)
+Assert 'Builder rebuilds a manifest with a missing area slice' ($sliceThird.Built -and !$sliceThird.Reused -and $sliceThird.Areas -eq 3 -and $sliceThird.Supported -eq 2 -and $sliceThird.Blocked -eq 1 -and (Test-Path -LiteralPath (Join-Path $builderOut 'areas\S03.json')))
+[IO.File]::SetLastWriteTimeUtc((Join-Path $synthMap 'F02.amdj'),[DateTime]::UtcNow.AddMinutes(2))
+$third=[DqixAreaModelManifestBuilder]::Ensure($synthWorkspace,$null,$builderAction,$token)
+Assert 'Builder rebuilds when the workspace map data stamp changes' ($third.Built -and !$third.Reused -and $third.Areas -eq 3 -and $third.Supported -eq 2 -and $third.Blocked -eq 1)
+$emptyWorkspace=Join-Path $run 'empty-workspace'
+[void][IO.Directory]::CreateDirectory($emptyWorkspace)
+$skip=[DqixAreaModelManifestBuilder]::Ensure($emptyWorkspace,$null,$builderAction,$token)
+Assert 'Builder skips a workspace without prepared map data' ($skip.Skipped -and !$skip.Built -and !$skip.Reused -and $skip.Message -like 'No UNPACKED map data*' -and !(Test-Path -LiteralPath (Join-Path $emptyWorkspace 'AREA_MODEL_MANIFEST')))
+$noArchives=Join-Path $run 'no-archive-workspace'
+[void][IO.Directory]::CreateDirectory((Join-Path $noArchives 'UNPACKED\data\data\map'))
+Reject 'Builder rejects an empty map directory without writing output' {[DqixAreaModelManifestBuilder]::Ensure($noArchives,$null,$builderAction,$token)} 'Area discovery bounds'
+Assert 'Rejected builder run leaves no manifest folder' (!(Test-Path -LiteralPath (Join-Path $noArchives 'AREA_MODEL_MANIFEST')))
+Write-Host ("INFO: builder synthetic: build {0} ms, reuse {1} ms, rebuild {2} ms; areas={3} supported={4} blocked={5}" -f $first.Milliseconds,$second.Milliseconds,$third.Milliseconds,$first.Areas,$first.Supported,$first.Blocked)
+
 $guardOut=Join-Path $synthRoot 'guard-out'
 Reject 'Generator refuses output inside the unpacked inputs' {& $generator -UnpackedDirectory $synthRoot -OutputDirectory $guardOut} 'inside the unpacked original inputs'
 Assert 'Rejected inside-inputs output is not created' (!(Test-Path -LiteralPath $guardOut))
@@ -597,15 +671,18 @@ if(!$SkipFullSurvey){
     $fullText=[IO.File]::ReadAllText($fullPath)
     Assert 'Full survey writes both files and removes the incomplete marker' ((Test-Path -LiteralPath $fullPath) -and !(Test-Path -LiteralPath (Join-Path $fullOut 'INCOMPLETE.txt')))
     Assert 'Full survey pins the source inventory' ($fullSummary.Sources.AmdjCount -eq 669 -and $fullSummary.Sources.AmblCount -eq 681 -and $fullSummary.Sources.PairedCount -eq 665 -and ($fullSummary.Sources.UnpairedAmdj -join ',') -ceq 'O00a,O00b,O01a,O01b' -and @($fullSummary.Sources.UnpairedAmbl).Count -eq 16 -and ($fullSummary.Sources.UnpairedAmbl -join ',') -ceq 'ats_B,ats_C,ats_D,ats_E,ats_F,ats_H,ats_K,ats_M,ats_O,ats_R,ats_S,ats_T,ats_X,ats_Z,O00,O01')
-    Assert 'Full survey pins every aggregate total' ($fullSummary.Totals.AreasSurveyed -eq 669 -and $fullSummary.Totals.SupportedAreas -eq 660 -and $fullSummary.Totals.BlockedAreas -eq 9 -and $fullSummary.Totals.Declarations -eq 5341 -and $fullSummary.Totals.DeclaredModels -eq 4096 -and $fullSummary.Totals.DeclaredPackages -eq 112 -and $fullSummary.Totals.DeclaredCollisions -eq 1133 -and $fullSummary.Totals.MissingModelMembers -eq 2 -and $fullSummary.Totals.UnavailableRecords -eq 24 -and $fullSummary.Totals.StoredModels -eq 4328 -and $fullSummary.Totals.DeclaredStoredModels -eq 4206 -and $fullSummary.Totals.UnattachedModels -eq 122 -and $fullSummary.Totals.UniqueModelHashes -eq 4272 -and $fullSummary.Totals.SharedModelHashes -eq 47)
-    Assert 'Full survey pins the blocked area inventory' ((@($fullSummary.BlockedAreas) -join ',') -ceq 'B01M73,B01M75,B02M02,B04M03,B08M03,D17M04,F20,F21,H07')
+    Assert 'Full survey pins every aggregate total' ($fullSummary.Totals.AreasSurveyed -eq 669 -and $fullSummary.Totals.SupportedAreas -eq 661 -and $fullSummary.Totals.BlockedAreas -eq 8 -and $fullSummary.Totals.Declarations -eq 5341 -and $fullSummary.Totals.DeclaredModels -eq 4096 -and $fullSummary.Totals.DeclaredPackages -eq 112 -and $fullSummary.Totals.DeclaredCollisions -eq 1133 -and $fullSummary.Totals.MissingModelMembers -eq 2 -and $fullSummary.Totals.UnavailableRecords -eq 22 -and $fullSummary.Totals.StoredModels -eq 4328 -and $fullSummary.Totals.DeclaredStoredModels -eq 4206 -and $fullSummary.Totals.UnattachedModels -eq 122 -and $fullSummary.Totals.UniqueModelHashes -eq 4272 -and $fullSummary.Totals.SharedModelHashes -eq 47)
+    Assert 'Full survey pins the blocked area inventory' ((@($fullSummary.BlockedAreas) -join ',') -ceq 'B01M73,B01M75,B02M02,B04M03,B08M03,D17M04,F21,H07')
     Assert 'Full survey verifies four shared AMBL variant pairs' ((@($fullSummary.Sources.SharedAmblPairs|ForEach-Object {$_.Area}) -join ',') -ceq 'O00a,O00b,O01a,O01b' -and $fullSummary.Sources.SharedAmblPairs[0].AmblSHA256 -ceq '6df207a62b6f666511e5cbe969daafff75bbc9ac53c307603fccacb41b1eaffd')
     $areaMap=@{}
     foreach($a in $fullSummary.Areas){$areaMap[$a.Area]=$a}
     Assert 'Full survey pins the duplicate-archive pair counts' ($areaMap['C04M10'].Supported -eq $true -and $areaMap['C04M10'].Counts.Declarations -eq 7 -and $areaMap['C04M10'].Counts.StoredModels -eq 7 -and $areaMap['C04M10'].Counts.UnattachedModels -eq 0 -and $areaMap['B06M03'].Counts.Declarations -eq 7 -and $areaMap['B06M03'].Counts.StoredModels -eq 7)
     Assert 'Full survey pins the missing-member areas' ($areaMap['D13M02'].Counts.MissingModelMembers -eq 1 -and $areaMap['M08M06'].Counts.MissingModelMembers -eq 1)
     Assert 'Full survey pins the unavailable-record area' ($areaMap['B01M08'].Counts.UnavailableRecords -eq 1)
-    Assert 'Full survey pins the blocked-anomaly areas and recovered O00a' ($areaMap['B01M75'].Supported -eq $false -and $areaMap['F20'].Supported -eq $false -and $areaMap['O00a'].Supported -eq $true -and $areaMap['O00a'].Counts.StoredModels -eq 15 -and $areaMap['O00a'].Counts.UnattachedModels -eq 1)
+    Assert 'Full survey pins the blocked-anomaly areas and recovered O00a' ($areaMap['B01M75'].Supported -eq $false -and $areaMap['F20'].Supported -eq $true -and $areaMap['F20'].Counts.UnavailableRecords -eq 0 -and $areaMap['O00a'].Supported -eq $true -and $areaMap['O00a'].Counts.StoredModels -eq 15 -and $areaMap['O00a'].Counts.UnattachedModels -eq 1)
+    $f20Slice=Get-Content -LiteralPath (Join-Path $fullOut 'areas\F20.json') -Raw|ConvertFrom-Json
+    $f20Bank=@($f20Slice.Area.Banks|Where-Object {$_.Name -ceq 'F020M00T1'})
+    Assert 'Full survey records the F20 bank alias visibly in the slice' ($f20Slice.Area.Supported -eq $true -and $f20Bank.Count -eq 1 -and $f20Bank[0].StoredName -ceq 'F20M00T1' -and $f20Bank[0].Aliased -eq $true -and $f20Bank[0].Stored -eq $true -and $f20Bank[0].Signature -ceq 'BTX0')
     Assert 'Full survey emits one hash-receipted slice per surveyed map file' (@($fullSummary.AreaFiles.PSObject.Properties).Count -eq 669 -and @(Get-ChildItem -LiteralPath (Join-Path $fullOut 'areas') -File -Filter '*.json').Count -eq 669)
     $stornway=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > C01M0001.obg','4d0d298fb614ad201cdf422c936e167b4824cf51a2f65154cfe59953ca9a8cfd',$token)
     Assert 'Stornway minimap source joins only the C01M0000 scene group' ($null -ne $stornway -and $stornway.Area -ceq 'C01' -and $stornway.Group -ceq 'C01M0000')
@@ -619,11 +696,12 @@ if(!$SkipFullSurvey){
     Assert 'Exception links reject mismatched source hashes' ($null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > D01M0101_MG.obg',('0'*64),$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F38M0001.obg',('0'*64),$token) -and $null -eq [DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > O00M0001.obg',('0'*64),$token))
     foreach($case in @(
         @('D17M0401','da5546295203d6a59e912ba3ba9fa484aa3fb42995f5a4c6e48e9b412f666b62','D17M04'),
-        @('F20M0001','923d91d5f129031a9f93c2ef815c9867253327a5721141844865a78856a2a78f','F20'),
         @('F21M0001','8b82b8dfa350c3ab48ee4b6a773c51f323f83395814424d458eb3da98b4969b9','F21'))){
         $link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,('data\pack_lv5\minimap.gp2 > '+$case[0]+'.obg'),$case[1],$token)
         Assert ("Blocked map "+$case[0]+" offers source evidence, not a 3D preview") ($link.Area -ceq $case[2] -and $link.Targets.Count -eq 1 -and !$link.Targets[0].Supported -and $link.Targets[0].Blocker -like 'Missing BMBL shared texture bank:*')
     }
+    $f20Link=[DqixAreaAssociationReader]::ResolveMap($PSScriptRoot,$fullOut,'data\pack_lv5\minimap.gp2 > F20M0001.obg','923d91d5f129031a9f93c2ef815c9867253327a5721141844865a78856a2a78f',$token)
+    Assert 'F20 minimap link is supported through the recorded bank alias' ($null -ne $f20Link -and $f20Link.Area -ceq 'F20' -and $f20Link.Group -ceq 'F20M0000' -and $f20Link.Targets.Count -eq 1 -and $f20Link.Targets[0].Supported -eq $true -and $null -eq $f20Link.Targets[0].Blocker)
     $duplicate=[DqixAreaAssociationReader]::Area($PSScriptRoot,$fullOut,'C04M10',$token)
     $duplicateModel=@($duplicate['ModelIndex']|Where-Object {@($_['Names']) -contains 'B06M0300'})
     Assert 'Viewer reader exposes both verified map files for a shared model hash' ($duplicateModel.Count -eq 1 -and (@($duplicateModel[0]['MapFiles']|ForEach-Object {$_['Area']}) -join ',') -ceq 'B06M03,C04M10' -and @($duplicate['Area']['Declarations']).Count -eq 7)
@@ -637,7 +715,8 @@ if(!$SkipFullSurvey){
     Assert-Window $fullText 'Full survey records the unstored D13M0203 member' '"Name":\s*"D13M0203"' @('"Kind":\s*"model"','"Member":\s*null') 500
     Assert-Window $fullText 'Full survey records the unstored m08M0600 member' '"Name":\s*"m08M0600"' @('"Kind":\s*"model"','"Member":\s*null') 500
     Assert-Window $fullText 'Full survey records the B01M0801 bank-mask anomaly' '"Name":\s*"B01M0801"' @('"Member":\s*\{','"Unavailable":\s*"BMDJ texture bank is not loaded by AMBL\."') 1600
-    Assert 'Full survey records the missing-bank anomalies' ($fullText.Contains('Missing BMBL shared texture bank: B01M61T1') -and $fullText.Contains('Missing BMBL shared texture bank: F020M00T1') -and $fullText.Contains('Missing BMBL shared texture bank: B07M73T1'))
+    Assert 'Full survey records the remaining missing-bank anomalies' ($fullText.Contains('Missing BMBL shared texture bank: B01M61T1') -and $fullText.Contains('Missing BMBL shared texture bank: B07M73T1') -and !$fullText.Contains('Missing BMBL shared texture bank: F020M00T1'))
+    Assert-Window $fullText 'Full survey records the F20 bank alias visibly in the manifest' '"Name":\s*"F020M00T1"' @('"StoredName":\s*"F20M00T1"','"Aliased":\s*true','"Stored":\s*true','"Signature":\s*"BTX0"') 700
     $inventoryHash='17BEC81A675609352A8975A6B8A94485786A97F892BA493DADA67D67CF1B1F5B'
     if(Test-Path -LiteralPath $inventory){
         if($protected[$inventory] -ceq $inventoryHash){
