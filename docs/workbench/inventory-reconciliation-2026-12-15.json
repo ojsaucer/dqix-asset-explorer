@@ -1,0 +1,666 @@
+{
+  "schema": "dqix-inventory-reconciliation",
+  "schemaVersion": 1,
+  "date": "2026-12-15",
+  "owner": "Agent 2 (Universal Inventory & Real-ROM Coverage Reconciliation)",
+  "status": "Real-data Verified",
+  "dataset": {
+    "rom": "Dragon Quest IX: Sentinels of the Starry Skies (USA) YDQE",
+    "romSha256": "a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32",
+    "romBytes": 268435456,
+    "gameCode": "YDQE",
+    "title": "DRAGONQUEST9",
+    "makerCode": "01",
+    "inventorySha256": "7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802",
+    "inventoryBytes": 71842743,
+    "summarySha256": "dc01556b60e4e5676280162da8966fe35cb5f21ad5d70f00144d7c2468c72c45",
+    "summaryBytes": 8313,
+    "schemaVersion": 1,
+    "kind": "dqix-universal-resource-inventory",
+    "producerCommit": "915b7ac8ee0d8f56a199c2769e6a277c8decb413",
+    "branch": "a2/inventory-reconciliation-2026-12-15",
+    "branchHeadAtMeasurement": "875b9f9c349aa1c476afa60535892ee0877b69d2",
+    "workspace": "accepted ws-a2 a5bbe96f69256d97/b-0cf8eb52468f",
+    "workspaceFiles": 7521,
+    "workspaceMatched": 7521,
+    "workspaceMismatch": 0,
+    "workspaceMissing": 0,
+    "workspaceUnmapped": 0,
+    "hardware": {
+      "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+      "cores": 6,
+      "logicalProcessors": 12,
+      "memoryBytes": 17009004544,
+      "os": "Microsoft Windows 11 Home 10.0.26300"
+    },
+    "method": "Read-only universal inventory driver on the real USA ROM; independent FAT/region/gap reslice in Python; full SHA-256 of every row through DqixResourceAccess; fresh historical census on the same ROM; contract identities checked over Entries and Summary."
+  },
+  "counts": {
+    "totalEntries": 104031,
+    "physicalFilesystemEntries": {
+      "romFileEntries": 7524,
+      "fatEntries": 7516,
+      "nonFatRegions": 8,
+      "workspaceFiles": 7521,
+      "combinedBothSurfaces": 15045,
+      "note": "Contract PFE: RomFileEntries is distinct top-level (Offset,Size) ranges with Layer=rom or region; WorkspaceFiles is distinct existing WorkspacePath files. The two surfaces are reported separately; combined is shown only because both are reported."
+    },
+    "nestedArchiveOccurrences": 89044,
+    "containerOccurrences": 8193,
+    "containerOccurrencesOpened": 8193,
+    "containerOccurrencesRefused": 0,
+    "containerKinds": {
+      "NARC": 6049,
+      "GPC2": 1671,
+      "PAC": 466,
+      "GPC1": 2,
+      "CountOffset": 5
+    },
+    "containersWithChildren": 8191,
+    "containersWithZeroMembers": 2,
+    "uniqueContentHashes": 55471,
+    "duplicateOccurrences": 48560,
+    "duplicateGroups": 7499,
+    "unknownResources": 8574,
+    "unknownGaps": 7463,
+    "unknownNonGap": 1111,
+    "unknownNonGapBytes": 295911,
+    "unknownTotalBytes": 12493493,
+    "unknownDetectedFormatUnknown": 8070,
+    "wrapperOnlyLz10": 504,
+    "refusedResources": 309,
+    "refusedBytes": 85410,
+    "refusedContainers": 0,
+    "unknownAndRefusedOverlap": 0,
+    "partiallyDiscoveredResources": 0,
+    "validSourceLocations": 104031,
+    "validSourceLocationPercent": 100.0,
+    "resourcesWithoutVerifiedSourceLocation": 0,
+    "unexploredBytes": 0,
+    "unexploredRegions": 0,
+    "unexploredPercent": 0.0,
+    "gapRows": 7463,
+    "gapBytes": 12197582,
+    "gapPercentOfRom": 4.543953,
+    "gapAllFFRows": 7462,
+    "gapAllFFBytes": 12181710,
+    "gapMixedRows": 1,
+    "gapNon00FFBytes": 185,
+    "bytePartition": {
+      "romBytes": 268435456,
+      "fatEntryBytes": 255277289,
+      "regionBytes": 960585,
+      "gapBytes": 12197582,
+      "overlapBytes": 0,
+      "coveredBytes": 256237874,
+      "matches": true
+    },
+    "extraction": {
+      "workspace": 7521,
+      "onDemand": 96510,
+      "mismatch": 0,
+      "unavailable": 0
+    },
+    "depth": {
+      "maxDepth": 3,
+      "guard": 16,
+      "histogram": {
+        "0": 14987,
+        "1": 78824,
+        "2": 4192,
+        "3": 6028
+      }
+    },
+    "identification": {
+      "identified": 34650,
+      "probable": 60807,
+      "unknown": 8574
+    },
+    "parsing": {
+      "parsed": 8193,
+      "validated": 30574,
+      "refused": 309,
+      "notAttempted": 64955
+    },
+    "detectionConfidence": {
+      "confirmed": 34650,
+      "probable": 60807,
+      "none": 8070,
+      "wrapperOnly": 504
+    }
+  },
+  "contractIdentities": [
+    {
+      "id": "TE",
+      "rule": "TE == RomFiles + ArchiveMembers + NonFatRegions + Gaps",
+      "actual": "104031 == 7516 + 89044 + 8 + 7463",
+      "pass": true
+    },
+    {
+      "id": "NAO",
+      "rule": "NAO == Layers.ArchiveMembers",
+      "actual": "89044 == 89044",
+      "pass": true
+    },
+    {
+      "id": "CO",
+      "rule": "CO == Containers.Opened + Containers.Refused",
+      "actual": "8193 == 8193 + 0",
+      "pass": true
+    },
+    {
+      "id": "DO",
+      "rule": "DO == TE - UniqueContents",
+      "actual": "48560 == 104031 - 55471",
+      "pass": true
+    },
+    {
+      "id": "UR",
+      "rule": "UR splits into gaps plus non-gap unknown rows",
+      "actual": "8574 == 7463 + 1111",
+      "pass": true
+    },
+    {
+      "id": "RR",
+      "rule": "RR <= TE; unknown and refused overlap counted explicitly",
+      "actual": "309 <= 104031; overlap 0",
+      "pass": true
+    },
+    {
+      "id": "PDR",
+      "rule": "PDR <= RR only for refused container rows",
+      "actual": "0 <= 309; no refused container rows",
+      "pass": true
+    },
+    {
+      "id": "VSL",
+      "rule": "VSL == TE in a complete inventory",
+      "actual": "104031 == 104031",
+      "pass": true
+    },
+    {
+      "id": "UUR",
+      "rule": "CoveredBytes + GapBytes == RomBytes; OverlapBytes == 0; UnexploredBytes == 0; Matches == true",
+      "actual": "256237874 + 12197582 == 268435456; overlap 0; unexplored 0; matches true",
+      "pass": true
+    }
+  ],
+  "sourceVerification": {
+    "directRomSlice": {
+      "checked": 14987,
+      "matched": 14987,
+      "failures": 0,
+      "byLayer": {
+        "rom": 7516,
+        "region": 8,
+        "gap": 7463
+      }
+    },
+    "fullHashThroughDqixResourceAccess": {
+      "checked": 104031,
+      "hashOk": 104031,
+      "failures": 0,
+      "bytesHashed": 547648458
+    },
+    "parentSourceRelationship": {
+      "valid": 104031,
+      "percent": 100.0,
+      "errors": 0,
+      "memberNamesWithPathSeparator": 296,
+      "entriesWithoutParent": 14987,
+      "entriesWithParent": 89044
+    },
+    "partition": {
+      "romBytes": 268435456,
+      "fatEntryBytes": 255277289,
+      "regionBytes": 960585,
+      "gapBytes": 12197582,
+      "overlapBytes": 0,
+      "coveredBytes": 256237874,
+      "unexploredBytes": 0,
+      "matches": true
+    },
+    "failures": []
+  },
+  "duplicates": {
+    "uniqueContents": 55471,
+    "duplicateOccurrences": 48560,
+    "duplicateGroups": 7499,
+    "maxGroupOccurrences": 968,
+    "duplicateOccurrencesByLayer": {
+      "rom": 560,
+      "member": 40713,
+      "gap": 7287,
+      "region": 0
+    },
+    "uniqueContentsByLayer": {
+      "rom": 6980,
+      "member": 48351,
+      "gap": 176,
+      "region": 8
+    },
+    "duplicateGroupsLayerMix": {
+      "rom": 100,
+      "rom+member": 44,
+      "member": 7215,
+      "gap": 140
+    },
+    "totalOccurrenceBytes": 547648458,
+    "uniqueContentBytes": 457297404,
+    "redundantOccurrenceBytes": 90351054,
+    "duplicateLinksMissing": 0,
+    "duplicateLinksInvalid": 0,
+    "topGroups": [
+      {
+        "sha256": "6acf95f515743e1c0485d811685cbf247857ba14c40318f2142915fe89a666f6",
+        "occurrences": 968,
+        "size": 18,
+        "bytes": 17424,
+        "redundantBytes": 17406,
+        "primaryId": "gap:0x04447FEE",
+        "primaryPath": "unreferenced/0x04447FEE..0x04448000",
+        "layers": {
+          "gap": 968
+        },
+        "categories": {
+          "unreferenced": 968
+        }
+      },
+      {
+        "sha256": "16a615000a63db80c6bd8a9be4fd4b5914405703f7edd78d65e926a67caacd3a",
+        "occurrences": 311,
+        "size": 96,
+        "bytes": 29856,
+        "redundantBytes": 29760,
+        "primaryId": "fat:7124!41",
+        "primaryPath": "data/data/scenario/R01C0.gp2!207_en.bin",
+        "layers": {
+          "member": 311
+        },
+        "categories": {
+          "text": 311
+        }
+      },
+      {
+        "sha256": "19ac9f503f850fa56f1048fd3163e6c7e7f933621f380159fb573a89f2b75c05",
+        "occurrences": 311,
+        "size": 112,
+        "bytes": 34832,
+        "redundantBytes": 34720,
+        "primaryId": "fat:7124!51",
+        "primaryPath": "data/data/scenario/R01C0.gp2!207_fr.bin",
+        "layers": {
+          "member": 311
+        },
+        "categories": {
+          "text": 311
+        }
+      },
+      {
+        "sha256": "3c5a9e5c2979e3ee70935826e3178ff9d09cc29faabd8b0e29550f0b5a0c51ad",
+        "occurrences": 311,
+        "size": 96,
+        "bytes": 29856,
+        "redundantBytes": 29760,
+        "primaryId": "fat:7124!1",
+        "primaryPath": "data/data/scenario/R01C0.gp2!207_es.bin",
+        "layers": {
+          "member": 311
+        },
+        "categories": {
+          "text": 311
+        }
+      },
+      {
+        "sha256": "d521d15a0f63c5dd56f5d6b90da2cb39d3efa2e22f6a08805a801283cd125151",
+        "occurrences": 311,
+        "size": 96,
+        "bytes": 29856,
+        "redundantBytes": 29760,
+        "primaryId": "fat:7124!10",
+        "primaryPath": "data/data/scenario/R01C0.gp2!207_de.bin",
+        "layers": {
+          "member": 311
+        },
+        "categories": {
+          "text": 311
+        }
+      },
+      {
+        "sha256": "ea97bd10f05943676464500256951f4e1b2532deeffb1ddb1e48aeda7b12b526",
+        "occurrences": 311,
+        "size": 112,
+        "bytes": 34832,
+        "redundantBytes": 34720,
+        "primaryId": "fat:7124!57",
+        "primaryPath": "data/data/scenario/R01C0.gp2!207_it.bin",
+        "layers": {
+          "member": 311
+        },
+        "categories": {
+          "text": 311
+        }
+      },
+      {
+        "sha256": "a02c7a228ec02a8b994a3d4d34df006dfa47f8f70c8c496f1ed833030d7d2966",
+        "occurrences": 250,
+        "size": 16,
+        "bytes": 4000,
+        "redundantBytes": 3984,
+        "primaryId": "fat:3722!1",
+        "primaryPath": "data/data/event/ev01350.gp2!ev01350_de.bin",
+        "layers": {
+          "member": 250
+        },
+        "categories": {
+          "unknown": 250
+        }
+      },
+      {
+        "sha256": "011358c2c3a459ef66f8b9ed823f5e390c204ebc832ac0fca9eb1579dc70461f",
+        "occurrences": 240,
+        "size": 64,
+        "bytes": 15360,
+        "redundantBytes": 15296,
+        "primaryId": "fat:7124!23",
+        "primaryPath": "data/data/scenario/R01C0.gp2!212_es.bin",
+        "layers": {
+          "member": 240
+        },
+        "categories": {
+          "text": 240
+        }
+      },
+      {
+        "sha256": "4860c793658d72ca78a5e4b9414341a0c0e7169c0d2e0a28cc5b2d03a3d38702",
+        "occurrences": 223,
+        "size": 176,
+        "bytes": 39248,
+        "redundantBytes": 39072,
+        "primaryId": "fat:6451!0!0",
+        "primaryPath": "data/data/pack_lv5/enemy.gp2!z065a_f.mon!z065a_f.bact",
+        "layers": {
+          "member": 223
+        },
+        "categories": {
+          "battle-action": 223
+        }
+      },
+      {
+        "sha256": "b785bdc93c624e42e657229dccff5903187e3f6c11684eb685c0851ec881bac5",
+        "occurrences": 214,
+        "size": 348,
+        "bytes": 74472,
+        "redundantBytes": 74124,
+        "primaryId": "gap:0x046F48A4",
+        "primaryPath": "unreferenced/0x046F48A4..0x046F4A00",
+        "layers": {
+          "gap": 214
+        },
+        "categories": {
+          "unreferenced": 214
+        }
+      }
+    ]
+  },
+  "unknownAndRefused": {
+    "unknownByLayer": {
+      "member": 1105,
+      "rom": 6,
+      "gap": 7463
+    },
+    "unknownNonGapByCategoryFormatConfidence": {
+      "unknown|LZ10|wrapper-only": 504,
+      "unknown|unknown|none": 607
+    },
+    "unknownNonGapByExtension": {
+      ".bats": 504,
+      ".bin": 342,
+      ".svn-base": 259,
+      "(none)": 6
+    },
+    "unknownNonGapNotes": {
+      "version-control leftover; not a game resource": 265,
+      "none": 846
+    },
+    "unknownWrapperBytes": 132069,
+    "unknownRawBytes": 163842,
+    "refusedByLayerCategoryFormat": {
+      "member|script|BMED": 12,
+      "member|script|BMMP": 283,
+      "member|script|DAT": 13,
+      "rom|sound-defines|SADL": 1
+    },
+    "refusedMessages": {
+      "refused: type byte is not LZ10.": 304,
+      "refused: declared decoded size is below the payload header.": 4,
+      "refused: no #def header.": 1
+    },
+    "refusedBytesByFormat": {
+      "BMMP": 52176,
+      "DAT": 31421,
+      "BMED": 1568,
+      "SADL": 245
+    },
+    "unknownAndRefusedOverlap": 0
+  },
+  "gaps": {
+    "gapRows": 7463,
+    "gapBytes": 12197582,
+    "gapPercentOfRom": 4.543953,
+    "allFFRows": 7462,
+    "allFFBytes": 12181710,
+    "allZeroRows": 0,
+    "mixedRows": 1,
+    "byteComposition": {
+      "0xFF": 12181711,
+      "0x00": 15686,
+      "other": 185
+    },
+    "mixedGap": {
+      "id": "gap:0x00000200",
+      "offset": 512,
+      "size": 15872,
+      "sha256": "34b5967471aa480e7634bb7cbd5efc8a7b2c234306ed836cd789eb5448b1cfbf",
+      "zeroBytes": 15686,
+      "ffBytes": 1,
+      "otherBytes": 185,
+      "non00FFRunsRelative": [
+        [
+          316,
+          20
+        ],
+        [
+          376,
+          40
+        ],
+        [
+          3456,
+          13
+        ],
+        [
+          3470,
+          20
+        ],
+        [
+          3491,
+          29
+        ],
+        [
+          3521,
+          63
+        ]
+      ]
+    },
+    "largestGaps": [
+      {
+        "id": "gap:0x0F5F7C3C",
+        "offset": 257915964,
+        "size": 10519492,
+        "sha256": "0c6235d9aa3e26ca830eafba5a33581830784a91478b8ebc10237f7fa449705e",
+        "signature": "0xFFFFFFFF",
+        "allFF": true
+      },
+      {
+        "id": "gap:0x00000200",
+        "offset": 512,
+        "size": 15872,
+        "sha256": "34b5967471aa480e7634bb7cbd5efc8a7b2c234306ed836cd789eb5448b1cfbf",
+        "signature": "0x00000000",
+        "allFF": false
+      },
+      {
+        "id": "gap:0x0012BE04",
+        "offset": 1228292,
+        "size": 508,
+        "sha256": "c5298fa426e927387dafeee13f558f4a0a517c7f3fafaf4c7e1df7f95662a42c",
+        "signature": "0xFFFFFFFF",
+        "allFF": true
+      },
+      {
+        "id": "gap:0x04B3D004",
+        "offset": 78893060,
+        "size": 508,
+        "sha256": "c5298fa426e927387dafeee13f558f4a0a517c7f3fafaf4c7e1df7f95662a42c",
+        "signature": "0xFFFFFFFF",
+        "allFF": true
+      },
+      {
+        "id": "gap:0x04E7DA04",
+        "offset": 82303492,
+        "size": 508,
+        "sha256": "c5298fa426e927387dafeee13f558f4a0a517c7f3fafaf4c7e1df7f95662a42c",
+        "signature": "0xFFFFFFFF",
+        "allFF": true
+      }
+    ]
+  },
+  "censusComparison": {
+    "censusRows": 70211,
+    "censusByLayer": {
+      "rom": 7516,
+      "member": 62695
+    },
+    "censusUniqueContents": 54463,
+    "censusRootUniqueContents": 6980,
+    "censusMemberUniqueContents": 47526,
+    "censusTotalOccurrenceBytes": 487482319,
+    "censusRootBytes": 255277289,
+    "censusMemberBytes": 232205030,
+    "censusRootContainersRecognized": 5924,
+    "censusContainersExpandedWithChildren": 7259,
+    "censusContainersExpandedZeroChild": 1,
+    "censusContainersExpandedTotal": 7260,
+    "censusContainersRefused": 10,
+    "censusCycleStops": 570,
+    "censusArchiveRefusals": 189,
+    "censusArchiveRefusalMessages": {
+      "LZ10 wrapper refused": 179,
+      "PAC filename lacks a NUL terminator.": 10
+    },
+    "inventoryTotalEntries": 104031,
+    "inventoryMembers": 89044,
+    "inventoryRegions": 8,
+    "inventoryGaps": 7463,
+    "differenceTotal": 33820,
+    "differenceMembers": 26349,
+    "differenceRegions": 8,
+    "differenceGaps": 7463,
+    "memberDifferenceByCause": {
+      "census content-hash repeat skip": {
+        "containers": 570,
+        "rootContainers": 516,
+        "memberContainers": 54,
+        "children": 24657
+      },
+      "nested PAC not recursed by census": {
+        "containers": 340,
+        "children": 1465
+      },
+      "census PAC NUL refusal": {
+        "containers": 10,
+        "children": 112
+      },
+      "census root/nested recognition limit": {
+        "containers": 8,
+        "rootContainers": 4,
+        "nestedContainers": 4,
+        "children": 30
+      },
+      "count+offset unsupported by census": {
+        "containers": 5,
+        "children": 85
+      }
+    },
+    "containersNotOpenedByCensus": 933,
+    "rootContainers": 5928,
+    "rootContainersRecognized": 5924,
+    "rootContainersUnrecognized": 4,
+    "rootContainersUnrecognizedList": [
+      {
+        "id": "fat:73",
+        "path": "data/data/ani/bg_qm.pac",
+        "kind": "PAC",
+        "reason": "census IsPac requires printable ASCII name; name bytes are non-ASCII"
+      },
+      {
+        "id": "fat:6365",
+        "path": "data/data/menu/bg_lv5.pac",
+        "kind": "PAC",
+        "reason": "census IsPac requires printable ASCII name; name bytes are non-ASCII"
+      },
+      {
+        "id": "fat:3239",
+        "path": "data/data/effect/ev99_liner.gp1",
+        "kind": "GPC1",
+        "reason": "packed .gp1; census Unpack handles only LZ10"
+      },
+      {
+        "id": "fat:3240",
+        "path": "data/data/effect/ev99_ship.gp1",
+        "kind": "GPC1",
+        "reason": "packed .gp1; census Unpack handles only LZ10"
+      }
+    ],
+    "uniqueComparison": {
+      "census": 54463,
+      "inventory": 55471,
+      "overlap": 54463,
+      "censusOnly": 0,
+      "inventoryOnly": 1008,
+      "inventoryOnlyMembers": 824,
+      "inventoryOnlyGaps": 176,
+      "inventoryOnlyRegions": 8,
+      "inventoryOnlyMemberByCause": {
+        "nested PAC not recursed by census": 705,
+        "census PAC NUL refusal": 60,
+        "census root/nested recognition limit": 26,
+        "count+offset unsupported by census": 33
+      }
+    },
+    "bytesComparison": {
+      "census": 487482319,
+      "inventory": 547648458,
+      "difference": 60166139,
+      "differenceMembers": 47007972,
+      "differenceRegions": 960585,
+      "differenceGaps": 12197582
+    },
+    "oldDocumentationNote": "The older 26,264 hidden-member figure equals 26,349 inventory-only members minus the 85 count+offset children. The older 514/558 container-row figures are not the same measure as the exact 570 content-repeat containers (516 root + 54 member) measured here.",
+    "reconciliation": "70211 census rows + 26349 member occurrences + 8 regions + 7463 gaps = 104031 inventory entries"
+  },
+  "contractDiscrepancies": [
+    {
+      "contract": "docs/specs/resource-accounting-contract.md at 875b9f9",
+      "issue": "The contract names fat:7514!0 through fat:7514!4 as refused PAC rows with 85 unlisted children (PDR known real-ROM case).",
+      "evidence": "Current producer at 915b7ac parses all five as CountOffset containers; all 85 children are inventory rows; all 85 hashes pass DqixResourceAccess. Inventory summary: Containers.Discovered=8193, Opened=8193, Refused=0; CountOffset=5; 85 child rows.",
+      "proposedChange": "Remove the stale known case; set PDR=0 for this producer; update contract sections 2, 4 and 6; add Summary.PartiallyDiscoveredEntries in the next schema revision."
+    },
+    {
+      "contract": "docs/specs/resource-accounting-contract.md at 875b9f9",
+      "issue": "The contract baseline says 915b7ac and the next summary revision must add PFE/PDR/VSL/UUR fields; SchemaVersion 1 still lacks them.",
+      "evidence": "Branch head is 875b9f9 (docs-only contract commit); inventory SchemaVersion 1 has no PhysicalFilesystemEntries, PartiallyDiscoveredEntries, ValidSourceLocations, UnexploredBytes or UnexploredRegions fields. This report derives them from Entries and BytePartition.",
+      "proposedChange": "Update the baseline to the current canonical head and add the five summary fields in the next schema revision; do not change SchemaVersion 1 output for this milestone."
+    }
+  ]
+}
