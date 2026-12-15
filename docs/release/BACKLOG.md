@@ -12,6 +12,10 @@ Owner key: A1 integration, A2 readers, A3 window, A4 QA.
   refused `master` (GitHub: the current branch; GitLab: protected, and its message says to use the web
   interface). 12 local refs stay because a worktree still checks them out. Every `archive/*` snapshot,
   the four `v1/0x` branches, `phase0/a2-model-line` and the two checkpoints were kept.
+- Ten stale worktrees and their ten local branches were removed, freeing about 3.1 GiB. Two
+  stopped with unsaved work and keep both their worktree and branch: `v1/06-desktop` (one modified
+  `src/DqixDesktop/DqixTextureViewer.cs`) and `v1/07-multimedia` (two modified audio sources and five
+  untracked audio scripts).
 
 ## Branch audit, 2026-12-14: one canonical branch, nothing useful stranded
 
