@@ -6,13 +6,15 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
-## Current status, 2026-12-15 (head `be5faea`)
+## Current status, 2026-12-15 (source head `6ed0f54`; artifact head `915b7ac8`, code `be5faea`)
 
 - Phase 1 Universal Resource Access is merged: the universal resource inventory (`d61e9d4` via `eb7d8f8`), the `inventory` stage writing `universal-inventory.json`, and the All Files page (`2cfa730` via `8a5c6f4`). `Test-DqixAllFilesPage.ps1` is in the ROM-free gate at 139 suites and uses a synthetic fixture; real-workspace counts are not part of the gate.
+- Shared resource accounting contract is at `docs/specs/resource-accounting-contract.md` (`875b9f9`). `6ed0f54` adds preparation receipt metadata (`PreparationVersion`, inventory SHA-256/schema/entry count/generation time/summary path+hash), the JUnit gate report (`-JunitPath`, CI upload), and clear required vs optional manual CI comments with `build:linux-portable` `allow_failure: true`. See `docs/workbench/universal-inventory-all-files-2026-12-15.md` and `docs/workbench/gitlab-ci-reporting-2026-12-15.md`.
+- Baseline portable exe is `DQIXAssetExplorer-915b7ac8ee0d.exe` from pipeline `3201808107` (#105): 299,823,958 bytes, SHA-256 `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279`, built from code commit `be5faea` plus documentation-only `915b7ac8`. Release evidence checklist: `docs/release/RELEASE-EVIDENCE-CHECKLIST.md`.
 - The area model manifest is built in C# during preparation and startup at `4da485b` (merged `bd7d3d8`). The F20 bank alias changes blocked areas from 9 to 8. See `docs/workbench/area-model-manifest-2026-12-15.md`.
 - Gate speed and named load metrics are in `5b7d143` (merged `e14e5ca`, measurements `be5faea`): 139 suites, 14 skip reports from 13 suites in the latest CI gate, helper compile cache `DQIX_COMPILE_CACHE`. See `docs/workbench/load-metrics-2026-12-15.md` and `docs/workbench/helper-compile-cache.md`.
 - The preparation recovery receipt defect is closed at `62a4ad8` (merged `f55f40c`); `Test-DqixPreparationRecovery.ps1` is in the gate and skips only when the desktop Release DLL is absent, as in the clean CI test job.
-- Still open: clean-room gate (not run), `accept` CI stage (not run), transport/distribution decision, second movie decoder, and independent real-workspace proof of the All Files counts outside the ROM-free gate.
+- Still open: clean-room gate (not run), `accept` CI stage (not run), transport/distribution decision, second movie decoder, real-ROM verification of inventory and new receipt fields in a fresh workspace (the accepted workspace `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`), schema v2 summary fields for PFE/PDR/VSL/unexplored accounting, and CI verification of the `6ed0f54` pipeline and artifact.
 
 ## Phase 0 audit and current direction, 2026-12-15
 

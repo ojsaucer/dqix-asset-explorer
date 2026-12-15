@@ -6,6 +6,12 @@ map is `docs/README.md`.
 
 ## Current notes
 
+- [universal-inventory-all-files-2026-12-15.md](universal-inventory-all-files-2026-12-15.md)
+  — Universal Inventory and All Files workflow, preparation receipt fields,
+  guarantees and limits; links the shared accounting contract.
+- [gitlab-ci-reporting-2026-12-15.md](gitlab-ci-reporting-2026-12-15.md) — why
+  GitLab showed zero test cases, the JUnit gate report implementation and the
+  required vs optional manual job split.
 - [load-metrics-2026-12-15.md](load-metrics-2026-12-15.md) — fixed names for load
   metrics (`load.*`), the earlier-name mapping, local gate before/after measurements,
   CI gate measurements and load timings.

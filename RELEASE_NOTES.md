@@ -1,10 +1,13 @@
 # Dragon Quest IX Asset Explorer V1.0
 
-> Current status (2026-12-15): canonical head `be5faea`, pipeline `3201576581`, artifact
-> `C:\ci\artifacts\DQIXAssetExplorer-be5faea614c9.exe` (299,823,958 bytes, SHA-256
-> `a3b46d3739d5684a3379e7a21245dd72a3c5cbe64af132c5becb3b7a704ccbe6`). Release truth:
-> `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`; documentation map:
-> `docs/README.md`.
+> Current status (2026-12-15): baseline artifact head `915b7ac8` (code commit
+> `be5faea` plus documentation only), pipeline `3201808107` (#105), artifact
+> `C:\ci\artifacts\DQIXAssetExplorer-915b7ac8ee0d.exe` (299,823,958 bytes, SHA-256
+> `d1d283336197f04846e22e940e3c1ccec7507f3365a0cc488f564f066641f279`). Later
+> canonical source head `6ed0f54` adds receipt metadata, a JUnit gate report and CI
+> separation; no portable exe for it is verified yet. Release truth:
+> `docs/release/STATUS.md`, `docs/release/BUILD-RECEIPT.md` and
+> `docs/release/RELEASE-EVIDENCE-CHECKLIST.md`; documentation map: `docs/README.md`.
 
 ## What this is
 
@@ -27,19 +30,25 @@ data is out of scope.
 
 ## How to run it
 
+Get the portable exe named in
+[docs/release/RELEASE-EVIDENCE-CHECKLIST.md](docs/release/RELEASE-EVIDENCE-CHECKLIST.md)
+from the canonical GitLab repository `https://gitlab.com/ojsauce-group2/dqix-asset-explorer`.
 Prepare the workspace once. Replace the path with your own ROM:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Prepare-DqixWorkspace.ps1 -RomPath "D:\Games\dqix.nds"
+DQIXAssetExplorer.exe -Prepare "D:\Games\dqix.nds" -Workspace "D:\DQIXData" -NoOpen
 ```
 
 Then start the viewer:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\Start-DqixTextureViewer.ps1 -RomPath "D:\Games\dqix.nds"
+DQIXAssetExplorer.exe -Workspace "D:\DQIXData"
 ```
 
-You can also start the viewer with no ROM path. It asks for a prepared workspace.
+You can also start the viewer with no workspace path. It asks for a prepared workspace.
+The All Files page lists every universal inventory entry; see the
+[Universal Inventory and All Files workflow](docs/workbench/universal-inventory-all-files-2026-12-15.md)
+for what it can and cannot guarantee.
 
 ## What it supports
 
@@ -53,6 +62,7 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
 | Text: `str_*.bin` string tables | string count, block size, encoding, and the strings in order | original bytes, UTF-8 text, JSON |
 | Movies: `MODS` | frame count, size, rate, codec, keyframe table; preview and playback through the bundled FFmpeg Mobiclip decoder | the original container, frame-table JSON, one native slice per keyframe span, and MP4 (`256x192` or `768x576`, BT.601) |
 | Map archives: `.ambl` / `.amdj` | each member named for what it is: geometry block, `.dat` text, texture set with its count; `.amdj` models open like any model | members as original bytes, plus the model and texture exports above |
+| Universal Inventory / All Files | every discovered entry with source location, identification and extraction availability; unknown and refused resources stay visible | original bytes where available; gaps and refused container rows are reported, not hidden |
 | Anything else | its size and four signature bytes, and that there is no reader for it | its original bytes, unchanged |
 
 ## Fixed in this release
@@ -82,9 +92,15 @@ You can also start the viewer with no ROM path. It asks for a prepared workspace
   six retail files and the exporter passes `-an`, so sound is not exported.
 - **Text strings have no slot binding.** Strings come out in table order. The tool does not know
   which string belongs to which menu or dialogue slot.
+- **Universal Inventory is not a completeness proof.** Schema v1 leaves partly discovered,
+  valid-source-location and unexplored summary fields for the next revision; unknown rows and
+  refused containers (for example `fat:7514!0..4` with 85 unlisted children on the retail ROM)
+  remain explicit. The baseline exe predates the new inventory receipt fields, and the accepted workspace
+  `b-0cf8eb52468f` predates `UNIVERSAL_INVENTORY`; a fresh preparation is needed for real-ROM
+  inventory evidence.
 - **Windowed acceptance is limited.** Jay's 2026-12-15 visual check accepted the Movies cycle on
   `aed6aa4` by name and SHA-256. Other screens are covered by automated tests; no full windowed
-  acceptance of every screen was recorded on `be5faea`.
+  acceptance of every screen was recorded on `915b7ac8`.
 
 ## Not supported
 
