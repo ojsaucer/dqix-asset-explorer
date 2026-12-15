@@ -52,6 +52,9 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 try {
     $process = Start-Process -FilePath $ExePath -ArgumentList @('-Prepare', $RomPath, '-Workspace', $workspace, '-NoOpen') `
         -PassThru -NoNewWindow -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    # Touch the process handle before it exits. Without this, Windows PowerShell 5.1 can leave
+    # Process.ExitCode empty on a Start-Process -PassThru object after WaitForExit(timeout).
+    $null = $process.Handle
     if (!$process.WaitForExit($TimeoutMinutes * 60000)) {
         try { $process.Kill() } catch { }
         throw ("Preparation timed out after {0} minutes; see {1}" -f $TimeoutMinutes, $outLog)

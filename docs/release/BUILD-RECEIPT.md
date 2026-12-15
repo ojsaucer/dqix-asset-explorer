@@ -2,7 +2,63 @@
 
 One receipt per canonical head. Older figures keep their own commit.
 
-## Latest artifact head `178ddad67bdacfb606b1cbc426c2bbab4331a916`, 2026-12-15
+## Latest artifact head `e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`, 2026-12-15
+
+| Field | Value |
+|---|---|
+| Date | 2026-12-15 |
+| Branch | `release/v1.0-integration` (canonical) |
+| Source/artifact commit | `e0faa896b350ce87a3aece02ceb1c2d694ceb0d4` (merge of `fix/bundled-apicula-toolpath` at `ceefbbd931a560fa2549b1aea54ad787c68ddd75` into `f902aef6685da9b6931f0ab587b10154a5a35fe4`; fixes finding F1) |
+| Build path | `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe` |
+| Size | 299,832,150 bytes |
+| SHA-256 | `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9` |
+| VersionReport | `1.0.0+e0faa896b350.e0faa896b350ce87a3aece02ceb1c2d694ceb0d4` |
+| `-Version` output | `DQIX Asset Explorer 1.0.0+e0faa896b350.e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`; `path: C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`; `sha256: 9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`; exit 0 |
+| Built by | job `19013744753` `package:portable`, pipeline `3204467050`, on the Windows runner `dqix-windows-jay-pc`; `dist/artifact.json` says commit `e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`, `BuiltAtUtc` `2026-12-15T21:59:32Z`, .NET SDK `10.0.405`, schema 1 |
+| Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with apicula and FFmpeg inside |
+| Use | Supersedes `178ddad67bda` for fresh preparation. Jay passed the 13-step GUI checklist on `178ddad67bda`; the UI code here is the same, but fresh preparation now shows the restored Nitro textures and the full 16,026 / 21,042 counts, so a checklist re-run on this exact file is recommended before calling it Manually Accepted |
+| Later record | A later records commit adds this receipt and corrects only the new check script's exit-code capture; executable code is the same as `e0faa89`, and the exe commit string stays `e0faa89` |
+
+### Pipeline `3204467050` of this head
+
+| Job | Id | Duration | Result |
+|---|---|---|---|
+| `docs:check` | not scheduled | - | this merge changes no `docs/**/*` or `*.md` file, so the job rule does not add it; local `ci/Run-DqixPipeline.ps1 -Stage docs` passed on the final records commit |
+| `smoke:runner` | `19013744749` | 42.570 s | success |
+| `validate:repository` | `19013744750` | 66.711 s | success |
+| `build:desktop` | `19013744751` | 49.476 s | success |
+| `test:rom-free-gate` | `19013744752` | 1557.213 s | success; PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0; gate metric total 1,517,153 ms; `GATE-END|2026-12-15T14:55:22.8273482-07:00|1517153|JAY`; writes/verifies `dist/gate-junit.xml` and uploads it as the JUnit report. The longer duration is measured under two concurrent headless real-ROM preparations on the same PC |
+| `package:portable` | `19013744753` | 269.719 s | success; `dist/artifact.json` records commit `e0faa896b350...`, size 299,832,150, SHA-256 `9ae4d9ef...d3a9` |
+| `build:linux-portable` | not started | - | manual optional job; no GitLab API token on this PC |
+| `accept:release` | not run | - | manual tag-only human gate |
+
+### F1 fix and checks on this head
+
+- **Cause:** `CandidateNitro.ReadInfoBatch` in `src/DqixDesktop/Preparation/CandidateNitro.cs` looked for `apicula.exe` at `sourceRoot\apicula-latest-windows\apicula.exe`. A single-file release exe has source root `C:\ci\artifacts\` with no apicula beside it, so it never used the verified copy that automatic preparation extracts into `<workspace>\Runtime\tools\apicula-latest-windows\apicula.exe`. The `178ddad` fresh run (reproduced on the real ROM at `C:\Users\johnn\Desktop\v1-acceptance\a1-apicula-2026-12-15\repro-178ddad.log`, exit 0, `Complete: True`) ended at 9,505 assets / 11,821 occurrences, 11,879 candidate rows / 16,681 review rows / 11,879 images, and 5,111 review rows saying `The Nitro metadata tool could not be started`. Its 2D summary matched the accepted workspace exactly (77,359 inputs, 79,365 files, 11,326 PNGs, 0 failed, 77,765 unresolved), the area model manifest totals matched, and the inventory was the same 104,031 entries / 8,191 parsed containers. The count gap has one cause: the missing Nitro half.
+- **Fix:** resolve apicula with `DqixRuntimeLayout.FindConverter(DqixRuntimeLayout.Workspace, sourceRoot)`, then with the build folder's `Runtime\tools`, and verify the found file against the pinned SHA-256 `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`; the existing missing-tool text is unchanged. `DqixDesktop.csproj` now embeds apicula unconditionally and stops the build when the pinned binary is missing. The allowed bundled-helper list and checksum rule are unchanged: apicula and ffmpeg only.
+- **Check:** new `Test-DqixFreshPreparationCounts.ps1` runs the shipped exe headlessly with `-Prepare <rom> -Workspace <root>\ws -NoOpen` into a new root and fails unless exit is 0, `Complete: True`, 12 `executed` stage receipts, no `INCOMPLETE.txt`, checkpoint `Status: validated` and `ArtifactValidated: true` with exactly 16,026 `CanonicalAssets` and 21,042 `Occurrences`, pinned apicula in `<ws>\Runtime\tools`, and zero missing-tool rows in `TEXTURE_CONTEXT\review.csv`. `Test-DqixCleanRoom.ps1` now also rejects any count other than 16,026 / 21,042 and any missing-tool review row. Both scripts are registered `fresh-rom`, `Gate: false`.
+- **Fresh real-ROM result:** the `e0faa896b350` exe prepared a new workspace from the real ROM with `Complete: True`, 12 executed stages (extraction 142.6 s, fonts 39.6 s, symbols 33.2 s, textures 1722.6 s, 2d 482.2 s, maps 3.9 s, candidates 619.7 s, context 3.8 s, metadata 24.1 s, library 582.7 s, checkpoint 278.5 s, inventory 24.2 s; 3,983.1 s total under concurrent load). Result: 16,026 assets, 21,042 occurrences, 16,026 verified copies, 21,171 candidate rows, 12,520 review rows, 21,127 candidate images, zero missing-tool rows, pinned apicula in `Runtime\tools`, and 104,031 inventory entries / 8,191 parsed containers. `Test-DqixFreshPreparationCounts.ps1` passed all its checks on a second fresh root.
+
+### Verification on this head
+
+| Check | Result |
+|---|---|
+| Local artifact check | `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe` exists, 299,832,150 bytes, SHA-256 `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9`, ProductVersion `1.0.0+e0faa896b350.e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`; `-Version` exited 0 with the output above |
+| Pipeline artifact metadata | `C:\ci\builds\fRxsGaO6U\0\ojsauce-group2\dqix-asset-explorer\dist\artifact.json` matches the copied exe: commit `e0faa896b350ce87a3aece02ceb1c2d694ceb0d4`, 299,832,150 bytes, SHA-256 and VersionReport agree; schema 1 |
+| Gate evidence | Runner log records all five automatic jobs success with the durations above; gate log `C:\Users\johnn\AppData\Local\Temp\dqix-pipeline-gate-66ba00d5bc184c98a0f46fb011180190.log` and `dist\gate-summary.txt` record PASS all 139 suites, 0 failures, 14 skip reports from 13 suites, exit 0, commit `e0faa896b350...`, total 1,517,153 ms on `JAY`. `Test-DqixPreparationRecovery.ps1` skipped in clean CI because the desktop Release DLL was absent; skipped is not passed |
+| Test registry | PASS: 2,973 registry checks (257 scripts, 11 drivers, 139 gate suites, 5 unverified) before the merge; the gate re-ran `Test-DqixTestRegistry.ps1` and passed on this head |
+| Real-ROM fresh check | `Test-DqixFreshPreparationCounts.ps1` passed on a new root with `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe`; checkpoint `Status: validated`, `ArtifactValidated: true`, `CanonicalAssets: 16026`, `Occurrences: 21042`; 21,171 candidates / 12,520 review / 21,127 images; 0 missing-tool review rows; extracted apicula SHA-256 `b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8`. Old `178ddad` reproduction and new workspace are under `C:\Users\johnn\Desktop\v1-acceptance\a1-apicula-2026-12-15\`; accepted workspace was not modified |
+
+### What this file is not proved to do
+
+- No owner screen check is recorded on the `e0faa89` exe. Jay passed the 13-step GUI checklist on `178ddad67bda`; UI code did not change, but fresh preparation output changes visibly (restored Nitro textures and full counts), so the checklist should be re-run on this exact file before Manual Acceptance.
+- The clean-room gate was not run on this head. It needs Jay's authorization. `Test-DqixFreshPreparationCounts.ps1` was run without a visible window; no GUI was opened.
+- One movie decoder only (bundled FFmpeg Mobiclip); no second decoder compared.
+- `build:linux-portable` (manual optional) has no result on this pipeline; `accept:release` did not run.
+- Direct GitLab web UI test-case count and the uploaded JUnit file were not fetched without an API token; CI job success and the local writer sample are the available evidence.
+- Real-ROM preparation was verified headlessly; validation/self-check and GUI behavior on the fresh workspace were not run in this pass.
+
+## Previous artifact head `178ddad67bdacfb606b1cbc426c2bbab4331a916`, 2026-12-15
 
 | Field | Value |
 |---|---|
@@ -53,7 +109,7 @@ One receipt per canonical head. Older figures keep their own commit.
 
 ## Previous artifact head `065fcf778aeccf1c2ec8441883ef6cf3e0b045b9`, 2026-12-15
 
-Kept as history; the latest artifact is `178ddad67bda` above (same executable code).
+Kept as history; the latest artifact is `e0faa896b350` above (`178ddad67bda` remains the previously accepted GUI-checklist exe).
 
 | Field | Value |
 |---|---|
@@ -67,8 +123,8 @@ Kept as history; the latest artifact is `178ddad67bda` above (same executable co
 | `-Version` output | `DQIX Asset Explorer 1.0.0+065fcf778aec.065fcf778aeccf1c2ec8441883ef6cf3e0b045b9`; `path: C:\ci\artifacts\DQIXAssetExplorer-065fcf778aec.exe`; `sha256: 5ff2cbce983379d60e297c705b721debf8ad6be929e36381615da3df2fbd25df`; exit 0 |
 | Built by | job `19010481908` `package:portable`, pipeline `3204063774`, on the Windows runner `dqix-windows-jay-pc`; `dist/artifact.json` says commit `065fcf778aeccf1c2ec8441883ef6cf3e0b045b9`, `BuiltAtUtc` `2026-12-15T19:42:29Z`, .NET SDK `10.0.405`, schema 1 |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
-| Use | Superseded by the `178ddad67bda` artifact above for Jay's manual GUI checklist; same executable code |
-| Later record | Superseded by the `178ddad` artifact above; kept as history |
+| Use | Superseded by `178ddad67bda` (Jay's GUI checklist pass) and then by `e0faa896b350` above; same executable code as `178ddad67bda` before the F1 fix |
+| Later record | Superseded by the `e0faa896b350` artifact above; kept as history |
 
 ### Pipeline `3204063774` of this head
 
@@ -104,7 +160,7 @@ Kept as history; the latest artifact is `178ddad67bda` above (same executable co
 
 ## Earlier artifact head `44ad09b6033a0c84d818d5a8b114221bb0362421`, 2026-12-15
 
-Kept as history; the latest artifact is `178ddad67bda` above.
+Kept as history; the latest artifact is `e0faa896b350` above.
 
 | Field | Value |
 |---|---|
@@ -167,7 +223,7 @@ Kept as history; the latest artifact is `178ddad67bda` above.
 | Built by | job `18992069726` `package:portable`, pipeline `3201808107` (pipeline #105), on the Windows runner `dqix-windows-jay-pc` |
 | Build command | `Publish-DqixSingleFile.ps1 -Output dist`, one self-contained file with FFmpeg inside |
 | Accepted by the owner | not yet on this exact file; the 2026-12-15 owner visual check was on `aed6aa4` (history below) |
-| Later canonical commits | `875b9f9` shared resource accounting contract (docs only); `6ed0f54` receipt metadata, JUnit report, CI required/optional separation and tests; `5f382d8`, `d01972b`, `13e6191`, `d0b12be` and `44ad09b` followed; `0181a13`, `065fcf7` corrected contract wording and `c2a038a` merged Agent 2 inventory reports; `178ddad` recorded the fresh artifact. None is in `915b7ac8ee0d`; the latest integrated exe `178ddad` above is the newer verification record, while this block keeps the baseline evidence. |
+| Later canonical commits | `875b9f9` shared resource accounting contract (docs only); `6ed0f54` receipt metadata, JUnit report, CI required/optional separation and tests; `5f382d8`, `d01972b`, `13e6191`, `d0b12be` and `44ad09b` followed; `0181a13`, `065fcf7` corrected contract wording and `c2a038a` merged Agent 2 inventory reports; `178ddad` recorded the fresh artifact. None is in `915b7ac8ee0d`; the latest integrated exe `e0faa896b350` above (with `178ddad67bda` as the previous GUI-checklist pass) is the newer verification record, while this block keeps the baseline evidence. |
 
 ### Pipeline of this head
 
@@ -478,6 +534,7 @@ The build it names is the pipeline above, and no code differs.
 
 | Source commit | Path | Size | SHA-256 |
 |---|---|---:|---|
+| `e0faa89` | `C:\ci\artifacts\DQIXAssetExplorer-e0faa896b350.exe` | 299,832,150 | `9ae4d9ef48136d824063d38f3d7257daccc137536905fbcb6f1651fc0fbad3a9` |
 | `178ddad` | `C:\ci\artifacts\DQIXAssetExplorer-178ddad67bda.exe` | 299,832,150 | `5f3d348c341b5a9f42eec78835d55f05ba206f903db510572a994e2ddc4b2eab` |
 | `065fcf7` | `C:\ci\artifacts\DQIXAssetExplorer-065fcf778aec.exe` | 299,832,150 | `5ff2cbce983379d60e297c705b721debf8ad6be929e36381615da3df2fbd25df` |
 | `44ad09b` | `C:\ci\artifacts\DQIXAssetExplorer-44ad09b6033a.exe` | 299,832,150 | `9a56467c9e0d1ddcd0077964fbc79a9c7c8ad824d0b5448794f70613718bdcf7` |
