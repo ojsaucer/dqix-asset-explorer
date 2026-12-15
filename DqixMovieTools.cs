@@ -265,17 +265,23 @@ public static class DqixMovieTools
     // A hard kill skips the finally that removes the staged folder, and a converter cannot clean up a
     // file it was writing when it died. One hidden watcher therefore owns that folder: it waits while the
     // folder exists and this application is alive, and removes the folder once the application is gone.
-    // It is started only for an export, it names one folder, and it deletes nothing else.
+    // It is started only for an export, it names one folder, and it deletes nothing else. The watcher
+    // is this same executable with the hidden -SweepStagedFolder mode (Program.SweepStagedFolder), so
+    // the product needs no PowerShell and no other script host at run time.
     static void WatchStage(string stage)
     {
         try
         {
-            string command = "$ErrorActionPreference='SilentlyContinue';"
-                + " $stage='" + stage.Replace("'", "''") + "'; $owner=" + Process.GetCurrentProcess().Id.ToString() + ";"
-                + " while ((Test-Path -LiteralPath $stage) -and (Get-Process -Id $owner -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 400 }"
-                + " for ($i=0; $i -lt 40; $i++) { if (-not (Test-Path -LiteralPath $stage)) { break }; Remove-Item -LiteralPath $stage -Recurse -Force; Start-Sleep -Milliseconds 250 }";
-            ProcessStartInfo info = new ProcessStartInfo("powershell.exe",
-                "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"" + command.Replace("\"", "'") + "\"");
+            string exe = Application.ExecutablePath;
+            if (String.IsNullOrEmpty(exe) || !File.Exists(exe)) return;
+            // Only the application's own executable can run the helper. A host that compiled this
+            // helper into another program (Windows PowerShell, a test host) or a dll started directly
+            // (dotnet app.dll) gives another executable path, which would start the wrong program.
+            System.Reflection.Assembly self = typeof(DqixMovieTools).Assembly;
+            if (!String.Equals(Path.GetFileNameWithoutExtension(exe), self.GetName().Name, StringComparison.OrdinalIgnoreCase)) return;
+            string arguments = "-SweepStagedFolder \"" + stage.Replace("\"", "\\\"") + "\" -Owner "
+                + Process.GetCurrentProcess().Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ProcessStartInfo info = new ProcessStartInfo(exe, arguments);
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
             info.WindowStyle = ProcessWindowStyle.Hidden;
