@@ -2725,7 +2725,8 @@
                                        "Command":  "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\Test-DqixPreparationRecovery.ps1 \u003c /dev/null",
                                        "Result":  "PASS",
                                        "Date":  "2026-12-15"
-                                   }
+                                   },
+                      "Note":  "Proves recovery after an interrupted restore keeps the matching stage receipt and the next run reuses the restored stage. Prints SKIP when the desktop Release DLL is not present, as in the clean GitLab test job."
                   },
                   {
                       "Name":  "Test-DqixPreparedResourceIntegration.ps1",

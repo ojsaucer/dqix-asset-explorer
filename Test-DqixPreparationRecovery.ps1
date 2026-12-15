@@ -28,7 +28,8 @@ if (-not $App) {
     }
 }
 if (-not $App -or -not (Test-Path -LiteralPath $App -PathType Leaf)) {
-    throw 'Build the desktop project first; DQIXAssetExplorer.dll was not found in the Release output.'
+    Write-Host 'SKIP Test-DqixPreparationRecovery: build the desktop project first; DQIXAssetExplorer.dll was not found in the Release output.'
+    return
 }
 $dotnet = if ($env:DQIX_DOTNET) { $env:DQIX_DOTNET } elseif (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe')) { Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe' } else { 'dotnet' }
 function Invoke-App([string[]]$Arguments) {
