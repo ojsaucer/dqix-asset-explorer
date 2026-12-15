@@ -334,8 +334,11 @@ committed.
   PAC 124. Recursion: 5,924 containers, depth 1/2/3 = 54,291/2,376/6,028, max depth 3,
   570 content-repeat stops. See `docs/workbench/census-v4-2026-12-11.md`.
 - **COV-02 native browsing and export.** Every occurrence has bytes, identity, ancestry,
-  length and SHA-256 in `census.csv`; 70,211/70,211 bytes available and hashed. 1,141
-  refusals carry their structure cause. No second corpus copy; the census reads in place.
+  length and SHA-256 in `census.csv`; 70,211/70,211 bytes available and hashed. 661
+  refusals carry their structure cause (fresh census measured 2026-12-15 on ROM SHA-256
+  `a5bbe96f...59b32`, output
+  `C:/Users/johnn/Desktop/v1-acceptance/a2-universal/audit-census/`; earlier 1,141 was the old
+  export). No second corpus copy; the census reads in place.
 - **COV-03 gameplay services.** Unchanged from the earlier cycle: 1,178 items, 944
   equipment, 438 monsters, 470 alchemy, 203 quests, 5,890 descriptions, typed item side
   export 5,050 rows with 0 cell disagreements against German, and the drop/item joins keyed
@@ -381,7 +384,8 @@ was committed.
   `docs/workbench/text-export-2026-12-11.md`.
 - **COV-02.** New proof driver `tests/census/DqixCensusExportProof.cs`: 70,211/70,211
   occurrences have bytes, identity, ancestry and a SHA-256; 7,516 FAT rows were re-read
-  from the ROM and all match; 1,141 refusals all carry a cause; 0 problem rows. See
+  from the ROM and all match; 661 refusals all carry a cause (fresh census, measured
+  2026-12-15, same ROM); 0 problem rows. See
   `docs/workbench/export-proof-2026-12-11.md`.
 - **COV-03.** Links that resolve: 1,315 drop->item, 3,735 placement->item, 5,890
   description->item, 470 recipe results and their ingredients, all against the 1,178-item
@@ -677,10 +681,19 @@ to the destination map's own `0x73` type-2 doorway centre.
 Branch `v1/03-census`, head after this note. Spec: `docs/specs/coverage-method.md`. Reader:
 `tests/readers/coverage/Invoke-DqixCoverageCensus.ps1` (exits 0 only when R1-R6 hold).
 
+**Correction measured 2026-12-15.** Fresh census on ROM SHA-256
+`a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32` (`C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds`),
+output `C:/Users/johnn/Desktop/v1-acceptance/a2-universal/audit-census/`; accepted workspace
+`C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f` checked by the
+universal inventory (7,521 UNPACKED files, all 7,521 matched).
+
 Populations, measured on this ROM, never added together: 7,516 physical ROM files; 62,695
-nested archive members; 70,211 resource occurrences; 54,463 unique contents; 1,141 refused
-containers; 21,625 duplicate rows in 5,877 groups (48,666,134 repeated bytes); 91 allowlisted
-code and metadata files, all present on this branch.
+nested archive members (census first-occurrence sample; inventory expands every occurrence to
+88,959 members; 514 duplicate ROM package rows and 558 member container rows are skipped,
+hiding 26,264 member occurrences); 70,211 resource occurrences; 54,463 unique contents; 661
+refused structures (633 unique; `ArchiveRefusals` has 189 records = 179 LZ10 wrapper + 10 PAC
+NUL; `Members.ArchivesRefused` 10); 15,748 duplicate rows in 5,877 groups (48,666,134 repeated
+bytes); 91 allowlisted code and metadata files, all present on this branch.
 
 The prepared workspace is **not reconciled**: there is no `DQIX_DATA` prepared build on this
 machine, so R6 is a written rule the reader enforces when `-WorkspaceRoot` is named, and not a

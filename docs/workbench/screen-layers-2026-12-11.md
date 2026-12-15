@@ -18,7 +18,12 @@ Run on 2026-12-11 against the retail USA ROM and the v3 census
 | Elapsed | 0.8 s |
 
 The bytes are reached with `DqixPerFilePass.Resolve`, the resolver the per-file pass already
-matched against all 1,141 census SHA-256 values, so no second container reader was added.
+matched against all 1,141 census SHA-256 values of the older v3 export, so no second container
+reader was added. (Correction measured 2026-12-15: fresh census on ROM SHA-256
+`a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`, output
+`C:/Users/johnn/Desktop/v1-acceptance/a2-universal/audit-census/`, has 661 refused rows;
+accepted workspace `.../ws-a2/a5bbe96f69256d97/b-0cf8eb52468f` checked by inventory, 7,521 files
+matched. This screen-layer result itself was measured on 2026-12-11 against the v3 census.)
 
 ## The nine payloads
 
