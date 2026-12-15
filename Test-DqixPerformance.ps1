@@ -1,13 +1,16 @@
-# The eight numbers this project measures, from one run of the shipped binary.
+# Named load metrics, from one run of the shipped binary.
 # The probe prints "PERF|<name>|<ms>" and this script only copies what it printed, so no number here
 # is invented. An item that needs a window is written as "not measured: needs window" in its own row.
-# The script fails when any of the eight names is missing from the probe output.
+# The script fails when any fixed name is missing from the probe output.
 param(
     [string]$WorkspacePath = $env:DQIX_V1_WORKSPACE,
     [string]$Out,
     [string]$Model,
     [string]$Archive,
-    [string]$Sound
+    [string]$Sound,
+    [string]$Rom,
+    [string]$Inventory,
+    [string]$InventoryOut
 )
 $ErrorActionPreference = 'Stop'
 $repo = $PSScriptRoot
@@ -17,14 +20,23 @@ $appDll = Join-Path $repo 'src\DqixDesktop\bin\Release\net10.0-windows\DQIXAsset
 $dotnetHost = Join-Path $env:LOCALAPPDATA 'dotnet10\dotnet.exe'
 
 $names = @(
-    'cold start to first window visible',
-    'open the prepared workspace and reach the asset tree',
-    'full catalog build on the retail ROM',
-    'expand one archive to its members',
-    'first frame of a model preview',
-    'draw one texture page',
-    'open the sound browser list',
-    'export one model to glTF'
+    'load.window_cold_start',
+    'load.workspace_open',
+    'load.catalog_build',
+    'load.inventory_build',
+    'load.inventory_load',
+    'load.all_files_first_page',
+    'load.all_files_page_change',
+    'load.map_2d',
+    'load.area_3d',
+    'load.model',
+    'load.movie',
+    'load.audio',
+    'load.archive_expand',
+    'load.model_preview_first_frame',
+    'load.texture_page',
+    'load.export',
+    'load.export_verify'
 )
 
 if (-not (Test-Path -LiteralPath $WorkspacePath -PathType Container)) { throw "The workspace is not there: $WorkspacePath" }
@@ -43,6 +55,9 @@ $arguments = @('-PerformanceProbe', '-Workspace', $WorkspacePath, '-ColdCache', 
 if ($Model) { $arguments += @('-Model', $Model) }
 if ($Archive) { $arguments += @('-Archive', $Archive) }
 if ($Sound) { $arguments += @('-Sound', $Sound) }
+if ($Rom) { $arguments += @('-Rom', $Rom) }
+if ($Inventory) { $arguments += @('-Inventory', $Inventory) }
+if ($InventoryOut) { $arguments += @('-InventoryOut', $InventoryOut) }
 
 $log = Join-Path $Out 'probe.log'
 $host_ = if (Test-Path -LiteralPath $appExe -PathType Leaf) { $appExe } else { $dotnetHost }
@@ -64,9 +79,11 @@ if ($missing.Count -gt 0) {
 }
 if ($exit -ne 0) { Write-Host "FAIL: the probe exited $exit"; exit 1 }
 
+$stageNames = @($found.Keys | Where-Object { $_ -like 'load.prep_stage.*' } | Sort-Object)
+$allNames = @($names) + $stageNames
 $stamp = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $csv = Join-Path $Out 'performance.csv'
-$rows = foreach ($name in $names) {
+$rows = foreach ($name in $allNames) {
     $value = $found[$name]
     $status = if ($value -match '^\d+$') { 'measured' } elseif ($value -like 'not measured*') { $value } else { 'unreadable' }
     [pscustomobject]@{ Measure = $name; Value = $value; Status = $status }
@@ -82,7 +99,7 @@ foreach ($row in $rows) {
     $table += ('| ' + $row.Measure + ' | ' + $row.Value + $unit + ' | ' + $row.Status + ' |')
 }
 $text = @(
-    '# Performance, eight numbers',
+    '# Performance, named load metrics',
     '',
     ('Run: ' + $stamp),
     ('Workspace: ' + $WorkspacePath),
@@ -96,5 +113,5 @@ $text = @(
 
 if (Test-Path -LiteralPath $coldCache) { Remove-Item -LiteralPath $coldCache -Recurse -Force }
 $rows | Format-Table -AutoSize | Out-String | Write-Host
-Write-Host ("PASS: eight measures written to {0} and {1}. Probe exit {2}." -f $csv, $md, $exit)
+Write-Host ("PASS: {0} measures written to {1} and {2}. Probe exit {3}." -f $rows.Count, $csv, $md, $exit)
 exit 0

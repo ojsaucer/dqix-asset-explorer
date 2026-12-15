@@ -29,6 +29,7 @@ namespace Dqix.Preparation
             public string StageKey;
             public string Mode;
             public string ReusedFrom;
+            public string Metric;
             public double ActionMilliseconds;
             public double TotalMilliseconds;
             public Dictionary<string, string> UpstreamKeys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -39,6 +40,12 @@ namespace Dqix.Preparation
         public static string PathFor(string buildDirectory, string stage)
         {
             return Path.Combine(buildDirectory, "stage-" + stage + ".json");
+        }
+
+        /// <summary>The one fixed performance metric name for a preparation stage.</summary>
+        public static string MetricName(string stage)
+        {
+            return "load.prep_stage." + stage;
         }
 
         public static Receipt Read(string path)
@@ -55,6 +62,7 @@ namespace Dqix.Preparation
                 StageKey = Text(root, "StageKey"),
                 Mode = Text(root, "Mode"),
                 ReusedFrom = Text(root, "ReusedFrom"),
+                Metric = Text(root, "Metric"),
                 ActionMilliseconds = Number(root, "ActionMilliseconds"),
                 TotalMilliseconds = Number(root, "TotalMilliseconds")
             };
@@ -109,6 +117,7 @@ namespace Dqix.Preparation
                 StageKey = identity.StageKeys[stage.Name],
                 Mode = mode,
                 ReusedFrom = reusedFrom,
+                Metric = MetricName(stage.Name),
                 ActionMilliseconds = actionMilliseconds,
                 TotalMilliseconds = totalMilliseconds
             };
@@ -176,6 +185,7 @@ namespace Dqix.Preparation
             root["Dependencies"] = dependencies;
             root["Mode"] = receipt.Mode;
             root["ReusedFrom"] = receipt.ReusedFrom;
+            root["Metric"] = String.IsNullOrEmpty(receipt.Metric) ? MetricName(receipt.Stage) : receipt.Metric;
             root["ActionMilliseconds"] = receipt.ActionMilliseconds;
             root["TotalMilliseconds"] = receipt.TotalMilliseconds;
             List<object> files = new List<object>();

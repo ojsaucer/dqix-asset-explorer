@@ -4,7 +4,10 @@ ROM-free Windows regression gate; each suite runs in a fresh PowerShell process.
 [CmdletBinding()]
 param(
     # A suite that never returns is a failed gate, not a reason to wait forever.
-    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20
+    [ValidateRange(1, 240)][int]$SuiteTimeoutMinutes = 20,
+    # Suites are independent child processes. 4 workers is safe on a 6-core/12-thread,
+    # 16 GB development machine; set 1 to run the old one-at-a-time order.
+    [ValidateRange(1, 16)][int]$Workers = 1
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
@@ -159,73 +162,137 @@ $script:skips = @()
 $script:suiteTimings = New-Object System.Collections.ArrayList
 $script:processWaitMs = 0.0
 $script:outputScanMs = 0.0
-function Invoke-Suite([string]$File, [string[]]$SuiteArguments) {
-    $wallClock = [Diagnostics.Stopwatch]::StartNew()
-    $start = [Diagnostics.ProcessStartInfo]::new()
-    $start.FileName = Join-Path $PSHOME 'powershell.exe'
-    $command = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot $File) + '"'
-    foreach ($argument in @($SuiteArguments)) { if ($argument) { $command += ' ' + $argument } }
-    $start.Arguments = $command
-    $start.UseShellExecute = $false
-    $start.RedirectStandardInput = $true
-    $start.RedirectStandardOutput = $true
-    $start.RedirectStandardError = $true
-    $process = [Diagnostics.Process]::new(); $process.StartInfo = $start
-    try {
-        if (!$process.Start()) { throw "Could not start $File." }
-        $process.StandardInput.Close()
-        $stdout = $process.StandardOutput.ReadToEndAsync()
-        $stderr = $process.StandardError.ReadToEndAsync()
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        while (!$process.WaitForExit(250)) {
-            if ($clock.Elapsed.TotalMinutes -gt $SuiteTimeoutMinutes) {
-                $process.Kill(); $process.WaitForExit()
-                throw "ROM-free release gate failed: $File did not finish within $SuiteTimeoutMinutes minutes."
-            }
-        }
-        $waitMilliseconds = $clock.Elapsed.TotalMilliseconds
-        $scanClock = [Diagnostics.Stopwatch]::StartNew()
-        $suiteSkips = 0
-        $passLines = 0
-        foreach ($text in @($stdout.Result, $stderr.Result)) {
-            if (![string]::IsNullOrWhiteSpace($text)) {
-                Write-Host $text.TrimEnd()
-                foreach ($line in ($text -split "`r?`n")) {
-                    if ($line -match '^PASS') { $passLines++ }
-                    $reported = $line -match '^(SKIPPED:|SKIP:|SKIP )' -or $line -match '^WARNING:.*\bskip'
-                    if (!$reported -and $line -match '(\d+) skipped') { $reported = [int]$Matches[1] -gt 0 }
-                    if ($reported) {
-                        $suiteSkips++
-                        $script:skips += [pscustomobject]@{ Suite = $File; Line = $line.Trim() }
-                    }
+$setupMilliseconds = $gateClock.Elapsed.TotalMilliseconds
+Write-Output ("GATE-START|" + $env:COMPUTERNAME + "|" + $gateStarted + "|" + $suites.Count)
+function Read-SuiteResult($job) {
+    $scanClock = [Diagnostics.Stopwatch]::StartNew()
+    $stdoutText = $job.Stdout.Result
+    $stderrText = $job.Stderr.Result
+    $suiteSkips = 0
+    $passLines = 0
+    $skipLines = New-Object System.Collections.ArrayList
+    foreach ($text in @($stdoutText, $stderrText)) {
+        if (![string]::IsNullOrWhiteSpace($text)) {
+            foreach ($line in ($text -split "`r?`n")) {
+                if ($line -match '^PASS') { $passLines++ }
+                $reported = $line -match '^(SKIPPED:|SKIP:|SKIP )' -or $line -match '^WARNING:.*\bskip'
+                if (!$reported -and $line -match '(\d+) skipped') { $reported = [int]$Matches[1] -gt 0 }
+                if ($reported) {
+                    $suiteSkips++
+                    [void]$skipLines.Add($line.Trim())
                 }
             }
         }
-        $scanMilliseconds = $scanClock.Elapsed.TotalMilliseconds
-        $script:processWaitMs += $waitMilliseconds
-        $script:outputScanMs += $scanMilliseconds
-        $label = if ($suiteSkips -gt 0 -and $passLines -eq 0) { 'skipped' } else { 'ran' }
-        [void]$script:suiteTimings.Add([pscustomobject]@{
-            Suite = $File
-            Status = $label
-            WallMilliseconds = [int][Math]::Round($wallClock.Elapsed.TotalMilliseconds)
-            WaitMilliseconds = [int][Math]::Round($waitMilliseconds)
-            ScanMilliseconds = [int][Math]::Round($scanMilliseconds)
-            SkipReports = $suiteSkips
-            ExitCode = $process.ExitCode
-        })
-        Write-Host ("GATE-SUITE|" + $File + "|" + $label + "|" + [int][Math]::Round($wallClock.Elapsed.TotalMilliseconds) + "|" + $suiteSkips + "|" + $process.ExitCode)
-        return $process.ExitCode
-    } finally {
-        $process.Dispose()
+    }
+    $scanMilliseconds = $scanClock.Elapsed.TotalMilliseconds
+    $label = if ($suiteSkips -gt 0 -and $passLines -eq 0) { 'skipped' } else { 'ran' }
+    return [pscustomobject]@{
+        Index = $job.Index
+        File = $job.File
+        Status = $label
+        WallMilliseconds = [int][Math]::Round($job.WallClock.Elapsed.TotalMilliseconds)
+        WaitMilliseconds = [int][Math]::Round($job.Clock.Elapsed.TotalMilliseconds)
+        ScanMilliseconds = [int][Math]::Round($scanMilliseconds)
+        SkipReports = $suiteSkips
+        SkipLines = @($skipLines)
+        ExitCode = [int]$job.Process.ExitCode
+        Stdout = $stdoutText
+        Stderr = $stderrText
     }
 }
-$setupMilliseconds = $gateClock.Elapsed.TotalMilliseconds
-Write-Output ("GATE-START|" + $env:COMPUTERNAME + "|" + $gateStarted + "|" + $suites.Count)
-foreach($suite in $suites){
-    Write-Host "Running $($suite.File)"
-    $code = Invoke-Suite $suite.File $suite.Args
-    if($code -ne 0){throw "ROM-free release gate failed: $($suite.File) (exit $code)."}
+Write-Output ("GATE-METRIC|workers|" + $Workers)
+$compileCache = Join-Path ([IO.Path]::GetTempPath()) ('dqix-gate-compile-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $compileCache -Force | Out-Null
+$previousCompileCache = $env:DQIX_COMPILE_CACHE
+$env:DQIX_COMPILE_CACHE = $compileCache
+$active = New-Object System.Collections.ArrayList
+$results = @{}
+$nextLaunch = 0
+$nextPrint = 0
+$stopLaunching = $false
+try {
+    while ($nextPrint -lt $suites.Count) {
+        while (!$stopLaunching -and $active.Count -lt $Workers -and $nextLaunch -lt $suites.Count) {
+            $suite = $suites[$nextLaunch]
+            $command = '-NoProfile -STA -ExecutionPolicy Bypass -File "' + (Join-Path $PSScriptRoot $suite.File) + '"'
+            foreach ($argument in @($suite.Args)) { if ($argument) { $command += ' ' + $argument } }
+            $wallClock = [Diagnostics.Stopwatch]::StartNew()
+            $startInfo = [Diagnostics.ProcessStartInfo]::new()
+            $startInfo.FileName = Join-Path $PSHOME 'powershell.exe'
+            $startInfo.Arguments = $command
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardInput = $true
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $process = [Diagnostics.Process]::new()
+            $process.StartInfo = $startInfo
+            try {
+                if (!$process.Start()) { throw "Could not start $($suite.File)." }
+            } catch {
+                throw "Could not start $($suite.File)."
+            }
+            $process.StandardInput.Close()
+            $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+            $stderrTask = $process.StandardError.ReadToEndAsync()
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            [void]$active.Add([pscustomobject]@{
+                Index = $nextLaunch
+                File = $suite.File
+                Process = $process
+                Stdout = $stdoutTask
+                Stderr = $stderrTask
+                Clock = $clock
+                WallClock = $wallClock
+            })
+            $nextLaunch++
+        }
+        $progressed = $false
+        for ($i = $active.Count - 1; $i -ge 0; $i--) {
+            $job = $active[$i]
+            $exited = $false
+            try { $exited = $job.Process.HasExited } catch { $exited = $true }
+            if (!$exited) {
+                if ($job.Clock.Elapsed.TotalMinutes -gt $SuiteTimeoutMinutes) {
+                    try { $job.Process.Kill(); $job.Process.WaitForExit() } catch { }
+                    throw "ROM-free release gate failed: $($job.File) did not finish within $SuiteTimeoutMinutes minutes."
+                }
+                continue
+            }
+            $result = Read-SuiteResult $job
+            try { $job.Process.Dispose() } catch { }
+            $active.RemoveAt($i)
+            $results[$result.Index] = $result
+            $script:processWaitMs += $result.WaitMilliseconds
+            $script:outputScanMs += $result.ScanMilliseconds
+            [void]$script:suiteTimings.Add($result)
+            if ($result.ExitCode -ne 0) { $stopLaunching = $true }
+            $progressed = $true
+        }
+        while ($results.ContainsKey($nextPrint)) {
+            $result = $results[$nextPrint]
+            $results.Remove($nextPrint)
+            Write-Host "Running $($result.File)"
+            foreach ($text in @($result.Stdout, $result.Stderr)) {
+                if (![string]::IsNullOrWhiteSpace($text)) { Write-Host $text.TrimEnd() }
+            }
+            foreach ($line in $result.SkipLines) {
+                $script:skips += [pscustomobject]@{ Suite = $result.File; Line = $line }
+            }
+            Write-Host ("GATE-SUITE|" + $result.File + "|" + $result.Status + "|" + $result.WallMilliseconds + "|" + $result.SkipReports + "|" + $result.ExitCode)
+            $code = $result.ExitCode
+            $name = $result.File
+            $nextPrint++
+            if ($code -ne 0) { throw "ROM-free release gate failed: $name (exit $code)." }
+        }
+        if (!$progressed -and $active.Count -gt 0) { Start-Sleep -Milliseconds 20 }
+    }
+} finally {
+    foreach ($job in $active) {
+        try { if (!$job.Process.HasExited) { $job.Process.Kill() } } catch { }
+        try { $job.Process.Dispose() } catch { }
+    }
+    if ($null -eq $previousCompileCache) { Remove-Item Env:DQIX_COMPILE_CACHE -ErrorAction SilentlyContinue } else { $env:DQIX_COMPILE_CACHE = $previousCompileCache }
+    Remove-Item -LiteralPath $compileCache -Recurse -Force -ErrorAction SilentlyContinue
 }
 $summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){

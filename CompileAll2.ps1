@@ -9,5 +9,47 @@ $helpers += @('DqixArchiveExtraction.cs')
 $helpers += @('DqixResourceAccess.cs')
 if (Get-Variable -Name DqixCompileExtras -ErrorAction SilentlyContinue) { $helpers += $DqixCompileExtras }
 $paths=$helpers | ForEach-Object { Join-Path $PSScriptRoot $_ }
-Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml') -ErrorAction Stop
+$referenced=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml')
+# A gate run compiles the same helper sources in many fresh processes. With a cache folder named,
+# compile the set once to a DLL and let later suites load that DLL instead of compiling again.
+$cacheDirectory=$env:DQIX_COMPILE_CACHE
+if (![String]::IsNullOrWhiteSpace($cacheDirectory)) {
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $fingerprint=New-Object Text.StringBuilder
+    foreach ($path in $paths) {
+        $full=[IO.Path]::GetFullPath($path)
+        [void]$fingerprint.Append($full).Append("`n")
+        $bytes=[IO.File]::ReadAllBytes($full)
+        [void]$fingerprint.Append([Convert]::ToBase64String($sha.ComputeHash($bytes))).Append("`n")
+    }
+    foreach ($reference in $referenced) { [void]$fingerprint.Append($reference).Append("`n") }
+    $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint.ToString())))).Replace('-','').ToLowerInvariant()
+    $sha.Dispose()
+    [void][IO.Directory]::CreateDirectory($cacheDirectory)
+    $dll=Join-Path $cacheDirectory ('dqix-helpers-' + $key + '.dll')
+    if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {
+        $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileCache_' + $key.Substring(0,24)))
+        $owned=$false
+        try {
+            try { $owned=$mutex.WaitOne(180000) } catch [Threading.AbandonedMutexException] { $owned=$true }
+            if (!(Test-Path -LiteralPath $dll -PathType Leaf)) {
+                $temp=Join-Path $cacheDirectory ('dqix-helpers-' + $key + '.' + $PID + '.' + [guid]::NewGuid().ToString('N') + '.tmp.dll')
+                try {
+                    Add-Type -Path $paths -ReferencedAssemblies $referenced -OutputAssembly $temp -OutputType Library -ErrorAction Stop
+                    [IO.File]::Move($temp, $dll)
+                } finally {
+                    if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+                }
+            }
+        } finally {
+            if ($owned) { try { $mutex.ReleaseMutex() } catch { } }
+            $mutex.Dispose()
+        }
+    }
+    foreach ($reference in $referenced) { if (![IO.Path]::IsPathRooted($reference)) { Add-Type -AssemblyName $reference -ErrorAction SilentlyContinue } }
+    Add-Type -Path $dll -ErrorAction Stop
+    Write-Host 'compile ok'
+    return
+}
+Add-Type -Path $paths -ReferencedAssemblies $referenced -ErrorAction Stop
 Write-Host 'compile ok'

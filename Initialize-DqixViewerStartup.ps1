@@ -52,8 +52,42 @@ try {
     $ProgressState.Phase='Compiling verified viewer helpers'
     $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
     $wpf=Join-Path $framework 'WPF'
-    Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
+    $helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})
+    $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
         (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+    $cacheDirectory=$env:DQIX_COMPILE_CACHE
+    if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
+        $fingerprint=(@($hashes.Keys|Sort-Object|ForEach-Object {$_+'='+$hashes[$_]}) -join "`n")
+        $uniqueHelperPaths=@($helperPaths|Select-Object -Unique)
+        $sha=[Security.Cryptography.SHA256]::Create()
+        $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint+"`n"+($refs -join "`n"))))).Replace('-','').ToLowerInvariant()
+        $sha.Dispose()
+        [void][IO.Directory]::CreateDirectory($cacheDirectory)
+        $dll=Join-Path $cacheDirectory ('dqix-viewer-'+$key+'.dll')
+        if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+            $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileViewer_'+$key.Substring(0,24)))
+            $owned=$false
+            try{
+                try{$owned=$mutex.WaitOne(180000)}catch [Threading.AbandonedMutexException]{$owned=$true}
+                if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+                    $tempDll=Join-Path $cacheDirectory ('dqix-viewer-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
+                    try{
+                        Add-Type -Path $uniqueHelperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
+                        [IO.File]::Move($tempDll,$dll)
+                    }finally{
+                        if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
+                    }
+                }
+            }finally{
+                if($owned){try{$mutex.ReleaseMutex()}catch{}}
+                $mutex.Dispose()
+            }
+        }
+        foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+        Add-Type -Path $dll -ErrorAction Stop
+    }else{
+        Add-Type -Path $helperPaths -ReferencedAssemblies $refs
+    }
     $CancellationToken.ThrowIfCancellationRequested()
     $resourcePackages=$null;$fontPin=$null;$symbolPackage=$null;$symbolPin=$null;$fontEntries=0;$symbolEntries=0
     if($checkpoint.PSObject.Properties['ResourcePackages']){

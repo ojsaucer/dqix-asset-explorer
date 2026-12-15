@@ -17,15 +17,55 @@ $framework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
     (Join-Path $framework 'WPF\WindowsBase.dll'),(Join-Path $framework 'WPF\PresentationCore.dll'),
     (Join-Path $framework 'WPF\PresentationFramework.dll'),(Join-Path $framework 'WPF\WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
-$compiler=Join-Path $PSScriptRoot ('SYMBOL_BUILD_WORK\compiler-'+[guid]::NewGuid().ToString('N'))
-[void][IO.Directory]::CreateDirectory($compiler)
-$oldTemp=$env:TEMP;$oldTmp=$env:TMP
-try{
-    $env:TEMP=$compiler;$env:TMP=$compiler
-    Add-Type -Path $helperPaths -ReferencedAssemblies $refs
-}finally{
-    $env:TEMP=$oldTemp;$env:TMP=$oldTmp
-    Remove-Item -LiteralPath $compiler -Recurse -Force
+$cacheDirectory=$env:DQIX_COMPILE_CACHE
+$loadedFromCache=$false
+if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
+    $uniqueHelperPaths=@($helperPaths|Select-Object -Unique)
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint+"`n"+($refs -join "`n"))))).Replace('-','').ToLowerInvariant()
+    $sha.Dispose()
+    [void][IO.Directory]::CreateDirectory($cacheDirectory)
+    $dll=Join-Path $cacheDirectory ('dqix-symbols-'+$key+'.dll')
+    if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+        $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileSymbols_'+$key.Substring(0,24)))
+        $owned=$false
+        try{
+            try{$owned=$mutex.WaitOne(180000)}catch [Threading.AbandonedMutexException]{$owned=$true}
+            if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+                $tempDll=Join-Path $cacheDirectory ('dqix-symbols-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
+                $compiler=Join-Path $PSScriptRoot ('SYMBOL_BUILD_WORK\compiler-'+[guid]::NewGuid().ToString('N'))
+                [void][IO.Directory]::CreateDirectory($compiler)
+                $oldTemp=$env:TEMP;$oldTmp=$env:TMP
+                try{
+                    $env:TEMP=$compiler;$env:TMP=$compiler
+                    Add-Type -Path $uniqueHelperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
+                    [IO.File]::Move($tempDll,$dll)
+                }finally{
+                    $env:TEMP=$oldTemp;$env:TMP=$oldTmp
+                    Remove-Item -LiteralPath $compiler -Recurse -Force -ErrorAction SilentlyContinue
+                    if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
+                }
+            }
+        }finally{
+            if($owned){try{$mutex.ReleaseMutex()}catch{}}
+            $mutex.Dispose()
+        }
+    }
+    foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+    Add-Type -Path $dll -ErrorAction Stop
+    $loadedFromCache=$true
+}
+if(!$loadedFromCache){
+    $compiler=Join-Path $PSScriptRoot ('SYMBOL_BUILD_WORK\compiler-'+[guid]::NewGuid().ToString('N'))
+    [void][IO.Directory]::CreateDirectory($compiler)
+    $oldTemp=$env:TEMP;$oldTmp=$env:TMP
+    try{
+        $env:TEMP=$compiler;$env:TMP=$compiler
+        Add-Type -Path $helperPaths -ReferencedAssemblies $refs
+    }finally{
+        $env:TEMP=$oldTemp;$env:TMP=$oldTmp
+        Remove-Item -LiteralPath $compiler -Recurse -Force
+    }
 }
 if((@($helperPaths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':') -cne $fingerprint){throw 'Symbols helpers changed during compilation; use a fresh process.'}
 $global:DqixSymbolsHelperFingerprint=$fingerprint

@@ -31,13 +31,46 @@ $paths += @('DqixMovieTools.cs','DqixMobiclip.cs','DqixNarc.cs',
     'DqixAudioBrowser.cs','DqixAudioInventory.cs','DqixPlayerPreview.cs','DqixPlayerAssemblyEvidence.cs',
     'DqixAssetCoverage.cs','DqixAllFilesBrowser.cs','DqixWork.cs') |
     ForEach-Object { Join-Path $PSScriptRoot $_ }
-Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms',
+$runtimeFramework=[Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
+$refs=@('System.Drawing','System.Windows.Forms',
     'System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsBase.dll'),
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\PresentationCore.dll'),
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\PresentationFramework.dll'),
-    (Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'WPF\WindowsFormsIntegration.dll'),
+    (Join-Path $runtimeFramework 'WPF\WindowsBase.dll'),
+    (Join-Path $runtimeFramework 'WPF\PresentationCore.dll'),
+    (Join-Path $runtimeFramework 'WPF\PresentationFramework.dll'),
+    (Join-Path $runtimeFramework 'WPF\WindowsFormsIntegration.dll'),
     [Management.Automation.PSObject].Assembly.Location)
+$cacheDirectory=$env:DQIX_COMPILE_CACHE
+if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
+    $fingerprint=(@($paths|ForEach-Object {(Get-FileHash -LiteralPath $_).Hash}) -join ':')
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint+"`n"+($refs -join "`n"))))).Replace('-','').ToLowerInvariant()
+    $sha.Dispose()
+    [void][IO.Directory]::CreateDirectory($cacheDirectory)
+    $dll=Join-Path $cacheDirectory ('dqix-paths-'+$key+'.dll')
+    if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+        $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompilePaths_'+$key.Substring(0,24)))
+        $owned=$false
+        try{
+            try{$owned=$mutex.WaitOne(180000)}catch [Threading.AbandonedMutexException]{$owned=$true}
+            if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+                $tempDll=Join-Path $cacheDirectory ('dqix-paths-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
+                try{
+                    Add-Type -Path $paths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
+                    [IO.File]::Move($tempDll,$dll)
+                }finally{
+                    if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
+                }
+            }
+        }finally{
+            if($owned){try{$mutex.ReleaseMutex()}catch{}}
+            $mutex.Dispose()
+        }
+    }
+    foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+    Add-Type -Path $dll -ErrorAction Stop
+}else{
+    Add-Type -Path $paths -ReferencedAssemblies $refs
+}
 $run = Join-Path ([IO.Path]::GetFullPath($TestRoot)) ('run_' + [Guid]::NewGuid().ToString('N'))
 $fixture = Join-Path $run 'fixture-input'
 $store = Join-Path $run 'selections'

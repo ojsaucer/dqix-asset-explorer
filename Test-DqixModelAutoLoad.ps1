@@ -18,8 +18,41 @@ if($NativeSmoke){
     $checkpoint=Join-Path $PSScriptRoot 'TEXTURE_LIBRARY_V2.work\obg-recovery-20261013\integration-v3\checkpoint\viewer-checkpoint.json'
     $startup=& "$PSScriptRoot\Initialize-DqixViewerStartup.ps1" -CheckpointPath $checkpoint -CacheDirectory (Join-Path $PSScriptRoot 'VIEWER_USER_DATA\startup-cache') -ProgressState ([hashtable]::Synchronized(@{Phase='';Notice=''})) -CancellationToken ([Threading.CancellationToken]::None)
 }else{
-    Add-Type -Path @($helpers|ForEach-Object {Join-Path $PSScriptRoot $_}) -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
-    (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+    $helperPaths=@($helpers|ForEach-Object {Join-Path $PSScriptRoot $_})
+    $refs=@('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','System.Xaml',
+        (Join-Path $wpf 'WindowsBase.dll'),(Join-Path $wpf 'PresentationCore.dll'),(Join-Path $wpf 'PresentationFramework.dll'),(Join-Path $wpf 'WindowsFormsIntegration.dll'),[Management.Automation.PSObject].Assembly.Location)
+    $cacheDirectory=$env:DQIX_COMPILE_CACHE
+    if(![String]::IsNullOrWhiteSpace($cacheDirectory)){
+        $fingerprint=(@($hashes.Keys|Sort-Object|ForEach-Object {$_+'='+$hashes[$_]}) -join "`n")
+        $sha=[Security.Cryptography.SHA256]::Create()
+        $key=([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($fingerprint+"`n"+($refs -join "`n"))))).Replace('-','').ToLowerInvariant()
+        $sha.Dispose()
+        [void][IO.Directory]::CreateDirectory($cacheDirectory)
+        $dll=Join-Path $cacheDirectory ('dqix-helpers-'+$key+'.dll')
+        if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+            $mutex=New-Object Threading.Mutex($false, ('Local\DqixCompileHelpers_'+$key.Substring(0,24)))
+            $owned=$false
+            try{
+                try{$owned=$mutex.WaitOne(180000)}catch [Threading.AbandonedMutexException]{$owned=$true}
+                if(!(Test-Path -LiteralPath $dll -PathType Leaf)){
+                    $tempDll=Join-Path $cacheDirectory ('dqix-helpers-'+$key+'.'+$PID+'.'+[guid]::NewGuid().ToString('N')+'.tmp.dll')
+                    try{
+                        Add-Type -Path $helperPaths -ReferencedAssemblies $refs -OutputAssembly $tempDll -OutputType Library -ErrorAction Stop
+                        [IO.File]::Move($tempDll,$dll)
+                    }finally{
+                        if(Test-Path -LiteralPath $tempDll){Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue}
+                    }
+                }
+            }finally{
+                if($owned){try{$mutex.ReleaseMutex()}catch{}}
+                $mutex.Dispose()
+            }
+        }
+        foreach($ref in $refs){ if(![IO.Path]::IsPathRooted($ref)){ Add-Type -AssemblyName $ref -ErrorAction SilentlyContinue } }
+        Add-Type -Path $dll -ErrorAction Stop
+    }else{
+        Add-Type -Path $helperPaths -ReferencedAssemblies $refs
+    }
 }
 $checks=[Collections.Generic.List[object]]::new()
 function Assert([string]$Name,[bool]$Condition){

@@ -1392,6 +1392,66 @@ namespace Dqix
             Console.Out.WriteLine("PERF|" + name + "|not measured: needs window");
         }
 
+        static void PerfMetric(string name, long milliseconds)
+        {
+            Console.Out.WriteLine("PERF|" + name + "|" + milliseconds.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // Read back the exported glTF, every file it names, and confirm the buffer lengths match.
+        static int VerifyGltfExport(DqixGltfExport.Result result)
+        {
+            if (result == null) throw new InvalidDataException("No export result.");
+            if (String.IsNullOrEmpty(result.GltfPath) || !File.Exists(result.GltfPath)) throw new InvalidDataException("glTF file is missing.");
+            string folder = Path.GetDirectoryName(Path.GetFullPath(result.GltfPath));
+            int verified = 0;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+            {
+                using (FileStream gltf = File.OpenRead(result.GltfPath)) { sha.ComputeHash(gltf); }
+                verified++;
+                if (!String.IsNullOrEmpty(result.BinPath) && File.Exists(result.BinPath))
+                {
+                    using (FileStream bin = File.OpenRead(result.BinPath)) { sha.ComputeHash(bin); }
+                    verified++;
+                }
+            }
+            using (System.Text.Json.JsonDocument document = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(result.GltfPath)))
+            {
+                System.Text.Json.JsonElement root = document.RootElement;
+                System.Text.Json.JsonElement element;
+                if (!root.TryGetProperty("asset", out element)) throw new InvalidDataException("glTF has no asset header.");
+                if (root.TryGetProperty("buffers", out element) && element.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (System.Text.Json.JsonElement buffer in element.EnumerateArray())
+                    {
+                        string uri = null;
+                        long declared = -1;
+                        System.Text.Json.JsonElement value;
+                        if (buffer.TryGetProperty("uri", out value) && value.ValueKind == System.Text.Json.JsonValueKind.String) uri = value.GetString();
+                        if (buffer.TryGetProperty("byteLength", out value) && value.ValueKind == System.Text.Json.JsonValueKind.Number) declared = value.GetInt64();
+                        if (String.IsNullOrEmpty(uri) || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+                        string path = Path.Combine(folder, Uri.UnescapeDataString(uri).Replace('/', Path.DirectorySeparatorChar));
+                        if (!File.Exists(path)) throw new InvalidDataException("glTF buffer file is missing: " + uri);
+                        if (declared >= 0 && new FileInfo(path).Length != declared) throw new InvalidDataException("glTF buffer length differs: " + uri);
+                        verified++;
+                    }
+                }
+                if (root.TryGetProperty("images", out element) && element.ValueKind == System.Text.Json.JsonValueKind.Array)
+                {
+                    foreach (System.Text.Json.JsonElement image in element.EnumerateArray())
+                    {
+                        System.Text.Json.JsonElement value;
+                        if (!image.TryGetProperty("uri", out value) || value.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                        string uri = value.GetString();
+                        if (String.IsNullOrEmpty(uri) || uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+                        string path = Path.Combine(folder, Uri.UnescapeDataString(uri).Replace('/', Path.DirectorySeparatorChar));
+                        if (!File.Exists(path)) throw new InvalidDataException("glTF image file is missing: " + uri);
+                        verified++;
+                    }
+                }
+            }
+            return verified;
+        }
+
         // The first file under a folder that matches a pattern, so the probe never guesses a name.
         static string FirstFile(string root, string pattern)
         {
@@ -1410,20 +1470,19 @@ namespace Dqix
             CheckpointLocator.Located located = CheckpointLocator.Find(resolved.Workspace);
             if (located == null) { Console.Error.WriteLine("No checkpoint under " + resolved.Workspace); return 3; }
 
-            PerfNeedsWindow("cold start to first window visible");
+            PerfNeedsWindow("load.window_cold_start");
 
             // 2. Warm open: the saved catalog and the asset rows the tree shows.
             System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
             StartupResult warm = StartupService.Open(resolved.Workspace, located.Checkpoint, Value(args, "-CacheDirectory"), CancellationToken.None, delegate(string message) { });
             int rows = warm.Library == null ? 0 : warm.Library.Assets.Length;
-            Perf("open the prepared workspace and reach the asset tree", watch);
+            Perf("load.workspace_open", watch);
             PerfPoint("asset rows", rows.ToString(CultureInfo.InvariantCulture));
             string build = PreparedBuildOf(resolved.Workspace) ?? warm.ManifestDirectory;
-            warm.Dispose();
 
             // 3. Cold catalog build: the same open with an empty cache folder.
             string coldCache = Value(args, "-ColdCache");
-            if (String.IsNullOrEmpty(coldCache)) PerfNotMeasured("full catalog build on the retail ROM", "pass -ColdCache <new folder>");
+            if (String.IsNullOrEmpty(coldCache)) PerfNotMeasured("load.catalog_build", "pass -ColdCache <new folder>");
             else
             {
                 try
@@ -1431,34 +1490,198 @@ namespace Dqix
                     watch.Restart();
                     StartupResult cold = StartupService.Open(resolved.Workspace, located.Checkpoint, coldCache, CancellationToken.None, delegate(string message) { });
                     int coldRows = cold.Library == null ? 0 : cold.Library.Assets.Length;
-                    Perf("full catalog build on the retail ROM", watch);
+                    Perf("load.catalog_build", watch);
                     PerfPoint("cold catalog rows", coldRows.ToString(CultureInfo.InvariantCulture));
                     cold.Dispose();
                 }
-                catch (Exception error) { PerfNotMeasured("full catalog build on the retail ROM", error.Message); }
+                catch (Exception error) { PerfNotMeasured("load.catalog_build", error.Message); }
+            }
+
+            // 3b. Preparation stage receipts, universal inventory and All Files first page.
+            if (String.IsNullOrEmpty(build) || !Directory.Exists(build)) PerfNotMeasured("load.prep_stage", "no prepared build");
+            else
+            {
+                string[] receiptPaths = Directory.GetFiles(build, "stage-*.json", SearchOption.TopDirectoryOnly);
+                Array.Sort(receiptPaths, StringComparer.OrdinalIgnoreCase);
+                int stageReceipts = 0;
+                foreach (string receiptPath in receiptPaths)
+                {
+                    try
+                    {
+                        StageReceipt.Receipt receipt = StageReceipt.Read(receiptPath);
+                        if (receipt == null || String.IsNullOrEmpty(receipt.Stage)) continue;
+                        PerfMetric(StageReceipt.MetricName(receipt.Stage), (long)Math.Round(receipt.TotalMilliseconds));
+                        PerfPoint(StageReceipt.MetricName(receipt.Stage) + " mode", receipt.Mode ?? "");
+                        stageReceipts++;
+                    }
+                    catch (Exception error) { PerfNotMeasured("load.prep_stage." + Path.GetFileNameWithoutExtension(receiptPath), error.Message); }
+                }
+                if (stageReceipts == 0) PerfNotMeasured("load.prep_stage", "no stage receipts in the build");
+            }
+            string romPath = Value(args, "-Rom");
+            string inventoryOut = Value(args, "-InventoryOut");
+            string inventoryPath = Value(args, "-Inventory");
+            string writtenInventory = null;
+            if (String.IsNullOrEmpty(romPath)) PerfNotMeasured("load.inventory_build", "pass -Rom <file>");
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    global::DqixUniversalInventoryResult built = global::DqixUniversalInventory.Build(romPath, build ?? resolved.Workspace);
+                    Perf("load.inventory_build", watch);
+                    PerfPoint("inventory entries", built.Entries.Count.ToString(CultureInfo.InvariantCulture));
+                    if (!String.IsNullOrEmpty(inventoryOut)) writtenInventory = global::DqixUniversalInventory.Write(built, inventoryOut);
+                }
+                catch (Exception error) { PerfNotMeasured("load.inventory_build", error.Message); }
+            }
+            if (String.IsNullOrEmpty(inventoryPath))
+            {
+                if (!String.IsNullOrEmpty(writtenInventory)) inventoryPath = writtenInventory;
+                else
+                {
+                    string candidate = Path.Combine(build ?? resolved.Workspace, "UNIVERSAL_INVENTORY", "universal-inventory.json");
+                    if (File.Exists(candidate)) inventoryPath = candidate;
+                }
+            }
+            if (String.IsNullOrEmpty(inventoryPath) || !File.Exists(inventoryPath))
+            {
+                PerfNotMeasured("load.inventory_load", "pass -Inventory <file> or -Rom with -InventoryOut");
+                PerfNotMeasured("load.all_files_first_page", "no inventory JSON");
+                PerfNotMeasured("load.all_files_page_change", "no inventory JSON");
+            }
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    Dqix.Working.DqixUniversalInventory loadedInventory = DqixUniversalInventoryJson.Load(inventoryPath);
+                    Perf("load.inventory_load", watch);
+                    PerfPoint("inventory loaded entries", loadedInventory.Entries.Count.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("load.inventory_load", error.Message); }
+                AllFilesPage page = null;
+                bool pageLoaded = false;
+                try
+                {
+                    page = new AllFilesPage();
+                    page.SetWorkspace(build ?? resolved.Workspace);
+                    page.SetInventoryPath(inventoryPath);
+                    watch.Restart();
+                    pageLoaded = page.LoadInventory(inventoryPath);
+                    if (!pageLoaded) throw new InvalidDataException(page.StatusText ?? "All Files load failed.");
+                    Perf("load.all_files_first_page", watch);
+                    PerfPoint("all files first page rows", page.CurrentPageRows().Length.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error)
+                {
+                    pageLoaded = false;
+                    PerfNotMeasured("load.all_files_first_page", error.Message);
+                }
+                if (page != null && pageLoaded)
+                {
+                    try
+                    {
+                        if (page.PageCount <= 1) PerfNotMeasured("load.all_files_page_change", "inventory has one page");
+                        else
+                        {
+                            watch.Restart();
+                            page.GoToPage(1);
+                            Perf("load.all_files_page_change", watch);
+                            PerfPoint("all files page change rows", page.CurrentPageRows().Length.ToString(CultureInfo.InvariantCulture));
+                        }
+                    }
+                    catch (Exception error) { PerfNotMeasured("load.all_files_page_change", error.Message); }
+                }
+                else PerfNotMeasured("load.all_files_page_change", "first page did not load");
+                if (page != null) { try { page.Dispose(); } catch (Exception) { } }
+            }
+
+            // 3c. One 2D map OBG, one 3D area scene and one movie.
+            string mapFile = null;
+            string mapCsv = Path.Combine(build ?? String.Empty, "TEXTURE_MAPS", "obg-sources.csv");
+            try
+            {
+                if (File.Exists(mapCsv))
+                {
+                    string[] mapLines = File.ReadAllLines(mapCsv);
+                    if (mapLines.Length > 1)
+                    {
+                        int sourceColumn = 1;
+                        string[] mapHeaders = mapLines[0].TrimStart('\uFEFF').Split(',');
+                        for (int c = 0; c < mapHeaders.Length; c++)
+                            if (String.Equals(mapHeaders[c].Trim().Trim('"'), "SourcePath", StringComparison.OrdinalIgnoreCase)) { sourceColumn = c; break; }
+                        for (int r = 1; r < mapLines.Length; r++)
+                        {
+                            string[] mapFields = mapLines[r].Split(',');
+                            if (sourceColumn >= mapFields.Length) continue;
+                            string relative = mapFields[sourceColumn].Trim().Trim('"');
+                            if (relative.Length == 0) continue;
+                            string candidate = Path.IsPathRooted(relative) ? relative
+                                : Path.Combine(build ?? String.Empty, relative.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar));
+                            if (File.Exists(candidate)) { mapFile = candidate; break; }
+                        }
+                    }
+                }
+                if (String.IsNullOrEmpty(mapFile)) PerfNotMeasured("load.map_2d", "no OBG source listed in TEXTURE_MAPS/obg-sources.csv");
+                else
+                {
+                    watch.Restart();
+                    DqixObg.Resource obg = DqixObg.Read(File.ReadAllBytes(mapFile));
+                    Perf("load.map_2d", watch);
+                    PerfPoint("map 2d tiles", obg.TileCount.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            catch (Exception error) { PerfNotMeasured("load.map_2d", error.Message); }
+            if (warm.Library == null || warm.Library.ModelOptions == null) PerfNotMeasured("load.area_3d", "no bound model options");
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    using (DqixAreaScenes.Scene scene = DqixAreaScenes.Load(warm.Library.ModelOptions, "B01M05", CancellationToken.None, delegate(string message) { }))
+                    {
+                        Perf("load.area_3d", watch);
+                        PerfPoint("area 3d states", scene.States.Count.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
+                catch (Exception error) { PerfNotMeasured("load.area_3d", error.Message); }
+            }
+            string movieFile = FirstFile(Path.Combine(build ?? String.Empty, "UNPACKED", "data", "data", "movie"), "*.mods");
+            if (String.IsNullOrEmpty(movieFile)) PerfNotMeasured("load.movie", "no .mods movie under UNPACKED/data/data/movie");
+            else
+            {
+                try
+                {
+                    watch.Restart();
+                    DqixModsMovie movie = DqixModsMovie.Read(File.ReadAllBytes(movieFile), movieFile);
+                    Perf("load.movie", watch);
+                    PerfPoint("movie frames", movie.FrameCount.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("load.movie", error.Message); }
             }
 
             // 4. One archive, read to its members.
             string archive = Value(args, "-Archive");
             if (String.IsNullOrEmpty(archive)) archive = FirstFile(Path.Combine(build ?? String.Empty, "UNPACKED"), "*.amdj");
             if (String.IsNullOrEmpty(archive)) archive = FirstFile(build, "*.amdj");
-            if (String.IsNullOrEmpty(archive)) PerfNotMeasured("expand one archive to its members", "no archive under the build");
+            if (String.IsNullOrEmpty(archive)) PerfNotMeasured("load.archive_expand", "no archive under the build");
             else
             {
                 try
                 {
                     watch.Restart();
                     DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archive), archive);
-                    Perf("expand one archive to its members", watch);
+                    Perf("load.archive_expand", watch);
                     PerfPoint("archive members", view.Members.ToString(CultureInfo.InvariantCulture));
                 }
-                catch (Exception error) { PerfNotMeasured("expand one archive to its members", error.Message); }
+                catch (Exception error) { PerfNotMeasured("load.archive_expand", error.Message); }
             }
 
-            PerfNeedsWindow("first frame of a model preview");
-            PerfNeedsWindow("draw one texture page");
+            PerfNeedsWindow("load.model_preview_first_frame");
+            PerfNeedsWindow("load.texture_page");
 
-            // 7. The sound browser's list: the archive the list is built from.
+            // 7. The audio list: the archive the sound browser list is built from.
             string sound = Value(args, "-Sound");
             if (String.IsNullOrEmpty(sound))
             {
@@ -1470,7 +1693,7 @@ namespace Dqix
                 }
                 if (String.IsNullOrEmpty(sound)) sound = FirstFile(soundRoot, "*.sdat");
             }
-            if (String.IsNullOrEmpty(sound)) PerfNotMeasured("open the sound browser list", "no sequence archive found");
+            if (String.IsNullOrEmpty(sound)) PerfNotMeasured("load.audio", "no sequence archive found");
             else
             {
                 try
@@ -1484,20 +1707,35 @@ namespace Dqix
                     for (int candidate = 0; candidate < ids.Length; candidate++) if (ids[candidate] >= 0) { archiveIndex = candidate; break; }
                     if (archiveIndex < 0) throw new InvalidDataException("no used sequence archive entry in " + Path.GetFileName(sound));
                     DqixSseqArchive list = DqixSseqArchive.Read(bytes, archiveIndex, sound);
-                    Perf("open the sound browser list", watch);
+                    Perf("load.audio", watch);
                     PerfPoint("sound entries", list.EntryList.Count.ToString(CultureInfo.InvariantCulture));
                     PerfPoint("sound archive index", archiveIndex.ToString(CultureInfo.InvariantCulture));
                 }
-                catch (Exception error) { PerfNotMeasured("open the sound browser list", error.Message); }
+                catch (Exception error) { PerfNotMeasured("load.audio", error.Message); }
             }
 
-            // 8. One model, exported to glTF, exactly as the button does it.
+            // 8. One model read, then exported to glTF and verified.
             string model = Value(args, "-Model");
             if (String.IsNullOrEmpty(model)) model = FirstFile(Path.Combine(build ?? String.Empty, "TEXTURE_2D"), "*.nsbmd");
             if (String.IsNullOrEmpty(model)) model = FirstFile(build, "*.nsbmd");
-            if (String.IsNullOrEmpty(model)) PerfNotMeasured("export one model to glTF", "no model under the build");
+            if (String.IsNullOrEmpty(model))
+            {
+                PerfNotMeasured("load.model", "no model under the build");
+                PerfNotMeasured("load.export", "no model under the build");
+                PerfNotMeasured("load.export_verify", "no model under the build");
+            }
             else
             {
+                try
+                {
+                    watch.Restart();
+                    DqixNsbmdModel loadedModel = DqixNsbmd.ReadWithTextures(model, build ?? resolved.Workspace);
+                    Perf("load.model", watch);
+                    PerfPoint("model shapes", loadedModel.Shapes.Count.ToString(CultureInfo.InvariantCulture));
+                    PerfPoint("model textures", loadedModel.Textures.Count.ToString(CultureInfo.InvariantCulture));
+                }
+                catch (Exception error) { PerfNotMeasured("load.model", error.Message); }
+                DqixGltfExport.Result result = null;
                 try
                 {
                     string outFolder = Value(args, "-Out");
@@ -1505,13 +1743,30 @@ namespace Dqix
                     if (Directory.Exists(outFolder)) Directory.Delete(outFolder, true);
                     Directory.CreateDirectory(outFolder);
                     watch.Restart();
-                    DqixGltfExport.Result result = DqixGltfExport.Export(model, null, outFolder);
-                    Perf("export one model to glTF", watch);
+                    result = DqixGltfExport.Export(model, null, outFolder);
+                    Perf("load.export", watch);
                     PerfPoint("gltf files", Directory.GetFiles(outFolder).Length.ToString(CultureInfo.InvariantCulture));
                     PerfPoint("gltf meshes", result.Meshes.ToString(CultureInfo.InvariantCulture));
                 }
-                catch (Exception error) { PerfNotMeasured("export one model to glTF", error.Message); }
+                catch (Exception error)
+                {
+                    result = null;
+                    PerfNotMeasured("load.export", error.Message);
+                }
+                if (result == null) PerfNotMeasured("load.export_verify", "export did not finish");
+                else
+                {
+                    try
+                    {
+                        watch.Restart();
+                        int verified = VerifyGltfExport(result);
+                        Perf("load.export_verify", watch);
+                        PerfPoint("gltf verified files", verified.ToString(CultureInfo.InvariantCulture));
+                    }
+                    catch (Exception error) { PerfNotMeasured("load.export_verify", error.Message); }
+                }
             }
+            warm.Dispose();
             Console.Out.WriteLine("PERF-END");
             return 0;
         }
