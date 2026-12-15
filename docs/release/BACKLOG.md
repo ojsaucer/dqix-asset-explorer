@@ -20,6 +20,19 @@ Owner key: A1 integration, A2 readers, A3 window, A4 QA.
   `checkpoint/v1-07-audio-2026-12-13`, but `git worktree remove` refused the dirty tree and `--force`
   is not allowed. In `v1-06-desktop` the one edit, a `CaptureFromScreen` guard in
   `src/DqixDesktop/DqixTextureViewer.cs` (463,060 bytes, SHA-256 `3c6f8dc4…`), exists in no commit.
+- The `v1/07-multimedia` working files were removed with `--force`, because every one is byte-identical
+  to `checkpoint/v1-07-audio-2026-12-13`. Re-hash the checkpoint at these paths to check that:
+  `DqixAudioBrowser.cs` `26d1d0e97007fd54dc128edbb8857f068ed2aff9c0403bd166a12cdbce561ee3`;
+  `DqixAudioInventory.cs` `17fadc35713601528af93f3eb1decbb8effb0ff7e1d05bbe150422ef28d908b5`;
+  `tests/audio/Test-DqixSoundEffectAudit.ps1` `25f3d6ff74c5b917c5e928acad4f7c41a024a5f1ae44feaac006d2989d99eb04`;
+  `tests/audio/Invoke-DqixAudioExportAll.ps1` `98f17619c25998acc2c58688f48aeb6233ff55dde53ed355f62013aea5dc588f`;
+  `tests/audio/Test-DqixModsAudio.ps1` `cb4281093d622a8aa931900cd8b9c3b8d536e1e95f4a35b58993eb3236fe18b7`;
+  `tests/audio/a07-ab.ps1` `30c70391de239c8f84e291ae4346e57a1283d7ac642315021a482be8b1771cc1`;
+  `tests/audio/a07-skipped.ps1` `87ee99764f9336e7cb8e3ffb9bb662d00cf4bc9a024b8efb1c957f7f9831db25`;
+  `tests/audio/a07-zero.ps1` `57cb15ff7da29c63627c40b1a2c736e1d5ff8bdee0fa6d76dc8c9963561b7748`.
+  The branch `v1/07-multimedia` stays: its `DqixAudioInventory.cs` still differs from canonical, and the
+  checkpoint is the only holder of the working audio edits. The `v1-06` fix is now committed on
+  `v1/06-desktop` at `a8cbc20` as unmerged, unreviewed work, and its worktree is gone.
 
 ## Branch audit, 2026-12-14: one canonical branch, nothing useful stranded
 
