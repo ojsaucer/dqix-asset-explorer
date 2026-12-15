@@ -1,5 +1,7 @@
 # Integration ledger, V1.0
 
+> Historical integration ledger from the 2026-12-12 cycle. Branch heads, artifact sizes and open items below are superseded by the 2026-12-15 audit in `docs/release/STATUS.md`; the 158 MB artifact named here is not the current one-file exe.
+
 Branch: `release/v1.0-integration`.
 Base: `d7acc36`, the tip of `csharp-migration` on 2026-12-12.
 Role: Agent 1, integration authority.

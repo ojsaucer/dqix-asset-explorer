@@ -16,6 +16,7 @@ $suites=@(
     @{File='Test-DqixSdatSampleDecode.ps1';Args=@()},
     @{File='Test-DqixSseqRender.ps1';Args=@()},
     @{File='Test-DqixMapGeometryContract.ps1';Args=@()},
+    @{File='Test-DqixMapAreaAutoSelect.ps1';Args=@()},
     @{File='Test-DqixNsbcaClipExport.ps1';Args=@()},
     @{File='Test-DqixPackageMemberExtract.ps1';Args=@()},
     @{File='Test-DqixWorkers.ps1';Args=@()},
@@ -24,6 +25,7 @@ $suites=@(
     @{File='Test-DqixManagedImport.ps1';Args=@()},
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
+    @{File='Test-DqixPreparationRecovery.ps1';Args=@()},
     @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
     @{File='Test-DqixGp2Extractor.ps1';Args=@()},
     @{File='Test-DqixGpcVerifier.ps1';Args=@()},
@@ -142,6 +144,7 @@ $suites=@(
     @{File='Test-DqixRomSymbols.ps1';Args=@()},
     @{File='Test-DqixResourcePackages.ps1';Args=@()},
     @{File='Test-DqixUniversalInventory.ps1';Args=@()},
+    @{File='Test-DqixResourceAccess.ps1';Args=@()},
     @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )

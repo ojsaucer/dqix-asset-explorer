@@ -1528,6 +1528,7 @@ public sealed class DqixTextureViewer : Form
         AccessibleName = "Dark mode", AccessibleDescription = "Display-only dark theme for this viewer window; remembered for the next launch. Native PNGs, picks and exports are unchanged." };
     private DqixViewerTheme theme = DqixViewerTheme.Light;
     private DqixViewerPreferences preferences;
+    private bool autoSelect3DMap;
     // The shell's own remembered layout: pane sizes, display choices, section, searches and the
     // chosen asset. It is separate from the theme store, and a bad file can only reset the layout.
     private DqixShellLayout shellLayout;
@@ -4375,6 +4376,11 @@ public sealed class DqixTextureViewer : Form
         MapView = new DqixMapViewPanel(library.ModelOptions, mapFolder);
         MapView.ExportAction = delegate(string parent) { return ExportMapView(parent, null); };
         MapView.GeometryAction = delegate(string mapId, string parent) { return DqixMapGeometryExport.Export(library.ModelOptions, mapId, parent, CancellationToken.None, MapView.IncludeCollision); };
+        autoSelect3DMap = preferences != null && preferences.MapAreaAutoSelect;
+        MapBrowser.AutoSelect3DMap = autoSelect3DMap;
+        MapView.AutoSelectFrom2DMap = autoSelect3DMap;
+        MapBrowser.AreaLinkResolved += delegate(DqixAreaAssociationReader.MapLink link) { if (autoSelect3DMap) ApplyAutoSelect3DMap(link); };
+        MapView.AutoSelectFrom2DMapChanged += delegate(bool on) { OnAutoSelect3DMapChanged(on); };
         mapSplit = new DqixThemedSplit { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
         mapSplit.Panel1.Controls.Add(MapBrowser);
         mapSplit.Panel2.Controls.Add(MapView);
@@ -4471,6 +4477,10 @@ public sealed class DqixTextureViewer : Form
         public string StatusText { get { return status.Text; } }
         public string DetailsText { get { return details.Text; } }
         public string CurrentAreaLink { get { return areaLink == null ? "" : String.Join(",", areaLink.Targets.Select(t => t.Area).ToArray()); } }
+        public DqixAreaAssociationReader.MapLink CurrentAreaLinkData { get { return areaLink; } }
+        public bool AutoSelect3DMap { get; set; }
+        public event Action<DqixAreaAssociationReader.MapLink> AreaLinkResolved;
+        public void AppendStatus(string text) { if (!String.IsNullOrEmpty(text)) status.Text = status.Text + text; }
         // The controls this panel offers, named so a headless run can prove the set.
         public string MapControlReport()
         {
@@ -4722,6 +4732,8 @@ public sealed class DqixTextureViewer : Form
                         " Multiple area variants: choose " + CurrentAreaLink + "." :
                         areaLink.Targets[0].Supported ? " Matching zone group: " + areaLink.Group + " in " + areaLink.Area + "." :
                         " 3D preview blocked for " + areaLink.Area + ": " + areaLink.Targets[0].Blocker);
+                Action<DqixAreaAssociationReader.MapLink> resolved = AreaLinkResolved;
+                if (resolved != null) resolved(areaLink);
             };
             worker.RunWorkerAsync();
             }
@@ -6656,6 +6668,53 @@ public sealed class DqixTextureViewer : Form
         }
         ApplyTheme();
     }
+    private void OnAutoSelect3DMapChanged(bool on)
+    {
+        autoSelect3DMap = on;
+        if (MapBrowser != null) MapBrowser.AutoSelect3DMap = on;
+        if (preferences != null)
+        {
+            try { preferences.Save(theme.IsDark, on); if (preferences.LastError != null) status.Text = "View option not saved: " + preferences.LastError; }
+            catch (Exception error) { status.Text = "View option not saved: " + error.Message; }
+        }
+        if (on && MapBrowser != null && MapBrowser.PreviewReady) ApplyAutoSelect3DMap(MapBrowser.CurrentAreaLinkData);
+    }
+    // Best match rule: the first linked target, in the verified manifest order, that is marked
+    // supported and is listed by the 3D map view. Every other link stays named in the map status.
+    private void ApplyAutoSelect3DMap(DqixAreaAssociationReader.MapLink link)
+    {
+        if (!autoSelect3DMap || MapView == null || MapBrowser == null) return;
+        if (link == null)
+        {
+            MapView.ClearSelection("No matching 3D map area for this 2D map.");
+            MapBrowser.AppendStatus(" No matching 3D map area.");
+            return;
+        }
+        DqixAreaAssociationReader.MapTarget chosen = null;
+        if (link.Targets != null)
+            foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
+                if (target != null && target.Supported && MapView.HasMap(target.Area)) { chosen = target; break; }
+        if (chosen != null)
+        {
+            MapView.SelectMap(chosen.Area);
+            List<string> others = new List<string>();
+            if (link.Targets != null)
+                foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
+                    if (target != null && target.Area != chosen.Area)
+                        others.Add(target.Area + (target.Supported ? "" : " (3D blocked: " + target.Blocker + ")"));
+            MapBrowser.AppendStatus(" 3D map selected: " + chosen.Area + " (first supported linked 3D area)." +
+                (others.Count > 0 ? " Other linked 3D areas: " + String.Join(", ", others.ToArray()) + "." : ""));
+            return;
+        }
+        List<string> detail = new List<string>();
+        if (link.Targets != null)
+            foreach (DqixAreaAssociationReader.MapTarget target in link.Targets)
+                if (target != null)
+                    detail.Add(target.Supported ? target.Area + " (not listed by the 3D map view)" : target.Area + " (3D blocked: " + target.Blocker + ")");
+        string message = "No 3D map selected: " + String.Join(", ", detail.ToArray()) + ".";
+        MapView.ClearSelection(message);
+        MapBrowser.AppendStatus(" " + message);
+    }
     // Tool strips paint their items directly, so the theme colors the strip and each item. In the dark
     // theme the menu and the toolbar also take a themed renderer: a drop-down inherits its owner's
     // renderer, so the menus inside a dark window are dark too, with text, arrows and check marks
@@ -8258,6 +8317,7 @@ public sealed class DqixViewerPreferences
     // The workspace that owns this folder, when one is found. Its workspace.json holds the theme.
     private readonly string workspaceRoot;
     public bool Dark { get; private set; }
+    public bool MapAreaAutoSelect { get; private set; }
     public string LastError { get; private set; }
     public string StoreDirectory { get { return directory; } }
 
@@ -8334,12 +8394,22 @@ public sealed class DqixViewerPreferences
             }
             var serializer = new DqixJsonSerializer { MaxJsonLength = MaxBytes, RecursionLimit = 4 };
             Dictionary<string, object> obj = serializer.DeserializeObject(Utf8.GetString(bytes)) as Dictionary<string, object>;
-            if (obj == null || obj.Count != 2 || !obj.ContainsKey("SchemaVersion") || !obj.ContainsKey("DarkMode") ||
+            if (obj == null || !obj.ContainsKey("SchemaVersion") || !obj.ContainsKey("DarkMode") ||
                 !(obj["SchemaVersion"] is int) || (int)obj["SchemaVersion"] != SchemaVersionNumber || !(obj["DarkMode"] is bool))
                 throw new InvalidDataException("Invalid viewer-preferences schema.");
+            foreach (string key in obj.Keys)
+                if (key != "SchemaVersion" && key != "DarkMode" && key != "MapAreaAutoSelect")
+                    throw new InvalidDataException("Invalid viewer-preferences schema.");
+            bool autoSelect = false;
+            if (obj.ContainsKey("MapAreaAutoSelect"))
+            {
+                if (!(obj["MapAreaAutoSelect"] is bool)) throw new InvalidDataException("Invalid viewer-preferences schema.");
+                autoSelect = (bool)obj["MapAreaAutoSelect"];
+            }
             Dark = (bool)obj["DarkMode"];
+            MapAreaAutoSelect = autoSelect;
         }
-        catch (Exception error) { Dark = false; LastError = error.Message; }
+        catch (Exception error) { Dark = false; MapAreaAutoSelect = false; LastError = error.Message; }
     }
 
     public void Save(bool dark)
@@ -8358,12 +8428,34 @@ public sealed class DqixViewerPreferences
             }
             catch (Exception error) { LastError = error.Message; }
         }
+        WriteFile(dark, MapAreaAutoSelect);
+    }
+
+    public void Save(bool dark, bool mapAreaAutoSelect)
+    {
+        if (workspaceRoot != null)
+        {
+            try
+            {
+                if (Dqix.Working.DqixWorkspaceContract.StoreDarkMode(workspaceRoot, dark))
+                {
+                    Dark = dark; LastError = null;
+                }
+            }
+            catch (Exception error) { LastError = error.Message; }
+        }
+        WriteFile(dark, mapAreaAutoSelect);
+    }
+
+    private void WriteFile(bool dark, bool mapAreaAutoSelect)
+    {
         CheckDirectory();
         Directory.CreateDirectory(directory);
         CheckDirectory();
         string path = Path.Combine(directory, FileNameOnly);
         NoLinks(path);
-        byte[] bytes = Utf8.GetBytes("{\"SchemaVersion\":1,\"DarkMode\":" + (dark ? "true" : "false") + "}");
+        byte[] bytes = Utf8.GetBytes("{\"SchemaVersion\":1,\"DarkMode\":" + (dark ? "true" : "false") +
+            ",\"MapAreaAutoSelect\":" + (mapAreaAutoSelect ? "true" : "false") + "}");
         string pending = Path.Combine(directory, "." + Guid.NewGuid().ToString("N") + ".pending");
         try
         {
@@ -8373,7 +8465,7 @@ public sealed class DqixViewerPreferences
             }
             NoLinks(path); NoLinks(pending);
             Publish(pending, path);
-            Dark = dark; LastError = null;
+            Dark = dark; MapAreaAutoSelect = mapAreaAutoSelect; LastError = null;
         }
         finally
         {

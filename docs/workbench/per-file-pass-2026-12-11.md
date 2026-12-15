@@ -1,4 +1,15 @@
-# Per-file pass: the 1,141 refused structures
+# Per-file pass: the 1,141-row v3 export (superseded; current census: 661 refused structures)
+
+> **Correction measured 2026-12-15.** Fresh census run on
+> `C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds` (SHA-256
+> `a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`, 268,435,456 bytes), output
+> `C:/Users/johnn/Desktop/v1-acceptance/a2-universal/audit-census/census.csv` and
+> `census-summary.json`, refuses **661** structure rows (633 unique): package 349, script 311,
+> sound-defines 1, animation 0. The accepted workspace
+> `C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f` was checked by the
+> universal inventory (7,521 UNPACKED files matched) and was not used by this per-file pass;
+> the census reads the ROM only. This 2026-12-11 v3 pass below covered the older 1,141-row
+> export and is kept as history; its counts are superseded.
 
 Run on 2026-12-11 against the retail ROM and the v3 census
 (`%TEMP%\a03-census-v3\census.csv`, 70,211 rows). Tool:

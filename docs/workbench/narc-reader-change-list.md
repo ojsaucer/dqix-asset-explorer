@@ -101,8 +101,11 @@ turn that fallback into a fabricated name.
 
 ## 6. Catalog label: "screen-layer" does not match a family
 
-Agent 03's `docs/workbench/per-file-pass-2026-12-11.md` groups its 1,141 refusals as `animation`,
-`package`, `script` and `sound-defines`. It has no `screen-layer` family and no count of 38.
+Agent 03's `docs/workbench/per-file-pass-2026-12-11.md` (older 1,141-row v3 pass, superseded;
+fresh census measured 2026-12-15 on ROM SHA-256 `a5bbe96f...59b32` refuses 661 structure rows,
+workspace `.../ws-a2/a5bbe96f69256d97/b-0cf8eb52468f` checked by inventory with 7,521 files
+matched) groups its 1,141 refusals as `animation`, `package`, `script` and `sound-defines`.
+It has no `screen-layer` family and no count of 38.
 The numbers that exist here are: `RCSN` (NSCR) **0** anywhere in the tree, `SCRN` **149** PAC members,
 `CHAR` 96, `PALT` 83, `.lia` **8** files. None is 38.
 

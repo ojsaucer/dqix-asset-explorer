@@ -1,5 +1,7 @@
 # Per-resource capability record
 
+> Historical coverage snapshot, dated 2026-12-11. The movie row (`preview 6/6`, `export 3/6`) is superseded by the 2026-12-15 reconciliation in `docs/workbench/resource-coverage-summary.json` and `docs/specs/movies-family.md`; current release truth is `docs/release/STATUS.md`.
+
 Date: 2026-12-11. Branch `v1/02-catalog`. Machine-readable form: the CSV the capability probe writes,
 one row per file plus a family block. This page replaces the method of `whole-rom-coverage.md`; the
 older page is kept for its family proofs, not for its buckets.
@@ -1167,7 +1169,10 @@ population (70,211 census occurrences, 77,075 catalog rows). The rule that does 
 - **catalog rule**: a row is structurally covered when a check read its first bytes and the size or
   offset arithmetic closed on its own byte count. 66,609 of 77,075 rows were checked, 64,553 passed,
   2,056 were refused, 10,466 were never checked.
-- **census rule**: 37,227 of 70,211 occurrences were checked (29,307 verified, 1,141 refused, 6,779
+- **census rule** (fresh census measured 2026-12-15, ROM SHA-256
+  `a5bbe96f...59b32`, output `C:/Users/johnn/Desktop/v1-acceptance/a2-universal/audit-census/`;
+  accepted workspace `.../ws-a2/a5bbe96f69256d97/b-0cf8eb52468f` checked by inventory, 7,521 files
+  matched): 37,227 of 70,211 occurrences were checked (29,309 verified, 661 refused, 7,257
   wrapper-only), 32,984 unchecked.
 
 The claim is withdrawn and replaced by those two lines. `resource-coverage-summary.json` records the

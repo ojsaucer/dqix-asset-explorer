@@ -24,8 +24,9 @@ only authored source, docs, contract tests, and reviewed metadata.
   the viewer form, model parsing/rasterizing, catalogs, research store, and
   symbol/palette evidence code.
 - `docs/workbench/` — status, gates, acceptance matrices, and research notes.
-  `docs/workbench/completion-status.md` is the current truth; older plan
-  documents are historical and can be stale.
+  Current release truth is `docs/release/STATUS.md` and `docs/release/BUILD-RECEIPT.md`;
+  older plan documents, including `docs/workbench/completion-status.md` (archived
+  2026-10-20), are historical and can be stale.
 - `tests/workbench/` — contract fixtures and assertions used by the gate.
 - `data/` — reviewed, redistributable reference metadata only.
 

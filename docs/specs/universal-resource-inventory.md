@@ -91,3 +91,110 @@ separate them in a view.
 * `Layer = gap` / `ResourceCategory = unreferenced` are ROM ranges with no file owner; list them
   separately from game resources if desired, but keep them in the inventory.
 * Output files are UTF-8 without BOM, CRLF, deterministic key order.
+
+## Bounded reads: what the GUI should use for hex inspection (measured 2026-12-15)
+
+Measurement basis: USA ROM `C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds`, SHA-256
+`a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`; accepted workspace
+`C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f`; inventory run
+`C:/Users/johnn/Desktop/v1-acceptance/a2-universal/inventory-run2/`.
+
+* **On-disk file (workspace file or an extracted member):** call
+  `DqixAllFiles.ReadHexRange(path, offset, length)` for hex, or
+  `DqixAllFiles.ReadRange(path, offset, length)` for bytes. `ReadRange` opens a `FileStream`,
+  seeks to `offset`, and reads only `length` bytes (a length of 0 or less reads from `offset` to
+  EOF, capped at `Int32.MaxValue`). This is the supported bounded read for hex inspection.
+* **Byte range of one member inside a package:** **no bounded call exists today.** The archive
+  readers (`DqixArchiveView`, `DqixArchiveTree`, `DqixArchiveMemberActions`) read the whole
+  package into memory (`File.ReadAllBytes`/`byte[]`) and materialise every member's `byte[]`
+  (`DqixArchiveMember.Data`, `DqixArchiveEntry.Data`, `DqixArchiveMemberView.Data`). There is
+  no offset/length API for bytes inside an archive. `DqixAllFiles.ReadRange` takes a file path and
+  cannot address bytes inside a package. For member hex, the GUI should extract one member (the
+  call below) to a file outside the protected workspace, then call
+  `DqixAllFiles.ReadHexRange` on that extracted file; or show the already-materialised bytes with
+  `DqixAllFiles.RenderHex(member.Data, limit)` as the current All Files panel does. `ShowByteRange`
+  uses `ReadHexRange` only for on-disk `entry.FullPath`.
+* **Archive limits:** `DqixArchiveView.MaxArchiveBytes = 67,108,864` (64 MiB) refuses a package
+  larger than 64 MiB with `InvalidDataException`: `Archive size <n> exceeds 67108864 bytes.`
+  `DqixArchiveView.MaxMembers = 8,192` per container; `DqixArchiveTree.MaxDepth = 3`;
+  `DqixArchiveTree.MaxEntries = 20,000`. Nested expansion (`DqixArchiveTree.IsArchive`) covers
+  only `NARC`, `GPC1`, `GPC2`, not `PAC`, prefixed or count+offset containers.
+* **Real limit for a member inside a large package:** 64 MiB is the archive-view **package** cap,
+  not a per-member cap. The backing readers cap GPC input and aggregate decoded output at
+  `DqixGpcVerifier.Limit = 134,217,728` bytes (128 MiB); `DqixAssetContainers.DecodeLz10` caps a
+  member LZ10 decode at 128 MiB; `DqixLzDecompressor` caps an LZ10/LZ11 wrapper output at 16 MiB.
+  NARC and PAC readers have no fixed size cap beyond 32-bit bounds and one in-memory `byte[]`.
+  On the measured ROM no package reaches 64 MiB: largest root container **15,843,860 B**
+  (`data/data/pack_lv5/enemy.gp2`), largest member **161,696 B**
+  (`data/data/scenario/questmsg.gp2!questmsg_fr.bin`), largest ROM file **38,382,624 B**
+  (`data/data/sound/bgm.sdat`); no member is >64 MiB (88,959 members measured). The 64 MiB cap
+  therefore refuses no real member in this ROM. If a future package exceeds 64 MiB, the existing
+  archive panel refuses it before listing; a GUI needs a bounded member reader that does not
+  exist yet (or must use the 128 MiB GPC reader) to read one member without materialising all.
+
+## On-demand extraction (measured 2026-12-15)
+
+Same ROM, workspace and inventory run as above. `ExtractionAvailability` counts: `workspace`
+7,521, `on-demand` **96,425**, `mismatch` 0, `unavailable` 0. The 96,425 on-demand entries are:
+
+| Layer / kind | Entries |
+|---|---:|
+| `Layer = member` | 88,959 (depth 1: 78,824; depth 2: 4,107; depth 3: 6,028) |
+| `Layer = gap` (`unreferenced`) | 7,463 |
+| `Layer = region` (`region:fnt-table`, `region:fat-table`, `region:banner`) | 3 |
+
+All 7,516 FAT root files are `workspace`; no on-demand entry is a root FAT file. There is **no
+single universal production call that takes an inventory `ResourceId` or `OriginalPath` and
+extracts it**. The GUI must use the existing entry points below.
+
+### Root region or gap (3 regions + 7,463 gaps)
+
+* Call `DqixAllFiles.ReadRange(romPath, entry.Offset, (int)entry.Size)` with the read-only ROM
+  path and the entry's `Offset` and `Size`. This seeks the ROM file and reads only that range.
+  There is no dedicated single-call exporter for a ROM range: the GUI must write the bytes to a
+  new destination through `DqixExportRules.RequireNewFile(destination, "export file name")`
+  (which refuses protected locations, existing files and invalid names).
+
+### Member inside a root package (path accepted by `DqixArchiveTree`)
+
+* The root package file is `workspace/UNPACKED/<root OriginalPath>` (all 7,516 root files exist
+  in the accepted workspace). Build a `DqixArchiveMemberView` with `Path` set to the member's
+  path inside that root as `DqixArchiveTree` names it: join the `!`-separated segments after the
+  root with `/`; use `#<memberIndex>` for unnamed members. Then call:
+  `DqixArchiveMemberActions.Export(rootArchivePath, view, destination)`.
+* `DqixArchiveMemberActions.Export` returns the lowercase SHA-256 hex of the written member.
+  It reads the whole root archive (`File.ReadAllBytes`), calls `DqixArchiveTree.Read` (which
+  calls `DqixArchiveView.Read` and expands every member into memory) and writes exactly one
+  matching entry with `DqixArchiveTree.ExportMember`.
+* **Limits:** root package ≤64 MiB (`MaxArchiveBytes`), ≤8,192 members per opened container
+  (`MaxMembers`), ≤20,000 expanded entries (`DqixArchiveTree.MaxEntries`), nested expansion only
+  for `NARC`/`GPC1`/`GPC2` and at most `MaxDepth = 3` (root + 2 nested levels; inventory max depth
+  is 3). Every nested view is also subject to the 64 MiB/8,192-member limits. GPC input and
+  aggregate decoded output are capped at 128 MiB; a member LZ10 decode is capped at 128 MiB.
+  The root archive is re-read and all members are materialised on each export. `Members()`
+  refuses to list root `PAC`, prefixed, count+offset or non-NARC/GPC1/GPC2 packages (returns
+  null), although `Export()` itself can resolve a direct member path in a root PAC/prefixed view
+  when the caller supplies the path. Nested containers inside a PAC, prefixed or count+offset
+  ancestor are not expanded by `DqixArchiveTree` and cannot be exported with this call.
+  Measured inventory entries with a PAC/prefixed ancestor: 2,227 member occurrences with `.pac`
+  in `OriginalPath`, 24 with `.gp1` (includes root-direct members, which `Export()` can resolve
+  when given the path; nested PAC/prefixed members are the unsupported part). `DqixArchiveExtraction`
+  (`ExtractNarc`, `ExtractGpc`) and `DqixArchiveActions.Export` extract **all** members of one
+  container into a folder and are not a single-member on-demand call; they also do not add
+  bounded reads or nested PAC/prefixed support.
+* **Refusal error the GUI gets:** `Export` throws before writing; the existing browser method
+  `ExportSelectedArchiveMember` catches it and returns null with status text
+  `"<member path> - member export refused: <error.Message>"`. Exact messages include:
+  `ArgumentException("A member is required.")`; `FileNotFoundException("Archive source is
+  missing.")`; `InvalidDataException("Archive size <n> exceeds 67108864 bytes.")`;
+  `InvalidDataException("NARC member count <n> exceeds 8192.")` or
+  `"GPC member count <n> exceeds 8192."`; `InvalidDataException("Archive \"<source>\" expands
+  past 20000 entries.")`; `InvalidDataException("Archive \"<source>\" has no member
+  \"<memberPath>\".")`; `InvalidDataException("Member \"<memberPath>\" has no bytes.")`;
+  `InvalidDataException` from `DqixArchiveTree.CheckName` for an invalid member file name; and
+  `IOException` from `DqixExportRules.RequireNewFile` such as `Export refused: "<full>" already
+  holds <name>; choose a new name.` or a protected-location message. Deeper reader refusals
+  propagate as `InvalidDataException` with that reader's message (for example GPC bounded-limit
+  or framing errors, PAC/NARC parse errors). For a root `PAC`/prefixed package when the GUI calls
+  `DqixArchiveMemberActions.Members` to get the list, it gets **null** and no member list, not an
+  exception message.

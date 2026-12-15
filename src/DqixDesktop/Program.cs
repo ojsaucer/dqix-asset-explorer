@@ -214,6 +214,12 @@ namespace Dqix
             // A deliberate crash, so the startup-error file can be proved to appear with its stack.
             if (HasSwitch(args, "-DiagnosticProbe"))
                 throw new InvalidOperationException("Forced startup crash: the diagnostics probe asked for it.");
+            // The hidden helper the movie exporter starts (DqixMovieTools.WatchStage): it waits for the
+            // application that owns one staged export folder to end, then removes that folder. It runs
+            // this same executable, so the product needs no PowerShell. Checked first, before any
+            // restart, workspace check or window.
+            string sweepStage = Value(args, "-SweepStagedFolder");
+            if (!String.IsNullOrEmpty(sweepStage)) return SweepStagedFolder(sweepStage, args);
             // A folder the user names must be there. This is checked before any window is built and before
             // the run restarts itself, so a missing folder is one sentence and exit 2: no dialog, no stack
             // trace and no wait for a person.
@@ -3401,6 +3407,58 @@ namespace Dqix
             DqixExportRules.ProtectFolder(codeDirectory);
             if (!String.IsNullOrEmpty(buildDirectory)) DqixExportRules.ProtectFolder(buildDirectory);
             if (!String.IsNullOrEmpty(romPath)) DqixExportRules.ProtectFile(romPath);
+        }
+
+        // Removes one staged movie export folder after its owning process has ended. The folder must be
+        // a staged folder of the form <...>\Staging\movies\<32 hex digits> and must not be a link, so
+        // this helper can never delete anything else even if it is started with other arguments.
+        static int SweepStagedFolder(string folder, string[] args)
+        {
+            try
+            {
+                string full;
+                try { full = Dqix.Preparation.AtomicFile.Resolve(folder).TrimEnd('\\', '/'); }
+                catch (Exception) { return 2; }
+                string name = Path.GetFileName(full);
+                if (name == null || name.Length != 32) return 2;
+                foreach (char digit in name) if (!Uri.IsHexDigit(digit)) return 2;
+                string movies = Path.GetDirectoryName(full);
+                string staging = String.IsNullOrEmpty(movies) ? null : Path.GetDirectoryName(movies);
+                if (String.IsNullOrEmpty(staging) || String.IsNullOrEmpty(movies)) return 2;
+                if (!String.Equals(Path.GetFileName(movies), DqixRuntimeLayout.MoviesFolderName, StringComparison.OrdinalIgnoreCase)) return 2;
+                if (!String.Equals(Path.GetFileName(staging), DqixRuntimeLayout.StagingFolderName, StringComparison.OrdinalIgnoreCase)) return 2;
+                if (!Directory.Exists(full)) return 0;
+                if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) return 2;
+                int owner = 0;
+                string ownerText = Value(args, "-Owner");
+                if (!String.IsNullOrEmpty(ownerText)) Int32.TryParse(ownerText, NumberStyles.Integer, CultureInfo.InvariantCulture, out owner);
+                while (owner > 0 && Directory.Exists(full) && OwnerAlive(owner)) Thread.Sleep(400);
+                for (int attempt = 0; attempt < 40 && Directory.Exists(full); attempt++)
+                {
+                    // Refuse a path that became a link or gained a linked ancestor while waiting.
+                    try { Dqix.Preparation.AtomicFile.Resolve(full); }
+                    catch (Exception) { return 2; }
+                    try
+                    {
+                        if ((File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0) return 2;
+                        Directory.Delete(full, true);
+                    }
+                    catch (Exception) { }
+                    if (Directory.Exists(full)) Thread.Sleep(250);
+                }
+                return Directory.Exists(full) ? 1 : 0;
+            }
+            catch (Exception) { return 1; }
+        }
+
+        static bool OwnerAlive(int processId)
+        {
+            try
+            {
+                using (System.Diagnostics.Process owner = System.Diagnostics.Process.GetProcessById(processId))
+                    return !owner.HasExited;
+            }
+            catch (Exception) { return false; }
         }
 
         static bool HasSwitch(string[] args, string name)

@@ -6,6 +6,23 @@ The one backlog for the release branch. An item leaves this file when a commit a
 
 Owner key: A1 integration, A2 readers, A3 window, A4 QA.
 
+## Phase 0 audit and current direction, 2026-12-15
+
+- Jay's directive: finish Phase 0 stabilization, then Phase 1 Universal Resource Access (universal
+  resource inventory and All Files browser). Specialized feature expansion stops.
+- Phase 0 audit on canonical head `ae9f4a8` is recorded in `docs/release/STATUS.md`. Corrections made
+  here:
+  - `fix/p0-selftest-map-wait` was merged as `f242782` and `42fb649`; the old "map converter" blocker
+    row is history, not open.
+  - The one-file exe, embedded tools and start with no path are done. Build identity still has the
+    recovery-receipt defect and startup does not verify every receipt's file hashes.
+  - Owner acceptance of `aed6aa4` covers the Movies cycle by visual check. The 2026-12-14 "screen
+    check still pending" notes in history sections are superseded for that cycle.
+  - Still open: clean-room gate (not run), `accept` CI stage (not run), second-decoder fidelity, and
+    current-code per-movie export hashes. Preparation recovery bug needs a fix and focused test.
+- Phase 1 integration requirements note: `docs/specs/universal-resource-inventory-integration.md`
+  (Agent 1). Agent 2 owns the inventory implementation. Do not start rows 7-9 before Phase 1.
+
 ## Branch cleanup, 2026-12-14
 
 - 21 fully merged branches were deleted: 18 on `origin`, 17 on `gitlab-dqix` and 9 local. Both remotes
@@ -80,7 +97,7 @@ reset or force-pushed.
 - `d801047` fixed the hue: the decoder's `yuv420p(ycgco)` planes went to MPEG-4 as YCbCr, and one
   YCgCo to BT.709 conversion now serves preview and export. Measured: mean abs diff R 3.37 G 2.48
   B 3.42 on the exported frame and 0.45/0.19/0.53 on the preview; 9 of 9 checks, exit 0. `ba77607`
-  refreshed the helper drift record for the one port-only viewer line. The screen check is still open.
+  refreshed the helper drift record for the one port-only viewer line. The screen check was open on 2026-12-14; superseded for this cycle by the owner's 2026-12-15 visual check of preview and exported MP4 colour on `aed6aa4`.
 
 ## 2026-12-14, the area-scenes suite was split, not dropped
 
@@ -107,7 +124,9 @@ Evidence, at the labels the record already carries: discovery, identification, s
 original extraction are confirmed for all six movies; standard export is confirmed for TD only
 (6,904,431 bytes, 256x192, 12 fps, `mp4 decode: exit 0 with no error`); the other five exports are read
 from a record; meaningful in-app preview is **NOT tested**, because it needs a window; the full
-intersection is **NOT tested**.
+intersection is **NOT tested**. **Reconciled 2026-12-15:** the owner accepted the Movies cycle by
+visual check on `aed6aa4` (preview colour, pacing, Fit / Fill / 1:1, exported MP4 colour, 768x576);
+per-movie agent preview and the full intersection are still not measured.
 
 Unruled, not fixed here: `-MovieProbe` throws at its own `Application.SetUnhandledExceptionMode` line
 (`src/DqixDesktop/Program.cs:570`) after a successful export and decode. Agent 3 could not reproduce it:
@@ -134,7 +153,9 @@ first frame at that movie's own header rate, and the repaint timer rounds up (84
 frames in 18.942 s (expected 18.933). Both suites need a prepared build, so both are `real-checkpoint`
 and the gate stays at 134 suites.
 
-Not proven: the fixed page has not been seen on a screen. The screen check on the new exe is still open.
+Not proven by an agent: the fixed page has not been seen on a screen by an agent. Superseded
+2026-12-15 for the Movies cycle by the owner's visual check on `aed6aa4` (list, selector, pacing
+accepted); per-movie agent evidence remains absent.
 
 ## Open, 2026-12-14: AnimationsPage has no Dock fill
 
@@ -142,23 +163,26 @@ Not proven: the fixed page has not been seen on a screen. The screen check on th
 sets no `Dock` on the page itself, so it has the same defect `MoviesPage` had: inside its tab it keeps the
 150x150 default. Agent 3 saw it. Not fixed here and not measured.
 
-## Blocks a fresh user
+## Blocks a fresh user (reconciled 2026-12-15)
 
 | # | Item | Owner | Why it blocks | Evidence of the state |
 |---|---|---|---|---|
-| 1 | The one-file app cannot find the map converter, and waits blind for it | A3, then A1 | A fresh ROM can start preparation and then stall at the map stage | `fix/p0-selftest-map-wait` holds `4b45ead`, `ba280f2`, `239ec5b`, `2fabb19`; not merged. A3 finishes the three clean-test faults. |
-| 2 | Build identity: a stage folder can be reused without proof that the current code writes the same output | A1 | A prepared build can mix old output with new code | `Test-DqixBuildIdentity.ps1` refuses a folder nothing accounts for (`fe1e24c`). The receipt-vs-current-key check is still open. |
-| 3 | The map resolver returns 268 rows of a 15,680-row catalog | A3 | The model index starts nearly empty | `STATUS.md`, P1 |
+| 1 | ~~The one-file app cannot find the map converter, and waits blind for it~~ | A3, then A1 | **Closed** by `f242782` and `42fb649` (merged 2026-12-14); kept as history. | `STATUS.md`, head at 2026-12-14. |
+| 2 | Build identity: recovery deletes a restored stage's receipt, and startup does not verify every receipt's file hashes | A1 | A recovered build can hold output with no stage receipt and is refused by startup; a build with missing hashes can pass startup | `src/DqixDesktop/Preparation/PreparationTransaction.cs:247` deletes `stage-<name>.json` unconditionally before restoring `.previous-*`. Clean reference `b-0cf8eb52468f` has 12/12 receipts and no `INCOMPLETE.txt`; damaged `b-251d452f2153` has 10/12 receipts plus `INCOMPLETE.txt`. |
+| 3 | The map resolver returns 268 rows of a 15,680-row catalog | A3 | The model index starts nearly empty | `STATUS.md`, P1; not re-measured in the 2026-12-15 audit. |
 
 ## Release records and infrastructure
 
 | # | Item | Owner | Note |
 |---|---|---|---|
-| 4 | Replay of `v1/01` (cancel and containment) and `v1/04-qa` (refusal proofs) | A1 | One commit group at a time, gate after each. See `BRANCH-RECONCILIATION.md`. |
-| 5 | Transport and distribution of the 300 MB exe | owner | **Stopped by directive on 2026-12-14.** Distribution is a release requirement, not a development step. The chunked probe failed on `piece-0181` with the same TLS error as one large send, and the job is removed from CI. |
-| 6 | Byte-for-byte reproducibility of the portable exe | A1 | Not measured. The version string carries the commit, so a same-commit double build is the only honest test. |
+| 4 | Replay of `v1/01` (cancel and containment) and `v1/04-qa` (refusal proofs) | A1 | Partly open; see Replay 2026-12-14. Deferred behind Phase 0 fixes and Phase 1 inventory; no specialized feature expansion. |
+| 5 | Transport and distribution of the 300 MB exe | owner | **Stopped by directive on 2026-12-14; no upload experiments.** Measured 2026-12-15: exe 299,668,310 bytes, FFmpeg inside 139,274,240 bytes (46.5%), .NET Optimal zip of the one exe 124,211,862 bytes (58.6% smaller, 31.2 s). Remaining blocker: the GitLab link refused the 300 MB exe (chunked probe failed on piece 181 with `schannel: SEC_E_MESSAGE_ALTERED`), GitHub release blocked by billing lock, and a transport test of the 124 MB zip is not allowed. |
+| 6 | Byte-for-byte reproducibility of the portable exe | A1 | Measured 2026-12-15 on this PC/toolchain: two clean builds at `aed6aa4` both 299,668,310 bytes and SHA-256 `15a0fb27...fa6a`, matching the CI artifact. Not proved: cross-machine/SDK/culture/path, second CI pipeline, loose publish side files, full app launch. |
 
-## Feature work, after Phase 0 closes
+## Deferred specialized feature work (stopped by the 2026-12-15 Phase 1 directive)
+
+Do not start rows 7-9 before Phase 1 universal resource inventory; they are preserved candidates,
+not the active plan.
 
 | # | Item | Owner | Branch |
 |---|---|---|---|
