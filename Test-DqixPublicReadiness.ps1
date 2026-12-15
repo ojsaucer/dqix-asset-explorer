@@ -143,6 +143,8 @@ $suites=@(
     @{File='Test-DqixFontMasks.ps1';Args=@()},
     @{File='Test-DqixRomSymbols.ps1';Args=@()},
     @{File='Test-DqixResourcePackages.ps1';Args=@()},
+    @{File='Test-DqixUniversalInventory.ps1';Args=@()},
+    @{File='Test-DqixResourceAccess.ps1';Args=@()},
     @{File='tests/audio/Test-DqixSoundEffectAudit.ps1';Args=@()},
     @{File='Test-DqixTestRegistry.ps1';Args=@()}
 )

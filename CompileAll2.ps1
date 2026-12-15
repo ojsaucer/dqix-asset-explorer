@@ -6,6 +6,7 @@ $helpers += @('DqixAllFilesBrowser.cs')
 $helpers += @('DqixGameplayData.cs')
 $helpers += @('DqixWork.cs')
 $helpers += @('DqixArchiveExtraction.cs')
+$helpers += @('DqixResourceAccess.cs')
 if (Get-Variable -Name DqixCompileExtras -ErrorAction SilentlyContinue) { $helpers += $DqixCompileExtras }
 $paths=$helpers | ForEach-Object { Join-Path $PSScriptRoot $_ }
 Add-Type -Path $paths -ReferencedAssemblies @('System.Drawing','System.Windows.Forms','System.Core','System.Web.Extensions','System.Runtime.Serialization','System.Xml','System.Xml.Linq','PresentationCore','PresentationFramework','WindowsFormsIntegration','WindowsBase','System.Xaml') -ErrorAction Stop

@@ -6,6 +6,15 @@ and `%TEMP%\a03-census-v4\census.csv`. Exit 0. Outputs:
 `%TEMP%\a03-proof\export-proof.csv` and `export-proof.json`. The ROM is read in place; no
 second copy of the corpus is made and no byte is written to the output folder.
 
+**Correction measured 2026-12-15.** Fresh census run against
+`C:/Users/johnn/Desktop/v1-acceptance/rom/dqix.nds` (SHA-256
+`a5bbe96f69256d973c145d92e69bb8813b6f07edf28abfd9d69b9c2c75599b32`, 268,435,456 bytes), output
+`C:/Users/johnn/Desktop/v1-acceptance/a2-universal/audit-census/census.csv` and
+`census-summary.json`. Refused rows are **661** (633 unique contents), all with a stated cause;
+not 1,141. The census reads the ROM only; the universal inventory recheck used accepted workspace
+`C:/Users/johnn/Desktop/v1-acceptance/ws-a2/a5bbe96f69256d97/b-0cf8eb52468f` (7,521 UNPACKED files
+matched). Refusal records in `ArchiveRefusals` are 189 (179 LZ10 wrapper + 10 PAC NUL).
+
 ## Result
 
 | Measure | Value |
@@ -20,8 +29,8 @@ second copy of the corpus is made and no byte is written to the output folder.
 | SHA-256 matched | 70,211 |
 | SHA-256 mismatched | 0 |
 | FAT rows re-read from the ROM and re-hashed | 7,516 |
-| Refused rows | 1,141 |
-| Refused with a cause | 1,141 |
+| Refused rows | 661 |
+| Refused with a cause | 661 |
 | Refused without a cause | 0 |
 | Problem rows | 0 |
 | Total bytes named | 487,482,319 |

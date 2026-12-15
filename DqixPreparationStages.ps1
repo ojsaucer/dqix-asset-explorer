@@ -173,7 +173,7 @@ function Get-DqixPreparationApplicationFiles {
         'DqixEquipmentInventoryJson.cs', 'DqixPlayerPreviewSession.cs', 'DqixPlayerCompatibilityReport.cs',
         'DqixPlayerAnimationCapture.cs', 'DqixPlayerPreviewRenderAdapter.cs', 'DqixPlayerPreviewMeshProvider.cs',
         'DqixIndexedPlayerMeshProvider.cs', 'DqixPlayerModelContextResolver.cs', 'DqixExplicitMeshProvider.cs',
-        'DqixExplicitMeshManifest.cs', 'DqixPlayerPreviewBrowser.cs', 'DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs', 'DqixGameplayData.cs', 'DqixWork.cs',
+        'DqixExplicitMeshManifest.cs', 'DqixPlayerPreviewBrowser.cs', 'DqixAudioBrowser.cs', 'DqixAllFilesBrowser.cs', 'DqixResourceAccess.cs', 'DqixGameplayData.cs', 'DqixWork.cs',
         'DqixDurableJson.cs', 'DqixPortableProject.cs', 'DqixDecompReference.cs', 'DqixResearchStore.cs',
         'DqixMonsterRelationshipProvider.cs', 'DqixBrowserShellModel.cs', 'DqixPreparationCache.cs',
         'DqixResearchWorkflow.cs', 'DqixResearchSession.cs', 'DqixResearchPanel.cs', 'DqixResearchWindow.cs',
