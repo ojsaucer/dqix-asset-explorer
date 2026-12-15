@@ -72,10 +72,11 @@
           CopyToPublishDirectory="PreserveNewest"
           Condition="Exists('..\..\apicula-latest-windows\apicula.exe')" />
     <!-- The converter and the movie decoder ride inside the exe, so a single file needs nothing beside it.
-         The first run writes them into <workspace>\Runtime\tools and checks the hash. -->
+         The first run writes them into <workspace>\Runtime\tools and checks the hash. Apicula is a
+         required dependency for automatic preparation, so it is embedded unconditionally and a
+         missing binary stops the build instead of producing an incomplete exe. -->
     <EmbeddedResource Include="..\..\apicula-latest-windows\apicula.exe"
-          LogicalName="DQIXAssetExplorer.Tools.apicula.exe"
-          Condition="Exists('..\..\apicula-latest-windows\apicula.exe')" />
+          LogicalName="DQIXAssetExplorer.Tools.apicula.exe" />
     <EmbeddedResource Include="..\..\tools\ffmpeg\ffmpeg.exe"
           LogicalName="DQIXAssetExplorer.Tools.ffmpeg.exe"
           Condition="Exists('..\..\tools\ffmpeg\ffmpeg.exe')" />
@@ -139,6 +140,10 @@
   <Target Name="WarnMovieConverter" BeforeTargets="PrepareForPublish"
           Condition="'$(Configuration)' == 'Release' AND !Exists('..\..\tools\ffmpeg\ffmpeg.exe')">
     <Warning Text="tools\ffmpeg\ffmpeg.exe is missing: this publish carries no movie decoder and will fall back to PATH. See tools/ffmpeg/README.txt." />
+  </Target>
+  <Target Name="RefuseWithoutConverter" BeforeTargets="PrepareForBuild"
+          Condition="!Exists('..\..\apicula-latest-windows\apicula.exe')">
+    <Error Text="apicula-latest-windows\apicula.exe is missing. Apicula is a required bundled dependency for automatic preparation and model conversion (0BSD, SHA-256 b546d35960a9b48514457d9998a1ae8b214019fcbd2406c782cb7a15d98597d8). Put the pinned binary at apicula-latest-windows\apicula.exe, then build again. Nothing was built." />
   </Target>
   <Target Name="RefuseOneFileWithoutDecoder" BeforeTargets="PrepareForPublish"
           Condition="'$(Configuration)' == 'Release' AND '$(PublishSingleFile)' == 'true' AND !Exists('..\..\tools\ffmpeg\ffmpeg.exe')">

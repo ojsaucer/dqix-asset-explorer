@@ -106,7 +106,7 @@ namespace Dqix.Preparation
                         }
                     }
                     if (textures.Count == 0) continue;
-                    string text = ReadInfo(sourceRoot, output, paths, "context" + contextCount.ToString("D5", CultureInfo.InvariantCulture), token);
+                    string text = ReadInfo(data, sourceRoot, output, paths, "context" + contextCount.ToString("D5", CultureInfo.InvariantCulture), token);
                     List<Reference> references = References(text);
                     Dictionary<string, List<Entry>> textureIndex = NamedIndex(textures);
                     Dictionary<string, List<Entry>> paletteIndex = NamedIndex(palettes);
@@ -280,14 +280,14 @@ namespace Dqix.Preparation
             return batches;
         }
 
-        static string ReadInfo(string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
+        static string ReadInfo(string data, string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
         {
             StringBuilder text = new StringBuilder();
             int number = 0;
             foreach (List<string> batch in SplitInfoPaths(paths))
             {
                 number++;
-                text.AppendLine(ReadInfoBatch(sourceRoot, output, batch, id + "_part" + CandidateStage.Text(number), token));
+                text.AppendLine(ReadInfoBatch(data, sourceRoot, output, batch, id + "_part" + CandidateStage.Text(number), token));
             }
             return text.ToString();
         }
@@ -298,10 +298,32 @@ namespace Dqix.Preparation
         /// </summary>
         public const string MissingToolMessage = "The Nitro metadata tool could not be started: apicula-latest-windows\\apicula.exe";
 
-        static string ReadInfoBatch(string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
+        /// <summary>
+        /// Finds the pinned Nitro metadata tool the same way the rest of the application does: the
+        /// workspace Runtime\tools copy first, then beside the source root, then the single-file bundle
+        /// extraction folder. A caller must not assume the tool sits beside the source tree: a portable
+        /// exe has nothing beside it, and the first run writes the embedded tool into the workspace.
+        /// The selected file must match the pinned Apicula checksum; a different binary is refused.
+        /// </summary>
+        static string ResolveConverter(string data, string sourceRoot)
+        {
+            string tool = Dqix.Working.DqixRuntimeLayout.FindConverter(Dqix.Working.DqixRuntimeLayout.Workspace, sourceRoot);
+            if (String.IsNullOrEmpty(tool) && !String.IsNullOrEmpty(data))
+                tool = Dqix.Working.DqixRuntimeLayout.FindConverter(data, sourceRoot);
+            if (String.IsNullOrEmpty(tool) || !File.Exists(tool)) throw new InvalidDataException(MissingToolMessage);
+            string actual;
+            using (FileStream stream = new FileStream(tool, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+            if (!String.Equals(actual, Dqix.Working.DqixRuntimeLayout.ApiculaSHA256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The Nitro metadata tool is not the verified build: " + tool);
+            return tool;
+        }
+
+        static string ReadInfoBatch(string data, string sourceRoot, string output, List<string> paths, string id, CancellationToken token)
         {
             ProcessStartInfo start = new ProcessStartInfo();
-            start.FileName = Path.Combine(Path.Combine(sourceRoot, "apicula-latest-windows"), "apicula.exe");
+            start.FileName = ResolveConverter(data, sourceRoot);
             StringBuilder arguments = new StringBuilder("info ");
             for (int i = 0; i < paths.Count; i++)
             {
