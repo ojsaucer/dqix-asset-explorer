@@ -378,6 +378,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
     Forms.PictureBox surface;
 
+    bool syncingSurface;
+
     DqixModelFrame frame;
 
     // Reusable rasterisation target. Re-allocated only when the render dimensions change, so playback
@@ -686,20 +688,14 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         Dock = Forms.DockStyle.Fill; Name = "ModelBrowser";
 
-        var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Fill, ColumnCount = 1, RowCount = 6 };
-
+        // The controls live in a scrollable lower panel. The stage above them takes every pixel
+        // that is left, so the viewport grows with the window instead of collapsing to a strip.
+        var layout = new Forms.TableLayoutPanel { Dock = Forms.DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 5 };
         layout.ColumnStyles.Add(new Forms.ColumnStyle(Forms.SizeType.Percent, 100));
-
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
-        layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.Percent, 70));
-
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
         layout.RowStyles.Add(new Forms.RowStyle(Forms.SizeType.AutoSize));
-
         layout.RowStyles.Add(detailRow);
 
         var filters = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
@@ -936,7 +932,9 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         catch (Exception) { thumbCache = null; }
 
-        canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42); layout.Controls.Add(canvas, 0, 2);
+        canvas.Dock = Forms.DockStyle.Fill; canvas.BackColor = System.Drawing.Color.FromArgb(28, 32, 42);
+        var stage = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelStage", AutoScroll = false, BackColor = System.Drawing.Color.FromArgb(28, 32, 42) };
+        stage.Controls.Add(canvas);
 
         var tools = new Forms.FlowLayoutPanel { Dock = Forms.DockStyle.Fill, AutoSize = true, WrapContents = true };
 
@@ -997,7 +995,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
         status.AutoSize = true; status.Name = "ModelStatus"; status.MaximumSize = new System.Drawing.Size(950, 0);
         status.Margin = new Forms.Padding(6, 4, 6, 4); SetStatus("Indexing is on demand. Derived 3D previews are never native picks or replacement/export assets.");
 
-        layout.Controls.Add(tools, 0, 3); layout.Controls.Add(status, 0, 4);
+        layout.Controls.Add(tools, 0, 2); layout.Controls.Add(status, 0, 3);
 
         provenance.Multiline = true; provenance.ReadOnly = true; provenance.ScrollBars = Forms.ScrollBars.Both; provenance.WordWrap = false;
 
@@ -1009,11 +1007,37 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         details.Controls.Add(provenance); details.Controls.Add(detailTools);
 
-        layout.Controls.Add(details, 0, 5);
+        layout.Controls.Add(details, 0, 4);
 
+        var controls = new Forms.Panel { Dock = Forms.DockStyle.Fill, Name = "ModelControls", AutoScroll = true };
+        controls.Controls.Add(layout);
+        var stageSplit = new Forms.SplitContainer { Dock = Forms.DockStyle.Fill, Orientation = Forms.Orientation.Horizontal, Name = "ModelStageSplit", SplitterWidth = 6, Panel1MinSize = 120, Panel2MinSize = 120 };
+        stageSplit.Panel1.AutoScroll = false;
+        stageSplit.Panel2.AutoScroll = false;
+        stageSplit.Panel1.Controls.Add(stage);
+        stageSplit.Panel2.Controls.Add(controls);
+        bool stageSplitSized = false;
+        stageSplit.SizeChanged += delegate
+        {
+            if (stageSplit.Height <= 0) return;
+            int minimum = stageSplit.Panel1MinSize + stageSplit.SplitterWidth + stageSplit.Panel2MinSize;
+            if (stageSplit.Height <= minimum) return;
+            int maximum = stageSplit.Height - stageSplit.Panel2MinSize - stageSplit.SplitterWidth;
+            try
+            {
+                if (!stageSplitSized)
+                {
+                    stageSplit.SplitterDistance = Math.Max(stageSplit.Panel1MinSize, Math.Min(maximum, (int)(stageSplit.Height * 0.62)));
+                    stageSplitSized = true;
+                }
+                else if (stageSplit.SplitterDistance < stageSplit.Panel1MinSize) stageSplit.SplitterDistance = stageSplit.Panel1MinSize;
+                else if (stageSplit.SplitterDistance > maximum) stageSplit.SplitterDistance = maximum;
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentOutOfRangeException) { }
+        };
         var split = new Forms.SplitContainer { Width = 900, Dock = Forms.DockStyle.Fill, SplitterDistance = 300 };
-
-        split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(layout); Controls.Add(split);
+        split.Panel1.Controls.Add(choices); split.Panel1.Controls.Add(modelGrid); split.Panel2.Controls.Add(stageSplit); Controls.Add(split);
 
         searchTimer.Interval = 200; searchTimer.Tick += delegate { searchTimer.Stop(); Filter(); };
 
@@ -2303,7 +2327,7 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         if (surface != null) return;
 
-        surface = new Forms.PictureBox { Dock = Forms.DockStyle.Fill, Name = "ModelSurface", SizeMode = Forms.PictureBoxSizeMode.Normal,
+        surface = new Forms.PictureBox { Dock = Forms.DockStyle.None, Anchor = Forms.AnchorStyles.Top | Forms.AnchorStyles.Left, AutoSize = false, BorderStyle = Forms.BorderStyle.None, Name = "ModelSurface", SizeMode = Forms.PictureBoxSizeMode.Normal,
 
             BackColor = System.Drawing.Color.FromArgb(raster.BackgroundR, raster.BackgroundG, raster.BackgroundB) };
 
@@ -2338,9 +2362,28 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
         surface.MouseWheel += delegate(object sender, Forms.MouseEventArgs e) { Zoom(e.Delta > 0 ? 0.85 : 1.15); };
 
-        surface.Resize += delegate { RelayoutSurface(); };
-
-        canvas.Controls.Add(surface);
+        surface.Resize += delegate { if (!syncingSurface) RelayoutSurface(); };
+        // The software viewport sits directly in the stage, above the canvas, so the stage's Layout
+        // event can size it on every window resize, splitter move and maximize.
+        if (!legacyWpf && host != null) host.Visible = false;
+        Forms.Control viewportParent = canvas.Parent ?? canvas;
+        viewportParent.Controls.Add(surface);
+        surface.BringToFront();
+        surface.Bounds = viewportParent.ClientRectangle;
+        // Size the viewport after the stage has laid out its children. Doing it on Resize was too
+        // early: the layout engine then put the viewport back to its old bounds.
+        viewportParent.Layout += delegate
+        {
+            if (surface == null || surface.Parent != viewportParent) return;
+            System.Drawing.Rectangle area = viewportParent.ClientRectangle;
+            if (surface.Bounds != area)
+            {
+                syncingSurface = true;
+                surface.Bounds = area;
+                syncingSurface = false;
+                RelayoutSurface();
+            }
+        };
 
     }
 
@@ -2616,7 +2659,8 @@ public sealed class DqixModelBrowser : Forms.UserControl
 
             legacyWpf = true;
 
-            if (surface != null) { canvas.Controls.Remove(surface); surface.Dispose(); surface = null; }
+            if (surface != null) { if (surface.Parent != null) surface.Parent.Controls.Remove(surface); surface.Dispose(); surface = null; }
+            if (host != null) host.Visible = true;
 
             PresentLegacy(result);
 

@@ -2331,6 +2331,9 @@ public sealed class DqixTextureViewer : Form
     // Staging folder, never the system TEMP folder. It is freed as soon as the panel has taken it, or
     // when the window closes for a panel that keeps the path, and the next start sweeps a crash.
     static readonly List<string> stagedMembers = new List<string>();
+    // A model open waits for the model index and keeps its staged file until the preview has read it.
+    string pendingModelFile, pendingModelDisplay, pendingModelDirectory;
+    string modelStageFile, modelStageDirectory;
 
     static string StageMember(DqixViewerLibrary source)
     {
@@ -2345,7 +2348,19 @@ public sealed class DqixTextureViewer : Form
     {
         if (String.IsNullOrEmpty(folder)) return;
         stagedMembers.Remove(folder);
-        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); } catch (Exception) { }
+        // A preview worker may still hold the file for a moment; retry briefly so the folder is gone.
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) return;
+                Directory.Delete(folder, true);
+                return;
+            }
+            catch (IOException) { System.Threading.Thread.Sleep(50); }
+            catch (UnauthorizedAccessException) { System.Threading.Thread.Sleep(50); }
+            catch (Exception) { return; }
+        }
     }
 
     static void ReleaseStagedMembers()
@@ -2400,14 +2415,70 @@ public sealed class DqixTextureViewer : Form
         return folder;
     }
 
+    // The Models panel reads an opened file from its staged path while it previews. Release that
+    // copy only after the preview has read it, or when the window closes.
+    void ReleaseModelStage()
+    {
+        if (String.IsNullOrEmpty(modelStageDirectory)) return;
+        string current = ModelBrowser == null || ModelBrowser.CurrentContext == null ? null : ModelBrowser.CurrentContext.NativePath;
+        if (String.IsNullOrEmpty(current) || String.IsNullOrEmpty(modelStageFile)
+            || String.Equals(Path.GetFullPath(current), Path.GetFullPath(modelStageFile), StringComparison.OrdinalIgnoreCase))
+        {
+            ReleaseStage(modelStageDirectory);
+            modelStageDirectory = null;
+            modelStageFile = null;
+        }
+    }
+
+    // The model list can take a while on first use. Keep the staged file and open it when the list
+    // is ready instead of failing with "Wait for model index".
+    void OpenPendingModel()
+    {
+        if (String.IsNullOrEmpty(pendingModelFile) || ModelBrowser == null || !ModelBrowser.IndexReady) return;
+        string file = pendingModelFile, display = pendingModelDisplay, directory = pendingModelDirectory;
+        pendingModelFile = null; pendingModelDisplay = null; pendingModelDirectory = null;
+        ModelBrowser.IndexReadyChanged -= OpenPendingModel;
+        ReleaseModelStage();
+        try { ModelBrowser.OpenLooseModel(file); }
+        catch (Exception error)
+        {
+            ReleaseStage(directory);
+            status.Text = "Models: opening " + display + " failed: " + error.Message;
+            return;
+        }
+        modelStageFile = file;
+        modelStageDirectory = directory;
+        status.Text = "Models: " + display;
+    }
+
     string DispatchMemberFile(string file, string display, string family, string directory)
     {
         if (family == "model" || family == "animation")
         {
             NavigateTo("Models");
             EnsureModels();
-            // The Models panel copies the file into the workspace, so the staged copy can go now.
-            try { ModelBrowser.OpenLooseModel(file); } finally { ReleaseStage(directory); }
+            if (!String.IsNullOrEmpty(pendingModelDirectory))
+            {
+                ReleaseStage(pendingModelDirectory);
+                pendingModelFile = null; pendingModelDisplay = null; pendingModelDirectory = null;
+                ModelBrowser.IndexReadyChanged -= OpenPendingModel;
+            }
+            if (ModelBrowser.IndexReady)
+            {
+                try { ModelBrowser.OpenLooseModel(file); }
+                catch (Exception) { ReleaseStage(directory); throw; }
+                ReleaseModelStage();
+                modelStageFile = file;
+                modelStageDirectory = directory;
+                stagedMembers.Add(directory);
+                return "Models: " + display;
+            }
+            pendingModelFile = file;
+            pendingModelDisplay = display;
+            pendingModelDirectory = directory;
+            stagedMembers.Add(directory);
+            ModelBrowser.IndexReadyChanged -= OpenPendingModel;
+            ModelBrowser.IndexReadyChanged += OpenPendingModel;
             return "Models: " + display;
         }
         if (family == "audio" || family == "sequence")
@@ -2469,7 +2540,7 @@ public sealed class DqixTextureViewer : Form
             ModelBrowser.SelectionChanged += delegate { RefreshModelClips(); };
             // The glTF control depends on the loaded model, so it refreshes when a load finishes,
             // not only on a section switch or after an export.
-            ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); };
+            ModelBrowser.ModelLoaded += delegate { UpdateGltfExportState(); ReleaseModelStage(); };
             theme.Apply(tab);
         }
         if (ModelBrowser.IndexReady) ConnectPlayerPreviewProvider();
@@ -5150,6 +5221,10 @@ public sealed class DqixTextureViewer : Form
         AllFilesCatalog.MemberIndexReader = DqixArchiveMemberActions.Members;
         AllFilesBrowser = new Dqix.Working.AllFilesPage();
         AllFilesBrowser.OpenHandler = delegate(DqixInventoryRow row) { return OpenMember(row); };
+        AllFilesBrowser.SummaryChanged += delegate
+        {
+            if (activeSection == 8) status.Text = "All Files: " + AllFilesBrowser.CatalogSummary;
+        };
         allFilesTab.Controls.Add(AllFilesBrowser);
         if (library.ModelOptions != null && !String.IsNullOrEmpty(library.ModelOptions.Workspace))
         {
@@ -7732,10 +7807,11 @@ public sealed class DqixTextureViewer : Form
         V1Trace("Dispose disposing=" + disposing);
         if (disposing)
         {
-            // A panel that kept a staged member copy is done with it now.
-            ReleaseStagedMembers();
+            // Stop the model preview before its staged file is removed, then release every staged copy.
             if (!WaitForThumbnailShutdown(250))
                 throw new InvalidOperationException("Viewer shutdown incomplete: thumbnail workers are still running. Resources retained; retry after drain.");
+            if (ModelBrowser != null) ModelBrowser.WaitForShutdown(1000);
+            ReleaseStagedMembers();
             if (ModelBrowser != null) { ModelBrowser.Dispose(); ModelBrowser = null; }
             if (thumbnailCloseTimer != null) { thumbnailCloseTimer.Dispose(); thumbnailCloseTimer = null; }
             foreach (SectionState state in sectionStates) state.Dispose();

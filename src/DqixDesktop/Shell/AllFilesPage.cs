@@ -986,6 +986,9 @@ namespace Dqix.Working
         /// <summary>Set by the shell to the one existing OpenMember dispatch. Returns the panel message.</summary>
         public Func<DqixInventoryRow, string> OpenHandler { get; set; }
 
+        /// <summary>Raised when the visible count changes, so the shell status line follows this page.</summary>
+        public event Action SummaryChanged;
+
         public AllFilesPage()
         {
             Name = "AllFilesPage";
@@ -1458,6 +1461,13 @@ namespace Dqix.Working
             view.AddRange(next);
             pageIndex = 0;
             RenderPage();
+            RaiseSummaryChanged();
+        }
+
+        void RaiseSummaryChanged()
+        {
+            Action handler = SummaryChanged;
+            if (handler != null) handler();
         }
 
         static bool Contains(string text, string query)
