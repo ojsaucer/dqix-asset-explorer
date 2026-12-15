@@ -24,6 +24,7 @@ $suites=@(
     @{File='Test-DqixManagedImport.ps1';Args=@()},
     @{File='Test-DqixPreparationContracts.ps1';Args=@()},
     @{File='Test-DqixPreparationIncremental.ps1';Args=@()},
+    @{File='Test-DqixPreparationRecovery.ps1';Args=@()},
     @{File='Test-DqixPreparationCleanup.ps1';Args=@()},
     @{File='Test-DqixGp2Extractor.ps1';Args=@()},
     @{File='Test-DqixGpcVerifier.ps1';Args=@()},
