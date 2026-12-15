@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -323,7 +324,7 @@ namespace Dqix.Working
             reader.SkipWhitespace();
             reader.Expect('{');
             reader.SkipWhitespace();
-            if (reader.Peek() == '}') { reader.Read(); return inventory; }
+            if (reader.Peek() == '}') { reader.Read(); throw new InvalidDataException("Inventory JSON lacks SchemaVersion."); }
             while (true)
             {
                 string key = reader.ReadString();
@@ -392,9 +393,10 @@ namespace Dqix.Working
                 if (separator == '}') break;
                 throw new InvalidDataException("Inventory JSON: malformed top-level object.");
             }
-            if (sawSchema && inventory.SchemaVersion != 1) throw new InvalidDataException("Unsupported universal inventory schema version.");
-            if (!String.IsNullOrEmpty(inventory.Kind) && inventory.Kind != "dqix-universal-resource-inventory")
-                throw new InvalidDataException("The JSON is not a universal resource inventory (Kind: " + inventory.Kind + ").");
+            if (!sawSchema) throw new InvalidDataException("Inventory JSON lacks SchemaVersion.");
+            if (inventory.SchemaVersion != 1) throw new InvalidDataException("Unsupported universal inventory schema version " + inventory.SchemaVersion.ToString(CultureInfo.InvariantCulture) + "; expected 1.");
+            if (!String.Equals(inventory.Kind, "dqix-universal-resource-inventory", StringComparison.Ordinal))
+                throw new InvalidDataException("The JSON is not a universal resource inventory (Kind: " + (inventory.Kind ?? "") + ").");
             return inventory;
         }
 
@@ -497,25 +499,27 @@ namespace Dqix.Working
     }
 
     /// <summary>
-    /// Resolves the exact bytes of an inventory row from the verified prepared workspace or from the
-    /// ROM and the existing container readers, and extracts them without ever writing into either input.
+    /// The All Files byte path: one shared DqixResourceSession over DqixResourceAccess, plus the
+    /// destination naming and manifest rules the page needs. This class holds no container reader
+    /// and never reads resource bytes from the prepared workspace.
     /// </summary>
-    public static class DqixUniversalResourceAccess
+    public static class DqixAllFilesStore
     {
-        public const int MaxHexBytes = 4096;
+        public const int MaxHexBytes = DqixResourceAccess.MaxRangeBytes;
         public const int MaxBatchFiles = 500;
+        public const string InventoryDirectoryName = "UNIVERSAL_INVENTORY";
+        public const string InventoryFileName = "universal-inventory.json";
 
-        public static string DefaultInventoryPath()
+        public static string DefaultInventoryPath(string workspace)
         {
-            return Path.Combine(Path.Combine(Path.GetTempPath(), "dqix-universal-inventory"), "universal-inventory.json");
+            if (String.IsNullOrWhiteSpace(workspace)) return "";
+            return Path.Combine(Path.GetFullPath(workspace), InventoryDirectoryName, InventoryFileName);
         }
 
-        public static string ResolveInventoryPath(string explicitPath)
+        public static string ResolveInventoryPath(string explicitPath, string workspace)
         {
             if (!String.IsNullOrWhiteSpace(explicitPath)) return Path.GetFullPath(explicitPath);
-            string environment = Environment.GetEnvironmentVariable("DQIX_UNIVERSAL_INVENTORY");
-            if (!String.IsNullOrWhiteSpace(environment)) return Path.GetFullPath(environment);
-            return DefaultInventoryPath();
+            return DefaultInventoryPath(workspace);
         }
 
         static bool IsInside(string path, string root)
@@ -526,174 +530,6 @@ namespace Dqix.Working
             if (String.Equals(full, fullRoot, StringComparison.OrdinalIgnoreCase)) return true;
             return full.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
                 || full.StartsWith(fullRoot + Path.AltDirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-        }
-
-        public static string WorkspaceFile(DqixInventoryRow row, string workspace)
-        {
-            if (row == null) throw new ArgumentNullException("row");
-            if (String.IsNullOrWhiteSpace(workspace)) throw new InvalidOperationException("No prepared workspace is attached.");
-            if (String.IsNullOrEmpty(row.WorkspacePath)) throw new InvalidOperationException("The row has no workspace path: " + row.ResourceId);
-            string relative = row.WorkspacePath.Replace('\\', '/');
-            if (Path.IsPathRooted(relative) || relative.StartsWith("/", StringComparison.Ordinal))
-                throw new InvalidOperationException("Workspace path must be relative: " + row.WorkspacePath);
-            foreach (string segment in relative.Split('/'))
-                if (segment == ".." || segment == ".") throw new InvalidOperationException("Workspace path may not escape the workspace: " + row.WorkspacePath);
-            string root = Path.GetFullPath(workspace);
-            string full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
-            if (!IsInside(full, root) || String.Equals(full, root, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Workspace path escapes the workspace: " + row.WorkspacePath);
-            if (!File.Exists(full)) throw new FileNotFoundException("Workspace file is missing: " + row.WorkspacePath, full);
-            return full;
-        }
-
-        static string HashOf(byte[] bytes) { return DqixAllFiles.Sha256(bytes); }
-
-        static void VerifyHash(DqixInventoryRow row, byte[] bytes)
-        {
-            if (String.IsNullOrEmpty(row.SHA256)) return;
-            string actual = HashOf(bytes);
-            if (!String.Equals(actual, row.SHA256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Resource bytes do not match the inventory SHA-256 for " + row.ResourceId + ".");
-        }
-
-        /// <summary>Full exact bytes of one row.</summary>
-        public static byte[] ReadRowBytes(DqixInventoryRow row, DqixUniversalInventory inventory, string workspace, string romPath)
-        {
-            if (row == null) throw new ArgumentNullException("row");
-            if (inventory == null) throw new InvalidOperationException("The universal inventory is not loaded.");
-            if (String.Equals(row.ExtractionAvailability, "workspace", StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(workspace))
-            {
-                try
-                {
-                    string file = WorkspaceFile(row, workspace);
-                    byte[] bytes = File.ReadAllBytes(file);
-                    VerifyHash(row, bytes);
-                    return bytes;
-                }
-                catch (FileNotFoundException) { if (String.IsNullOrWhiteSpace(romPath)) throw; }
-            }
-            if (String.IsNullOrEmpty(row.ParentResourceId))
-            {
-                if (String.IsNullOrWhiteSpace(romPath)) throw new InvalidOperationException("The ROM path is needed to read on-demand entry " + row.ResourceId + ".");
-                if (!File.Exists(romPath)) throw new FileNotFoundException("ROM not found: " + romPath, romPath);
-                if (row.Offset < 0 || row.Size < 0) throw new InvalidDataException("Entry has no readable byte range: " + row.ResourceId);
-                if (row.Size > Int32.MaxValue) throw new InvalidDataException("Entry is too large for a full in-memory read: " + row.ResourceId);
-                byte[] bytes = DqixAllFiles.ReadRange(romPath, row.Offset, (int)row.Size);
-                VerifyHash(row, bytes);
-                return bytes;
-            }
-            DqixInventoryRow parent = inventory.Find(row.ParentResourceId);
-            if (parent == null) throw new InvalidDataException("Parent resource is missing from the inventory: " + row.ParentResourceId);
-            byte[] parentBytes = ReadRowBytes(parent, inventory, workspace, romPath);
-            byte[] member = ReadMemberBytes(parent, parentBytes, row);
-            VerifyHash(row, member);
-            return member;
-        }
-
-        static byte[] UnwrapLz(byte[] bytes)
-        {
-            if (bytes == null || bytes.Length <= 4) return bytes;
-            if (bytes[0] != 0x10 && bytes[0] != 0x11) return bytes;
-            try
-            {
-                byte[] decoded = DqixLzDecompressor.Decompress(bytes);
-                if (decoded != null && decoded.Length > 0) return decoded;
-            }
-            catch (Exception) { }
-            return bytes;
-        }
-
-        static int MemberIndexOf(DqixInventoryRow child)
-        {
-            string id = child.ResourceId ?? "";
-            int mark = id.LastIndexOf('!');
-            if (mark < 0 || mark + 1 >= id.Length) throw new InvalidDataException("Member ResourceId has no member index: " + id);
-            int index;
-            if (!Int32.TryParse(id.Substring(mark + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out index) || index < 0)
-                throw new InvalidDataException("Member ResourceId has an invalid member index: " + id);
-            return index;
-        }
-
-        static byte[] ReadMemberBytes(DqixInventoryRow parent, byte[] parentStored, DqixInventoryRow child)
-        {
-            if (parentStored == null) throw new InvalidDataException("Parent bytes are unavailable.");
-            int index = MemberIndexOf(child);
-            byte[] payload = UnwrapLz(parentStored);
-            if (payload.Length >= 4 && payload[0] == 'N' && payload[1] == 'A' && payload[2] == 'R' && payload[3] == 'C')
-            {
-                NarcFile narc = NarcReader.Read(payload);
-                if (narc.Error != null) throw new InvalidDataException("NARC refused: " + narc.Error);
-                if (index >= narc.Members.Count) throw new InvalidDataException("Member index " + index.ToString(CultureInfo.InvariantCulture) + " is outside NARC " + parent.ResourceId + ".");
-                return narc.Members[index].Data ?? new byte[0];
-            }
-            if (payload.Length >= 4 && payload[0] == 'G' && payload[1] == 'P' && payload[2] == 'C' && (payload[3] == '1' || payload[3] == '2'))
-            {
-                DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(payload);
-                return GpcMember(archive, index, parent);
-            }
-            if (String.Equals(parent.DetectedFormat, "PAC", StringComparison.OrdinalIgnoreCase))
-            {
-                List<DqixGraphics.PacEntry> entries = DqixGraphics.ReadPac(payload);
-                for (int i = 0; i < entries.Count; i++)
-                    if (entries[i].Index == index) return entries[i].Data ?? new byte[0];
-                if (index < entries.Count) return entries[index].Data ?? new byte[0];
-                throw new InvalidDataException("Member index " + index.ToString(CultureInfo.InvariantCulture) + " is outside PAC " + parent.ResourceId + ".");
-            }
-            string parentName = parent.OriginalFilename ?? "";
-            if (parentName.EndsWith(".gp1", StringComparison.OrdinalIgnoreCase))
-            {
-                DqixGpcVerifier.Decoded decoded = DqixGpcVerifier.Decode(payload);
-                if (decoded.Data.Length < 4 || decoded.Data[0] != 'G' || decoded.Data[1] != 'P' || decoded.Data[2] != 'C'
-                    || (decoded.Data[3] != '1' && decoded.Data[3] != '2'))
-                    throw new InvalidDataException("Packed .gp1 did not decode to GPC1/GPC2: " + parent.ResourceId);
-                DqixGpcVerifier.Archive archive = DqixGpcVerifier.Read(decoded.Data);
-                return GpcMember(archive, index, parent);
-            }
-            throw new InvalidDataException("No container reader can resolve a member of " + parent.ResourceId + " (" + parent.DetectedFormat + ").");
-        }
-
-        static byte[] GpcMember(DqixGpcVerifier.Archive archive, int index, DqixInventoryRow parent)
-        {
-            for (int i = 0; i < archive.Members.Count; i++)
-                if (archive.Members[i].Index == index) return archive.Members[i].Data ?? new byte[0];
-            if (index < archive.Members.Count) return archive.Members[index].Data ?? new byte[0];
-            throw new InvalidDataException("Member index " + index.ToString(CultureInfo.InvariantCulture) + " is outside " + parent.DetectedFormat + " " + parent.ResourceId + ".");
-        }
-
-        /// <summary>Bounded slice of one row's exact bytes, with resource-relative offsets.</summary>
-        public static byte[] ReadRowRange(DqixInventoryRow row, DqixUniversalInventory inventory, string workspace, string romPath, long offset, int length)
-        {
-            if (row == null) throw new ArgumentNullException("row");
-            if (inventory == null) throw new InvalidOperationException("The universal inventory is not loaded.");
-            if (offset < 0) throw new ArgumentOutOfRangeException("offset", "The byte offset cannot be negative.");
-            if (row.Size >= 0 && offset > row.Size) throw new ArgumentOutOfRangeException("offset", "The byte offset is past the end of the resource.");
-            int wanted = length > 0 ? length : MaxHexBytes;
-            if (wanted > MaxHexBytes) wanted = MaxHexBytes;
-            long available = row.Size >= 0 ? row.Size - offset : wanted;
-            if (available <= 0) return new byte[0];
-            int take = (int)Math.Min((long)wanted, available);
-            if (String.Equals(row.ExtractionAvailability, "workspace", StringComparison.OrdinalIgnoreCase) && !String.IsNullOrWhiteSpace(workspace))
-            {
-                try
-                {
-                    string file = WorkspaceFile(row, workspace);
-                    return DqixAllFiles.ReadRange(file, offset, take);
-                }
-                catch (FileNotFoundException) { if (String.IsNullOrWhiteSpace(romPath)) throw; }
-            }
-            if (String.IsNullOrEmpty(row.ParentResourceId))
-            {
-                if (String.IsNullOrWhiteSpace(romPath)) throw new InvalidOperationException("The ROM path is needed to read on-demand entry " + row.ResourceId + ".");
-                if (!File.Exists(romPath)) throw new FileNotFoundException("ROM not found: " + romPath, romPath);
-                if (row.Offset < 0) throw new InvalidDataException("Entry has no ROM offset: " + row.ResourceId);
-                return DqixAllFiles.ReadRange(romPath, row.Offset + offset, take);
-            }
-            byte[] all = ReadRowBytes(row, inventory, workspace, romPath);
-            int start = (int)Math.Min(offset, all.Length);
-            int count = Math.Min(take, all.Length - start);
-            byte[] slice = new byte[count];
-            if (count > 0) Buffer.BlockCopy(all, start, slice, 0, count);
-            return slice;
         }
 
         public static string SafeFileName(DqixInventoryRow row)
@@ -751,93 +587,59 @@ namespace Dqix.Working
             return String.Join("\\", segments.ToArray());
         }
 
-        public static string MaterializeRow(DqixInventoryRow row, DqixUniversalInventory inventory, string workspace, string romPath, string directory)
+        static string HashFile(string path)
         {
+            using (SHA256 sha = SHA256.Create())
+            using (FileStream input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536))
+            {
+                byte[] hash = sha.ComputeHash(input);
+                return DqixResourceAccess.Hex(hash);
+            }
+        }
+
+        static long ValidateRowSize(DqixResourceSession session, DqixInventoryRow row)
+        {
+            long actual = session.Size(row.ResourceId);
+            if (actual != row.Size)
+                throw new InvalidDataException("Resource size " + actual.ToString(CultureInfo.InvariantCulture)
+                    + " differs from the inventory Size " + row.Size.ToString(CultureInfo.InvariantCulture) + " for " + row.ResourceId + ".");
+            return actual;
+        }
+
+        static string ExtractOne(DqixResourceSession session, DqixInventoryRow row, string workspace, string destinationFile)
+        {
+            if (session == null) throw new ArgumentNullException("session");
             if (row == null) throw new ArgumentNullException("row");
-            if (String.IsNullOrWhiteSpace(directory)) throw new ArgumentException("A staging directory is required.", "directory");
-            string fullDirectory = Path.GetFullPath(directory);
-            Directory.CreateDirectory(fullDirectory);
-            string target = Path.Combine(fullDirectory, SafeFileName(row));
-            if (File.Exists(target)) target = Path.Combine(fullDirectory, Guid.NewGuid().ToString("N") + "_" + SafeFileName(row));
-            byte[] bytes = ReadRowBytes(row, inventory, workspace, romPath);
-            using (FileStream output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                output.Write(bytes, 0, bytes.Length);
-            return target;
-        }
-
-        static void EnsureDestinationOutsideWorkspace(string destination, string workspace)
-        {
-            if (String.IsNullOrWhiteSpace(destination)) throw new ArgumentException("A destination folder is required.", "destination");
-            if (String.IsNullOrWhiteSpace(workspace)) return;
-            if (IsInside(destination, workspace))
-                throw new InvalidOperationException("Extraction refused: the destination is inside the prepared workspace: " + destination);
-        }
-
-        static string WriteVerifiedBytes(string destination, byte[] bytes, DqixInventoryRow row)
-        {
-            string target = DqixExportRules.RequireNewFile(destination, "export file name");
-            string directory = Path.GetDirectoryName(target);
-            if (!String.IsNullOrEmpty(directory) && !Directory.Exists(directory)) Directory.CreateDirectory(directory);
-            string hash;
-            try
+            ValidateRowSize(session, row);
+            string hash = session.Extract(row.ResourceId, destinationFile, workspace);
+            string saved = HashFile(destinationFile);
+            if (!String.Equals(hash, saved, StringComparison.OrdinalIgnoreCase))
             {
-                using (FileStream output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    output.Write(bytes, 0, bytes.Length);
-                hash = HashOf(bytes);
-                if (!String.IsNullOrEmpty(row.SHA256) && !String.Equals(hash, row.SHA256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("Extracted SHA-256 differs from the inventory for " + row.ResourceId + ".");
-                return hash;
+                try { File.Delete(destinationFile); } catch (IOException) { }
+                throw new InvalidDataException("Saved file SHA-256 differs from the extracted bytes for " + row.ResourceId + ".");
             }
-            catch
+            if (!String.IsNullOrEmpty(row.SHA256) && !String.Equals(saved, row.SHA256, StringComparison.OrdinalIgnoreCase))
             {
-                try { if (File.Exists(target)) File.Delete(target); }
-                catch (Exception) { }
-                throw;
+                try { File.Delete(destinationFile); } catch (IOException) { }
+                throw new InvalidDataException("Extracted SHA-256 differs from the inventory for " + row.ResourceId + ".");
             }
-        }
-
-        static string ExtractOneToFile(DqixInventoryRow row, DqixUniversalInventory inventory, string workspace, string romPath, string targetFile)
-        {
-            bool workspaceBacked = String.Equals(row.ExtractionAvailability, "workspace", StringComparison.OrdinalIgnoreCase)
-                && !String.IsNullOrWhiteSpace(workspace) && !String.IsNullOrEmpty(row.WorkspacePath);
-            if (workspaceBacked)
-            {
-                string source;
-                try { source = WorkspaceFile(row, workspace); }
-                catch (FileNotFoundException) { source = null; }
-                if (source != null)
-                {
-                    DqixExportRules.RequireNewFile(targetFile, "export file name");
-                    string target = DqixAllFiles.CopyVerified(source, targetFile);
-                    if (!String.IsNullOrEmpty(row.SHA256) && !String.Equals(target, row.SHA256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        try { if (File.Exists(targetFile)) File.Delete(targetFile); }
-                        catch (Exception) { }
-                        throw new InvalidDataException("Extracted SHA-256 differs from the inventory for " + row.ResourceId + ".");
-                    }
-                    return target;
-                }
-            }
-            byte[] bytes = ReadRowBytes(row, inventory, workspace, romPath);
-            return WriteVerifiedBytes(targetFile, bytes, row);
+            return saved;
         }
 
         /// <summary>Extract one row into a chosen folder under its sanitized filename.</summary>
-        public static DqixExtractionResult ExtractSingle(DqixInventoryRow row, DqixUniversalInventory inventory, string workspace, string romPath, string destinationFolder)
+        public static DqixExtractionResult ExtractSingle(DqixResourceSession session, DqixInventoryRow row, string workspace, string destinationFolder)
         {
             if (row == null) throw new ArgumentNullException("row");
             DqixExtractionResult result = new DqixExtractionResult();
             if (String.IsNullOrWhiteSpace(destinationFolder)) throw new ArgumentException("A destination folder is required.", "destinationFolder");
             string destination = Path.GetFullPath(destinationFolder);
-            EnsureDestinationOutsideWorkspace(destination, workspace);
             DqixExportRules.RequireLocal(destination, "destination folder");
             result.Destination = destination;
             try
             {
                 if (File.Exists(destination)) throw new IOException("The destination is a file, not a folder: " + destination);
-                Directory.CreateDirectory(destination);
                 string target = Path.Combine(destination, SafeFileName(row));
-                string hash = ExtractOneToFile(row, inventory, workspace, romPath, target);
+                string hash = ExtractOne(session, row, workspace, target);
                 result.Written = 1;
                 result.Manifest.Add(hash + "  " + SafeFileName(row) + "  " + new FileInfo(target).Length.ToString(CultureInfo.InvariantCulture) + "  " + row.ResourceId);
             }
@@ -850,22 +652,24 @@ namespace Dqix.Working
 
         /// <summary>
         /// Extract several rows under OriginalPath relative names, never overwriting any existing file
-        /// and reporting every refused or failed row. The destination is never inside the workspace.
+        /// and reporting every refused or failed row. The session refuses a destination inside the workspace.
         /// </summary>
-        public static DqixExtractionResult ExtractBatch(IEnumerable<DqixInventoryRow> rows, DqixUniversalInventory inventory, string workspace, string romPath, string destinationFolder, int maxFiles)
+        public static DqixExtractionResult ExtractBatch(DqixResourceSession session, IEnumerable<DqixInventoryRow> rows, string workspace, string destinationFolder, int maxFiles)
         {
             if (rows == null) throw new ArgumentNullException("rows");
             if (String.IsNullOrWhiteSpace(destinationFolder)) throw new ArgumentException("A destination folder is required.", "destinationFolder");
             int limit = maxFiles > 0 ? maxFiles : MaxBatchFiles;
             List<DqixInventoryRow> list = new List<DqixInventoryRow>();
-            foreach (DqixInventoryRow row in rows) { if (row == null) throw new ArgumentException("Every batch row must be an inventory row.", "rows"); list.Add(row); }
+            foreach (DqixInventoryRow row in rows)
+            {
+                if (row == null) throw new ArgumentException("Every batch row must be an inventory row.", "rows");
+                list.Add(row);
+            }
             if (list.Count == 0) throw new InvalidOperationException("Batch refused: no rows are selected.");
             if (list.Count > limit) throw new InvalidOperationException("Batch refused: " + list.Count + " rows exceeds the limit of " + limit + ".");
             string destination = Path.GetFullPath(destinationFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            EnsureDestinationOutsideWorkspace(destination, workspace);
             DqixExportRules.RequireLocal(destination, "destination folder");
             if (File.Exists(destination)) throw new IOException("The destination is a file, not a folder: " + destination);
-            Directory.CreateDirectory(destination);
             string manifestPath = Path.Combine(destination, "extraction-manifest.txt");
             if (File.Exists(manifestPath)) throw new IOException("Batch refused: destination already holds extraction-manifest.txt.");
             DqixExtractionResult result = new DqixExtractionResult();
@@ -892,7 +696,7 @@ namespace Dqix.Working
                 }
                 try
                 {
-                    string hash = ExtractOneToFile(row, inventory, workspace, romPath, target);
+                    string hash = ExtractOne(session, row, workspace, target);
                     result.Written++;
                     result.Manifest.Add(hash + "  " + relative.Replace('\\', '/') + "  " + new FileInfo(target).Length.ToString(CultureInfo.InvariantCulture) + "  " + row.ResourceId);
                 }
@@ -903,6 +707,7 @@ namespace Dqix.Working
             }
             if (result.Manifest.Count > 0)
             {
+                Directory.CreateDirectory(destination);
                 string targetManifest = DqixExportRules.RequireNewFile(manifestPath, "manifest file name");
                 using (StreamWriter writer = new StreamWriter(new FileStream(targetManifest, FileMode.CreateNew, FileAccess.Write, FileShare.None), new UTF8Encoding(false)))
                 {
@@ -910,6 +715,19 @@ namespace Dqix.Working
                 }
             }
             return result;
+        }
+
+        /// <summary>Write one row outside the workspace for a viewer panel, through the shared session.</summary>
+        public static string MaterializeRow(DqixResourceSession session, DqixInventoryRow row, string workspace, string directory)
+        {
+            if (row == null) throw new ArgumentNullException("row");
+            if (String.IsNullOrWhiteSpace(directory)) throw new ArgumentException("A staging directory is required.", "directory");
+            string fullDirectory = Path.GetFullPath(directory);
+            string name = SafeFileName(row);
+            string target = Path.Combine(fullDirectory, name);
+            if (File.Exists(target) || Directory.Exists(target)) target = Path.Combine(fullDirectory, Guid.NewGuid().ToString("N") + "_" + name);
+            ExtractOne(session, row, workspace, target);
+            return target;
         }
     }
 
@@ -921,8 +739,8 @@ namespace Dqix.Working
     public sealed class AllFilesPage : UserControl
     {
         public const int PageSize = 500;
-        public const int MaxHexBytes = DqixUniversalResourceAccess.MaxHexBytes;
-        public const int MaxBatchFiles = DqixUniversalResourceAccess.MaxBatchFiles;
+        public const int MaxHexBytes = DqixAllFilesStore.MaxHexBytes;
+        public const int MaxBatchFiles = DqixAllFilesStore.MaxBatchFiles;
         const string AllCategories = "(all categories)";
         const string AllFormats = "(all formats)";
         const string AllExtensions = "(all extensions)";
@@ -977,6 +795,8 @@ namespace Dqix.Working
         string inventoryPath = "";
         string workspace = "";
         string romPath = "";
+        DqixResourceSession resourceSession;
+        string resourceSessionRom = "";
         string lastOpenMessage = "";
         bool loaded, loading, loadStarted, populating;
         int pageIndex, totalCount, unknownCount, refusedCount, wrapperOnlyCount;
@@ -1134,7 +954,7 @@ namespace Dqix.Working
         public bool IsLoading { get { return loading; } }
         public string InventoryPath
         {
-            get { return String.IsNullOrEmpty(inventoryPath) ? DqixUniversalResourceAccess.ResolveInventoryPath("") : inventoryPath; }
+            get { return DqixAllFilesStore.ResolveInventoryPath(inventoryPath, workspace); }
             set { inventoryPath = value ?? ""; loaded = false; loadStarted = false; }
         }
         public string WorkspacePath { get { return workspace; } }
@@ -1192,7 +1012,12 @@ namespace Dqix.Working
             loadStarted = false;
         }
 
-        public void SetRomPath(string path) { romPath = path ?? ""; }
+        public void SetRomPath(string path)
+        {
+            string next = path ?? "";
+            if (!String.Equals(romPath, next, StringComparison.OrdinalIgnoreCase)) DisposeSession();
+            romPath = next;
+        }
         public void SetInventoryPath(string path) { InventoryPath = path ?? ""; }
 
         public string SearchText
@@ -1301,7 +1126,7 @@ namespace Dqix.Working
             if (String.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
                 loadStarted = false;
-                status.Text = "All Files unavailable: universal inventory JSON not found at " + path + ". Run tests/census/Invoke-DqixUniversalInventory.ps1 first or set InventoryPath.";
+                status.Text = "All Files unavailable: universal inventory JSON not found at " + (String.IsNullOrWhiteSpace(path) ? "(no prepared workspace UNIVERSAL_INVENTORY set)" : path) + ". Run preparation to generate the workspace inventory, or set a prepared workspace.";
                 return;
             }
             if (!IsHandleCreated)
@@ -1612,9 +1437,11 @@ namespace Dqix.Working
             ShowBytes(row, 0, 256);
             UpdateNavigationState();
             UpdateStatusLine();
-            status.Text = "All Files: selected " + row.ResourceId + " | " + row.DetectedFormat + " | " + row.ResourceCategory
+            string selection = "All Files: selected " + row.ResourceId + " | " + row.DetectedFormat + " | " + row.ResourceCategory
                 + " | " + row.IdentificationStatus + "/" + row.DetectionConfidence
                 + (row.IsRefused ? " | REFUSED: " + row.ParseMessage : "");
+            if (hexBox.Text.StartsWith("Hex unavailable", StringComparison.Ordinal)) selection += " | " + hexBox.Text;
+            status.Text = selection;
         }
 
         void RenderDetails(DqixInventoryRow row)
@@ -1729,17 +1556,26 @@ namespace Dqix.Working
             if (row == null) { hexBox.Text = ""; hexLabel.Text = "Hex bytes"; return; }
             try
             {
-                byte[] bytes = DqixUniversalResourceAccess.ReadRowRange(row, inventory, workspace, romPath, offset, length);
-                if (bytes.Length == 0)
+                DqixResourceSession session = EnsureSession();
+                long size = session.Size(row.ResourceId);
+                if (size != row.Size)
+                    throw new InvalidDataException("Resource size " + size.ToString(CultureInfo.InvariantCulture) + " differs from the inventory Size "
+                        + row.Size.ToString(CultureInfo.InvariantCulture) + " for " + row.ResourceId + ".");
+                string hex = session.ReadHexRange(row.ResourceId, offset, length);
+                if (hex == "(empty file)")
                 {
-                    hexBox.Text = "(no bytes at the requested offset)";
+                    hexBox.Text = hex;
                     hexLabel.Text = "Bytes at 0x" + offset.ToString("X8", CultureInfo.InvariantCulture) + ": empty (resource size 0x" + row.Size.ToString("X8", CultureInfo.InvariantCulture) + ")";
                     return;
                 }
-                hexBox.Text = DqixAllFiles.RenderHexSlice(bytes, offset);
+                int wanted = length > 0 ? length : DqixResourceAccess.MaxRangeBytes;
+                long remaining = row.Size - offset;
+                long count = Math.Min((long)wanted, remaining);
+                if (count < 0) count = 0;
+                hexBox.Text = hex;
                 hexLabel.Text = "Bytes 0x" + offset.ToString("X8", CultureInfo.InvariantCulture) + "-0x"
-                    + (offset + bytes.Length - 1).ToString("X8", CultureInfo.InvariantCulture) + " ("
-                    + bytes.Length.ToString(CultureInfo.InvariantCulture) + " bytes) of 0x"
+                    + (offset + count - 1).ToString("X8", CultureInfo.InvariantCulture) + " ("
+                    + count.ToString(CultureInfo.InvariantCulture) + " bytes) of 0x"
                     + row.Size.ToString("X8", CultureInfo.InvariantCulture);
             }
             catch (Exception error)
@@ -1766,7 +1602,6 @@ namespace Dqix.Working
                 status.Text = "All Files: length must be a positive integer.";
                 return;
             }
-            if (length > MaxHexBytes) status.Text = "All Files: length limited to " + MaxHexBytes.ToString(CultureInfo.InvariantCulture) + " bytes per read.";
             ShowBytes(row, offset, length);
             if (hexBox.Text.StartsWith("Hex unavailable", StringComparison.Ordinal)) return;
             status.Text = "All Files: " + row.ResourceId + " | " + hexLabel.Text;
@@ -1805,7 +1640,7 @@ namespace Dqix.Working
         public string MaterializeRow(DqixInventoryRow row, string directory)
         {
             if (row == null) throw new ArgumentNullException("row");
-            return DqixUniversalResourceAccess.MaterializeRow(row, inventory, workspace, romPath, directory);
+            return DqixAllFilesStore.MaterializeRow(EnsureSession(), row, workspace, directory);
         }
 
         public DqixExtractionResult ExtractSelected(string destinationFolder)
@@ -1822,7 +1657,7 @@ namespace Dqix.Working
 
         public DqixExtractionResult ExtractSingle(DqixInventoryRow row, string destinationFolder)
         {
-            try { lastExtraction = DqixUniversalResourceAccess.ExtractSingle(row, inventory, workspace, romPath, destinationFolder); }
+            try { lastExtraction = DqixAllFilesStore.ExtractSingle(EnsureSession(), row, workspace, destinationFolder); }
             catch (Exception error) { lastExtraction = new DqixExtractionResult { Destination = destinationFolder ?? "", Failures = { error.Message } }; }
             status.Text = "All Files: " + lastExtraction.Summary;
             return lastExtraction;
@@ -1835,7 +1670,7 @@ namespace Dqix.Working
 
         public DqixExtractionResult ExtractBatch(IEnumerable<DqixInventoryRow> rows, string destinationFolder, int maxFiles)
         {
-            try { lastExtraction = DqixUniversalResourceAccess.ExtractBatch(rows, inventory, workspace, romPath, destinationFolder, maxFiles); }
+            try { lastExtraction = DqixAllFilesStore.ExtractBatch(EnsureSession(), rows, workspace, destinationFolder, maxFiles); }
             catch (Exception error) { lastExtraction = new DqixExtractionResult { Destination = destinationFolder ?? "", Failures = { error.Message } }; }
             status.Text = "All Files: " + lastExtraction.Summary;
             return lastExtraction;
@@ -1854,9 +1689,31 @@ namespace Dqix.Working
             }
         }
 
+        DqixResourceSession EnsureSession()
+        {
+            if (resourceSession != null && !String.Equals(resourceSessionRom, romPath ?? "", StringComparison.OrdinalIgnoreCase)) DisposeSession();
+            if (resourceSession != null) return resourceSession;
+            resourceSession = DqixResourceAccess.Open(romPath);
+            resourceSessionRom = romPath ?? "";
+            return resourceSession;
+        }
+
+        void DisposeSession()
+        {
+            if (resourceSession == null) return;
+            try { resourceSession.Dispose(); }
+            catch (IOException) { }
+            resourceSession = null;
+            resourceSessionRom = "";
+        }
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing) loadDone.Dispose();
+            if (disposing)
+            {
+                DisposeSession();
+                loadDone.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

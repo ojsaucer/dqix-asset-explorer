@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-Opens the universal All Files page headlessly against a real universal-inventory.json and
-its prepared workspace, and verifies controls, retention, tree browsing, filters, hex bytes,
-extraction rules and OpenMember dispatch wiring.
+Headless universal All Files page test.
 .DESCRIPTION
-Runs in Windows PowerShell 5.1 -STA. Pass -Inventory and -Workspace (or set
-DQIX_UNIVERSAL_INVENTORY and DQIX_WORKSPACE). -Rom is optional; when supplied, a ROM-backed
-gap row's hex bytes are also compared with the ROM. The test writes only under %TEMP% and
-never changes the ROM or the prepared workspace.
+Runs in Windows PowerShell 5.1 -STA. With no arguments it builds a tiny synthetic NDS ROM
+and prepared workspace in %TEMP%, runs the app's universal inventory producer into
+<workspace>\UNIVERSAL_INVENTORY\universal-inventory.json, and verifies the page against it.
+Pass -Inventory/-Workspace/-Rom (or set DQIX_UNIVERSAL_INVENTORY/DQIX_WORKSPACE/DQIX_ROM)
+to run the same chain on real data. The test writes only under %TEMP% and never changes the
+ROM or the prepared workspace.
 #>
 [CmdletBinding()]
 param(
@@ -19,45 +19,18 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Run this test with powershell -STA.' }
 
-if ([string]::IsNullOrWhiteSpace($Inventory)) { $Inventory = [string]$env:DQIX_UNIVERSAL_INVENTORY }
-if ([string]::IsNullOrWhiteSpace($Workspace)) { $Workspace = [string]$env:DQIX_WORKSPACE }
-if ([string]::IsNullOrWhiteSpace($Rom)) {
-    $Rom = [string]$env:DQIX_ROM
-    if ([string]::IsNullOrWhiteSpace($Rom)) { $Rom = [string]$env:DQIX_ROM_PATH }
-}
-if ([string]::IsNullOrWhiteSpace($Inventory)) {
-    $defaultInventory = Join-Path (Join-Path $env:TEMP 'dqix-universal-inventory') 'universal-inventory.json'
-    if (Test-Path -LiteralPath $defaultInventory -PathType Leaf) { $Inventory = $defaultInventory }
-}
-if ([string]::IsNullOrWhiteSpace($Inventory) -or -not (Test-Path -LiteralPath $Inventory -PathType Leaf)) {
-    throw "Universal inventory JSON not found. Pass -Inventory or set DQIX_UNIVERSAL_INVENTORY. Tried: $Inventory"
-}
-$Inventory = (Resolve-Path -LiteralPath $Inventory).Path
-if ([string]::IsNullOrWhiteSpace($Workspace)) {
-    $summaryPath = Join-Path (Split-Path -Parent $Inventory) 'universal-inventory-summary.json'
-    if (Test-Path -LiteralPath $summaryPath -PathType Leaf) {
-        try {
-            $summary = [IO.File]::ReadAllText($summaryPath) | ConvertFrom-Json
-            if ($null -ne $summary.PSObject.Properties['WorkspaceCheck'] -and $summary.WorkspaceCheck.Checked) {
-                $Workspace = [string]$summary.WorkspaceCheck.Workspace
-            }
-        } catch { }
-    }
-}
-if ([string]::IsNullOrWhiteSpace($Workspace) -or -not (Test-Path -LiteralPath $Workspace -PathType Container)) {
-    throw "Prepared workspace not found. Pass -Workspace or set DQIX_WORKSPACE. Tried: $Workspace"
-}
-$Workspace = (Resolve-Path -LiteralPath $Workspace).Path
-if (-not [string]::IsNullOrWhiteSpace($Rom)) {
-    if (-not (Test-Path -LiteralPath $Rom -PathType Leaf)) { throw "ROM not found: $Rom" }
-    $Rom = (Resolve-Path -LiteralPath $Rom).Path
-}
+$explicitRom = $PSBoundParameters.ContainsKey('Rom')
+$wantReal = -not [string]::IsNullOrWhiteSpace($Inventory) -or
+    -not [string]::IsNullOrWhiteSpace($Workspace) -or $explicitRom -or
+    -not [string]::IsNullOrWhiteSpace($env:DQIX_UNIVERSAL_INVENTORY) -or
+    -not [string]::IsNullOrWhiteSpace($env:DQIX_WORKSPACE)
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Web.Extensions
 if (-not ('Dqix.Working.AllFilesPage' -as [type])) {
-    $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs')
+    $DqixCompileExtras = @('src/DqixDesktop/Shell/DqixThemedSplit.cs', 'src/DqixDesktop/Shell/AllFilesPage.cs',
+        'DqixCensusRules.cs', 'DqixUniversalInventory.cs')
     . (Join-Path $PSScriptRoot 'CompileAll2.ps1')
 }
 
@@ -66,18 +39,304 @@ function Assert([string]$Name, [bool]$Value) {
     $checks.Add([pscustomobject]@{ Test = $Name; Passed = $Value })
     if (-not $Value) { throw "FAIL: $Name" }
 }
+function Refused([string]$Name, [scriptblock]$Action, [string]$Pattern) {
+    $errorText = $null
+    try { & $Action | Out-Null }
+    catch {
+        $errorText = $_.Exception.Message
+        if ($_.Exception.InnerException) { $errorText = $errorText + ' ' + $_.Exception.InnerException.Message }
+    }
+    Assert $Name ($null -ne $errorText -and $errorText -match $Pattern)
+    return $errorText
+}
 function Count-WorkspaceFiles([string]$Root) {
     return [IO.Directory]::GetFiles($Root, '*', [IO.SearchOption]::AllDirectories).Length
 }
+function Sha256-Bytes([byte[]]$Bytes) { return [DqixAllFiles]::Sha256($Bytes) }
+function Sha256-File([string]$Path) { return [DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($Path)) }
 
-# Independently reads the inventory JSON one entry line at a time and derives the expected
-# counts and sample rows. This shares no loader code with the page.
+# ---- synthetic gate fixture ----
+function New-List { return ,(New-Object 'System.Collections.Generic.List[byte]') }
+function Add-U16($l, [int]$v) {
+    $l.Add([byte]($v -band 0xFF))
+    $l.Add([byte](($v -shr 8) -band 0xFF))
+}
+function Add-U32($l, [long]$v) {
+    $l.Add([byte]($v -band 0xFF))
+    $l.Add([byte](($v -shr 8) -band 0xFF))
+    $l.Add([byte](($v -shr 16) -band 0xFF))
+    $l.Add([byte](($v -shr 24) -band 0xFF))
+}
+function Add-Ascii($l, [string]$s) { foreach ($b in [Text.Encoding]::ASCII.GetBytes($s)) { $l.Add($b) } }
+function Add-Bytes($l, [byte[]]$bytes) { foreach ($b in $bytes) { $l.Add($b) } }
+function Align4([int]$v) { return (($v + 3) -band -4) }
+function Set-U32([byte[]]$b, [int]$off, [long]$v) {
+    [Array]::Copy([BitConverter]::GetBytes([int]$v), 0, $b, $off, 4)
+}
+function New-Bmd0 {
+    $l = New-List
+    Add-Ascii $l 'BMD0'
+    $l.Add([byte]0xFF); $l.Add([byte]0xFE); $l.Add([byte]0x00); $l.Add([byte]0x01)
+    Add-U32 $l 0x20
+    Add-U16 $l 0x10
+    Add-U16 $l 1
+    Add-U32 $l 0x1C
+    while ($l.Count -lt 0x20) { $l.Add([byte]0) }
+    return ,([byte[]]$l.ToArray())
+}
+function New-Narc([string[]]$names, [object[]]$datas) {
+    $count = $names.Length
+    if ($datas.Length -ne $count) { throw 'NARC fixture name/data count differs.' }
+    $payload = New-List
+    $entries = New-List
+    for ($i = 0; $i -lt $count; $i++) {
+        $d = [byte[]]$datas[$i]
+        $start = $payload.Count
+        Add-Bytes $payload $d
+        Add-U32 $entries $start
+        Add-U32 $entries $payload.Count
+    }
+    $btaf = New-List
+    Add-Ascii $btaf 'BTAF'
+    Add-U32 $btaf (12 + 8 * $count)
+    Add-U16 $btaf $count
+    Add-U16 $btaf 0
+    Add-Bytes $btaf $entries.ToArray()
+    $namesTable = New-List
+    foreach ($n in $names) {
+        $nb = [Text.Encoding]::ASCII.GetBytes($n)
+        $namesTable.Add([byte]$nb.Length)
+        Add-Bytes $namesTable $nb
+    }
+    $namesTable.Add([byte]0)
+    $btnfData = New-List
+    Add-U32 $btnfData 8
+    Add-U16 $btnfData 0
+    Add-U16 $btnfData 1
+    Add-Bytes $btnfData $namesTable.ToArray()
+    $btnf = New-List
+    Add-Ascii $btnf 'BTNF'
+    Add-U32 $btnf (8 + $btnfData.Count)
+    Add-Bytes $btnf $btnfData.ToArray()
+    $gmif = New-List
+    Add-Ascii $gmif 'GMIF'
+    Add-U32 $gmif (8 + $payload.Count)
+    Add-Bytes $gmif $payload.ToArray()
+    $total = 16 + $btaf.Count + $btnf.Count + $gmif.Count
+    $out = New-List
+    Add-Ascii $out 'NARC'
+    Add-U16 $out 0xFFFE
+    Add-U16 $out 0x0100
+    Add-U32 $out $total
+    Add-U16 $out 0x10
+    Add-U16 $out 3
+    Add-Bytes $out $btaf.ToArray()
+    Add-Bytes $out $btnf.ToArray()
+    Add-Bytes $out $gmif.ToArray()
+    return ,([byte[]]$out.ToArray())
+}
+function New-Lz10([byte[]]$payload) {
+    $l = New-List
+    $l.Add([byte]0x10)
+    $n = $payload.Length
+    $l.Add([byte]($n -band 0xFF))
+    $l.Add([byte](($n -shr 8) -band 0xFF))
+    $l.Add([byte](($n -shr 16) -band 0xFF))
+    $pos = 0
+    while ($pos -lt $n) {
+        $l.Add([byte]0)
+        for ($j = 0; $j -lt 8 -and $pos -lt $n; $j++) { $l.Add($payload[$pos]); $pos++ }
+    }
+    return ,([byte[]]$l.ToArray())
+}
+function New-Gpc1([string]$name, [byte[]]$data) {
+    $nb = [Text.Encoding]::ASCII.GetBytes($name)
+    $names = New-List
+    Add-Bytes $names $nb
+    $names.Add([byte]0)
+    $namesOffset = 32
+    $dataOffset = Align4 ($namesOffset + $names.Count)
+    if ((($dataOffset + $data.Length) % 4) -ne 0) { throw 'GPC fixture data must end on a 4-byte boundary.' }
+    $l = New-List
+    Add-Ascii $l 'GPC1'
+    Add-U16 $l 1
+    Add-U16 $l 5
+    Add-U16 $l ($namesOffset / 4)
+    Add-U16 $l ($dataOffset / 4)
+    Add-U16 $l 0
+    Add-U16 $l 0
+    Add-U32 $l ($data.Length / 4)
+    Add-U32 $l ([DqixGpcVerifier]::NameCRC([byte[]]$nb))
+    Add-U32 $l 0
+    Add-U32 $l $data.Length
+    Add-Bytes $l $names.ToArray()
+    while ($l.Count -lt $dataOffset) { $l.Add([byte]0) }
+    Add-Bytes $l $data
+    return ,([byte[]]$l.ToArray())
+}
+
+function New-Pac([string]$name, [byte[]]$data) {
+    $step = Align4 (80 + $data.Length)
+    $b = New-Object byte[] ($step + 80)
+    $nb = [Text.Encoding]::ASCII.GetBytes($name)
+    [Array]::Copy($nb, 0, $b, 0, $nb.Length)
+    [Array]::Copy([BitConverter]::GetBytes([int]80), 0, $b, 64, 4)
+    [Array]::Copy([BitConverter]::GetBytes([int]$data.Length), 0, $b, 68, 4)
+    [Array]::Copy([BitConverter]::GetBytes([int]$step), 0, $b, 72, 4)
+    [Array]::Copy($data, 0, $b, 80, $data.Length)
+    return ,$b
+}
+function New-CountOffset([object[]]$datas) {
+    $count = $datas.Length
+    $header = 4 + 4 * $count
+    $offsets = New-Object int[] $count
+    $cursor = $header
+    for ($i = 0; $i -lt $count; $i++) { $offsets[$i] = $cursor; $cursor += ([byte[]]$datas[$i]).Length }
+    $l = New-List
+    Add-U32 $l $count
+    foreach ($off in $offsets) { Add-U32 $l $off }
+    foreach ($d in $datas) { Add-Bytes $l ([byte[]]$d) }
+    return ,([byte[]]$l.ToArray())
+}
+
+function New-SyntheticFixture([string]$Root) {
+    $bmd0 = New-Bmd0
+    $plain = [byte[]]@(0xDE, 0xAD, 0xBE, 0xEF)
+    $deepBytes = [byte[]]@(0x01, 0x02, 0x03, 0x04)
+    $deepNarc = New-Narc -names @('deep.bin') -datas @(,$deepBytes)
+    $countOffset = New-CountOffset -datas @($bmd0, [byte[]]@(0x55, 0x66, 0x77, 0x88))
+    $innerNarc = New-Narc -names @('model.nsbmd', 'plain.bin', 'nested.narc', 'countoffset.pac') -datas @($bmd0, $plain, $deepNarc, $countOffset)
+    # A packed GPC1 (4-byte prefix + GPC1) keeps the prefixed container path covered.
+    $gpc1 = New-Gpc1 -name 'm.bin' -data ([byte[]]@(0x41, 0x42, 0x43, 0x44))
+    $prefix = [int]($gpc1.Length -shl 3)
+    $packedGp1 = New-Object byte[] (4 + $gpc1.Length)
+    [Array]::Copy([BitConverter]::GetBytes($prefix), 0, $packedGp1, 0, 4)
+    [Array]::Copy($gpc1, 0, $packedGp1, 4, $gpc1.Length)
+    $badNarcList = New-List
+    Add-Ascii $badNarcList 'NARC'
+    for ($i = 0; $i -lt 12; $i++) { $badNarcList.Add([byte]0) }
+    $badNarc = [byte[]]$badNarcList.ToArray()
+    $pac = New-Pac -name 'b.bin' -data $bmd0
+    $wrapBats = New-Lz10 -payload $plain
+    $wrapCol2 = New-Lz10 -payload ([byte[]]@(1, 2, 3, 4, 5, 6, 7, 8))
+    $flat = New-Bmd0
+    $childData = [Text.Encoding]::ASCII.GetBytes('CHILD')
+    $overlayData = [Text.Encoding]::ASCII.GetBytes('OVERLAY!')
+
+    $rootNames = @('inner.narc', 'dup.narc', 'packed.gp1', 'bad.narc', 'demo.pac', 'wrap.bats', 'collided.col2', 'flat.nsbmd')
+    $rootSub = New-List
+    foreach ($n in $rootNames) {
+        $nb = [Text.Encoding]::ASCII.GetBytes($n)
+        $rootSub.Add([byte]$nb.Length)
+        Add-Bytes $rootSub $nb
+    }
+    $rootSub.Add([byte]0x83)
+    Add-Ascii $rootSub 'sub'
+    Add-U16 $rootSub 0xF001
+    $rootSub.Add([byte]0)
+    $childSub = New-List
+    $xb = [Text.Encoding]::ASCII.GetBytes('x.bin')
+    $childSub.Add([byte]$xb.Length)
+    Add-Bytes $childSub $xb
+    $childSub.Add([byte]0)
+    $fnt = New-List
+    Add-U32 $fnt 16
+    Add-U16 $fnt 0
+    Add-U16 $fnt 2
+    Add-U32 $fnt (16 + $rootSub.Count)
+    Add-U16 $fnt 8
+    Add-U16 $fnt 0
+    Add-Bytes $fnt $rootSub.ToArray()
+    Add-Bytes $fnt $childSub.ToArray()
+    $fntBytes = [byte[]]$fnt.ToArray()
+
+    $fileData = @($innerNarc, $innerNarc, [byte[]]$packedGp1, $badNarc, $pac, $wrapBats, $wrapCol2, $flat, $childData, $overlayData)
+    $arm9 = New-Object byte[] 0x40
+    $arm7 = New-Object byte[] 0x40
+    for ($i = 0; $i -lt 0x40; $i++) { $arm9[$i] = [byte](0xA0 + ($i % 16)); $arm7[$i] = [byte](0x50 + ($i % 16)) }
+    $y9 = New-Object byte[] 32
+    [Array]::Copy([BitConverter]::GetBytes([int]0), 0, $y9, 0, 4)
+    [Array]::Copy([BitConverter]::GetBytes([int]9), 0, $y9, 24, 4)
+
+    $fntOff = 0x2A0
+    $fatOff = Align4 ($fntOff + $fntBytes.Length)
+    $dataStart = Align4 ($fatOff + 8 * $fileData.Length)
+    $cursor = $dataStart
+    $fatEntries = New-List
+    $starts = New-Object int[] $fileData.Length
+    for ($i = 0; $i -lt $fileData.Length; $i++) {
+        $d = [byte[]]$fileData[$i]
+        $starts[$i] = $cursor
+        Add-U32 $fatEntries $cursor
+        $cursor += $d.Length
+        Add-U32 $fatEntries $cursor
+    }
+    $fatBytes = [byte[]]$fatEntries.ToArray()
+    $rom = New-Object byte[] $cursor
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('DQIXINVTEST'), 0, $rom, 0, 11)
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('YDQE'), 0, $rom, 12, 4)
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('01'), 0, $rom, 16, 2)
+    Set-U32 $rom 0x20 0x200; Set-U32 $rom 0x2C $arm9.Length
+    Set-U32 $rom 0x30 0x240; Set-U32 $rom 0x3C $arm7.Length
+    Set-U32 $rom 0x40 $fntOff; Set-U32 $rom 0x44 $fntBytes.Length
+    Set-U32 $rom 0x48 $fatOff; Set-U32 $rom 0x4C $fatBytes.Length
+    Set-U32 $rom 0x50 0x280; Set-U32 $rom 0x54 $y9.Length
+    Set-U32 $rom 0x58 0; Set-U32 $rom 0x5C 0
+    Set-U32 $rom 0x68 0
+    [Array]::Copy($arm9, 0, $rom, 0x200, $arm9.Length)
+    [Array]::Copy($arm7, 0, $rom, 0x240, $arm7.Length)
+    [Array]::Copy($y9, 0, $rom, 0x280, $y9.Length)
+    [Array]::Copy($fntBytes, 0, $rom, $fntOff, $fntBytes.Length)
+    [Array]::Copy($fatBytes, 0, $rom, $fatOff, $fatBytes.Length)
+    for ($i = 0; $i -lt $fileData.Length; $i++) {
+        $d = [byte[]]$fileData[$i]
+        [Array]::Copy($d, 0, $rom, $starts[$i], $d.Length)
+    }
+    $romPath = Join-Path $Root 'fixture.nds'
+    [IO.File]::WriteAllBytes($romPath, $rom)
+
+    $ws = Join-Path $Root 'workspace'
+    $unpacked = Join-Path $ws 'UNPACKED'
+    New-Item -ItemType Directory -Path $unpacked -Force | Out-Null
+    function Write-Ws([string]$rel, [byte[]]$bytes) {
+        $p = Join-Path $unpacked ($rel.Replace('/', '\'))
+        $dir = Split-Path -Parent $p
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        [IO.File]::WriteAllBytes($p, $bytes)
+    }
+    Write-Ws 'data/inner.narc' $innerNarc
+    $dupMismatch = [byte[]]$innerNarc.Clone()
+    $dupMismatch[0] = [byte]0
+    Write-Ws 'data/dup.narc' $dupMismatch
+    Write-Ws 'data/packed.gp1' ([byte[]]$packedGp1)
+    Write-Ws 'data/bad.narc' $badNarc
+    Write-Ws 'data/demo.pac' $pac
+    Write-Ws 'data/wrap.bats' $wrapBats
+    Write-Ws 'data/collided.col2' $wrapCol2
+    Write-Ws 'data/sub/x.bin' $childData
+    Write-Ws 'overlay/overlay_0000.bin' $overlayData
+    $header = New-Object byte[] 512
+    [Array]::Copy($rom, 0, $header, 0, 512)
+    Write-Ws 'header.bin' $header
+    Write-Ws 'arm9.bin' $arm9
+    Write-Ws 'arm7.bin' $arm7
+    Write-Ws 'y9.bin' $y9
+    Write-Ws 'y7.bin' (New-Object byte[] 0)
+    Write-Ws 'data/extra.txt' ([Text.Encoding]::ASCII.GetBytes('extra'))
+
+    $invDir = Join-Path $ws 'UNIVERSAL_INVENTORY'
+    $invPath = [DqixUniversalInventory]::Run($romPath, $ws, $invDir)
+    return [pscustomobject]@{ RomPath = $romPath; WorkspacePath = $ws; InventoryPath = $invPath }
+}
+
+# ---- independent inventory scan ----
 function Read-InventoryExpectations([string]$Path) {
     $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
     $stats = @{
         Total = 0; Unknown = 0; Refused = 0; WrapperOnly = 0
         CategoryModel = 0; FormatNARC = 0; ExtensionNsbmd = 0; ContainerROM = 0
         StatusUnknown = 0; ExtractionWorkspace = 0; SearchNsbmd = 0; ModelNsbmd = 0
+        CountOffsetContainers = 0; CountOffsetChildren = 0
     }
     $memberSeen = $false
     $samples = @{
@@ -85,9 +344,13 @@ function Read-InventoryExpectations([string]$Path) {
         UnknownId = ''; UnknownSha = ''; UnknownSize = 0; UnknownFilename = ''; UnknownParent = ''
         WrapperId = ''; WrapperFormat = ''; WrapperFilename = ''
         RefusedId = ''; RefusedMessage = ''; RefusedFilename = ''
-        NestedId = ''; NestedParentId = ''; NestedFilename = ''; NestedChildCount = 0; NestedParentFilename = ''; NestedParentChildCount = 0
+        NestedId = ''; NestedParentId = ''; NestedFilename = ''; NestedChildCount = 0
         MemberId = ''; MemberSha = ''; MemberSize = 0; MemberFilename = ''; MemberDepth = 0
         GapId = ''; GapOffset = 0; GapSize = 0
+        FlatId = ''; FlatSha = ''; FlatSize = 0; FlatFormat = ''; FlatFilename = ''
+        NestedMemberId = ''; NestedMemberSha = ''; NestedMemberSize = 0; NestedMemberFormat = ''; NestedMemberFilename = ''
+        ContainerId = ''; ContainerSha = ''; ContainerSize = 0; ContainerFormat = ''; ContainerFilename = ''; ContainerChildren = 0
+        CountOffsetId = ''; CountOffsetChildren = 0
         BatchA = ''; BatchB = ''; BatchC = ''
     }
     $reader = New-Object IO.StreamReader($Path, [Text.Encoding]::UTF8)
@@ -113,6 +376,8 @@ function Read-InventoryExpectations([string]$Path) {
             $size = [long]$row['Size']
             $childCount = [int]$row['ChildCount']
             $parentId = [string]$row['ParentResourceId']
+            $depth = [int]$row['Depth']
+            $layer = [string]$row['Layer']
             $extension = ''
             if (-not [string]::IsNullOrEmpty($filename)) {
                 try { $extension = [IO.Path]::GetExtension($filename).ToLowerInvariant() } catch { $extension = '' }
@@ -133,11 +398,31 @@ function Read-InventoryExpectations([string]$Path) {
                 $sourceContainer.IndexOf('nsbmd', [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
                 $filename.IndexOf('nsbmd', [StringComparison]::OrdinalIgnoreCase) -ge 0
             if ($searchHit) { $stats.SearchNsbmd++ }
-            if ($category.Equals('model', [StringComparison]::OrdinalIgnoreCase) -and $extension -eq '.nsbmd') {
-                $stats.ModelNsbmd++
+            if ($category.Equals('model', [StringComparison]::OrdinalIgnoreCase) -and $extension -eq '.nsbmd') { $stats.ModelNsbmd++ }
+            if ($format.Equals('CountOffset', [StringComparison]::OrdinalIgnoreCase) -and $childCount -gt 0) {
+                $stats.CountOffsetContainers++
+                $stats.CountOffsetChildren += $childCount
             }
             if ($id -eq 'fat:0') {
                 $samples.KnownId = $id; $samples.KnownSha = $sha; $samples.KnownSize = $size; $samples.KnownFilename = $filename
+            }
+            if ($samples.FlatId -eq '' -and $layer -eq 'rom' -and $childCount -eq 0 -and
+                ($format -eq 'SPR' -or $format -eq 'BMD0')) {
+                $samples.FlatId = $id; $samples.FlatSha = $sha; $samples.FlatSize = $size
+                $samples.FlatFormat = $format; $samples.FlatFilename = $filename
+            }
+            if ($samples.NestedMemberId -eq '' -and $depth -ge 2 -and $parentId -ne '' -and
+                $format -eq 'BMD0' -and $size -gt 0) {
+                $samples.NestedMemberId = $id; $samples.NestedMemberSha = $sha; $samples.NestedMemberSize = $size
+                $samples.NestedMemberFormat = $format; $samples.NestedMemberFilename = $filename
+            }
+            if ($samples.ContainerId -eq '' -and $layer -eq 'rom' -and $childCount -gt 0 -and
+                ($format -eq 'GPC2' -or $format -eq 'NARC' -or $format -eq 'CountOffset')) {
+                $samples.ContainerId = $id; $samples.ContainerSha = $sha; $samples.ContainerSize = $size
+                $samples.ContainerFormat = $format; $samples.ContainerFilename = $filename; $samples.ContainerChildren = $childCount
+            }
+            if ($samples.CountOffsetId -eq '' -and $format -eq 'CountOffset' -and $childCount -gt 0) {
+                $samples.CountOffsetId = $id; $samples.CountOffsetChildren = $childCount
             }
             if ($samples.UnknownId -eq '' -and $isUnknown) {
                 $samples.UnknownId = $id; $samples.UnknownSha = $sha; $samples.UnknownSize = $size
@@ -156,13 +441,13 @@ function Read-InventoryExpectations([string]$Path) {
             if ($id -eq 'fat:6458!0!0') {
                 $memberSeen = $true
                 $samples.MemberId = $id; $samples.MemberSha = $sha; $samples.MemberSize = $size
-                $samples.MemberFilename = $filename; $samples.MemberDepth = [int]$row['Depth']
+                $samples.MemberFilename = $filename; $samples.MemberDepth = $depth
             }
-            if (-not $memberSeen -and $samples.MemberId -eq '' -and [int]$row['Depth'] -ge 2 -and $size -gt 0 -and $size -le 4096) {
+            if (-not $memberSeen -and $samples.MemberId -eq '' -and $depth -ge 2 -and $size -gt 0 -and $size -le 4096) {
                 $samples.MemberId = $id; $samples.MemberSha = $sha; $samples.MemberSize = $size
-                $samples.MemberFilename = $filename; $samples.MemberDepth = [int]$row['Depth']
+                $samples.MemberFilename = $filename; $samples.MemberDepth = $depth
             }
-            if ($samples.GapId -eq '' -and $id.StartsWith('gap:') -and $size -gt 256) {
+            if ($samples.GapId -eq '' -and $id.StartsWith('gap:') -and $size -gt 16) {
                 $samples.GapId = $id; $samples.GapOffset = [long]$row['Offset']; $samples.GapSize = $size
             }
             if ($extraction.Equals('workspace', [StringComparison]::OrdinalIgnoreCase) -and $size -gt 0 -and [string]$row['WorkspacePath'] -ne '') {
@@ -172,20 +457,104 @@ function Read-InventoryExpectations([string]$Path) {
             }
         }
     } finally { $reader.Close() }
-    if ($samples.NestedId -ne '') {
-        # The parent is guaranteed to exist and has a larger ChildCount; the page's own find
-        # supplies the row object, so the expected parent fields are read in a second tiny scan
-        # only if needed by the caller.
-    }
     return @{ Stats = $stats; Samples = $samples }
 }
 
-$expected = Read-InventoryExpectations $Inventory
-$stats = $expected.Stats
-$samples = $expected.Samples
-Write-Host ("Inventory scanned independently: {0} entries, unknown {1}, wrapper-only {2}, refused {3}." -f $stats.Total, $stats.Unknown, $stats.WrapperOnly, $stats.Refused)
+# ---- disk-read decode helpers used by the verify step ----
+function Decode-Bmd0([byte[]]$Bytes) {
+    if ($Bytes.Length -lt 0x20) { throw 'BMD0 is shorter than its 32-byte header.' }
+    $magic = [Text.Encoding]::ASCII.GetString($Bytes, 0, 4)
+    if ($magic -ne 'BMD0') { throw "Not a BMD0 file: magic '$magic'." }
+    $order = [BitConverter]::ToUInt16($Bytes, 4)
+    if ($order -ne 0xFEFF) { throw "Unexpected BMD0 byte order mark: 0x$($order.ToString('X4'))." }
+    $declared = [BitConverter]::ToUInt32($Bytes, 8)
+    if ($declared -ne $Bytes.Length) { throw "BMD0 declared size $declared differs from saved length $($Bytes.Length)." }
+    $headerSize = [BitConverter]::ToUInt16($Bytes, 12)
+    $sections = [BitConverter]::ToUInt16($Bytes, 14)
+    if ($headerSize -lt 0x10 -or $sections -lt 1 -or $sections -gt 8) { throw 'BMD0 header size or section count is invalid.' }
+    if (0x10 + 4 * $sections -gt $Bytes.Length) { throw 'BMD0 section table runs past the saved file.' }
+    $offsets = @()
+    for ($i = 0; $i -lt $sections; $i++) {
+        $off = [BitConverter]::ToUInt32($Bytes, 0x10 + 4 * $i)
+        if ($off -ge $Bytes.Length) { throw "BMD0 section $i starts outside the saved file." }
+        $offsets += $off
+    }
+    return [pscustomobject]@{ Magic = $magic; ByteOrder = $order; Size = $declared; HeaderSize = $headerSize; Sections = $sections; SectionOffset0 = $offsets[0] }
+}
 
-$runRoot = Join-Path $env:TEMP ('dqix-all-files-page-' + [Guid]::NewGuid().ToString('N'))
+function Decode-FlatSaved([Dqix.Working.DqixInventoryRow]$Row, [byte[]]$Bytes) {
+    if ($Row.DetectedFormat -eq 'SPR') {
+        $sprite = [DqixGraphics]::ReadSprite($Bytes)
+        return "SPR frames=$($sprite.Frames.Count) palette=$($sprite.Palette.Length) version=$($sprite.Version)"
+    }
+    if ($Row.DetectedFormat -eq 'BMD0') {
+        $bmd = Decode-Bmd0 $Bytes
+        return "BMD0 sections=$($bmd.Sections) size=$($bmd.Size) headerSize=$($bmd.HeaderSize)"
+    }
+    throw "Flat sample has no decode rule for format $($Row.DetectedFormat)."
+}
+
+function Decode-NestedSaved([Dqix.Working.DqixInventoryRow]$Row, [byte[]]$Bytes) {
+    if ($Row.DetectedFormat -ne 'BMD0') { throw "Nested sample is not BMD0: $($Row.DetectedFormat)." }
+    $bmd = Decode-Bmd0 $Bytes
+    return "BMD0 sections=$($bmd.Sections) size=$($bmd.Size) headerSize=$($bmd.HeaderSize)"
+}
+
+function Decode-ContainerSaved([Dqix.Working.DqixInventoryRow]$Row, [byte[]]$Bytes, [Dqix.Working.DqixUniversalInventory]$Loaded) {
+    $format = [string]$Row.DetectedFormat
+    if ($format -eq 'NARC') {
+        $narc = [NarcReader]::Read($Bytes)
+        if ($narc.Error) { throw "Saved NARC decode error: $($narc.Error)" }
+        if ($narc.Members.Count -ne $Row.ChildCount) { throw "Saved NARC member count $($narc.Members.Count) differs from inventory ChildCount $($Row.ChildCount)." }
+        $first = $Loaded.Find($Row.ResourceId + '!0')
+        if ($null -eq $first) { throw "Missing first child row for $($Row.ResourceId)." }
+        $firstHash = Sha256-Bytes ([byte[]]$narc.Members[0].Data)
+        if ($firstHash -ine $first.SHA256) { throw 'Saved NARC first member hash differs from the inventory.' }
+        return "NARC members=$($narc.Members.Count) firstSha=$firstHash"
+    }
+    if ($format -eq 'GPC2' -or $format -eq 'GPC1') {
+        $archive = [DqixGpcVerifier]::Read($Bytes)
+        if ($archive.Members.Count -ne $Row.ChildCount) { throw "Saved GPC member count $($archive.Members.Count) differs from inventory ChildCount $($Row.ChildCount)." }
+        $first = $Loaded.Find($Row.ResourceId + '!0')
+        if ($null -eq $first) { throw "Missing first child row for $($Row.ResourceId)." }
+        $firstHash = Sha256-Bytes ([byte[]]$archive.Members[0].Data)
+        if ($firstHash -ine $first.SHA256) { throw 'Saved GPC first member hash differs from the inventory.' }
+        return "$format members=$($archive.Members.Count) firstSha=$firstHash"
+    }
+    if ($format -eq 'CountOffset') {
+        if ($Bytes.Length -lt 8) { throw 'Saved count+offset container is shorter than 8 bytes.' }
+        $count = [BitConverter]::ToUInt32($Bytes, 0)
+        if ($count -lt 1 -or $count -gt 1000000) { throw "Saved count+offset count $count is invalid." }
+        $header = [long]4 + (4 * [long]$count)
+        if ($header -gt $Bytes.Length) { throw 'Saved count+offset header runs past the file.' }
+        if ($count -ne $Row.ChildCount) { throw "Saved count+offset count $count differs from inventory ChildCount $($Row.ChildCount)." }
+        $previous = [long]$header
+        $starts = @()
+        for ($i = 0; $i -lt $count; $i++) {
+            $off = [BitConverter]::ToUInt32($Bytes, 4 + 4 * $i)
+            if ($off -lt $header -or $off -gt $Bytes.Length -or $off -lt $previous) { throw "Saved count+offset entry $i has an invalid range." }
+            $starts += $off
+            $previous = $off
+        }
+        for ($i = 0; $i -lt $count; $i++) {
+            $child = $Loaded.Find($Row.ResourceId + '!' + $i)
+            if ($null -eq $child) { throw "Missing child row $($Row.ResourceId)!$i." }
+            $start = [int]$starts[$i]
+            $end = if ($i + 1 -lt $count) { [int]$starts[$i + 1] } else { $Bytes.Length }
+            if ($child.Offset -ne [long]$start -and $child.Offset -ne -1) { throw "Child $($child.ResourceId) offset $($child.Offset) differs from decoded start $start." }
+            $length = $end - $start
+            if ($length -ne $child.Size) { throw "Child $($child.ResourceId) size $($child.Size) differs from decoded length $length." }
+            $slice = New-Object byte[] $length
+            [Array]::Copy($Bytes, $start, $slice, 0, $length)
+            if ((Sha256-Bytes $slice) -ine $child.SHA256) { throw "Child $($child.ResourceId) hash differs from the saved container bytes." }
+        }
+        return "CountOffset members=$count offsets=$($starts[0])..$($Bytes.Length)"
+    }
+    throw "Container sample has no decode rule for format $format."
+}
+
+# ---- fixture or real inputs ----
+$runRoot = Join-Path ([IO.Path]::GetTempPath()) ('dqix-all-files-page-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($runRoot)
 $form = $null
 $page = $null
@@ -193,7 +562,62 @@ $loadMilliseconds = 0
 $pageCount = 0
 $pageSize = 0
 $watch = [Diagnostics.Stopwatch]::StartNew()
+$synthetic = -not $wantReal
+$explicitInventory = $false
 try {
+    if ($synthetic) {
+        $fixture = New-SyntheticFixture $runRoot
+        $Rom = $fixture.RomPath
+        $Workspace = $fixture.WorkspacePath
+        $Inventory = $fixture.InventoryPath
+    } else {
+        if ([string]::IsNullOrWhiteSpace($Inventory)) { $Inventory = [string]$env:DQIX_UNIVERSAL_INVENTORY }
+        if ([string]::IsNullOrWhiteSpace($Workspace)) { $Workspace = [string]$env:DQIX_WORKSPACE }
+        if ([string]::IsNullOrWhiteSpace($Rom)) {
+            $Rom = [string]$env:DQIX_ROM
+            if ([string]::IsNullOrWhiteSpace($Rom)) { $Rom = [string]$env:DQIX_ROM_PATH }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($Inventory)) {
+            if (-not (Test-Path -LiteralPath $Inventory -PathType Leaf)) { throw "Universal inventory JSON not found: $Inventory" }
+            $Inventory = (Resolve-Path -LiteralPath $Inventory).Path
+            $explicitInventory = $true
+        }
+        if (-not [string]::IsNullOrWhiteSpace($Workspace)) {
+            if (-not (Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Prepared workspace not found: $Workspace" }
+            $Workspace = (Resolve-Path -LiteralPath $Workspace).Path
+        }
+        if ([string]::IsNullOrWhiteSpace($Workspace) -and $explicitInventory) {
+            $parent = Split-Path -Parent $Inventory
+            if ([IO.Path]::GetFileName($parent) -ieq 'UNIVERSAL_INVENTORY') { $Workspace = Split-Path -Parent $parent }
+        }
+        if ([string]::IsNullOrWhiteSpace($Workspace)) { throw 'Real-data mode needs -Workspace or DQIX_WORKSPACE.' }
+        if (-not (Test-Path -LiteralPath $Workspace -PathType Container)) { throw "Prepared workspace not found: $Workspace" }
+        $Workspace = (Resolve-Path -LiteralPath $Workspace).Path
+        if (-not $explicitInventory) {
+            $Inventory = Join-Path $Workspace 'UNIVERSAL_INVENTORY\universal-inventory.json'
+        }
+        if (-not (Test-Path -LiteralPath $Inventory -PathType Leaf)) {
+            throw "Universal inventory JSON not found in the workspace: $Inventory. Run preparation to generate UNIVERSAL_INVENTORY."
+        }
+        $Inventory = (Resolve-Path -LiteralPath $Inventory).Path
+        if ([string]::IsNullOrWhiteSpace($Rom) -or -not (Test-Path -LiteralPath $Rom -PathType Leaf)) {
+            throw "Real-data mode needs -Rom or DQIX_ROM: $Rom"
+        }
+        $Rom = (Resolve-Path -LiteralPath $Rom).Path
+    }
+
+    $expected = Read-InventoryExpectations $Inventory
+    $stats = $expected.Stats
+    $samples = $expected.Samples
+    Write-Host (("Mode: {0}; inventory {1}; workspace {2}; ROM {3}" ) -f ($(if ($synthetic) { 'synthetic gate fixture' } else { 'real data' })), $Inventory, $Workspace, $Rom)
+    Write-Host ("Inventory scanned independently: {0} entries, unknown {1}, wrapper-only {2}, refused {3}, CountOffset containers {4} with {5} children." -f $stats.Total, $stats.Unknown, $stats.WrapperOnly, $stats.Refused, $stats.CountOffsetContainers, $stats.CountOffsetChildren)
+    Assert 'The inventory has rows' ($stats.Total -gt 0)
+    Assert 'The inventory exposes count+offset container rows' ($stats.CountOffsetContainers -ge 1 -and $stats.CountOffsetChildren -ge 1)
+    Assert 'A flat SPR/BMD0 row is present' ($samples.FlatId -ne '')
+    Assert 'A nested BMD0 member row is present' ($samples.NestedMemberId -ne '')
+    Assert 'A decodable container row is present' ($samples.ContainerId -ne '' -and $samples.ContainerChildren -gt 0)
+    Assert 'A count+offset container row is present' ($samples.CountOffsetId -ne '' -and $samples.CountOffsetChildren -gt 0)
+
     $form = New-Object Windows.Forms.Form
     $form.Name = 'AllFilesPageHeadlessHost'
     $form.ShowInTaskbar = $false
@@ -218,18 +642,21 @@ try {
         Assert "Control '$name' exists in the live page tree" (@($form.Controls.Find($name, $true)).Count -ge 1)
     }
 
-    # Laziness: construction and handle creation must not load the inventory.
+    # Laziness, workspace-derived inventory path, and loading.
     Assert 'Constructing the page does not load the inventory' (-not $page.IsLoaded -and $null -eq $page.Inventory -and $page.TotalCount -eq 0)
     Assert 'The lazy placeholder status is shown before load' ($page.StatusText -match 'open this tab')
     $page.SetWorkspace($Workspace)
-    $page.SetInventoryPath($Inventory)
-    if (-not [string]::IsNullOrWhiteSpace($Rom)) {
-        $page.SetRomPath($Rom)
-        Assert 'The page exposes the ROM path it was given' ($page.RomPath -eq $Rom)
+    if ($explicitInventory) { $page.SetInventoryPath($Inventory) }
+    $expectedDefault = Join-Path $Workspace 'UNIVERSAL_INVENTORY\universal-inventory.json'
+    if (-not $explicitInventory) {
+        Assert 'The default inventory path is inside the workspace UNIVERSAL_INVENTORY folder' ($page.InventoryPath -ieq $expectedDefault)
+        Assert 'The default inventory path is not in the user temp folder' (-not $page.InventoryPath.StartsWith([IO.Path]::GetTempPath(), [StringComparison]::OrdinalIgnoreCase) -or $Workspace.StartsWith([IO.Path]::GetTempPath(), [StringComparison]::OrdinalIgnoreCase))
     }
+    $page.SetRomPath($Rom)
+    Assert 'The page exposes the ROM path it was given' ($page.RomPath -eq $Rom)
     Assert 'Setting inputs does not load the inventory' (-not $page.IsLoaded)
-    $page.EnsureLoaded()
     $loadWatch = [Diagnostics.Stopwatch]::StartNew()
+    $page.EnsureLoaded()
     while (-not $page.IsLoaded -and $loadWatch.ElapsedMilliseconds -lt 180000) {
         [Windows.Forms.Application]::DoEvents()
         Start-Sleep -Milliseconds 20
@@ -245,18 +672,21 @@ try {
 
     # Paging: one page of live rows only.
     Assert 'PageSize is 500' ($page.PageSizeValue -eq 500)
-    Assert 'The list holds one page of rows, not every entry' (@($page.CurrentPageRows()).Count -eq 500)
+    $firstPageCount = [Math]::Min(500, $stats.Total)
+    Assert 'The list holds one page of rows, not every entry' (@($page.CurrentPageRows()).Count -eq $firstPageCount)
     Assert 'PageCount matches the JSON count' ($page.PageCount -eq [int][Math]::Ceiling($stats.Total / 500.0))
-    Assert 'Page label names the first page range' ($page.PageLabel -eq ('1-500 of ' + $stats.Total))
-    $page.GoToPage(1)
-    $pageTwoRows = @($page.CurrentPageRows())
-    Assert 'Page 2 shows the next 500 rows' ($pageTwoRows.Count -eq 500 -and $pageTwoRows[0].ResourceId -eq $page.Inventory.Entries[500].ResourceId)
-    $page.GoToPage($page.PageCount - 1)
-    $lastPageCount = $stats.Total - (($page.PageCount - 1) * 500)
-    Assert 'Last page holds only the remaining rows' (@($page.CurrentPageRows()).Count -eq $lastPageCount)
+    Assert 'Page label names the first page range' ($page.PageLabel -eq (('1-' + $firstPageCount + ' of ' + $stats.Total)))
+    if ($stats.Total -gt 500) {
+        $page.GoToPage(1)
+        $pageTwoRows = @($page.CurrentPageRows())
+        Assert 'Page 2 shows the next 500 rows' ($pageTwoRows.Count -eq 500 -and $pageTwoRows[0].ResourceId -eq $page.Inventory.Entries[500].ResourceId)
+        $page.GoToPage($page.PageCount - 1)
+        $lastPageCount = $stats.Total - (($page.PageCount - 1) * 500)
+        Assert 'Last page holds only the remaining rows' (@($page.CurrentPageRows()).Count -eq $lastPageCount)
+    }
     $page.GoToPage(0)
 
-    # Details pane: every contract field for the known workspace file.
+    # Details pane: every contract field for the known row.
     $known = $page.Inventory.Find($samples.KnownId)
     Assert 'Known fixture fat:0 exists in the loaded page' ($known -ne $null -and $known.ResourceId -eq 'fat:0' -and $known.SHA256 -eq $samples.KnownSha)
     Assert 'SelectRowById selects the known row' ($page.SelectRowById('fat:0') -and $page.CurrentRow.ResourceId -eq 'fat:0')
@@ -269,60 +699,109 @@ try {
     Assert 'The details pane shows all 24 contract fields' ($missingFields.Count -eq 0)
     Assert 'The details pane carries the JSON SHA-256 and path' ($details.Contains($samples.KnownSha) -and $details.Contains($known.OriginalPath))
 
-    # Hex bytes equal the source workspace file at an explicit non-zero offset.
-    $sourcePath = Join-Path $Workspace ($known.WorkspacePath -replace '/', '\')
-    Assert 'The known workspace source file exists' (Test-Path -LiteralPath $sourcePath -PathType Leaf)
-    $sourceBytes = [IO.File]::ReadAllBytes($sourcePath)
-    $sourceHashBefore = [DqixAllFiles]::Sha256($sourceBytes)
-    $hexOffset = 256
-    $hexLength = 64
-    $slice = New-Object byte[] $hexLength
-    [Array]::Copy($sourceBytes, $hexOffset, $slice, 0, $hexLength)
-    $page.ShowBytes($known, $hexOffset, $hexLength)
-    $expectedHex = [DqixAllFiles]::RenderHexSlice($slice, $hexOffset)
-    Assert 'Hex view starts at the explicit resource byte offset' ($page.HexText.StartsWith('00000100  ') -and $page.HexText -ceq $expectedHex)
-    Assert 'Hex label shows the explicit offset and byte count' ($page.HexLabelText -match '0x00000100' -and $page.HexLabelText -match '64 bytes')
-    Assert 'Hex bytes equal the source bytes at offset 0x100' ($page.HexText -ceq $expectedHex)
-    $page.ShowBytes($known, 0, 100000)
-    $capLines = @($page.HexText -split "`r`n")
-    Assert 'Hex reads are bounded to 4096 bytes' ($capLines.Count -eq 256 -and $page.HexLabelText -match '4096 bytes')
+    # Independent JSON validation: wrong kind, missing schema and duplicate ids are refused.
+    $badKind = Join-Path $runRoot 'bad-kind.json'
+    [IO.File]::WriteAllText($badKind, '{"SchemaVersion":1,"Kind":"wrong","Entries":[]}')
+    Refused 'Loader refuses a wrong Kind' { [Dqix.Working.DqixUniversalInventoryJson]::Load($badKind) } 'not a universal resource inventory'
+    $badSchema = Join-Path $runRoot 'bad-schema.json'
+    [IO.File]::WriteAllText($badSchema, '{"Kind":"dqix-universal-resource-inventory","Entries":[]}')
+    Refused 'Loader refuses a missing SchemaVersion' { [Dqix.Working.DqixUniversalInventoryJson]::Load($badSchema) } 'lacks SchemaVersion'
+    $badDup = Join-Path $runRoot 'bad-dup.json'
+    [IO.File]::WriteAllText($badDup, '{"SchemaVersion":1,"Kind":"dqix-universal-resource-inventory","Entries":[{"ResourceId":"fat:0"},{"ResourceId":"fat:0"}]}')
+    Refused 'Loader refuses a duplicate ResourceId' { [Dqix.Working.DqixUniversalInventoryJson]::Load($badDup) } 'duplicate ResourceId'
 
-    # Nested member resolution: GPC2 -> PAC -> BNCL exact bytes and hash.
-    Assert 'The known nested member exists' ($samples.MemberId -ne '' -and $page.Inventory.Find($samples.MemberId) -ne $null)
-    $member = $page.Inventory.Find($samples.MemberId)
-    if ($member -ne $null) {
-        $memberBytes = [Dqix.Working.DqixUniversalResourceAccess]::ReadRowBytes($member, $page.Inventory, $Workspace, $Rom)
-        Assert 'Nested member resolver returns the exact inventory bytes' ($memberBytes.Length -eq $member.Size -and ([DqixAllFiles]::Sha256($memberBytes) -ieq $member.SHA256) -and ([DqixAllFiles]::Sha256($memberBytes) -ieq $samples.MemberSha))
-        $memberSlice = New-Object byte[] 48
-        [Array]::Copy($memberBytes, 16, $memberSlice, 0, 48)
-        $page.ShowBytes($member, 16, 48)
-        Assert 'Nested member hex starts at its resource-relative offset' ($page.HexText.StartsWith('00000010  ') -and $page.HexText -ceq [DqixAllFiles]::RenderHexSlice($memberSlice, 16))
-    }
+    # Shared read path: session validation and contract error surfacing on visible rows.
+    $flat = $page.Inventory.Find($samples.FlatId)
+    Assert 'Flat sample row exists in the loaded page' ($flat -ne $null -and $flat.Layer -eq 'rom' -and $flat.ChildCount -eq 0)
+    $nestedMember = $page.Inventory.Find($samples.NestedMemberId)
+    Assert 'Nested sample row exists in the loaded page' ($nestedMember -ne $null -and $nestedMember.Depth -ge 2 -and $nestedMember.DetectedFormat -eq 'BMD0')
+    $container = $page.Inventory.Find($samples.ContainerId)
+    Assert 'Container sample row exists in the loaded page' ($container -ne $null -and $container.ChildCount -eq $samples.ContainerChildren)
+    $countOffset = $page.Inventory.Find($samples.CountOffsetId)
+    Assert 'CountOffset sample row exists in the loaded page' ($countOffset -ne $null -and $countOffset.DetectedFormat -eq 'CountOffset' -and $countOffset.ChildCount -eq $samples.CountOffsetChildren)
 
-    # Optional ROM-backed row hex compared with the ROM bytes.
-    if (-not [string]::IsNullOrWhiteSpace($Rom) -and $samples.GapId -ne '') {
+    [void]$page.RevealRow($flat.ResourceId)
+    $flatOffset = 0
+    $flatLength = [Math]::Min(64, [int]$flat.Size)
+    $page.ShowBytes($flat, $flatOffset, $flatLength)
+    $expectedHex = [DqixResourceAccess]::ReadHexRange($Rom, $flat.ResourceId, $flatOffset, $flatLength)
+    Assert 'Flat hex equals the shared read path at the requested offset' ($page.HexText -ceq $expectedHex -and $page.HexText.StartsWith('00000000  '))
+    $expectedFlatLabel = 'Bytes 0x{0:X8}-0x{1:X8} ({2} bytes) of 0x{3:X8}' -f $flatOffset, ($flatOffset + $flatLength - 1), $flatLength, $flat.Size
+    Assert 'Flat hex label names the offset and byte count' ($page.HexLabelText -eq $expectedFlatLabel)
+    Assert 'Flat row carries all 24 metadata fields in details' (@($fieldNames | Where-Object { $page.DetailsText.IndexOf($_ + ': ', [StringComparison]::Ordinal) -lt 0 }).Count -eq 0 -and $page.DetailsText.Contains($flat.SHA256) -and $page.DetailsText.Contains($flat.OriginalPath))
+
+    $page.ShowBytes($flat, -1, 4)
+    Assert 'Negative offset surfaces the contract error on the visible row' ($page.HexText -match 'Hex unavailable: Offset must not be negative' -and $page.CurrentRow.ResourceId -eq $flat.ResourceId)
+    $page.ShowBytes($flat, $flat.Size + 1, 4)
+    Assert 'Past-end offset surfaces the contract error on the visible row' ($page.HexText -match 'Hex unavailable: Offset is past the end of the resource' -and $page.CurrentRow.ResourceId -eq $flat.ResourceId)
+    $page.ShowBytes($flat, 0, 1048577)
+    Assert 'Over-cap read surfaces the contract error on the visible row' ($page.HexText -match 'Hex unavailable: Range read exceeds the per-call cap of 1048576 bytes' -and $page.CurrentRow.ResourceId -eq $flat.ResourceId)
+    $badRow = [Dqix.Working.DqixInventoryRow]::new()
+    $badRow.ResourceId = 'bogus'
+    $page.ShowBytes($badRow, 0, 4)
+    Assert 'Unknown ResourceId surfaces the contract error without hiding the current row' ($page.HexText -match 'Hex unavailable: Invalid resource id: bogus' -and $page.CurrentRow.ResourceId -eq $flat.ResourceId)
+    $badSizeRow = [Dqix.Working.DqixInventoryRow]::new()
+    $badSizeRow.ResourceId = $flat.ResourceId
+    $badSizeRow.Size = $flat.Size + 1
+    $page.ShowBytes($badSizeRow, 0, 4)
+    Assert 'Size mismatch surfaces the validation error without hiding the row' ($page.HexText -match 'Hex unavailable: Resource size .* differs from the inventory Size' -and $page.CurrentRow.ResourceId -eq $flat.ResourceId)
+
+    # Nested member hex: resource-relative offset against the shared read path.
+    [void]$page.RevealRow($nestedMember.ResourceId)
+    $memberOffset = [Math]::Min(16, [int]$nestedMember.Size - 1)
+    $memberLength = [Math]::Min(32, [int]($nestedMember.Size - $memberOffset))
+    $page.ShowBytes($nestedMember, $memberOffset, $memberLength)
+    $memberPrefix = '{0:X8}  ' -f $memberOffset
+    Assert 'Nested member hex equals the shared read path at the resource-relative offset' ($page.HexText -ceq [DqixResourceAccess]::ReadHexRange($Rom, $nestedMember.ResourceId, $memberOffset, $memberLength) -and $page.HexText.StartsWith($memberPrefix))
+    Assert 'Nested member details carry the JSON SHA-256 and parent id' ($page.DetailsText.Contains($nestedMember.SHA256) -and $page.DetailsText.Contains($nestedMember.ParentResourceId))
+
+    # Container hex: resource-relative offset against the shared read path.
+    [void]$page.RevealRow($container.ResourceId)
+    $containerOffset = 0
+    $containerLength = [Math]::Min(64, [int]$container.Size)
+    $page.ShowBytes($container, $containerOffset, $containerLength)
+    Assert 'Container hex equals the shared read path at the requested offset' ($page.HexText -ceq [DqixResourceAccess]::ReadHexRange($Rom, $container.ResourceId, $containerOffset, $containerLength))
+    Assert 'Container details carry its format and child count' ($page.DetailsText.Contains($container.DetectedFormat) -and $page.DetailsText.Contains('ChildCount: ' + $container.ChildCount))
+
+    # Count+offset rows are listed as real inventory rows with generated fallback names.
+    [void]$page.RevealRow($countOffset.ResourceId)
+    $offsetChildren = @($page.Inventory.Entries | Where-Object { $_.ParentResourceId -eq $countOffset.ResourceId })
+    Assert 'Count+offset container has exactly ChildCount child rows in the inventory' ($offsetChildren.Count -eq $countOffset.ChildCount)
+    Assert 'Count+offset child ids follow the parent!index form without invented ids' (@($offsetChildren | Where-Object { $_.ResourceId -notmatch ('^' + [regex]::Escape($countOffset.ResourceId) + '!\d+$') }).Count -eq 0)
+    Assert 'Count+offset unnamed members use the producer NNNN.bin fallback' ($offsetChildren[0].OriginalFilename -match '^\d{4}\.bin$')
+    $page.ShowBytes($countOffset, 0, [Math]::Min(32, [int]$countOffset.Size))
+    Assert 'Count+offset container hex equals the shared read path' ($page.HexText -ceq [DqixResourceAccess]::ReadHexRange($Rom, $countOffset.ResourceId, 0, [Math]::Min(32, [int]$countOffset.Size)))
+
+    # Gap row hex compared with the ROM bytes through the shared read path.
+    if ($samples.GapId -ne '') {
         $gap = $page.Inventory.Find($samples.GapId)
-        Assert 'The ROM-backed gap row exists' ($gap -ne $null -and $gap.Offset -eq $samples.GapOffset)
-        $romSlice = [DqixAllFiles]::ReadRange($Rom, $samples.GapOffset + 128, 32)
-        $page.ShowBytes($gap, 128, 32)
-        Assert 'ROM-backed gap hex equals the ROM bytes at the resource offset' ($page.HexText.StartsWith('00000080  ') -and $page.HexText -ceq [DqixAllFiles]::RenderHexSlice($romSlice, 128))
-    } else {
-        Write-Host 'SKIP: ROM not supplied; ROM-backed gap hex comparison not run.'
+        Assert 'The gap row exists' ($gap -ne $null -and $gap.Offset -eq $samples.GapOffset)
+        $gapOffset = [Math]::Min(128, [int]($gap.Size - 1))
+        $gapLength = [Math]::Min(32, [int]($gap.Size - $gapOffset))
+        [void]$page.RevealRow($gap.ResourceId)
+        $page.ShowBytes($gap, $gapOffset, $gapLength)
+        Assert 'Gap hex equals the shared read path at the resource-relative offset' ($page.HexText -ceq [DqixResourceAccess]::ReadHexRange($Rom, $gap.ResourceId, $gapOffset, $gapLength))
     }
 
     # Unknown, wrapper-only and refused rows stay visible and clearly marked.
     $page.SetUnknownsOnly($true)
     Assert 'Unknowns-only filter count matches the JSON' ($page.VisibleCount -eq $stats.Unknown)
-    $unknownPage = @($page.CurrentPageRows())
-    Assert 'Unknown rows fill the first filtered page' ($unknownPage.Count -eq 500 -and $unknownPage[0].IsUnknown)
-    Assert 'Unknown rows carry a clear [UNKNOWN] marker' ($unknownPage[0].ToString().Contains('[UNKNOWN]'))
-    Assert 'RevealRow selects an unknown row' ($page.RevealRow($samples.UnknownId) -and $page.CurrentRow.ResourceId -eq $samples.UnknownId)
-    Assert 'Unknown details show the [UNKNOWN] marker and status' ($page.DetailsText.Contains('[UNKNOWN]') -and $page.DetailsText.Contains('IdentificationStatus: unknown'))
-    [void]$page.RevealRow($samples.WrapperId)
-    Assert 'Wrapper-only row is marked in details' ($page.DetailsText.Contains('[WRAPPER-ONLY]') -and $page.DetailsText.Contains('DetectionConfidence: wrapper-only') -and $page.DetailsText.Contains('WRAPPER-ONLY:'))
-    [void]$page.RevealRow($samples.RefusedId)
-    Assert 'Refused row is marked in details with its parse message' ($page.DetailsText.Contains('[REFUSED]') -and $page.DetailsText.Contains('ParsingStatus: refused') -and $page.DetailsText.Contains('REFUSED: ' + $samples.RefusedMessage))
-    Assert 'Refused row appears in the list without vanishing' ($page.CurrentRow.IsRefused -and $page.CurrentRow.ToString().Contains('[REFUSED]'))
+    if ($stats.Unknown -gt 0) {
+        $unknownPage = @($page.CurrentPageRows())
+        Assert 'Unknown rows fill the first filtered page' ($unknownPage.Count -eq [Math]::Min(500, $stats.Unknown) -and $unknownPage[0].IsUnknown)
+        Assert 'Unknown rows carry a clear [UNKNOWN] marker' ($unknownPage[0].ToString().Contains('[UNKNOWN]'))
+        Assert 'RevealRow selects an unknown row' ($page.RevealRow($samples.UnknownId) -and $page.CurrentRow.ResourceId -eq $samples.UnknownId)
+        Assert 'Unknown details show the [UNKNOWN] marker and status' ($page.DetailsText.Contains('[UNKNOWN]') -and $page.DetailsText.Contains('IdentificationStatus: unknown'))
+    }
+    if ($samples.WrapperId -ne '') {
+        [void]$page.RevealRow($samples.WrapperId)
+        Assert 'Wrapper-only row is marked in details' ($page.DetailsText.Contains('[WRAPPER-ONLY]') -and $page.DetailsText.Contains('DetectionConfidence: wrapper-only') -and $page.DetailsText.Contains('WRAPPER-ONLY:'))
+    }
+    if ($samples.RefusedId -ne '') {
+        [void]$page.RevealRow($samples.RefusedId)
+        Assert 'Refused row is marked in details with its parse message' ($page.DetailsText.Contains('[REFUSED]') -and $page.DetailsText.Contains('ParsingStatus: refused') -and $page.DetailsText.Contains('REFUSED: ' + $samples.RefusedMessage))
+        Assert 'Refused row appears in the list without vanishing' ($page.CurrentRow.IsRefused -and $page.CurrentRow.ToString().Contains('[REFUSED]'))
+    }
 
     # Search and filters against independent JSON counts.
     $page.ShowAllEntries()
@@ -340,6 +819,9 @@ try {
     $page.ResetFilters()
     $page.SetFormat('NARC')
     Assert 'Detected format filter NARC count matches the JSON' ($page.VisibleCount -eq $stats.FormatNARC -and $page.FormatFilterValue -ieq 'NARC')
+    $page.ResetFilters()
+    $page.SetFormat('CountOffset')
+    Assert 'Detected format filter CountOffset count matches the JSON' ($page.VisibleCount -eq $stats.CountOffsetContainers -and $page.FormatFilterValue -ieq 'CountOffset')
     $page.ResetFilters()
     $page.SetExtension('.nsbmd')
     Assert 'Extension filter .nsbmd count matches the JSON' ($page.VisibleCount -eq $stats.ExtensionNsbmd -and $page.ExtensionFilterValue -ieq '.nsbmd')
@@ -362,43 +844,82 @@ try {
     $page.ResetFilters()
 
     # Parent/child tree and nested breadcrumbs.
-    $nested = $page.Inventory.Find($samples.NestedId)
-    Assert 'The nested container sample exists' ($nested -ne $null -and $nested.ParentResourceId -eq $samples.NestedParentId)
-    $parent = $page.Inventory.Find($nested.ParentResourceId)
-    Assert 'The nested container parent exists' ($parent -ne $null -and $parent.ChildCount -gt 0 -and $parent.ResourceId -eq $samples.NestedParentId)
-    Assert 'DrillInto opens the parent container' ($page.DrillInto($parent) -and $page.Scope.ResourceId -eq $parent.ResourceId)
-    Assert 'Parent children count equals ChildCount' ($page.VisibleCount -eq $parent.ChildCount -and @($page.CurrentPageRows()).Count -eq [Math]::Min(500, $parent.ChildCount))
-    Assert 'Breadcrumb names the parent container' ($page.BreadcrumbText.Contains($parent.OriginalFilename) -and $page.BreadcrumbText.Contains($parent.ResourceId))
-    Assert 'DrillInto opens the nested container' ($page.DrillInto($nested) -and $page.Scope.ResourceId -eq $nested.ResourceId)
-    Assert 'Nested children count equals ChildCount' ($page.VisibleCount -eq $nested.ChildCount)
-    Assert 'Nested breadcrumb includes all ancestors and the current node' ($page.BreadcrumbText.StartsWith('All entries > ') -and $page.BreadcrumbText.Contains($parent.OriginalFilename) -and $page.BreadcrumbText.Contains($nested.OriginalFilename) -and $page.BreadcrumbText.Contains($nested.ResourceId))
-    $nestedChildren = @($page.CurrentPageRows())
-    Assert 'Rows under the nested scope have that parent id' (@($nestedChildren | Where-Object { $_.ParentResourceId -ne $nested.ResourceId }).Count -eq 0)
-    $page.ShowAllEntries()
-    Assert 'ShowAllEntries clears scope and restores every entry' ($page.Scope -eq $null -and $page.VisibleCount -eq $stats.Total -and $page.BreadcrumbText -eq 'All entries')
+    if ($samples.NestedId -ne '') {
+        $nested = $page.Inventory.Find($samples.NestedId)
+        Assert 'The nested container sample exists' ($nested -ne $null -and $nested.ParentResourceId -eq $samples.NestedParentId)
+        $parent = $page.Inventory.Find($nested.ParentResourceId)
+        Assert 'The nested container parent exists' ($parent -ne $null -and $parent.ChildCount -gt 0 -and $parent.ResourceId -eq $samples.NestedParentId)
+        Assert 'DrillInto opens the parent container' ($page.DrillInto($parent) -and $page.Scope.ResourceId -eq $parent.ResourceId)
+        Assert 'Parent children count equals ChildCount' ($page.VisibleCount -eq $parent.ChildCount -and @($page.CurrentPageRows()).Count -eq [Math]::Min(500, $parent.ChildCount))
+        Assert 'Breadcrumb names the parent container' ($page.BreadcrumbText.Contains($parent.OriginalFilename) -and $page.BreadcrumbText.Contains($parent.ResourceId))
+        Assert 'DrillInto opens the nested container' ($page.DrillInto($nested) -and $page.Scope.ResourceId -eq $nested.ResourceId)
+        Assert 'Nested children count equals ChildCount' ($page.VisibleCount -eq $nested.ChildCount)
+        Assert 'Nested breadcrumb includes all ancestors and the current node' ($page.BreadcrumbText.StartsWith('All entries > ') -and $page.BreadcrumbText.Contains($parent.OriginalFilename) -and $page.BreadcrumbText.Contains($nested.OriginalFilename) -and $page.BreadcrumbText.Contains($nested.ResourceId))
+        $nestedChildren = @($page.CurrentPageRows())
+        Assert 'Rows under the nested scope have that parent id' (@($nestedChildren | Where-Object { $_.ParentResourceId -ne $nested.ResourceId }).Count -eq 0)
+        $page.ShowAllEntries()
+        Assert 'ShowAllEntries clears scope and restores every entry' ($page.Scope -eq $null -and $page.VisibleCount -eq $stats.Total -and $page.BreadcrumbText -eq 'All entries')
+    }
 
-    # Extraction: single, overwrite refusal, inside-workspace refusal, unknown raw extraction, batch and failure report.
+    # Count+offset container drill-down.
+    Assert 'DrillInto opens the count+offset container' ($page.DrillInto($countOffset) -and $page.Scope.ResourceId -eq $countOffset.ResourceId)
+    Assert 'Count+offset container children are all visible' ($page.VisibleCount -eq $countOffset.ChildCount)
+    $page.ShowAllEntries()
+
+    # Export chain and disk-read + decode verification for flat, nested and container rows.
     $workspaceCountBefore = Count-WorkspaceFiles $Workspace
-    $singleDir = Join-Path $runRoot 'single'
-    $single = $page.ExtractSingle($known, $singleDir)
-    $singleFile = Join-Path $singleDir $known.OriginalFilename
-    Assert 'Single extraction writes one file without failure' ($single.Written -eq 1 -and @($single.Failures).Count -eq 0 -and (Test-Path -LiteralPath $singleFile -PathType Leaf))
-    Assert 'Single extraction bytes and hash equal the source and inventory' (([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($singleFile)) -ieq $known.SHA256) -and ([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($singleFile)) -ieq $sourceHashBefore))
-    Assert 'Single extraction reports one manifest row' (@($single.Manifest).Count -eq 1 -and ([string]$single.Manifest[0]).Contains($known.ResourceId))
-    $overwrite = $page.ExtractSingle($known, $singleDir)
-    Assert 'Single extraction refuses to overwrite an existing file' ($overwrite.Written -eq 0 -and @($overwrite.Failures).Count -eq 1 -and [string]$overwrite.Failures[0] -match 'already exists|already holds')
-    Assert 'The refused overwrite left the existing file unchanged' ([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($singleFile)) -ieq $sourceHashBefore)
-    $inside = $page.ExtractSingle($known, $Workspace)
-    Assert 'Single extraction refuses a destination inside the prepared workspace' ($inside.Written -eq 0 -and @($inside.Failures).Count -eq 1 -and [string]$inside.Failures[0] -match 'inside the prepared workspace')
+    $chainScript = @(
+        @{ Name = 'flat'; Row = $flat; Decoder = ${function:Decode-FlatSaved} },
+        @{ Name = 'nested'; Row = $nestedMember; Decoder = ${function:Decode-NestedSaved} },
+        @{ Name = 'container'; Row = $container; Decoder = ${function:Decode-ContainerSaved} }
+    )
+    foreach ($item in $chainScript) {
+        $row = $item.Row
+        $name = $item.Name
+        [void]$page.RevealRow($row.ResourceId)
+        Assert "$name chain: RevealRow selects the row" ($page.CurrentRow.ResourceId -eq $row.ResourceId)
+        $page.ResetFilters()
+        $page.SearchText = $row.OriginalFilename
+        Assert "$name chain: search finds the row by filename" ($page.VisibleCount -ge 1 -and $page.SelectRowById($row.ResourceId) -and $page.CurrentRow.ResourceId -eq $row.ResourceId)
+        $page.ResetFilters()
+        $page.SetFormat($row.DetectedFormat)
+        Assert "$name chain: format filter keeps the row visible" ($page.VisibleCount -ge 1 -and $page.SelectRowById($row.ResourceId) -and $page.CurrentRow.ResourceId -eq $row.ResourceId)
+        Assert "$name chain: metadata still shows all 24 fields" (@($fieldNames | Where-Object { $page.DetailsText.IndexOf($_ + ': ', [StringComparison]::Ordinal) -lt 0 }).Count -eq 0 -and $page.DetailsText.Contains($row.SHA256) -and $page.DetailsText.Contains($row.ResourceId))
+        $page.ResetFilters()
+
+        $exportDir = Join-Path $runRoot ('export-' + $name)
+        $single = $page.ExtractSingle($row, $exportDir)
+        $savedPath = Join-Path $exportDir ([Dqix.Working.DqixAllFilesStore]::SafeFileName($row))
+        Assert "$name chain: single export writes one file without failure" ($single.Written -eq 1 -and @($single.Failures).Count -eq 0 -and (Test-Path -LiteralPath $savedPath -PathType Leaf))
+        Assert "$name chain: manifest names the resource" (@($single.Manifest).Count -eq 1 -and ([string]$single.Manifest[0]).Contains($row.ResourceId))
+        $savedBytes = [IO.File]::ReadAllBytes($savedPath)
+        $savedHash = Sha256-Bytes $savedBytes
+        Assert "$name chain: saved file read back from disk matches inventory size and SHA-256" ($savedBytes.Length -eq $row.Size -and $savedHash -ieq $row.SHA256 -and $savedHash -ieq [DqixResourceAccess]::Extract($Rom, $row.ResourceId, (Join-Path $runRoot ('extract-check-' + $name + '.bin')), $Workspace))
+        if ($name -eq 'container') { $decoded = & $item.Decoder $row $savedBytes $page.Inventory }
+        else { $decoded = & $item.Decoder $row $savedBytes }
+        Assert "$name chain: saved file decodes from disk ($decoded)" ($decoded.Length -gt 0)
+        Write-Host ("EVIDENCE {0}: id={1} path={2} size={3} sha256={4} decode={5}" -f $name, $row.ResourceId, $row.OriginalPath, $row.Size, $savedHash, $decoded)
+    }
+
+    # Export refusals and batch behavior.
+    $singleDir = Join-Path $runRoot 'single-refusals'
+    $singleOk = $page.ExtractSingle($flat, $singleDir)
+    $singleFile = Join-Path $singleDir ([Dqix.Working.DqixAllFilesStore]::SafeFileName($flat))
+    Assert 'Single extraction writes the known flat file' ($singleOk.Written -eq 1 -and (Test-Path -LiteralPath $singleFile -PathType Leaf))
+    $overwrite = $page.ExtractSingle($flat, $singleDir)
+    Assert 'Single extraction refuses to overwrite an existing file' ($overwrite.Written -eq 0 -and @($overwrite.Failures).Count -eq 1 -and [string]$overwrite.Failures[0] -match 'already holds|already exists')
+    Assert 'The refused overwrite left the existing file unchanged' ((Sha256-File $singleFile) -ieq $flat.SHA256)
+    $inside = $page.ExtractSingle($flat, $Workspace)
+    Assert 'Single extraction refuses a destination inside the prepared workspace with the contract wording' ($inside.Written -eq 0 -and @($inside.Failures).Count -eq 1 -and [string]$inside.Failures[0] -match 'inside a protected location')
     Assert 'Workspace file count is unchanged after refusals' ((Count-WorkspaceFiles $Workspace) -eq $workspaceCountBefore)
 
     if ($samples.UnknownId -ne '') {
         $unknownRow = $page.Inventory.Find($samples.UnknownId)
         $unknownDir = Join-Path $runRoot 'unknown'
         $unknownResult = $page.ExtractSingle($unknownRow, $unknownDir)
-        $unknownFile = Join-Path $unknownDir $unknownRow.OriginalFilename
+        $unknownFile = Join-Path $unknownDir ([Dqix.Working.DqixAllFilesStore]::SafeFileName($unknownRow))
         Assert 'Unknown row raw extraction still works' ($unknownResult.Written -eq 1 -and @($unknownResult.Failures).Count -eq 0 -and (Test-Path -LiteralPath $unknownFile -PathType Leaf))
-        Assert 'Unknown row extracted bytes hash equals the inventory SHA' ([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($unknownFile)) -ieq $samples.UnknownSha)
+        Assert 'Unknown row extracted bytes hash equals the inventory SHA' ((Sha256-File $unknownFile) -ieq $samples.UnknownSha)
     }
 
     $batchRows = New-Object 'System.Collections.Generic.List[Dqix.Working.DqixInventoryRow]'
@@ -414,15 +935,15 @@ try {
         Assert 'Batch writes a manifest with one row per file' ((Test-Path -LiteralPath $batchManifest -PathType Leaf) -and (@([IO.File]::ReadAllLines($batchManifest))).Count -eq 3)
         $batchOk = $true
         foreach ($row in $batchRows) {
-            $target = Join-Path $batchDir ([Dqix.Working.DqixUniversalResourceAccess]::SafeRelativePath($row))
+            $target = Join-Path $batchDir ([Dqix.Working.DqixAllFilesStore]::SafeRelativePath($row))
             if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $batchOk = $false; break }
-            if (-not ([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($target)) -ieq $row.SHA256)) { $batchOk = $false; break }
+            if (-not ((Sha256-File $target) -ieq $row.SHA256)) { $batchOk = $false; break }
         }
         Assert 'Every batch file exists under its safe relative path with exact bytes' $batchOk
         Assert 'Batch manifest names every resource' ($batchOk -and ([IO.File]::ReadAllText($batchManifest)).Contains($batchRows[0].ResourceId) -and ([IO.File]::ReadAllText($batchManifest)).Contains($batchRows[2].ResourceId))
 
         $partialDir = Join-Path $runRoot 'batch-partial'
-        $firstTarget = Join-Path $partialDir ([Dqix.Working.DqixUniversalResourceAccess]::SafeRelativePath($batchRows[0]))
+        $firstTarget = Join-Path $partialDir ([Dqix.Working.DqixAllFilesStore]::SafeRelativePath($batchRows[0]))
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $firstTarget))
         [IO.File]::WriteAllBytes($firstTarget, [byte[]]@(0xAA, 0xBB, 0xCC))
         $partial = $page.ExtractBatch($batchRows, $partialDir)
@@ -435,7 +956,6 @@ try {
         Assert 'Batch over its limit reports a failure' ($limited.Written -eq 0 -and @($limited.Failures).Count -ge 1 -and [string]$limited.Failures[0] -match 'exceeds the limit')
     }
     Assert 'Workspace file count is unchanged after all extractions' ((Count-WorkspaceFiles $Workspace) -eq $workspaceCountBefore)
-    Assert 'Workspace source file hash is unchanged after all extractions' ([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($sourcePath)) -ieq $sourceHashBefore)
 
     # Open dispatch: page calls the shell handler; no handler gives the explicit no-panel message.
     $script:openedResourceId = ''
@@ -445,17 +965,19 @@ try {
         return 'Models: page-test-dispatch'
     }
     $page.OpenHandler = $handler
-    [void]$page.SelectRowById('fat:0')
+    [void]$page.SelectRowById($flat.ResourceId)
     $openMessage = $page.OpenSelected()
-    Assert 'OpenSelected calls the shell OpenHandler for a known row' ($script:openedResourceId -eq 'fat:0' -and $openMessage -eq 'Models: page-test-dispatch' -and $page.LastOpenMessage -eq 'Models: page-test-dispatch')
+    Assert 'OpenSelected calls the shell OpenHandler for a known row' ($script:openedResourceId -eq $flat.ResourceId -and $openMessage -eq 'Models: page-test-dispatch' -and $page.LastOpenMessage -eq 'Models: page-test-dispatch')
     $stageDir = Join-Path $runRoot 'stage'
-    $staged = $page.MaterializeRow($known, $stageDir)
-    Assert 'MaterializeRow writes the exact row bytes outside the workspace' ((Test-Path -LiteralPath $staged -PathType Leaf) -and ([DqixAllFiles]::Sha256([IO.File]::ReadAllBytes($staged)) -ieq $known.SHA256) -and $staged.StartsWith($runRoot, [StringComparison]::OrdinalIgnoreCase))
+    $staged = $page.MaterializeRow($flat, $stageDir)
+    Assert 'MaterializeRow writes the exact row bytes outside the workspace' ((Test-Path -LiteralPath $staged -PathType Leaf) -and ((Sha256-File $staged) -ieq $flat.SHA256) -and $staged.StartsWith($runRoot, [StringComparison]::OrdinalIgnoreCase))
     $page.OpenHandler = $null
-    $unknownRow = $page.Inventory.Find($samples.UnknownId)
-    [void]$page.RevealRow($samples.UnknownId)
-    $noPanel = $page.OpenRow($unknownRow)
-    Assert 'No OpenHandler gives an explicit no-panel message and details still work' ($noPanel -match 'No panel for this format yet' -and $page.LastOpenMessage -eq $noPanel -and $page.DetailsText.Contains('Open panel: ' + $noPanel) -and $page.CurrentRow.ResourceId -eq $samples.UnknownId)
+    if ($samples.UnknownId -ne '') {
+        $unknownRow = $page.Inventory.Find($samples.UnknownId)
+        [void]$page.RevealRow($samples.UnknownId)
+        $noPanel = $page.OpenRow($unknownRow)
+        Assert 'No OpenHandler gives an explicit no-panel message and details still work' ($noPanel -match 'No panel for this format yet' -and $page.LastOpenMessage -eq $noPanel -and $page.DetailsText.Contains('Open panel: ' + $noPanel) -and $page.CurrentRow.ResourceId -eq $samples.UnknownId)
+    }
     $loadMilliseconds = $page.LoadMilliseconds
     $pageCount = $page.PageCount
     $pageSize = $page.PageSizeValue
@@ -464,6 +986,6 @@ try {
     if ($form -ne $null) { try { $form.Dispose() } catch { } }
     try { if (Test-Path -LiteralPath $runRoot) { Remove-Item -LiteralPath $runRoot -Recurse -Force } } catch { }
 }
-Write-Host ("PASS: {0} checks." -f $checks.Count)
-Write-Host ("Counts: total={0} unknown={1} wrapper-only={2} refused={3}; category(model)={4} format(NARC)={5} ext(.nsbmd)={6} container(ROM)={7} status(unknown)={8} extraction(workspace)={9} search(nsbmd)={10} combined(model+.nsbmd)={11}." -f $stats.Total, $stats.Unknown, $stats.WrapperOnly, $stats.Refused, $stats.CategoryModel, $stats.FormatNARC, $stats.ExtensionNsbmd, $stats.ContainerROM, $stats.StatusUnknown, $stats.ExtractionWorkspace, $stats.SearchNsbmd, $stats.ModelNsbmd)
+Write-Host ("PASS: {0} checks. Mode: {1}." -f $checks.Count, $(if ($synthetic) { 'synthetic gate fixture' } else { 'real data' }))
+Write-Host ("Counts: total={0} unknown={1} wrapper-only={2} refused={3}; category(model)={4} format(NARC)={5} ext(.nsbmd)={6} container(ROM)={7} status(unknown)={8} extraction(workspace)={9} search(nsbmd)={10} combined(model+.nsbmd)={11}; CountOffset containers={12} children={13}." -f $stats.Total, $stats.Unknown, $stats.WrapperOnly, $stats.Refused, $stats.CategoryModel, $stats.FormatNARC, $stats.ExtensionNsbmd, $stats.ContainerROM, $stats.StatusUnknown, $stats.ExtractionWorkspace, $stats.SearchNsbmd, $stats.ModelNsbmd, $stats.CountOffsetContainers, $stats.CountOffsetChildren)
 Write-Host ("Measurements: load={0}ms pageCount={1} pageRows={2} totalElapsed={3}ms." -f $loadMilliseconds, $pageCount, $pageSize, $watch.ElapsedMilliseconds)

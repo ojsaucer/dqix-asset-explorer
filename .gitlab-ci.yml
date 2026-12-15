@@ -27,7 +27,7 @@
 #      each fetch it, because a job starts from its own clean checkout. Measured
 #      2026-12-14: the apicula file is on the owner's PC at the pinned hash but no branch
 #      tracks it, so a fresh clone or a clean runner folder must be given the file.
-#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 138 suites
+#   4. Compute allowance. The gate starts a fresh PowerShell process for each of 139 suites
 #      and the package stage writes a single-file executable of about 300 MB. Plan for a
 #      job timeout of at least 90 minutes for `test` and 60 for `package`, and for roughly
 #      2 GB of free disk during `package`.

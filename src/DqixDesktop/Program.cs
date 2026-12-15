@@ -3355,13 +3355,18 @@ namespace Dqix
             string sourceRoot = Value(args, "-SourceRoot");
             // The source tree is the application folder, never whatever folder the shell happened to use.
             if (String.IsNullOrEmpty(sourceRoot)) sourceRoot = SourceRoot(args);
+            string romPath = Value(args, "-RomPath");
             string romSha256 = Value(args, "-RomSHA256");
-            if (String.IsNullOrEmpty(romSha256)) romSha256 = new string('0', 64);
+            if (String.IsNullOrEmpty(romSha256))
+            {
+                if (!String.IsNullOrEmpty(romPath) && File.Exists(romPath)) romSha256 = DqixRomImport.Read(romPath).SHA256;
+                else romSha256 = new string('0', 64);
+            }
             string status;
             try
             {
                 status = Dqix.Preparation.PrepareService.RunSingleStage(buildDirectory, sourceRoot, romSha256, stageName,
-                    delegate(string message) { Console.Out.WriteLine(message); }, TokenWhenStaging(args, buildDirectory, stageName));
+                    delegate(string message) { Console.Out.WriteLine(message); }, TokenWhenStaging(args, buildDirectory, stageName), romPath);
             }
             catch (OperationCanceledException)
             {

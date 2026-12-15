@@ -118,7 +118,7 @@ namespace Dqix.Preparation
                     outcome.Detail = "Not run by this build; the script produces this stage.";
                     continue;
                 }
-                outcome.Status = RunStage(data, identity, stage, rom, sourceRoot, token, progress, outcome);
+                outcome.Status = RunStage(data, identity, stage, rom, rom.Path, sourceRoot, token, progress, outcome);
             }
 
             run.Complete = AllStagesDone(run);
@@ -163,14 +163,14 @@ namespace Dqix.Preparation
         static bool Staged(string stage)
         {
             return stage == "2d" || stage == "maps" || stage == "candidates" || stage == "context" ||
-                stage == "metadata" || stage == "library" || stage == "checkpoint";
+                stage == "metadata" || stage == "library" || stage == "checkpoint" || stage == "inventory";
         }
 
         /// <summary>
         /// Runs one stage on an existing build through the same record, verification and staging path
         /// the full preparation uses. A test can reach reuse, redo and the temporary folder without a ROM.
         /// </summary>
-        public static string RunSingleStage(string buildDirectory, string sourceRoot, string romSha256, string stageName, Action<string> progress, CancellationToken token)
+        public static string RunSingleStage(string buildDirectory, string sourceRoot, string romSha256, string stageName, Action<string> progress, CancellationToken token, string romPath = null)
         {
             if (progress == null) progress = delegate(string message) { };
             PreparationIdentity identity = PreparationIdentityCalculator.Compute(sourceRoot, romSha256);
@@ -185,7 +185,7 @@ namespace Dqix.Preparation
                 RecoveryOutcome recovered = Refused(() => PreparationTransaction.Recover(data, token), stageName);
                 ReportRecovery(recovered, progress);
                 StageOutcome outcome = new StageOutcome { Name = stageName };
-                outcome.Status = RunStage(data, identity, stage, null, sourceRoot, token, progress, outcome);
+                outcome.Status = RunStage(data, identity, stage, null, romPath, sourceRoot, token, progress, outcome);
                 progress("STAGE " + stageName + " " + outcome.Status + ": " + outcome.Detail);
                 return outcome.Status;
             }
@@ -202,7 +202,7 @@ namespace Dqix.Preparation
             catch (IOException error) { throw new PreparationRefusedException("Stage " + stageName + " refused: " + error.Message, error); }
         }
 
-        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string sourceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)
+        static string RunStage(string data, PreparationIdentity identity, StageDefinition stage, DqixRomIdentity rom, string romPath, string sourceRoot, CancellationToken token, Action<string> progress, StageOutcome outcome)
         {
             string receiptPath = StageReceipt.PathFor(data, stage.Name);
             string target = Path.Combine(data, stage.Directory);
@@ -303,6 +303,13 @@ namespace Dqix.Preparation
                     summary = result.Assets.ToString(CultureInfo.InvariantCulture) + " assets, " +
                         result.Occurrences.ToString(CultureInfo.InvariantCulture) + " occurrences, " +
                         result.Manifests.ToString(CultureInfo.InvariantCulture) + " manifests.";
+                }
+                else if (stage.Name == "inventory")
+                {
+                    if (String.IsNullOrWhiteSpace(romPath)) throw new InvalidDataException("The inventory stage needs the ROM path; run preparation with a ROM or pass -RomPath with -Stage inventory.");
+                    InventoryStage.Summary result = InventoryStage.Run(data, staging, romPath, logger, token);
+                    summary = result.Entries.ToString(CultureInfo.InvariantCulture) + " entries, " +
+                        result.Containers.ToString(CultureInfo.InvariantCulture) + " parsed containers.";
                 }
                 else if (stage.Name == "candidates")
                 {

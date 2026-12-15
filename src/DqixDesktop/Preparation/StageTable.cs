@@ -61,6 +61,9 @@ namespace Dqix.Preparation
                     "dqix-sprite-layout-evidence.json"),
                 Stage("checkpoint", CheckpointDirectory, Up("library", "fonts", "symbols"), Bodies("CheckpointStage.cs"),
                     "DqixGraphics.cs", "DqixTextureCatalog.cs", "DqixPreparationFiles.cs"),
+                Stage("inventory", "UNIVERSAL_INVENTORY", Up("extraction"), Bodies("InventoryStage.cs"),
+                    "DqixUniversalInventory.cs", "DqixCensusRules.cs", "DqixRomImport.cs", "DqixLzDecompressor.cs",
+                    "DqixNarc.cs", "DqixGpcVerifier.cs", "DqixGraphics.cs", "DqixAssetContainers.cs", "DqixGp2Extractor.cs"),
             };
         }
 
@@ -77,7 +80,7 @@ namespace Dqix.Preparation
         }
 
         /// <summary>Stage names that this build can produce in C#. The rest still need their script.</summary>
-        public static readonly string[] Implemented = new string[] { "extraction", "fonts", "symbols", "textures", "2d", "maps", "candidates", "context", "metadata", "library", "checkpoint" };
+        public static readonly string[] Implemented = new string[] { "extraction", "fonts", "symbols", "textures", "2d", "maps", "candidates", "context", "metadata", "library", "checkpoint", "inventory" };
 
         public static bool IsImplemented(string stage)
         {
