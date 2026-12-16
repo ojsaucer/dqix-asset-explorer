@@ -10,6 +10,7 @@ param(
     [ValidateRange(1, 16)][int]$Workers = [int][Math]::Max(1, [Math]::Min(4, [Math]::Floor([Environment]::ProcessorCount / 2))),
     # Optional JUnit XML path written from the same suite results. CI sets dist\gate-junit.xml so
     # GitLab shows one test case per suite; GitLab does not read plain text gate-summary.txt.
+    # The testsuite time is the suite wall sum; properties also record suite_sum_ms and gate_wall_ms.
     [string]$JunitPath = ''
 )
 Set-StrictMode -Version Latest
@@ -209,7 +210,7 @@ function Read-SuiteResult($job) {
         Stderr = $stderrText
     }
 }
-function Write-JunitReport([string]$Path, $SuiteResults) {
+function Write-JunitReport([string]$Path, $SuiteResults, [double]$WallMilliseconds = 0) {
     if ([string]::IsNullOrWhiteSpace($Path)) { return }
     $full = [IO.Path]::GetFullPath($Path)
     $folder = [IO.Path]::GetDirectoryName($full)
@@ -235,6 +236,16 @@ function Write-JunitReport([string]$Path, $SuiteResults) {
         $writer.WriteAttributeString('errors', '0')
         $writer.WriteAttributeString('skipped', [string]$skipped)
         $writer.WriteAttributeString('time', $totalSeconds.ToString('0.000', $culture))
+        $writer.WriteStartElement('properties')
+        $writer.WriteStartElement('property')
+        $writer.WriteAttributeString('name', 'suite_sum_ms')
+        $writer.WriteAttributeString('value', [string][int][Math]::Round($totalSeconds * 1000.0))
+        $writer.WriteEndElement()
+        $writer.WriteStartElement('property')
+        $writer.WriteAttributeString('name', 'gate_wall_ms')
+        $writer.WriteAttributeString('value', [string][int][Math]::Round($WallMilliseconds))
+        $writer.WriteEndElement()
+        $writer.WriteEndElement()
         foreach ($item in $ordered) {
             $writer.WriteStartElement('testcase')
             $writer.WriteAttributeString('classname', [IO.Path]::GetFileNameWithoutExtension([string]$item.File))
@@ -371,10 +382,10 @@ try {
     Remove-Item -LiteralPath $compileCache -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($null -ne $gateError) {
-    if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings }
+    if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
     throw $gateError
 }
-if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings }
+if (-not [string]::IsNullOrWhiteSpace($JunitPath)) { Write-JunitReport $JunitPath $script:suiteTimings $gateClock.Elapsed.TotalMilliseconds }
 $summaryClock = [Diagnostics.Stopwatch]::StartNew()
 if($script:skips.Count -gt 0){
     $skipSuites = @($script:skips | Select-Object -ExpandProperty Suite -Unique)

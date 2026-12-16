@@ -29,23 +29,31 @@ function New-Fixture {
     return [pscustomobject]@{Root=$root;Scope=$scope}
 }
 function Run([string]$Root,[string[]]$Arguments) {
-    # A refusal is expected output here, so native stderr goes to a file instead of
-    # becoming a terminating error under $ErrorActionPreference = Stop.
-    $errFile=Join-Path $env:TEMP ('dqix-cleanup-err-'+[guid]::NewGuid().ToString('N')+'.txt')
-    $previous=$ErrorActionPreference
+    # Run the cleanup script in this process. A fresh powershell.exe per case cost
+    # about 2-3 s each; the script throws on refusal and returns output on success.
+    $code=0
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $parameters=@{}
+    $argumentList=@($Arguments)
+    for($index=0;$index -lt $argumentList.Count;$index++){
+        $token=[string]$argumentList[$index]
+        if($token -notmatch '^-([A-Za-z0-9_]+)$'){ throw "Invalid cleanup argument: $token" }
+        $name=$Matches[1]
+        if(($index+1) -lt $argumentList.Count -and ([string]$argumentList[$index+1]) -notmatch '^-'){
+            $index++
+            $parameters[$name]=[string]$argumentList[$index]
+        } else { $parameters[$name]=$true }
+    }
     try {
-        $ErrorActionPreference='Continue'
-        $output=& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File $cleanup -Workspace $Root @Arguments 2>$errFile
-        $code=$LASTEXITCODE
-    } finally {
-        $ErrorActionPreference=$previous
+        $result=& $cleanup -Workspace $Root @parameters
+        foreach($line in @($result)){ if($null -ne $line){ $lines.Add([string]$line) } }
+    } catch {
+        $code=1
+        $message=$_.Exception.Message
+        if(!$message){$message=($_ | Out-String)}
+        $lines.Add([string]$message)
     }
-    $text=@($output) -join "`n"
-    if (Test-Path -LiteralPath $errFile) {
-        $text+="`n"+(Get-Content -LiteralPath $errFile -Raw)
-        Remove-Item -LiteralPath $errFile -Force
-    }
-    return [pscustomobject]@{Code=$code;Text=$text}
+    return [pscustomobject]@{Code=$code;Text=($lines -join "`n")}
 }
 function PathOf($Fixture,[string]$Name){ return Join-Path $Fixture.Scope $Name }
 function IsDeleted($Fixture,[string]$Name){ return !(Test-Path -LiteralPath (PathOf $Fixture $Name)) }
