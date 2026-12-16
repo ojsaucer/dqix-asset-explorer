@@ -1,8 +1,10 @@
 # Pipeline and dev-cycle speed (2026-12-16)
 
 Status: implemented on branch `v1/09-pipeline-speed` from canonical head
-`300922a95bf6c06fef98cc9d18eb8633ba53775c`. Not merged. No product behavior
-changed. No build or package was run for this work.
+`300922a95bf6c06fef98cc9d18eb8633ba53775c`, merged into
+`release/v1.0-integration` at `d18dddc`. A follow-up packaging rule change approved
+by Jay on 2026-12-16 is recorded below. No product behavior changed. No build or
+package was run for this work.
 
 ## Changes
 
@@ -25,6 +27,13 @@ changed. No build or package was run for this work.
     than one slot.
   - `package:portable` now needs both `test:rom-free-gate` and `build:desktop`,
     so it still waits for both before packaging.
+- `.gitlab-ci.yml` packaging rules (Jay approved, 2026-12-16): `package:portable`
+  is now automatic only on tags (`$CI_COMMIT_TAG`, `when: on_success`). On
+  `release/v1.0-integration` and the default branch it is an optional manual job
+  (`when: manual`, rule-level `allow_failure: true`), so a normal branch push does not
+  package the exe and the branch pipeline can still be green without pressing Play.
+  A failed tag package still fails the tag pipeline. `accept:release` is unchanged
+  (tag only, manual, `allow_failure: false`), and no other job or rule changed.
 - `docs/workbench/helper-compile-cache.md` updated for the new default worker
   count and exclusive suites.
 
@@ -109,9 +118,10 @@ by 48.8% because four workers overlap the inflated suite times.
   19.549 s, smoke 12.639 s; earlier gates 447.555 s and 510.546 s, package
   91.453 s. The new graph removes build from the gate's critical path when the
   runner has a second slot. This was not exercised on GitLab here.
-- **Packaging on pushes.** `package:portable` runs on tags,
-  `release/v1.0-integration` and the default branch, and costs about 76-91 s
-  per push. It was not restricted here; see next actions.
+- **Packaging on branch pushes.** `package:portable` previously ran automatically on
+  tags, `release/v1.0-integration` and the default branch, costing about 76-91 s per
+  push. On 2026-12-16 Jay approved running it on tags and by hand only; branch pushes
+  now expose it as an optional manual job only.
 
 ## Verification
 
@@ -121,14 +131,19 @@ by 48.8% because four workers overlap the inflated suite times.
 - YAML parse of `.gitlab-ci.yml`: OK; `test:rom-free-gate` needs
   `validate:repository`; `package:portable` needs `test:rom-free-gate` and
   `build:desktop`.
+- YAML parse after Jay's 2026-12-16 packaging-rule change: OK. Resolved
+  `package:portable` rules: normal push to `release/v1.0-integration` -> `manual`,
+  `allow_failure: true`; tag push -> `on_success` (automatic); web run on
+  `release/v1.0-integration` or the default branch -> `manual`, `allow_failure: true`.
+  Other jobs' rules unchanged.
 - Full gate after the change: exit 0, 139 suites, 0 failures, 14 skip reports
   from 13 suites, 0 per-suite differences from baseline.
 - Not run: build, package, GitLab CI pipeline, or a second full gate run.
 
 ## Next actions (not done here)
 
-1. Restrict `package:portable` to tags/manual or release-only after approval;
-   expected saving about 76-91 s per release/default push.
+1. Done 2026-12-16 (Jay approved): `package:portable` is restricted to tags and manual
+   Play on branch pipelines; expected saving about 76-91 s per release/default push.
 2. Run `Clear-DqixPreparationBuilds.ps1` in-process or batch its cases in
    `Test-DqixPreparationCleanup.ps1`; coordinate with Agent 1 because the
    cleanup script is product code. Measured cost: 63.6 s baseline; expected
