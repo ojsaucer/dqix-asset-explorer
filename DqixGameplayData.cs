@@ -1082,3 +1082,400 @@ public sealed class DqixScriptPreviewPanel : System.Windows.Forms.UserControl
         return missing;
     }
 }
+public sealed class DqixBattleActionRecordView
+{
+    public int Index;
+    public int Offset;
+    public int Section;
+    public int Tag;
+    public int ValueCount;
+    public int TypeBits;
+    public bool HasExtraWord;
+    public uint ExtraWord;
+    public object[] Args;
+    public string ArgsText;
+}
+
+// Preview reader for the battle-action (.bact) family. It ports the tagged-table walk proved in
+// tests/readers/battleaction/DqixBattleActionTable.cs on the retail USA census. Header fields,
+// records, sections, the extra word on records with more than four values, string offsets and the
+// 0xFFFFFFFF filler before the string block are kept as measured; tag meanings are not named.
+public sealed class DqixBattleActionPreview
+{
+    public string Status = "refused";
+    public string Reason = "";
+    public string SourceName = "";
+    public string SourceSHA256 = "";
+    public string Wrapper = "none";
+    public int StoredLength;
+    public int DecodedLength;
+    public int HeaderRecordCount;
+    public int HeaderStringOffset;
+    public int HeaderStringSize;
+    public int HeaderStringCount;
+    public int Sections;
+    public int Records;
+    public int DistinctTags;
+    public int ExtraWords;
+    public int ExtraMarked;
+    public int StringArguments;
+    public int NumberArguments;
+    public int FloatArguments;
+    public int UnresolvedStrings;
+    public readonly List<DqixBattleActionRecordView> Instructions = new List<DqixBattleActionRecordView>();
+
+    static ushort U16(byte[] b, int p) { return (ushort)(b[p] | b[p + 1] << 8); }
+    static uint U32(byte[] b, int p)
+    {
+        return (uint)(b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24);
+    }
+
+    static string Escape(string text)
+    {
+        if (String.IsNullOrEmpty(text)) return String.Empty;
+        StringBuilder sb = new StringBuilder(text.Length);
+        foreach (char c in text)
+        {
+            if (c == '\n') sb.Append("\\n");
+            else if (c == '\r') sb.Append("\\r");
+            else if (c == '\t') sb.Append("\\t");
+            else if (c < 0x20) sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+            else sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
+    public static DqixBattleActionPreview Read(byte[] storedBytes, string name)
+    {
+        DqixBattleActionPreview preview = new DqixBattleActionPreview();
+        preview.SourceName = name ?? String.Empty;
+        try
+        {
+            if (storedBytes == null) throw new InvalidDataException("battle-action bytes are missing");
+            preview.StoredLength = storedBytes.Length;
+            using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                preview.SourceSHA256 = BitConverter.ToString(sha.ComputeHash(storedBytes)).Replace("-", "").ToLowerInvariant();
+            byte[] native = storedBytes;
+            if (storedBytes.Length >= 8 && (storedBytes[0] == 0x10 || storedBytes[0] == 0x11))
+            {
+                int declared = storedBytes[1] | (storedBytes[2] << 8) | (storedBytes[3] << 16);
+                if (declared >= 32 && declared <= 8 * 1024 * 1024 && declared != storedBytes.Length)
+                {
+                    try
+                    {
+                        native = DqixLzDecompressor.Decompress(storedBytes);
+                        preview.Wrapper = storedBytes[0] == 0x10 ? "LZ10" : "LZ11";
+                    }
+                    catch (Exception) { native = storedBytes; preview.Wrapper = "wrapper-refused"; }
+                }
+            }
+            if (native.Length < 16) throw new InvalidDataException("shorter than the 16-byte table header");
+            preview.DecodedLength = native.Length;
+            long count = U32(native, 0), strings = U32(native, 4), stringSize = U32(native, 8), stringCount = U32(native, 12);
+            preview.HeaderRecordCount = (int)Math.Min(count, (long)Int32.MaxValue);
+            preview.HeaderStringOffset = (int)Math.Min(strings, (long)Int32.MaxValue);
+            preview.HeaderStringSize = (int)Math.Min(stringSize, (long)Int32.MaxValue);
+            preview.HeaderStringCount = (int)Math.Min(stringCount, (long)Int32.MaxValue);
+            if (count < 1 || count > 200000) throw new InvalidDataException("instruction count outside 1..200000");
+            if (strings != native.Length && (strings < 16 || strings > native.Length))
+                throw new InvalidDataException("string-table offset outside the file");
+            if (stringSize != 0 && strings + stringSize > native.Length)
+                throw new InvalidDataException("string block runs past the file");
+            int at = 16, section = 0, seen = 0;
+            Dictionary<int, int> tags = new Dictionary<int, int>();
+            long blockEnd = Math.Min(native.Length, (long)strings + stringSize);
+            if (stringSize == 0) blockEnd = native.Length;
+            while (seen < count)
+            {
+                if (at + 4 > native.Length) throw new InvalidDataException("record header at " + at + " is past the file");
+                int tag = U16(native, at), values = native[at + 2], types = native[at + 3];
+                if (tag == 0xFFFF) throw new InvalidDataException("end mark at " + at + " before the declared count");
+                if (values > 32) throw new InvalidDataException("record at " + at + " declares " + values + " values");
+                bool extra = values > 4;
+                uint extraWord = 0;
+                if (extra)
+                {
+                    preview.ExtraWords++;
+                    extraWord = U32(native, at + 4);
+                    if ((extraWord & 0xFF000000L) == 0xFF000000L) preview.ExtraMarked++;
+                }
+                int need = 4 + values * 4 + (extra ? 4 : 0);
+                if (at + need > native.Length) throw new InvalidDataException("record at " + at + " runs past the file");
+                if (tag == 1 || tag == 16) { section++; preview.Sections++; }
+                int tagSeen;
+                tags.TryGetValue(tag, out tagSeen);
+                tags[tag] = tagSeen + 1;
+                DqixBattleActionRecordView view = new DqixBattleActionRecordView();
+                view.Index = seen;
+                view.Offset = at;
+                view.Section = section;
+                view.Tag = tag;
+                view.ValueCount = values;
+                view.TypeBits = types;
+                view.HasExtraWord = extra;
+                view.ExtraWord = extraWord;
+                view.Args = new object[values];
+                int valuesAt = at + 4 + (extra ? 4 : 0);
+                List<string> parts = new List<string>();
+                // The type byte holds four 2-bit types. On records with more than four values the
+                // measured low byte of the extra 0xFFFFFFxx word holds the 2-bit types for values
+                // five onward (all 967 such records in the 1,011-row battle-action census agree;
+                // high three bytes are 0xFFFFFF). This is a measured framing detail, not a guess.
+                int extraTypes = extra ? (int)(extraWord & 0xFF) : 0;
+                for (int v = 0; v < values; v++)
+                {
+                    uint value = U32(native, valuesAt + v * 4);
+                    int type = v < 4 ? (types >> (2 * v)) & 3 : (extraTypes >> (2 * (v - 4))) & 3;
+                    string text;
+                    if (type == 0)
+                    {
+                        preview.StringArguments++;
+                        long startAt = (long)strings + value;
+                        bool resolved = startAt >= 0 && startAt < blockEnd;
+                        string resolvedText = "";
+                        if (resolved)
+                        {
+                            int start = (int)startAt, end = start;
+                            while (end < blockEnd && native[end] != 0) end++;
+                            resolved = end < blockEnd;
+                            if (resolved) resolvedText = Encoding.ASCII.GetString(native, start, end - start);
+                        }
+                        if (resolved)
+                        {
+                            view.Args[v] = resolvedText;
+                            text = "\"" + Escape(resolvedText) + "\"";
+                        }
+                        else
+                        {
+                            preview.UnresolvedStrings++;
+                            view.Args[v] = value;
+                            text = value.ToString(CultureInfo.InvariantCulture);
+                        }
+                    }
+                    else if (type == 2)
+                    {
+                        preview.FloatArguments++;
+                        float f = BitConverter.ToSingle(native, valuesAt + v * 4);
+                        view.Args[v] = f;
+                        text = f.ToString("0.0######", CultureInfo.InvariantCulture);
+                    }
+                    else
+                    {
+                        preview.NumberArguments++;
+                        view.Args[v] = value;
+                        text = value.ToString(CultureInfo.InvariantCulture);
+                    }
+                    parts.Add(text);
+                }
+                view.ArgsText = String.Join(" ", parts.ToArray());
+                preview.Instructions.Add(view);
+                preview.Records++;
+                seen++;
+                at += need;
+                if ((at & 3) != 0) at += 4 - (at & 3);
+            }
+            while (at + 4 <= native.Length && at + 4 <= strings && U32(native, at) == 0xFFFFFFFF) at += 4;
+            if ((long)at > strings) throw new InvalidDataException("records end at " + at + ", past the string table at " + strings);
+            if (strings < native.Length && at != strings)
+                throw new InvalidDataException("records end at " + at + " but the string table starts at " + strings);
+            preview.DistinctTags = tags.Count;
+            preview.Status = "parsed";
+            return preview;
+        }
+        catch (Exception error)
+        {
+            preview.Status = "refused";
+            preview.Reason = error.Message;
+            preview.Instructions.Clear();
+            preview.Records = 0;
+            preview.Sections = 0;
+            preview.UnresolvedStrings = 0;
+            return preview;
+        }
+    }
+
+    public static DqixBattleActionPreview Refuse(string name, string reason)
+    {
+        DqixBattleActionPreview preview = new DqixBattleActionPreview();
+        preview.SourceName = name ?? String.Empty;
+        preview.Status = "refused";
+        preview.Reason = reason ?? "refused";
+        return preview;
+    }
+
+    public string Describe()
+    {
+        if (Status != "parsed") return "Battle action refused: " + Reason;
+        string text = "Battle action: " + Records + " record(s), " + Sections + " section(s), " + DistinctTags
+            + " distinct tag(s), " + StringArguments + " string / " + NumberArguments + " number / " + FloatArguments
+            + " float argument(s); header count " + HeaderRecordCount + ", strings 0x" + HeaderStringOffset.ToString("x")
+            + " (" + HeaderStringSize + " bytes, " + HeaderStringCount + " entries), extra words " + ExtraMarked + "/"
+            + ExtraWords + " marked 0xFFFFFF with the post-four 2-bit types in the low byte; " + Wrapper
+            + " wrapper; stored " + StoredLength + " B, decoded " + DecodedLength + " B.";
+        if (UnresolvedStrings > 0) text += " " + UnresolvedStrings + " string offset(s) unresolved.";
+        return text + " Tag meanings are not proved; strings are shown as stored.";
+    }
+
+    public System.Drawing.Bitmap RenderTableBitmap(int width, int height, int maxRows)
+    {
+        int w = Math.Max(160, Math.Min(2048, width)), h = Math.Max(80, Math.Min(2048, height));
+        System.Drawing.Bitmap bitmap = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (System.Drawing.Graphics g = System.Drawing.Graphics.FromImage(bitmap))
+        using (System.Drawing.Font titleFont = new System.Drawing.Font("Consolas", 9f, System.Drawing.FontStyle.Bold))
+        using (System.Drawing.Font rowFont = new System.Drawing.Font("Consolas", 8f))
+        using (System.Drawing.SolidBrush back = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(24, 27, 34)))
+        using (System.Drawing.SolidBrush ink = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(225, 230, 238)))
+        using (System.Drawing.SolidBrush tagBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(140, 220, 130)))
+        {
+            g.Clear(back.Color);
+            if (Status != "parsed")
+            {
+                g.DrawString("Battle action refused: " + SourceName, titleFont, ink, 6f, 6f);
+                g.DrawString(Reason ?? String.Empty, rowFont, ink, new System.Drawing.RectangleF(6f, 28f, w - 12f, h - 34f));
+                return bitmap;
+            }
+            g.DrawString("Battle action " + SourceName + "  -  " + Records + " record(s), " + Sections + " section(s)", titleFont, ink, 6f, 6f);
+            g.DrawString("index  offset  section  tag  values  types  arguments", rowFont, ink, 6f, 26f);
+            int rows = Math.Max(0, Math.Min(Math.Min(maxRows, Instructions.Count), (h - 46) / 14));
+            for (int r = 0; r < rows; r++)
+            {
+                DqixBattleActionRecordView rec = Instructions[r];
+                float y = 42f + r * 14f;
+                g.DrawString(rec.Index.ToString(CultureInfo.InvariantCulture), rowFont, ink, 6f, y);
+                g.DrawString(rec.Offset.ToString(CultureInfo.InvariantCulture), rowFont, ink, 46f, y);
+                g.DrawString(rec.Section.ToString(CultureInfo.InvariantCulture), rowFont, ink, 105f, y);
+                g.DrawString(rec.Tag.ToString(CultureInfo.InvariantCulture), rowFont, tagBrush, 140f, y);
+                g.DrawString(rec.ValueCount.ToString(CultureInfo.InvariantCulture), rowFont, ink, 188f, y);
+                g.DrawString(rec.TypeBits.ToString("x2", CultureInfo.InvariantCulture), rowFont, ink, 228f, y);
+                g.DrawString(rec.ArgsText, rowFont, ink, 268f, y);
+            }
+            if (rows < Instructions.Count)
+                g.DrawString("... " + (Instructions.Count - rows) + " more record(s)", rowFont, ink, 6f, h - 16f);
+        }
+        return bitmap;
+    }
+}
+
+// Preview panel for one battle-action script. It shows the decoded records with tag as decimal,
+// section, value count, type bits and resolved arguments. Refusal text is kept, never replaced
+// with a guessed table. Main-window routing is a v1/06 handoff.
+public sealed class DqixBattleActionPreviewPanel : System.Windows.Forms.UserControl
+{
+    readonly System.Windows.Forms.ListView grid = new System.Windows.Forms.ListView
+    {
+        Dock = System.Windows.Forms.DockStyle.Fill, View = System.Windows.Forms.View.Details,
+        FullRowSelect = true, GridLines = true, Name = "BactPreviewGrid"
+    };
+    readonly System.Windows.Forms.Label summary = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Top, Height = 28, AutoEllipsis = true, Name = "BactPreviewSummary"
+    };
+    readonly System.Windows.Forms.Label status = new System.Windows.Forms.Label
+    {
+        Dock = System.Windows.Forms.DockStyle.Bottom, Height = 44, AutoEllipsis = true, Name = "BactPreviewStatus",
+        Text = "Select a battle-action script to preview its decoded records."
+    };
+    public const int MaxRows = 20000;
+
+    public DqixBattleActionPreviewPanel()
+    {
+        Name = "DqixBattleActionPreviewPanel";
+        grid.Columns.Add("#", 56);
+        grid.Columns.Add("Section", 60);
+        grid.Columns.Add("Tag", 60);
+        grid.Columns.Add("Values", 56);
+        grid.Columns.Add("Types", 52);
+        grid.Columns.Add("Arguments", 760);
+        Controls.Add(grid);
+        Controls.Add(status);
+        Controls.Add(summary);
+    }
+
+    public DqixBattleActionPreview LastPreview { get; private set; }
+    public int RowCount { get { return grid.Items.Count; } }
+
+    public DqixBattleActionPreview ShowBact(byte[] storedBytes, string name)
+    {
+        DqixBattleActionPreview preview = DqixBattleActionPreview.Read(storedBytes, name);
+        Apply(preview);
+        return preview;
+    }
+
+    public DqixBattleActionPreview ShowMember(string archivePath, string memberName)
+    {
+        DqixBattleActionPreview preview;
+        try
+        {
+            if (String.IsNullOrEmpty(archivePath) || !File.Exists(archivePath))
+                preview = DqixBattleActionPreview.Refuse(memberName, "archive is missing: " + archivePath);
+            else
+            {
+                DqixArchiveView view = DqixArchiveView.Read(File.ReadAllBytes(archivePath), archivePath);
+                DqixArchiveMember member = null;
+                foreach (DqixArchiveMember candidate in view.MemberList)
+                    if (String.Equals(candidate.Name, memberName, StringComparison.OrdinalIgnoreCase)) { member = candidate; break; }
+                preview = member == null
+                    ? DqixBattleActionPreview.Refuse(memberName, "member not found in " + Path.GetFileName(archivePath))
+                    : DqixBattleActionPreview.Read(member.Data, memberName);
+            }
+        }
+        catch (Exception error)
+        {
+            preview = DqixBattleActionPreview.Refuse(memberName, error.Message);
+        }
+        Apply(preview);
+        return preview;
+    }
+
+    void Apply(DqixBattleActionPreview preview)
+    {
+        LastPreview = preview;
+        summary.Text = preview.Describe();
+        grid.BeginUpdate();
+        try
+        {
+            grid.Items.Clear();
+            if (preview.Status == "parsed")
+            {
+                int shown = Math.Min(DqixBattleActionPreviewPanel.MaxRows, preview.Instructions.Count);
+                for (int i = 0; i < shown; i++)
+                {
+                    DqixBattleActionRecordView rec = preview.Instructions[i];
+                    System.Windows.Forms.ListViewItem item = new System.Windows.Forms.ListViewItem(rec.Index.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add(rec.Section.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add(rec.Tag.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add(rec.ValueCount.ToString(CultureInfo.InvariantCulture));
+                    item.SubItems.Add(rec.TypeBits.ToString("x2", CultureInfo.InvariantCulture));
+                    item.SubItems.Add(rec.ArgsText);
+                    grid.Items.Add(item);
+                }
+            }
+        }
+        finally { grid.EndUpdate(); }
+        status.Text = preview.Status == "parsed"
+            ? "Parsed " + preview.SourceName + ": " + preview.Records + " record row(s) rendered."
+            : "Refused " + preview.SourceName + ": " + preview.Reason;
+    }
+
+    public string ControlReport()
+    {
+        List<string> names = new List<string>();
+        foreach (System.Windows.Forms.Control control in new System.Windows.Forms.Control[] { grid, summary, status })
+            if (!String.IsNullOrEmpty(control.Name)) names.Add(control.Name);
+        names.Sort(StringComparer.Ordinal);
+        return String.Join(",", names.ToArray()) + "; Renderer=DqixBattleActionPreview.RenderTableBitmap; Reader=DqixBattleActionPreview.Read";
+    }
+
+    public static readonly string[] RequiredControls = new string[]
+    {
+        "BactPreviewGrid", "BactPreviewSummary", "BactPreviewStatus"
+    };
+
+    public static List<string> MissingControls(string report)
+    {
+        List<string> missing = new List<string>();
+        foreach (string token in RequiredControls)
+            if (String.IsNullOrEmpty(report) || report.IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0) missing.Add(token);
+        return missing;
+    }
+}
