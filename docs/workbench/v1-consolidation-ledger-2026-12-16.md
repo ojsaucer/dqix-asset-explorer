@@ -1,0 +1,271 @@
+# V1.0 consolidation ledger, 2026-12-16
+
+Master Agent consolidation record under Jay's 2026-12-16 11:58 directive.
+Canonical branch: `release/v1.0-integration`, local HEAD `a47bc27`
+(8 commits ahead of remote `24f2be7` at 12:48 MST; push and new pipeline
+outcome recorded in the final report). Tag `v1.0.0` is still annotated tag
+`5d066a8` -> commit `300922a`, unchanged. No exe was built or packaged, no
+`accept:release`, no feature work, and Jay's desktop, accepted workspace and
+ROM were not touched.
+
+## 1. Four phases
+
+| Phase | Directive scope | Status | Evidence and remaining work |
+| --- | --- | --- | --- |
+| Phase 1 Stabilization | Review integration branch; complete pipeline #150; resolve regressions; review v1/10 and v1/11; integrate completed work | IN PROGRESS | Ready branches merged in the required order: battle-action `4cf680b`, event-script `f77399b`, viewer-gap-closeout `134a12d`, QA realdata proof `a47bc27`. v1/10 `985141c` and v1/11 `c7b75d0` were already merged before this round. Focused checks pass on the merged tree except the pre-existing external-library Font test. The new canonical pipeline for `a47bc27` is not yet verified here; remote head at writing is `24f2be7`, whose pipeline `3209369039` is green. `v1/16-viewer-wiring` stays in flight and unmerged. |
+| Phase 2 Coverage completion | Inventory routing audit; 27-family classification; verify preview/export; identify unsupported categories | NOT COMPLETE | Inventory accounting and 53-row/27-family reconciliation are complete. Family-level preview: 2 proven / 17 partial / 8 no-viewer. 5 families / 455 rows still need a viewer; routing for script, unknown `.bats`, battle-action and event-script is not wired in the main window until `v1/16-viewer-wiring` is reviewed. Export verification is not complete for all 27 families. |
+| Phase 3 Performance and UX | Baseline; address largest measured bottlenecks; verify navigation and export workflows; regression testing | PARTIAL | Earlier merged gate/pipeline work (`v1/09`, `v1/12`, `v1/13`) is in canonical. `24f2be7` pipeline `3209369039` gate job 307.44 s, gate wall 285,157 ms, 139 suites, 14 skip reports from 13 suites. No fresh UX/clean-room acceptance exists for `a47bc27`; Agent 4's standalone acceptance plan is on unmerged `v1/17-a3-a4-consolidation`. |
+| Phase 4 Release acceptance | Build portable Windows app; clean Windows test; verify critical workflows; final coverage and readiness reports | NOT STARTED | No portable exe on current canonical. Latest exe is old `6b50b5e5dd60` from 2026-12-15; clean-room step 8 remains NOT TESTED on that exe; nothing is Certified. `accept:release` not run; tag not moved. |
+
+## 2. Roles and current branches
+
+| Role | Ownership | Current branch / head | State |
+| --- | --- | --- | --- |
+| Master | Integration, prioritization, release decisions, merge commits, unified ledger | `release/v1.0-integration` `a47bc27` | Ahead 8 of remote `24f2be7`; push pending; all four ready branches merged; ledger uncommitted at writing |
+| Agent 1 All Files, Inventory & Routing | Main window routing, All Files page/browser, default section, main-window tests | Remote `v1/16-viewer-wiring` `eb4d652`; local worktree `v1-07` at `eb4d652` | IN FLIGHT: 2 commits ahead, 7 behind; wires script, event-script and packaged gameplay rows into the viewer; DO NOT MERGE until its turn ends. Earlier `v1/11-allfiles-routing-gaps` `f7808cf` merged. |
+| Agent 2 Viewer Completeness & Export | Viewer readers/panels, coverage matrix/audit, export verification | Remote `v1/17-viewer-export-audit` `627783e` (docs commit, 1 ahead); local branch `v1/18-viewer-export-closeout` `bc6e688` (same subject, local only) | New audit/export branch not in the ready merge list; pending Master review. Viewer panels from `v1/14-script-viewer`, `v1/15-battle-action-viewer`, `v1/16-event-script-viewer`, and gap closeout are merged. |
+| Agent 3 Performance, ROM-free gate & CI/CD | Gate/CI, `.gitlab-ci.yml`, `ci/`, pipeline audit | Remote `v1/17-a3-a4-consolidation` `a26bf6a` (docs-only audit); local branch `v1/18-ci-reliability-and-speedup` at `24f2be7` (no commits ahead) | Audit report written on unmerged `a26bf6a`; branch merges cleanly into `a47bc27` but is not in the listed ready set. New local `v1/18` branch has no work yet. |
+| Agent 4 Windows UX and QA acceptance | Acceptance ledger, release docs, registry QA notes, standalone acceptance | `qa/v1-acceptance-2026-12-16` `a0d0ac7` merged earlier; standalone plan on `a26bf6a` | No separate branch or report from Agent 4 reproducing the 139-suite keyboard-editing CI result was found at writing. The standalone acceptance plan records the old-exe acceptance baseline and remaining work; Agent 3's audit independently read the runner workspace/gate log. |
+
+## 3. Ready branch integration record
+
+All four branches were reviewed by diff before merge. `git diff --check` is clean.
+The `DqixGameplayData.cs` conflict expected with `v1/14-script-viewer` did not occur:
+canonical `24f2be7` already equaled chain base `92c0c60` for that file and the
+battle/event branches append disjoint sections.
+
+| Branch | Reviewed commit | Merge commit | Change summary | Conflicts and resolution |
+| --- | --- | --- | --- | --- |
+| `v1/15-battle-action-viewer` | `55b4a59` (base `92c0c60`) | `4cf680b` | 1,011/1,011 BACT rows parsed and rendered in `DqixGameplayData.cs`; evidence doc, matrix/audit updates | Clean; all panels kept; latest docs numbers retained |
+| `v1/16-event-script-viewer` | `7f1181c` (base `55b4a59`) | `f77399b` | 736/736 SB2 rows parsed and rendered in `DqixGameplayData.cs`; evidence doc, matrix/audit updates | Clean; all panels kept |
+| `v1/14-viewer-gap-closeout` | `7227bf9` | `134a12d` | MES font reader + Fonts preview; NCER-only single-set cell preview; exact collision row selection; `Proofs()` refresh; `DqixAreaScenes.cs`, `DqixCensusRules.cs`, `DqixFonts.cs`, `DqixNitroCellView.cs`, paired `src/DqixDesktop/DqixTextureViewer.cs`, `Test-DqixAllFilesPage.ps1` (+163 lines), drift baseline | Only conflict: `Test-DqixAllFilesPage.ps1` adjacent inserted blocks. Kept both the HEAD route-coverage block and the v1/14 synthetic MES/cell/collision/proof block. Paired helper changed, so refreshed `tests/workbench/helper-port-drift.json`: `DqixTextureViewer.cs` 4,431 differing lines in 203 hunks, SHA `5f13b4200becaa6e` (was 4,411 / 206 / `85b4849d`). |
+| `v1/16-qa-realdata-viewer-proof` | `662b05c` (base `24f2be7`) | `a47bc27` | QA 53-row/27-family inventory reconciliation; registry SpritePreview notes; `docs/workbench/script-viewer-2026-12-16.md`, audit, `tests/registry.json` | Conflict in `docs/workbench/viewer-coverage-audit-2026-12-16.md` top accounting block. Resolved using both accounting levels with post-merge numbers: family proven 2 / partial 17 / no-viewer 8; row-level 1,763 / 93,687 / 8,581; totals 104,031. Updated script-viewer and remaining no-viewer lists from "pending battle-action" to merged status. |
+
+Net diff from `24f2be7` through `a47bc27`: 14 files changed, 2,243 insertions,
+380 deletions. Commits in this round: `4cf680b`, `f77399b`, `134a12d`, `a47bc27`
+(merge commits) plus the four worker commits `55b4a59`, `7227bf9`, `662b05c`,
+`7f1181c`.
+
+## 4. Open branches and state
+
+Remote active open branches (not merged into `a47bc27`):
+
+| Branch | Head | Ahead/behind | State |
+| --- | --- | ---: | --- |
+| `phase0/a2-model-line` | `9017292` | +13 / -274 | Old experimental model line; not in ready set; no merge |
+| `v1/01-infrastructure` | `734ff45` | +8 / -480 | Old WIP branch; not in ready set; no merge |
+| `v1/03-census` | `58d0250` | +39 / -467 | Old census WIP; not in ready set; no merge |
+| `v1/04-qa` | `fce8864` | +41 / -314 | Old QA WIP; not in ready set; no merge |
+| `v1/04-shell` | `16b9d64` | +46 / -482 | Old shell WIP; not in ready set; no merge |
+| `v1/06-desktop` | `a8cbc20` | +1 / -516 | Commit says WIP, unmerged and unreviewed; no merge |
+| `v1/16-viewer-wiring` | `eb4d652` | +2 / -7 | IN FLIGHT (Agent 1); do not merge until its turn ends; remote matches local worktree, clean |
+| `v1/17-a3-a4-consolidation` | `a26bf6a` | +1 / -8 | Agent 3 audit + Agent 4 standalone plan, docs only; reviewed, merges cleanly, but not in listed ready set; pending Master/Jay review |
+| `v1/17-viewer-export-audit` | `627783e` | +1 / -8 | Agent 2 coverage/export audit, docs only; pending review; not merged |
+
+Local-only open branches: `v1/18-viewer-export-closeout` `bc6e688` (1 commit
+ahead, same subject/tree change as `627783e`; not pushed/merged) and
+`v1/18-ci-reliability-and-speedup` at `24f2be7` (branch only, no commits ahead).
+Other local branches are already merged or archives.
+
+Merged remote branches (31 names, no merge action left): `master`,
+`feat/all-files-universal-access`, `perf/gate-speed-and-load-metrics-2026-12-15`,
+`qa/v1-acceptance-2026-12-15`, `qa/v1-acceptance-2026-12-16`,
+`a2/all-files-resource-contract-2026-12-15`, `a2/inventory-reconciliation-2026-12-15`,
+`a2/map-links-2026-12-16`, `a3/all-files-acceptance-2026-12-15`,
+`v1/05-allfiles-batch-fixes`, `v1/07-allfiles-default-viewer-link`,
+`v1/08-viewer-coverage-audit`, `v1/09-pipeline-speed`,
+`v1/10-viewer-frame-previews`, `v1/11-allfiles-routing-gaps`, `v1/12-gate-suite-speed`,
+`v1/13-gate-top-suites`, `v1/14-script-viewer`, `v1/14-viewer-gap-closeout`,
+`v1/15-battle-action-viewer`, `v1/15-qa-viewer-checks`, `v1/16-event-script-viewer`,
+`v1/16-qa-realdata-viewer-proof`.
+
+Archived/checkpoint refs (not merge candidates):
+22 `archive/*` refs: `initial-root-5e36378@5e36378`,
+`stash-csharp-migration-2026-12-10-0403@7e8cfd9`,
+`stash-csharp-migration-2026-12-10-0403b@3aef4db`,
+`stash-csharp-migration-2026-12-10-0404@dacaca9`,
+`stash-csharp-migration-2026-12-11-0417@854beac`,
+`stash-csharp-migration-2026-12-11-0432@8dd7f1e`,
+`stash-csharp-migration-2026-12-11-0432-full@39fcb58`,
+`stash-csharp-migration-2026-12-11-1116@28280f8`,
+`stash-master-2026-10-16-1536@3379c63`, `stash-master-2026-10-18-0150@31586f2`,
+`stash-master-2026-10-18-0317@317fba4`, `stash-master-2026-10-18-0449@667c0fd`,
+`stash-master-2026-10-18-0454@5e299fb`, `stash-master-2026-10-18-1815@5ddd5b7`,
+`stash-release-v1.0-integration-2026-12-12-0339@77dfb4b`,
+`stash-v1-03-census-2026-12-12-0318@c23e159`,
+`superseded-a1-integration-bb0981b@bb0981b`,
+`superseded-csharp-migration-184b992@184b992`,
+`superseded-csharp-migration-1d35571@1d35571`,
+`superseded-csharp-migration-5cf3109@5cf3109`,
+`superseded-csharp-migration-5daf032@5daf032`,
+`superseded-master-c518634@c518634`. Two `checkpoint/*` refs:
+`root-uncommitted-2026-12-13@7e652e1` and `v1-07-audio-2026-12-13@389945d`.
+
+## 5. Coverage accounting rules and current numbers
+
+Rules: the five terms stay separate and never combine into one percentage; every
+percentage names its denominator; 104,031 is the census/inventory row population
+and is not 104,031 fully supported assets. Family-level and row-level preview
+counts must not be added together. Synthetic tests are not coverage evidence.
+Skips are not passes. `proven` requires a real-data run plus an existing viewer
+host; a partial run is `partial`; no reader/viewer is `no-viewer`.
+
+Inventory basis: `universal-inventory.json` SHA-256
+`7087e3127c6aecfd869ce169265015d9a40b070720e561fa71a73e263dfd4802`,
+104,031 rows (7,516 ROM files / 89,044 archive members / 8 non-FAT regions /
+7,463 gaps; 96,568 non-gap rows). QA reconciled all 53 category-format CSV rows
+and all 27 family totals against this file.
+
+| Coverage term | Named denominator | Current measured status | Limit / evidence |
+| --- | --- | --- | --- |
+| Inventory coverage | 104,031 inventory rows | **104,031 / 104,031 rows accounted = 100% of inventory accounting** | Accounting traceability only, not support. Rows include 7,463 unreferenced gaps, 8,574 unknown, 504 wrapper-only, 309 refused. Inventory structure: 8,193/8,193 containers opened, 0 refused. |
+| Extraction coverage | No full-inventory percentage claimed | **Sample only on old exe `6b50b5e5dd60`: 111 / 111 sampled rows hash-verified** (11 individual + 100-row batch), 8,193/8,193 containers opened, 22 refusal/error cases | No full 104,031-row extraction run; current `a47bc27` not re-verified in clean room/exe. Do not state a 104,031-row extraction percent. |
+| Preview coverage (family level) | 27 families / 104,031 rows; non-gap denominator 96,568 | **Proven: 2 families / 1,763 rows = 1.69% of 104,031 / 1.83% of 96,568** (`texture` 1,495, `minimap` 268). **Partial: 17 families / 94,307 rows = 90.65% all / 97.66% non-gap**. **No-viewer: 8 families / 7,961 rows = 7.65% all / 0.52% non-gap** | No-viewer includes non-assets `unreferenced` 7,463 + `code` 42 + `rom-region` 1 = 7,506 rows. Remaining viewer targets: **5 families / 455 rows** (`data-table` 303, `effect-table` 107, `screen-layer` 38, `sound-defines` 4, `minimap-manifest` 3). |
+| Preview coverage (row level) | 53 category-format CSV rows / 104,031 rows | **Proven 1,763 / partial 93,687 / no-viewer 8,581 rows** (sum 104,031) | Difference from family level is 620 rows: 13 refused `script`/DAT rows + 607 unresolved `unknown` rows; both levels total 104,031. Merged panel components for script, unknown `.bats`, battle-action and event-script still lack main-window routing until `v1/16-viewer-wiring`. |
+| Export coverage | Per-family catalog/inventory denominators; no combined percent | Texture **2,226 / 2,226 catalog `.nsbtx` exported** (46,146 PNG, 0 refused; inventory 1,495 rows not row-joined); model **13,108 / 13,114 catalog exported** (6 named refused; inventory 8,822 not joined); map **3 exported** (catalog basis 3 of 664); movie **6 / 6 exported/decoded** | Not verified for every claimed viewer or every family; no 104,031-row export proof. Agent 2's export audit branch `v1/17-viewer-export-audit` is unmerged/pending review. |
+| Verification coverage | Current canonical `a47bc27` and 27 families | **2 / 27 families have real-data proven preview**; QA reconciliation 53/53 format rows and 27/27 family totals; manual acceptance exists only for old exe `6b50b5e5dd60`; clean-room headless steps 0-7 and 9 passed on old exe, **step 8 NOT TESTED**; nothing Certified | No exe or clean-room run on `a47bc27`; latest `24f2be7` CI gate PASS 139 suites with 14 skip reports from 13 suites (skips not passes). Current-head evidence is focused tests only until the new pipeline finishes. |
+
+## 6. Shared-file ownership and overlaps
+
+| Owner | Owned files / overlap | Conflict or handoff |
+| --- | --- | --- |
+| Agent 1 All Files / main window | `src/DqixDesktop/DqixTextureViewer.cs`, `src/DqixDesktop/Shell/AllFilesPage.cs`, `DqixAllFilesBrowser.cs`, `Test-DqixAllFilesPage.ps1`; in-flight `v1/16-viewer-wiring` also touches these + `DqixTextureViewer.cs`, matrix | Owns the still-in-flight wiring of script/event-script/battle-action/packaged gameplay rows. Do not edit these files while that branch is in flight. v1/14 also changed the paired `src/DqixDesktop/DqixTextureViewer.cs` (74 lines), requiring the drift baseline refresh; this is a shared-file overlap to coordinate on the next main-window merge. |
+| Agent 2 viewers / coverage | `DqixGameplayData.cs`, `DqixFonts.cs`, `DqixNitroCellView.cs`, `DqixAreaScenes.cs`, `DqixCensusRules.cs`, coverage matrix/audit/script/battle/event docs | Battle-action and event-script both edit `DqixGameplayData.cs` in disjoint sections; no conflict occurred. v1/14 and QA touch coverage docs and matrix; QA conflict resolved. `v1/17-viewer-export-audit` and local `v1/18-viewer-export-closeout` touch coverage docs again and need rebase/review after canonical advances. |
+| Agent 3 gate / CI | `.gitlab-ci.yml`, `ci/`, `Test-DqixPublicReadiness.ps1`/gate docs (`pipeline-speed-2026-12-16.md`, `helper-compile-cache.md`) | No overlap in this merge round; v1/09/v1/12/v1/13 gate changes were already merged. New audit on `v1/17-a3-a4-consolidation` only adds two docs files and merges cleanly. |
+| Agent 4 QA / acceptance | `tests/registry.json` QA notes, `docs/workbench/v1-acceptance-ledger-2026-12-16-agent4.md`, release docs, standalone plan | v1/16 QA proof changed registry SpritePreview notes; Agent 1 previously changed the All Files registry count, so registry notes are shared. QA audit conflict with Agent 2 docs resolved; standalone plan sits on unmerged `a26bf6a`. |
+| Master | `docs/workbench/v1-consolidation-ledger-2026-12-16.md`, merge commits, branch integration | Only merge point; no direct feature edits. |
+
+Actual conflicts resolved this round: `Test-DqixAllFilesPage.ps1` (v1/14 vs
+canonical v1/15/v1/11 blocks) and `docs/workbench/viewer-coverage-audit-2026-12-16.md`
+(QA proof vs post-battle/event canonical). No `DqixGameplayData.cs` conflict.
+
+## 7. Pipeline #147 and #150 mapping, latest canonical evidence
+
+Hard anchor: pipeline **#105 = `3201808107`** on canonical `915b7ac`
+(`docs/release/BUILD-RECEIPT.md`, `RELEASE-EVIDENCE-CHECKLIST.md`). The Windows
+runner log (`C:\Users\johnn\Desktop\dqix-runner\runner.log`) records 53 distinct
+project pipelines from `3201808107` through `3209530524`, in order. The runner
+only logs pipelines that start a job; auto-canceled pipelines never started are
+not in the log, so a raw count is a lower bound on GitLab IIDs.
+
+Best-supported mapping for Jay's labels:
+
+| Jay's label | Pipeline ID | Ref / commit | Evidence |
+| --- | --- | --- | --- |
+| #147 | `3209113220` | Canonical; runner checkout reflog `3685d08` at 10:52:03 | Gate job `test:rom-free-gate` failed exit status 1 after 61.59 s; gate log `cd910...` starts 10:55:26, `Test-DqixKeyboardEditing.ps1` exit 1 after 33,048 ms (`Owned UI readiness timed out.`) |
+| #148 (candidate) | `3209170212` | `v1/10-viewer-frame-previews` | Light docs/smoke pipeline |
+| #149 (candidate) | `3209190717` | `v1/11-allfiles-routing-gaps` | Light docs/smoke pipeline |
+| #150 | `3209220247` | Canonical; runner checkout reflog `1f3f823` at 11:16:59 | First green canonical after keyboard fix: gate job 442.87 s, gate log `d9b15d...` 11:20:22-11:27:22, wall 420,042 ms, 139 suites, 14 skip reports, keyboard-editing 17,148 ms exit 0 |
+| #153 (candidate) | `3209263092` | Canonical | Green gate job 343.26 s |
+| #154 (candidate) | `3209316944` | Canonical | Green gate job 391.35 s |
+| #155 (candidate) | `3209346538` | Canonical | Gate job canceled after 613.53 s by newer push |
+| #158 (candidate) | `3209369039` | Canonical `24f2be7` | Latest verified green pipeline: jobs smoke 11.73 s, validate 22.86 s, build 27.68 s, gate 307.44 s; gate log `10f44e8...` 12:03:59-12:08:44, wall 285,157 ms, 139 suites, 14 skip reports from 13 suites, keyboard 12,446 ms exit 0 |
+
+Why this mapping: #147 is described as the keyboard-editing regression pipeline
+and #150 as the pipeline after that fix. The observed sequence from the #105
+anchor requires **7 unlogged auto-canceled pipelines before `3209113220`** for
+`3209113220` to be #147; with that same offset, `3209220247` is exactly #150
+(three observed increments later: v1/10 light, v1/11 light, canonical green).
+The zero-hidden alternative would make #147 = `3209316944` and #150 =
+`3209352214` (a light branch pipeline), but `3209316944` passed keyboard-editing
+in 18,994 ms, so it does not match Jay's "keyboard-editing regression" label.
+
+Limits and rejected inference: GitLab API for the private project remains
+unavailable (404/302, no token/glab), so the IID mapping is inferred, not an API
+read. Agent 3's report on `v1/17-a3-a4-consolidation` proposes `#147 =
+3209369039` and `#150 = 3209410299` from active pipeline refs observed around
+12:06; that cannot be squared with the #105 anchor count (46 observed
+pipelines after #105 already place `3209369039` at #151 at minimum, before any
+hidden auto-cancels). Treat Agent 3's four IDs as observed active refs, not
+verified IID labels. Confirm with GitLab UI or a read-only token.
+
+Latest canonical `3209369039` on `24f2be7`: confirmed green by the runner log
+(job durations above) and gate log `dqix-pipeline-gate-10f44e81748c4f8e811254919b480e01.log`
+(139 suites PASS, 14 skip reports, `GATE-END|2026-12-16T12:08:44.6101248-07:00|285157|JAY`).
+This is the independent runner evidence for the 139-suite keyboard-editing
+result; no local rerun was substituted. Agent 4 had no separate CI-reproduction
+report at writing, so this ledger uses the runner evidence plus Agent 3's audit
+and did not duplicate a repro. The standalone acceptance plan on `a26bf6a` is
+recorded as a plan, not executed acceptance.
+
+## 8. Final release gate checklist
+
+Checklist copied from the directive:
+
+> Final release gate: all boxes required by Master before declaring v1.0 complete: complete inventory accounting traceable; every entry documented routing outcome; all 27 families evidence-backed classification; claimed viewers verified preview; claimed exports tested; no critical navigation defects; no unresolved critical regressions; GitLab CI required release jobs pass; portable exe builds; clean-environment Windows acceptance passes; install and first-launch instructions complete; final coverage report and release notes published.
+
+| # | Required box | Status | Evidence |
+| ---: | --- | --- | --- |
+| 1 | Complete inventory accounting traceable | MET (accounting only) | 104,031/104,031 rows traceable to `universal-inventory.json` SHA `7087e312...`; 53/53 CSV rows and 27/27 family totals reconciled by QA. Not a support claim. |
+| 2 | Every entry documented routing outcome | NOT MET | Family/format matrix documents outcomes, but main-window routing for script, unknown `.bats`, battle-action and event-script is pending `v1/16-viewer-wiring`; 5 families / 455 rows have no viewer; per-entry routing outcome is not complete. |
+| 3 | All 27 families evidence-backed classification | PARTIAL | 27/27 families have evidence-backed status in matrix/audit (2 proven, 17 partial, 8 no-viewer) and QA count reconciliation; directive's Fully supported/Export only/Unsupported/Unverified split with export verdict is not applied to all families. |
+| 4 | Claimed viewers verified preview | NOT MET | Only 2/27 families have real-data proven preview; 17 partial; 8 no-viewer; merged panels for script/battle/event/unknown not routed in main window and no GUI check; 14 skip reports remain in gate. |
+| 5 | Claimed exports tested | NOT MET | Only listed per-family exports have evidence (texture catalog 2,226/2,226; model catalog 13,108/13,114; map 3; movie 6/6); no all-family/104,031-row export verification; `v1/17-viewer-export-audit` unmerged. |
+| 6 | No critical navigation defects | NOT VERIFIED | No fresh GUI/clean-room navigation acceptance on `a47bc27`; open wiring branch and `.mes`/route history require retest; only old-exe manual acceptance exists. |
+| 7 | No unresolved critical regressions | PARTIAL | `24f2be7` pipeline `3209369039` green 139 suites; keyboard-editing fixed (12,446 ms exit 0); merged-head focused tests pass, but new canonical pipeline result pending at writing. |
+| 8 | GitLab CI required release jobs pass | NOT MET (for merged head) | `24f2be7` required jobs passed in `3209369039`; `a47bc27` pipeline not yet verified; `accept:release` not run; optional package not run. |
+| 9 | Portable exe builds | NOT MET | No exe/package build on current canonical; latest exe is old `6b50b5e5dd60`; Phase 4 portable build needs Jay's escalation, not done early. |
+| 10 | Clean-environment Windows acceptance passes | NOT MET | Clean-room headless steps 0-7 and 9 passed only on old `6b50b5e5dd60`; step 8 NOT TESTED; no clean-room run on consolidating head. |
+| 11 | Install and first-launch instructions complete | NOT VERIFIED | Existing release/install docs predate this consolidation and have not been re-audited against a fresh portable exe; Agent 4 standalone plan lists remaining acceptance steps. |
+| 12 | Final coverage report and release notes published | NOT MET | Workbench coverage audit/matrix and this ledger exist; no final published coverage report or updated release notes for the consolidated head. |
+
+## 9. Tests executed on this consolidation
+
+Earlier post-battle/event checks on tree `f77399b`: `CompileAll2.ps1` exit 0;
+`Test-DqixGameplayData.ps1` 38 checks exit 0; `Test-DqixWorkers.ps1` 32 checks
+exit 0; `Test-DqixTestRegistry.ps1` 2,973 checks exit 0; `Test-DqixHelperDrift.ps1`
+18 checks exit 0.
+
+Final merged tree `a47bc27`:
+
+| Check | Result | Measured |
+| --- | --- | --- |
+| `CompileAll2.ps1` | PASS exit 0 | 5,109 ms |
+| `Test-DqixGameplayData.ps1` | PASS 38 checks | 25,410 ms |
+| `Test-DqixWorkers.ps1` | PASS 32 checks | 24,637 ms |
+| `Test-DqixAllFilesPage.ps1` | PASS 292 checks, synthetic gate fixture | 8,538 ms (9,596 ms on v1/14 tree) |
+| `Test-DqixNitroCell.ps1` | PASS 352 checks | 165,047 ms |
+| `Test-DqixMapAreaAutoSelect.ps1` | PASS 25 assertions | 14,718 ms |
+| `Test-DqixAreaScenes.ps1 -SkipRealAreas -SkipUI` | PASS 11 checks | 7,613 ms |
+| `Test-DqixTestRegistry.ps1` | PASS 2,973 checks (257 scripts, 11 drivers, 139 gate suites, 5 unverified) | 1,882 ms (2,012 ms on v1/14 tree) |
+| `Test-DqixHelperDrift.ps1` | PASS 18 checks; 5 helper pairs | 3,420 ms |
+| `ci/Run-DqixPipeline.ps1 -Stage docs` | PASS 1 check | 2,213 ms |
+| `git diff --check` | clean | exit 0 |
+| `Test-DqixFonts.ps1` | FAIL exit 1 | 4,972 ms; `FONT_MASK_LIBRARY\manifest.json` missing (pre-existing external private package; not in gate, `Gate: false`; not caused by merge). Font MES/preview changes are covered by the 292-check AllFilesPage synthetic block. |
+
+Not run: full 139-suite ROM-free gate locally on `a47bc27`, new exe
+build/package, clean-room/GUI acceptance, real-ROM acceptance, `accept:release`.
+Synthetic checks are not real-data coverage evidence.
+
+## 10. Remaining defects and risks
+
+- No new canonical CI pipeline green yet for `a47bc27`; pipeline #147/#150 IID
+  mapping is inferred, not API-verified; Agent 3's candidate mapping conflicts
+  with the #105 anchor count.
+- Routing for script, unknown `.bats`, battle-action and event-script panels
+  waits on in-flight `v1/16-viewer-wiring`; 5 families / 455 rows still have no
+  viewer; several partial families lack whole-family preview or per-row joins.
+- Export evidence uses catalog denominators for texture/model/map and does not
+  match inventory rows; no all-family export verification.
+- Full 104,031-row extraction is not proven; current evidence is sampled on the
+  older exe; clean-room step 8 remains NOT TESTED; nothing Certified.
+- `Test-DqixFonts.ps1` needs absent private `FONT_MASK_LIBRARY`; 14 skip reports
+  from 13 suites remain in the ROM-free gate (skips are not passes).
+- `v1/16-viewer-wiring` must not be touched/merged until its turn ends; Agent 1
+  and Agent 2 branches overlap main-window/coverage docs and need conflict checks
+  after canonical advances.
+- No portable build/package was done; Phase 4 build is a Jay decision.
+
+## 11. Exact next action
+
+1. Commit this ledger, push `release/v1.0-integration` to `gitlab-dqix` (GitHub
+   mirror optional), and verify the new canonical pipeline's required jobs and
+   gate log are green; record its pipeline ID and outcome.
+2. Review `v1/16-viewer-wiring` only after its turn ends (full diff, routing
+   tests, drift/registry checks, conflict resolution); then review Agent 2's
+   `v1/17-viewer-export-audit`/`v1/18-viewer-export-closeout` and Agent 3/4's
+   `v1/17-a3-a4-consolidation` docs branch if accepted.
+3. Complete Phase 2 coverage/routing handoffs and export verification; then ask
+   Jay to authorize a fresh portable Phase 4 build, clean-room step 8 and full
+   Windows acceptance before any release declaration. Do not run `accept:release`
+   or move `v1.0.0`.
